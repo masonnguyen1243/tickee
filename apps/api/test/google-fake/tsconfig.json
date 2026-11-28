@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": false,
+    "sourceMap": false,
+    "rootDir": "../..",
+    "outDir": "../../node_modules/.cache/google-fake"
+  },
+  "include": ["server.ts", "control.ts", "main.ts"],
+  "exclude": []
+}

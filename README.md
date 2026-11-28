@@ -25,8 +25,9 @@ docker compose up -d --wait        # Postgres 18.6 (role tickee_migrator, tickee
                                    # + MinIO (ảnh Sự kiện, http://localhost:9000; console http://localhost:9001)
 pnpm install
 
-# Chế độ dev: migrate DB, rồi api (http://localhost:3001) + worker + web (http://localhost:3000) + contracts
-# + Tingee fake (http://localhost:4010); tự build lại khi sửa code
+# Chế độ dev: kiểm .env và DB (`pnpm dev:check`), migrate DB, rồi api (http://localhost:3001) + worker + web
+# (http://localhost:3000) + contracts + Tingee fake (http://localhost:4010) + Google fake (http://127.0.0.1:4020, cổng
+# điều khiển http://127.0.0.1:4021); tự build lại khi sửa code
 pnpm dev
 # Bộ giao diện "Rạp tối": http://localhost:3000/ui-kit
 
@@ -34,8 +35,10 @@ pnpm dev
 pnpm db:seed
 ```
 
-`pnpm dev` chạy `turbo dev dev:worker dev:tingee` với giao diện TUI: bên trái là danh sách task, bên phải là log của task đang chọn. Dùng phím mũi tên ↑/↓ để đổi task, chuột hoặc `u`/`d` để cuộn log, `q` để thoát. Không cần build hay migrate tay.
-- Trước hết turbo build contracts và api rồi chạy migration (`db:migrate`: migration Drizzle + schema pgboss + cấp quyền
+`pnpm dev` chạy `pnpm dev:check` rồi `turbo dev dev:worker dev:tingee dev:google` với giao diện TUI: bên trái là danh sách task, bên phải là log của task đang chọn. Dùng phím mũi tên ↑/↓ để đổi task, chuột hoặc `u`/`d` để cuộn log, `q` để thoát. Không cần build hay migrate tay.
+- Trước khi mở TUI, `pnpm dev:check` kiểm `.env` và DB `tickee` (xem "Kiểm môi trường"). Có lỗi thì `pnpm dev` dừng ngay,
+  in tên biến hoặc tag migration và cách sửa; chỉ có cảnh báo thì in rồi chạy tiếp.
+- Sau đó turbo build contracts và api rồi chạy migration (`db:migrate`: migration Drizzle + schema pgboss + cấp quyền
   cho `tickee_app`, như vai `APP_ROLE=migrate`). Migration lỗi (vd. Postgres chưa chạy) thì api và worker không khởi
   động: turbo dừng và in lỗi kết nối.
 - api: `tsc --watch` cùng `node --watch` với `APP_ROLE=api`, đọc `.env` ở gốc repo. Log in qua `pino-pretty` (cấu hình ở `apps/api/.pino-prettyrc`), chỉ ở chế độ dev; production vẫn log JSON.
@@ -45,8 +48,59 @@ pnpm db:seed
 - Tingee fake (`dev:tingee`): Tingee giả ở cổng 4010 (`.env.example` đã trỏ `TINGEE_BASE_URL` vào đây), có hai merchant
   demo (`apps/api/test/tingee-fake/demo-merchants.ts`) và trang thanh toán giả gửi IPN tới api (xem "Thanh toán Đơn có
   phí ở local"). Không bao giờ gọi Tingee thật.
+- Google fake (`dev:google`): Google giả cho Google Sheets ở cổng 4020 (`.env.example` đã trỏ ba URL Google vào đây),
+  nhận client `GOOGLE_SHEETS_CLIENT_ID`/`_SECRET` của `.env` (giá trị giữ chỗ là đủ), tự đồng ý ở màn đồng ý, giữ
+  spreadsheet trong bộ nhớ (mất khi tắt `pnpm dev`). Cổng điều khiển JSON 4021 (xem "Điều khiển Google fake"). Không bao
+  giờ gọi Google thật.
 - web: `next dev`, đọc `apps/web/.env.development` (`NEXT_PUBLIC_API_BASE_URL`, `TICKEE_UI_KIT=1`).
 - contracts: `tsc --watch`.
+
+### Kiểm môi trường (`pnpm dev:check`)
+
+`pnpm dev` chạy lệnh này trước tiên; chạy riêng được bất cứ lúc nào, kể cả khi `pnpm dev` đang chạy (chỉ đọc, không ghi
+gì vào DB). Script đọc `.env` và `.env.example` ở gốc repo (biến đã có trong shell được ưu tiên, như `node --env-file`),
+kiểm env bằng đúng `loadConfig` của vai api và worker, rồi đọc DB `tickee` bằng `MIGRATION_DATABASE_URL`. Thông báo chỉ
+nêu tên biến, host, tag migration, tên BTC và số đếm, không in giá trị biến hay chuỗi kết nối. Không gọi Google hay
+Tingee; từ chối chạy khi `NODE_ENV=production`. Code: `apps/api/test/dev-check/`.
+
+| Kiểm | Mức | Sửa |
+|---|---|---|
+| Không có `.env` | lỗi | `cp .env.example .env` |
+| `.env` thiếu tên biến có trong `.env.example` (dòng không comment) | lỗi | Chép dòng đó, kèm comment, từ `.env.example` |
+| `.env` có tên biến mà `.env.example` không có | cảnh báo | Biến cũ hay gõ sai: chuyển dòng đó thành comment |
+| `loadConfig` của vai api hoặc worker báo lỗi | lỗi | Sửa các biến được nêu, theo từng vai |
+| `TINGEE_BASE_URL` không phải host local và bật `TINGEE_ALLOW_REAL_IN_DEVELOPMENT` | cảnh báo | Xong UAT thì bỏ cờ ("Hai bẫy của `.env` local") |
+| Không kết nối được DB | lỗi | `docker compose up -d --wait` |
+| Migration của nhánh chưa áp, mới hơn migration cuối DB đã chạy | cảnh báo | `pnpm dev` tự áp khi khởi động |
+| Migration của nhánh chưa áp, cũ hơn migration cuối DB đã chạy | lỗi | Dựng lại DB `tickee` (dưới đây) |
+| DB đã chạy migration không có trong nhánh này | cảnh báo | Thường do chuyển nhánh; schema lệch thì dựng lại DB |
+| BTC còn key Tingee hiện hành không phải merchant demo | cảnh báo | Đổi sang key merchant demo (trang Tài khoản nhận tiền › Thay key) |
+
+Có lỗi thì thoát 1 và `pnpm dev` dừng trước khi mở TUI; chỉ cảnh báo thì in rồi thoát 0; không có gì thì in một dòng
+"Môi trường dev ổn".
+
+Sau khi chuyển sang nhánh có migration mới: khởi động lại `pnpm dev` (tự migrate lúc khởi động), hoặc chạy
+`pnpm --filter @tickee/api build && pnpm --filter @tickee/api db:migrate`. Repo không dùng git hook để tự migrate khi
+chuyển nhánh: hook phải bật trên từng máy, và migrate lúc `pnpm dev` đang chạy thì đua với worker.
+
+Drizzle bỏ qua migration âm thầm: migrator của Drizzle không so từng file mà chỉ áp migration có `when` (trong
+`apps/api/drizzle/meta/_journal.json`) mới hơn `created_at` lớn nhất của `drizzle.__drizzle_migrations`. Hay gặp khi
+chuyển giữa hai nhánh cùng thêm migration: DB đã chạy migration (mới hơn) của nhánh A, sang nhánh B thì migration (cũ
+hơn) của B không bao giờ được áp, `pnpm dev` vẫn khởi động rồi lỗi ở câu SQL đầu tiên chạm bảng mới. `dev:check` báo lỗi
+này kèm tag. Sửa bằng cách dựng lại DB `tickee` như `docker/postgres/init.sql` (mất dữ liệu local của DB này;
+`tickee_test`, `tickee_e2e` và MinIO giữ nguyên). Tắt `pnpm dev` trước:
+
+```sh
+docker compose exec -T postgres psql -U postgres -v ON_ERROR_STOP=1 \
+  -c 'DROP DATABASE tickee WITH (FORCE)' -c 'CREATE DATABASE tickee OWNER tickee_migrator'
+docker compose exec -T postgres psql -U postgres -d tickee -v ON_ERROR_STOP=1 \
+  -c 'REVOKE CREATE ON SCHEMA public FROM PUBLIC' -c 'REVOKE ALL ON DATABASE tickee FROM PUBLIC' \
+  -c 'GRANT CONNECT ON DATABASE tickee TO tickee_app'
+pnpm dev        # migrate từ đầu
+pnpm db:seed    # terminal khác
+```
+
+Dựng lại mọi thứ (cả `tickee_test` và MinIO): `docker compose down -v` rồi `docker compose up -d --wait`.
 
 ### Ảnh Sự kiện ở local (MinIO)
 
@@ -98,8 +152,9 @@ và nêu tên biến thiếu.
   Cố ý gọi Tingee thật từ máy dev (vd. thử UAT qua đường hầm cho E3-3, để Tingee gửi IPN tới URL IPN dựng từ
   `API_PUBLIC_URL`) thì đặt thêm `TINGEE_ALLOW_REAL_IN_DEVELOPMENT=true`. Khi đó dùng key của merchant UAT thật (key
   demo chỉ fake hiểu) và tắt `TINGEE_ORDER_STATUS_QUERY` (API tra đơn mới có hợp đồng tạm mà chỉ fake hiểu).
-  `API_PUBLIC_URL` đặt URL `https:` của đường hầm thì api log `warn` `node_env_not_production`, đúng dự kiến. Xong thì
-  bỏ cờ. Cờ chỉ có tác dụng ở `development`: `test` không áp luật này, `production` bỏ qua cờ (luật https vẫn áp).
+  `API_PUBLIC_URL` đặt URL `https:` của đường hầm thì api log `warn` `node_env_not_production`, đúng dự kiến. Trong lúc
+  cờ bật, `pnpm dev:check` in cảnh báo kèm host Tingee ở mỗi lần `pnpm dev`. Xong thì bỏ cờ (chuyển dòng thành comment)
+  và trả `TINGEE_BASE_URL` về `http://localhost:4010`. Cờ chỉ có tác dụng ở `development`: `test` không áp luật này, `production` bỏ qua cờ (luật https vẫn áp).
 - **Không bao giờ đổi giá trị của một phiên bản khóa đã dùng** trong `TINGEE_CREDENTIAL_KEYS` và `TICKET_QR_KEYS` (vd.
   `v1:<giá trị A>` thành `v1:<giá trị B>`), cũng không gỡ phiên bản còn dữ liệu dùng. Muốn đổi khóa thì thêm
   `v<k+1>:<khóa mới>` (`openssl rand -base64 32`) và giữ khóa cũ: dữ liệu mới dùng khóa mới, dữ liệu cũ vẫn đọc bằng khóa
@@ -189,6 +244,27 @@ demo): chép "URL IPN" ở trang Tài khoản nhận tiền của BTC đó, dán
 Tingee, mỗi merchant có một Đường dẫn IPN: api trả ACK thì fake nhớ URL đó cho merchant (Đơn sau điền sẵn) tới khi fake
 khởi động lại. IPN của Đơn thuộc BTC khác gửi vào URL này thì api chỉ lưu và vẫn trả 200: trang giả vẫn về Trang Đơn
 nhưng Đơn còn chờ thanh toán. Khi đó dán URL IPN của đúng BTC rồi bấm lại.
+
+### Giới hạn hay chạm khi kiểm tay
+
+Các giới hạn dưới đây đếm trong bảng của DB (không có biến env đè), nên kiểm tay lặp lại vài lần là chạm. Gỡ ở local bằng
+cách xóa dòng trong bảng đếm của DB `tickee`:
+
+```sh
+docker compose exec postgres psql -U postgres -d tickee -c "DELETE FROM otp_send_events; DELETE FROM otp_verify_failures"
+```
+
+| Giới hạn | Bảng đếm | Gỡ ở local (`-c "…"`) |
+|---|---|---|
+| Gửi mã OTP: 1 lần mỗi 60 giây và 5 lần mỗi giờ cho mỗi email, 20 lần mỗi giờ cho mỗi IP | `otp_send_events` | `DELETE FROM otp_send_events` |
+| Nhập sai mã OTP quá 15 lần trong 24 giờ: email bị khóa cả gửi lẫn xác minh (`OTP_LOCKED`) | `otp_verify_failures` | `DELETE FROM otp_verify_failures` |
+| Bắt đầu đăng nhập Google: 60 lần mỗi giờ cho mỗi IP | `google_start_events` | `DELETE FROM google_start_events` |
+| Sai TOTP (hoặc mã khôi phục) 5 lần liên tiếp: khóa xác minh 15 phút | `totp_verify_failures` | `DELETE FROM totp_verify_failures` |
+| Tạo Đơn: 10 lần mỗi tài khoản và 600 lần mỗi IP trong 10 phút (`ORDER_RATE_LIMITED`) | `order_create_attempts` | `DELETE FROM order_create_attempts` |
+| Tra check-in: 60 lần mỗi tài khoản và 600 lần mỗi IP trong 10 phút | `checkin_lookup_attempts` | `DELETE FROM checkin_lookup_attempts` |
+| Presign ảnh Sự kiện: 50 lần mỗi BTC và 100 lần mỗi tài khoản trong 24 giờ (`EVENT_IMAGE_RATE_LIMITED`) | `event_image_presigns` | `DELETE FROM event_image_presigns` |
+| Lời mời Admin: 20 lời mời mỗi BTC trong 24 giờ, kể cả lời mời đã thu hồi (`INVITATION_LIMIT_REACHED`) | `organization_invitations` | `UPDATE organization_invitations SET created_at = created_at - interval '1 day'` (giữ lời mời, chỉ đẩy giờ tạo ra khỏi cửa sổ) |
+| Mỗi Người mua chỉ có một Đơn chờ thanh toán cho mỗi Sự kiện (`PENDING_ORDER_EXISTS`) | `orders` | Không có bộ đếm: bấm "Hết hạn" hoặc "Hủy" trên trang thanh toán giả của Tingee fake, hoặc chờ Đơn hết hạn |
 
 ### Chạy từ bản build
 
@@ -325,6 +401,16 @@ Google, scope `drive.file` (Tickee chỉ đọc/ghi file do chính Tickee tạo;
 mọi Đơn `paid`/`review`/`cancelled`/`refunded`, rồi kết nối chuyển "Đã kết nối". Refresh token lưu mã hóa bằng
 `GOOGLE_SHEETS_TOKEN_KEYS`. "Ngắt kết nối" xóa token, Sheet giữ nguyên trong Drive.
 
+Ở local, Google fake là mặc định: `pnpm dev` chạy Google fake (`dev:google`, cổng 4020) và `.env.example` trỏ ba URL
+Google vào đó, nên "Kết nối Google Sheets" chạy ngay với client giữ chỗ của `.env.example`. Fake tự đồng ý, worker tạo
+spreadsheet trong bộ nhớ của fake, link "Mở Google Sheet" mở trang xem ô của fake. Thử mất quyền, lỗi của Google hay BTC
+sửa Sheet: "Điều khiển Google fake" dưới đây. Không có lời gọi nào tới Google thật.
+
+Sang Google thật (kiểm với OAuth client thật: đích E6-1): làm bốn bước dưới đây, rồi trong `.env` để trống giá trị ba biến
+`GOOGLE_OAUTH_AUTHORIZE_URL`, `GOOGLE_OAUTH_TOKEN_URL`, `GOOGLE_SHEETS_API_URL` (trống = endpoint thật của Google; giữ tên
+biến để `pnpm dev:check` không báo thiếu) và khởi động lại `pnpm dev`. Muốn về fake thì đặt lại ba giá trị của
+`.env.example`.
+
 1. Google Cloud Console → APIs & Services: bật **Google Sheets API** cho project (Library). OAuth consent screen như mục
    trên; thêm scope `.../auth/drive.file`. Chế độ **Testing** chỉ để thử ở local: chỉ Test users đồng ý được và refresh
    token hết hạn sau 7 ngày (kết nối thành "Mất quyền"). Staging/production phải đặt Publishing status của consent screen
@@ -340,10 +426,10 @@ mọi Đơn `paid`/`review`/`cancelled`/`refunded`, rồi kết nối chuyển "
 4. Mở một Sự kiện → Cài đặt → "Kết nối Google Sheets", đồng ý trên Google; quay về tab Cài đặt, vài giây sau thấy "Đã
    kết nối", link "Mở Google Sheet" và giờ đồng bộ.
 
-Ba biến bắt buộc với vai api và worker; `.env.example` có giá trị giữ chỗ để khởi động được (nút kết nối chỉ chạy khi đặt
-client thật). `GOOGLE_OAUTH_AUTHORIZE_URL`, `GOOGLE_OAUTH_TOKEN_URL`, `GOOGLE_SHEETS_API_URL` mặc định là endpoint thật của
-Google; test và stack e2e (`pnpm --filter @tickee/api e2e:stack`) trỏ vào Google fake (`apps/api/test/google-fake`, tự
-đồng ý). Google lỗi tạm thời (429, 5xx, timeout) hoặc lỗi cấu hình phía Tickee (`invalid_client`/`unauthorized_client`,
+Ba biến bắt buộc với vai api và worker; `.env.example` có giá trị giữ chỗ, dùng được với Google fake (Google thật cần
+client thật). `GOOGLE_OAUTH_AUTHORIZE_URL`, `GOOGLE_OAUTH_TOKEN_URL`, `GOOGLE_SHEETS_API_URL` thiếu hoặc trống là endpoint
+thật của Google; `.env.example`, test và stack e2e (`pnpm --filter @tickee/api e2e:stack`) trỏ vào Google fake
+(`apps/api/test/google-fake`, tự đồng ý). Google lỗi tạm thời (429, 5xx, timeout) hoặc lỗi cấu hình phía Tickee (`invalid_client`/`unauthorized_client`,
 Sheets API chưa bật: `SERVICE_DISABLED`/`accessNotConfigured`) thì kết nối "Lỗi, đang thử lại" và worker thử lại có
 backoff, hết lượt thì job vào dead-letter (cảnh báo vận hành tự báo; sửa cấu hình rồi requeue từ `/admin`); mất quyền
 (`invalid_grant`, các 401/403 khác) thì "Mất quyền", không thử lại.
@@ -358,6 +444,45 @@ lại toàn bộ Đơn. Tickee không bao giờ gọi endpoint revoke của Goog
 Ghi chú vận hành: Google giữ tối đa 100 refresh token còn hiệu lực cho mỗi tài khoản Google trên mỗi OAuth client; cấp
 token thứ 101 (vd. một người kết nối hơn 100 Sự kiện, hay kết nối lại nhiều lần) thì token cũ nhất hết hiệu lực. Kết nối
 dùng token đó nhận `invalid_grant` ở lần ghi kế và đi đúng đường "Mất quyền" → banner + email → "Kết nối lại" ở trên.
+
+### Điều khiển Google fake
+
+Google fake có cổng điều khiển JSON riêng ở `http://127.0.0.1:4021` (`apps/api/test/google-fake/control.ts`), chỉ nghe
+127.0.0.1, ở cả `pnpm dev` (task `dev:google`) lẫn `pnpm --filter @tickee/api e2e:stack`. Cổng 4020 của fake chỉ có các
+đường Google thật có. Mỗi lệnh điều khiển ghi một dòng `điều khiển: …` vào log của `dev:google` (TUI) hay
+`google-fake.log` của stack e2e. Fake giữ mọi thứ trong bộ nhớ: tắt `pnpm dev` là mất spreadsheet và token, kết nối cũ
+thành "Mất quyền" ở lần ghi kế tiếp (refresh token lạ → `invalid_grant`); "Kết nối lại" để tạo Sheet mới.
+
+| Route | Body (JSON) | Tác dụng |
+|---|---|---|
+| `GET /state` | | `consent`, `account`, số phản hồi đang chờ (`pending.token`, `.refresh`, `.sheets`), các spreadsheet (id, tiêu đề, URL xem, tab, số dòng). Không trả token. |
+| `POST /consent` | `{"value":"deny"}` hoặc `"allow"` | Màn đồng ý từ chối (`access_denied`) hay tự đồng ý (mặc định). |
+| `POST /account` | `{"value":"btc@vidu.vn"}` hoặc `null` | Tài khoản Google của các lần đồng ý sau: grant cùng tài khoản thấy Sheet của nhau (Story 6.6). |
+| `POST /replies/token`, `POST /replies/refresh` | `{"replies":[…]}` | Nối phản hồi cho các lần đổi `code` / refresh kế tiếp: `invalid_grant`, `invalid_client`, `unauthorized_client`, `server_error`, `rate_limited`, `no_refresh_token`, `hang`, hoặc `{"status":503,"body":{…}}`. |
+| `POST /replies/sheets` | `{"replies":[…]}` | Nối phản hồi cho các lời gọi Sheets kế tiếp: `{"status":429}`, `{"status":403,"body":{…}}`, `hang`, `pass` (lời gọi đó chạy như thường). |
+| `POST /revoke-all` | | Người cấp thu hồi quyền: mọi refresh token và access token đã cấp hết hiệu lực. |
+| `POST /reset` | | Xóa hàng chờ phản hồi, đặt lại `consent` và `account`. Giữ token và spreadsheet. |
+| `GET /spreadsheets/:id/values?tab=<tên>` | | Ô của tab (mặc định tab đầu), bỏ dòng trống ở cuối. |
+| `POST /spreadsheets/:id/<thao tác>` | như hàm cùng tên của fake | BTC sửa Sheet, chỉ số đếm từ 0, trên tab đầu, `count` từ 1 tới 1000: `delete`, `insert-rows {row, count?}`, `delete-rows {row, count?}`, `set-cell {row, column, value}`, `insert-columns {column, count?}`, `delete-column {column}`, `move-column {from, to}`, `sort-rows {column, direction}` (`asc`/`desc`, dòng 2 trở đi), `rename-tab {sheetId, title}`, `add-tab {title}`, `delete-tab {sheetId}`. |
+
+Lỗi trả JSON `{ "error": … }`: đường lạ → 404; body không phải JSON hay sai dạng → 400 kèm lý do; spreadsheet, tab hay
+`sheetId` lạ → 404; chỉ số ngoài lưới → 400.
+
+```sh
+C=http://127.0.0.1:4021   # cùng cổng cho `pnpm dev` và `e2e:stack`
+curl -s $C/state
+# Mất quyền (Story 6.6): thu hồi, rồi một Đơn mới được trả tiền → kết nối "Mất quyền", banner ở dashboard, email
+curl -s -X POST $C/revoke-all
+# Google trả 429 cho lời gọi Sheets kế tiếp (worker thử lại có backoff)
+curl -s -X POST $C/replies/sheets -H 'content-type: application/json' -d '{"replies":[{"status":429}]}'
+# Người dùng bấm "Hủy" ở màn đồng ý
+curl -s -X POST $C/consent -H 'content-type: application/json' -d '{"value":"deny"}'
+# BTC chèn một cột trước cột B, rồi sắp các dòng theo cột A giảm dần (ID lấy từ /state)
+ID=<spreadsheetId>
+curl -s -X POST $C/spreadsheets/$ID/insert-columns -H 'content-type: application/json' -d '{"column":1}'
+curl -s -X POST $C/spreadsheets/$ID/sort-rows -H 'content-type: application/json' -d '{"column":0,"direction":"desc"}'
+curl -s $C/spreadsheets/$ID/values
+```
 
 ### Quản trị Tingee (`/admin`)
 
@@ -563,7 +688,8 @@ trên `ios-webkit` và `android-chromium`: đăng nhập OTP (`/tickets` → mã
 Thành công qua SSE trong ≤ 3 giây → email Vé). Sự kiện của test do BTC demo tạo và mở bán qua API thật lúc bắt đầu.
 
 - Điều kiện: `docker compose up -d postgres mailpit` (thiếu dịch vụ nào thì dừng trước khi chạy test và nêu tên dịch
-  vụ đó), và **tắt `pnpm dev`**: bộ này không dùng lại server đang chạy, cổng 3000, 3001 hay 4010 bận thì báo lỗi.
+  vụ đó), và **tắt `pnpm dev`**: bộ này không dùng lại server đang chạy, cổng 3000, 3001, 4010, 4020 hay 4021 bận thì
+  báo lỗi.
 - Không cần `.env` hay bước tay nào: env lấy từ `.env.example`, chỉ đè `NODE_ENV=test` và URL DB.
 - DB riêng `tickee_e2e`: mỗi lượt xóa và tạo lại bằng superuser Postgres (mặc định `postgres:postgres@localhost:5432`,
   như `docker-compose.yml` và CI), rồi migrate và `db:seed`. `E2E_POSTGRES_SUPERUSER_URL` chỉ để đổi user/mật khẩu của
@@ -573,7 +699,8 @@ Thành công qua SSE trong ≤ 3 giây → email Vé). Sự kiện của test do
   upload thư mục này khi test lỗi.
 - Chỉ dựng stack (không web, không test) để thử bằng tay: `pnpm --filter @tickee/api e2e:stack` (cần `apps/api/dist`;
   log ở `apps/api/test-results/e2e-stack/`, Ctrl+C để tắt). Stack chạy thêm Google fake ở cổng 4020 (Story 6.4): "Kết
-  nối Google Sheets" tự đồng ý, link "Mở Google Sheet" mở trang xem ô của fake.
+  nối Google Sheets" tự đồng ý, link "Mở Google Sheet" mở trang xem ô của fake. Cổng điều khiển 4021 của Google fake
+  (E6-7) dùng như ở `pnpm dev` (xem "Điều khiển Google fake").
 
 ### Biến build của web
 

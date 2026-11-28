@@ -37,6 +37,11 @@
       "cache": false,
       "persistent": true
     },
+    "@tickee/api#dev:google": {
+      "dependsOn": ["^build"],
+      "cache": false,
+      "persistent": true
+    },
     "typecheck": {
       "dependsOn": ["^build"]
     },
