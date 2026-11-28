@@ -29,7 +29,7 @@
 # - Build (bmad-build) reviews inside its own run, then _bmad/custom/bmad-build.toml sets the story 'done' on the story branch (same PR)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 10-28-2026 14:52
-last_updated: 11-28-2026 22:06
+last_updated: 11-29-2026 00:18
 project: tickee
 project_key: NOKEY
 tracking_system: file-system
@@ -634,8 +634,13 @@ action_items:
       động hoặc chuyển nhánh; README ghi các giới hạn hay chạm khi kiểm tay (retro
       G4, G5)"
     owner: "Mason"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-5-retro-2026-11-26.md"
+    note: "Xong qua _bmad-output/implementation-artifacts/spec-epic-6-e6-7-moi-truong-dev.md (29/11/2026, gộp với E6-7): .env về Tingee fake (Mason
+      chốt 28/11, trả lời câu hỏi mở 6 của retro Epic 6); retire key Tingee thật của BTC
+      test ở DB local; pnpm dev migrate khi khởi động, pnpm dev:check báo migration chưa
+      áp hay bị Drizzle bỏ qua sau khi chuyển nhánh (không dùng git hook); README mục
+      Giới hạn hay chạm khi kiểm tay."
   - id: "epic-6-retro-e6-1-kiem-google-that"
     epic: 6
     action: "E6-1 (trước kết nối Sheets thật đầu tiên, chậm nhất trước Closed Beta;
@@ -722,5 +727,6 @@ action_items:
       biến khớp .env.example, migration đã áp); điều khiển Google fake từ ngoài khi
       chạy e2e:stack; track .claude/launch.json (retro G3)"
     owner: "Mason"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-6-retro-2026-11-28.md"
+    note: "Xong qua _bmad-output/implementation-artifacts/spec-epic-6-e6-7-moi-truong-dev.md (29/11/2026)."
