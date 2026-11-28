@@ -31,7 +31,7 @@ export const organizations = pgTable(
      * hành bị Tingee từ chối vì hết Token (`token`), merchant bị khóa (`tingee_disabled`), key không còn dùng được
      * (`credential_invalid`), key chưa được cấp quyền "Cổng thanh toán" (`gateway_permission_missing`) hoặc VA của tài
      * khoản mặc định chưa dùng được với Cổng thanh toán (`payout_account_not_allowed`, Story 4.2-d); mọi Hạng vé > 0đ
-     * "Tạm ngừng bán" (`ordering.sellability`). Bật/tắt bằng compare-and-set (`payment-service.ts`).
+     * "Tạm ngừng bán" (`ordering.sellability`). Bật/tắt bằng compare-and-set (`payment-service-flag.ts`).
      */
     paymentServiceStatus: text('payment_service_status', { enum: ['active', 'suspended'] })
       .notNull()

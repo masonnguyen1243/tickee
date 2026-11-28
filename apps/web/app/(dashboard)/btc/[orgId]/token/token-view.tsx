@@ -70,9 +70,11 @@ import {
 } from '@/lib/organizer/token';
 
 /*
- * Trang Token (Story 4.5-a, FR-34), Owner và Admin. Mỗi lần mở trang api đọc số dư và hạn mức từ Tingee một lần (không
- * lưu); trang không tự đọc lại (không chu kỳ, không khi focus hay có mạng lại), chỉ khi bấm "Tải lại"/"Thử lại", và rời
- * trang thì bỏ số đã đọc. Các trạng thái: đang tải → skeleton; đọc được → `stat-card` "Token khả dụng", hai `card` sáng
+ * Trang Token (Story 4.5-a, FR-34), Owner và Admin. Mỗi lần mở trang gọi api một lần; api đọc số dư và hạn mức từ
+ * Tingee (không lưu; các lần xem cùng BTC, cùng credential dùng chung lời gọi Tingee đang chạy và kết quả của nó thêm 5
+ * giây sau khi lời gọi xong, nên "Đọc lúc" có thể là giờ của một lần đọc trước). Trang không tự đọc lại (không chu kỳ,
+ * không khi focus hay có mạng lại), chỉ khi bấm "Tải lại"/"Thử lại", và rời trang thì bỏ số đã đọc. Các trạng thái:
+ * đang tải → skeleton; đọc được → `stat-card` "Token khả dụng", hai `card` sáng
  * "Số dư" và "Hạn mức trả sau", "Đọc lúc {HH:mm:ss}" + "Tải lại"; chưa đọc được → "Chưa đọc được số dư" + "Thử lại";
  * chưa có tài khoản nhận tiền mặc định → `empty-state` theo vai. Khối "Mua thêm Token" hiện ở mọi trạng thái đã tải
  * (kể cả chưa đọc được): Owner có link portal Tingee (tab mới), Admin thấy "Chỉ Owner mua thêm Token.". Lỗi của chính
@@ -305,8 +307,9 @@ export function TokenView() {
   const query = useQuery({
     queryKey: tokenQueryKey(orgId),
     queryFn: ({ signal }) => fetchToken(orgId, signal),
-    // Một lần đọc mỗi lần mở trang; chỉ đọc lại khi người dùng bấm (không tự thử lại: mỗi lần đọc là một lời gọi
-    // Tingee). Rời trang thì bỏ số (không giữ trong cache).
+    // Một lần đọc mỗi lần mở trang; chỉ đọc lại khi người dùng bấm (không tự thử lại: mỗi lần đọc gọi api một lần, api
+    // có thể dùng lại lời gọi Tingee đang chạy hay kết quả chưa quá 5 giây). Rời trang thì bỏ số (không giữ trong
+    // cache).
     retry: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,

@@ -543,7 +543,12 @@ action_items:
     ref: "_bmad-output/implementation-artifacts/epic-4-retro-2026-11-20.md"
     note: "Hạn cứng (28/11/2026, E6-6, retro Epic 6 G2): tách payment-service.ts,
       review-queue.tsx, contracts/organizer.ts trước Story 7.1, thay cho điều kiện
-      \"trước story đầu tiên chạm lại\". Các phần khác giữ hạn cũ"
+      \"trước story đầu tiên chạm lại\". Các phần khác giữ hạn cũ. Tách file (28/11/2026,
+      _bmad-output/implementation-artifacts/spec-epic-4-e4-10-tach-file.md): xong payment-service.ts,
+      review-queue.tsx, contracts/organizer.ts.
+      F3 (Mason chốt 28/11/2026): tách organizer/payout-account.service.ts, su-kien/ticket-types-editor.tsx,
+      su-kien/purchase-form-editor.tsx trước story đầu tiên mở rộng file đó. Còn mở:
+      phần test, defineCronQueue, F2, F5"
   - id: "epic-4-retro-e4-11-no-nho-tu-deferred-work"
     epic: 4
     action: "E4-11 (trước Closed Beta): nợ nhỏ gom từ deferred-work.md ở E4-8 (test

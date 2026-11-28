@@ -1470,7 +1470,7 @@ So that tôi nạp thêm trước khi Sự kiện bị Tạm ngừng bán.
 
 **Given** trang Token
 **When** Owner hoặc Admin mở
-**Then** số dư và hạn mức âm hoặc trả sau đọc trực tiếp từ Tingee mỗi lần xem qua adapter bằng credential của BTC (timeout 3 giây), không lưu; lỗi hiện "Chưa đọc được số dư" (FR-34, AD-32)
+**Then** số dư và hạn mức âm hoặc trả sau đọc trực tiếp từ Tingee qua adapter bằng credential của BTC (timeout 3 giây), không lưu; các lần xem cùng BTC, cùng credential dùng chung lời gọi đang chạy và kết quả của nó thêm 5 giây sau khi lời gọi xong (chỉ trong bộ nhớ tiến trình); lỗi hiện "Chưa đọc được số dư" (FR-34, AD-32)
 **And** Admin chỉ xem; nút đặt ngưỡng và "mua thêm Token" chỉ hiện với Owner (FR-4)
 
 **Given** tôi là Owner

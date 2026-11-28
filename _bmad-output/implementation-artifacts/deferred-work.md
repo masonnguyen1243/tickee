@@ -1197,6 +1197,7 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   summary: E2E `apps/web/e2e/event-image.spec.ts:346` › "presign bị giới hạn (429 EVENT_IMAGE_RATE_LIMITED)…" chập chờn: dòng 376 đọc `puts` ngay sau khi preview đổi `src` sang `blob:`, lúc PUT có thể chưa được mock ghi nhận. Sửa: `await expect.poll(() => puts.map((p) => p.key)).toEqual([...])` như dòng 224.
   evidence: Kiểm chứng 5.1 (22/11/2026): cả bộ e2e 1133 pass, 1 fail ở ca này (android-chromium); chạy riêng ca này 16 lần (`--repeat-each=8`) fail 1. Story 5.1 không chạm file ảnh Sự kiện; test có từ 4.7-d (`4aec00a`).
   story: E2-8
+- Gặp lại (28/11/2026, E4-10): hai lượt `pnpm test:e2e` của lượt tách file (trước và sau patch review) đều 1437 xanh, 1 đỏ ở ca này (android-chromium, dòng 376); mỗi lần chạy lại riêng spec `--repeat-each=3`: 108/108 xanh. E4-10 không chạm code ảnh Sự kiện.
 
 ## Deferred from: tách phạm vi Story 5.2 khi build (2026-11-23)
 
