@@ -1345,6 +1345,7 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   summary: `pnpm dev` không chạy Google fake, và `.env.example` để ba URL Google trỏ vào Google thật. Bấm "Kết nối Google Sheets" ở local với client giữ chỗ thì dừng ở trang lỗi `invalid_client` của Google. Cân nhắc thêm `dev:google` (Google fake ở cổng cố định, như `dev:tingee`) và trỏ `.env.example` vào đó, để Google thật là lựa chọn bật thêm.
   evidence: Review 6.4 (Triage #48). `apps/api/test/e2e-stack/main.ts` đã khởi Google fake ở cổng 4020; `startGoogleFake` nhận cổng cố định.
   story: E5-7
+- Đã xử lý (29/11/2026, E6-7 + E5-7): mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-epic-6-e6-7-moi-truong-dev.md` (`dev:google`, Google fake ở 4020 trong `pnpm dev`, `.env.example` trỏ ba URL Google vào fake). Bằng chứng: `package.json:9`, `.env.example:86`, `apps/api/test/google-fake/main.ts:47`.
 - source_spec: `_bmad-output/implementation-artifacts/spec-6-4-ket-noi-google-sheets.md`
   summary: Sheet chứa tên, email, SĐT và câu trả lời form của người mua, nằm trong Google Drive của người cấp, ngoài tầm Tickee thu hồi. Xóa tài khoản theo AD-24 (`flows.deleteAccount`) phải chạm tới dòng của người đó trên Sheet (enqueue `sheet_row_changed`, như epic context ghi cho 7.6); cân nhắc thêm câu báo cho BTC lúc kết nối.
   evidence: Review 6.4 (Triage #52). `epic-6-context.md` › Epic sau › 7.6: "Handler ẩn danh enqueue `sheet_row_changed`".

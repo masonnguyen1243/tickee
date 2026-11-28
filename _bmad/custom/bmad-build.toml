@@ -153,7 +153,11 @@ Chạy mục này đầu tiên, trước hai mục dưới. Đây là lần dừ
    thủ công", "kiểm tay", "thử tay", "điện thoại thật" hay "thiết bị thật". Đối chiếu với `## Implementation Notes`,
    kết quả review và những gì đã chạy trong lượt này. Mục chưa có bằng chứng đã kiểm (ghi "Chưa làm", "chưa thử tay",
    hoặc không nhắc tới) là mục chưa làm. Không có mục chưa làm thì sang mục kế tiếp.
-3. Có mục chưa làm: hỏi người dùng đúng một câu, liệt kê từng mục (trích nguyên văn) với hai lựa chọn:
+3. Có mục chưa làm: trước khi hỏi, chạy `pnpm dev:check` ở gốc repo (Retro Epic 6 G3, E6-7) nếu mục nào cần `pnpm dev`
+   hay stack local. Có lỗi (thiếu biến `.env`, migration bị Drizzle bỏ qua, DB chưa chạy…) thì sửa ngay như một bước cài
+   đặt local, theo cách sửa script in ra và README › "Kiểm môi trường (`pnpm dev:check`)", rồi chạy lại tới khi qua;
+   không đề xuất Hoãn vì lý do đó (luật "Hoãn và khuyến nghị" trong persistent facts). Sửa `.env` thì không in giá trị.
+   Rồi hỏi người dùng đúng một câu, liệt kê từng mục (trích nguyên văn) với hai lựa chọn:
    - **Kiểm ngay**: người dùng kiểm, hoặc agent kiểm khi làm được trên stack local (vd. Playwright, trình duyệt).
    - **Hoãn**: kèm đích; agent đề xuất đích và nêu các bước cần để kiểm ngay. Mục đã hoãn một lần không hoãn sang
      story kế, chỉ sang action item lo điều kiện còn thiếu (luật "Hoãn và khuyến nghị" trong persistent facts).

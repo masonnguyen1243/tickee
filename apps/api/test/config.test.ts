@@ -869,6 +869,9 @@ describe('siết cấu hình production (Story 4.7-b)', () => {
         'BETTER_AUTH_SECRET',
         'GOOGLE_CLIENT_ID',
         'GOOGLE_CLIENT_SECRET',
+        'GOOGLE_OAUTH_AUTHORIZE_URL',
+        'GOOGLE_OAUTH_TOKEN_URL',
+        'GOOGLE_SHEETS_API_URL',
         'GOOGLE_SHEETS_CLIENT_ID',
         'GOOGLE_SHEETS_CLIENT_SECRET',
         'GOOGLE_SHEETS_TOKEN_KEYS',
@@ -881,8 +884,12 @@ describe('siết cấu hình production (Story 4.7-b)', () => {
         'TINGEE_CREDENTIAL_KEYS',
         'WEB_ORIGIN',
       ],
-      // E4-3: `.env.example` để trống người nhận cảnh báo và bật Đối soát bù (hợp đồng tạm).
+      // E4-3: `.env.example` để trống người nhận cảnh báo và bật Đối soát bù (hợp đồng tạm). E6-7: ba URL Google trỏ
+      // Google fake (http).
       worker: [
+        'GOOGLE_OAUTH_AUTHORIZE_URL',
+        'GOOGLE_OAUTH_TOKEN_URL',
+        'GOOGLE_SHEETS_API_URL',
         'GOOGLE_SHEETS_CLIENT_ID',
         'GOOGLE_SHEETS_CLIENT_SECRET',
         'GOOGLE_SHEETS_TOKEN_KEYS',

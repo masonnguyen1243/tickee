@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseEnv } from 'node:util';
 import pg from 'pg';
 import { runDevSeed } from '../dev-seed/seed.js';
+import { startGoogleFakeControl, type GoogleFakeControl } from '../google-fake/control.js';
 import { startGoogleFake, type GoogleFake } from '../google-fake/server.js';
 import { fakeDemoMerchants } from '../tingee-fake/demo-merchants.js';
 import { startTingeeFake, type TingeeFake } from '../tingee-fake/server.js';
@@ -14,11 +15,13 @@ import { describeExit, LogSink, startChild, type Child } from './children.js';
 /*
  * Stack cho Playwright full-stack (Story 4.7-c, `apps/web/playwright.fullstack.config.ts`):
  * `pnpm --filter @tickee/api e2e:stack`. Theo thứ tự:
- *   1. kiểm Postgres, Mailpit và cổng api/Tingee fake còn trống (thiếu gì thì dừng, nêu tên dịch vụ);
+ *   1. kiểm Postgres, Mailpit và cổng api, Tingee fake, Google fake (cả cổng điều khiển) còn trống (thiếu gì thì dừng,
+ *      nêu tên dịch vụ);
  *   2. tạo lại DB `tickee_e2e` từ đầu bằng superuser Postgres, cấp quyền như `docker/postgres/init.sql`;
  *   3. migrate bằng `tickee_migrator` (`runMigrations` của bản build `dist/`);
  *   4. `db:seed` (BTC demo đã duyệt, có key và tài khoản nhận tiền trỏ vào Tingee fake);
- *   5. Tingee fake và Google fake (Story 6.4, Google Sheets; trong tiến trình này), worker và api (`node dist/main.js`,
+ *   5. Tingee fake và Google fake (Story 6.4, Google Sheets; trong tiến trình này) kèm cổng điều khiển JSON của Google
+ *      fake (E6-7, `GOOGLE_FAKE_CONTROL_PORT`, README › "Điều khiển Google fake"), worker và api (`node dist/main.js`,
  *      `APP_ROLE=worker|api`).
  * `SIGTERM`/`SIGINT` tắt hết. Không đụng DB `tickee` hay `tickee_test`: tên DB là hằng, không đọc từ env.
  *
@@ -50,6 +53,8 @@ const READY_TIMEOUT_MS = 120_000;
 /** Cổng của Google fake (Story 6.4): cố định để URL Google trong env của api/worker biết trước. */
 const GOOGLE_FAKE_PORT = 4020;
 const GOOGLE_FAKE_ORIGIN = `http://127.0.0.1:${GOOGLE_FAKE_PORT}`;
+/** Cổng điều khiển của Google fake (E6-7, `google-fake/control.ts`): cùng cổng với `dev:google` của `pnpm dev`. */
+const GOOGLE_FAKE_CONTROL_PORT = 4021;
 
 /** Lỗi dừng stack trước khi chạy test: chỉ in `message` (không stack trace, không chuỗi kết nối). */
 class StackError extends Error {}
@@ -145,6 +150,7 @@ async function checkPrerequisites(env: StackEnv): Promise<void> {
     ['api', portOf(env, 'API_PUBLIC_URL')],
     ['Tingee fake', portOf(env, 'TINGEE_BASE_URL')],
     ['Google fake', GOOGLE_FAKE_PORT],
+    ['điều khiển Google fake', GOOGLE_FAKE_CONTROL_PORT],
   ];
   const problems = await Promise.all([
     postgresProblem(),
@@ -240,6 +246,7 @@ async function main(): Promise<void> {
   const children: Child[] = [];
   let fake: TingeeFake | null = null;
   let google: GoogleFake | null = null;
+  let googleControl: GoogleFakeControl | null = null;
   let stopping = false;
 
   const shutdown = async (exitCode: number): Promise<void> => {
@@ -247,6 +254,7 @@ async function main(): Promise<void> {
     stopping = true;
     await Promise.all(children.map((child) => child.stop()));
     await fake?.close().catch(() => undefined);
+    await googleControl?.close().catch(() => undefined);
     await google?.close().catch(() => undefined);
     await Promise.all([...sinks, log].map((s) => s.close()));
     process.exit(exitCode);
@@ -284,6 +292,10 @@ async function main(): Promise<void> {
       host: '127.0.0.1',
       log: (line) => googleLog.line(line),
     });
+    googleControl = await startGoogleFakeControl(google, {
+      port: GOOGLE_FAKE_CONTROL_PORT,
+      log: (line) => googleLog.line(line),
+    });
     for (const role of ['worker', 'api'] as const) {
       const child = startChild(role, ['dist/main.js'], {
         cwd: API_DIR,
@@ -299,7 +311,8 @@ async function main(): Promise<void> {
     }
     if (await waitForApi(env)) {
       log.line(
-        `Sẵn sàng: api ${env.API_PUBLIC_URL}, Tingee fake ${fake.url}, Google fake ${google.url}, DB ${E2E_DATABASE}, ` +
+        `Sẵn sàng: api ${env.API_PUBLIC_URL}, Tingee fake ${fake.url}, Google fake ${google.url} ` +
+          `(điều khiển ${googleControl.url}), DB ${E2E_DATABASE}, ` +
           `Mailpit ${MAILPIT_URL}. ` +
           `Log ở ${LOG_DIR}. Ctrl+C để tắt.`,
       );

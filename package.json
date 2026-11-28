@@ -6,7 +6,8 @@
     "node": ">=26.12.1"
   },
   "scripts": {
-    "dev": "turbo dev dev:worker dev:tingee --ui=tui",
+    "dev": "pnpm dev:check && turbo dev dev:worker dev:tingee dev:google --ui=tui",
+    "dev:check": "pnpm --filter @tickee/api dev:check",
     "build": "turbo build",
     "typecheck": "sh scripts/dev-env.sh turbo typecheck",
     "test": "sh scripts/dev-env.sh turbo test",
