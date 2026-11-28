@@ -29,7 +29,7 @@
 # - Build (bmad-build) reviews inside its own run, then _bmad/custom/bmad-build.toml sets the story 'done' on the story branch (same PR)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 10-28-2026 14:52
-last_updated: 11-28-2026 18:44
+last_updated: 11-28-2026 22:06
 project: tickee
 project_key: NOKEY
 tracking_system: file-system
@@ -539,8 +539,16 @@ action_items:
       review-queue.tsx, contracts/organizer.ts; defineCronQueue chung kèm dead-letter
       cho queue cron (retro B5, C5, F2, F3)"
     owner: "Mason"
-    status: open
+    status: in-progress
     ref: "_bmad-output/implementation-artifacts/epic-4-retro-2026-11-20.md"
+    note: "Hạn cứng (28/11/2026, E6-6, retro Epic 6 G2): tách payment-service.ts,
+      review-queue.tsx, contracts/organizer.ts trước Story 7.1, thay cho điều kiện
+      \"trước story đầu tiên chạm lại\". Các phần khác giữ hạn cũ. Tách file (28/11/2026,
+      _bmad-output/implementation-artifacts/spec-epic-4-e4-10-tach-file.md): xong payment-service.ts,
+      review-queue.tsx, contracts/organizer.ts.
+      F3 (Mason chốt 28/11/2026): tách organizer/payout-account.service.ts, su-kien/ticket-types-editor.tsx,
+      su-kien/purchase-form-editor.tsx trước story đầu tiên mở rộng file đó. Còn mở:
+      phần test, defineCronQueue, F2, F5"
   - id: "epic-4-retro-e4-11-no-nho-tu-deferred-work"
     epic: 4
     action: "E4-11 (trước Closed Beta): nợ nhỏ gom từ deferred-work.md ở E4-8 (test
@@ -648,6 +656,8 @@ action_items:
     owner: "Mason"
     status: open
     ref: "_bmad-output/implementation-artifacts/epic-6-retro-2026-11-28.md"
+    note: "Quyết định luôn tạo Sheet mới sau grantor_removed đã ghi vào AC 6.6 và AD-23
+      qua đề xuất E6-3 (28/11/2026); còn code"
   - id: "epic-6-retro-e6-3-doi-chieu-spec"
     epic: 6
     action: "E6-3 (trước Story 7.1): đối chiếu spec. epics.md: AC 7.1 và 7.5 enqueue
@@ -658,8 +668,11 @@ action_items:
       AD-12 (queue), bảng email theo mô-đun, checkin_method. PRD FR-32 (retro F2,
       F3, K2, K5, K6, D1, D2, F8, F10)"
     owner: "Mason"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-6-retro-2026-11-28.md"
+    note: "Xong qua _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-28-doi-chieu-spec-epic-6.md
+      (28/11/2026). F8 giữ tên queue, ghi ngoại lệ ở AD-12; K5 xóa trắng refresh token
+      ở mọi lần auth_revoked (AC 7.6)"
   - id: "epic-6-retro-e6-4-sua-nho"
     epic: 6
     action: "E6-4 (trước Story 7.1, một PR chore): markDirty keep chèn marked_at epoch
@@ -668,8 +681,9 @@ action_items:
       nối lại trên banner bắt đầu OAuth luôn; SĐT cùng định dạng giữa danh sách, CSV
       và Sheet (retro S1, S6, S7, D3)"
     owner: "Mason"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-6-retro-2026-11-28.md"
+    note: "Xong qua _bmad-output/implementation-artifacts/spec-epic-6-e6-4-sua-nho.md (28/11/2026)"
   - id: "epic-6-retro-e6-5-no-ky-thuat"
     epic: 6
     action: "E6-5 (đặc tả cột: trước Story 7.2; còn lại: trước story đầu tiên chạm
@@ -680,6 +694,10 @@ action_items:
     owner: "Mason"
     status: open
     ref: "_bmad-output/implementation-artifacts/epic-6-retro-2026-11-28.md"
+    note: "Dời hạn (28/11/2026, Mason chốt ở E6-4): tách orders-tab.tsx trước Story 7.2,
+      cùng PR với đặc tả cột Đơn; trạng thái Google Sheets ở Cài đặt dùng useLiveResource
+      trước kết nối Sheets thật đầu tiên (cùng E6-1, E6-2), thay cho điều kiện \"trước
+      story đầu tiên chạm lại\" của hai phần này"
   - id: "epic-6-retro-e6-6-quy-trinh-build"
     epic: 6
     action: "E6-6 (trước Story 7.1): quy trình Build trong _bmad/custom/bmad-build.toml.
@@ -689,8 +707,13 @@ action_items:
       đỏ rồi xanh ghi mục hoãn giao E2-8 (ngay: free-order.test.ts Kết thúc sớm, payout-account.spec.ts:752);
       hạn cứng cho phần tách file của E4-10 (retro G1, G2, G4, G5, G6, G7)"
     owner: "Mason"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-6-retro-2026-11-28.md"
+    note: "Xong (28/11/2026): _bmad/custom/bmad-build.toml thêm luật Hoãn và khuyến
+      nghị, không né file, sửa tại chỗ cho intent_gap, cỡ spec đo wc -m ngưỡng 24.000
+      ký tự, test đỏ rồi xanh giao E2-8. deferred-work.md ghi free-order.test.ts và
+      payout-account.spec.ts:752 (E2-8), chuyển 5 chỗ kiểm Google thật sang E6-1.
+      E4-10 có hạn cứng trước Story 7.1"
   - id: "epic-6-retro-e6-7-moi-truong-dev"
     epic: 6
     action: "E6-7 (ngay, trước E6-1; mở rộng E5-7): thêm GOOGLE_SHEETS_CLIENT_ID,

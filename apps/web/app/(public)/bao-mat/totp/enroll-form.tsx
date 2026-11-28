@@ -26,6 +26,7 @@ import {
   totpErrorMessage,
 } from '@/lib/auth/totp';
 import { copyWithToast } from '@/lib/clipboard';
+import { saveBlob } from '@/lib/download';
 
 /** 409 `VALIDATION_FAILED`: đã đăng ký (lúc bắt đầu) hoặc phiên đăng ký đã hết (lúc xác nhận). */
 const isConflict = (error: unknown) =>
@@ -148,18 +149,8 @@ function RecoveryCodesStep({ codes, email, onContinue }: { codes: string[]; emai
   const checkboxId = useId();
   const [saved, setSaved] = useState(false);
 
-  const download = () => {
-    const blob = new Blob([recoveryCodesText(codes, email)], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'tickee-ma-khoi-phuc.txt';
-    document.body.append(link);
-    link.click();
-    link.remove();
-    // Thu hồi ngay sau `click()` có thể hủy tải xuống ở Safari/Firefox.
-    setTimeout(() => URL.revokeObjectURL(url), 0);
-  };
+  const download = () =>
+    saveBlob(new Blob([recoveryCodesText(codes, email)], { type: 'text/plain;charset=utf-8' }), 'tickee-ma-khoi-phuc.txt');
 
   return (
     <div className="flex flex-col gap-section">

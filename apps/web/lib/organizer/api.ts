@@ -40,7 +40,7 @@ export const payoutAccountQueryKey = (orgId: string) => ['organizer', 'payout-ac
  */
 export const payoutAccountOptionsQueryKey = (orgId: string, credentialId: string) =>
   ['organizer', 'payout-account', orgId, 'options', credentialId] as const;
-/** Một lần đọc Token của BTC từ Tingee (Story 4.5-a; mỗi lần tải là một lời gọi Tingee). */
+/** Một lần đọc Token của BTC (Story 4.5-a; mỗi lần tải gọi api, api có thể dùng lại kết quả Tingee chưa quá 5 giây). */
 export const tokenQueryKey = (orgId: string) => ['organizer', 'token', orgId] as const;
 
 const json = (method: 'POST' | 'PUT', body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });

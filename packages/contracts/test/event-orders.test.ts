@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   csvBuyerPhone,
   decodeEventOrderCursor,
+  displayBuyerPhone,
   encodeEventOrderCursor,
   EVENT_ORDERS_CSV_FALLBACK_FILENAME,
   EVENT_ORDERS_PAGE_LIMIT,
@@ -246,6 +247,12 @@ describe('xuất CSV (Story 6.3)', () => {
     expect(csvBuyerPhone('+8491234567')).toBe('+8491234567');
     expect(csvBuyerPhone('+12025550123')).toBe('+12025550123');
     expect(csvBuyerPhone('lạ')).toBe('lạ');
+  });
+
+  it('E6-4: SĐT hiển thị (danh sách, chi tiết) cùng định dạng 4-3-3 với CSV và Google Sheet', () => {
+    expect(displayBuyerPhone).toBe(csvBuyerPhone);
+    expect(displayBuyerPhone('+84912345678')).toBe('0912 345 678');
+    expect(displayBuyerPhone('+12025550123')).toBe('+12025550123');
   });
 
   it('chuỗi Vé: "2 × VIP, 1 × Thường"; không có dòng → chuỗi rỗng', () => {

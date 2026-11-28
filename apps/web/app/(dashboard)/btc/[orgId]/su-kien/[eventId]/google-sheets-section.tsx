@@ -1,9 +1,16 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ErrorCode, type EventSheetConnection } from '@tickee/contracts';
+import {
+  ErrorCode,
+  SheetConnectionStatus,
+  SHEETS_RECONNECT_PARAM,
+  type EventSheetConnection,
+  type EventSheetConnectionResponse,
+} from '@tickee/contracts';
 import { ExternalLink, Loader2Icon } from 'lucide-react';
-import { useEffect, useId, useState } from 'react';
+import { usePathname, useSearchParams } from 'next/navigation';
+import { useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { ConfirmDialog } from '@/components/tickee/confirm-dialog';
@@ -51,6 +58,11 @@ import {
  * - mất quyền (Story 6.6, `auth_revoked`): nút chính "Kết nối lại" (cùng luồng với "Kết nối Google Sheets": `POST
  *   …/connect` rồi chuyển trang tới Google; api chạy lại OAuth trên chính kết nối đó), lý do theo mã lỗi và câu "Thay
  *   đổi trong lúc mất quyền được giữ lại…"; vẫn có "Mở Google Sheet" (nếu có link) và "Ngắt kết nối".
+ * - cờ `?ket-noi-lai=1` (E6-4, nút "Kết nối lại" của banner mất quyền, `eventSheetsReconnectPath`): xóa cờ khỏi URL ngay
+ *   bằng `history.replaceState` (mọi giá trị; Back từ Google về trang không cờ nên không mở OAuth lần nữa), tải lại
+ *   trạng thái và chỉ quyết định trên kết quả tải sau khi thấy cờ: kết nối đang `auth_revoked` thì bắt đầu đúng mutation
+ *   của nút "Kết nối lại" một lần; không còn `auth_revoked` (đã kết nối lại ở tab khác) thì thôi. Phản ứng cả khi cờ xuất
+ *   hiện lúc đang ở tab Cài đặt (trạng thái trong cache có thể đã cũ).
  * Kết quả của lượt OAuth (callback 302 về `?tab=cai-dat&notice=sheets-…`, kể cả `sheets-reconnected`) do `NoticeToast`
  * ở layout gốc báo.
  */
@@ -151,6 +163,14 @@ export function GoogleSheetsSection({ orgId, eventId }: { orgId: string; eventId
   const titleId = useId();
   const queryClient = useQueryClient();
   const goToLogin = useGoToLogin();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const reconnectParam = searchParams.get(SHEETS_RECONNECT_PARAM);
+  /**
+   * Cờ "Kết nối lại" đang chờ trạng thái mới: số lần cache nhận dữ liệu và nhận lỗi lúc thấy cờ. Chỉ quyết định khi có kết
+   * quả tải sau mốc đó, không trên cache cũ.
+   */
+  const reconnectFrom = useRef<{ data: number; error: number } | null>(null);
   const key = googleSheetsQueryKey(orgId, eventId);
   const [confirming, setConfirming] = useState(false);
   /** Đã nhận URL ủy quyền và đang rời trang: giữ spinner tới khi trình duyệt chuyển đi. */
@@ -185,6 +205,39 @@ export function GoogleSheetsSection({ orgId, eventId }: { orgId: string; eventId
       } else if (!handledElsewhere(error)) toast.error(`${SHEETS_CONNECT_FAILED} ${messageOf(error)}`);
     },
   });
+
+  // Banner "Kết nối lại" (E6-4), bước 1: bỏ cờ khỏi URL ngay (đồng bộ, không gọi server, như `event-tabs.tsx`), rồi tải
+  // lại trạng thái; `refetch` hủy lượt tải đang dở (bắt đầu trước khi thấy cờ) trước khi tải lượt mới.
+  const refetchStatus = query.refetch;
+  useEffect(() => {
+    if (reconnectParam === null) return;
+    const rest = new URLSearchParams(searchParams.toString());
+    rest.delete(SHEETS_RECONNECT_PARAM);
+    const search = rest.toString();
+    window.history.replaceState(null, '', `${pathname}${search ? `?${search}` : ''}${window.location.hash}`);
+    if (reconnectParam !== '1') return;
+    const state = queryClient.getQueryState(googleSheetsQueryKey(orgId, eventId));
+    reconnectFrom.current = { data: state?.dataUpdateCount ?? 0, error: state?.errorUpdateCount ?? 0 };
+    void refetchStatus();
+  }, [reconnectParam, searchParams, pathname, queryClient, orgId, eventId, refetchStatus]);
+
+  // Bước 2: khi có kết quả tải sau khi thấy cờ, kiểm lại ngay trước khi gọi: kết nối vẫn `auth_revoked` thì gọi cùng
+  // mutation với nút "Kết nối lại" (một lần); tải lỗi (đã hiện ở mục) hay kết nối không còn mất quyền thì thôi.
+  const startConnect = connect.mutate;
+  const connectBusy = connect.isPending || redirecting;
+  useEffect(() => {
+    const from = reconnectFrom.current;
+    if (!from || query.isFetching) return;
+    const state = queryClient.getQueryState<EventSheetConnectionResponse>(googleSheetsQueryKey(orgId, eventId));
+    if (!state) return;
+    if (state.errorUpdateCount > from.error) {
+      reconnectFrom.current = null;
+      return;
+    }
+    if (state.dataUpdateCount <= from.data) return;
+    reconnectFrom.current = null;
+    if (state.data?.connection?.status === SheetConnectionStatus.AUTH_REVOKED && !connectBusy) startConnect();
+  }, [query.isFetching, query.dataUpdatedAt, query.errorUpdatedAt, connectBusy, startConnect, queryClient, orgId, eventId]);
 
   const disconnect = useMutation({
     mutationFn: () => disconnectSheets(orgId, eventId),

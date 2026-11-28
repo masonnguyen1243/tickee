@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
-import { apiError, me, mockIdentityApi, type Call, type Handler } from './identity-mock';
+import { apiError, me, mockIdentityApi, WEB_ORIGIN, type Call, type Handler } from './identity-mock';
 import { fakeEventSource } from './live-mock';
 import {
   mockOrganizerApi,
@@ -22,6 +22,7 @@ import {
  * Story 4.5-b: banner warning "Token khả dụng dưới ngưỡng cảnh báo." đóng được (khóa đóng theo BTC + `code` + `version`),
  * hiện lại ở lần vượt ngưỡng mới. Story 6.6: mỗi kết nối Google Sheets mất quyền một banner warning "Mất quyền ghi Google
  * Sheets" nêu tên Sự kiện, "Kết nối lại" tới tab Cài đặt của Sự kiện đó, đóng riêng từng banner (khóa có id Sự kiện).
+ * E6-4: link mang cờ `ket-noi-lai=1`, tab Cài đặt tự bắt đầu OAuth (một lần bấm là sang Google), Back không mở lại.
  */
 
 const CONSENTED = '2026-10-29T01:02:03.000Z';
@@ -620,7 +621,7 @@ const SHEETS_VERSION = '2026-11-28T03:04:05.123Z';
 const sheetsNotice = (data: Record<string, unknown>, version = SHEETS_VERSION) =>
   statusNotice('SHEETS_AUTH_REVOKED', { dismissible: true, scope: 'event', data, version });
 
-test('mất quyền Google Sheets: warning đóng được, mô tả nêu tên Sự kiện, "Kết nối lại" tới tab Cài đặt của Sự kiện đó', async ({
+test('mất quyền Google Sheets: warning đóng được, mô tả nêu tên Sự kiện, "Kết nối lại" tới tab Cài đặt của Sự kiện đó (kèm cờ)', async ({
   page,
 }) => {
   await openDashboard(page, () => [sheetsNotice({ eventId: SHEETS_EVENT, eventName: 'Giải bơi mùa đông' })], {
@@ -632,7 +633,7 @@ test('mất quyền Google Sheets: warning đóng được, mô tả nêu tên S
   await expect(banner).toContainText(SHEETS_TITLE);
   await expect(banner).toContainText(`Google Sheet của Sự kiện “Giải bơi mùa đông” đang dừng đồng bộ. ${SHEETS_KEPT}`);
   const action = banner.getByRole('link', { name: 'Kết nối lại' });
-  await expect(action).toHaveAttribute('href', `/btc/${ORG_ID}/su-kien/${SHEETS_EVENT}?tab=cai-dat`);
+  await expect(action).toHaveAttribute('href', `/btc/${ORG_ID}/su-kien/${SHEETS_EVENT}?tab=cai-dat&ket-noi-lai=1`);
   // Link trong app: không mở tab mới.
   await expect(action).not.toHaveAttribute('target', '_blank');
   await expect(closeButtons(page)).toHaveCount(1);
@@ -654,7 +655,7 @@ test('mất quyền Google Sheets ở hai Sự kiện cùng lúc (cùng version)
   await expect(banners(page).first()).toContainText('Giải chạy đêm');
   await expect(banners(page).first().getByRole('link', { name: 'Kết nối lại' })).toHaveAttribute(
     'href',
-    `/btc/${ORG_ID}/su-kien/${SHEETS_OTHER_EVENT}?tab=cai-dat`,
+    `/btc/${ORG_ID}/su-kien/${SHEETS_OTHER_EVENT}?tab=cai-dat&ket-noi-lai=1`,
   );
   expect(await page.evaluate(() => Object.keys(window.sessionStorage))).toContain(
     `tickee:thong-bao-da-dong:${ORG_ID}:SHEETS_AUTH_REVOKED:${SHEETS_EVENT}:${SHEETS_VERSION}`,
@@ -680,4 +681,138 @@ test('mất quyền Google Sheets: thiếu id Sự kiện (hay sai dạng) → b
   await expect(banner).toContainText(SHEETS_TITLE);
   await expect(banner.getByRole('link')).toHaveCount(0);
   await expect(banner.getByRole('button', { name: 'Đóng thông báo' })).toHaveCount(1);
+});
+
+/** Sự kiện của kết nối mất quyền (tab Cài đặt). */
+const sheetsEventDetail = {
+  id: SHEETS_EVENT,
+  organizationId: ORG_ID,
+  slug: 'giai-boi-mua-dong-a1b2',
+  name: 'Giải bơi mùa đông',
+  status: 'published',
+  startsAt: '2099-12-01T07:00:00+07:00',
+  endsAt: '2099-12-01T17:00:00+07:00',
+  effectiveEndAt: '2099-12-01T17:00:00+07:00',
+  endedManuallyAt: null,
+  venue: 'Hồ Tây',
+  description: null,
+  refundPolicy: 'Không hoàn vé.',
+  imageKey: null,
+  imageUrl: null,
+  maxTicketsPerOrder: 10,
+  createdAt: '2026-11-03T03:00:00+07:00',
+  updatedAt: '2026-11-03T03:00:00+07:00',
+};
+const SHEETS_AUTH_URL =
+  'https://accounts.google.com/o/oauth2/v2/auth?client_id=sheets.apps.googleusercontent.com&scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fdrive.file&state=e2e-banner';
+
+test('mất quyền Google Sheets: bấm "Kết nối lại" trên banner → POST connect, chuyển thẳng tới Google; Back về Cài đặt không gọi lại', async ({
+  page,
+}) => {
+  const eventApi = `/orgs/${ORG_ID}/events/${SHEETS_EVENT}`;
+  const visited: string[] = [];
+  await page.route('https://accounts.google.com/**', (route) => {
+    visited.push(route.request().url());
+    return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: '<p>Màn đồng ý Google giả</p>' });
+  });
+  const calls = await openDashboard(page, () => [sheetsNotice({ eventId: SHEETS_EVENT, eventName: 'Giải bơi mùa đông' })], {
+    handlers: {
+      [`GET ${eventApi}`]: () => ({ status: 200, body: sheetsEventDetail }),
+      [`GET ${eventApi}/google-sheets`]: () => ({
+        status: 200,
+        body: {
+          connection: {
+            status: 'auth_revoked',
+            spreadsheetUrl: 'https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit',
+            lastSyncedAt: '2026-11-27T03:04:05.000Z',
+            lastErrorCode: 'invalid_grant',
+            connectedByName: 'Trần Thu Hà',
+            createdAt: '2026-11-27T03:00:00.000Z',
+          },
+        },
+      }),
+      [`POST ${eventApi}/google-sheets/connect`]: () => ({ status: 200, body: { authorizationUrl: SHEETS_AUTH_URL } }),
+    },
+  });
+  const connects = () => calls.filter((c) => c.method === 'POST' && c.path === `${eventApi}/google-sheets/connect`);
+  const settingsUrl = `${WEB_ORIGIN}/btc/${ORG_ID}/su-kien/${SHEETS_EVENT}?tab=cai-dat`;
+  const reconnectButton = page.locator('[data-slot="google-sheets"]').getByRole('button', { name: 'Kết nối lại' });
+
+  // Một lần bấm trên banner (từ trang đích BTC) là sang thẳng trang ủy quyền Google.
+  await banners(page).first().getByRole('link', { name: 'Kết nối lại' }).click();
+  await page.waitForURL(SHEETS_AUTH_URL);
+  expect(visited).toEqual([SHEETS_AUTH_URL]);
+  expect(connects()).toHaveLength(1);
+
+  // Back: tab Cài đặt không còn cờ, không gọi connect lần nữa, nút "Kết nối lại" bấm được.
+  await page.goBack();
+  await expect(page).toHaveURL(settingsUrl);
+  await expect(reconnectButton).toBeVisible();
+  await expect(reconnectButton).not.toHaveAttribute('aria-busy');
+  expect(connects()).toHaveLength(1);
+  expect(visited).toEqual([SHEETS_AUTH_URL]);
+
+  // Banner cũng hiện trên chính tab Cài đặt: bấm lần nữa (cờ xuất hiện khi trang đang mở) vẫn sang thẳng Google.
+  await banners(page).first().getByRole('link', { name: 'Kết nối lại' }).click();
+  await page.waitForURL(SHEETS_AUTH_URL);
+  expect(connects()).toHaveLength(2);
+  expect(visited).toEqual([SHEETS_AUTH_URL, SHEETS_AUTH_URL]);
+});
+
+test('mất quyền Google Sheets khi đang mở tab Cài đặt (trạng thái trên trang còn "Đã kết nối"): bấm "Kết nối lại" trên banner → tải lại trạng thái, một POST connect, sang Google', async ({
+  page,
+}) => {
+  const eventApi = `/orgs/${ORG_ID}/events/${SHEETS_EVENT}`;
+  const visited: string[] = [];
+  await page.route('https://accounts.google.com/**', (route) => {
+    visited.push(route.request().url());
+    return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: '<p>Màn đồng ý Google giả</p>' });
+  });
+  const sse = await fakeEventSource(page, { url: ORG_LIVE_URL });
+  let notices: Notice[] = [];
+  let status: 'active' | 'auth_revoked' = 'active';
+  const calls = await openDashboard(page, () => notices, {
+    handlers: {
+      [`GET ${eventApi}`]: () => ({ status: 200, body: sheetsEventDetail }),
+      [`GET ${eventApi}/google-sheets`]: () => ({
+        status: 200,
+        body: {
+          connection: {
+            status,
+            spreadsheetUrl: 'https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit',
+            lastSyncedAt: '2026-11-27T03:04:05.000Z',
+            lastErrorCode: status === 'auth_revoked' ? 'invalid_grant' : null,
+            connectedByName: 'Trần Thu Hà',
+            createdAt: '2026-11-27T03:00:00.000Z',
+          },
+        },
+      }),
+      [`POST ${eventApi}/google-sheets/connect`]: () => ({ status: 200, body: { authorizationUrl: SHEETS_AUTH_URL } }),
+    },
+  });
+  const sheetsGets = () => calls.filter((c) => c.method === 'GET' && c.path === `${eventApi}/google-sheets`);
+  const connects = () => calls.filter((c) => c.method === 'POST' && c.path === `${eventApi}/google-sheets/connect`);
+  const badge = page.locator('[data-slot="google-sheets"] [data-slot="status-badge"]');
+
+  await page.goto(`/btc/${ORG_ID}/su-kien/${SHEETS_EVENT}?tab=cai-dat`);
+  await expect(badge).toHaveText('Đã kết nối');
+  await expect.poll(sse.count).toBe(1);
+  await sse.open();
+
+  // Banner hiện qua tín hiệu cấp BTC; mục Google Sheets tải lại theo tín hiệu, lúc đó server vẫn trả "Đã kết nối".
+  notices = [sheetsNotice({ eventId: SHEETS_EVENT, eventName: 'Giải bơi mùa đông' })];
+  const beforeSignal = sheetsGets().length;
+  await sse.message('org_status_changed');
+  await expect(banners(page)).toHaveCount(1);
+  await expect.poll(() => sheetsGets().length).toBeGreaterThan(beforeSignal);
+  await expect(badge).toHaveText('Đã kết nối');
+
+  // Server chuyển sang mất quyền, trang chưa biết (không tín hiệu mới): bấm banner phải tải lại rồi mới quyết định.
+  status = 'auth_revoked';
+  const beforeClick = sheetsGets().length;
+  await banners(page).first().getByRole('link', { name: 'Kết nối lại' }).click();
+  await page.waitForURL(SHEETS_AUTH_URL);
+  expect(sheetsGets().length).toBeGreaterThan(beforeClick);
+  expect(connects()).toHaveLength(1);
+  expect(visited).toEqual([SHEETS_AUTH_URL]);
 });

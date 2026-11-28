@@ -170,17 +170,22 @@ describe('năm điểm enqueue (cùng tx của lệnh đổi trạng thái)', ()
     ]);
   });
 
-  it('check-in quét và tra tay: job khi check-in thành công, quét lại không thêm; checkin_method scan / manual', async () => {
+  it('check-in quét và tra tay: job khi check-in thành công, quét lại hay phát lại không thêm; checkin_method scan / manual', async () => {
     const sale = await freeSheetEvent(org);
     const order = await placeFreeOrder(h, sale, { tickets: 2 });
     const [first, second] = order.tickets;
     const scan = (code: string, scanId = randomUUID()) =>
       h.http.post(`/v1/checkin/events/${sale.event.id}/scans`).set('cookie', org.owner.cookie).send({ code, scanId }).expect(200);
 
-    await scan(first!.qr);
+    const scanId = randomUUID();
+    const checked = await scan(first!.qr, scanId);
+    expect(checked.body).toMatchObject({ outcome: 'ok' });
     expect(await rowChangedJobsOf(h, order.id)).toHaveLength(2);
-    // Quét lại (trong 60 giây, cùng người: `recent`) và gửi lại cùng scanId (phát lại): không đổi gì, không job.
-    await scan(first!.qr);
+    // Quét lại bằng scanId mới (trong 60 giây, cùng người): `recent`, không đổi gì, không job.
+    expect((await scan(first!.qr)).body).toEqual({ outcome: 'recent' });
+    expect(await rowChangedJobsOf(h, order.id)).toHaveLength(2);
+    // Gửi lại cùng scanId (phát lại, nhánh replay của `checkIn`): body như lần đầu, không job.
+    expect((await scan(first!.qr, scanId)).body).toEqual(checked.body);
     expect(await rowChangedJobsOf(h, order.id)).toHaveLength(2);
 
     await h.http

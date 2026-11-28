@@ -253,18 +253,3 @@ export async function downloadEventOrdersCsv(orgId: string, eventId: string, fil
   const { blob, headers } = await apiDownload(eventOrdersExportPath(orgId, eventId, filter));
   return { blob, filename: csvFilenameOf(headers.get('content-disposition')) };
 }
-
-/**
- * Lưu `blob` thành file `filename` trên máy: thẻ `<a download>` tạm, bấm rồi gỡ; thu hồi object URL sau `setTimeout(0)`
- * (thu hồi ngay sau `click()` có thể hủy tải xuống ở Safari/Firefox). Chỉ chạy trên trình duyệt.
- */
-export function saveBlob(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
-}

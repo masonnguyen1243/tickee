@@ -9,6 +9,9 @@
 # chung cho step-02 và `on_complete`. Bước kết sổ nằm trong `on_complete`, chạy trước mục sprint-status.
 # Retro Epic 5 (G2, A3, G7, G8; E5-6): thêm luật action item có điều kiện thứ tự, luật gỡ phần tử UI, và quy ước cỡ spec
 # cùng Spec Change Log (Mason chốt 26/11/2026). Luật kiểm thủ công (G3) nằm ở `on_complete`, mục đầu tiên.
+# Retro Epic 6 (G1, G2, G4, G5, G6, G7; E6-6; Mason chốt 28/11/2026): kiểm thủ công đã hoãn một lần không hoãn tiếp
+# sang story kế; khuyến nghị Hoãn/Bỏ nêu cái giá làm ngay; không né file vì điều kiện "tách trước khi chạm lại"; ngoại
+# lệ sửa tại chỗ cho `intent_gap`; cỡ spec đo bằng `wc -m`; test đỏ rồi xanh thành mục hoãn giao E2-8.
 persistent_facts = [
 '''
 Mục defer mới trong `{project-root}/_bmad-output/implementation-artifacts/deferred-work.md` phải có đích (Retro Epic 4 G1,
@@ -36,6 +39,9 @@ luật "Mã và luật đóng mục hoãn".
   hoặc là việc làm (Tasks & Acceptance), hoặc là việc để lại kèm đích (Boundaries & Constraints › Never, ghi
   story/action item nhận hoặc `chấp nhận`). Route oneshot (spec không có hai phần này) thì liệt kê trong `## Intent`.
 - Mục để lại mà chưa rõ đích thì thành một mục Open Questions, không tự đoán đích.
+- Mục kiểm thủ công đã hoãn từ spec trước (Retro Epic 6 G1, E6-6) chỉ được thành Task (kiểm trong story này, kèm bước
+  lo điều kiện còn thiếu) hoặc Never với đích là action item lo điều kiện đó (vd. `E6-1`). Không bao giờ Never với đích
+  là story kế; luật "Hoãn và khuyến nghị" áp cho câu hỏi ở gate.
 ''',
 '''
 Mã và luật đóng mục hoãn trong `{project-root}/_bmad-output/implementation-artifacts/deferred-work.md` (Retro Epic 4 G1,
@@ -73,6 +79,10 @@ mọi mục `action_items` có `status` khác `done` trong `{project-root}/_bmad
   người dùng dời hạn (ghi thêm `note` vào mục trong `sprint-status.yaml`, nêu hạn mới và ngày). Không diễn đạt lại hạn,
   không chỉ nêu hạn chung (vd. "trước Closed Beta") khi một nguồn có hạn chặt hơn. Khuyến nghị của agent đứng sau phần
   trích.
+- Không né file (Retro Epic 6 G2, E6-6). Không đổi thiết kế hay bỏ một phần AC chỉ để khỏi chạm một file có điều kiện
+  kiểu "tách trước story đầu tiên chạm lại" (vd. bỏ thao tác, dùng lại quyền có sẵn để khỏi sửa contracts). Cách làm
+  tự nhiên của story cần chạm file đó thì điều kiện khớp: hỏi như trên (tách trong spec này, để lại, hay dời hạn), không
+  lặng lẽ chọn cách né. Story chọn cách né có lý do riêng thì ghi lý do đó ở Design Notes.
 ''',
 '''
 Gỡ phần tử UI (Retro Epic 5 A3, E5-6). Story, hoặc lượt sửa ở step-04, gỡ, ẩn hay thay một phần tử UI dùng chung
@@ -85,12 +95,46 @@ thì bỏ qua luật này.
 ''',
 '''
 Cỡ spec và Spec Change Log của dự án (Retro Epic 5 G7, G8; Mason chốt 26/11/2026, E5-6).
-- Ngưỡng token: dự án dùng 5.000 token thay cho 1.600 ở SCOPE STANDARD, ở gate "Token count" của step-02 và ở CHECKPOINT
-  1. Spec tới 5.000 token thì không hỏi Split, không cảnh báo; trên 5.000 mới hỏi như step-02 mô tả. Yêu cầu "một mục
-  tiêu người dùng" của SCOPE STANDARD giữ nguyên.
+- Cỡ spec đo bằng lệnh, không ước (Retro Epic 6 G6; Mason chốt 28/11/2026, E6-6): chạy `wc -m < {spec_file}` sau khi viết
+  spec và trước gate "Token count" của step-02; dùng cùng số ở CHECKPOINT 1. Ngưỡng của dự án là 24.000 ký tự, thay cho
+  1.600 token của SCOPE STANDARD và 5.000 token của E5-6. Tới 24.000 ký tự thì không hỏi Split, không cảnh báo; trên
+  24.000 mới hỏi như step-02 mô tả, nêu số ký tự đo được, không quy ra token. Yêu cầu "một mục tiêu người dùng" của
+  SCOPE STANDARD giữ nguyên.
 - Spec Change Log giữ đúng nghĩa của skill: chỉ ghi khi step-04 quay lại vì `bad_spec`. Luật AI-4 của retro Epic 1 (ghi
   mọi lệch spec vào Change Log) đã bỏ. Lệch có chủ đích so với `epics.md` hay spine ghi ở Boundaries & Constraints hoặc
   Design Notes; lần đối chiếu spec sau mỗi retro gom các lệch đó về `epics.md` và spine.
+''',
+'''
+Hoãn và khuyến nghị (Retro Epic 6 G1, G4; E6-6). Áp cho mọi câu hỏi người dùng trong lượt Build: gate của step-02, triage
+và loopback ở step-04, On Complete.
+- Lựa chọn "Hoãn", "Bỏ", "Để lại" hay "Giữ" (bỏ qua khuyến nghị tách) phải nêu cái giá làm ngay: các bước cụ thể (lệnh,
+  biến env, tài khoản, ước thời gian), không chỉ "cần X".
+- Không đặt "(Recommended)" cho "Hoãn" khi điều kiện còn thiếu chỉ là một bước cài đặt local (biến `.env`, OAuth client
+  chế độ Testing, migration, container, fake). Khi đó khuyến nghị làm ngay và nêu các bước.
+- Mục kiểm thủ công đã hoãn một lần (đã có mục defer từ spec trước, giao cho việc đang làm) không được hoãn tiếp sang
+  story kế. Đích chỉ là: kiểm ngay; action item lo điều kiện còn thiếu (có sẵn, hoặc mới khi người dùng duyệt), ghi rõ
+  điều kiện đó; hoặc `chấp nhận: <lý do>` khi người dùng nói rõ.
+''',
+'''
+Ngoại lệ sửa tại chỗ cho `intent_gap` (Retro Epic 6 G5, E6-6). Ở step-04, khi hỏi người dùng cách giải một `intent_gap`,
+đưa thêm lựa chọn "Giữ code, sửa tại chỗ" bên cạnh mặc định của skill (revert rồi chạy lại bước 2–4 của step-02), nhưng
+chỉ khi câu trả lời không đổi thiết kế của code đã có (thêm hay đổi một nhánh, một cột, một thông báo). Người dùng chọn
+sửa tại chỗ thì:
+1. Ghi câu trả lời vào khối `<frozen-after-approval>` thành mục "Quyết định sau review (<người dùng>, <ngày>)", như khi
+   trả Open Questions.
+2. Tăng `review_loop_iteration` như một loopback.
+3. Sửa code như lượt patch (gửi cho subagent của step-03), thêm test cho hành vi mới, rồi kiểm chứng lại như sau patch.
+4. Thêm vào `## Implementation Notes` dòng `- Quy trình (<ngày>): intent_gap <Triage #…> sửa tại chỗ thay cho revert,
+   <người dùng> chọn.` Không ghi vào Spec Change Log (chỉ dành cho `bad_spec`).
+''',
+'''
+Test đỏ rồi xanh (Retro Epic 6 G7, E6-6). Trong lượt Build, mọi test (e2e Playwright, Vitest api hay web) đỏ ở một lần
+chạy rồi xanh khi chạy lại mà không sửa code, ở local hay CI, kể cả test ngoài phạm vi story, thành một mục defer trong
+`{project-root}/_bmad-output/implementation-artifacts/deferred-work.md` ngay trong lượt đó, theo mẫu trong persistent
+facts: summary có `file:dòng`, tên test (`describe › it`), project (vd. `ios-webkit`) và triệu chứng; evidence có số lần
+chạy lại, kết quả và commit chạm file test lần cuối; `story: E2-8`. Grep theo đường dẫn test trước: đã có mục mở cho
+test đó thì chỉ thêm dòng `- Gặp lại (<ngày>, <mã>): <triệu chứng, số lần>.` dưới mục. Không chỉ ghi ở Implementation
+Notes.
 ''',
 ]
 
@@ -111,7 +155,8 @@ Chạy mục này đầu tiên, trước hai mục dưới. Đây là lần dừ
    hoặc không nhắc tới) là mục chưa làm. Không có mục chưa làm thì sang mục kế tiếp.
 3. Có mục chưa làm: hỏi người dùng đúng một câu, liệt kê từng mục (trích nguyên văn) với hai lựa chọn:
    - **Kiểm ngay**: người dùng kiểm, hoặc agent kiểm khi làm được trên stack local (vd. Playwright, trình duyệt).
-   - **Hoãn**: kèm story hay action item nhận; agent đề xuất đích.
+   - **Hoãn**: kèm đích; agent đề xuất đích và nêu các bước cần để kiểm ngay. Mục đã hoãn một lần không hoãn sang
+     story kế, chỉ sang action item lo điều kiện còn thiếu (luật "Hoãn và khuyến nghị" trong persistent facts).
    "Chấp nhận không kiểm" chỉ khi người dùng nói rõ. Dừng chờ trả lời; chưa chạy hai mục dưới.
 4. Theo trả lời, với mỗi mục (`<ngày>` dạng `dd/mm/yyyy`):
    - Kiểm ngay, đạt: thêm vào `## Implementation Notes` của spec dòng

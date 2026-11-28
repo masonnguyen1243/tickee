@@ -319,6 +319,39 @@ test('"Kết nối lại" khi người khác vừa kết nối lại (409): toas
   expect(visited).toEqual([]);
 });
 
+test('E6-4: cờ ?ket-noi-lai=1 khi kết nối không còn mất quyền (đã kết nối lại ở tab khác): không bắt đầu OAuth, cờ bị xóa khỏi URL', async ({
+  page,
+}) => {
+  const { calls } = await openApi(page, { connection: connection() });
+  const visited = await blockGoogle(page);
+  await page.goto(`${settings}&ket-noi-lai=1`);
+  await expect(section(page).locator('[data-slot="status-badge"]')).toHaveText('Đã kết nối');
+  await expect(page).toHaveURL(`${WEB_ORIGIN}${settings}`);
+  expect(callsTo(calls, 'POST', `${sheetsPath}/connect`)).toHaveLength(0);
+  expect(visited).toEqual([]);
+});
+
+test('E6-4: cờ ?ket-noi-lai=1, kết nối mất quyền nhưng người khác vừa kết nối lại (409): cùng đường lỗi của nút, cờ bị xóa, không rời trang', async ({
+  page,
+}) => {
+  const { calls, state } = await openApi(page, {
+    connection: connection({ status: 'auth_revoked', lastErrorCode: 'invalid_grant' }),
+    connectError: { status: 409, code: 'SHEETS_ALREADY_CONNECTED' },
+  });
+  const visited = await blockGoogle(page);
+  // Lần tải lại sau 409 thấy kết nối đã hoạt động.
+  await page.route(`**/v1${sheetsPath}/connect`, async (route) => {
+    state.connection = connection();
+    await route.fallback();
+  });
+  await page.goto(`${settings}&ket-noi-lai=1`);
+  await expect(page.getByText('Sự kiện này đã kết nối Google Sheets.')).toBeVisible();
+  await expect(section(page).locator('[data-slot="status-badge"]')).toHaveText('Đã kết nối');
+  await expect(page).toHaveURL(`${WEB_ORIGIN}${settings}`);
+  expect(callsTo(calls, 'POST', `${sheetsPath}/connect`)).toHaveLength(1);
+  expect(visited).toEqual([]);
+});
+
 test('đang đồng bộ: tải lại mỗi 3 giây tới khi Sheet sẵn sàng, rồi thôi', async ({ page }) => {
   const { calls, state } = await openApi(page, {
     connection: connection({ status: 'syncing', spreadsheetUrl: null, lastSyncedAt: null }),

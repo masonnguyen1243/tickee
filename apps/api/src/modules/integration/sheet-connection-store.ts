@@ -168,9 +168,11 @@ export interface DirtyRow {
 }
 
 /**
- * Đánh dấu bẩn các Đơn `orderIds` của kết nối. `bump` (mặc định, handler `sheet_row_changed`): dòng đã có thì tăng
- * `version` và cập nhật `marked_at`, nên flush đang ghi bản cũ không xóa được dấu này. `keep` (điền cột vừa thêm cho mọi
- * Đơn): dòng đã có giữ nguyên (nó sẽ được ghi đủ mọi cột Tickee ở lượt nào đó). `orderIds` rỗng → không truy vấn.
+ * Đánh dấu bẩn các Đơn `orderIds` của kết nối. `bump` (mặc định, handler `sheet_row_changed`): dòng mới có
+ * `marked_at = now()`, dòng đã có thì tăng `version` và cập nhật `marked_at`, nên flush đang ghi bản cũ không xóa được
+ * dấu này. `keep` (điền cột vừa thêm cho mọi Đơn): dòng mới chèn với `marked_at = 'epoch'` nên luôn đứng sau mọi thay đổi
+ * thật (`dirtyRowsOf` đọc gần nhất trước), dù `keep` chạy sau; dòng đã có giữ nguyên `version` và `marked_at` (nó sẽ
+ * được ghi đủ mọi cột Tickee ở lượt nào đó). `orderIds` rỗng → không truy vấn.
  */
 export async function markDirty(
   db: DbExecutor,
@@ -179,13 +181,15 @@ export async function markDirty(
   mode: 'bump' | 'keep' = 'bump',
 ): Promise<void> {
   if (orderIds.length === 0) return;
-  const insert = db
-    .insert(sheetDirtyRows)
-    .values([...new Set(orderIds)].map((orderId) => ({ connectionId, orderId })));
+  const ids = [...new Set(orderIds)];
   if (mode === 'keep') {
-    await insert.onConflictDoNothing({ target: [sheetDirtyRows.connectionId, sheetDirtyRows.orderId] });
+    await db
+      .insert(sheetDirtyRows)
+      .values(ids.map((orderId) => ({ connectionId, orderId, markedAt: sql`'epoch'` })))
+      .onConflictDoNothing({ target: [sheetDirtyRows.connectionId, sheetDirtyRows.orderId] });
     return;
   }
+  const insert = db.insert(sheetDirtyRows).values(ids.map((orderId) => ({ connectionId, orderId })));
   await insert.onConflictDoUpdate({
     target: [sheetDirtyRows.connectionId, sheetDirtyRows.orderId],
     set: { version: sql`${sheetDirtyRows.version} + 1`, markedAt: sql`now()` },
@@ -193,9 +197,9 @@ export async function markDirty(
 }
 
 /**
- * Tối đa `limit` dòng bẩn của kết nối, đánh dấu gần nhất trước (rồi theo id Đơn): sau khi điền cột vừa thêm cho hàng
- * nghìn Đơn (`keep`), thanh toán và check-in mới (`bump` đặt `marked_at = now()`) vẫn lên Sheet ở lượt kế, không chờ
- * ⌈N/500⌉ lượt.
+ * Tối đa `limit` dòng bẩn của kết nối, đánh dấu gần nhất trước (rồi theo id Đơn): dòng điền cột (`keep`) mang
+ * `marked_at = 'epoch'`, nên thanh toán và check-in (`bump` đặt `marked_at = now()`) luôn lên Sheet ở lượt kế dù có
+ * trước hay sau hàng nghìn dòng điền cột, không chờ ⌈N/500⌉ lượt.
  */
 export async function dirtyRowsOf(db: DbExecutor, connectionId: string, limit: number): Promise<DirtyRow[]> {
   return db
