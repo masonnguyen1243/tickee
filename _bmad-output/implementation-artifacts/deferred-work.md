@@ -1200,6 +1200,7 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   evidence: Kiểm chứng 5.1 (22/11/2026): cả bộ e2e 1133 pass, 1 fail ở ca này (android-chromium); chạy riêng ca này 16 lần (`--repeat-each=8`) fail 1. Story 5.1 không chạm file ảnh Sự kiện; test có từ 4.7-d (`4aec00a`).
   story: E2-8
 - Gặp lại (28/11/2026, E4-10): hai lượt `pnpm test:e2e` của lượt tách file (trước và sau patch review) đều 1437 xanh, 1 đỏ ở ca này (android-chromium, dòng 376); mỗi lần chạy lại riêng spec `--repeat-each=3`: 108/108 xanh. E4-10 không chạm code ảnh Sự kiện.
+- Gặp lại (28/11/2026, E6-4): `pnpm test:e2e` của E6-4 1443 xanh, 1 đỏ ở ca này (android-chromium, dòng 376: `puts` rỗng). Chạy lại riêng `NEXT_PUBLIC_API_BASE_URL=http://localhost:3001 npx playwright test e2e/event-image.spec.ts:346 --repeat-each=5` (trong `apps/web`, 10 lượt trên hai project): 9 xanh, 1 đỏ (android-chromium). E6-4 không chạm code ảnh Sự kiện.
 
 ## Deferred from: tách phạm vi Story 5.2 khi build (2026-11-23)
 
@@ -1298,6 +1299,7 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   summary: Chưa kiểm (maybe-false, nếu đúng thì medium): `saveBlob` (`apps/web/lib/reporting/orders.ts`) thu hồi object URL ở `setTimeout(0)` ngay sau `click()`; với CSV vài MB, Safari hoặc Firefox có thể hủy tải trước khi đọc xong `Blob`. Hướng sửa nếu đúng: giữ URL lâu hơn (FileSaver.js giữ 40 giây).
   evidence: Review 6.3 (Edge Case Hunter, Review Triage #23). Mẫu `enroll-form.tsx:150-161` và e2e `ios-webkit` chỉ tải file nhỏ. Cần thử tải CSV vài MB (vài nghìn Đơn) trên Safari và Firefox thật.
   story: E5-3
+- Đã xử lý (28/11/2026, E6-4): đã áp dụng hướng sửa của mục ngay trên ở `_bmad-output/implementation-artifacts/spec-epic-6-e6-4-sua-nho.md`: giữ object URL 40 giây, gom một helper chung cho CSV Đơn và file mã khôi phục 2FA, nên kết quả không còn phụ thuộc phép thử trên Safari, Firefox. Chưa thử tải CSV vài MB trên Safari hay Firefox thật. Bằng chứng: `apps/web/lib/download.ts:19`.
 
 ## Deferred from: code review of spec-6-4-ket-noi-google-sheets.md (2026-11-27)
 

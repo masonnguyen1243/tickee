@@ -300,7 +300,7 @@ test.describe('tab Đơn: bảng và thẻ', () => {
     const first = rows(page).nth(0).getByRole('cell');
     await expect(first.nth(0)).toHaveText('TK8F3Q2AXM');
     await expect(first.nth(0).getByRole('button')).toHaveClass(/font-mono/);
-    await expect(first.nth(1)).toHaveText('Nguyễn Văn Minhminh.nguyen@vidu.vn0912345678');
+    await expect(first.nth(1)).toHaveText('Nguyễn Văn Minhminh.nguyen@vidu.vn0912 345 678');
     await expect(first.nth(2)).toHaveText('2 × VIP, 1 × Thường');
     await expect(first.nth(3)).toHaveText('700.000đ');
     await expect(first.nth(3)).toHaveClass(/text-right/);
@@ -338,7 +338,7 @@ test.describe('tab Đơn: bảng và thẻ', () => {
     await expect(first).toContainText('Nguyễn Văn Minh');
     await expect(first).toContainText('TK8F3Q2AXM · 2 × VIP, 1 × Thường');
     await expect(first).toContainText('minh.nguyen@vidu.vn');
-    await expect(first).toContainText('0912345678 · Tạo 08:12 · Thanh toán 08:13');
+    await expect(first).toContainText('0912 345 678 · Tạo 08:12 · Thanh toán 08:13');
     await expect(first).toContainText('700.000đ');
     await expect(first.locator('[data-slot="status-badge"]')).toHaveText('Đã thanh toán');
     await expect(cards(page).nth(1).locator('[data-slot="review-line"]')).toHaveText(
@@ -517,7 +517,7 @@ test.describe('tab Đơn: Sheet chi tiết', () => {
     const buyer = dialog.locator('[data-slot="order-buyer"]');
     await expect(buyer).toContainText('TênĐỗ Thị Lan');
     await expect(buyer).toContainText('Emaillan.do@vidu.vn');
-    await expect(buyer).toContainText('SĐT0912345678');
+    await expect(buyer).toContainText('SĐT0912 345 678');
     await expect(buyer.locator('[data-slot="status-badge"]')).toHaveText('Đã thanh toán');
     await expect(dialog.locator('[data-slot="order-answer"]')).toHaveText(['Size áoL', 'Câu lạc bộ (câu đã xóa)CLB Hồ Tây']);
     const tickets = dialog.locator('[data-slot="order-ticket"]');

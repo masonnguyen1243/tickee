@@ -2,10 +2,10 @@
 
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  displayBuyerPhone,
   ErrorCode,
   eventOverviewLiveApiPath,
   formatVnDateTime,
-  localBuyerPhone,
   reviewQueuePath,
   type EventOrderDetail,
   type EventOrderRow,
@@ -91,7 +91,7 @@ function OrderDetailView({ orgId, eventId, detail }: { orgId: string; eventId: s
             <span className="break-all">{detail.buyerEmail}</span>
           </Field>
           <Field label="SĐT">
-            <span className="tabular-nums">{localBuyerPhone(detail.buyerPhone)}</span>
+            <span className="tabular-nums">{displayBuyerPhone(detail.buyerPhone)}</span>
           </Field>
           <Field label="Trạng thái">
             <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>

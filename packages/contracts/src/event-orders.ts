@@ -361,3 +361,9 @@ export function csvBuyerPhone(phone: string): string {
   const local = localBuyerPhone(phone);
   return /^0\d{9}$/.test(local) ? `${local.slice(0, 4)} ${local.slice(4, 7)} ${local.slice(7)}` : local;
 }
+
+/**
+ * SĐT Người mua hiển thị cho BTC (danh sách Đơn, `Sheet` chi tiết), cùng định dạng 4-3-3 với CSV và Google Sheet
+ * (`csvBuyerPhone`, E6-4): một Đơn hiện cùng một chuỗi ở cả bốn chỗ. Ô SĐT ở checkout vẫn tự điền `localBuyerPhone`.
+ */
+export const displayBuyerPhone = csvBuyerPhone;

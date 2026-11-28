@@ -8,6 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { GoogleSheetsClient, type CellBlock } from '../../src/modules/integration/google-client.js';
 import { IntegrationJobsModule } from '../../src/modules/integration/index.js';
 import { GOOGLE_SHEETS_CLIENT } from '../../src/modules/integration/integration.config.js';
+import { SHEET_FLUSH_WINDOW_SECONDS } from '../../src/modules/integration/sheet-flush-queue.js';
 import { sheetOrderRow } from '../../src/modules/integration/sheet-rows.js';
 import { answerColumnsOf, answersOfOrders, eventOrdersPageOf } from '../../src/modules/ordering/index.js';
 import { checkinCountsOfOrders, enqueueSheetRowChanged, SHEET_ROW_CHANGED_QUEUE } from '../../src/modules/ticketing/index.js';
@@ -205,6 +206,11 @@ describe('worker thật: flush theo debounce', () => {
     expect(await workerBoss.getQueue(JobQueue.INTEGRATION_SHEET_ROW_CHANGED)).toMatchObject({
       deadLetter: JobQueue.INTEGRATION_SHEET_ROW_CHANGED_DEAD_LETTER,
     });
+  });
+
+  it('ngân sách 1 phút: cửa sổ debounce thật + 10 giây (một lượt flush) ≤ 60 giây', () => {
+    // AC của Story 6.5 đo W + 10 giây với W rút ngắn trong test; cửa sổ thật phải giữ được cùng ngân sách đó.
+    expect(SHEET_FLUSH_WINDOW_SECONDS + 10).toBeLessThanOrEqual(60);
   });
 
   it(`AC: Đơn thanh toán qua IPN (Tingee fake) → dòng của Đơn xuất hiện ở cuối Sheet trong W + 10 giây, giá trị như lần đẩy đầu`, async () => {

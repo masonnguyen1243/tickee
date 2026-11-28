@@ -693,6 +693,10 @@ action_items:
     owner: "Mason"
     status: open
     ref: "_bmad-output/implementation-artifacts/epic-6-retro-2026-11-28.md"
+    note: "Dời hạn (28/11/2026, Mason chốt ở E6-4): tách orders-tab.tsx trước Story 7.2,
+      cùng PR với đặc tả cột Đơn; trạng thái Google Sheets ở Cài đặt dùng useLiveResource
+      trước kết nối Sheets thật đầu tiên (cùng E6-1, E6-2), thay cho điều kiện \"trước
+      story đầu tiên chạm lại\" của hai phần này"
   - id: "epic-6-retro-e6-6-quy-trinh-build"
     epic: 6
     action: "E6-6 (trước Story 7.1): quy trình Build trong _bmad/custom/bmad-build.toml.

@@ -238,7 +238,7 @@ describe('mất quyền ghi Google Sheets (Story 6.6)', () => {
     expect(owner).toEqual({
       title: 'Mất quyền ghi Google Sheets',
       description: `Google Sheet của Sự kiện “Giải bơi mùa đông” đang dừng đồng bộ. ${KEPT}`,
-      action: { label: 'Kết nối lại', eventSettings: 'eventId' },
+      action: { label: 'Kết nối lại', sheetsReconnect: 'eventId' },
     });
     expect(SHEETS_AUTH_REVOKED_TITLE).toBe('Mất quyền ghi Google Sheets');
     expect(statusNoticeContent('SHEETS_AUTH_REVOKED', 'admin', data)).toEqual(owner);
@@ -251,11 +251,11 @@ describe('mất quyền ghi Google Sheets (Story 6.6)', () => {
     expect(statusNoticeContent('SHEETS_AUTH_REVOKED', 'owner').title).toBe('Mất quyền ghi Google Sheets');
   });
 
-  it('"Kết nối lại" dẫn tới tab Cài đặt của data.eventId (trong app); thiếu hay sai dạng → không có hành động', () => {
+  it('"Kết nối lại" dẫn tới tab Cài đặt của data.eventId kèm cờ tự bắt đầu OAuth (trong app); thiếu hay sai dạng → không có hành động', () => {
     const action = statusNoticeContent('SHEETS_AUTH_REVOKED', 'owner', { eventId: EVENT }).action!;
     expect(statusNoticeLink(action, { data: { eventId: EVENT, eventName: 'X' } }, ORG)).toEqual({
       label: 'Kết nối lại',
-      href: `/btc/${ORG}/su-kien/${EVENT}?tab=cai-dat`,
+      href: `/btc/${ORG}/su-kien/${EVENT}?tab=cai-dat&ket-noi-lai=1`,
       external: false,
     });
     for (const data of [{}, { eventId: 42 }, { eventId: 'khong-phai-uuid' }, { eventId: '../../admin' }, { eventId: '' }]) {

@@ -73,7 +73,8 @@ export const sheetConnections = pgTable(
  * `(connection_id, order_id)` và tăng `version`; flush đọc `(order_id, version)`, ghi Google rồi chỉ xóa dòng có `version`
  * vẫn bằng giá trị đã đọc, nên thay đổi đến giữa lượt không bị mất. Không dùng con trỏ `updated_at`. "Ngắt kết nối" xóa
  * kết nối thì dòng bẩn đi theo (`ON DELETE CASCADE`). `order_id` không có FK: `integration` chỉ đọc `ordering` qua read
- * model.
+ * model. `marked_at` chỉ để xếp thứ tự flush (gần nhất trước): dòng `bump` (thay đổi thật) mang `now()`, dòng `keep`
+ * (điền cột vừa thêm, E6-4) chèn với `'epoch'`, không phải thời điểm thật, nên luôn đứng sau.
  */
 export const sheetDirtyRows = pgTable(
   'sheet_dirty_rows',
@@ -83,6 +84,7 @@ export const sheetDirtyRows = pgTable(
       .references(() => sheetConnections.id, { onDelete: 'cascade' }),
     orderId: uuid('order_id').notNull(),
     version: integer('version').notNull().default(1),
+    /** Khóa xếp thứ tự flush: `now()` cho dòng `bump`, `'epoch'` cho dòng `keep` (không phải thời điểm thật). */
     markedAt: timestamptz('marked_at').notNull().defaultNow(),
   },
   (t) => [

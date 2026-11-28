@@ -20,7 +20,9 @@ import {
   SheetSyncErrorCode,
   SHEETS_KEPT_CHANGES_NOTE,
   SheetsNotice,
+  SHEETS_RECONNECT_PARAM,
   eventSettingsPath,
+  eventSheetsReconnectPath,
 } from '../src/google-sheets.js';
 import { ErrorCode } from '../src/errors.js';
 import {
@@ -69,6 +71,16 @@ describe('đường dẫn và OAuth', () => {
     expect(googleSheetsReturnPath(SheetsNotice.RECONNECTED, { organizationId: ORG, eventId: EVENT })).toBe(
       `/btc/${ORG}/su-kien/${EVENT}?tab=cai-dat&notice=sheets-reconnected`,
     );
+  });
+
+  it('E6-4: đích "Kết nối lại" của banner là tab Cài đặt kèm cờ tự bắt đầu OAuth', () => {
+    expect(SHEETS_RECONNECT_PARAM).toBe('ket-noi-lai');
+    const path = eventSheetsReconnectPath(ORG, EVENT);
+    expect(path).toBe(`/btc/${ORG}/su-kien/${EVENT}?tab=cai-dat&ket-noi-lai=1`);
+    expect(path.startsWith(eventSettingsPath(ORG, EVENT))).toBe(true);
+    const params = new URL(path, 'https://tickee.vn').searchParams;
+    expect(params.get('tab')).toBe('cai-dat');
+    expect(params.get(SHEETS_RECONNECT_PARAM)).toBe('1');
   });
 });
 

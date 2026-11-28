@@ -1,5 +1,5 @@
 import {
-  eventSettingsPath,
+  eventSheetsReconnectPath,
   organizationSectionPath,
   SHEETS_KEPT_CHANGES_NOTE,
   type OrganizationSection,
@@ -24,13 +24,13 @@ export type SectionNoticeAction = { label: string; section: OrganizationSection 
 export type ExternalNoticeAction = { label: string; urlKey: 'tingeePortalUrl' };
 
 /**
- * Hành động dạng link tới tab Cài đặt của một Sự kiện (Story 6.6, "Kết nối lại" Google Sheets): id Sự kiện lấy từ
- * `notice.data[eventSettings]` do api trả; thiếu hoặc không phải UUID thì banner không có hành động.
+ * Hành động dạng link tới tab Cài đặt của một Sự kiện kèm cờ tự bắt đầu "Kết nối lại" Google Sheets (Story 6.6, E6-4):
+ * id Sự kiện lấy từ `notice.data[sheetsReconnect]` do api trả; thiếu hoặc không phải UUID thì banner không có hành động.
  */
-export type EventSettingsNoticeAction = { label: string; eventSettings: 'eventId' };
+export type SheetsReconnectNoticeAction = { label: string; sheetsReconnect: 'eventId' };
 
 /** Tối đa một hành động mỗi banner. */
-export type StatusNoticeAction = SectionNoticeAction | ExternalNoticeAction | EventSettingsNoticeAction;
+export type StatusNoticeAction = SectionNoticeAction | ExternalNoticeAction | SheetsReconnectNoticeAction;
 
 export type StatusNoticeContent = { title: string; description?: string; action?: StatusNoticeAction };
 
@@ -113,7 +113,8 @@ export const SHEETS_AUTH_REVOKED_TITLE = 'Mất quyền ghi Google Sheets';
 
 /**
  * Story 6.6: mỗi kết nối `auth_revoked` một banner (warning, đóng được; Owner và Admin), mô tả nêu tên Sự kiện
- * (`data.eventName`) kèm câu giữ dòng bẩn, "Kết nối lại" tới tab Cài đặt của `data.eventId`.
+ * (`data.eventName`) kèm câu giữ dòng bẩn, "Kết nối lại" tới tab Cài đặt của `data.eventId` kèm cờ tự bắt đầu OAuth
+ * (E6-4: một lần bấm là sang trang ủy quyền Google).
  */
 function sheetsAuthRevokedContent(data: StatusNotice['data']): StatusNoticeContent {
   const name = typeof data.eventName === 'string' ? data.eventName.trim() : '';
@@ -122,7 +123,7 @@ function sheetsAuthRevokedContent(data: StatusNotice['data']): StatusNoticeConte
     description: name
       ? `Google Sheet của Sự kiện “${name}” đang dừng đồng bộ. ${SHEETS_KEPT_CHANGES_NOTE}`
       : `Google Sheet của một Sự kiện đang dừng đồng bộ. ${SHEETS_KEPT_CHANGES_NOTE}`,
-    action: { label: 'Kết nối lại', eventSettings: 'eventId' },
+    action: { label: 'Kết nối lại', sheetsReconnect: 'eventId' },
   };
 }
 
@@ -191,9 +192,9 @@ function eventIdOf(data: StatusNotice['data'] | undefined): string | null {
 }
 
 /**
- * Đích của hành động: mục của BTC `orgId`, tab Cài đặt của Sự kiện `data.eventId` (Story 6.6), hoặc URL ngoài đọc từ
- * `notice.data`. Id Sự kiện hay URL ngoài thiếu hoặc sai dạng → `null` (banner hiện không có hành động thay vì một nút
- * hỏng).
+ * Đích của hành động: mục của BTC `orgId`, tab Cài đặt của Sự kiện `data.eventId` kèm cờ "Kết nối lại" (Story 6.6, E6-4),
+ * hoặc URL ngoài đọc từ `notice.data`. Id Sự kiện hay URL ngoài thiếu hoặc sai dạng → `null` (banner hiện không có hành
+ * động thay vì một nút hỏng).
  */
 export function statusNoticeLink(
   action: StatusNoticeAction,
@@ -203,9 +204,9 @@ export function statusNoticeLink(
   if ('section' in action) {
     return { label: action.label, href: organizationSectionPath(orgId, action.section), external: false };
   }
-  if ('eventSettings' in action) {
+  if ('sheetsReconnect' in action) {
     const eventId = eventIdOf(notice.data);
-    return eventId ? { label: action.label, href: eventSettingsPath(orgId, eventId), external: false } : null;
+    return eventId ? { label: action.label, href: eventSheetsReconnectPath(orgId, eventId), external: false } : null;
   }
   const href = httpUrl(notice.data[action.urlKey]);
   return href ? { label: action.label, href, external: true } : null;

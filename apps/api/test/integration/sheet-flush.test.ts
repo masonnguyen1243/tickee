@@ -296,6 +296,29 @@ describe('I/O Matrix: Đơn, check-in, Cần xử lý', () => {
     expect((await dirtyOf(h, connectionId)).has(fresh!.id)).toBe(false);
   });
 
+  it('thay đổi mới có trước, hơn 500 dòng điền cột (keep) chèn sau → thay đổi mới vẫn được ghi ngay lượt đầu (keep mang marked_at epoch)', async () => {
+    const { sale, connectionId, spreadsheetId } = await syncedEvent();
+    const [fresh] = await seedOrders(env, sale.event.id, [{ status: 'paid' }]);
+    await mark(sale.event.id, fresh!.id);
+    const refill = await seedOrders(
+      env,
+      sale.event.id,
+      Array.from({ length: 501 }, () => ({ status: 'paid' as const })),
+    );
+    // Điền cột cho mọi Đơn, kể cả Đơn vừa đổi: dòng bẩn của nó giữ nguyên `version` và `marked_at`.
+    await markDirty(
+      h.db.orm,
+      connectionId,
+      [...refill.map((order) => order.id), fresh!.id],
+      'keep',
+    );
+    expect((await dirtyOf(h, connectionId)).get(fresh!.id)).toBe(1);
+    expect(await flush(connectionId)).toMatchObject({ result: 'flushed', appended: 500, more: true });
+    expect(codesOf(spreadsheetId)).toContain(fresh!.code);
+    expect((await dirtyOf(h, connectionId)).size).toBe(2);
+    expect((await dirtyOf(h, connectionId)).has(fresh!.id)).toBe(false);
+  });
+
   it('Đơn đổi khi flush đang ghi → version tăng, dòng bẩn còn, hẹn lượt sau; lượt sau ghi trạng thái mới', async () => {
     const { sale, orders, connectionId, spreadsheetId } = await syncedEvent(1);
     const order = orders[0]!;

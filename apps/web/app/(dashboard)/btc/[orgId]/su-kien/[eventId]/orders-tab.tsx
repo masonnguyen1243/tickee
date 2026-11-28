@@ -2,11 +2,11 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
+  displayBuyerPhone,
   ErrorCode,
   eventOverviewLiveApiPath,
   EVENT_ORDERS_SEARCH_MAX,
   formatVnd,
-  localBuyerPhone,
   parseOrderSearch,
   type EventDetail,
   type EventOrderFilter,
@@ -31,6 +31,7 @@ import { messageOf } from '@/lib/api/message-of';
 import { hasErrorCode } from '@/lib/auth/api';
 import { useGoToLogin } from '@/lib/auth/use-go-to-login';
 import { copyWithToast } from '@/lib/clipboard';
+import { saveBlob } from '@/lib/download';
 import { useLiveResource } from '@/lib/realtime/use-live-resource';
 import {
   downloadEventOrdersCsv,
@@ -54,7 +55,6 @@ import {
   ordersFilterKey,
   ordersTabQuery,
   orderTimeLines,
-  saveBlob,
   type OrdersFilter,
 } from '@/lib/reporting/orders';
 import { eventOverviewPollInterval, orderStatusBadge, reviewItemLine } from '@/lib/reporting/overview';
@@ -220,13 +220,13 @@ function ExportCsvButton({ orgId, eventId, filter }: { orgId: string; eventId: s
   );
 }
 
-/** Người mua: tên, email, SĐT dạng quen nhập (`0912345678`). */
+/** Người mua: tên, email, SĐT dạng hiển thị 4-3-3 như CSV và Sheet (`displayBuyerPhone`, "0912 345 678"). */
 function BuyerLines({ order }: { order: EventOrderRow }) {
   return (
     <span className="flex min-w-0 flex-col">
       <span className="text-label wrap-break-word">{order.buyerName}</span>
       <span className="text-meta break-all text-muted-foreground">{order.buyerEmail}</span>
-      <span className="text-meta text-muted-foreground tabular-nums">{localBuyerPhone(order.buyerPhone)}</span>
+      <span className="text-meta text-muted-foreground tabular-nums">{displayBuyerPhone(order.buyerPhone)}</span>
     </span>
   );
 }
@@ -327,7 +327,7 @@ function OrdersList({ orders, now, onOpen }: { orders: EventOrderRow[]; now: num
                 </span>
                 <span className="text-meta break-all text-muted-foreground">{order.buyerEmail}</span>
                 <span className="text-meta text-muted-foreground tabular-nums">
-                  {localBuyerPhone(order.buyerPhone)} · {orderTimeLines(order, now).join(' · ')}
+                  {displayBuyerPhone(order.buyerPhone)} · {orderTimeLines(order, now).join(' · ')}
                 </span>
                 {line ? (
                   <span data-slot="review-line" className="text-meta text-muted-foreground">

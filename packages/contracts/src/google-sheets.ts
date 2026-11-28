@@ -182,10 +182,21 @@ export const EVENT_SETTINGS_TAB = 'cai-dat';
 
 /**
  * Tab Cài đặt của Sự kiện (đường dẫn web, chưa có origin): `/btc/<orgId>/su-kien/<eventId>?tab=cai-dat`. Đích của
- * "Kết nối lại" trên banner và trong email mất quyền (Story 6.6).
+ * "Kết nối lại" trong email mất quyền (Story 6.6); banner dùng `eventSheetsReconnectPath`.
  */
 export const eventSettingsPath = (organizationId: string, eventId: string): string =>
   `${eventPath(organizationId, eventId)}?tab=${EVENT_SETTINGS_TAB}`;
+
+/** Cờ query của tab Cài đặt: tự bắt đầu "Kết nối lại" Google Sheets (E6-4). */
+export const SHEETS_RECONNECT_PARAM = 'ket-noi-lai';
+
+/**
+ * Tab Cài đặt kèm cờ tự bắt đầu "Kết nối lại" (`…?tab=cai-dat&ket-noi-lai=1`), đích của nút "Kết nối lại" trên banner
+ * "Mất quyền ghi Google Sheets" (E6-4): trang chỉ bắt đầu OAuth khi kết nối đang `auth_revoked`, một lần, và xóa cờ khỏi
+ * URL trước khi chuyển sang Google.
+ */
+export const eventSheetsReconnectPath = (organizationId: string, eventId: string): string =>
+  `${eventSettingsPath(organizationId, eventId)}&${SHEETS_RECONNECT_PARAM}=1`;
 
 /**
  * Đích 302 của callback OAuth (đường dẫn web, chưa có origin): tab Cài đặt của Sự kiện khi biết Sự kiện
