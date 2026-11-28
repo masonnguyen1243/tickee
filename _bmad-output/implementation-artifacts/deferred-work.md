@@ -1305,6 +1305,7 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
 - Đã xử lý (27/11/2026, 6.5): phần Sheet bị xóa (Sheets API trả 404) của mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-6-5-dong-bo-don-va-check-in-len-sheet.md`: tự tạo Sheet mới (Quyết định 2). Bằng chứng: `apps/api/src/modules/integration/google-client.ts:253`, `apps/api/src/modules/integration/sheet-flush-jobs.ts:270`. Phần "chuyển vào thùng rác" chưa kiểm được với Google thật (Triage #22 của 6.5, mục hoãn ở cuối file).
 - Story nhận (28/11/2026, 6.5): 6.6. Phần "chuyển vào thùng rác" của mục ngay trên, cùng mục hoãn Triage #22 của 6.5: kiểm với Google thật khi làm 6.6.
 - Story nhận (28/11/2026, 6.6): 9.1. Đã gộp vào kiểm thủ công AC thứ hai của 6.6 (OAuth client Google thật); Mason hoãn kiểm đó sang 9.1 vì staging cần OAuth client Google thật.
+- Story nhận (28/11/2026, E6-6): E6-1. Kiểm với Google thật là cổng riêng trước kết nối Sheets thật đầu tiên, không chờ staging 9.1; OAuth client Google chế độ Testing chạy được ở local (retro Epic 6 F1, G1).
 - source_spec: `_bmad-output/implementation-artifacts/spec-6-4-ket-noi-google-sheets.md`
   summary: Vùng A1 ghi theo tên tab "Đơn". BTC đổi tên hoặc xóa tab thì mọi lần ghi nhận 400 tới dead-letter. Flush của 6.5 nên tìm tab theo `sheetId` (`SHEET_ORDERS_TAB_ID = 0`) trước khi ghi.
   evidence: Review 6.4 (Triage #27). `sheet-sync-jobs.ts` dựng vùng bằng `sheetRange(GOOGLE_SHEET_ORDERS_TAB, …)`; `resizeGrid` thì đã dùng `sheetId`.
@@ -1350,6 +1351,7 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   story: 6.5
 - Story nhận (27/11/2026, 6.5): 6.6. Đã gộp vào kiểm thủ công AC 3 của 6.5; Mason hoãn kiểm đó sang 6.6 (cùng OAuth Google thật của kết nối lại).
 - Story nhận (28/11/2026, 6.6): 9.1. Đã gộp vào kiểm thủ công AC thứ hai của 6.6 (OAuth client Google thật); Mason hoãn kiểm đó sang 9.1 vì staging cần OAuth client Google thật.
+- Story nhận (28/11/2026, E6-6): E6-1. Kiểm với Google thật là cổng riêng trước kết nối Sheets thật đầu tiên, không chờ staging 9.1; OAuth client Google chế độ Testing chạy được ở local (retro Epic 6 F1, G1).
 
 ## Deferred from: code review of spec-6-5-dong-bo-don-va-check-in-len-sheet.md (2026-11-27)
 
@@ -1358,11 +1360,13 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   evidence: Review 6.5 (Triage #22). `google-client.ts` (`httpFailure`: chỉ 404 mới là `not_found`); `sheet-flush-jobs.ts` (`recreateSheet` chỉ chạy khi `not_found`). Muốn chốt thì cần phản hồi thật của Google: chuyển Sheet đã kết nối vào thùng rác rồi cho flush chạy, và chạy cả luồng thêm cột với OAuth client thật.
   story: 6.6
 - Story nhận (28/11/2026, 6.6): 9.1. Đã gộp vào kiểm thủ công AC thứ hai của 6.6 (OAuth client Google thật); Mason hoãn kiểm đó sang 9.1 vì staging cần OAuth client Google thật.
+- Story nhận (28/11/2026, E6-6): E6-1. Kiểm với Google thật là cổng riêng trước kết nối Sheets thật đầu tiên, không chờ staging 9.1; OAuth client Google chế độ Testing chạy được ở local (retro Epic 6 F1, G1).
 - source_spec: `_bmad-output/implementation-artifacts/spec-6-5-dong-bo-don-va-check-in-len-sheet.md`
   summary: Kiểm thủ công AC 3 của 6.5 (gộp kiểm thủ công hoãn từ 6.4) chưa làm: trên dev stack với OAuth client Google thật, kết nối một Sự kiện có Đơn thật (câu hỏi form, check-in), thanh toán một Đơn mới và check-in một Vé, rồi kiểm Sheet trong Drive của người cấp (tiếng Việt đúng, SĐT giữ số 0, số tiền là số, giờ Việt Nam), dòng mới và ô check-in cập nhật trong khoảng 1 phút, ngắt kết nối thì Sheet vẫn còn trong Drive.
   evidence: Spec 6.5 › Tasks & Acceptance › AC thứ ba và Verification › Manual checks. Mọi test chạy với Google fake. Mason hoãn ngày 27/11/2026 để kiểm gộp với OAuth thật của 6.6 (kết nối lại), cùng lúc với mục Sheet trong thùng rác (Triage #22 của 6.5).
   story: 6.6
 - Story nhận (28/11/2026, 6.6): 9.1. Đã gộp vào kiểm thủ công AC thứ hai của 6.6 (OAuth client Google thật); Mason hoãn kiểm đó sang 9.1 vì staging cần OAuth client Google thật.
+- Story nhận (28/11/2026, E6-6): E6-1. Kiểm với Google thật là cổng riêng trước kết nối Sheets thật đầu tiên, không chờ staging 9.1; OAuth client Google chế độ Testing chạy được ở local (retro Epic 6 F1, G1).
 
 ## Deferred from: kiểm thủ công of spec-6-6-mat-quyen-google-sheets-va-ket-noi-lai.md (2026-11-28)
 
@@ -1370,3 +1374,15 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   summary: Kiểm thủ công AC thứ hai của 6.6 (gộp kiểm tay hoãn từ 6.4 và 6.5) chưa làm: trên stack có OAuth client Google thật, kết nối một Sự kiện có Đơn thật (câu hỏi form, check-in), thanh toán một Đơn mới, check-in một Vé, thu hồi quyền của Tickee ở trang quyền của tài khoản Google, đổi một Đơn rồi bấm "Kết nối lại". Kiểm Sheet (tiếng Việt đúng, SĐT giữ số 0, số tiền là số, giờ Việt Nam, dòng mới và ô check-in cập nhật trong khoảng 1 phút), banner và đúng một email khi mất quyền, kết nối lại bằng cùng tài khoản dùng lại Sheet cũ (`drive.file`), Sheet chuyển vào thùng rác khi flush chạy (Triage #22 của 6.5), lô thêm cột khi có câu hỏi form mới, và ngắt kết nối thì Sheet vẫn còn trong Drive.
   evidence: Spec 6.6 › Tasks & Acceptance › AC thứ hai và Verification › Manual checks. Mọi test chạy với Google fake; hành vi `drive.file` khi kết nối lại bằng cùng tài khoản mới chỉ có fake mô phỏng (knob `account`). Mason hoãn ngày 28/11/2026 sang 9.1: môi trường staging cần OAuth client Google thật.
   story: 9.1
+- Story nhận (28/11/2026, E6-6): E6-1. Kiểm với Google thật là cổng riêng trước kết nối Sheets thật đầu tiên, không chờ staging 9.1; OAuth client Google chế độ Testing chạy được ở local (retro Epic 6 F1, G1).
+
+## Deferred from: retro Epic 6 (E6-6, 2026-11-28)
+
+- source_spec: `_bmad-output/implementation-artifacts/epic-6-retro-2026-11-28.md`
+  summary: Test api `apps/api/test/ordering/free-order.test.ts:481` › "BTC bấm "Kết thúc" sớm (POST …/end thật) → ended = true, tickets = [], không đọc Vé" chập chờn: đôi khi nhận `ended: false`.
+  evidence: Kiểm hành vi retro Epic 6 (28/11/2026, `epic-6-retro-2026-11-28.md:273`): `pnpm test --force` lần 1 exit 1 ở ca này; chạy riêng 3 lần: 19/19 pass. File chạm lần cuối ở `56c731a` (4.6-b).
+  story: E2-8
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-4-ket-noi-google-sheets.md`
+  summary: E2E `apps/web/e2e/payout-account.spec.ts:752` › "hủy liên kết tài khoản cuối làm mới trạng thái bán của Sự kiện (Story 4.2-c): về trang chủ BTC thì đọc lại" chập chờn trên `ios-webkit`: hết hạn 30 giây.
+  evidence: Kiểm chứng 6.4 (27/11/2026, `spec-6-4-ket-noi-google-sheets.md:240`): cả bộ e2e 1.423 xanh, 1 đỏ ở ca này; chạy lại riêng 11 lần: 10/11 xanh; cả spec 72/72 xanh. 6.4 không chạm trang Tài khoản nhận tiền hay trang chủ BTC. File chạm lần cuối ở `fad7465`.
+  story: E2-8

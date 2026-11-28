@@ -29,7 +29,7 @@
 # - Build (bmad-build) reviews inside its own run, then _bmad/custom/bmad-build.toml sets the story 'done' on the story branch (same PR)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 10-28-2026 14:52
-last_updated: 11-28-2026 19:29
+last_updated: 11-28-2026 19:47
 project: tickee
 project_key: NOKEY
 tracking_system: file-system
@@ -541,6 +541,9 @@ action_items:
     owner: "Mason"
     status: open
     ref: "_bmad-output/implementation-artifacts/epic-4-retro-2026-11-20.md"
+    note: "Hạn cứng (28/11/2026, E6-6, retro Epic 6 G2): tách payment-service.ts,
+      review-queue.tsx, contracts/organizer.ts trước Story 7.1, thay cho điều kiện
+      \"trước story đầu tiên chạm lại\". Các phần khác giữ hạn cũ"
   - id: "epic-4-retro-e4-11-no-nho-tu-deferred-work"
     epic: 4
     action: "E4-11 (trước Closed Beta): nợ nhỏ gom từ deferred-work.md ở E4-8 (test
@@ -694,8 +697,13 @@ action_items:
       đỏ rồi xanh ghi mục hoãn giao E2-8 (ngay: free-order.test.ts Kết thúc sớm, payout-account.spec.ts:752);
       hạn cứng cho phần tách file của E4-10 (retro G1, G2, G4, G5, G6, G7)"
     owner: "Mason"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-6-retro-2026-11-28.md"
+    note: "Xong (28/11/2026): _bmad/custom/bmad-build.toml thêm luật Hoãn và khuyến
+      nghị, không né file, sửa tại chỗ cho intent_gap, cỡ spec đo wc -m ngưỡng 24.000
+      ký tự, test đỏ rồi xanh giao E2-8. deferred-work.md ghi free-order.test.ts và
+      payout-account.spec.ts:752 (E2-8), chuyển 5 chỗ kiểm Google thật sang E6-1.
+      E4-10 có hạn cứng trước Story 7.1"
   - id: "epic-6-retro-e6-7-moi-truong-dev"
     epic: 6
     action: "E6-7 (ngay, trước E6-1; mở rộng E5-7): thêm GOOGLE_SHEETS_CLIENT_ID,
