@@ -29,7 +29,7 @@
 # - Build (bmad-build) reviews inside its own run, then _bmad/custom/bmad-build.toml sets the story 'done' on the story branch (same PR)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 10-28-2026 14:52
-last_updated: 11-28-2026 18:44
+last_updated: 11-28-2026 19:29
 project: tickee
 project_key: NOKEY
 tracking_system: file-system
@@ -648,6 +648,8 @@ action_items:
     owner: "Mason"
     status: open
     ref: "_bmad-output/implementation-artifacts/epic-6-retro-2026-11-28.md"
+    note: "Quyết định luôn tạo Sheet mới sau grantor_removed đã ghi vào AC 6.6 và AD-23
+      qua đề xuất E6-3 (28/11/2026); còn code"
   - id: "epic-6-retro-e6-3-doi-chieu-spec"
     epic: 6
     action: "E6-3 (trước Story 7.1): đối chiếu spec. epics.md: AC 7.1 và 7.5 enqueue
@@ -658,8 +660,11 @@ action_items:
       AD-12 (queue), bảng email theo mô-đun, checkin_method. PRD FR-32 (retro F2,
       F3, K2, K5, K6, D1, D2, F8, F10)"
     owner: "Mason"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-6-retro-2026-11-28.md"
+    note: "Xong qua _bmad-output/planning-artifacts/sprint-change-proposal-2026-11-28-doi-chieu-spec-epic-6.md
+      (28/11/2026). F8 giữ tên queue, ghi ngoại lệ ở AD-12; K5 xóa trắng refresh token
+      ở mọi lần auth_revoked (AC 7.6)"
   - id: "epic-6-retro-e6-4-sua-nho"
     epic: 6
     action: "E6-4 (trước Story 7.1, một PR chore): markDirty keep chèn marked_at epoch

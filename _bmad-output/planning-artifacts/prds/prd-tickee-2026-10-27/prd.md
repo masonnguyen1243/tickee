@@ -2,7 +2,7 @@
 title: Tickee
 status: final
 created: 2026-10-27
-updated: 2026-11-13
+updated: 2026-11-28
 ---
 
 # PRD: Tickee — MVP v1
@@ -471,13 +471,13 @@ Owner và Admin xem doanh thu, số Vé theo Hạng vé, danh sách Đơn kèm c
 - Dashboard xem theo từng Sự kiện. `[ASSUMPTION: chưa có báo cáo gộp nhiều Sự kiện ở MVP]`
 
 #### FR-32: Đồng bộ Google Sheets
-Owner hoặc Admin kết nối một Google Sheet của BTC. Hệ thống ghi mỗi Đơn thành một dòng, rồi cập nhật trạng thái thanh toán và trạng thái check-in.
+Owner hoặc Admin kết nối Sự kiện với Google Sheets. Tickee tạo một Google Sheet mới trong Drive của người cấp quyền, ghi mỗi Đơn thành một dòng, rồi cập nhật trạng thái thanh toán và trạng thái check-in. *(28/11/2026, Epic 6: luôn tạo Sheet mới, không kết nối Sheet có sẵn.)*
 
 **Hệ quả:**
 - Đơn được thanh toán hoặc check-in thì Sheet có dòng mới hoặc dòng được cập nhật trong vòng 1 phút.
 - Chỉ đồng bộ một chiều, từ Tickee sang Sheet. Sửa trên Sheet không ảnh hưởng đến Tickee.
 - Ghi Sheet lỗi thì hệ thống tự thử lại. Mất quyền truy cập Sheet thì dashboard báo cho BTC kết nối lại.
-- BTC sửa hoặc xóa cột/dòng trên Sheet: `[ASSUMPTION: hệ thống ghi lại dòng bị mất ở lần cập nhật kế tiếp và không ghi đè cột do BTC tự thêm — xem Câu hỏi mở #6]`
+- BTC chèn, xóa hay sắp xếp lại dòng, hoặc thêm cột: Tickee tìm dòng theo Mã Đơn và chỉ ghi các cột của mình, nên không ghi đè cột do BTC tự thêm. Dòng BTC xóa được ghi lại khi Đơn đó đổi trạng thái hoặc có check-in, không phải ở lần đồng bộ kế tiếp. BTC xóa cả Sheet thì Tickee tạo Sheet mới. *(Đã chốt 28/11/2026, Câu hỏi mở #6.)*
 
 #### FR-33: Hủy Sự kiện *(Should)*
 Khi Owner hoặc Admin hủy Sự kiện, hệ thống ngừng bán, vô hiệu mọi Vé, gửi email cho tất cả Người mua và xuất danh sách cần hoàn tiền.
@@ -682,7 +682,7 @@ Các mã trong cột BRD (FR-xx, BR-xx, R-xx) là mã của BRD, không phải m
 3. **API Token của Tingee** *(chặn Phase 1. Người phụ trách: Mason làm việc với Tingee. Hạn: trước khi bắt đầu Phase 1)*: Tingee có API đọc số dư, hạn mức Token và trạng thái dịch vụ gọi bằng key của merchant không? Key merchant có giới hạn quyền được không (không cho Chi hộ)?
 4. ~~**QR tĩnh khi BTC bị ngắt dịch vụ**~~ — **Đã chốt (03/11/2026):** thanh toán chỉ qua Gateway (AD-6), không dùng QR tĩnh.
 5. **Phòng chờ:** tiêu chí nào thì coi là Sự kiện đông, ai bật phòng chờ, Người mua thấy gì khi đang chờ?
-6. **Google Sheets:** hệ thống xử lý thế nào khi BTC sửa hoặc xóa cột/dòng, hoặc khi quyền OAuth hết hạn?
+6. ~~**Google Sheets**~~ — **Đã chốt (28/11/2026, Epic 6):** Tickee luôn tạo Sheet mới, tìm dòng theo Mã Đơn, chỉ ghi cột của mình; dòng BTC xóa được ghi lại khi Đơn đó đổi (FR-32). Mất quyền OAuth → dashboard và email báo BTC kết nối lại (Story 6.6).
 7. **Xử lý báo cáo vi phạm:** ai trực, thời gian phản hồi bao lâu, có báo cho BTC hoặc Người mua không? Vé đã phát của Sự kiện bị khóa xử lý ra sao?
 8. **Thời gian lưu dữ liệu Người mua** sau Sự kiện: chờ pháp chế. Ảnh hưởng đến FR-24.
 9. ~~**Phương thức 2FA cho Owner.**~~ — **Đã chốt (30/10/2026):** TOTP qua ứng dụng xác thực, tự bật cho mọi tài khoản; không bắt buộc với Owner (FR-1, §11.3).
@@ -705,7 +705,7 @@ Các mã trong cột BRD (FR-xx, BR-xx, R-xx) là mã của BRD, không phải m
 - FR-24: "Vé bị xóa" nghĩa là ẩn khỏi Người mua và vô hiệu Mã QR vé, BTC vẫn giữ dữ liệu.
 - FR-26: Link mời dùng chung hay riêng cho từng CTV do UX/Architecture quyết.
 - FR-31: Dashboard xem theo từng Sự kiện.
-- FR-32: Cách xử lý khi BTC sửa Sheet.
+- FR-32: Cách xử lý khi BTC sửa Sheet. Đã chốt 28/11/2026, xem FR-32 và Câu hỏi mở #6.
 - FR-34: Nút mua Token mở portal Tingee của BTC; Tickee không bán Token.
 - FR-35: Vé của Sự kiện bị khóa vẫn hợp lệ, trừ khi Quản trị Tingee chọn vô hiệu.
 - NFR-3: Tiêu chí bật phòng chờ.

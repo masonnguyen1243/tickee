@@ -79,7 +79,7 @@ Tài liệu này chia toàn bộ epic và story của Tickee MVP v1. Nguồn là
 **4.8 Dashboard, dữ liệu, Token**
 
 - FR-31: Dashboard theo từng Sự kiện: doanh thu (chỉ tính Đơn "Đã thanh toán"), số Vé theo Hạng vé, danh sách Đơn kèm câu trả lời form, xuất CSV có đủ các trường của danh sách.
-- FR-32: Đồng bộ Google Sheets một chiều: mỗi Đơn một dòng, cập nhật trạng thái thanh toán và check-in trong vòng 1 phút. Ghi lỗi thì tự thử lại. Mất quyền thì dashboard báo kết nối lại. Không ghi đè cột do BTC tự thêm.
+- FR-32: Đồng bộ Google Sheets một chiều vào một Sheet mới Tickee tạo trong Drive của người cấp quyền: mỗi Đơn một dòng, cập nhật trạng thái thanh toán và check-in trong vòng 1 phút. Ghi lỗi thì tự thử lại. Mất quyền thì dashboard báo kết nối lại. Không ghi đè cột do BTC tự thêm; dòng BTC xóa được ghi lại khi Đơn đó đổi.
 - FR-33: *(Should)* Hủy Sự kiện: ngừng bán, vô hiệu mọi Vé, gửi email cho mọi Người mua, xuất danh sách cần hoàn tiền (Người mua, SĐT, email, số tiền đã trả, mã Đơn). BTC hoàn tiền ngoài hệ thống rồi đánh dấu "Đã hoàn tay".
 - FR-34: Owner xem số dư Token và hạn mức (đọc trực tiếp từ Tingee bằng credential của BTC, không lưu), đặt ngưỡng cảnh báo, bấm "mua thêm Token" để mở portal Tingee của BTC. Admin chỉ xem. Khi Token xuống dưới ngưỡng, Owner nhận cảnh báo qua email và trên dashboard.
 
@@ -159,7 +159,7 @@ Tài liệu này chia toàn bộ epic và story của Tickee MVP v1. Nguồn là
 
 - AD-19: Better Auth (Google + `emailOTP`), session lưu DB, cookie `httpOnly`/`Secure`/`SameSite=Lax` trên domain cha, API ở `api.<domain>`, CORS chỉ cho origin web, `returnTo` trong URL.
 - AD-22: hạ tầng không phụ thuộc nhà cung cấp: Docker, PG 18 có PITR/failover, object storage S3 với presigned upload, `EmailTransport` (SMTP; Mailpit ở local).
-- AD-23: Google Sheets OAuth riêng với scope `drive.file`. Refresh token mã hóa AES-GCM. Đánh dấu dòng bẩn rồi flush theo Sự kiện mỗi phút. Tìm dòng theo mã Đơn. Trạng thái kết nối `active`/`syncing`/`retrying`/`auth_revoked`.
+- AD-23: Google Sheets OAuth riêng với scope `drive.file`; Tickee tạo Sheet mới. Refresh token mã hóa AES-GCM. Đánh dấu dòng bẩn rồi flush theo kết nối, debounce 45 giây (P95 ≤ 1 phút). Tìm dòng theo mã Đơn, cột theo metadata `tickee.column`. Trạng thái kết nối `active`/`syncing`/`retrying`/`auth_revoked`.
 - AD-24: `flows.deleteAccount` + `<module>.anonymize_user`. Từ chối xóa khi người dùng là Owner hoặc còn Đơn `pending`.
 - AD-37: trang công khai SSR có cache (revalidate 30 giây). `GET /v1/events/:slug/availability` cache tối đa 2 giây.
 
@@ -1807,6 +1807,7 @@ So that tôi tra cứu bất kỳ người mua nào mà không cần mở sao k�
 **Given** bộ lọc
 **When** chọn trạng thái (Đã thanh toán, Chờ thanh toán, Cần xử lý, Đã hủy, Đã hoàn tay) hoặc gõ mã Đơn/email/SĐT
 **Then** danh sách lọc ở server, giữ bộ lọc trên URL; gõ SĐT/email khớp đầy đủ sau chuẩn hóa (FR-31, UX-DR37)
+**And** tab Đơn chỉ để xem và lọc. Thao tác của Cần xử lý (duyệt tay, từ chối, hoàn tay, ghép) chỉ có ở hàng Cần xử lý (Story 4.3, 4.4) *(lệch có chủ đích so với `needs-action-row` của `EXPERIENCE.md`; Mason chốt 26/11/2026, spec 6.1)*
 
 **Given** Sự kiện chưa có Đơn
 **When** mở tab
@@ -1829,6 +1830,7 @@ So that tôi biết Hạng vé nào sắp hết để quyết định mở thêm
 **Given** tab Tổng quan
 **When** trang tải
 **Then** có bảng Vé theo Hạng vé: đã bán · đang giữ chỗ · còn lại / sức chứa, đọc từ `ticket_type_inventory` qua read model (FR-31, AD-2, AD-33)
+**And** bảng không có cột doanh thu theo Hạng vé (mockup `key-dashboard-event.html` có): `paid_amount` là của cả Đơn, nên không chia được theo Hạng vé khi duyệt tay lệch tiền *(lệch có chủ đích, spec 6.2)*
 **And** hàng số liệu đủ bộ theo UX: `stat-card` doanh thu, `stat-card` check-in đã vào/tổng có thanh tiến độ, `needs-action-card` (UX-DR35)
 
 **Given** một Đơn đổi trạng thái hoặc một Vé được check-in
@@ -1848,7 +1850,7 @@ So that tôi đối chiếu hoặc gửi kế toán bằng Excel.
 
 **Given** tab Đơn
 **When** bấm "Xuất CSV"
-**Then** tải file chứa mọi Đơn khớp bộ lọc hiện tại, mỗi Đơn một dòng, đủ các trường của danh sách cộng mỗi câu hỏi form một cột (nhãn lúc đặt), cột trạng thái check-in "k/N" (FR-31)
+**Then** tải file chứa mọi Đơn khớp bộ lọc hiện tại, mỗi Đơn một dòng, đủ các trường của danh sách cộng mỗi câu hỏi form một cột (nhãn lúc đặt), và hai cột số "Đã check-in" (số Vé `valid` đã check-in) và "Số Vé" (số Vé `valid` của Đơn). Không dùng một ô "k/N", vì Excel và Google Sheets đổi "2/3" thành ngày (FR-31) *(Mason chốt 27/11/2026, spec 6.3)*
 
 **Given** file CSV
 **When** mở bằng Excel
@@ -1857,7 +1859,7 @@ So that tôi đối chiếu hoặc gửi kế toán bằng Excel.
 
 **Given** Sự kiện có nhiều Đơn
 **When** xuất
-**Then** server stream theo cursor, không nạp hết vào bộ nhớ; mã Đơn là `TK…`, không lộ id nội bộ (AD-22)
+**Then** server stream theo cursor, không nạp hết vào bộ nhớ; mã Đơn là `TK…`, không lộ id nội bộ (AD-20)
 
 **And** mỗi lần xuất ghi `audit_events` (ai, Sự kiện, bộ lọc); BTC bị khóa vẫn xuất được (Architecture, câu hỏi mở UX #9)
 
@@ -1898,7 +1900,7 @@ So that số liệu trong Sheet luôn khớp dashboard mà không ai phải sử
 **Then** enqueue `integration.sheet_row_changed {eventId, orderId}` trong cùng transaction (thêm vào `markPaid`, luồng Cần xử lý, hủy Đơn và `ticketing.checkIn`); handler đánh dấu dòng bẩn trong bảng của `integration` (AD-12, AD-23)
 
 **Given** có dòng bẩn
-**When** job flush theo Sự kiện chạy (singleton, tối đa một lần mỗi phút)
+**When** job flush theo kết nối chạy (mỗi Sự kiện tối đa một kết nối; singleton, debounce 45 giây để P95 ≤ 1 phút cả khi Đơn đổ liên tục) *(Quyết định 4 của spec 6.5, lệch có chủ đích với "tối đa một lần mỗi phút" ban đầu)*
 **Then** tìm dòng theo cột mã Đơn, thiếu thì thêm; chỉ ghi các cột Tickee quản lý, không chạm cột BTC tự thêm; xóa đánh dấu sau khi ghi thành công; thay đổi tới trong lúc throttle không bị mất (FR-32, AD-23)
 
 **Given** BTC chèn, xóa hoặc sắp xếp lại dòng trong Sheet
@@ -1934,6 +1936,7 @@ So that tôi kết nối lại trước khi đội mình làm việc với số 
 **Given** bấm "Kết nối lại"
 **When** OAuth xong
 **Then** dùng lại spreadsheet cũ nếu người cấp mới truy cập được, không thì tạo Sheet mới; flush mọi dòng bẩn và chuyển `active` (FR-32)
+**And** sau `grantor_removed` (người cấp đã rời BTC), "Kết nối lại" luôn tạo Sheet mới, không dò Sheet cũ, vì Sheet cũ nằm trong Drive của người đã rời. Câu "Sheet nằm trong Drive của …" ghi đúng chủ file *(Mason chốt 28/11/2026, retro Epic 6 K1, K4; code ở action item E6-2)*
 
 ## Epic 7: Niềm tin, an toàn và vòng đời dữ liệu *(bắt buộc trước Closed Beta)*
 
@@ -1956,6 +1959,8 @@ So that không ai mua thêm, Vé cũ không vào cổng được và mọi Ngư�
 **Then** trong một transaction: khóa dòng Sự kiện `FOR UPDATE` và chuyển `cancelled` bằng compare-and-set; Đơn `pending` → `cancelled` (nhả chỗ); Đơn `paid` → `cancelled` với `cancel_reason = event_cancelled`; mọi Vé `valid` (kể cả đã check-in) → `cancelled`; enqueue email cho từng Người mua có Vé; audit ghi lại (FR-33, AD-27, AD-28, NFR-5)
 **And** Đơn đang `review` → `cancelled` (`event_cancelled`) trong cùng transaction; `review_item` đang `open` của Đơn đó vẫn mở, và khoản tiền của mục nằm trong danh sách hoàn tiền của Story 7.2 (AD-28), vì Đơn `review` không ghi `paid_amount` *(Mason chốt 26/11/2026, E4-5 C3)*
 **And** mục `open` gắn Đơn `cancelled` (`event_cancelled`) hoặc `refunded`, mọi loại, chỉ có "Đã hoàn tay" và "Bỏ qua". Cả hai chỉ đóng mục, Đơn giữ nguyên. Sửa `closesOnly` và `reviewActionsFor` (`payment/review-actions.ts`) cùng bảng thao tác chép ở web (`can-xu-ly/review-actions.tsx`). Có test cho kịch bản: Đơn `review` lệch tiền → Ghép đủ tiền → `paid` → hủy Sự kiện → "Đã hoàn tay" đóng được mục lệch tiền, kể cả sau khi Đơn đã `refunded` *(retro Epic 4 C2)*
+**And** `cancelEvent` enqueue `integration.sheet_row_changed` bằng chính `tx` cho mọi Đơn mà lệnh đổi trạng thái hoặc có Vé đổi: Đơn `pending`/`paid`/`review` → `cancelled`, và Đơn có Vé `valid` → `cancelled` ("Đã check-in" và "Số Vé" trên Sheet chỉ đếm Vé `valid`). Nhánh `event_cancelled` của `markPaid` (Đơn `expired` → `cancelled`) cũng enqueue. Spec 7.1 chọn mỗi Đơn một job hay một job cấp Sự kiện đánh dấu mọi Đơn bẩn (Sự kiện 5.000 Đơn), miễn là cùng `tx`. Có test cho cả hai đường và cho rollback, như `sheet-row-changed.test.ts` (FR-32, AD-12, AD-23) *(retro Epic 6 F2)*
+**And** Đơn `pending` bị hủy chưa từng trả tiền có trạng thái `cancelled`, thuộc `GOOGLE_SHEET_ORDER_STATUSES`, nên sẽ lên Sheet thành dòng mới "Đã hủy". Spec 7.1 chốt giữ hay loại các Đơn này khỏi Sheet, và lần đẩy đầu với flush dùng cùng một luật *(đối chiếu spec sau Epic 6)*
 
 **Given** Sự kiện đã hủy
 **When** người mua mở trang công khai, "Vé của tôi" hoặc link chia sẻ Vé
@@ -1987,6 +1992,7 @@ So that tôi không sót người nào và biết lúc nào đã hoàn hết.
 **Given** một dòng Đơn (phần 1) trong danh sách
 **When** bấm "Đã hoàn tay" và xác nhận
 **Then** Đơn → `refunded` bằng compare-and-set kèm `Idempotency-Key`, ghi người thực hiện và thời điểm; `n` giảm ngay (FR-33, AD-3, AD-31, NFR-11)
+**And** chuyển `cancelled → refunded` dùng lại `OrderReview.refund` của Story 4.4 (`ordering/order-review.ts`), vốn đã enqueue `integration.sheet_row_changed` bằng cùng `tx`. Viết đường chuyển mới thì phải enqueue như vậy (FR-32, AD-23) *(retro Epic 6 F2)*
 
 **Given** danh sách không còn dòng nào
 **When** mở dashboard
@@ -2059,6 +2065,7 @@ So that không ai vào cổng bằng Vé đó và Người mua biết để đò
 **When** gọi `flows.voidTickets`
 **Then** mọi Vé `valid` → `cancelled` với `cancel_reason = voided` trong một transaction; audit ghi số Vé bị vô hiệu (FR-35, AD-28)
 **And** phạm vi: khóa một Sự kiện thì chỉ Vé của Sự kiện đó; khóa cả BTC thì Vé của mọi Sự kiện chưa kết thúc của BTC đó; `Dialog` hiện số Vé theo từng Sự kiện trước khi xác nhận
+**And** `voidTickets` enqueue `integration.sheet_row_changed` bằng chính `tx` cho mọi Đơn có Vé vừa bị vô hiệu, cách làm như Story 7.1 ("Đã check-in" và "Số Vé" chỉ đếm Vé `valid`) (FR-32, AD-23) *(retro Epic 6 F2)*
 
 **Given** Đơn `paid` có Vé bị vô hiệu
 **When** BTC mở dashboard Sự kiện
@@ -2098,13 +2105,15 @@ So that dữ liệu cá nhân của tôi không còn được dùng, đúng quy�
 **Given** đủ điều kiện
 **When** gọi `flows.deleteAccount`
 **Then** `identity` vô hiệu đăng nhập và xóa mọi phiên ngay; enqueue `<module>.anonymize_user` cho từng mô-đun có cột cá nhân khai báo trong `packages/contracts`; tư cách Admin/CTV bị gỡ (FR-38, AD-24)
+**And** `flows.deleteAccount` gỡ tư cách Admin và CTV theo cùng đường với `flows.removeMember` (Story 6.6). Trong cùng transaction, với mọi BTC người đó là Admin: thu hồi CTV (`checkin.revokeCheckersOfMember`), và mọi kết nối Google Sheets người đó cấp chuyển `auth_revoked` (`integration.revokeSheetConnectionsOfGrantor`, mã `grantor_removed`). Owner/Admin còn lại nhận email và banner của Story 6.6. Có test: Admin là người cấp tự xóa tài khoản → kết nối `auth_revoked`, worker không gọi Google bằng token của họ nữa (AD-23, AD-24) *(retro Epic 6 K2)*
+**And** kết nối `auth_revoked` không giữ refresh token. Mọi lệnh chuyển `auth_revoked` (`invalid_grant`, người cấp thu hồi quyền, `grantor_removed` từ `removeMember` hay `deleteAccount`) xóa trắng `refresh_token` trong cùng UPDATE. Cột cho phép `NULL` khi và chỉ khi `status = 'auth_revoked'` (sửa CHECK của migration 0038), và migration xóa trắng token của kết nối đang `auth_revoked`. "Kết nối lại" vẫn chạy vì luôn lấy token mới qua OAuth. Không gọi endpoint revoke của Google (như Story 6.4) (AD-23, NFR-8) *(Mason chốt 28/11/2026, retro Epic 6 K5)*
 
 **Given** job `anonymize_user` chạy
 **When** xong
 **Then** tên, SĐT, email trên Đơn/Vé được thay bằng giá trị ẩn danh; Đơn, `payment_events`, `audit_events` không bị xóa cứng; số tiền, mã Đơn, thời điểm giữ lại ở dạng tối thiểu (FR-38, NFR-8)
 **And** giá trị ẩn danh của `orders.buyer_phone` và `orders.buyer_email` (hai cột `NOT NULL`) là giá trị mà `parseLookupQuery` (`packages/contracts/src/checkin.ts`) từ chối. Như vậy tra tay (Story 5.5, khớp đầy đủ sau chuẩn hóa) không bao giờ ra Vé của Người mua đã ẩn danh. Có test tra tay bằng chính giá trị ẩn danh *(retro Epic 5 S6)*
 **And** người đó không còn trong danh sách Đơn, CSV, Sheets của Sự kiện sắp diễn ra; Vé đã phát vẫn check-in được bằng mã nhưng không tra tay được (AD-24)
-**And** handler ẩn danh của mô-đun đồng bộ Sheets enqueue `integration.sheet_row_changed` cho mọi Đơn bị ẩn danh thuộc Sự kiện có kết nối Google Sheets, để lần flush kế tiếp ghi đè các cột tên, SĐT, email trên Sheet bằng giá trị ẩn danh (Story 6.5)
+**And** handler `ordering.anonymize_user` enqueue `integration.sheet_row_changed` bằng chính `tx` ghi đè cho mọi Đơn bị ẩn danh, để lần flush kế tiếp ghi đè các cột tên, SĐT, email trên Sheet bằng giá trị ẩn danh. `ordering` không biết Sự kiện nào có kết nối: handler của `integration` bỏ qua Sự kiện chưa kết nối (Story 6.5, AD-12, AD-23) *(retro Epic 6 K2)*
 **And** kết nối đang `auth_revoked` thì các dòng này được giữ trong hàng tồn đọng và ghi đè ngay khi BTC kết nối lại (Story 6.6); dashboard của BTC hiện cảnh báo "Có dữ liệu cần cập nhật lên Sheet"
 
 **Given** người dùng đăng nhập lại bằng cùng email sau khi xóa
@@ -2235,6 +2244,10 @@ So that Checkout, IPN và check-in luôn chạy, và một sự cố DB không l
 **And** edge bỏ header `traceparent`/`tracestate` do client gửi trước khi tới api; chọn backend giám sát và nối endpoint OpenTelemetry. `OTEL_EXPORTER_OTLP_ENDPOINT` ra ngoài mạng nội bộ phải là `https` khi có `OTEL_EXPORTER_OTLP_HEADERS` (NFR-10) *(retro Epic 4 D6)*
 **And** `SHOW TimeZone` của Postgres là `UTC` hoặc múi giờ không có DST (luật `ticket_issuance_drop` của 4.6-e lùi cửa sổ 7 ngày bằng `make_interval(days => …)`)
 
+**Given** load balancer, ingress, CDN và server Next ở staging, production
+**When** cấu hình log truy cập
+**Then** log không ghi giá trị bộ lọc Người mua trên URL: `q` của `GET /v1/orgs/:orgId/events/:eventId/orders` và `…/orders/export`, `tim` của trang tab Đơn (`?tab=don`). Bỏ query string hoặc che hai tham số này; kiểm bằng một request thử rồi đọc log của từng tầng (AD-35, NFR-8) *(retro Epic 6 D1)*
+
 **Given** image `web`
 **When** pipeline build và deploy
 **Then** web có image gắn tag theo commit SHA, deploy cùng trình tự với `api`/`worker` (api trước web khi contract thêm trường bắt buộc). Image có font OG `apps/web/assets/fonts/*.ttf`. Nếu dùng `output: 'standalone'` thì chạy test tiến trình `apps/web/test/start.process.test.ts` trên image, để chắc server vẫn gọi `register()` của `instrumentation.ts` *(retro Epic 4 E3)*
@@ -2249,6 +2262,11 @@ So that Checkout, IPN và check-in luôn chạy, và một sự cố DB không l
 **Then** runbook chọn một phương án ký lại (giữ khóa cũ tới khi mọi Vé của nó qua `effective_end_at`, công cụ ký lại tính lại `share_token_hash`, hoặc tách khóa link chia sẻ) và có lệnh tra `SELECT qr_key_version, count(*) FROM tickets WHERE status = 'valid' GROUP BY 1`. Khóa đã lộ không bao giờ được giữ lại trong `TICKET_QR_KEYS`; giữ khóa cũ chỉ áp cho xoay định kỳ (AD-16) *(retro Epic 5 S2)*
 **And** lệnh quét chỉ nhận Mã QR vé có phiên bản khóa `k` bằng `tickets.qr_key_version` (thêm điều kiện vào UPDATE check-in của AD-15)
 **And** mã đúng dạng mà instance thiếu phiên bản khóa thì phát marker `ticket_qr_key_missing` và gắn thuộc tính `unknown_key` cho metric quét, thay vì trả đỏ `BAD_SIGNATURE` mà không log gì *(retro Epic 5 S2, S3)*
+
+**Given** runbook xoay khóa `GOOGLE_SHEETS_TOKEN_KEYS` (gộp cùng tài liệu với runbook xoay khóa Mã QR vé)
+**When** viết runbook và diễn tập ở staging
+**Then** runbook có lệnh tra phiên bản khóa đang dùng (`SELECT split_part(refresh_token, ':', 1), count(*) FROM sheet_connections WHERE refresh_token IS NOT NULL GROUP BY 1`, và tương tự cho `sheet_oauth_states.code_verifier`). Runbook chọn một cách bỏ khóa cũ: giữ khóa cũ tới khi không còn ciphertext nào dùng nó, hoặc công cụ mã hóa lại. Khóa đã lộ phải mã hóa lại ngay rồi bỏ khỏi env (AD-23, AD-36) *(retro Epic 6 K6)*
+**And** instance thiếu phiên bản khóa của một ciphertext đang dùng thì phát cảnh báo vận hành ngay, không chờ tới lúc flush vào dead-letter trong khi UI vẫn `active`
 
 **Given** Postgres production có PITR và failover tự động
 **When** cấu hình sao lưu

@@ -2,7 +2,7 @@
 title: Tickee
 status: final
 created: 2026-10-27
-updated: 2026-11-13
+updated: 2026-11-28
 sources:
   - ../../prds/prd-tickee-2026-10-27/prd.md
   - ../../prds/prd-tickee-2026-10-27/addendum.md
@@ -193,7 +193,7 @@ Hành vi. Spec hình ảnh ở `DESIGN.md` › Components (hoặc mặc định 
 | `needs-action-card` (thẻ Cần xử lý) | Tổng quan Sự kiện | Số mục Cần xử lý của Sự kiện, cập nhật real-time; link "Mở tab Đơn, lọc Cần xử lý" → tab Đơn với bộ lọc "Cần xử lý" bật sẵn. |
 | `recent-orders-block` (khối "Đơn gần đây") | Tổng quan Sự kiện | 5 Đơn mới nhất mọi trạng thái, tự cập nhật như tab Đơn (Đơn mới hiện đầu khối, không reload); "Xem tất cả Đơn" → tab Đơn. Chỉ là lối tắt — danh sách đầy đủ, bộ lọc và xuất CSV vẫn ở tab Đơn. |
 | `wizard-stepper` | Tạo Sự kiện | 4 bước; quay lại bước trước không mất dữ liệu. Bước "Xem trước & mở bán" liệt kê mọi điều kiện còn thiếu theo `publishReadiness` (chính sách hoàn vé, BTC không bị khóa; với Hạng vé có phí: Closed Beta, liên kết tài khoản, giá ≥ 2.000đ — AD-34) với link sửa nhanh; "Mở bán" chỉ bật khi đủ. Có thể "Lưu nháp" ở mọi bước. Tự lưu nháp: `[ASSUMPTION]`. |
-| `needs-action-row` | Cần xử lý, tab Đơn | Mở → `Sheet` chi tiết: giao dịch, Đơn liên quan, nhật ký. Thao tác theo loại (Story 4.4): "Lệch số tiền" / "Thanh toán mồ côi" → duyệt tay phát Vé (chỉ khi còn chỗ) hoặc từ chối; "Giao dịch chưa khớp" → ghép với một Đơn hết hạn hoặc Cần xử lý cùng số tiền; "Thanh toán trùng" và giao dịch không ghép → "Đã hoàn tay" hoặc "Bỏ qua" (lý do bắt buộc); Đơn đã hủy mà khách đã trả → "Đã hoàn tay" (FR-21). Sau thao tác: hàng rời hàng đợi + toast nêu kết quả. |
+| `needs-action-row` | Cần xử lý (tab Đơn chỉ lọc và xem Đơn Cần xử lý, không có thao tác; lệch có chủ đích, Story 6.1, Mason chốt 26/11/2026) | Mở → `Sheet` chi tiết: giao dịch, Đơn liên quan, nhật ký. Thao tác theo loại (Story 4.4): "Lệch số tiền" / "Thanh toán mồ côi" → duyệt tay phát Vé (chỉ khi còn chỗ) hoặc từ chối; "Giao dịch chưa khớp" → ghép với một Đơn hết hạn hoặc Cần xử lý cùng số tiền; "Thanh toán trùng" và giao dịch không ghép → "Đã hoàn tay" hoặc "Bỏ qua" (lý do bắt buộc); Đơn đã hủy mà khách đã trả → "Đã hoàn tay" (FR-21). Sau thao tác: hàng rời hàng đợi + toast nêu kết quả. |
 | `checkin-progress` | Tab Check-in | Theo từng Hạng vé, real-time. Dưới đó: link mời CTV chung (nút "Sao chép link") + danh sách CTV đã nhận, mỗi người có "Thu hồi" (FR-26). |
 
 **Bố cục Tổng quan Sự kiện** (đã chốt; minh họa: [Tổng quan Sự kiện](mockups/key-dashboard-event.html)):
@@ -201,6 +201,7 @@ Hành vi. Spec hình ảnh ở `DESIGN.md` › Components (hoặc mặc định 
 - `status-banner` warning "Token dưới ngưỡng" (khi có) ở đầu vùng nội dung, trên các khối số liệu.
 - Hàng số liệu: hai `stat-card` (doanh thu; check-in đã vào / tổng) + `needs-action-card` cạnh bên — nhãn "Cần xử lý", giá trị "2 mục Cần xử lý", link "Mở tab Đơn, lọc Cần xử lý".
 - `recent-orders-block`: tiêu đề + link "Xem tất cả Đơn" bên phải; bảng 5 Đơn mới nhất: Mã Đơn · Người mua · Vé · Số tiền · Trạng thái (Đơn Cần xử lý kèm dòng loại, vd. "Lệch số tiền · nhận 250.000đ / Đơn 300.000đ") · Thời gian. < `md`: danh sách thẻ như bảng Đơn.
+- Bảng Vé theo Hạng vé: đã bán · đang giữ chỗ · còn lại / sức chứa. Không có cột doanh thu theo Hạng vé như mockup, vì `paid_amount` là của cả Đơn và không chia được khi duyệt tay lệch tiền (lệch có chủ đích, Story 6.2).
 
 ### Landing
 
