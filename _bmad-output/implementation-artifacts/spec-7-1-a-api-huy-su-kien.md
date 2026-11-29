@@ -239,6 +239,13 @@ Vòng 2 (dựng lại từ bản vòng 1 trong stash, thêm phần của Spec Ch
 - **Kiểm chứng (29/11/2026):** `pnpm typecheck`, `pnpm lint:deps` sạch; `pnpm test`: api 2.067, web 518, contracts 416 xanh; `pnpm test:e2e`: 1.445 xanh, 1 đỏ ở `apps/web/e2e/event-image.spec.ts:346` (android-chromium, ca chập chờn có từ trước, mục hoãn `story: E2-8`, đã thêm dòng "Gặp lại").
 - **Rủi ro còn lại (từ báo cáo dựng code):** nếu API tra của Tingee trả mã giao dịch khác mã trong IPN cho cùng một khoản, Đối soát bù trên Đơn `cancelled`(`event_cancelled`) đã có khoản qua IPN sẽ tạo mục `event_cancelled` thứ hai. Phụ thuộc câu hỏi còn mở với Tingee (action item "Chốt với Tingee").
 
+- Kiểm thủ công (29/11/2026): "`pnpm dev` (Tingee fake): tạo Sự kiện có Đơn `paid` và `pending`, gọi `POST …/cancel` bằng phiên Owner, rồi xem email trong hộp thư dev, `GET /v1/me/orders/:code`, và Cần xử lý." — đạt. Agent kiểm trên stack dev local (turbo dev: api, worker, web, Tingee fake; BTC demo của `pnpm db:seed`), bằng script HTTP và trình duyệt. Kết quả:
+  - Sự kiện có phí: Đơn A 2 Vé trả qua Tingee fake (`paid`, email Vé); Đơn B để chờ (`awaiting_payment`, có link).
+  - `cancel-preview`: `{validTickets: 2, emailBuyers: 1}`; `POST …/cancel` 200 `cancelled`; hủy lần hai 409 `EVENT_STATUS_CONFLICT`; sửa và thêm Hạng vé, giới hạn Đơn sau khi hủy: 409 `EVENT_CANCELLED`.
+  - Mailpit: A nhận "Sự kiện đã hủy · <tên>" có mã Đơn, "Số tiền đã trả: 100.000đ", "Vé của Đơn này không còn hiệu lực.", "BTC sẽ liên hệ hoàn tiền."; B không nhận email nào.
+  - `GET /v1/me/orders/:code`: A và B đều `event_cancelled`, không còn Vé; `moneyReceived` A `true`, B `false`. "Vé của tôi" của A: cả hai Vé `cancelled`, Chi tiết Vé `qr: null`, `eventCancelled: true`. Availability: `eventReason: cancelled`, còn 98 suất (chỗ giữ của B đã nhả).
+  - B trả tiền sau khi hủy: Đơn giữ `cancelled`, `moneyReceived` thành `true`, có email hủy chỉ kèm câu hoàn tiền. Trang Cần xử lý (trình duyệt) có mục "Sự kiện đã hủy" của Đơn B, Đơn ở trạng thái "Đã hủy", chỉ hai nút "Đã hoàn tay" và "Bỏ qua".
+
 ## Spec Change Log
 
 - **Vòng review 1 (29/11/2026), `bad_spec`.**
