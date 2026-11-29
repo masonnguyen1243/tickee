@@ -377,6 +377,7 @@ describe('GET …/review-items/:itemId: chi tiết', () => {
       order: {
         code: placed.code,
         status: 'review',
+        cancelReason: null,
         buyerName: 'Nguyễn Thị Hoa',
         ticketCount: 1,
         totalAmount: PRICE,

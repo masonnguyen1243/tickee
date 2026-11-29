@@ -53,6 +53,7 @@ const detail = (patch: Record<string, unknown> = {}) => ({
   order: {
     code: 'TK5R8W1CAB',
     status: 'review',
+    cancelReason: null,
     buyerName: 'Phạm Thu Hà',
     ticketCount: 2,
     totalAmount: 300_000,
@@ -139,8 +140,19 @@ describe('ReviewItemDetail', () => {
       ['paidAt', 'paymentMethod', 'providerOrderId', 'receivedAmount', 'receivedAt', 'transactionCode'].sort(),
     );
     expect(Object.keys(ReviewItemDetail.shape.order.unwrap().shape).sort()).toEqual(
-      ['buyerName', 'code', 'createdAt', 'status', 'ticketCount', 'totalAmount'].sort(),
+      ['buyerName', 'cancelReason', 'code', 'createdAt', 'status', 'ticketCount', 'totalAmount'].sort(),
     );
+  });
+
+  it('Story 7.1: lý do hủy của Đơn liên quan (rejected | event_cancelled | null)', () => {
+    const order = detail().order!;
+    for (const cancelReason of ['rejected', 'event_cancelled', null] as const) {
+      const parsed = ReviewItemDetail.parse(detail({ order: { ...order, status: 'cancelled', cancelReason } }));
+      expect(parsed.order?.cancelReason).toBe(cancelReason);
+    }
+    expect(ReviewItemDetail.safeParse(detail({ order: { ...order, cancelReason: 'voided' } })).success).toBe(false);
+    const { cancelReason: _reason, ...noReason } = order;
+    expect(ReviewItemDetail.safeParse(detail({ order: noReason })).success).toBe(false);
   });
 
   it('từ chối: lý do lạ, trạng thái lạ, dòng nhật ký lạ', () => {

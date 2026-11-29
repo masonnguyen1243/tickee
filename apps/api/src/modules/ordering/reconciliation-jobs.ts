@@ -1,5 +1,5 @@
-import { JobQueue, OrderStatus } from '@tickee/contracts';
-import { and, asc, eq, gt, isNotNull, or } from 'drizzle-orm';
+import { JobQueue, OrderCancelReason, OrderStatus } from '@tickee/contracts';
+import { and, asc, eq, gt, isNotNull, isNull, or } from 'drizzle-orm';
 import type { PgBoss } from 'pg-boss';
 import { z } from 'zod';
 import { dbClock, type Database, type DbExecutor, type Tx } from '../../platform/db/index.js';
@@ -16,8 +16,12 @@ import { orders } from './schema.js';
  * - Đơn `pending`: `payment_link_attempt_at` + 2, + 5, + 10 phút, rồi `expires_at` (và các mốc sau hết hạn bên dưới, khi
  *   job (c) chưa kịp hết hạn Đơn).
  * - Đơn `expired` từng có link: `expires_at` + 30 phút, + 2 giờ, + 24 giờ.
+ * - Đơn mà lệnh hủy Sự kiện chuyển từ `pending` sang `cancelled` khi chưa ghi nhận tiền (Story 7.1,
+ *   `isUnpaidEventCancelled`): như Đơn `pending`. Người mua có thể đã trả ngay trước lúc hủy mà IPN mất; tra được thì
+ *   `markPaid` đi bước 3 (Sự kiện đã hủy) và bên gọi tạo mục `event_cancelled`.
  * Mỗi job xong thì enqueue mốc kế tiếp lớn hơn đồng hồ DB (mốc đã qua vì worker chậm thì bỏ); hết mốc, hay Đơn không còn
- * `pending`/`expired`, thì dừng. Tra lỗi thì tra lại cùng mốc sau 1, 2, 4 phút; lỗi lần thứ 4 liên tiếp thì dừng.
+ * chờ tiền (khác `pending`/`expired` và không phải Đơn hủy theo Sự kiện chưa ghi nhận tiền), thì dừng. Tra lỗi thì tra
+ * lại cùng mốc sau 1, 2, 4 phút; lỗi lần thứ 4 liên tiếp thì dừng.
  */
 
 const MINUTE_MS = 60_000;
@@ -65,20 +69,47 @@ export const RECONCILE_ORDER_QUEUE = defineQueue({
 });
 export const RECONCILE_ORDER_QUEUE_OPTIONS = RECONCILE_ORDER_QUEUE.queueOptions;
 
-/** Phần của Đơn quyết định lịch tra. `attemptAt`: `payment_link_attempt_at` (luôn có sau TX2). */
+/** Phần của Đơn quyết định Đơn hủy theo Sự kiện còn chờ tra không (`isUnpaidEventCancelled`). Không có PII. */
+export interface EventCancelledPaymentFacts {
+  status: OrderStatus;
+  cancelReason: OrderCancelReason | null;
+  paidAt: Date | null;
+  paymentLink: string | null;
+}
+
+/**
+ * Đơn mà lệnh hủy Sự kiện (Story 7.1) chuyển từ `pending` sang `cancelled` khi chưa ghi nhận tiền: `cancelled`,
+ * `cancel_reason = 'event_cancelled'`, `paid_at IS NULL` (loại Đơn `paid` bị hủy: khoản tiền đã ghi) và có `payment_link`
+ * (Đơn từng có link thanh toán). Đối soát bù tra Đơn này như Đơn `pending`, và `markPaid` nguồn `reconciliation` không
+ * trả `already_settled` cho nó. Cùng luật với điều kiện SQL của `reconcilableOrderIdsOf`.
+ */
+export const isUnpaidEventCancelled = (order: EventCancelledPaymentFacts): boolean =>
+  order.status === OrderStatus.CANCELLED &&
+  order.cancelReason === OrderCancelReason.EVENT_CANCELLED &&
+  order.paidAt === null &&
+  order.paymentLink !== null;
+
+/**
+ * Phần của Đơn quyết định lịch tra. `attemptAt`: `payment_link_attempt_at` (luôn có sau TX2). `unpaidEventCancelled`:
+ * `isUnpaidEventCancelled` (Story 7.1), Đơn `cancelled` tra theo lịch của Đơn `pending`.
+ */
 export interface ReconcileSchedule {
   status: OrderStatus;
+  unpaidEventCancelled: boolean;
   attemptAt: Date | null;
   expiresAt: Date;
 }
 
 const plus = (at: Date, ms: number): Date => new Date(at.getTime() + ms);
 
-/** Mọi mốc tra của Đơn theo trạng thái hiện tại, tăng dần; Đơn không còn `pending`/`expired` → rỗng. */
-export function reconcileCheckpoints({ status, attemptAt, expiresAt }: ReconcileSchedule): Date[] {
+/**
+ * Mọi mốc tra của Đơn theo trạng thái hiện tại, tăng dần. Đơn hủy theo Sự kiện chưa ghi nhận tiền tra như `pending`;
+ * Đơn không còn chờ tiền → rỗng.
+ */
+export function reconcileCheckpoints({ status, unpaidEventCancelled, attemptAt, expiresAt }: ReconcileSchedule): Date[] {
   const afterExpiry = RECONCILE_AFTER_EXPIRY_MS.map((ms) => plus(expiresAt, ms));
   if (status === OrderStatus.EXPIRED) return afterExpiry;
-  if (status !== OrderStatus.PENDING) return [];
+  if (status !== OrderStatus.PENDING && !unpaidEventCancelled) return [];
   const afterAttempt = attemptAt ? RECONCILE_AFTER_ATTEMPT_MS.map((ms) => plus(attemptAt, ms)) : [];
   return [...afterAttempt, expiresAt, ...afterExpiry].sort((a, b) => a.getTime() - b.getTime());
 }
@@ -124,7 +155,7 @@ export interface OrderForReconciliation extends ReconcileSchedule {
   payoutAccountId: string | null;
 }
 
-/** Đơn theo id cho job tra, không khóa; không có → `null`. */
+/** Đơn theo id cho job tra, không khóa; không có → `null`. `unpaidEventCancelled` theo `isUnpaidEventCancelled`. */
 export async function orderForReconciliation(db: DbExecutor, orderId: string): Promise<OrderForReconciliation | null> {
   const [row] = await db
     .select({
@@ -132,13 +163,19 @@ export async function orderForReconciliation(db: DbExecutor, orderId: string): P
       code: orders.code,
       organizationId: orders.organizationId,
       status: orders.status,
+      cancelReason: orders.cancelReason,
+      paidAt: orders.paidAt,
+      paymentLink: orders.paymentLink,
       payoutAccountId: orders.payoutAccountId,
       attemptAt: orders.paymentLinkAttemptAt,
       expiresAt: orders.expiresAt,
     })
     .from(orders)
     .where(eq(orders.id, orderId));
-  return row ?? null;
+  if (!row) return null;
+  // Link thanh toán (URL) và các cột chỉ dùng để xét luật không ra khỏi hàm.
+  const { cancelReason: _cancelReason, paidAt: _paidAt, paymentLink: _paymentLink, ...order } = row;
+  return { ...order, unpaidEventCancelled: isUnpaidEventCancelled(row) };
 }
 
 /** Đơn `expired` còn được Đối soát bù khi mở lại dịch vụ: `expires_at` trong chừng này trước (mốc sau hết hạn cuối cùng). */
@@ -147,7 +184,9 @@ export const RECONCILE_RESUMED_EXPIRED_WINDOW_MS = RECONCILE_AFTER_EXPIRY_MS[REC
 /**
  * Đơn còn mở của BTC để Đối soát bù khi dịch vụ thanh toán mở lại (Story 4.2): Đơn đã có link (`payment_link`), còn
  * `pending`, hoặc `expired` với `expires_at` trong `RECONCILE_RESUMED_EXPIRED_WINDOW_MS` trước `now` (đồng hồ DB của người
- * gọi). Theo lúc tạo rồi id. Không có index `(organization_id, status)`: quét theo BTC, chỉ chạy mỗi lần mở lại.
+ * gọi), hoặc (Story 7.1) Đơn hủy theo Sự kiện chưa ghi nhận tiền (`isUnpaidEventCancelled`) trong cùng cửa sổ
+ * `expires_at`: chuỗi mốc của Đơn này như Đơn `pending`, mốc cuối là `expires_at` + 24 giờ. Theo lúc tạo rồi id. Không có
+ * index `(organization_id, status)`: quét theo BTC, chỉ chạy mỗi lần mở lại.
  */
 export async function reconcilableOrderIdsOf(db: DbExecutor, organizationId: string, now: Date): Promise<string[]> {
   const since = new Date(now.getTime() - RECONCILE_RESUMED_EXPIRED_WINDOW_MS);
@@ -161,6 +200,12 @@ export async function reconcilableOrderIdsOf(db: DbExecutor, organizationId: str
         or(
           eq(orders.status, OrderStatus.PENDING),
           and(eq(orders.status, OrderStatus.EXPIRED), gt(orders.expiresAt, since)),
+          and(
+            eq(orders.status, OrderStatus.CANCELLED),
+            eq(orders.cancelReason, OrderCancelReason.EVENT_CANCELLED),
+            isNull(orders.paidAt),
+            gt(orders.expiresAt, since),
+          ),
         ),
       ),
     )
@@ -170,7 +215,8 @@ export async function reconcilableOrderIdsOf(db: DbExecutor, organizationId: str
 
 /**
  * Sau một lần tra được: đọc lại Đơn và đồng hồ DB rồi enqueue mốc kế (`nextCheckAt`, chưa lỗi lần nào), trong một
- * transaction. Trả mốc đã enqueue; Đơn không còn `pending`/`expired`, hết mốc, hay không có Đơn → `null` (dừng chuỗi).
+ * transaction. Trả mốc đã enqueue; Đơn không còn chờ tiền (khác `pending`/`expired` và không phải Đơn hủy theo Sự kiện
+ * chưa ghi nhận tiền), hết mốc, hay không có Đơn → `null` (dừng chuỗi).
  */
 export async function scheduleNextReconciliation(boss: PgBoss, db: Database, orderId: string): Promise<Date | null> {
   return db.transaction(async (tx) => {

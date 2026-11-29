@@ -27,7 +27,8 @@ import { assertEventOfOrganization, lockEventForTicketTypes } from './ticket-typ
  * câu hỏi riêng; trường mặc định (Tên, SĐT, email) cố định, không lưu. Mọi truy vấn qua `orgScope(ctx)`. Mỗi lần ghi là
  * một transaction: khóa dòng `events` `FOR UPDATE` trước (như Hạng vé), nên các thao tác trên form của cùng Sự kiện chạy
  * tuần tự (đếm trần 20 câu, cấp `position`, dồn `position` khi xóa không bị chen ngang), rồi ghi audit `event_form.*`
- * chỉ kèm tên trường đổi. Không kiểm `status`/khóa Sự kiện (2.10/2.12 thêm guard).
+ * chỉ kèm tên trường đổi. Sự kiện đã hủy → `409 EVENT_CANCELLED` ngay sau khi khóa (Story 7.1, trong
+ * `lockEventForTicketTypes`); không kiểm khóa Sự kiện.
  */
 
 type QuestionRow = typeof eventFormQuestions.$inferSelect;

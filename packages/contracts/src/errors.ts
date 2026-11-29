@@ -150,10 +150,12 @@ export const ErrorCode = {
   EVENT_NOT_READY: 'EVENT_NOT_READY',
   /** Mở bán Sự kiện không còn ở trạng thái nháp (đã mở bán, ẩn hoặc hủy; kể cả hai người bấm cùng lúc). */
   EVENT_NOT_DRAFT: 'EVENT_NOT_DRAFT',
-  /** Sửa Sự kiện đã hủy: chỉ đọc. Không lưu gì. */
+  /**
+   * Sửa Sự kiện đã hủy: chỉ đọc. Không lưu gì. Story 7.1: cả Hạng vé, câu hỏi form mua, giới hạn Vé/Đơn và "Khôi phục" CTV.
+   */
   EVENT_CANCELLED: 'EVENT_CANCELLED',
   /**
-   * Ẩn, Hiện lại hoặc Kết thúc khi Sự kiện không ở trạng thái cho phép (kể cả hai người bấm cùng lúc).
+   * Ẩn, Hiện lại, Kết thúc hoặc Hủy (Story 7.1) khi Sự kiện không ở trạng thái cho phép (kể cả hai người bấm cùng lúc).
    * `details.status`: trạng thái hiện tại (`EventStatusConflictDetails`). Không đổi gì.
    */
   EVENT_STATUS_CONFLICT: 'EVENT_STATUS_CONFLICT',
@@ -261,6 +263,12 @@ export const ErrorCode = {
    * mã này (quét vẫn ra `invalid EVENT_ENDED`).
    */
   EVENT_ENDED: 'EVENT_ENDED',
+  /**
+   * CTV `active` gọi route `/v1/checkin/events/:eventId/…` khi Sự kiện đã hủy (Story 7.1): hết quyền như Sự kiện đã kết
+   * thúc, xét trước `EVENT_ENDED`. CTV `revoked` vẫn nhận `CHECKER_REVOKED`; Owner/Admin không nhận mã này (quét vẫn ra
+   * `invalid CANCELLED`).
+   */
+  CHECKIN_EVENT_CANCELLED: 'CHECKIN_EVENT_CANCELLED',
   /**
    * Tra tay quá nhanh (Story 5.5): vượt `CHECKIN_LOOKUP_RATE_LIMITS` theo tài khoản hoặc theo IP. Không tra, không đếm.
    * `details`: `CheckinLookupRateLimitedDetails` (`retryAfterSeconds` theo giới hạn chặn lâu nhất).

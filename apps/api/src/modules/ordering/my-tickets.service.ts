@@ -63,7 +63,8 @@ export class MyTicketsService {
    * `GET /v1/me/tickets`: chỉ Đơn và Vé có `user_id` = `userId`.
    * - `active`: Vé có Sự kiện chưa quá `effective_end_at`, theo giờ Sự kiện tăng dần.
    * - `pending`: Đơn chưa `paid` (`pending`/`review`/`cancelled`/`refunded`) của Sự kiện chưa kết thúc, cộng Đơn `expired`
-   *   trong `EXPIRED_ORDER_VISIBLE_MINUTES` phút sau `expires_at`; mới nhất trước. `buyerStatus` theo `buyerStatusOf`.
+   *   trong `EXPIRED_ORDER_VISIBLE_MINUTES` phút sau `expires_at`; mới nhất trước. `buyerStatus` theo `buyerStatusOf`;
+   *   `event.ended` (Story 7.1) theo đồng hồ DB của transaction, cùng nghĩa `BuyerOrderView.event.ended`.
    * - `history`: Vé có Sự kiện đã quá `effective_end_at`, theo giờ Sự kiện giảm dần.
    */
   list(userId: string): Promise<MyTicketsView> {
@@ -227,7 +228,7 @@ export class MyTicketsService {
           { status: row.status, expiresAt: row.expiresAt, eventCancelled: event.status === EventStatus.CANCELLED },
           now,
         ),
-        event: eventOf(event),
+        event: { ...eventOf(event), ended: event.ended },
         items: linesOf.get(row.id) ?? [],
         totalAmount: row.totalAmount,
         expiresAt: row.expiresAt.toISOString(),

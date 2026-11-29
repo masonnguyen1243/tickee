@@ -179,6 +179,7 @@ export class ReviewQueueService {
         ? {
             code: order.code,
             status: order.status,
+            cancelReason: order.cancelReason,
             buyerName: order.buyerName,
             ticketCount: order.ticketCount,
             totalAmount: order.totalAmount,

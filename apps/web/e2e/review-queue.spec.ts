@@ -124,6 +124,7 @@ function detailOf(item: Item, patch: Partial<Detail> = {}): Detail {
       ? {
           code: item.order.code,
           status: item.type === 'duplicate_payment' ? 'paid' : 'review',
+          cancelReason: null,
           buyerName: item.order.buyerName,
           ticketCount: 2,
           totalAmount: item.order.totalAmount,
@@ -336,6 +337,7 @@ async function act(state: State, call: ActionCall): Promise<Reply> {
       break;
     case 'reject':
       detail.order!.status = 'cancelled';
+      detail.order!.cancelReason = 'rejected';
       detail.actions = ['refund'];
       log('rejected');
       break;
@@ -358,6 +360,7 @@ async function act(state: State, call: ActionCall): Promise<Reply> {
       detail.order = {
         code: candidate.code,
         status: 'paid',
+        cancelReason: null,
         buyerName: candidate.buyerName,
         ticketCount: candidate.ticketCount,
         totalAmount: detail.transaction.receivedAmount ?? 0,
@@ -1019,6 +1022,7 @@ test.describe('thao tác trên mục (Story 4.4-a)', () => {
         const detail = s.details[call.itemId]!;
         Object.assign(detail, { status: 'resolved', resolution: 'refunded', actions: [] });
         detail.order!.status = 'refunded';
+        detail.order!.cancelReason = 'rejected';
         detail.log.push({ kind: 'refunded', at: ACTION_AT, actorName: 'Phạm Hà' });
         leave(s, call.itemId);
         return apiError(409, 'REVIEW_ACTION_NOT_ALLOWED');
@@ -1308,6 +1312,7 @@ test.describe('Ghép với Đơn (Story 4.4-b)', () => {
       order: {
         code: 'TK8P3R6KAB',
         status: 'paid',
+        cancelReason: null,
         buyerName: 'Đỗ Minh Châu',
         ticketCount: 1,
         totalAmount: 75_000,

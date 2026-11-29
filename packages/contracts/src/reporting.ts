@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { ORDER_CODE_PATTERN, OrderStatus, orderStatusSchema } from './order.js';
+import { ORDER_CODE_PATTERN, orderCancelReasonSchema, OrderStatus, orderStatusSchema } from './order.js';
 import {
   OrganizationSection,
   organizationSectionPath,
@@ -348,10 +348,15 @@ export const ReviewItemTransaction = z.object({
 });
 export type ReviewItemTransaction = z.infer<typeof ReviewItemTransaction>;
 
-/** Đơn liên quan của một mục (phần "Đơn liên quan" của `Sheet`). Không email, không SĐT. */
+/**
+ * Đơn liên quan của một mục (phần "Đơn liên quan" của `Sheet`). Không email, không SĐT. `cancelReason` (Story 7.1): lý do
+ * hủy của Đơn `cancelled`/`refunded` (`rejected` | `event_cancelled`), `null` ở trạng thái khác; web chọn câu xác nhận
+ * "Đã hoàn tay" theo lý do này.
+ */
 export const ReviewItemOrder = z.object({
   code: z.string().regex(ORDER_CODE_PATTERN),
   status: orderStatusSchema,
+  cancelReason: orderCancelReasonSchema.nullable(),
   buyerName: z.string(),
   ticketCount: z.number().int().nonnegative(),
   totalAmount: z.number().int().nonnegative(),

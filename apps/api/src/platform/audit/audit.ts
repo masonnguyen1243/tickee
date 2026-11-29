@@ -106,6 +106,11 @@ export type AuditAction =
   | 'event.unhidden'
   /** Owner/Admin bấm "Kết thúc" (Story 2.12): `ended_manually_at` = `effective_end_at` = lúc bấm; status giữ nguyên. */
   | 'event.ended'
+  /**
+   * Owner/Admin hủy Sự kiện (Story 7.1, `flows.cancelEvent`): `published`/`hidden` → `cancelled`, cùng transaction với hủy
+   * Đơn và Vé. Người và lúc hủy chỉ lưu ở dòng này (không có cột `cancelled_by`/`cancelled_at`).
+   */
+  | 'event.cancelled'
   /** Owner/Admin thêm Hạng vé (kèm dòng tồn kho) cho Sự kiện (Story 2.8). */
   | 'ticket_type.created'
   /** Owner/Admin sửa Hạng vé (`changedFields`: tên trường trong `TICKET_TYPE_FIELDS` đã đổi, không ghi giá trị). */

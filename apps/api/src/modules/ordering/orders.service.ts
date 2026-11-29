@@ -26,6 +26,7 @@ import { OrderRateLimiter } from './order-rate-limit.js';
 import { buyerOrderView } from './order-view.js';
 import { PaymentLinks } from './payment-link.js';
 import { placeOrder, uniqueViolation, type Buyer, type PlacedOrder } from './place-order.js';
+import { ORDER_REVIEW_ITEMS, type OrderReviewItemReader } from './review-items-port.js';
 import { orders } from './schema.js';
 
 /*
@@ -84,6 +85,7 @@ export class OrdersService {
     @Inject(OrderPayments) private readonly payments: OrderPayments,
     @Inject(TicketsService) private readonly tickets: TicketsService,
     @Inject(PaymentLinks) private readonly links: PaymentLinks,
+    @Inject(ORDER_REVIEW_ITEMS) private readonly reviewItems: OrderReviewItemReader,
   ) {}
 
   /**
@@ -255,6 +257,6 @@ export class OrdersService {
 
   /** `BuyerOrderView` của Đơn, đọc ngoài transaction (`buyerOrderView`, `order-view.ts`). */
   private view(row: OrderRow): Promise<BuyerOrderView> {
-    return buyerOrderView(this.db.orm, this.tickets, row);
+    return buyerOrderView(this.db.orm, this.tickets, this.reviewItems, row);
   }
 }

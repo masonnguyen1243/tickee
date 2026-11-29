@@ -32,7 +32,7 @@ const item = {
 const pending = {
   code: 'TK8F3Q2AXN',
   buyerStatus: 'awaiting_payment',
-  event: { ...EVENT, venue: null },
+  event: { ...EVENT, venue: null, ended: false },
   items: [{ name: 'Đôi nam', quantity: 2 }],
   totalAmount: 400_000,
   expiresAt: '2099-11-10T08:15:00.000Z',
@@ -109,6 +109,9 @@ describe('MyTicketsView', () => {
     expect(MyPendingOrder.safeParse({ ...pending, code: 'TK123' }).success).toBe(false);
     expect(Object.keys(MyPendingOrder.shape)).not.toContain('reviewType');
     expect(Object.keys(MyPendingOrder.shape)).not.toContain('paidAmount');
+    // Story 7.1: `event.ended` bắt buộc (cùng nghĩa `BuyerOrderView.event.ended`).
+    expect(MyPendingOrder.parse({ ...pending, event: { ...pending.event, ended: true } }).event.ended).toBe(true);
+    expect(MyPendingOrder.safeParse({ ...pending, event: { ...EVENT, venue: null } }).success).toBe(false);
   });
 });
 

@@ -122,6 +122,9 @@ export const reviewItemResolutionsFor = (type: ReviewItemType): readonly ReviewI
  * - `match` ("Ghép với Đơn", Story 4.4-b): chỉ mục `unmatched` `open`, body `MatchReviewItemRequest` → Đơn `expired`/
  *   `review` cùng BTC, `total_amount` bằng số tiền nhận, thành `paid` (nguồn `manual`), Vé, email Vé; giao dịch gắn vào
  *   Đơn (`payment_events.order_id`); mục `resolved` `approved`. Đứng đầu `actions` (nút primary).
+ *
+ * Story 7.1: mục `open` mọi loại gắn Đơn `cancelled` (`event_cancelled`) hoặc Đơn `refunded` (mọi lý do) chỉ có `refund`
+ * và `dismiss`, cả hai chỉ đóng mục (Đơn giữ nguyên); luật này xét trước các luật theo Đơn `review`/`rejected`/`paid`.
  */
 export const ReviewAction = {
   APPROVE: 'approve',

@@ -5,6 +5,7 @@ import { OrderPaymentsModule } from '../ordering/index.js';
 import { IPN_SETTINGS, TingeeIpnController, type IpnSettings } from './ipn.controller.js';
 import { IPN_FAILURE_ALERT_SETTINGS, IpnFailureMonitor, type IpnFailureAlertSettings } from './ipn-failure-alert.js';
 import { IpnProcessor } from './ipn-processor.js';
+import { OrderReviewItemsModule } from './order-review-items.js';
 import { PaymentServiceResumedWorker } from './payment-service-resumed-worker.js';
 import { ReviewActionsController } from './review-actions.controller.js';
 import { ReviewActionsService } from './review-actions.js';
@@ -24,9 +25,9 @@ export type PaymentConfig = Pick<ApiConfig, 'TINGEE_CREDENTIAL_KEYS' | 'OPS_ALER
 /**
  * Lõi xử lý IPN (`IpnProcessor`, Story 3.5) không có controller, không cần cấu hình: vai worker import để Đối soát bù
  * (Story 4.1) đi cùng đường xử lý với IPN. Cần `DbModule` và `TicketingModule` (toàn cục: phát Vé trong `markPaid`) ở gốc
- * DI.
+ * DI. Kèm cổng toàn cục `ORDER_REVIEW_ITEMS` (Story 7.1, `OrderReviewItemsModule`) cho `ordering` ở cả hai vai.
  */
-@Module({ imports: [OrderPaymentsModule], providers: [IpnProcessor], exports: [IpnProcessor] })
+@Module({ imports: [OrderPaymentsModule, OrderReviewItemsModule], providers: [IpnProcessor], exports: [IpnProcessor] })
 export class PaymentProcessingModule {}
 
 /** Cấu hình job nền của `payment` ở vai worker: khóa giải mã credential Tingee và cờ Đối soát bù. */

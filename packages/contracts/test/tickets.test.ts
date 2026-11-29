@@ -88,7 +88,8 @@ describe('job email Người mua', () => {
       kind: 'order_rejected',
       orderId: ORDER,
     });
-    expect(Object.values(BuyerEmailKind)).toEqual(['tickets', 'orphan_sold_out', 'order_rejected']);
+    // Story 7.1: email báo Sự kiện đã hủy.
+    expect(Object.values(BuyerEmailKind)).toEqual(['tickets', 'orphan_sold_out', 'order_rejected', 'event_cancelled']);
     expect(SendBuyerEmailPayload.safeParse({ kind: 'receipt', orderId: ORDER }).success).toBe(false);
     expect(SendBuyerEmailPayload.safeParse({ kind: 'tickets', orderId: 'TK8F3Q2AXM' }).success).toBe(false);
   });

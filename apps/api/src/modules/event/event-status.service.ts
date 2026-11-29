@@ -4,7 +4,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import type { PgBoss } from 'pg-boss';
 import { orgScope, type AccessContext } from '../../platform/access/index.js';
 import { audit, type AuditAction } from '../../platform/audit/index.js';
-import { DATABASE, type Database } from '../../platform/db/index.js';
+import { DATABASE, type Database, type Tx } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
 import { BOSS } from '../../platform/jobs/index.js';
 import { OBJECT_STORAGE, type ObjectStorage } from '../../platform/storage/index.js';
@@ -69,6 +69,31 @@ const END: Transition = {
   },
   set: (now) => ({ endedManuallyAt: now, effectiveEndAt: now }),
 };
+
+/** Trạng thái hủy được (Story 7.1): `draft` chưa bán gì, `cancelled` không hoàn tác. */
+const CANCELLABLE: readonly EventStatus[] = ['published', 'hidden'];
+
+/**
+ * Bước Sự kiện của "Hủy Sự kiện" (Story 7.1, AD-27), trong `tx` của `flows.cancelEvent`: khóa dòng `events` `FOR UPDATE`
+ * theo `orgScope(ctx)` (id lạ, sai dạng hoặc của BTC khác → `404 EVENT_NOT_FOUND`); trạng thái khác `published`/`hidden`
+ * → `409 EVENT_STATUS_CONFLICT` kèm `details.status` (như Ẩn/Kết thúc; kể cả lệnh hủy thứ hai chờ khóa rồi đọc
+ * `cancelled`); rồi compare-and-set `status IN ('published','hidden')` → `cancelled`. Không xét `effective_end_at`: Sự
+ * kiện đã quá giờ kết thúc vẫn hủy được. Không audit, không revalidate: flow làm sau khi hủy Đơn và Vé. Trả dòng đã hủy.
+ */
+export async function cancelEventRow(tx: Tx, ctx: AccessContext, eventId: string): Promise<EventRow> {
+  if (!UUID.test(eventId)) throw notFound();
+  const scoped = and(orgScope(ctx)(events), eq(events.id, eventId));
+  const [current] = await tx.select().from(events).where(scoped).for('update');
+  if (!current) throw notFound();
+  if (!CANCELLABLE.includes(current.status)) throw statusConflict(current.status);
+  const [cancelled] = await tx
+    .update(events)
+    .set({ status: 'cancelled' })
+    .where(and(scoped, inArray(events.status, [...CANCELLABLE])))
+    .returning();
+  if (!cancelled) throw statusConflict(current.status);
+  return cancelled;
+}
 
 @Injectable()
 export class EventStatusService {

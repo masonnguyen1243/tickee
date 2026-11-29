@@ -28,7 +28,10 @@ import { IPN_EXPIRING_STATUSES, IPN_SUCCESS_STATUS, IpnProcessor, TingeeIpn, typ
  * (`TingeeIpn`), cùng khóa unique `payment_events`, cùng thứ tự kiểm AD-7, cùng cách tạo mục Cần xử lý.
  *
  * - `success` → `markPaid` nguồn `reconciliation` (Đơn `pending`/`expired` đi bước 3–7 như IPN; Đơn đã rời hai trạng
- *   thái đó → `already_settled`).
+ *   thái đó → `already_settled`, trừ Đơn hủy theo Sự kiện chưa ghi nhận tiền: bước 3, mục `event_cancelled`).
+ * - Đơn mà lệnh hủy Sự kiện chuyển từ `pending` sang `cancelled` khi chưa ghi nhận tiền (Story 7.1,
+ *   `ordering.isUnpaidEventCancelled`) vẫn được tra như Đơn `pending` (không `not_open`): Người mua có thể đã trả ngay
+ *   trước lúc hủy mà IPN mất. Khoản IPN đã ghi thì kết quả tra ra `duplicate` (khóa `payment_events`), không thêm mục.
  * - `expired`/`canceled` → hết hạn Đơn còn `pending` (nhả chỗ), như IPN trạng thái.
  * - `pending` ("chưa trả, link còn") → không lưu gì.
  * Tra được thì enqueue mốc kế (hoặc dừng: hết mốc, Đơn không còn chờ tiền). Đơn đã `expired` (vd. IPN `expired` tới
@@ -71,7 +74,10 @@ export type ReconciliationError =
 export type ReconcileOutcome =
   /** Cờ `TINGEE_ORDER_STATUS_QUERY` tắt: không gọi Tingee, không enqueue mốc kế. */
   | { result: 'disabled' }
-  /** Không gọi Tingee, dừng chuỗi: không có Đơn, hoặc Đơn không còn `pending`/`expired`. */
+  /**
+   * Không gọi Tingee, dừng chuỗi: không có Đơn, hoặc Đơn không còn chờ tiền (khác `pending`/`expired` và không phải Đơn
+   * hủy theo Sự kiện chưa ghi nhận tiền).
+   */
   | { result: 'skipped'; reason: 'order_not_found' | 'not_open' }
   /**
    * Không gọi Tingee: Đơn đã `expired` trước mốc sau hết hạn đầu tiên (job của mốc `pending` còn lại); đã hẹn `next`
@@ -156,7 +162,9 @@ export class ReconciliationWorker implements OnApplicationBootstrap {
       return { result: 'skipped', reason: 'order_not_found' };
     }
     const context = { organizationId: order.organizationId, orderCode: order.code };
-    if (order.status !== OrderStatus.PENDING && order.status !== OrderStatus.EXPIRED) {
+    const open =
+      order.status === OrderStatus.PENDING || order.status === OrderStatus.EXPIRED || order.unpaidEventCancelled;
+    if (!open) {
       // IPN (hay một lần tra trước) đã chốt Đơn: không gọi Tingee.
       this.logger.log({ ...context, status: order.status }, 'Đối soát bù: Đơn không còn chờ tiền; dừng');
       return { result: 'skipped', reason: 'not_open' };

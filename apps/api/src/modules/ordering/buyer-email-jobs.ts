@@ -3,6 +3,7 @@ import {
   BuyerEmailKind,
   JobQueue,
   MY_TICKETS_PATH,
+  OrderCancelReason,
   orderPath,
   OrderStatus,
   SendBuyerEmailPayload,
@@ -24,7 +25,14 @@ import {
 import { eventOpenForTickets, ticketEventById } from '../event/index.js';
 import { organizerContactOf } from '../organizer/index.js';
 import { TicketsService } from '../ticketing/index.js';
-import { buildOrderRejectedEmail, buildOrphanSoldOutEmail, buildTicketsEmail } from './buyer-email.js';
+import {
+  buildEventCancelledEmail,
+  buildOrderRejectedEmail,
+  buildOrphanSoldOutEmail,
+  buildTicketsEmail,
+} from './buyer-email.js';
+import { cancelEmailEligibilityOf } from './event-cancel.js';
+import { ORDER_REVIEW_ITEMS, type OrderReviewItemReader } from './review-items-port.js';
 import { orders } from './schema.js';
 
 /*
@@ -33,6 +41,8 @@ import { orders } from './schema.js';
  * - `orphan_sold_out`: tiền về muộn cho Đơn `expired` mà Hạng vé đã hết, enqueue ở nhánh `sold_out` của IPN.
  * - `order_rejected`: BTC "Từ chối" khoản tiền của Đơn trên mục Cần xử lý (Story 4.4), enqueue trong `tx` của CAS
  *   `review → cancelled`.
+ * - `event_cancelled`: Sự kiện đã hủy (Story 7.1), enqueue bởi job gốc `ordering.event-cancelled` cho mọi Đơn thuộc diện
+ *   nhận, và bởi nhánh Sự kiện đã hủy của `markPaid` khi tiền về sau khi hủy (cùng id job theo Đơn).
  * Enqueue bằng chính `tx` của thay đổi (rollback thì không có job). Id job suy cố định từ (`kind`, `orderId`), nên enqueue
  * lặp không tạo job thứ hai khi dòng job cũ còn trong bảng của pg-boss (xem `EnqueueOptions.id`). Handler không ghi bảng
  * nào: idempotent nhờ id job cố định; gửi xong mà worker chết trước khi chốt job thì có thể gửi lặp một lần (chấp nhận).
@@ -69,6 +79,8 @@ export interface BuyerEmailSender {
   db: Database;
   email: EmailTransport;
   tickets: TicketsService;
+  /** Mục Cần xử lý của Đơn (cổng của `payment`): người nhận và nội dung email `event_cancelled`. */
+  reviewItems: OrderReviewItemReader;
   /** Origin web: link Vé `{webOrigin}/xem-ve#<token>`, Trang Đơn `{webOrigin}/orders/:code`. */
   webOrigin: string;
 }
@@ -82,6 +94,9 @@ async function orderOf(db: Database, orderId: string) {
       id: orders.id,
       code: orders.code,
       status: orders.status,
+      cancelReason: orders.cancelReason,
+      paidAt: orders.paidAt,
+      paidAmount: orders.paidAmount,
       buyerEmail: orders.buyerEmail,
       eventId: orders.eventId,
       organizationId: orders.organizationId,
@@ -98,6 +113,8 @@ async function orderOf(db: Database, orderId: string) {
  * - `orphan_sold_out`: Đơn không còn `review` (BTC đã xử lý mục Cần xử lý).
  * - `order_rejected`: Đơn không ở `cancelled`/`refunded` (vẫn gửi khi BTC đã bấm "Đã hoàn tay" trước khi job chạy hay
  *   trong lúc SMTP retry: Người mua chưa từng được báo Đơn bị hủy).
+ * - `event_cancelled`: Đơn không còn `cancel_reason = 'event_cancelled'`, hoặc không thuộc diện nhận (không từng có Vé,
+ *   không có tiền về; `cancelEmailEligibilityOf`).
  * Loại lạ (thêm vào `BuyerEmailKind` mà chưa có nhánh ở đây) → ném lỗi, không bao giờ rơi vào mẫu của loại khác.
  */
 async function messageOf(
@@ -156,6 +173,23 @@ async function messageOf(
         }),
       };
     }
+    case BuyerEmailKind.EVENT_CANCELLED: {
+      if (order.cancelReason !== OrderCancelReason.EVENT_CANCELLED) return null;
+      const eligible = (await cancelEmailEligibilityOf(db.orm, sender.reviewItems, [order])).get(order.id);
+      if (!eligible) return null;
+      const organizer = await organizerContactOf(db.orm, { organizationId: order.organizationId });
+      if (!organizer) return null;
+      return {
+        to: order.buyerEmail,
+        ...buildEventCancelledEmail({
+          eventName: event.name,
+          orderCode: order.code,
+          organizer,
+          paidAmount: order.paidAmount,
+          ...eligible,
+        }),
+      };
+    }
     default: {
       const unknown: never = kind;
       throw new Error(`Loại email Người mua chưa hỗ trợ: ${String(unknown)}`);
@@ -207,6 +241,7 @@ export class BuyerEmailWorker implements OnApplicationBootstrap {
     @Inject(BOSS) private readonly boss: PgBoss,
     @Inject(EMAIL_TRANSPORT) private readonly email: EmailTransport,
     @Inject(TicketsService) private readonly tickets: TicketsService,
+    @Inject(ORDER_REVIEW_ITEMS) private readonly reviewItems: OrderReviewItemReader,
     @Inject(ORDERING_JOBS_CONFIG) private readonly config: OrderingJobsConfig,
   ) {}
 
@@ -215,6 +250,7 @@ export class BuyerEmailWorker implements OnApplicationBootstrap {
       db: this.db,
       email: this.email,
       tickets: this.tickets,
+      reviewItems: this.reviewItems,
       webOrigin: this.config.WEB_ORIGIN,
     };
     await registerQueueWorker(this.boss, BUYER_EMAIL_QUEUE, {

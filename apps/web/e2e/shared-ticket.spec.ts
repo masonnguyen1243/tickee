@@ -238,6 +238,7 @@ function paidOrder(version: Record<number, number> = {}) {
       shareToken: shareToken(n, version[n] ?? 1),
     })),
     organizer: { name: 'CLB Chạy Bộ Phố Cổ', contactPhone: null, contactEmail: null },
+    moneyReceived: false,
   };
 }
 

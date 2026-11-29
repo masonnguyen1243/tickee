@@ -6,6 +6,9 @@ import {
   EVENT_IMAGE_TYPES,
   EVENT_SLUG_BASE_MAX,
   EventBuyerCount,
+  eventCancelApiPath,
+  EventCancelPreview,
+  eventCancelPreviewApiPath,
   EventDraftInput,
   EventImageKey,
   EventImageUpload,
@@ -36,7 +39,7 @@ import {
   toEventIso,
   type EventBeforeEdit,
 } from '../src/event.js';
-import { JobQueue, SendEventChangeEmailPayload } from '../src/jobs.js';
+import { EventCancelledPayload, JobQueue, SendEventChangeEmailPayload } from '../src/jobs.js';
 
 const at = (iso: string) => new Date(iso);
 const effective = (endsAt: string) => toEventIso(effectiveEndAt(at(endsAt)));
@@ -405,5 +408,21 @@ describe('báo Người mua khi đổi giờ hoặc địa điểm (Story 3.10)'
     expect(EventPendingPaymentCount.safeParse({ orders: -1 }).success).toBe(false);
     expect(EventPendingPaymentCount.safeParse({ orders: 1.5 }).success).toBe(false);
     expect(eventPendingPaymentCountApiPath('o1', 'e1')).toBe('/orgs/o1/events/e1/pending-payment-count');
+  });
+
+  it('Story 7.1: hủy Sự kiện — EventCancelPreview, đường API, job gốc, mã 403 CTV', () => {
+    expect(EventCancelPreview.parse({ validTickets: 48, emailBuyers: 40 })).toEqual({ validTickets: 48, emailBuyers: 40 });
+    for (const bad of [{ validTickets: -1, emailBuyers: 0 }, { validTickets: 1.5, emailBuyers: 0 }, { validTickets: 1 }]) {
+      expect(EventCancelPreview.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+    }
+    expect(eventCancelPreviewApiPath('o1', 'e/1')).toBe('/orgs/o1/events/e%2F1/cancel-preview');
+    expect(eventCancelApiPath('o1', 'e1')).toBe('/orgs/o1/events/e1/cancel');
+    expect(JobQueue.ORDERING_EVENT_CANCELLED).toBe('ordering.event-cancelled');
+    expect(JobQueue.ORDERING_EVENT_CANCELLED_DEAD_LETTER).toBe('ordering.event-cancelled.dead-letter');
+    const eventId = '019a3b2c-0a0a-7abc-8def-0123456789ab';
+    // Payload chỉ id; trường thừa bị bỏ.
+    expect(EventCancelledPayload.parse({ eventId, name: 'x' })).toEqual({ eventId });
+    expect(EventCancelledPayload.safeParse({ eventId: 'x' }).success).toBe(false);
+    expect(ErrorCode.CHECKIN_EVENT_CANCELLED).toBe('CHECKIN_EVENT_CANCELLED');
   });
 });

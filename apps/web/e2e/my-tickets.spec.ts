@@ -42,7 +42,7 @@ function pendingOrder(code: string, patch: Record<string, unknown> = {}) {
   return {
     code,
     buyerStatus: 'awaiting_payment',
-    event: { name: 'Workshop Pha chế Cà phê Mộc', startsAt: '2099-11-30T09:00:00+07:00', venue: null },
+    event: { name: 'Workshop Pha chế Cà phê Mộc', startsAt: '2099-11-30T09:00:00+07:00', venue: null, ended: false },
     items: [{ name: 'Vé thường', quantity: 2 }],
     totalAmount: 400_000,
     expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
@@ -686,6 +686,7 @@ test.describe('lối vào Vé của tôi', () => {
             shareToken: shareToken(n),
           })),
           organizer: ORGANIZER,
+          moneyReceived: false,
         },
       }),
     );

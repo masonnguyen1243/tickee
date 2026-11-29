@@ -51,7 +51,8 @@ const SLUG_ATTEMPTS = 5;
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const notFound = () => new AppError(ErrorCode.EVENT_NOT_FOUND, 'Không tìm thấy Sự kiện này.');
-const cancelled = () => new AppError(ErrorCode.EVENT_CANCELLED, 'Sự kiện đã hủy, không sửa được.');
+/** Sửa Sự kiện đã hủy (thông tin, Hạng vé, form mua, giới hạn Vé/Đơn, khôi phục CTV): `409 EVENT_CANCELLED`. */
+export const eventCancelled = () => new AppError(ErrorCode.EVENT_CANCELLED, 'Sự kiện đã hủy, không sửa được.');
 
 /** Vi phạm unique index `constraint` (ở chính lỗi hoặc một tầng `cause` của Drizzle). */
 function isUniqueViolation(err: unknown, constraint: string): boolean {
@@ -168,7 +169,7 @@ export async function applyEventEdit(
     .where(and(orgScope(ctx)(events), eq(events.id, eventId)))
     .for('update');
   if (!current) throw notFound();
-  if (current.status === 'cancelled') throw cancelled();
+  if (current.status === 'cancelled') throw eventCancelled();
   const next = columnsOf(input, current);
   const changedFields = changedFieldsOf(current, next);
   if (changedFields.length === 0) return { before: current, after: current, changedFields };
@@ -271,7 +272,8 @@ export class EventService {
   }
 
   /**
-   * Đổi giới hạn Vé/Đơn (Story 2.8). Khóa dòng Sự kiện như mọi thao tác Hạng vé; audit `event.updated` với
+   * Đổi giới hạn Vé/Đơn (Story 2.8). Khóa dòng Sự kiện như mọi thao tác Hạng vé; Sự kiện đã hủy → `409 EVENT_CANCELLED`
+   * ngay sau khi khóa (Story 7.1, kể cả khi giá trị không đổi); audit `event.updated` với
    * `changedFields: ['maxTicketsPerOrder']` chỉ khi giá trị đổi. Trang Sự kiện công khai hiện giới hạn này (Story 3.1)
    * nên Sự kiện đã mở bán mà giá trị đổi thì enqueue revalidate `/e/{slug}` trong cùng transaction.
    */
@@ -286,6 +288,7 @@ export class EventService {
         .where(and(orgScope(ctx)(events), eq(events.id, eventId)))
         .for('update');
       if (!current) throw notFound();
+      if (current.status === 'cancelled') throw eventCancelled();
       if (current.maxTicketsPerOrder === input.maxTicketsPerOrder) return current;
       const [updated] = await tx
         .update(events)

@@ -10,11 +10,13 @@ export {
   type CheckinEventRef,
   type LockedCheckinEventRef,
 } from './checkin-gate.js';
+export { cancelEventRow } from './event-status.service.js';
 export { EventModule } from './event.module.js';
 export {
   applyEventEdit,
   detailOf as eventDetailOf,
   EVENT_SLUG_SUFFIX,
+  eventCancelled,
   type EventDraftValues,
   type EventEditResult,
   type EventImageUrls,

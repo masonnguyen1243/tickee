@@ -645,11 +645,17 @@ describe('chốt link theo sellability (E3-2)', () => {
    * Đơn bị chốt chặn: 200 `expired`, `sales_paused`, không thêm lời gọi Tingee nào, lượt không trả, chỗ đã nhả (bất biến
    * tồn kho đúng), log cảnh báo kèm BTC, mã Đơn và lý do.
    */
-  async function expectBlocked(placed: Placed, body: unknown, saleReason: string, owner: Org = org): Promise<void> {
+  async function expectBlocked(
+    placed: Placed,
+    body: unknown,
+    saleReason: string,
+    owner: Org = org,
+    buyerStatus = 'expired',
+  ): Promise<void> {
     const order = parseOrder(body);
     expect(order).toMatchObject({
       code: placed.order.code,
-      buyerStatus: 'expired',
+      buyerStatus,
       payment: { checkoutUrl: null, linkError: 'sales_paused' },
     });
     expect(linkCalls()).toHaveLength(1);
@@ -680,16 +686,17 @@ describe('chốt link theo sellability (E3-2)', () => {
     await expectBlocked(placed, res.body, 'ended');
   });
 
+  // Story 7.1: Đơn hết hạn của Sự kiện đã hủy có `buyerStatus` `event_cancelled` (không mời đặt lại).
   it.each([
-    ['Ẩn (POST …/hide)', 'hidden', null],
-    ['Sự kiện bị khóa', 'locked', sql`locked_at = now()`],
-    ['Sự kiện hủy', 'cancelled', sql`status = 'cancelled'`],
-  ])('"Thử lại" sau %s → 200 expired, sales_paused, nhả chỗ; không gọi Tingee', async (_name, saleReason, set) => {
+    ['Ẩn (POST …/hide)', 'hidden', null, 'expired'],
+    ['Sự kiện bị khóa', 'locked', sql`locked_at = now()`, 'expired'],
+    ['Sự kiện hủy', 'cancelled', sql`status = 'cancelled'`, 'event_cancelled'],
+  ])('"Thử lại" sau %s → 200 expired, sales_paused, nhả chỗ; không gọi Tingee', async (_name, saleReason, set, buyerStatus) => {
     const placed = await placeWithoutLink();
     if (set) await h.db.orm.execute(sql`UPDATE events SET ${set} WHERE id = ${placed.eventId}`);
     else await h.http.post(`${eventsPath(org, placed.eventId)}/hide`).set('cookie', org.owner.cookie).expect(200);
     const res = await retry(placed.buyer, placed.order.code).expect(200);
-    await expectBlocked(placed, res.body, saleReason);
+    await expectBlocked(placed, res.body, saleReason, org, buyerStatus);
   });
 
   it('"Thử lại" sau khi Closed Beta bị thu hồi (mất điều kiện bán Vé có phí) → 200 expired, sales_paused; không gọi Tingee', async () => {

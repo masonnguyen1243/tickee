@@ -1201,6 +1201,7 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   story: E2-8
 - Gặp lại (28/11/2026, E4-10): hai lượt `pnpm test:e2e` của lượt tách file (trước và sau patch review) đều 1437 xanh, 1 đỏ ở ca này (android-chromium, dòng 376); mỗi lần chạy lại riêng spec `--repeat-each=3`: 108/108 xanh. E4-10 không chạm code ảnh Sự kiện.
 - Gặp lại (28/11/2026, E6-4): `pnpm test:e2e` của E6-4 1443 xanh, 1 đỏ ở ca này (android-chromium, dòng 376: `puts` rỗng). Chạy lại riêng `NEXT_PUBLIC_API_BASE_URL=http://localhost:3001 npx playwright test e2e/event-image.spec.ts:346 --repeat-each=5` (trong `apps/web`, 10 lượt trên hai project): 9 xanh, 1 đỏ (android-chromium). E6-4 không chạm code ảnh Sự kiện.
+- Gặp lại (29/11/2026, 7.1-a): `pnpm test:e2e` của 7.1-a 1445 xanh, 1 đỏ ở ca này (android-chromium, dòng 376: `puts` rỗng). Chạy lại riêng trong `apps/web` `npx playwright test e2e/event-image.spec.ts:346 --project=android-chromium`: 8/8 đỏ; chạy cả hai project (không lọc `--project`): 3/3 lượt xanh. Lượt e2e đầy đủ ở vòng 1 của 7.1-a: 1446 xanh. 7.1-a không chạm code hay test ảnh Sự kiện (file test chạm lần cuối ở `4aec00a`).
 
 ## Deferred from: tách phạm vi Story 5.2 khi build (2026-11-23)
 
@@ -1392,3 +1393,18 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   summary: E2E `apps/web/e2e/payout-account.spec.ts:752` › "hủy liên kết tài khoản cuối làm mới trạng thái bán của Sự kiện (Story 4.2-c): về trang chủ BTC thì đọc lại" chập chờn trên `ios-webkit`: hết hạn 30 giây.
   evidence: Kiểm chứng 6.4 (27/11/2026, `spec-6-4-ket-noi-google-sheets.md:240`): cả bộ e2e 1.423 xanh, 1 đỏ ở ca này; chạy lại riêng 11 lần: 10/11 xanh; cả spec 72/72 xanh. 6.4 không chạm trang Tài khoản nhận tiền hay trang chủ BTC. File chạm lần cuối ở `fad7465`.
   story: E2-8
+
+## Deferred from: build of spec-7-1-a-api-huy-su-kien.md (2026-11-29)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-7-1-a-api-huy-su-kien.md`
+  summary: Story 7.1-b, phần web của Hủy Sự kiện: nút "Hủy Sự kiện" và `Dialog` gõ đúng tên (gọi `GET …/cancel-preview`) ở tab Cài đặt; tab Hạng vé, Form mua, giới hạn Đơn chỉ đọc (kèm điều kiện E4-10 F3 tách `ticket-types-editor.tsx`/`purchase-form-editor.tsx`); tab Check-in ("Khôi phục" tắt kèm lý do, badge link mời "Hết hiệu lực"); màn hết quyền Màn quét cho mã `CHECKIN_EVENT_CANCELLED`; Trang Đơn (câu `event_cancelled` theo `moneyReceived`, dòng "Chưa cập nhật được"); thẻ Đơn của Sự kiện đã kết thúc (`event.ended`); câu xác nhận "Đã hoàn tay" theo `cancelReason`; e2e.
+  evidence: Build 7.1 (29/11/2026): spec gộp đo 27.330 ký tự, vượt ngưỡng 24.000; Mason chọn tách như 5.2-a/b và 5.3-a/b. 7.1-a làm API và contracts (cả `moneyReceived`, `MyPendingOrder.event.ended`, `ReviewItemDetail.order.cancelReason`, `EventCancelPreview`, mã 403 CTV) để 7.1-b chỉ chạm web. Các mục hoãn chỉ có phần web (Story nhận 7.1) vẫn mở cho 7.1-b; danh sách ở `spec-7-1-a-api-huy-su-kien.md` › Boundaries & Constraints › Never.
+  story: 7.1-b
+- source_spec: `_bmad-output/implementation-artifacts/spec-7-1-a-api-huy-su-kien.md`
+  summary: Story 7.2. Khi Đơn `cancelled`(`event_cancelled`) chuyển `refunded` ("Đã hoàn tay" phần 1), hoặc mọi mục của Đơn đã đóng, người mua vẫn được báo "BTC sẽ liên hệ hoàn tiền": `BuyerOrderView.moneyReceived` vẫn `true` (nghĩa là "đã từng có tiền về"), `buyerStatus` vẫn `event_cancelled` (web không thấy `refunded`), và handler email `event_cancelled` không xét Đơn `refunded` khi job gửi muộn hay retry SMTP.
+  evidence: Review 7.1-a lượt 1, Triage #10 và #13 (BH). `apps/api/src/modules/ordering/order-view.ts` (`moneyReceived`), `apps/api/src/modules/ordering/buyer-email-jobs.ts` (nhánh `EVENT_CANCELLED` chỉ xét `cancel_reason`), `apps/api/src/modules/ordering/buyer-status.ts`. 7.1-a chưa có đường `cancelled`(`event_cancelled`) → `refunded`, nên chưa xảy ra. 7.2 chốt câu chữ cho Đơn đã hoàn (vd. thêm trạng thái hay cờ "đã hoàn" cho web, handler email bỏ qua Đơn `refunded`).
+  story: 7.2
+- source_spec: `_bmad-output/implementation-artifacts/spec-7-1-a-api-huy-su-kien.md`
+  summary: Story 7.1-b. `MyPendingOrder.event.ended` (7.1-a) gần như luôn `false`, vì `GET /v1/me/tickets` › `pendingOrders` đã lọc bỏ Đơn chờ của Sự kiện đã kết thúc. Mục hoãn "Thẻ Đơn ở 'Vé của tôi' (`order-card` › `AwaitingPayment`)…" chỉ còn ca danh sách cũ trên web (trang mở qua mốc kết thúc mà chưa tải lại). 7.1-b chốt cách xử lý ca đó (tính theo `startsAt`/đồng hồ trên web, tải lại khi qua mốc, hay chấp nhận) và có giữ trường này không.
+  evidence: Review 7.1-a lượt 1, Triage #20 (EC). `apps/api/src/modules/ordering/my-tickets.service.ts:197-200` (`open` lọc `!event.ended`). Trường đúng như khối frozen của spec 7.1-a, nên không bỏ ở 7.1-a.
+  story: 7.1-b

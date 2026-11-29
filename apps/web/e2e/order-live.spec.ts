@@ -64,6 +64,7 @@ function order(patch: Record<string, unknown> = {}) {
     },
     tickets: [],
     organizer: ORGANIZER,
+    moneyReceived: false,
     ...patch,
   };
 }

@@ -527,7 +527,7 @@ describe('Sự kiện không còn nháp và trần suất miễn phí (E2-3)', (
   });
 
   describe('xóa Hạng vé cuối', () => {
-    it.each(['published', 'hidden', 'cancelled'] as const)(
+    it.each(['published', 'hidden'] as const)(
       '%s, còn đúng 1 Hạng vé → 409 LAST_TICKET_TYPE, không xóa, không revalidate',
       async (status) => {
         const { event, types } = await eventWith(status, [free(50)]);
@@ -537,6 +537,15 @@ describe('Sự kiện không còn nháp và trần suất miễn phí (E2-3)', (
         expect(await snapshot(event)).toEqual(before);
       },
     );
+
+    it('cancelled (Story 7.1): mọi lệnh Hạng vé → 409 EVENT_CANCELLED trước LAST_TICKET_TYPE; không đổi, không revalidate', async () => {
+      const { event, types } = await eventWith('cancelled', [free(50)]);
+      const before = await snapshot(event);
+      expect(errorOf((await remove(event.id, types[0]!.id).expect(409)).body).code).toBe('EVENT_CANCELLED');
+      expect(errorOf((await edit(event.id, types[0]!.id, free(40)).expect(409)).body).code).toBe('EVENT_CANCELLED');
+      expect(errorOf((await add(event.id, free(10)).expect(409)).body).code).toBe('EVENT_CANCELLED');
+      expect(await snapshot(event)).toEqual(before);
+    });
 
     it('published, 2 Hạng vé: xóa một được, rồi Hạng vé còn lại → 409 LAST_TICKET_TYPE', async () => {
       const { event, types } = await eventWith('published', [free(50), free(20)]);

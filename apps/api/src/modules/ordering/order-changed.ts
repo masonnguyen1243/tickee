@@ -1,8 +1,9 @@
 import { Logger } from '@nestjs/common';
 import { RealtimeTopic } from '@tickee/contracts';
+import { sql } from 'drizzle-orm';
 import type { Database, Tx } from '../../platform/db/index.js';
 import { dbErrorSummary } from '../../platform/logging/index.js';
-import { realtime, type RealtimeIds } from '../../platform/realtime/index.js';
+import { realtime, REALTIME_CHANNEL, type RealtimeIds } from '../../platform/realtime/index.js';
 import { orders } from './schema.js';
 
 /** Cột cần cho tín hiệu `order_changed`, để `RETURNING` của mọi CAS đổi Đơn lấy kèm. */
@@ -24,11 +25,35 @@ export async function notifyOrderChanged(tx: Tx, order: RealtimeIds): Promise<vo
 }
 
 /**
- * Phát `event_orders_changed` (payload `{ id Đơn, organizationId, eventId }`) trong `tx`: stream Tổng quan của Sự kiện
- * (`GET /v1/orgs/:orgId/events/:eventId/overview/live`) nhận tín hiệu khi `tx` commit. Không gọi trong TX1 tạo Đơn.
+ * Phát `event_orders_changed` (payload `{ id, organizationId, eventId }`) trong `tx`: stream Tổng quan của Sự kiện
+ * (`GET /v1/orgs/:orgId/events/:eventId/overview/live`) nhận tín hiệu khi `tx` commit. `id` là id Đơn khi một Đơn đổi;
+ * tín hiệu cấp Sự kiện của lệnh hủy Sự kiện (Story 7.1, `notifyEventOrdersCancelled`) mang `id` = id Sự kiện. Stream chỉ
+ * lọc theo `eventId`, không đọc `id`. Không gọi trong TX1 tạo Đơn.
  */
 export function notifyEventOrdersChanged(tx: Tx, order: RealtimeIds): Promise<void> {
   return realtime.notify(tx, RealtimeTopic.EVENT_ORDERS_CHANGED, order);
+}
+
+/**
+ * Hủy Sự kiện (Story 7.1), trong `tx` hủy: `order_changed` cho **mọi** Đơn của Sự kiện, mọi trạng thái (kể cả Đơn mà
+ * `status` không đổi: `buyerStatus` của Đơn `expired`/`paid`/`review`/`cancelled`/`refunded` đều thành
+ * `event_cancelled`), bằng một câu `SELECT pg_notify(…) FROM orders`, payload đúng `RealtimeSignal` (`{type, id,
+ * organizationId, eventId}`); rồi một `event_orders_changed` cho Tổng quan Sự kiện (id = id Sự kiện). Trang Đơn và "Vé
+ * của tôi" đang mở tải lại REST khi `tx` commit; rollback thì không ai nhận gì. Số câu không tăng theo số Đơn.
+ */
+export async function notifyEventOrdersCancelled(
+  tx: Tx,
+  scope: { organizationId: string; eventId: string },
+): Promise<void> {
+  const payload = sql`json_build_object(
+    'type', ${RealtimeTopic.ORDER_CHANGED}::text,
+    'id', ${orders.id},
+    'organizationId', ${orders.organizationId},
+    'eventId', ${orders.eventId}
+  )::text`;
+  await tx.execute(sql`SELECT pg_notify(${REALTIME_CHANNEL}, ${payload}) FROM ${orders}
+    WHERE ${orders.eventId} = ${scope.eventId} AND ${orders.organizationId} = ${scope.organizationId}`);
+  await notifyEventOrdersChanged(tx, { id: scope.eventId, ...scope });
 }
 
 const logger = new Logger('OrderSignals');
