@@ -705,7 +705,13 @@ action_items:
     note: "Dời hạn (28/11/2026, Mason chốt ở E6-4): tách orders-tab.tsx trước Story 7.2,
       cùng PR với đặc tả cột Đơn; trạng thái Google Sheets ở Cài đặt dùng useLiveResource
       trước kết nối Sheets thật đầu tiên (cùng E6-1, E6-2), thay cho điều kiện \"trước
-      story đầu tiên chạm lại\" của hai phần này"
+      story đầu tiên chạm lại\" của hai phần này. Đặc tả cột Đơn và tách orders-tab.tsx
+      xong (29/11/2026, _bmad-output/implementation-artifacts/spec-epic-6-e6-5-dac-ta-cot-don-va-tach-orders-tab.md):
+      packages/contracts/src/order-columns.ts; Story 7.2 chọn cột của danh sách hoàn tiền
+      từ đây. Còn mở: helper chung của sheet-sync-jobs.ts/sheet-flush-jobs.ts kèm phần
+      lắp lô (retro F4 phần sau, F6); useLiveResource ở Cài đặt; chỗ lặp nhỏ (F7); luồng
+      SSE thứ hai khi mở Sheet chi tiết Đơn (F9 phần sau, orders-results.tsx và order-sheet.tsx,
+      trước story đầu tiên chạm lại)"
   - id: "epic-6-retro-e6-6-quy-trinh-build"
     epic: 6
     action: "E6-6 (trước Story 7.1): quy trình Build trong _bmad/custom/bmad-build.toml.
