@@ -29,7 +29,7 @@
 # - Build (bmad-build) reviews inside its own run, then _bmad/custom/bmad-build.toml sets the story 'done' on the story branch (same PR)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 10-28-2026 14:52
-last_updated: 11-29-2026 14:54
+last_updated: 11-29-2026 16:34
 project: tickee
 project_key: NOKEY
 tracking_system: file-system
@@ -700,7 +700,7 @@ action_items:
       trạng thái Google Sheets ở Cài đặt dùng useLiveResource; gom các chỗ lặp nhỏ
       (retro F4, F6, F7, F9)"
     owner: "Mason"
-    status: open
+    status: in-progress
     ref: "_bmad-output/implementation-artifacts/epic-6-retro-2026-11-28.md"
     note: "Dời hạn (28/11/2026, Mason chốt ở E6-4): tách orders-tab.tsx trước Story 7.2,
       cùng PR với đặc tả cột Đơn; trạng thái Google Sheets ở Cài đặt dùng useLiveResource
