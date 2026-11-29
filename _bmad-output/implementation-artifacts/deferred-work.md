@@ -254,6 +254,8 @@ Các mục dưới đây bị reject trong triage của Epic 1 với lý do "ch�
   summary: `EventService.update` (`PATCH /v1/orgs/:orgId/events/:eventId`) và trang `su-kien/{id}/thiet-lap` không kiểm `status`/`locked_at`, nên Owner/Admin sửa được Sự kiện đã mở bán, ẩn, hủy hoặc bị Quản trị Tingee khóa. Cần guard + mã lỗi riêng (vd. `EVENT_NOT_EDITABLE`) và test, cùng lúc với Story 2.10/2.12 (lần đầu có đường chuyển khỏi `draft`) hoặc Epic 7 (đặt `locked_at`).
   evidence: Review sau merge 05/11 (BH, EC, AA). Ở 2.7 chưa đạt tới được (triage #6), nhưng cảnh báo chỉ nằm trong spec 2.7, không có TODO trong code.
 - Trùng (21/11/2026, E4-8): phần sửa sau mở bán theo dõi ở mục "Nửa còn lại của deferred 2.10" (phần "Deferred from: code review of spec-2-12-sua-an-va-ket-thuc-som-su-kien.md (2026-11-06)"), đã xử lý; phần Sự kiện đã hủy đã chặn (`event/event.service.ts:54`, `EVENT_CANCELLED`). Story nhận (21/11/2026, E4-8): 7.4 cho phần Sự kiện hoặc BTC bị khóa.
+- Đã xử lý (30/11/2026, 7.4-a): phần API của mục ngay trên (sửa Sự kiện khi Sự kiện hay BTC bị khóa → `409 EVENT_LOCKED`/`ORGANIZATION_LOCKED`) đã làm ở `_bmad-output/implementation-artifacts/spec-7-4-a-api-khoa-mo-khoa-va-bao-cao.md`. Bằng chứng: `apps/api/src/modules/event/event.service.ts:169`.
+- Story nhận (30/11/2026, 7.4-a): 7.4-b. Phần web (trang `su-kien/{id}/thiet-lap` và tab Cài đặt chỉ đọc, nút tắt kèm lý do khi bị khóa), Mason duyệt khi tách 7.4.
 - source_spec: `_bmad-output/implementation-artifacts/spec-2-7-tao-su-kien-nhap.md`
   summary: `publicBySlug` chỉ loại `status = 'draft'`; Sự kiện bị khóa (`locked_at`), `hidden`, `cancelled` vẫn trả cho người ẩn danh. Story 2.11 cần chốt luật hiển thị (FR-7: `hidden` vẫn mở bằng link) và thêm test cho từng trạng thái.
   evidence: Review sau merge 05/11 (BH, EC). Hiện chỉ test `published`.
@@ -299,6 +301,7 @@ Các mục dưới đây bị reject trong triage của Epic 1 với lý do "ch�
   summary: Epic 7 (khóa BTC) phải thay thân `organizationLocked()` trong `apps/api/src/modules/event/publish.service.ts` (đang luôn `false`) và thêm test cho nhánh `ORGANIZATION_NOT_LOCKED` chưa đạt. `sellability` cũng cần xét khóa BTC.
   evidence: Triage 2.10 #19 (BH). Chưa có cột hay hàm khóa BTC; stub có chủ đích theo spec 2.10.
 - Story nhận (21/11/2026, E4-8): 7.4. Khóa BTC thay stub `organizationLocked()` và thêm test nhánh `ORGANIZATION_NOT_LOCKED`.
+- Đã xử lý (30/11/2026, 7.4-a): mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-7-4-a-api-khoa-mo-khoa-va-bao-cao.md`. Bằng chứng: `apps/api/src/modules/event/sale-rules.ts:22`, `apps/api/test/event/publish.test.ts:239`.
 
 ## Deferred from: code review of spec-2-10-dieu-kien-mo-ban-va-mo-ban-su-kien.md (2026-11-06)
 
@@ -343,11 +346,14 @@ Các mục dưới đây bị reject trong triage của Epic 1 với lý do "ch�
   summary: Story nào thêm đổi tên BTC hoặc khóa BTC (Epic 7) làm đổi phần tĩnh của trang Sự kiện phải enqueue `enqueuePublicPageRevalidation` cho mọi Sự kiện không còn nháp của BTC đó.
   evidence: Review 2.11-c #15 (BH): `publicEventDetail` trả `organizationName`; hiện chưa có endpoint đổi tên nên chưa có trigger.
 - Story nhận (21/11/2026, E4-8): 7.4. Khóa/mở khóa BTC phải enqueue revalidate cho mọi Sự kiện không còn nháp; backlog chưa có story đổi tên BTC.
+- Đã xử lý (30/11/2026, 7.4-a): mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-7-4-a-api-khoa-mo-khoa-va-bao-cao.md`. Bằng chứng: `apps/api/src/flows/moderation.flow.ts:111`.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-2-12-sua-an-va-ket-thuc-som-su-kien.md`
   summary: Ẩn / Hiện lại / Kết thúc / sửa Sự kiện chưa xét khóa Sự kiện (`locked_at`) hay khóa BTC; UX yêu cầu nút "Mở bán"/"Ẩn" tắt kèm lý do khi bị khóa — làm cùng Epic 7.
   evidence: `event-status.service.ts` `transition` chỉ xét `status` và `effective_end_at`; hiện chưa có đường khóa nên chưa ai gặp (`sellability` vẫn trả `locked`). Review pass 2 #25.
 - Story nhận (21/11/2026, E4-8): 7.4. Ẩn, Hiện lại, Kết thúc và sửa Sự kiện xét khóa Sự kiện và khóa BTC, kèm lý do tắt nút.
+- Đã xử lý (30/11/2026, 7.4-a): phần API của mục ngay trên (Ẩn, Hiện lại, Kết thúc, sửa Sự kiện xét khóa Sự kiện và khóa BTC) đã làm ở `_bmad-output/implementation-artifacts/spec-7-4-a-api-khoa-mo-khoa-va-bao-cao.md`. Bằng chứng: `apps/api/src/modules/event/event-status.service.ts:146`.
+- Story nhận (30/11/2026, 7.4-a): 7.4-b. Phần web (nút tắt kèm lý do), Mason duyệt khi tách 7.4.
 
 ## Deferred from: code review of spec-2-12-sua-an-va-ket-thuc-som-su-kien.md (2026-11-06)
 
@@ -695,6 +701,7 @@ Mỗi mục dưới đây có đúng một story nhận. Story nhận đọc m�
 - source_spec: `_bmad-output/implementation-artifacts/epic-3-retro-2026-11-12.md`
   summary: Story 7.4 (B7). Nối cờ "BTC bị khóa" thật vào `organizationLocked` và thêm ca test nhánh "BTC bị khóa" của AD-7 bước 6 tại `markPaid`.
   evidence: `event/sale-rules.ts:20-22` (`organizationLocked` luôn `false`), `ordering/mark-paid.ts:266`. Retro Epic 3 B7 (LOW).
+- Đã xử lý (30/11/2026, 7.4-a): mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-7-4-a-api-khoa-mo-khoa-va-bao-cao.md`. Bằng chứng: `apps/api/src/modules/event/sale-rules.ts:22`, `apps/api/test/payment/ipn-edge.test.ts:418`.
 - source_spec: `_bmad-output/implementation-artifacts/epic-3-retro-2026-11-12.md`
   summary: Story 5.3 (D5). `/xem-ve` (người nhận link chia sẻ) không giữ màn hình sáng, khác Chi tiết Vé. Người đi cùng thường là người đưa QR ở cổng. Khi làm màn quét, thêm Screen Wake Lock cho `/xem-ve` bằng hook của 3.9. Chấp nhận thiếu ở MVP nếu 5.3 không kịp.
   evidence: Hook Wake Lock ở `apps/web/lib/tickets/wake-lock.ts` (spec 3.9). Đúng phạm vi spec 3.8. Retro Epic 3 D5 (LOW).
@@ -838,6 +845,7 @@ Spec 4.2 đầy đủ khoảng 5.500 token. Mason chọn tách ba ngày 13/11/20
 - source_spec: `_bmad-output/implementation-artifacts/spec-4-2-b-giao-dien-tam-ngung-ban.md`
   summary: Story 7.4 (hoặc story chạm Closed Beta/tài khoản nhận tiền kế tiếp). Chỉ cờ dịch vụ thanh toán phát `org_status_changed`; duyệt/thu hồi Closed Beta (`organizer/closed-beta.ts`) và liên kết/hủy liên kết tài khoản nhận tiền không phát, nên khi SSE cấp BTC đang nối (poll tắt) các banner `CLOSED_BETA_*`, `PAYOUT_ACCOUNT_NOT_LINKED` chỉ cập nhật khi mở trang hay quay lại tab. Thêm `realtime.notifyOrganization(tx, ORG_STATUS_CHANGED, orgId)` vào các transaction đó (AD-17: `org_status_changed` → `notices`, vai trò).
   evidence: Review 4.2-b #3 (ECH, BH, low). Không phải hồi quy: trước 4.2-b dải banner dùng `useQuery` không poll.
+- Đã xử lý (30/11/2026, 7.4-a): mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-7-4-a-api-khoa-mo-khoa-va-bao-cao.md`. Bằng chứng: `apps/api/src/modules/organizer/closed-beta.ts:74`, `apps/api/src/modules/organizer/payout-account.service.ts:311`.
 - source_spec: `_bmad-output/implementation-artifacts/spec-4-2-b-giao-dien-tam-ngung-ban.md`
   summary: Story 4.7, bổ sung mục HTTP/2. Từ 4.2-b, shell dashboard giữ một SSE cấp BTC (`GET /v1/orgs/:orgId/live`) trên mọi trang dashboard, Tổng quan Sự kiện giữ thêm một stream: ba tab dashboard qua HTTP/1.1 đã gần trần 6 kết nối/origin và làm treo REST. Edge phục vụ API bằng HTTP/2, hoặc gộp tín hiệu trang vào một stream.
   evidence: Review 4.2-b #6 (ECH, BH, low). `components/tickee/status-banner-stack.tsx`, `su-kien/[eventId]/event-overview.tsx`.
