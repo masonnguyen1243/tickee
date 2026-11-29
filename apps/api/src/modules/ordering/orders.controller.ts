@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Header, Headers, HttpCode, Inject, Param, Post, Req, Res } from '@nestjs/common';
 import { IDEMPOTENCY_KEY_HEADER, RealtimeTopic, type BuyerOrderView, type CheckoutForm } from '@tickee/contracts';
 import type { Request, Response } from 'express';
+import { clientIp } from '../../platform/http/index.js';
 import { RealtimeHub } from '../../platform/realtime/index.js';
 import { OrdersService } from './orders.service.js';
 import type { Buyer } from './place-order.js';
@@ -16,9 +17,6 @@ const buyerOf = (req: BuyerRequest): Buyer => ({
   email: req.user.email,
   name: req.user.name?.trim() ? req.user.name.trim() : null,
 });
-
-/** IP của request (`req.ip` theo `TRUST_PROXY_HOPS`), như bộ đếm OTP. */
-const clientIp = (req: Request): string => req.ip ?? req.socket.remoteAddress ?? 'unknown';
 
 /**
  * Checkout và Đơn của Người mua (Story 3.2). Cần đăng nhập, đã đồng ý NĐ 13 và đã qua lớp hai (nếu bật 2FA): guard toàn

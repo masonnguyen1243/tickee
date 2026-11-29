@@ -39,6 +39,9 @@ export const SLUG_BUY = 'giai-chay-dem-i9j0';
 export const SLUG_FREE = 'workshop-mien-phi-g7h8';
 export const TIER_FREE_ONLY_ID = '019a3b2c-0800-7abc-8def-000000000003';
 
+/** Sự kiện đã hủy (Story 7.3): trang công khai vẫn hiện, vẫn có link "Báo cáo Sự kiện" và báo cáo được. */
+export const SLUG_CANCELLED = 'giai-chay-da-huy-r7s8';
+
 /** Giới hạn Vé/Đơn của mọi Sự kiện giả (Story 3.1). */
 export const MAX_TICKETS_PER_ORDER = 4;
 
@@ -52,7 +55,7 @@ export const SLOW_IMAGE_DELAY_MS = 6_000;
 const imageUrl = (name: string) => `http://localhost:${PUBLIC_EVENT_API_PORT}/__test/images/${name}`;
 export const SOLID_IMAGE_URL = imageUrl('solid.webp');
 
-const event = (slug: string, status: 'published' | 'hidden') => ({
+const event = (slug: string, status: 'published' | 'hidden' | 'cancelled') => ({
   slug,
   name: 'Giải chạy Hồ Gươm mùa thu 2026',
   status,
@@ -110,6 +113,7 @@ export const PUBLIC_EVENTS: Record<string, unknown> = {
   [SLUG_WITH_IMAGE]: { ...event(SLUG_WITH_IMAGE, 'published'), imageUrl: SOLID_IMAGE_URL },
   [SLUG_BROKEN_IMAGE]: { ...event(SLUG_BROKEN_IMAGE, 'published'), imageUrl: imageUrl('missing.webp') },
   [SLUG_SLOW_IMAGE]: { ...event(SLUG_SLOW_IMAGE, 'published'), imageUrl: imageUrl('slow.webp') },
+  [SLUG_CANCELLED]: { ...event(SLUG_CANCELLED, 'cancelled'), ...FAR_FUTURE, name: 'Giải chạy đã hủy' },
 };
 
 /** Ảnh WebP 320×180 một màu `SOLID_IMAGE_RGB`, dựng một lần khi cần. */

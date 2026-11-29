@@ -11,14 +11,11 @@ import {
 } from '@tickee/contracts';
 import { fromNodeHeaders } from 'better-auth/node';
 import type { Response } from 'express';
-import { parseRequest } from '../../platform/http/index.js';
+import { clientIp, parseRequest } from '../../platform/http/index.js';
 import { ConsentExempt } from './consent.guard.js';
 import { forwardSetCookies } from './cookies.js';
 import { IdentityService } from './identity.service.js';
 import type { RequestWithSession } from './session.guard.js';
-
-/** IP của request như `sendOtp`: `req.ip` theo `TRUST_PROXY_HOPS`. */
-export const clientIp = (req: RequestWithSession): string => req.ip ?? req.socket.remoteAddress ?? 'unknown';
 
 /**
  * Chỉ tên lớp lỗi và `code` (nếu có): `message` của lỗi DB/Better Auth có thể chứa tham số truy vấn (email, state).

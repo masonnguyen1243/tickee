@@ -1,27 +1,15 @@
 import { Body, Controller, Header, Headers, HttpCode, Inject, Param, Post } from '@nestjs/common';
 import {
   DismissReviewItemRequest,
-  ErrorCode,
   IDEMPOTENCY_KEY_HEADER,
-  IdempotencyKey,
   MatchReviewItemRequest,
   Permission,
   ReviewAction,
   type ReviewActionResult,
 } from '@tickee/contracts';
 import { Access, RequirePermission, type AccessContext } from '../../platform/access/index.js';
-import { AppError, parseRequest } from '../../platform/http/index.js';
+import { idempotencyKeyOf, parseRequest } from '../../platform/http/index.js';
 import { ReviewActionsService } from './review-actions.js';
-
-/**
- * `Idempotency-Key` thiếu hoặc không phải uuid → `400 VALIDATION_FAILED` (cùng dạng với `parseRequest`). Thao tác là
- * chuyển trạng thái có CAS nên gửi lại tự trả `200`; khóa vẫn bắt buộc để giữ hợp đồng AD-31 nếu sau này cần lưu khóa.
- */
-function assertIdempotencyKey(raw: unknown): void {
-  if (IdempotencyKey.safeParse(raw).success) return;
-  const issue = { path: `headers.${IDEMPOTENCY_KEY_HEADER}`, code: raw === undefined ? 'invalid_type' : 'invalid_format' };
-  throw new AppError(ErrorCode.VALIDATION_FAILED, 'Yêu cầu không hợp lệ.', { details: { issues: [issue] } });
-}
 
 /**
  * Thao tác trên mục Cần xử lý (Story 4.4-a, 4.4-b, FR-21): `POST /v1/orgs/:orgId/review-items/:itemId/{approve,reject,
@@ -30,7 +18,8 @@ function assertIdempotencyKey(raw: unknown): void {
  * REVIEW_ITEM_NOT_FOUND`) → body (`match`) → bảng thao tác (`409 REVIEW_ACTION_NOT_ALLOWED`; gửi lại thao tác đã thắng →
  * `200`). `200` `ReviewActionResult`, `no-store`. "Duyệt tay" và "Ghép" còn trả `409 EVENT_CANCELLED` /
  * `EVENT_ALREADY_ENDED` / `EVENT_LOCKED` (không đổi gì) và `409 TICKET_TYPE_SOLD_OUT` (Đơn giữ nguyên, nhật ký có dòng
- * "không thành"); "Ghép" còn trả `409 MATCH_ORDER_NOT_ELIGIBLE` (không đổi gì).
+ * "không thành"); "Ghép" còn trả `409 MATCH_ORDER_NOT_ELIGIBLE` (không đổi gì). Khóa không lưu: thao tác là chuyển
+ * trạng thái có CAS nên gửi lại tự trả `200`; khóa vẫn bắt buộc để giữ hợp đồng AD-31 nếu sau này cần lưu.
  */
 @Controller('orgs/:orgId/review-items/:itemId')
 export class ReviewActionsController {
@@ -46,7 +35,7 @@ export class ReviewActionsController {
     @Param('itemId') itemId: string,
     @Headers(IDEMPOTENCY_KEY_HEADER) key: string | undefined,
   ): Promise<ReviewActionResult> {
-    assertIdempotencyKey(key);
+    idempotencyKeyOf(key);
     return this.reviewActions.perform(ctx, itemId, { action: ReviewAction.APPROVE });
   }
 
@@ -60,7 +49,7 @@ export class ReviewActionsController {
     @Param('itemId') itemId: string,
     @Headers(IDEMPOTENCY_KEY_HEADER) key: string | undefined,
   ): Promise<ReviewActionResult> {
-    assertIdempotencyKey(key);
+    idempotencyKeyOf(key);
     return this.reviewActions.perform(ctx, itemId, { action: ReviewAction.REJECT });
   }
 
@@ -74,7 +63,7 @@ export class ReviewActionsController {
     @Param('itemId') itemId: string,
     @Headers(IDEMPOTENCY_KEY_HEADER) key: string | undefined,
   ): Promise<ReviewActionResult> {
-    assertIdempotencyKey(key);
+    idempotencyKeyOf(key);
     return this.reviewActions.perform(ctx, itemId, { action: ReviewAction.REFUND });
   }
 
@@ -89,7 +78,7 @@ export class ReviewActionsController {
     @Headers(IDEMPOTENCY_KEY_HEADER) key: string | undefined,
     @Body() body: unknown,
   ): Promise<ReviewActionResult> {
-    assertIdempotencyKey(key);
+    idempotencyKeyOf(key);
     const { reason } = parseRequest(DismissReviewItemRequest, body);
     return this.reviewActions.perform(ctx, itemId, { action: ReviewAction.DISMISS, reason });
   }
@@ -109,7 +98,7 @@ export class ReviewActionsController {
     @Headers(IDEMPOTENCY_KEY_HEADER) key: string | undefined,
     @Body() body: unknown,
   ): Promise<ReviewActionResult> {
-    assertIdempotencyKey(key);
+    idempotencyKeyOf(key);
     await this.reviewActions.assertItemOf(ctx, itemId);
     const { orderCode } = parseRequest(MatchReviewItemRequest, body);
     return this.reviewActions.perform(ctx, itemId, { action: ReviewAction.MATCH, orderCode });

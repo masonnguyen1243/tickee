@@ -2,9 +2,8 @@ import { Body, Controller, HttpCode, Inject, Post, Req, Res } from '@nestjs/comm
 import { ReauthRequest, type ReauthEmailCodeResponse, type ReauthGrant } from '@tickee/contracts';
 import { fromNodeHeaders } from 'better-auth/node';
 import type { Response } from 'express';
-import { parseRequest } from '../../platform/http/index.js';
+import { clientIp, parseRequest } from '../../platform/http/index.js';
 import { forwardSetCookies } from './cookies.js';
-import { clientIp } from './identity.controller.js';
 import { ReauthService } from './reauth.service.js';
 import type { RequestWithSession } from './session.guard.js';
 

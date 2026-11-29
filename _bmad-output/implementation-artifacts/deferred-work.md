@@ -551,6 +551,7 @@ Các mục dưới đây bị reject trong triage của Epic 1 với lý do "ch�
 - source_spec: `_bmad-output/implementation-artifacts/spec-3-7-trang-don-tu-chuyen-thanh-cong-theo-thoi-gian-thuc.md`
   summary: E2-8. Test api `test/organizer/payout-default-job.test.ts` › "gửi email lỗi → job gốc completed, mỗi job con sang retry…" chập chờn: đôi khi `sentForOrg()` có một email "MB Bank ••••1111 → ACB ••••2222" dù `workerEmail.failWith` đang đặt.
   evidence: Phát hiện khi kiểm chứng 3.7 (11/11). Chạy riêng file: bản 3.7 fail 2/5, baseline `bfd49bc` (trước 3.7) fail 2/6, nên lỗi có từ trước, không do 3.7. Nghi job còn lại của test trước (cùng BTC, cùng người nhận; comment ở đầu file đã nhắc) được worker gửi trước khi `failWith` có hiệu lực. Nên gộp vào việc ghi các test chập chờn ở E2-8.
+- Gặp lại (29/11/2026, 7.3): cùng ca `worker` › "gửi email lỗi → job gốc completed, mỗi job con sang retry…" (`:317`), fail ở `:338` `expect(sentForOrg()).toEqual([])`: có một email "MB Bank ••••1111 → ACB ••••2222" dù `failWith` đang đặt. Chạy cả bộ api lúc build web và Playwright chạy cùng: 2.124/2.125 xanh; chạy lại riêng file 1 lần: 15/15 xanh. File test không đổi từ `511c913`.
 - source_spec: `_bmad-output/implementation-artifacts/spec-3-7-trang-don-tu-chuyen-thanh-cong-theo-thoi-gian-thuc.md`
   summary: Trang Đơn đã có dữ liệu mà lần tải lại lỗi không phải lỗi mạng (401 phiên hết hạn, 5xx, body sai schema) thì vẫn hiện màn chờ cũ, không báo gì, và polling 2 giây cứ lỗi tiếp.
   evidence: Review 3.7 (EC) triage #29. `order-view.tsx` chỉ hiện banner lỗi khi `isError && !data`; hành vi này có từ 3.4 (polling 5 giây), 3.7 không đổi. Dòng mất mạng của 3.7 chỉ xét lỗi mạng (`isNetworkError`). Story nào chạm lại Trang Đơn hoặc dựng xử lý phiên hết hạn toàn cục thì thêm một dòng "Chưa cập nhật được" hoặc chuyển sang đăng nhập khi 401.
@@ -1075,6 +1076,7 @@ Phần code của 4.7 không cần chọn nhà cung cấp hạ tầng được t
 - source_spec: `_bmad-output/implementation-artifacts/spec-4-7-d-gioi-han-presign-anh-su-kien.md`
   summary: E2-8. E2E `apps/web/e2e/public-event-revalidate.spec.ts:15` › "BTC đổi tên: trang vẫn trả bản cache cho tới khi gọi /api/revalidate…" chập chờn khi chạy cả bộ: sau `revalidate` trả 204 và `page.reload()`, tiêu đề vẫn là tên cũ quá 5 giây (android-chromium).
   evidence: Kiểm chứng 4.7-d (19/11/2026): fail 1 lần trong lượt chạy toàn bộ e2e giả lập (1117/1118); chạy riêng `--repeat-each=3` 6/6 pass; lượt chạy toàn bộ của agent triển khai cùng nhánh 1118/1118. Diff 4.7-d không chạm trang Sự kiện công khai hay revalidate.
+- Gặp lại (29/11/2026, 7.3): ca này nay ở `apps/web/e2e/public-event-revalidate.spec.ts:17`; `pnpm test:e2e` của 7.3 (sau patch review) đỏ một lần (android-chromium, `:74` tiêu đề vẫn "Giải chạy tên cũ" sau 5 giây). Chạy lại riêng cùng `event-image.spec.ts:346`, `--repeat-each=3`, hai project: 12/12 xanh. 7.3 thêm link báo cáo vào trang Sự kiện nhưng không đổi cache/revalidate; file test chạm lần cuối ở `4625a18`.
 
 ## Deferred from: code review of spec-4-7-e-khoa-migrate-mot-lan.md (2026-11-19)
 
@@ -1226,6 +1228,7 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
 - Gặp lại (28/11/2026, E6-4): `pnpm test:e2e` của E6-4 1443 xanh, 1 đỏ ở ca này (android-chromium, dòng 376: `puts` rỗng). Chạy lại riêng `NEXT_PUBLIC_API_BASE_URL=http://localhost:3001 npx playwright test e2e/event-image.spec.ts:346 --repeat-each=5` (trong `apps/web`, 10 lượt trên hai project): 9 xanh, 1 đỏ (android-chromium). E6-4 không chạm code ảnh Sự kiện.
 - Gặp lại (29/11/2026, 7.1-a): `pnpm test:e2e` của 7.1-a 1445 xanh, 1 đỏ ở ca này (android-chromium, dòng 376: `puts` rỗng). Chạy lại riêng trong `apps/web` `npx playwright test e2e/event-image.spec.ts:346 --project=android-chromium`: 8/8 đỏ; chạy cả hai project (không lọc `--project`): 3/3 lượt xanh. Lượt e2e đầy đủ ở vòng 1 của 7.1-a: 1446 xanh. 7.1-a không chạm code hay test ảnh Sự kiện (file test chạm lần cuối ở `4aec00a`).
 - Gặp lại (29/11/2026, 7.2): `pnpm test:e2e` của 7.2 1.547 xanh, 1 đỏ ở ca này (android-chromium). Chạy lại `--repeat-each=3`: 5/6 xanh. Gặp tiếp ở lần kiểm chứng sau review lượt 1 của 7.2: 1.565 xanh, 1 đỏ ở ca này; chạy lại riêng `--repeat-each=3` 2/3 xanh. File test chạm lần cuối ở commit `4aec00a` (19/11/2026).
+- Gặp lại (29/11/2026, 7.3): `pnpm test:e2e` của 7.3 (sau patch review) 1.594 xanh, 2 đỏ, một ở ca này (android-chromium, dòng 376: `puts` rỗng). Chạy lại riêng trong `apps/web` `npx playwright test e2e/event-image.spec.ts:346 e2e/public-event-revalidate.spec.ts --repeat-each=3` (hai project): 12/12 xanh. 7.3 chỉ đổi phía api của bộ đếm presign (e2e giả API); file test chạm lần cuối ở `4aec00a`.
 
 ## Deferred from: tách phạm vi Story 5.2 khi build (2026-11-23)
 
@@ -1456,3 +1459,11 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   summary: Một test Vitest của `apps/api` (chưa xác định file:dòng và tên `describe › it`; project api, Postgres của `scripts/dev-env.sh`) đỏ một lần trong `pnpm test` rồi xanh khi chạy lại mà không sửa code. Lần chạy đỏ báo "Tests 1 failed | 2094 passed (2095)".
   evidence: Kiểm chứng sau review lượt 1 của 7.2 (29/11/2026): `pnpm test` lần 1 xanh 2.095; lần 2 đỏ 1; chạy lại `pnpm --filter @tickee/api test` hai lần đều xanh 2.095/2.095. Turbo không lưu log của task `test` (`apps/api/.turbo/` chỉ có log build/typecheck/lint:deps) nên không truy được tên test; lần gặp sau cần chạy `pnpm --filter @tickee/api test > <log>` để giữ tên. Commit chạm file test lần cuối: chưa biết (chưa biết file).
   story: E2-8
+- source_spec: `_bmad-output/implementation-artifacts/spec-7-3-nguoi-mua-bao-cao-su-kien.md`
+  summary: Giới hạn theo IP của mọi bộ đếm (tạo Đơn, tra tay, OTP, báo cáo Sự kiện) HMAC nguyên địa chỉ IPv6, nên một máy đổi địa chỉ trong cùng /64 là lách được giới hạn theo IP; nên gom IP về khóa /64 (IPv6) trong lõi chung `platform/rate-limit` trước khi tính HMAC.
+  evidence: Review 7.3 (Edge Case Hunter), Triage #11, medium. `ipHmac` của `ordering/order-rate-limit.ts`, `checkin/lookup-rate-limit.ts`, `identity/otp-rate-limit.ts`, `admin/event-reports.service.ts` đều `hmacHex(key, 'ip:' + ip)` với nguyên `req.ip`. Có từ trước 7.3; sửa một chỗ trong helper chung là đủ, đổi HMAC chỉ làm lệch các dòng còn trong cửa sổ đếm.
+  story: E4-4
+- source_spec: `_bmad-output/implementation-artifacts/spec-7-3-nguoi-mua-bao-cao-su-kien.md`
+  summary: Story 7.6 (xóa tài khoản, rút đồng ý) phải xử lý `event_reports`: gỡ liên kết người báo cáo (`reporter_user_id`, `reporter_ip_hmac`) và ẩn danh `description` (đã trong `PII_COLUMNS.admin`); hiện `tickee_app` chỉ UPDATE được `status` và hai cột kia `NOT NULL`, nên 7.6 phải sửa `UPDATE_PROTECTED_COLUMNS` và cho phép NULL bằng migration.
+  evidence: Review 7.3 Triage #12 (để 7.6 xét) và Quyết định 4 của spec 7.3 (Mason, 29/11/2026: giữ `reporter_ip_hmac`, 7.6 gỡ khi xóa tài khoản). Ràng buộc ở `apps/api/src/platform/db/grants.ts` (`public.event_reports`) và `apps/api/drizzle/0041_event_reports.sql`.
+  story: 7.6

@@ -91,7 +91,8 @@ export class ApiModule {
         // ghi/đọc cả `event` lẫn `ordering` nên controller ở flows.
         FlowsModule,
         // Khu `/v1/admin/*`: guard Quản trị Tingee (cờ `platform_admin`, 2FA, step-up) do IdentityModule đăng ký; giới hạn
-        // IP theo `ADMIN_ALLOWED_CIDRS` chạy trước mọi guard (Story 4.7-a).
+        // IP theo `ADMIN_ALLOWED_CIDRS` chạy trước mọi guard (Story 4.7-a). Báo cáo Sự kiện của Người mua (Story 7.3):
+        // `POST /v1/events/:slug/reports`, ngoài `/v1/admin`, khóa HMAC IP từ `BETTER_AUTH_SECRET`.
         AdminModule.forRoot(config),
       ],
       controllers: [HealthController],
