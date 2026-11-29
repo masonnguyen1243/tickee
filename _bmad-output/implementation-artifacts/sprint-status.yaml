@@ -29,7 +29,7 @@
 # - Build (bmad-build) reviews inside its own run, then _bmad/custom/bmad-build.toml sets the story 'done' on the story branch (same PR)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 10-28-2026 14:52
-last_updated: 11-29-2026 19:28
+last_updated: 11-29-2026 19:37
 project: tickee
 project_key: NOKEY
 tracking_system: file-system
@@ -105,7 +105,7 @@ development_status:
 
   epic-7: in-progress
   7-1-hủy-sự-kiện: done
-  7-2-danh-sách-hoàn-tiền-và-đánh-dấu-đã-hoàn-tay: review
+  7-2-danh-sách-hoàn-tiền-và-đánh-dấu-đã-hoàn-tay: done
   7-3-người-mua-báo-cáo-sự-kiện: backlog
   7-4-quản-trị-tingee-xem-báo-cáo-và-khóa-mở-khóa: backlog
   7-5-vô-hiệu-vé-đã-phát: backlog
