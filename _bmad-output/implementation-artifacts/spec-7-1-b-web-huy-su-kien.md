@@ -213,6 +213,14 @@ Gốc web `apps/web`; `[ev]` = `app/(dashboard)/btc/[orgId]/su-kien/[eventId]`; 
 - **Ngoài chữ spec:** thêm e2e `checkin-lookup.spec.ts` cho tra tay và check-in tay nhận 403 `CHECKIN_EVENT_CANCELLED`.
 - **Còn lại:** badge thẻ Đơn có `event.ended` vẫn "Chờ thanh toán" (Triage #6; chỉ ở ca danh sách cũ, Quyết định 2).
 - **Kiểm chứng (29/11/2026, sau lượt patch):** `pnpm typecheck`, `pnpm lint:deps` sạch; Vitest web 47 file / 525 test xanh; `pnpm test:e2e` 1.526 xanh (ios-webkit, android-chromium), không ca chập chờn.
+- Kiểm thủ công (29/11/2026): "Stack dev local (`pnpm dev`, Tingee fake, BTC demo của seed, Mailpit): tạo Sự kiện có Đơn đã trả và Đơn chờ, hủy bằng trình duyệt qua `Dialog`; xem tab Hạng vé, Form mua, Check-in, Trang Đơn của cả hai Đơn, "Vé của tôi"; mở Màn quét bằng một CTV; mở mục Cần xử lý "Sự kiện đã hủy" và đọc câu `Dialog` "Đã hoàn tay"." — đạt. Agent kiểm trên stack dev local (turbo dev: api, worker, web, Tingee fake; BTC demo của `pnpm db:seed`; dữ liệu dựng bằng script HTTP), đăng nhập OTP qua Mailpit trên trình duyệt trong app. Kết quả:
+  - Tab Cài đặt: `Dialog` "Hủy Sự kiện?" ghi "Mọi Vé (2)…", "Email gửi tới 1 Người mua"; gõ tên thiếu dấu giữ nút tắt, gõ đúng thì bật và hiện "Tên Sự kiện đã khớp."; xác nhận → toast "Đã hủy Sự kiện. Email đang được gửi tới Người mua.", khu biến mất, focus ở tiêu đề "Trạng thái bán"; Tổng quan có badge "Đã hủy".
+  - Tab Hạng vé: banner "Sự kiện đã hủy, không sửa được Hạng vé.", không có Thêm/Sửa/Xóa, ô giới hạn và "Lưu" tắt kèm "Sự kiện đã hủy". Tab Form mua: banner + bản xem trước (câu "Cỡ áo"), không nút ghi.
+  - Tab Check-in: link mời "Hết hiệu lực" + "Link hết hiệu lực vì Sự kiện đã hủy."; CTV đã thu hồi có "Khôi phục" tắt kèm "Sự kiện đã hủy", CTV đang hoạt động vẫn có "Thu hồi".
+  - Người mua B (Đơn chờ bị hủy): Trang Đơn badge "Đã hủy" + chỉ "Sự kiện đã hủy."; thẻ Đơn ở "Vé của tôi" chỉ "Sự kiện đã hủy.", không đếm ngược, không nút. B trả tiền sau khi hủy → Trang Đơn thành "Sự kiện đã hủy. BTC sẽ liên hệ hoàn tiền.".
+  - Người mua A (Đơn đã trả): Trang Đơn "Sự kiện đã hủy. BTC sẽ liên hệ hoàn tiền."; Chi tiết Vé badge "Đã hủy" + cùng câu, không Mã QR vé.
+  - CTV 1 mở Màn quét: "Bạn không còn quyền soát vé cho Sự kiện này." + "Sự kiện đã hủy.".
+  - Cần xử lý: mục "Sự kiện đã hủy" của Đơn B chỉ có "Đã hoàn tay"/"Bỏ qua"; `Dialog` ghi "Bạn đã chuyển trả 50.000đ cho khách ngoài Tickee. Mục rời hàng Cần xử lý; Đơn TKEZP585NJ giữ nguyên. Không hoàn tác được." (không xác nhận).
 
 ## Spec Change Log
 
