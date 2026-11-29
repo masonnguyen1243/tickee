@@ -29,7 +29,7 @@
 # - Build (bmad-build) reviews inside its own run, then _bmad/custom/bmad-build.toml sets the story 'done' on the story branch (same PR)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 10-28-2026 14:52
-last_updated: 11-29-2026 14:46
+last_updated: 11-29-2026 14:54
 project: tickee
 project_key: NOKEY
 tracking_system: file-system
@@ -104,7 +104,7 @@ development_status:
   epic-6-retrospective: done
 
   epic-7: in-progress
-  7-1-hủy-sự-kiện: review
+  7-1-hủy-sự-kiện: done
   7-2-danh-sách-hoàn-tiền-và-đánh-dấu-đã-hoàn-tay: backlog
   7-3-người-mua-báo-cáo-sự-kiện: backlog
   7-4-quản-trị-tingee-xem-báo-cáo-và-khóa-mở-khóa: backlog
@@ -548,7 +548,10 @@ action_items:
       review-queue.tsx, contracts/organizer.ts.
       F3 (Mason chốt 28/11/2026): tách organizer/payout-account.service.ts, su-kien/ticket-types-editor.tsx,
       su-kien/purchase-form-editor.tsx trước story đầu tiên mở rộng file đó. Còn mở:
-      phần test, defineCronQueue, F2, F5"
+      phần test, defineCronQueue, F2, F5.
+      F3 phần su-kien/ticket-types-editor.tsx đã tách ở _bmad-output/implementation-artifacts/spec-7-1-b-web-huy-su-kien.md
+      (29/11/2026, Quyết định 1: order-limit-field.tsx, ticket-type-dialogs.tsx); F3 của purchase-form-editor.tsx,
+      payout-account.service.ts vẫn mở"
   - id: "epic-4-retro-e4-11-no-nho-tu-deferred-work"
     epic: 4
     action: "E4-11 (trước Closed Beta): nợ nhỏ gom từ deferred-work.md ở E4-8 (test

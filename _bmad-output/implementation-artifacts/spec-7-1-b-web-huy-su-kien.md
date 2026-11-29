@@ -157,7 +157,7 @@ Gốc web `apps/web`; `[ev]` = `app/(dashboard)/btc/[orgId]/su-kien/[eventId]`; 
   - `order-live.spec.ts`: `event_cancelled` có và không có `moneyReceived`; refetch 500 và 401 → dòng lỗi, lần sau thành công thì dòng ẩn;
   - `my-tickets.spec.ts`: câu thẻ `event_cancelled`, thẻ `event.ended`, Chi tiết Vé 0đ;
   - `review-queue.spec.ts`: `actionsOf` theo luật 7.1-a; câu "Đã hoàn tay" cho Đơn `cancelled`(`event_cancelled`) và `refunded`.
-- [ ] `_bmad-output/implementation-artifacts/deferred-work.md` -- chỉ làm ở On Complete. Đóng phần web của các mục giao 7.1-b:
+- [x] `_bmad-output/implementation-artifacts/deferred-work.md` -- chỉ làm ở On Complete. Đóng phần web của các mục giao 7.1-b:
   - "Sự kiện `cancelled` chỉ bị chặn sửa thông tin…" (2.12; tab chỉ đọc);
   - "Trang Đơn đã có dữ liệu mà lần tải lại lỗi…" (3.7; dòng lỗi tải lại);
   - "Story 7.1. Khi có đường hủy Sự kiện, Đơn chưa có link…" (E3-2; câu theo `moneyReceived`);
@@ -166,7 +166,7 @@ Gốc web `apps/web`; `[ev]` = `app/(dashboard)/btc/[orgId]/su-kien/[eventId]`; 
   - "Route CTV (`PermissionGuard` nhánh Sự kiện…)" (5.2-a; màn hết quyền);
   - "Sự kiện `cancelled` đã quá `effective_end_at`… lệch luật" (5.6; "Khôi phục", câu Màn quét);
   - "Story 7.1-b, phần web của Hủy Sự kiện…" (7.1-a).
-- [ ] `_bmad-output/implementation-artifacts/sprint-status.yaml` -- chỉ làm ở On Complete: `7-1-hủy-sự-kiện` → `done`; nối vào `note` của `epic-4-retro-e4-10-no-ky-thuat` rằng F3 phần `ticket-types-editor.tsx` đã tách ở spec này.
+- [x] `_bmad-output/implementation-artifacts/sprint-status.yaml` -- chỉ làm ở On Complete: `7-1-hủy-sự-kiện` → `done`; nối vào `note` của `epic-4-retro-e4-10-no-ky-thuat` rằng F3 phần `ticket-types-editor.tsx` đã tách ở spec này.
 
 **Acceptance Criteria:**
 - Given Owner ở tab Cài đặt của Sự kiện `published` có Vé, when bấm "Hủy Sự kiện", gõ đúng tên và xác nhận, then `POST …/cancel` được gọi đúng một lần. Sau đó, không cần tải lại trang: badge Sự kiện là "Đã hủy", khu "Hủy Sự kiện" biến mất, tab Hạng vé và Form mua không còn nút ghi nào.
