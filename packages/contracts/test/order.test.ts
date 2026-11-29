@@ -238,6 +238,8 @@ describe('BuyerOrderView và lỗi', () => {
     tickets: [],
     organizer: { name: 'CLB ABC', contactPhone: '0901234567', contactEmail: 'lienhe@clbabc.vn' },
     moneyReceived: false,
+    refundPending: false,
+    refundRecorded: false,
   };
 
   it('BuyerOrderView nhận đúng dạng API trả', () => {
@@ -269,6 +271,12 @@ describe('BuyerOrderView và lỗi', () => {
     const { moneyReceived: _money, ...noMoney } = order;
     expect(BuyerOrderView.safeParse(noMoney).success).toBe(false);
     expect(BuyerOrderView.safeParse({ ...order, moneyReceived: 'có' }).success).toBe(false);
+    // Story 7.2: `refundPending` bắt buộc, boolean.
+    expect(BuyerOrderView.parse({ ...order, moneyReceived: true, refundPending: true }).refundPending).toBe(true);
+    const { refundPending: _pending, ...noPending } = order;
+    expect(BuyerOrderView.safeParse(noPending).success).toBe(false);
+    const { refundRecorded: _recorded, ...noRecorded } = order;
+    expect(BuyerOrderView.safeParse(noRecorded).success).toBe(false);
     expect(ORDER_STATUSES).toEqual(['pending', 'paid', 'expired', 'review', 'cancelled', 'refunded']);
     // Story 4.4: lý do hủy Đơn (khớp CHECK `orders_cancel_reason_check`).
     expect(ORDER_CANCEL_REASONS).toEqual(['rejected', 'event_cancelled']);

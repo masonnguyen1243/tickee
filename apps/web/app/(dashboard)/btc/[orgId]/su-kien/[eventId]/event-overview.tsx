@@ -53,8 +53,11 @@ import {
   ticketTypeStockLine,
   updatedAtLabel,
 } from '@/lib/reporting/overview';
-import { cn } from '@/lib/utils';
+import { eventRefundsQueryPrefix } from '@/lib/reporting/refunds';
 import { NEEDS_ACTION_LINK, needsActionValue } from '@/lib/reporting/review-queue';
+import { cn } from '@/lib/utils';
+
+import { RefundSection } from './refund-section';
 
 /** Badge trạng thái kèm dòng loại Cần xử lý (nếu có). */
 function OrderStatusCell({ order }: { order: RecentOrder }) {
@@ -363,8 +366,20 @@ function OverviewSkeleton() {
  * số liệu giữ giá trị cuối kèm "Cập nhật lúc HH:MM"; có mạng lại thì tải lại và ẩn nhãn. Lần tải lại lỗi khác (vd. 5xx)
  * khi đã có dữ liệu → cùng nhãn, không toast; tải lại được thì ẩn. Tải lần đầu lỗi → banner trong khối kèm "Thử lại";
  * `401` → đăng nhập. Chỉ render cho Sự kiện không ở `draft` (nơi gọi quyết).
+ *
+ * Sự kiện đã hủy (`cancelled`, Story 7.2): banner "{n} Đơn cần hoàn tiền" và danh sách hoàn tiền (`RefundSection`) đứng
+ * đầu, tự tải không chờ số liệu Tổng quan (hiện cả khi Tổng quan đang tải hay lỗi); chúng tải lại theo tín hiệu của chính
+ * stream này (`onSignal`), không mở luồng SSE thứ hai. Trả các khối ngang hàng (fragment) trong cột của nơi gọi.
  */
-export function EventOverviewLive({ orgId, eventId }: { orgId: string; eventId: string }) {
+export function EventOverviewLive({
+  orgId,
+  eventId,
+  cancelled = false,
+}: {
+  orgId: string;
+  eventId: string;
+  cancelled?: boolean;
+}) {
   const queryClient = useQueryClient();
   const goToLogin = useGoToLogin();
   const { query, offline, connected } = useLiveResource({
@@ -372,6 +387,9 @@ export function EventOverviewLive({ orgId, eventId }: { orgId: string; eventId: 
     queryFn: (signal) => fetchEventOverview(orgId, eventId, signal),
     livePath: eventOverviewLiveApiPath(orgId, eventId),
     pollInterval: eventOverviewPollInterval,
+    onSignal: cancelled
+      ? () => void queryClient.invalidateQueries({ queryKey: eventRefundsQueryPrefix(orgId, eventId) })
+      : undefined,
   });
 
   const unauthenticated = hasErrorCode(query.error, ErrorCode.UNAUTHENTICATED);
@@ -399,52 +417,70 @@ export function EventOverviewLive({ orgId, eventId }: { orgId: string; eventId: 
   // Số liệu đang hiện có thể đã cũ: mất mạng, hoặc lần tải lại gần nhất lỗi (vd. 5xx sau khi đã thử lại) mà vẫn còn dữ
   // liệu cũ. Lỗi do nơi khác xử lý (401, 2FA…) không tính. Chỉ hiện nhãn, không thêm toast.
   const stale = offline || (query.isError && data !== undefined && !handledElsewhere(query.error));
+  // Banner và danh sách hoàn tiền tự tải, không chờ số liệu Tổng quan (Tổng quan đang tải hay lỗi vẫn hiện).
+  const refunds = cancelled ? <RefundSection orgId={orgId} eventId={eventId} connected={connected} /> : null;
   if (!data) {
-    if (!query.isError || handledElsewhere(query.error)) return <OverviewSkeleton />;
+    const pending = !query.isError || handledElsewhere(query.error);
     return (
-      <div data-slot="event-overview-error">
-        <StatusBanner
-          tone="danger"
-          title="Chưa tải được số liệu Sự kiện"
-          description={messageOf(query.error)}
-          action={
-            <Button type="button" variant="link" size="sm" loading={query.isFetching} onClick={() => void query.refetch()}>
-              Thử lại
-            </Button>
-          }
-        />
-      </div>
+      <>
+        {refunds}
+        {pending ? (
+          <OverviewSkeleton />
+        ) : (
+          <div data-slot="event-overview-error">
+            <StatusBanner
+              tone="danger"
+              title="Chưa tải được số liệu Sự kiện"
+              description={messageOf(query.error)}
+              action={
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  loading={query.isFetching}
+                  onClick={() => void query.refetch()}
+                >
+                  Thử lại
+                </Button>
+              }
+            />
+          </div>
+        )}
+      </>
     );
   }
 
   return (
-    <div data-slot="event-overview-live" className="flex min-w-0 flex-col gap-section">
-      <div className="flex flex-col">
-        {/* Vùng live luôn có trong DOM (rỗng thì không chiếm chỗ): nhãn hiện ra được đọc cho trình đọc màn hình. */}
-        <div aria-live="polite" className="[&:not(:empty)]:mb-2">
-          {stale ? (
-            <p data-slot="overview-updated-at" className="text-meta text-muted-foreground tabular-nums">
-              {updatedAtLabel(query.dataUpdatedAt)}
-            </p>
-          ) : null}
+    <>
+      {refunds}
+      <div data-slot="event-overview-live" className="flex min-w-0 flex-col gap-section">
+        <div className="flex flex-col">
+          {/* Vùng live luôn có trong DOM (rỗng thì không chiếm chỗ): nhãn hiện ra được đọc cho trình đọc màn hình. */}
+          <div aria-live="polite" className="[&:not(:empty)]:mb-2">
+            {stale ? (
+              <p data-slot="overview-updated-at" className="text-meta text-muted-foreground tabular-nums">
+                {updatedAtLabel(query.dataUpdatedAt)}
+              </p>
+            ) : null}
+          </div>
+          <div data-slot="overview-stats" className="grid gap-stack md:grid-cols-2 lg:grid-cols-3">
+            <StatCard
+              label="Doanh thu"
+              value={formatVnd(data.revenue.amount)}
+              caption={revenueCaption(data.revenue.paidOrders)}
+            />
+            <CheckinStatCard checkin={data.checkin} caption={checkinCardCaption({ connected, stale })} />
+            <NeedsActionCard
+              orgId={orgId}
+              eventId={eventId}
+              count={data.openReviewCount}
+              className="md:col-span-2 lg:col-span-1"
+            />
+          </div>
         </div>
-        <div data-slot="overview-stats" className="grid gap-stack md:grid-cols-2 lg:grid-cols-3">
-          <StatCard
-            label="Doanh thu"
-            value={formatVnd(data.revenue.amount)}
-            caption={revenueCaption(data.revenue.paidOrders)}
-          />
-          <CheckinStatCard checkin={data.checkin} caption={checkinCardCaption({ connected, stale })} />
-          <NeedsActionCard
-            orgId={orgId}
-            eventId={eventId}
-            count={data.openReviewCount}
-            className="md:col-span-2 lg:col-span-1"
-          />
-        </div>
+        {data.ticketTypes.length > 0 ? <TicketTypesBlock types={data.ticketTypes} /> : null}
+        <RecentOrdersBlock orgId={orgId} eventId={eventId} orders={data.recentOrders} />
       </div>
-      {data.ticketTypes.length > 0 ? <TicketTypesBlock types={data.ticketTypes} /> : null}
-      <RecentOrdersBlock orgId={orgId} eventId={eventId} orders={data.recentOrders} />
-    </div>
+    </>
   );
 }

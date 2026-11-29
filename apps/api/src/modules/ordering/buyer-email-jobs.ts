@@ -32,6 +32,7 @@ import {
   buildTicketsEmail,
 } from './buyer-email.js';
 import { cancelEmailEligibilityOf } from './event-cancel.js';
+import { refundStateOf } from './refund-rule.js';
 import { ORDER_REVIEW_ITEMS, type OrderReviewItemReader } from './review-items-port.js';
 import { orders } from './schema.js';
 
@@ -114,7 +115,8 @@ async function orderOf(db: Database, orderId: string) {
  * - `order_rejected`: Đơn không ở `cancelled`/`refunded` (vẫn gửi khi BTC đã bấm "Đã hoàn tay" trước khi job chạy hay
  *   trong lúc SMTP retry: Người mua chưa từng được báo Đơn bị hủy).
  * - `event_cancelled`: Đơn không còn `cancel_reason = 'event_cancelled'`, hoặc không thuộc diện nhận (không từng có Vé,
- *   không có tiền về; `cancelEmailEligibilityOf`).
+ *   không có tiền về; `cancelEmailEligibilityOf`). Đơn đã `refunded` vẫn gửi (Người mua chưa từng được báo Sự kiện
+ *   hủy); câu hoàn tiền theo trạng thái hoàn tiền lúc gửi (Story 7.2, `refundStateOf`).
  * Loại lạ (thêm vào `BuyerEmailKind` mà chưa có nhánh ở đây) → ném lỗi, không bao giờ rơi vào mẫu của loại khác.
  */
 async function messageOf(
@@ -177,7 +179,10 @@ async function messageOf(
       if (order.cancelReason !== OrderCancelReason.EVENT_CANCELLED) return null;
       const eligible = (await cancelEmailEligibilityOf(db.orm, sender.reviewItems, [order])).get(order.id);
       if (!eligible) return null;
-      const organizer = await organizerContactOf(db.orm, { organizationId: order.organizationId });
+      const [organizer, refund] = await Promise.all([
+        organizerContactOf(db.orm, { organizationId: order.organizationId }),
+        refundStateOf(db.orm, sender.reviewItems, order),
+      ]);
       if (!organizer) return null;
       return {
         to: order.buyerEmail,
@@ -187,6 +192,7 @@ async function messageOf(
           organizer,
           paidAmount: order.paidAmount,
           ...eligible,
+          ...refund,
         }),
       };
     }

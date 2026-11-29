@@ -140,8 +140,9 @@ export type AuditAction =
    */
   | 'order.rejected'
   /**
-   * BTC bấm "Đã hoàn tay" trên mục của Đơn đã từ chối (Story 4.4; actor: thành viên BTC; đối tượng: Đơn): `cancelled` →
-   * `refunded`.
+   * BTC bấm "Đã hoàn tay" trên mục của Đơn đã từ chối (Story 4.4), hoặc trên dòng phần 1 của danh sách hoàn tiền của Sự
+   * kiện đã hủy (Story 7.2; Đơn có `paid_amount` > 0); actor: thành viên BTC; đối tượng: Đơn: `cancelled` → `refunded`.
+   * Người và lúc hoàn chỉ lưu ở dòng này (không có cột `refunded_by`/`refunded_at`).
    */
   | 'order.refunded'
   /**
@@ -208,6 +209,11 @@ export type AuditAction =
    * (`EventOrderFilter`) và `q:<code|email|phone>` (loại giá trị tìm); không bao giờ ghi giá trị tìm.
    */
   | 'event_orders.exported'
+  /**
+   * Owner/Admin xuất CSV danh sách hoàn tiền của Sự kiện đã hủy (Story 7.2, FR-33; đối tượng: `{ type: 'event', id }`),
+   * một dòng mỗi lần xuất, trong transaction riêng, trước byte đầu tiên của file. Không có bộ lọc, không ghi giá trị.
+   */
+  | 'event_refunds.exported'
   /**
    * Owner/Admin kết nối Google Sheets cho Sự kiện (Story 6.4, FR-32; actor: người cấp OAuth; đối tượng: `{ type: 'event',
    * id }`), cùng transaction tạo kết nối và enqueue lần đẩy đầu, ở callback OAuth. Không ghi token, `code` hay `state`.

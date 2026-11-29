@@ -58,13 +58,18 @@ export interface OpenReviewItemRow {
   type: ReviewItemType;
   /** `payment_events.paid_amount`; `null` khi khoản tiền không ghi số tiền. */
   receivedAmount: number | null;
+  /**
+   * Lúc tiền về của khoản tiền (Story 7.2, thời điểm của dòng phần 2 trong danh sách hoàn tiền): `payment_events.paid_at`
+   * Tingee báo, không có thì `received_at` (lúc Tickee nhận), như "Duyệt tay" ghi `paid_at`.
+   */
+  receivedAt: Date;
   createdAt: Date;
 }
 
 /**
  * Mọi mục `open` của BTC, cũ nhất trước (`created_at` rồi `id`, tăng dần; index
- * `review_items_organization_id_status_created_at_idx`), kèm số tiền đã nhận. Không phân trang: mục `open` của một BTC
- * thường chỉ vài chục.
+ * `review_items_organization_id_status_created_at_idx`), kèm số tiền đã nhận và lúc tiền về. Không phân trang: mục `open`
+ * của một BTC thường chỉ vài chục.
  */
 export function openReviewItemsOf(db: DbExecutor, scope: ReviewScope): Promise<OpenReviewItemRow[]> {
   return db
@@ -73,6 +78,9 @@ export function openReviewItemsOf(db: DbExecutor, scope: ReviewScope): Promise<O
       orderId: reviewItems.orderId,
       type: reviewItems.type,
       receivedAmount: paymentEvents.paidAmount,
+      receivedAt: sql<Date>`COALESCE(${paymentEvents.paidAt}, ${paymentEvents.receivedAt})`.mapWith(
+        paymentEvents.receivedAt,
+      ),
       createdAt: reviewItems.createdAt,
     })
     .from(reviewItems)

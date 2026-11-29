@@ -22,7 +22,7 @@ import { AppError } from '../../platform/http/index.js';
 import { realtime } from '../../platform/realtime/index.js';
 import {
   matchableOrderOf,
-  notifyEventOrdersChanged,
+  notifyReviewItemClosed,
   OrderPayments,
   OrderReviewDecisions,
   reviewOrdersOf,
@@ -425,11 +425,14 @@ export class ReviewActionsService {
     await realtime.notifyOrganization(tx, RealtimeTopic.ORG_REVIEW_ITEMS_CHANGED, ctx.organizationId);
   }
 
-  /** Mục đóng mà Đơn không đổi: `event_orders_changed` của Sự kiện của Đơn (Tổng quan đếm mục mở), nếu mục có Đơn. */
+  /**
+   * Mục đóng mà Đơn không đổi, nếu mục có Đơn: `event_orders_changed` của Sự kiện của Đơn (Tổng quan đếm mục mở, danh sách
+   * hoàn tiền bớt dòng); Đơn của Sự kiện đã hủy thì thêm `order_changed` (Story 7.2: `refundPending` của Trang Đơn có thể
+   * đổi). `ordering.notifyReviewItemClosed` quyết.
+   */
   private async notifyOrderUnchanged(tx: Tx, ctx: AccessContext, item: LockedItem): Promise<void> {
     if (!item.orderId) return;
-    const order = (await reviewOrdersOf(tx, ctx, [item.orderId])).get(item.orderId);
-    if (order) await notifyEventOrdersChanged(tx, { id: order.id, organizationId: ctx.organizationId, eventId: order.eventId });
+    await notifyReviewItemClosed(tx, ctx, item.orderId);
   }
 
   /**

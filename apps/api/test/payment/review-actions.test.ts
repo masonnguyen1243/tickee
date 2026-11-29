@@ -1413,9 +1413,14 @@ describe('Sự kiện đã hủy (Story 7.1)', () => {
 
   it('AC: … kể cả khi Đơn đã refunded: "Đã hoàn tay" và "Bỏ qua" vẫn chỉ đóng mục', async () => {
     const org = await freshOrg();
-    const { placed, mismatch } = await mismatchThenMatchedThenCancelled(org);
-    // "Đã hoàn tay" phần 1 (`cancelled → refunded`) là Story 7.2: đặt tay.
-    await h.db.pool.query("UPDATE orders SET status = 'refunded' WHERE id = $1", [placed.orderId]);
+    const { sale, placed, mismatch } = await mismatchThenMatchedThenCancelled(org);
+    // "Đã hoàn tay" phần 1 của danh sách hoàn tiền (Story 7.2): `cancelled → refunded`, mục lệch tiền vẫn mở.
+    const refunded = await h.http
+      .post(`/v1/orgs/${org.orgId}/events/${sale.event.id}/orders/${placed.code}/refund`)
+      .set('cookie', org.owner.cookie)
+      .set(IDEMPOTENCY_KEY_HEADER, randomUUID());
+    expect(refunded.status, JSON.stringify(refunded.body)).toBe(200);
+    expect(await itemRow(mismatch)).toMatchObject({ status: 'open', resolution: null });
     expect(await detailOf(org, mismatch)).toMatchObject({
       order: { status: 'refunded', cancelReason: 'event_cancelled' },
       actions: ['refund', 'dismiss'],

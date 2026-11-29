@@ -36,14 +36,16 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 
 /**
  * Tab Tổng quan: Sự kiện đã rời nháp → các thẻ Doanh thu, Check-in, Cần xử lý, khối "Vé theo Hạng vé" (Story 6.2) và
- * "Đơn gần đây" (Story 3.11), tự cập nhật, nằm trên thẻ "Thông tin"; nháp → chỉ thẻ "Thông tin" (không gọi API Tổng
- * quan). Thẻ "Thông tin": nháp → "Tiếp tục thiết lập"; đã mở
+ * "Đơn gần đây" (Story 3.11), tự cập nhật, nằm trên thẻ "Thông tin" (Sự kiện đã hủy: banner và danh sách hoàn tiền đứng
+ * đầu, Story 7.2); nháp → chỉ thẻ "Thông tin" (không gọi API Tổng quan). Thẻ "Thông tin": nháp → "Tiếp tục thiết lập"; đã mở
  * bán (kể cả Ẩn, Đã hủy: link vẫn mở được) → link trang Sự kiện công khai kèm "Sao chép link".
  */
 function Overview({ orgId, event }: { orgId: string; event: EventDetail }) {
   return (
     <div className="flex min-w-0 flex-col gap-section">
-      {event.status !== 'draft' ? <EventOverviewLive orgId={orgId} eventId={event.id} /> : null}
+      {event.status !== 'draft' ? (
+        <EventOverviewLive orgId={orgId} eventId={event.id} cancelled={event.status === 'cancelled'} />
+      ) : null}
       <EventInfo orgId={orgId} event={event} />
     </div>
   );

@@ -65,6 +65,8 @@ function order(patch: Record<string, unknown> = {}) {
     tickets: [],
     organizer: ORGANIZER,
     moneyReceived: false,
+    refundPending: false,
+    refundRecorded: false,
     ...patch,
   };
 }
@@ -371,7 +373,7 @@ test.describe('Màn theo buyerStatus', () => {
     await expect(qrImages(page)).toHaveCount(0);
   });
 
-  test('event_cancelled, đã có tiền về (moneyReceived) → badge "Đã hủy" + "Sự kiện đã hủy. BTC sẽ liên hệ hoàn tiền." + liên hệ BTC, không Mã QR vé', async ({
+  test('event_cancelled, đã có tiền về (moneyReceived), BTC còn khoản phải hoàn (refundPending) → badge "Đã hủy" + "Sự kiện đã hủy. BTC sẽ liên hệ hoàn tiền." + liên hệ BTC, không Mã QR vé', async ({
     page,
   }) => {
     const api = await mockOrderApi(page);
@@ -379,6 +381,7 @@ test.describe('Màn theo buyerStatus', () => {
       buyerStatus: 'event_cancelled',
       payment: { ...order().payment, checkoutUrl: null },
       moneyReceived: true,
+      refundPending: true,
     });
     await page.goto(ORDER_PATH);
     await expect(page.locator('[data-slot="status-badge"]')).toHaveText('Đã hủy');
@@ -389,6 +392,52 @@ test.describe('Màn theo buyerStatus', () => {
     await expectContact(page);
     await expect(qrImages(page)).toHaveCount(0);
     await expect(heading(page)).toHaveCount(0);
+  });
+
+  test('event_cancelled, BTC vừa "Đã hoàn tay" khoản cuối (Story 7.2): tín hiệu order_changed → không tải lại trang, câu đổi thành "BTC đã ghi nhận hoàn tiền…"', async ({
+    page,
+  }) => {
+    const sse = await fakeEventSource(page);
+    const api = await mockOrderApi(page);
+    api.state.order = order({
+      buyerStatus: 'event_cancelled',
+      payment: { ...order().payment, checkoutUrl: null },
+      moneyReceived: true,
+      refundPending: true,
+    });
+    await page.goto(ORDER_PATH);
+    await expect(banner(page)).toHaveText('Sự kiện đã hủy. BTC sẽ liên hệ hoàn tiền.');
+    await expect.poll(sse.count).toBe(1);
+    await sse.open();
+
+    const before = api.gets.length;
+    api.state.order = { ...api.state.order, refundPending: false, refundRecorded: true };
+    await sse.message('order_changed');
+    await expect.poll(() => api.gets.length).toBeGreaterThan(before);
+    const refunded = 'Sự kiện đã hủy. BTC đã ghi nhận hoàn tiền cho Đơn này. Chưa nhận được tiền thì liên hệ BTC.';
+    await expect(banner(page)).toHaveText(refunded);
+    await expect(page.locator('[data-slot="order-status-announcement"]')).toHaveText(refunded);
+    await expect(page.getByText('BTC sẽ liên hệ hoàn tiền.')).toHaveCount(0);
+    await expectContact(page);
+  });
+
+  test('event_cancelled, có tiền về mà BTC chỉ "Bỏ qua" mọi khoản (refundRecorded false) → "Có thắc mắc về khoản đã trả, liên hệ BTC.", không nói đã hoàn', async ({
+    page,
+  }) => {
+    const api = await mockOrderApi(page);
+    api.state.order = order({
+      buyerStatus: 'event_cancelled',
+      payment: { ...order().payment, checkoutUrl: null },
+      moneyReceived: true,
+      refundPending: false,
+      refundRecorded: false,
+    });
+    await page.goto(ORDER_PATH);
+    const dismissed = 'Sự kiện đã hủy. Có thắc mắc về khoản đã trả, liên hệ BTC.';
+    await expect(banner(page)).toHaveText(dismissed);
+    await expect(page.locator('[data-slot="order-status-announcement"]')).toHaveText(dismissed);
+    await expect(page.getByText(/ghi nhận hoàn tiền|sẽ liên hệ hoàn tiền/)).toHaveCount(0);
+    await expectContact(page);
   });
 
   test('event_cancelled, chưa có tiền về (Đơn chờ bị hủy) → chỉ "Sự kiện đã hủy." + liên hệ BTC, không hứa hoàn tiền, không đếm ngược', async ({
@@ -679,6 +728,7 @@ test.describe('Lần tải lại lỗi khi đã có dữ liệu (Story 7.1-b)', 
       buyerStatus: 'event_cancelled',
       payment: { ...order().payment, checkoutUrl: null },
       moneyReceived: true,
+      refundPending: true,
     });
     await page.goto(ORDER_PATH);
     await expect(banner(page)).toHaveText('Sự kiện đã hủy. BTC sẽ liên hệ hoàn tiền.');

@@ -160,6 +160,17 @@ export const ErrorCode = {
    */
   EVENT_STATUS_CONFLICT: 'EVENT_STATUS_CONFLICT',
   /**
+   * Danh sách hoàn tiền, xuất CSV hoàn tiền hay "Đã hoàn tay" một Đơn (Story 7.2) trên Sự kiện chưa hủy: danh sách chỉ có
+   * cho Sự kiện `cancelled`. Không đổi gì.
+   */
+  EVENT_NOT_CANCELLED: 'EVENT_NOT_CANCELLED',
+  /**
+   * "Đã hoàn tay" một Đơn của danh sách hoàn tiền (Story 7.2, phần 1) khi Đơn không còn khoản tiền của Đơn để hoàn: không
+   * `cancelled`, hoặc không có `paid_amount` > 0 (vd. Đơn chỉ có mục Cần xử lý: hoàn ở thao tác của mục). Đơn đã
+   * `refunded` thì trả `200` trạng thái hiện tại, không phải mã này. Không đổi gì.
+   */
+  ORDER_REFUND_NOT_ALLOWED: 'ORDER_REFUND_NOT_ALLOWED',
+  /**
    * Sự kiện đã kết thúc (`effective_end_at <= now`: tự động hoặc đã bấm "Kết thúc"): trả cho "Kết thúc" lặp, và cho
    * Ẩn / Hiện lại ("Đã kết thúc" thắng "Ẩn"). Không đổi gì.
    */

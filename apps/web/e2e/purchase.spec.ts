@@ -157,6 +157,8 @@ const buyerOrder = (patch: Record<string, unknown> = {}) => ({
   tickets: [],
   organizer: { name: ORGANIZER, contactPhone: '0901234567', contactEmail: 'lienhe@clbchaybo.vn' },
   moneyReceived: false,
+  refundPending: false,
+  refundRecorded: false,
   ...patch,
 });
 

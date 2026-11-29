@@ -127,10 +127,11 @@ function StatusBlock({ order }: { order: BuyerOrderView }) {
         </div>
       );
     case BuyerOrderStatus.EVENT_CANCELLED:
-      // Story 7.1: chỉ Đơn đã có tiền về mới có câu hoàn tiền (Đơn chờ bị hủy chưa trả gì).
+      // Story 7.1: chỉ Đơn đã có tiền về mới có câu hoàn tiền (Đơn chờ bị hủy chưa trả gì). Story 7.2: hết khoản phải
+      // hoàn → "đã ghi nhận hoàn tiền" nếu BTC đã hoàn thật, chỉ "Bỏ qua" → "Có thắc mắc…".
       return (
         <div data-slot="order-event-cancelled" className="flex flex-col gap-stack">
-          <StatusBanner tone="warning" title={eventCancelledText(order.moneyReceived)} />
+          <StatusBanner tone="warning" title={eventCancelledText(order)} />
           <OrganizerContact organizer={order.organizer} />
         </div>
       );
@@ -162,7 +163,7 @@ function statusAnnouncement(order: BuyerOrderView): string {
     case BuyerOrderStatus.CANCELLED_BY_ORGANIZER:
       return CANCELLED_BY_ORGANIZER;
     case BuyerOrderStatus.EVENT_CANCELLED:
-      return eventCancelledText(order.moneyReceived);
+      return eventCancelledText(order);
     default:
       return UNKNOWN_STATUS;
   }

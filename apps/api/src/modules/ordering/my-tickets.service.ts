@@ -18,6 +18,8 @@ import { ticketEventsByIds, type TicketEventRef } from '../event/index.js';
 import { organizerContactOf } from '../organizer/index.js';
 import { TicketsService, type OwnTicket } from '../ticketing/index.js';
 import { buyerStatusOf } from './buyer-status.js';
+import { NO_REFUND_STATE, refundStateOf } from './refund-rule.js';
+import { ORDER_REVIEW_ITEMS, type OrderReviewItemReader } from './review-items-port.js';
 import { orderItems, orders } from './schema.js';
 
 /*
@@ -57,6 +59,7 @@ export class MyTicketsService {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
     @Inject(TicketsService) private readonly tickets: TicketsService,
+    @Inject(ORDER_REVIEW_ITEMS) private readonly reviewItems: OrderReviewItemReader,
   ) {}
 
   /**
@@ -109,8 +112,8 @@ export class MyTicketsService {
 
   /**
    * `GET /v1/me/tickets/:ticketId`: Vé của chính `userId` (`ticketing` quyết QR/token chia sẻ) + liên hệ BTC + biên nhận
-   * của Đơn (mã Đơn, các dòng, tổng đã trả, thời điểm thanh toán). Vé của người khác hay id sai dạng → `404
-   * TICKET_NOT_FOUND` (từ `ticketing`).
+   * của Đơn (mã Đơn, các dòng, tổng đã trả, thời điểm thanh toán) + `refundPending`/`refundRecorded` (Story 7.2,
+   * `refundStateOf` khi Sự kiện đã hủy). Vé của người khác hay id sai dạng → `404 TICKET_NOT_FOUND` (từ `ticketing`).
    */
   async detail(userId: string, ticketId: string): Promise<MyTicketDetail> {
     const db = this.db.orm;
@@ -118,9 +121,12 @@ export class MyTicketsService {
     const [[order], items] = await Promise.all([
       db
         .select({
+          id: orders.id,
           code: orders.code,
           organizationId: orders.organizationId,
+          status: orders.status,
           totalAmount: orders.totalAmount,
+          paidAmount: orders.paidAmount,
           paidAt: orders.paidAt,
         })
         .from(orders)
@@ -133,7 +139,11 @@ export class MyTicketsService {
     ]);
     // Vé chỉ phát trong `markPaid` của chính Đơn đó, cùng `user_id`: không thể thiếu.
     if (!order) throw new Error('Không đọc được Đơn của Vé');
-    const organizer = await organizerContactOf(db, { organizationId: order.organizationId });
+    const eventCancelled = ticket.event.status === EventStatus.CANCELLED;
+    const [organizer, refund] = await Promise.all([
+      organizerContactOf(db, { organizationId: order.organizationId }),
+      eventCancelled ? refundStateOf(db, this.reviewItems, order) : NO_REFUND_STATE,
+    ]);
     if (!organizer) throw new Error('Không đọc được BTC của Đơn');
     return {
       id: ticket.id,
@@ -144,7 +154,8 @@ export class MyTicketsService {
       holderName: ticket.holderName,
       status: ticket.status,
       attended: ticket.attended,
-      eventCancelled: ticket.event.status === EventStatus.CANCELLED,
+      eventCancelled,
+      ...refund,
       ended: ticket.event.ended,
       qr: ticket.qr,
       shareToken: ticket.shareToken,

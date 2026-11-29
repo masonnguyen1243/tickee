@@ -162,6 +162,8 @@ export type MyTicketReceipt = z.infer<typeof MyTicketReceipt>;
  * sai dạng → `404 TICKET_NOT_FOUND`.
  * - `status`: như `MyTicketItem.status`; `attended`: Vé đã check-in (kể cả Vé hủy sau đó).
  * - `eventCancelled`: Sự kiện đã hủy (web ghi "Sự kiện đã hủy. BTC sẽ liên hệ hoàn tiền." thay cho kênh liên hệ BTC).
+ * - `refundPending`, `refundRecorded` (Story 7.2): như `BuyerOrderView.refundPending`/`refundRecorded` của Đơn của Vé
+ *   (Đơn còn dòng trong danh sách hoàn tiền; BTC đã ghi nhận hoàn thật). Web chọn câu hoàn tiền như Trang Đơn.
  * - `ended`: đồng hồ DB đã quá `effective_end_at` (web chỉ hiện hàng lịch sử).
  * - `qr`, `shareToken`: chỉ khi Vé `valid`/`checked_in`, Sự kiện chưa hủy và chưa kết thúc; ngược lại cả hai `null` (máy
  *   chủ không ký QR).
@@ -177,6 +179,8 @@ export const MyTicketDetail = z.object({
   status: myTicketStatusSchema,
   attended: z.boolean(),
   eventCancelled: z.boolean(),
+  refundPending: z.boolean(),
+  refundRecorded: z.boolean(),
   ended: z.boolean(),
   qr: z.string().regex(TICKET_QR_PATTERN).nullable(),
   shareToken: z.string().regex(SHARE_TOKEN_PATTERN).nullable(),

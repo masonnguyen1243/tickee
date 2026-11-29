@@ -51,6 +51,7 @@ export {
   assertTicketTypeId,
   deleteTicketTypeRow,
   eventSlugOfOrganization,
+  eventStateOfOrganization,
   insertTicketType,
   lockEventForTicketTypes,
   ticketTypeChangedFields,
@@ -60,6 +61,7 @@ export {
   ticketTypesOfEvents,
   updateTicketTypeRow,
   type LockedEventRef,
+  type OrganizationEventState,
   type TicketTypeRow,
   type TicketTypeValues,
 } from './ticket-type.service.js';

@@ -59,6 +59,8 @@ const detail = {
   status: 'valid',
   attended: false,
   eventCancelled: false,
+  refundPending: false,
+  refundRecorded: false,
   ended: false,
   qr: QR,
   shareToken: TOKEN,
@@ -130,6 +132,12 @@ describe('MyTicketDetail', () => {
       receipt: { ...detail.receipt, items: [{ name: 'Vé tham dự', unitPrice: 0, quantity: 1, amount: 0 }], totalAmount: 0 },
     };
     expect(MyTicketDetail.parse(cancelled)).toEqual(cancelled);
+    // Story 7.2: `refundPending` bắt buộc, boolean.
+    expect(MyTicketDetail.parse({ ...cancelled, refundPending: true }).refundPending).toBe(true);
+    const { refundPending: _pending, ...noPending } = cancelled;
+    expect(MyTicketDetail.safeParse(noPending).success).toBe(false);
+    const { refundRecorded: _recorded, ...noRecorded } = cancelled;
+    expect(MyTicketDetail.safeParse(noRecorded).success).toBe(false);
     expect(MyTicketDetail.parse({ ...detail, ended: true, qr: null, shareToken: null }).ended).toBe(true);
     expect(MyTicketDetail.safeParse({ ...detail, qr: 'abc' }).success).toBe(false);
     expect(MyTicketDetail.safeParse({ ...detail, shareToken: 'ngan' }).success).toBe(false);

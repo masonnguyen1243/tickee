@@ -230,13 +230,16 @@ export const eventOrdersExportPath = (orgId: string, eventId: string, filter: Or
   eventOrdersExportApiPath(orgId, eventId, filterQuery(filter));
 
 /**
- * Tên file từ header `Content-Disposition` (`attachment; filename="don-….csv"`); thiếu hoặc lạ → `don.csv`. Chỉ lấy
- * phần tên (bỏ đường dẫn nếu có).
+ * Tên file từ header `Content-Disposition` (`attachment; filename="don-….csv"`); thiếu hoặc lạ → `fallback` (mặc định
+ * `don.csv`; CSV hoàn tiền của Story 7.2 truyền `hoan-tien.csv`). Chỉ lấy phần tên (bỏ đường dẫn nếu có).
  */
-export function csvFilenameOf(contentDisposition: string | null): string {
+export function csvFilenameOf(
+  contentDisposition: string | null,
+  fallback: string = EVENT_ORDERS_CSV_FALLBACK_FILENAME,
+): string {
   const match = contentDisposition ? /filename\s*=\s*(?:"([^"]*)"|([^;]*))/i.exec(contentDisposition) : null;
   const name = (match?.[1] ?? match?.[2] ?? '').trim().split(/[/\\]/).at(-1) ?? '';
-  return name === '' ? EVENT_ORDERS_CSV_FALLBACK_FILENAME : name;
+  return name === '' ? fallback : name;
 }
 
 /** File CSV đã tải về đủ: nội dung và tên file. */

@@ -596,6 +596,33 @@ describe('chi tiết Đơn', () => {
       ['cancelled', 'event_cancelled'],
     ]);
   });
+
+  it('Đơn hoàn sau khi hủy Sự kiện (Story 7.2, "Đã hoàn tay" phần 1): "Đã hủy" lúc hủy Sự kiện (audit event.cancelled), rồi "Đã hoàn tay" lúc audit order.refunded', async () => {
+    const sale = await saleEvent();
+    const placed = await place(sale);
+    await ipn(placed.code, placed.total);
+    const cancel = await h.http.post(`/v1/orgs/${org.orgId}/events/${sale.event.id}/cancel`).set('cookie', org.owner.cookie);
+    expect(cancel.status, JSON.stringify(cancel.body)).toBe(200);
+    const refund = await h.http
+      .post(`/v1/orgs/${org.orgId}/events/${sale.event.id}/orders/${placed.code}/refund`)
+      .set('cookie', org.owner.cookie)
+      .set(IDEMPOTENCY_KEY_HEADER, randomUUID());
+    expect(refund.status, JSON.stringify(refund.body)).toBe(200);
+
+    const detail = await detailOf(sale.event.id, placed.code);
+    expect(detail).toMatchObject({ status: 'refunded', cancelReason: 'event_cancelled' });
+    expect(detail.history.map((e) => e.kind)).toEqual(['created', 'paid', 'cancelled', 'refunded']);
+    const auditAt = async (action: string, targetId: string) => {
+      const { rows } = await h.db.pool.query<{ created_at: Date }>(
+        'SELECT created_at FROM audit_events WHERE action = $1 AND target_id = $2',
+        [action, targetId],
+      );
+      expect(rows).toHaveLength(1);
+      return rows[0]!.created_at.toISOString();
+    };
+    expect(detail.history[2]!.at).toBe(await auditAt('event.cancelled', sale.event.id));
+    expect(detail.history[3]!.at).toBe(await auditAt('order.refunded', placed.orderId));
+  });
 });
 
 describe('quyền và phạm vi', () => {

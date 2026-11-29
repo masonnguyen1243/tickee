@@ -12,6 +12,7 @@ import { eventOpenForTickets, saleEventById } from '../event/index.js';
 import { organizerContactOf, payoutRecipientOf } from '../organizer/index.js';
 import type { TicketsService } from '../ticketing/index.js';
 import { buyerStatusOf } from './buyer-status.js';
+import { NO_REFUND_STATE, refundStateOf } from './refund-rule.js';
 import type { OrderReviewItemReader } from './review-items-port.js';
 import { orderAnswers, orderItems, type orders } from './schema.js';
 
@@ -31,6 +32,7 @@ type OrderRow = typeof orders.$inferSelect;
  * `effective_end_at`, FR-24, AD-14) thì không đọc Vé, không ký gì. Đơn có phí kèm phần thanh toán (`paymentOf`, đọc
  * sau Sự kiện: Sự kiện đã kết thúc thì không trả checkout URL); `organizer` là tên và kênh liên hệ BTC hiện tại.
  * `moneyReceived`: `paid_amount` > 0, hoặc Đơn có mục Cần xử lý (chỉ hỏi cổng khi `paid_amount` chưa đủ trả lời).
+ * `refundPending`, `refundRecorded` (Story 7.2): `refundStateOf` khi Sự kiện đã hủy, còn lại cả hai `false`.
  */
 export async function buyerOrderView(
   db: DbExecutor,
@@ -61,11 +63,10 @@ export async function buyerOrderView(
     (row.paidAmount ?? 0) > 0 || reviewItems.ordersWithReviewItems(db, [row.id]).then((ids) => ids.has(row.id)),
   ]);
   if (!organizer) throw new Error('Không đọc được BTC của Đơn');
+  const eventCancelled = event.status === EventStatus.CANCELLED;
+  const refund = eventCancelled ? await refundStateOf(db, reviewItems, row) : NO_REFUND_STATE;
   const now = new Date();
-  const buyerStatus = buyerStatusOf(
-    { status: row.status, expiresAt: row.expiresAt, eventCancelled: event.status === EventStatus.CANCELLED },
-    now,
-  );
+  const buyerStatus = buyerStatusOf({ status: row.status, expiresAt: row.expiresAt, eventCancelled }, now);
   return {
     code: row.code,
     buyerStatus,
@@ -89,6 +90,7 @@ export async function buyerOrderView(
     tickets: buyerStatus === BuyerOrderStatus.PAID ? ownTickets : [],
     organizer,
     moneyReceived,
+    ...refund,
   };
 }
 

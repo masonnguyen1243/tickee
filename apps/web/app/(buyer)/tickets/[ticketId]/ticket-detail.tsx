@@ -213,9 +213,17 @@ export function TicketDetail({ ticketId }: { ticketId: string }) {
                 ) : undefined
               }
             />
-            {/* Vé hủy vì Sự kiện hủy (FR-33): Đơn 0đ không có câu hoàn tiền (Story 7.1-b). */}
+            {/* Vé hủy vì Sự kiện hủy (FR-33): Đơn 0đ không có câu hoàn tiền (Story 7.1-b), trừ khi Đơn có khoản tiền
+                cần hoàn hay đã hoàn (Story 7.2: `refundPending`/`refundRecorded` là bằng chứng tiền đã về). */}
             {cancelled && data.eventCancelled ? (
-              <StatusBanner tone="warning" title={eventCancelledText(data.receipt.totalAmount > 0)} />
+              <StatusBanner
+                tone="warning"
+                title={eventCancelledText({
+                  moneyReceived: data.receipt.totalAmount > 0 || data.refundPending || data.refundRecorded,
+                  refundPending: data.refundPending,
+                  refundRecorded: data.refundRecorded,
+                })}
+              />
             ) : null}
             {cancelled && !data.eventCancelled ? <OrganizerContact organizer={data.organizer} /> : null}
           </>

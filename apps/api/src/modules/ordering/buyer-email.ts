@@ -175,14 +175,28 @@ export interface EventCancelledEmailInput {
   hadTickets: boolean;
   /** Đơn có tiền về (`paid_amount` > 0, hoặc có mục Cần xử lý). */
   moneyReceived: boolean;
+  /** Đơn còn dòng trong danh sách hoàn tiền lúc gửi (Story 7.2, `refundStateOf`). */
+  refundPending: boolean;
+  /** BTC đã ghi nhận hoàn thật cho Đơn lúc gửi (Đơn `refunded`, hoặc mục đã "Đã hoàn tay"; "Bỏ qua" không tính). */
+  refundRecorded: boolean;
 }
 
 /** Câu báo chính của email `event_cancelled`. */
 export const EVENT_CANCELLED_MESSAGE = 'Sự kiện đã hủy.';
 /** Dòng báo Vé của Đơn từng có Vé. */
 export const EVENT_CANCELLED_TICKETS_VOID = 'Vé của Đơn này không còn hiệu lực.';
-/** Dòng hoàn tiền của Đơn có tiền về. */
+/** Dòng hoàn tiền của Đơn có tiền về mà BTC chưa đánh dấu hoàn hết. */
 export const EVENT_CANCELLED_REFUND = 'BTC sẽ liên hệ hoàn tiền.';
+/** Dòng hoàn tiền của Đơn có tiền về, hết khoản phải hoàn và BTC đã ghi nhận hoàn thật (Story 7.2). */
+export const EVENT_CANCELLED_REFUNDED = 'BTC đã ghi nhận hoàn tiền cho Đơn này. Chưa nhận được tiền thì liên hệ BTC.';
+/** Dòng của Đơn có tiền về, hết khoản phải hoàn mà chỉ vì "Bỏ qua" (Story 7.2, quyết định sau review). */
+export const EVENT_CANCELLED_REFUND_QUESTION = 'Có thắc mắc về khoản đã trả, liên hệ BTC.';
+
+/** Câu hoàn tiền của Đơn có tiền về: còn khoản phải hoàn → hứa hoàn; hết mà đã hoàn thật → đã ghi nhận; còn lại → hỏi BTC. */
+function refundNote(input: Pick<EventCancelledEmailInput, 'refundPending' | 'refundRecorded'>): string {
+  if (input.refundPending) return EVENT_CANCELLED_REFUND;
+  return input.refundRecorded ? EVENT_CANCELLED_REFUNDED : EVENT_CANCELLED_REFUND_QUESTION;
+}
 
 /**
  * Email báo Người mua khi Sự kiện bị hủy (Story 7.1, Đơn `cancel_reason` `event_cancelled`): "Sự kiện đã hủy.", tên Sự
@@ -190,7 +204,9 @@ export const EVENT_CANCELLED_REFUND = 'BTC sẽ liên hệ hoàn tiền.';
  * - `paid_amount` > 0: thêm số tiền đã trả và "BTC sẽ liên hệ hoàn tiền.";
  * - có tiền về mà không có `paid_amount` (Đơn `review`, tiền về sau khi hủy): chỉ thêm "BTC sẽ liên hệ hoàn tiền.";
  * - từng có Vé (kể cả Đơn 0đ): "Vé của Đơn này không còn hiệu lực." (Đơn 0đ chỉ có dòng này).
- * Không có link Vé hay Mã QR vé.
+ * Có tiền về mà Đơn không còn dòng hoàn tiền lúc gửi (Story 7.2, email gửi muộn hay retry SMTP sau khi BTC đã xử lý):
+ * đã hoàn thật → "BTC đã ghi nhận hoàn tiền cho Đơn này. Chưa nhận được tiền thì liên hệ BTC."; chỉ "Bỏ qua" → "Có thắc
+ * mắc về khoản đã trả, liên hệ BTC.". Không có link Vé hay Mã QR vé.
  */
 export function buildEventCancelledEmail(input: EventCancelledEmailInput): Omit<EmailMessage, 'to'> {
   const { eventName, orderCode, organizer, paidAmount, hadTickets, moneyReceived } = input;
@@ -201,7 +217,7 @@ export function buildEventCancelledEmail(input: EventCancelledEmailInput): Omit<
   ];
   const notes = [
     ...(hadTickets ? [EVENT_CANCELLED_TICKETS_VOID] : []),
-    ...(moneyReceived ? [EVENT_CANCELLED_REFUND] : []),
+    ...(moneyReceived ? [refundNote(input)] : []),
   ];
   const contact = organizerContactLines(organizer);
   return {

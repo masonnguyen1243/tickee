@@ -360,6 +360,8 @@ describe('GET /v1/me/tickets/:ticketId', () => {
       status: 'valid',
       attended: false,
       eventCancelled: false,
+      refundPending: false,
+      refundRecorded: false,
       ended: false,
       qr: second.qr,
       shareToken: second.shareToken,
