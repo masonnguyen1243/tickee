@@ -187,8 +187,9 @@ type LockedGatewayOrder = EventCancelledPaymentFacts & RealtimeIds;
  * `event_cancelled` (id cố định theo Đơn). Đơn
  * `cancelled` `event_cancelled` (lệnh hủy đã chuyển) giữ nguyên trạng thái nhưng vẫn enqueue email (cùng id với job gốc
  * `ordering.event-cancelled`, nên không gửi lặp) và phát `order_changed` + `event_orders_changed`: khoản tiền này làm
- * Đơn thành "có tiền về" (`BuyerOrderView.moneyReceived` đổi). Trạng thái khác giữ nguyên, không tín hiệu. 0 dòng ở CAS
- * là lỗi lập trình (Đơn đã khóa) → ném, cả `tx` rollback.
+ * Đơn thành "có tiền về" (`BuyerOrderView.moneyReceived` đổi). Trạng thái khác (`cancelled` `rejected`, `refunded`) giữ
+ * nguyên, không email, nhưng cũng phát `order_changed` + `event_orders_changed` (Story 7.2: mục mới làm Đơn lại có dòng
+ * trong danh sách hoàn tiền, `refundPending` đổi). 0 dòng ở CAS là lỗi lập trình (Đơn đã khóa) → ném, cả `tx` rollback.
  */
 async function settleEventCancelled(tx: Tx, boss: PgBoss, orderId: string, locked: LockedGatewayOrder): Promise<void> {
   const { status } = locked;
@@ -205,8 +206,8 @@ async function settleEventCancelled(tx: Tx, boss: PgBoss, orderId: string, locke
     await enqueueBuyerEmail(boss, tx, BuyerEmailKind.EVENT_CANCELLED, orderId);
     return;
   }
+  await notifyOrderChanged(tx, { id: locked.id, organizationId: locked.organizationId, eventId: locked.eventId });
   if (status === OrderStatus.CANCELLED && locked.cancelReason === OrderCancelReason.EVENT_CANCELLED) {
-    await notifyOrderChanged(tx, { id: locked.id, organizationId: locked.organizationId, eventId: locked.eventId });
     await enqueueBuyerEmail(boss, tx, BuyerEmailKind.EVENT_CANCELLED, orderId);
   }
 }

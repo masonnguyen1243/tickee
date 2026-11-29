@@ -6,6 +6,7 @@ import {
   EventOrderHistoryKind,
   eventOrdersCsvFilename,
   ORDER_CODE_PATTERN,
+  OrderCancelReason,
   OrderStatus,
   type EventOrderCursorValue,
   type EventOrderDetail,
@@ -120,13 +121,16 @@ function rowOf(order: EventOrderListRow, review: OpenReview | undefined): EventO
  * - Nguồn `manual` (duyệt tay, ghép với Đơn): `paid_at` là lúc tiền về, trước cả lúc mở mục Cần xử lý, nên mục "Đã thanh
  *   toán · Duyệt tay" lấy lúc BTC duyệt (audit `order.paid`); không có audit thì `paid_at`.
  * - Đơn `cancelled`/`refunded` không có audit tương ứng (vd. hủy Sự kiện, Story 7.1) → lúc Đơn đổi gần nhất
- *   (`updated_at`); Đơn `refunded` không có audit từ chối thì không có mục "Đã hủy" (không biết lúc hủy).
+ *   (`updated_at`). Đơn `refunded` có `cancel_reason = 'event_cancelled'` (Story 7.2, "Đã hoàn tay" phần 1): mục "Đã hủy"
+ *   lấy lúc hủy Sự kiện (audit `event.cancelled`, `eventCancelledAt`); không có thì như Đơn `refunded` không có audit từ
+ *   chối: không có mục "Đã hủy" (không biết lúc hủy).
  * Không ghi người thao tác.
  */
 function historyOf(
   order: EventOrderDetailRow,
   reviewItems: readonly OrderReviewItemRow[],
   trail: readonly { action: AuditAction; at: Date }[],
+  eventCancelledAt: Date | undefined,
 ): EventOrderHistoryEntry[] {
   const trailAt = (action: AuditAction): Date | undefined => trail.find((entry) => entry.action === action)?.at;
   const history: EventOrderHistoryEntry[] = [
@@ -151,7 +155,8 @@ function historyOf(
     history.push({ kind: EventOrderHistoryKind.CANCELLED, at: iso(rejectedAt ?? order.updatedAt) });
   }
   if (order.status === OrderStatus.REFUNDED) {
-    if (rejectedAt) history.push({ kind: EventOrderHistoryKind.CANCELLED, at: iso(rejectedAt) });
+    const cancelledAt = order.cancelReason === OrderCancelReason.EVENT_CANCELLED ? eventCancelledAt : rejectedAt;
+    if (cancelledAt) history.push({ kind: EventOrderHistoryKind.CANCELLED, at: iso(cancelledAt) });
     history.push({ kind: EventOrderHistoryKind.REFUNDED, at: iso(trailAt('order.refunded') ?? order.updatedAt) });
   }
   // `sort` ổn định: cùng thời điểm thì giữ thứ tự trên ("Tạo Đơn", mục Cần xử lý, rồi thanh toán / kết thúc).
@@ -271,7 +276,10 @@ export class EventOrdersService {
     if (!ORDER_CODE_PATTERN.test(code)) throw orderNotFound();
     const order = await eventOrderDetailOf(this.db.orm, ctx, eventId, code);
     if (!order) throw orderNotFound();
-    const [tickets, reviewItems, reviews, trail] = await Promise.all([
+    // Đơn đã hoàn sau khi hủy Sự kiện (Story 7.2): lúc hủy của mục "Đã hủy" là lúc hủy Sự kiện.
+    const eventCancelledRefund =
+      order.status === OrderStatus.REFUNDED && order.cancelReason === OrderCancelReason.EVENT_CANCELLED;
+    const [tickets, reviewItems, reviews, trail, eventTrail] = await Promise.all([
       orderTicketsOf(this.db.orm, ctx, eventId, order.id),
       reviewItemsOfOrder(this.db.orm, ctx, order.id),
       openReviewsOf(this.db.orm, [order.id]),
@@ -280,6 +288,13 @@ export class EventOrdersService {
         target: { type: 'order', id: order.id },
         actions: ORDER_TRAIL_ACTIONS,
       }),
+      eventCancelledRefund
+        ? audit.trailOf(this.db.orm, {
+            organizationId: ctx.organizationId,
+            target: { type: 'event', id: eventId.toLowerCase() },
+            actions: ['event.cancelled'],
+          })
+        : [],
     ]);
     return {
       ...rowOf(order, reviews.get(order.id)),
@@ -295,7 +310,7 @@ export class EventOrdersService {
         cancelReason: ticket.cancelReason,
         checkedInAt: ticket.checkedInAt ? iso(ticket.checkedInAt) : null,
       })),
-      history: historyOf(order, reviewItems, trail),
+      history: historyOf(order, reviewItems, trail, eventTrail[0]?.at),
     };
   }
 }

@@ -78,6 +78,8 @@ function ticketDetail(patch: Record<string, unknown> = {}) {
     status: 'valid',
     attended: false,
     eventCancelled: false,
+    refundPending: false,
+    refundRecorded: false,
     ended: false,
     qr: ticketQr(1),
     shareToken: shareToken(1),
@@ -601,7 +603,7 @@ test.describe('Chi tiết Vé /tickets/:ticketId', () => {
   }) => {
     const wakeLock = await recordWakeLock(page);
     const api = await mockMyTickets(page);
-    api.detail = ticketDetail({ status: 'cancelled', eventCancelled: true, qr: null, shareToken: null });
+    api.detail = ticketDetail({ status: 'cancelled', eventCancelled: true, refundPending: true, qr: null, shareToken: null });
     await page.goto(`/tickets/${ticketId(1)}`);
     const card = page.locator('[data-slot="ticket-card"]');
     await expect(card.locator('[data-slot="status-badge"]')).toHaveText('Đã hủy');
@@ -619,6 +621,55 @@ test.describe('Chi tiết Vé /tickets/:ticketId', () => {
     await expect(page.locator('[data-slot="organizer-contact-name"]')).toHaveText(ORGANIZER.name);
     await expect(page.locator('[data-slot="status-banner"]')).toHaveCount(0);
     expect((await wakeLock()).requests).toBe(0);
+  });
+
+  test('Vé của Sự kiện đã hủy, BTC đã hoàn hết (Story 7.2, refundPending false, refundRecorded true) → "BTC đã ghi nhận hoàn tiền cho Đơn này…", không hứa hoàn tiền', async ({
+    page,
+  }) => {
+    const api = await mockMyTickets(page);
+    api.detail = ticketDetail({
+      status: 'cancelled',
+      eventCancelled: true,
+      refundPending: false,
+      refundRecorded: true,
+      qr: null,
+      shareToken: null,
+    });
+    await page.goto(`/tickets/${ticketId(1)}`);
+    await expect(page.locator('[data-slot="ticket-card"] [data-slot="status-badge"]')).toHaveText('Đã hủy');
+    await expect(page.locator('[data-slot="status-banner"]')).toHaveText(
+      'Sự kiện đã hủy. BTC đã ghi nhận hoàn tiền cho Đơn này. Chưa nhận được tiền thì liên hệ BTC.',
+    );
+    await expect(page.getByText('BTC sẽ liên hệ hoàn tiền.')).toHaveCount(0);
+  });
+
+  test('Vé của Sự kiện đã hủy, BTC chỉ "Bỏ qua" (refundRecorded false) → "Có thắc mắc về khoản đã trả, liên hệ BTC."; Đơn 0đ có khoản tiền lạc còn chờ hoàn → "BTC sẽ liên hệ hoàn tiền."', async ({
+    page,
+  }) => {
+    const api = await mockMyTickets(page);
+    api.detail = ticketDetail({ status: 'cancelled', eventCancelled: true, qr: null, shareToken: null });
+    await page.goto(`/tickets/${ticketId(1)}`);
+    await expect(page.locator('[data-slot="status-banner"]')).toHaveText(
+      'Sự kiện đã hủy. Có thắc mắc về khoản đã trả, liên hệ BTC.',
+    );
+    await expect(page.getByText(/ghi nhận hoàn tiền|sẽ liên hệ hoàn tiền/)).toHaveCount(0);
+
+    // Đơn 0đ: tổng 0 nhưng có khoản cần hoàn (Story 7.2) → coi là đã có tiền về.
+    api.detail = ticketDetail({
+      status: 'cancelled',
+      eventCancelled: true,
+      refundPending: true,
+      qr: null,
+      shareToken: null,
+      receipt: {
+        orderCode: CODE,
+        items: [{ name: 'Vé giao lưu', unitPrice: 0, quantity: 2, amount: 0 }],
+        totalAmount: 0,
+        paidAt: '2026-11-10T03:04:00.000Z',
+      },
+    });
+    await page.reload();
+    await expect(page.locator('[data-slot="status-banner"]')).toHaveText('Sự kiện đã hủy. BTC sẽ liên hệ hoàn tiền.');
   });
 
   test('Vé của Sự kiện đã hủy, Đơn 0đ (Story 7.1-b) → chỉ "Sự kiện đã hủy.", không hứa hoàn tiền', async ({ page }) => {
@@ -733,6 +784,8 @@ test.describe('lối vào Vé của tôi', () => {
           })),
           organizer: ORGANIZER,
           moneyReceived: false,
+          refundPending: false,
+          refundRecorded: false,
         },
       }),
     );

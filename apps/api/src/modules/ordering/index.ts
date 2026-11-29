@@ -7,6 +7,19 @@ export { enqueueEventChangeEmail, EventChangeEmailQueues, paidBuyerCount } from 
 // email và Google Sheets, số Người mua nhận email cho `cancel-preview`; cổng mục Cần xử lý mà `payment` cài đặt.
 export { cancelEmailBuyerCountOf, cancelOrdersOfEvent, type EventOrdersCancelScope } from './event-cancel.js';
 export { enqueueEventCancelled, EventCancelledQueues } from './event-cancelled-jobs.js';
+// Danh sách hoàn tiền (Story 7.2): trang Đơn có dòng và tóm tắt (`reporting`), luật dòng phần 1, tín hiệu khi mục Cần xử
+// lý của Đơn vừa đóng (`payment`).
+export {
+  eventNotCancelled,
+  eventRefundOrdersPageOf,
+  eventRefundSummaryOf,
+  notifyReviewItemClosed,
+  type EventRefundOrderRow,
+  type EventRefundPageFilter,
+  type EventRefundPageRows,
+  type EventRefundSummaryRow,
+} from './event-refunds.js';
+export { refundablePaidAmount } from './refund-rule.js';
 export { ORDER_REVIEW_ITEMS, type OrderReviewItemReader } from './review-items-port.js';
 // Tab Đơn (Story 6.1): danh sách lọc ở server, phân trang keyset, chi tiết một Đơn; CSV (Story 6.3): cột câu hỏi form và
 // câu trả lời theo lô (`reporting`).
@@ -65,7 +78,7 @@ export { ORDER_CODE_GENERATOR, type OrderCodeGenerator } from './order-code.js';
 export { markExpired, type MarkExpiredResult } from './order-jobs.js';
 export { OrderingJobsModule } from './ordering-jobs.module.js';
 export { type OrderingConfig } from './order-rate-limit.js';
-export { OrderReviewDecisions, type OrderDecision } from './order-review.js';
+export { OrderReviewDecisions, type OrderDecision, type OrderRefundDecision } from './order-review.js';
 export { OrderingModule } from './ordering.module.js';
 export { ORDER_HOLD } from './orders.service.js';
 export {

@@ -61,13 +61,29 @@ export async function assertEventOfOrganization(db: DbExecutor, ctx: AccessConte
  * (tên file CSV, Story 6.3). Id lạ, sai dạng hoặc của BTC khác → `404 EVENT_NOT_FOUND`.
  */
 export async function eventSlugOfOrganization(db: DbExecutor, ctx: AccessContext, eventId: string): Promise<string> {
+  return (await eventStateOfOrganization(db, ctx, eventId)).slug;
+}
+
+/** Sự kiện của BTC: id (chữ thường, như DB trả), `slug` và trạng thái. */
+export type OrganizationEventState = Pick<typeof events.$inferSelect, 'id' | 'slug' | 'status'>;
+
+/**
+ * Như `eventSlugOfOrganization` (một câu, không khóa, không xét khóa BTC hay Sự kiện), trả thêm id và `status` (danh sách
+ * hoàn tiền và "Đã hoàn tay" của Story 7.2 chỉ cho Sự kiện `cancelled`; trạng thái này không đổi nữa nên đọc không khóa
+ * là đủ). Id lạ, sai dạng hoặc của BTC khác → `404 EVENT_NOT_FOUND`.
+ */
+export async function eventStateOfOrganization(
+  db: DbExecutor,
+  ctx: Pick<AccessContext, 'organizationId'>,
+  eventId: string,
+): Promise<OrganizationEventState> {
   if (!UUID.test(eventId)) throw notFound();
   const [row] = await db
-    .select({ slug: events.slug })
+    .select({ id: events.id, slug: events.slug, status: events.status })
     .from(events)
     .where(and(orgScope(ctx)(events), eq(events.id, eventId)));
   if (!row) throw notFound();
-  return row.slug;
+  return row;
 }
 
 /** Hạng vé của một Sự kiện thuộc BTC, tạo trước đứng trước. Người gọi đã kiểm Sự kiện tồn tại. */

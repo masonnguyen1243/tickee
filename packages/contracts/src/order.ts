@@ -405,6 +405,13 @@ export type BuyerOrderOrganizer = z.infer<typeof BuyerOrderOrganizer>;
  * - `organizer`: tên và kênh liên hệ BTC hiện tại.
  * - `moneyReceived` (Story 7.1): Tickee đã ghi nhận tiền về cho Đơn, tức `paid_amount` > 0 hoặc Đơn có mục Cần xử lý (Đơn
  *   `review` không ghi `paid_amount`, AD-28). Đơn 0đ là `false`. Web dùng để thêm câu "BTC sẽ liên hệ hoàn tiền".
+ *   Nghĩa "đã từng có tiền về": vẫn `true` sau khi BTC đã hoàn.
+ * - `refundPending` (Story 7.2): Đơn còn ít nhất một dòng trong danh sách hoàn tiền của BTC, tức Sự kiện đã hủy và Đơn
+ *   có `paid_amount` > 0 chưa `refunded` hoặc có mục Cần xử lý còn `open`. Sự kiện chưa hủy → luôn `false`.
+ * - `refundRecorded` (Story 7.2, sau review): Sự kiện đã hủy và BTC đã ghi nhận hoàn thật cho Đơn: Đơn `refunded`, hoặc ít
+ *   nhất một mục Cần xử lý của Đơn đóng với kết quả `refunded` ("Bỏ qua" không tính). Sự kiện chưa hủy → luôn `false`.
+ *   Web, có tiền về mà `refundPending = false`: `refundRecorded` → "BTC đã ghi nhận hoàn tiền cho Đơn này…", còn lại
+ *   (chỉ "Bỏ qua") → "Có thắc mắc về khoản đã trả, liên hệ BTC.".
  */
 export const BuyerOrderView = z.object({
   code: z.string().regex(ORDER_CODE_PATTERN),
@@ -422,6 +429,8 @@ export const BuyerOrderView = z.object({
   tickets: z.array(BuyerTicket),
   organizer: BuyerOrderOrganizer,
   moneyReceived: z.boolean(),
+  refundPending: z.boolean(),
+  refundRecorded: z.boolean(),
 });
 export type BuyerOrderView = z.infer<typeof BuyerOrderView>;
 

@@ -239,6 +239,8 @@ function paidOrder(version: Record<number, number> = {}) {
     })),
     organizer: { name: 'CLB Chạy Bộ Phố Cổ', contactPhone: null, contactEmail: null },
     moneyReceived: false,
+    refundPending: false,
+    refundRecorded: false,
   };
 }
 

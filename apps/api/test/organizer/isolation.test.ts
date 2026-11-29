@@ -144,6 +144,11 @@ describe('cách ly BTC', () => {
     expect(guarded).toContain('GET /v1/orgs/:orgId/events/:eventId/orders/:code');
     // Story 6.3: xuất CSV danh sách Đơn của `reporting` (`orders.view`).
     expect(guarded).toContain('GET /v1/orgs/:orgId/events/:eventId/orders/export');
+    // Story 7.2: danh sách hoàn tiền và CSV của `reporting` (`orders.view`), "Đã hoàn tay" phần 1 của `ordering`
+    // (`review_queue.handle`).
+    expect(guarded).toContain('GET /v1/orgs/:orgId/events/:eventId/refunds');
+    expect(guarded).toContain('GET /v1/orgs/:orgId/events/:eventId/refunds/export');
+    expect(guarded).toContain('POST /v1/orgs/:orgId/events/:eventId/orders/:code/refund');
     // Story 6.4: kết nối Google Sheets của `integration` (Owner và Admin, `events.manage`).
     expect(guarded).toContain('GET /v1/orgs/:orgId/events/:eventId/google-sheets');
     expect(guarded).toContain('POST /v1/orgs/:orgId/events/:eventId/google-sheets/connect');
@@ -189,6 +194,11 @@ describe('cách ly BTC', () => {
     expect(permissionOf('/v1/orgs/:orgId/events/:eventId/orders')).toBe(Permission.ORDERS_VIEW);
     expect(permissionOf('/v1/orgs/:orgId/events/:eventId/orders/:code')).toBe(Permission.ORDERS_VIEW);
     expect(permissionOf('/v1/orgs/:orgId/events/:eventId/orders/export')).toBe(Permission.ORDERS_VIEW);
+    expect(permissionOf('/v1/orgs/:orgId/events/:eventId/refunds')).toBe(Permission.ORDERS_VIEW);
+    expect(permissionOf('/v1/orgs/:orgId/events/:eventId/refunds/export')).toBe(Permission.ORDERS_VIEW);
+    expect(permissionOf('/v1/orgs/:orgId/events/:eventId/orders/:code/refund', 'POST')).toBe(
+      Permission.REVIEW_QUEUE_HANDLE,
+    );
     expect(permissionOf('/v1/orgs/:orgId/events/:eventId/pending-payment-count')).toBe(Permission.EVENTS_MANAGE);
     expect(permissionOf('/v1/orgs/:orgId/events/:eventId/cancel', 'POST')).toBe(Permission.EVENTS_MANAGE);
     expect(permissionOf('/v1/orgs/:orgId/events/:eventId/cancel-preview')).toBe(Permission.EVENTS_MANAGE);
@@ -422,17 +432,47 @@ describe('cách ly BTC', () => {
     expect(cross.text).not.toContain(draft.name);
   });
 
+  it('"Đã hoàn tay" phần 1 (Story 7.2): thiếu hay sai Idempotency-Key → 400 trước mọi kiểm khác; có khóa → Sự kiện ngẫu nhiên 404 EVENT_NOT_FOUND, Sự kiện chưa hủy 409 EVENT_NOT_CANCELLED; có khóa vẫn không mở được BTC B → 403 NOT_A_MEMBER', async () => {
+    const path = '/v1/orgs/:orgId/events/:eventId/orders/:code/refund';
+    const route = routes.find((r) => r.method === 'POST' && r.path === path);
+    expect(route?.permission).toBe(Permission.REVIEW_QUEUE_HANDLE);
+    const own = (eventId: string) => `/v1/orgs/${orgA}/events/${eventId}/orders/TK5R8W1CAB/refund`;
+    for (const key of [undefined, 'khong-phai-uuid']) {
+      const req = h.http.post(own(randomUUID())).set('cookie', ownerA.cookie);
+      const res = await (key === undefined ? req : req.set(IDEMPOTENCY_KEY_HEADER, key));
+      expect(res.status, String(key)).toBe(400);
+      expect(ErrorResponse.parse(res.body).error.code).toBe('VALIDATION_FAILED');
+    }
+    const keyed = (url: string) => h.http.post(url).set('cookie', ownerA.cookie).set(IDEMPOTENCY_KEY_HEADER, randomUUID());
+    const missing = await keyed(own(randomUUID()));
+    expect(missing.status).toBe(404);
+    expect(ErrorResponse.parse(missing.body).error.code).toBe('EVENT_NOT_FOUND');
+    const draftEvent = await keyed(own(eventA));
+    expect(draftEvent.status).toBe(409);
+    expect(ErrorResponse.parse(draftEvent.body).error.code).toBe('EVENT_NOT_CANCELLED');
+    // Sự kiện thật của BTC B qua đường BTC A: không lộ là có.
+    const crossEvent = await keyed(own(eventB));
+    expect(crossEvent.status).toBe(404);
+    expect(ErrorResponse.parse(crossEvent.body).error.code).toBe('EVENT_NOT_FOUND');
+    const cross = await keyed(`/v1/orgs/${orgB}/events/${eventB}/orders/TK5R8W1CAB/refund`);
+    expect(cross.status).toBe(403);
+    expect(ErrorResponse.parse(cross.body).error.code).toBe('NOT_A_MEMBER');
+    expect(cross.text).not.toContain(draft.name);
+  });
+
   it('route Sự kiện trên BTC A: body {} → 400, id ngẫu nhiên → 404 EVENT_NOT_FOUND', async () => {
     const eventRoutes = routes.filter((r) => r.permission && r.path.startsWith('/v1/orgs/:orgId/events'));
     // Story 5.1: thêm `GET`/`POST …/checker-invite` (25). Story 5.6: danh sách, thu hồi, khôi phục CTV (28). Story 6.1:
     // danh sách và chi tiết Đơn (30). Story 6.3: xuất CSV danh sách Đơn (31). Story 6.4: trạng thái, kết nối và ngắt
-    // kết nối Google Sheets (34). Story 7.1: hủy Sự kiện và xem trước (36).
-    expect(eventRoutes).toHaveLength(36);
+    // kết nối Google Sheets (34). Story 7.1: hủy Sự kiện và xem trước (36). Story 7.2: danh sách hoàn tiền, CSV và "Đã
+    // hoàn tay" phần 1 (39).
+    expect(eventRoutes).toHaveLength(39);
     for (const route of eventRoutes) {
       const res = await call(route, orgA, ownerA.cookie);
       // Body được kiểm trước khi chạm DB; danh sách Sự kiện của BTC trả 200; còn lại Sự kiện ngẫu nhiên → 404.
       // Mở bán, Ẩn, Hiện lại, Kết thúc, Hủy, Tạo link mời CTV, thu hồi/khôi phục CTV, kết nối Google Sheets không có body
-      // nên cũng ra 404.
+      // nên cũng ra 404. "Đã hoàn tay" phần 1 (Story 7.2) không có body nhưng thiếu `Idempotency-Key` → 400 trước mọi
+      // kiểm khác.
       const hasBody =
         (route.method === 'POST' || route.method === 'PATCH' || route.method === 'PUT') &&
         !/\/events\/:eventId\/(publish|hide|unhide|end|cancel|checker-invite|checkers\/:checkerId\/(revoke|restore)|google-sheets\/connect)$/.test(

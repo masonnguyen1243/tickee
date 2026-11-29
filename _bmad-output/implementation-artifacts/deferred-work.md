@@ -1224,6 +1224,7 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
 - Gặp lại (28/11/2026, E4-10): hai lượt `pnpm test:e2e` của lượt tách file (trước và sau patch review) đều 1437 xanh, 1 đỏ ở ca này (android-chromium, dòng 376); mỗi lần chạy lại riêng spec `--repeat-each=3`: 108/108 xanh. E4-10 không chạm code ảnh Sự kiện.
 - Gặp lại (28/11/2026, E6-4): `pnpm test:e2e` của E6-4 1443 xanh, 1 đỏ ở ca này (android-chromium, dòng 376: `puts` rỗng). Chạy lại riêng `NEXT_PUBLIC_API_BASE_URL=http://localhost:3001 npx playwright test e2e/event-image.spec.ts:346 --repeat-each=5` (trong `apps/web`, 10 lượt trên hai project): 9 xanh, 1 đỏ (android-chromium). E6-4 không chạm code ảnh Sự kiện.
 - Gặp lại (29/11/2026, 7.1-a): `pnpm test:e2e` của 7.1-a 1445 xanh, 1 đỏ ở ca này (android-chromium, dòng 376: `puts` rỗng). Chạy lại riêng trong `apps/web` `npx playwright test e2e/event-image.spec.ts:346 --project=android-chromium`: 8/8 đỏ; chạy cả hai project (không lọc `--project`): 3/3 lượt xanh. Lượt e2e đầy đủ ở vòng 1 của 7.1-a: 1446 xanh. 7.1-a không chạm code hay test ảnh Sự kiện (file test chạm lần cuối ở `4aec00a`).
+- Gặp lại (29/11/2026, 7.2): `pnpm test:e2e` của 7.2 1.547 xanh, 1 đỏ ở ca này (android-chromium). Chạy lại `--repeat-each=3`: 5/6 xanh. Gặp tiếp ở lần kiểm chứng sau review lượt 1 của 7.2: 1.565 xanh, 1 đỏ ở ca này; chạy lại riêng `--repeat-each=3` 2/3 xanh. File test chạm lần cuối ở commit `4aec00a` (19/11/2026).
 
 ## Deferred from: tách phạm vi Story 5.2 khi build (2026-11-23)
 
@@ -1446,3 +1447,10 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   summary: `parseWholeNumber` (đọc số nguyên cho giá, số suất, giới hạn Vé/Đơn: "300.000", "300 000", "4,5") nằm trong file UI `'use client'` `apps/web/app/(dashboard)/btc/[orgId]/su-kien/ticket-type-dialogs.tsx`; `order-limit-field.tsx` import từ file dialog chỉ để lấy hàm này, và hàm chưa có Vitest. Nên chuyển sang `apps/web/lib/event/` và thêm test.
   evidence: Review 7.1-b Triage #9 (BH). Hàm có từ Story 2.8 (trước ở `ticket-types-editor.tsx`, chưa có test). 7.1-b chỉ di chuyển code theo Quyết định 1 (E4-10 F3, tách file không đổi hành vi).
   story: E4-11
+
+## Deferred from: build of spec-7-2-danh-sach-hoan-tien-va-danh-dau-da-hoan-tay.md (2026-11-29)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-7-2-danh-sach-hoan-tien-va-danh-dau-da-hoan-tay.md`
+  summary: Một test Vitest của `apps/api` (chưa xác định file:dòng và tên `describe › it`; project api, Postgres của `scripts/dev-env.sh`) đỏ một lần trong `pnpm test` rồi xanh khi chạy lại mà không sửa code. Lần chạy đỏ báo "Tests 1 failed | 2094 passed (2095)".
+  evidence: Kiểm chứng sau review lượt 1 của 7.2 (29/11/2026): `pnpm test` lần 1 xanh 2.095; lần 2 đỏ 1; chạy lại `pnpm --filter @tickee/api test` hai lần đều xanh 2.095/2.095. Turbo không lưu log của task `test` (`apps/api/.turbo/` chỉ có log build/typecheck/lint:deps) nên không truy được tên test; lần gặp sau cần chạy `pnpm --filter @tickee/api test > <log>` để giữ tên. Commit chạm file test lần cuối: chưa biết (chưa biết file).
+  story: E2-8

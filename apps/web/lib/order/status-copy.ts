@@ -18,18 +18,44 @@ export const UNDER_REVIEW = 'BTC đang kiểm tra thanh toán';
 export const CANCELLED_BY_ORGANIZER = 'BTC đã hủy Đơn này. Liên hệ BTC để được hoàn tiền nếu bạn đã chuyển.';
 /**
  * `event_cancelled` (Story 7.1): câu chung cho Đơn và Vé của Sự kiện đã hủy. Thẻ Đơn ở "Vé của tôi" chỉ ghi câu này
- * (không biết tiền đã về hay chưa); Trang Đơn và Chi tiết Vé thêm `REFUND_CONTACT` khi đã có tiền về
+ * (không biết tiền đã về hay chưa); Trang Đơn và Chi tiết Vé thêm câu hoàn tiền khi đã có tiền về
  * (`eventCancelledText`).
  */
 export const EVENT_CANCELLED = 'Sự kiện đã hủy.';
-/** Thêm sau `EVENT_CANCELLED` chỉ khi Người mua đã có tiền về: hứa hoàn tiền cho Đơn chưa trả là sai. */
+/**
+ * Thêm sau `EVENT_CANCELLED` khi Người mua đã có tiền về và BTC còn khoản phải hoàn (`refundPending`): hứa hoàn tiền cho
+ * Đơn chưa trả là sai.
+ */
 export const REFUND_CONTACT = 'BTC sẽ liên hệ hoàn tiền.';
 /**
- * Câu `event_cancelled` theo tiền đã về: Trang Đơn dùng `BuyerOrderView.moneyReceived`, Chi tiết Vé dùng tổng Đơn > 0
- * (Đơn 0đ không có câu hoàn tiền).
+ * Thêm sau `EVENT_CANCELLED` khi đã có tiền về, Đơn hết dòng trong danh sách hoàn tiền và BTC đã ghi nhận hoàn thật
+ * (`refundRecorded`: Đơn `refunded` hoặc có mục "Đã hoàn tay", Story 7.2). Cùng câu với email hủy dựng sau khi hoàn.
  */
-export const eventCancelledText = (moneyReceived: boolean): string =>
-  moneyReceived ? `${EVENT_CANCELLED} ${REFUND_CONTACT}` : EVENT_CANCELLED;
+export const REFUND_RECORDED = 'BTC đã ghi nhận hoàn tiền cho Đơn này. Chưa nhận được tiền thì liên hệ BTC.';
+/**
+ * Thêm sau `EVENT_CANCELLED` khi đã có tiền về, Đơn hết dòng mà chỉ vì BTC "Bỏ qua" (không ghi nhận hoàn khoản nào;
+ * Story 7.2, quyết định sau review). Cùng câu với email hủy.
+ */
+export const REFUND_QUESTION = 'Có thắc mắc về khoản đã trả, liên hệ BTC.';
+/**
+ * Câu `event_cancelled` theo tiền đã về và trạng thái hoàn tiền: chưa có tiền về → `EVENT_CANCELLED`; còn khoản phải hoàn
+ * (`refundPending`) → thêm `REFUND_CONTACT`; hết dòng mà đã hoàn thật (`refundRecorded`) → thêm `REFUND_RECORDED`; hết
+ * dòng chỉ vì "Bỏ qua" → thêm `REFUND_QUESTION`. Trang Đơn dùng các trường của `BuyerOrderView`; Chi tiết Vé coi tổng Đơn
+ * > 0, `refundPending` hay `refundRecorded` là đã có tiền về (Đơn 0đ có khoản tiền lạc vẫn có câu hoàn tiền).
+ */
+export const eventCancelledText = ({
+  moneyReceived,
+  refundPending,
+  refundRecorded,
+}: {
+  moneyReceived: boolean;
+  refundPending: boolean;
+  refundRecorded: boolean;
+}): string => {
+  if (!moneyReceived) return EVENT_CANCELLED;
+  if (refundPending) return `${EVENT_CANCELLED} ${REFUND_CONTACT}`;
+  return `${EVENT_CANCELLED} ${refundRecorded ? REFUND_RECORDED : REFUND_QUESTION}`;
+};
 /** `buyerStatus` lạ (máy chủ mới hơn bản web): trạng thái an toàn, không bao giờ trống hay kẹt. */
 export const UNKNOWN_STATUS = 'Chúng tôi đang cập nhật trạng thái Đơn.';
 /**

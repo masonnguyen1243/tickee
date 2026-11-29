@@ -15,7 +15,7 @@ import { orderAnswers, orderItems, orders, type PaidSource } from './schema.js';
  */
 
 /** `created_at` dạng ISO UTC đủ micro giây (`Date` của JS chỉ tới mili giây): nguyên chuỗi này vào cursor. */
-const createdAtMicros = sql<string>`to_char(${orders.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+export const createdAtMicros = sql<string>`to_char(${orders.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
 /** Một dòng của Đơn: tên Hạng vé và số Vé. */
 export interface EventOrderItemRow {
