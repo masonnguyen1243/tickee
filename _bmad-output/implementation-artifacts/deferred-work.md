@@ -1430,3 +1430,10 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   summary: Story 7.1-b. `MyPendingOrder.event.ended` (7.1-a) gần như luôn `false`, vì `GET /v1/me/tickets` › `pendingOrders` đã lọc bỏ Đơn chờ của Sự kiện đã kết thúc. Mục hoãn "Thẻ Đơn ở 'Vé của tôi' (`order-card` › `AwaitingPayment`)…" chỉ còn ca danh sách cũ trên web (trang mở qua mốc kết thúc mà chưa tải lại). 7.1-b chốt cách xử lý ca đó (tính theo `startsAt`/đồng hồ trên web, tải lại khi qua mốc, hay chấp nhận) và có giữ trường này không.
   evidence: Review 7.1-a lượt 1, Triage #20 (EC). `apps/api/src/modules/ordering/my-tickets.service.ts:197-200` (`open` lọc `!event.ended`). Trường đúng như khối frozen của spec 7.1-a, nên không bỏ ở 7.1-a.
   story: 7.1-b
+
+## Deferred from: code review of spec-7-1-b-web-huy-su-kien.md (2026-11-29)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-7-1-b-web-huy-su-kien.md`
+  summary: `parseWholeNumber` (đọc số nguyên cho giá, số suất, giới hạn Vé/Đơn: "300.000", "300 000", "4,5") nằm trong file UI `'use client'` `apps/web/app/(dashboard)/btc/[orgId]/su-kien/ticket-type-dialogs.tsx`; `order-limit-field.tsx` import từ file dialog chỉ để lấy hàm này, và hàm chưa có Vitest. Nên chuyển sang `apps/web/lib/event/` và thêm test.
+  evidence: Review 7.1-b Triage #9 (BH). Hàm có từ Story 2.8 (trước ở `ticket-types-editor.tsx`, chưa có test). 7.1-b chỉ di chuyển code theo Quyết định 1 (E4-10 F3, tách file không đổi hành vi).
+  story: E4-11

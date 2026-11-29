@@ -1,6 +1,6 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import {
   EventDraftInput,
   ErrorCode,
@@ -24,15 +24,12 @@ import { hasErrorCode } from '@/lib/auth/api';
 import { useGoToLogin } from '@/lib/auth/use-go-to-login';
 import {
   endEvent,
-  eventQueryKey,
-  eventsQueryKey,
   fetchEventBuyerCount,
   fetchEventPendingPaymentCount,
   hideEvent,
   unhideEvent,
   updateEvent,
 } from '@/lib/event/api';
-import { refreshEventSaleStatus } from '@/lib/event/sale-status';
 import { useEventImage } from '@/lib/event/use-event-image';
 
 import {
@@ -45,8 +42,10 @@ import {
   type EventInfoField,
   type EventInfoValues,
 } from '../event-info-form';
-import { isEventEnded } from '../event-status';
+import { EVENT_STATUS_STALE_MESSAGE, isEventEnded } from '../event-status';
+import { CancelEventSection } from './cancel-event-section';
 import { GoogleSheetsSection } from './google-sheets-section';
+import { useEventSaved } from './use-event-saved';
 
 /*
  * Tab "Cài đặt" của Sự kiện (Story 2.12): form thông tin (dùng chung với wizard bước 1) và hai hành động trạng thái:
@@ -67,40 +66,13 @@ import { GoogleSheetsSection } from './google-sheets-section';
  * Đổi ảnh không báo Người mua (`notifiesBuyers` chỉ xét giờ và địa điểm). Sự kiện đã hủy: ô ảnh chỉ đọc.
  *
  * Story 6.4: mục "Google Sheets" (`google-sheets-section.tsx`) dưới "Trạng thái bán".
+ *
+ * Story 7.1: khu "Hủy Sự kiện" (`cancel-event-section.tsx`) cuối tab, chỉ khi Sự kiện `published`/`hidden`.
  */
 
 const NOT_STARTED_REASON = 'Sự kiện chưa bắt đầu — dùng Ẩn để dừng nhận Đơn.';
 /** Sự kiện đang ẩn đã dừng nhận Đơn: không gợi ý "dùng Ẩn". */
 const NOT_STARTED_REASON_HIDDEN = 'Sự kiện chưa bắt đầu.';
-
-/** Trạng thái hoặc mốc kết thúc của Sự kiện đổi: nhãn dự phòng theo Sự kiện mới đúng hơn dòng trạng thái bán cũ. */
-const saleFieldsChanged = (before: EventDetail | undefined, after: EventDetail) =>
-  !before ||
-  before.status !== after.status ||
-  before.endedManuallyAt !== after.endedManuallyAt ||
-  before.effectiveEndAt !== after.effectiveEndAt;
-
-/**
- * Cập nhật cache sau khi Sự kiện đổi (chi tiết + danh sách + trạng thái bán của badge dashboard, Story 4.2-c). Chỉ bỏ dòng
- * trạng thái bán cũ của Sự kiện khi trạng thái hoặc mốc kết thúc đổi (sửa tên, địa điểm của Sự kiện đang "Tạm ngừng bán"
- * không làm badge nháy "Đang mở bán").
- */
-function useEventSaved(orgId: string) {
-  const queryClient = useQueryClient();
-  return {
-    saved: (event: EventDetail) => {
-      const before = queryClient.getQueryData<EventDetail>(eventQueryKey(orgId, event.id));
-      queryClient.setQueryData(eventQueryKey(orgId, event.id), event);
-      void queryClient.invalidateQueries({ queryKey: eventsQueryKey(orgId) });
-      void refreshEventSaleStatus(queryClient, orgId, saleFieldsChanged(before, event) ? event.id : undefined);
-    },
-    reload: (eventId: string) => {
-      void queryClient.invalidateQueries({ queryKey: eventQueryKey(orgId, eventId) });
-      void queryClient.invalidateQueries({ queryKey: eventsQueryKey(orgId) });
-      void refreshEventSaleStatus(queryClient, orgId);
-    },
-  };
-}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Thông tin Sự kiện
@@ -286,7 +258,6 @@ const ACTIONS: Record<StatusAction, { call: typeof hideEvent; done: string }> = 
  * `EVENT_NOT_STARTED` không thuộc nhóm này (tải lại không đổi gì, vd. đồng hồ máy khách lệch): báo lỗi tại chỗ.
  */
 const STALE_CODES = [ErrorCode.EVENT_STATUS_CONFLICT, ErrorCode.EVENT_ALREADY_ENDED];
-const STALE_MESSAGE = 'Trạng thái Sự kiện vừa đổi. Đã tải lại.';
 const isStale = (error: unknown) => STALE_CODES.some((code) => hasErrorCode(error, code));
 
 /** Hậu quả của "Kết thúc" (E3-2, C2): cạnh nút và trong `Dialog`. */
@@ -297,10 +268,13 @@ const END_CONSEQUENCES =
 const pendingPaymentsNotice = (orders: number) =>
   `Còn ${orders.toLocaleString('vi-VN')} Đơn đang chờ thanh toán. Người mua đang ở trang thanh toán vẫn có thể chuyển tiền trong tối đa ${PAYMENT_LINK_MINUTES} phút; khoản đó không thành Vé và bạn sẽ phải hoàn tay.`;
 
-function StatusActions({ orgId, event }: { orgId: string; event: EventDetail }) {
+/**
+ * `titleId`: id của tiêu đề "Trạng thái bán" (`tabIndex={-1}`): đích focus khi khu "Hủy Sự kiện" bị gỡ sau lệnh hủy
+ * (Story 7.1), vì khu này luôn còn trong tab.
+ */
+function StatusActions({ orgId, event, titleId }: { orgId: string; event: EventDetail; titleId: string }) {
   const goToLogin = useGoToLogin();
   const cache = useEventSaved(orgId);
-  const titleId = useId();
   const reasonId = useId();
   /** `Dialog` "Kết thúc" đang mở, kèm số Đơn đang chờ thanh toán đếm ngay trước khi mở. */
   const [confirmEnd, setConfirmEnd] = useState<{ pendingOrders: number } | null>(null);
@@ -316,7 +290,7 @@ function StatusActions({ orgId, event }: { orgId: string; event: EventDetail }) 
       if (hasErrorCode(error, ErrorCode.UNAUTHENTICATED)) goToLogin();
       else if (isStale(error)) {
         setConfirmEnd(null);
-        toast.info(STALE_MESSAGE);
+        toast.info(EVENT_STATUS_STALE_MESSAGE);
         cache.reload(event.id);
       }
     },
@@ -436,7 +410,7 @@ function StatusActions({ orgId, event }: { orgId: string; event: EventDetail }) 
       data-slot="event-status-actions"
       className="flex min-w-0 flex-col gap-stack rounded-lg bg-card p-card-padding shadow-card"
     >
-      <h2 id={titleId} className="text-title">
+      <h2 id={titleId} tabIndex={-1} className="text-title">
         Trạng thái bán
       </h2>
       {body}
@@ -475,14 +449,20 @@ function StatusActions({ orgId, event }: { orgId: string; event: EventDetail }) 
   );
 }
 
-/** Tab "Cài đặt": thông tin Sự kiện, trạng thái bán và kết nối Google Sheets (Story 6.4). */
+/**
+ * Tab "Cài đặt": thông tin Sự kiện, trạng thái bán, kết nối Google Sheets (Story 6.4) và khu "Hủy Sự kiện" (Story 7.1,
+ * chỉ khi Sự kiện `published`/`hidden`, kể cả đã quá giờ kết thúc).
+ */
 export function EventSettings({ orgId, event }: { orgId: string; event: EventDetail }) {
+  const statusTitleId = useId();
+  const cancellable = event.status === 'published' || event.status === 'hidden';
   return (
     <div className="flex min-w-0 flex-col gap-section" data-slot="event-settings">
       {/* `key` theo cờ đã hủy: Sự kiện thành đã hủy (tải lại sau 409) thì nạp lại giá trị server vào form chỉ đọc. */}
       <InfoForm key={event.status === 'cancelled' ? 'cancelled' : 'editable'} orgId={orgId} event={event} />
-      <StatusActions orgId={orgId} event={event} />
+      <StatusActions orgId={orgId} event={event} titleId={statusTitleId} />
       <GoogleSheetsSection orgId={orgId} eventId={event.id} />
+      {cancellable ? <CancelEventSection orgId={orgId} event={event} focusTargetId={statusTitleId} /> : null}
     </div>
   );
 }

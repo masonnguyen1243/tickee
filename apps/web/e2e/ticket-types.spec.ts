@@ -7,7 +7,8 @@ import { mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
 /*
  * Hạng vé (Story 2.8): trình sửa dùng chung ở wizard bước 2 và tab "Hạng vé". Thêm/Sửa qua `Dialog` chứa form, Xóa qua
  * `Dialog` xác nhận, ô "Giới hạn Vé/Đơn" cạnh danh sách. API giả có trạng thái như api thật (sàn giá 2.000đ, trần 200
- * suất miễn phí mỗi Sự kiện, số suất không dưới đã bán + đang giữ chỗ).
+ * suất miễn phí mỗi Sự kiện, số suất không dưới đã bán + đang giữ chỗ). Story 7.1-b: Sự kiện đã hủy → tab chỉ đọc; mọi
+ * lệnh ghi của API giả trả 409 `EVENT_CANCELLED` khi Sự kiện đã hủy (kể cả trang mở từ trước khi hủy).
  */
 
 test.use({ timezoneId: 'America/New_York' });
@@ -35,12 +36,14 @@ type TicketType = {
   updatedAt: string;
 };
 
-const event = (maxTicketsPerOrder = 10) => ({
+type EventStatus = 'draft' | 'published' | 'cancelled';
+
+const event = (maxTicketsPerOrder = 10, status: EventStatus = 'draft') => ({
   id: EVENT_ID,
   organizationId: ORG_ID,
   slug: 'giai-chay-ha-noi-2026-a2b3',
   name: 'Giải chạy Hà Nội 2026',
-  status: 'draft',
+  status,
   startsAt: '2026-11-16T07:00:00+07:00',
   endsAt: '2026-11-16T17:00:00+07:00',
   effectiveEndAt: '2026-11-16T23:59:59+07:00',
@@ -76,14 +79,26 @@ type Body = Pick<TicketType, 'name' | 'description' | 'price' | 'capacity' | 'sa
 const freeCapExceeded = (list: { price: number; capacity: number }[]) =>
   list.filter((t) => t.price === 0).reduce((sum, t) => sum + t.capacity, 0) > 200;
 
-/** API giả có trạng thái: Sự kiện nháp + Hạng vé của nó; `overrides` thay handler theo `"METHOD path"`. */
+/** Câu của api cho lệnh ghi khi Sự kiện đã hủy (Story 7.1): banner của trình sửa giữ đúng câu này. */
+const EVENT_CANCELLED_MESSAGE = 'Sự kiện đã hủy, không sửa được nữa.';
+const eventCancelled = (): Reply => ({
+  status: 409,
+  body: { error: { code: 'EVENT_CANCELLED', message: EVENT_CANCELLED_MESSAGE, details: null } },
+});
+
+/**
+ * API giả có trạng thái: Sự kiện (mặc định nháp) + Hạng vé của nó; `overrides` thay handler theo `"METHOD path"`.
+ * `state.status` đổi được giữa chừng (vd. Sự kiện bị hủy ở phiên khác).
+ */
 async function openApi(
   page: Page,
   seeded: TicketType[] = [],
   overrides: Record<string, Handler> = {},
-): Promise<{ calls: Call[]; ticketTypes: TicketType[] }> {
+  initialStatus: EventStatus = 'draft',
+): Promise<{ calls: Call[]; ticketTypes: TicketType[]; state: { status: EventStatus } }> {
   await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED) });
   const ticketTypes = [...seeded];
+  const state = { status: initialStatus };
   let limit = 10;
   let next = seeded.length;
   const perTicketType = Object.fromEntries(
@@ -91,6 +106,7 @@ async function openApi(
       [
         `PATCH ${ticketTypesPath}/${id}`,
         (request) => {
+          if (state.status === 'cancelled') return eventCancelled();
           const index = ticketTypes.findIndex((t) => t.id === id);
           if (index < 0) return apiError(404, 'TICKET_TYPE_NOT_FOUND');
           const current = ticketTypes[index]!;
@@ -106,6 +122,7 @@ async function openApi(
       [
         `DELETE ${ticketTypesPath}/${id}`,
         () => {
+          if (state.status === 'cancelled') return eventCancelled();
           const index = ticketTypes.findIndex((t) => t.id === id);
           if (index < 0) return apiError(404, 'TICKET_TYPE_NOT_FOUND');
           if (ticketTypes[index]!.sold + ticketTypes[index]!.held > 0) return apiError(409, 'TICKET_TYPE_IN_USE');
@@ -118,18 +135,20 @@ async function openApi(
   const handlers: Record<string, Handler> = {
     [`GET /orgs/${ORG_ID}`]: () => organization({ role: 'admin' }),
     'GET /me/memberships': () => ({ status: 200, body: [{ organizationId: ORG_ID, name: ORG_NAME, role: 'admin' }] }),
-    [`GET /orgs/${ORG_ID}/events/${EVENT_ID}`]: () => ({ status: 200, body: event(limit) }),
-    [`PATCH /orgs/${ORG_ID}/events/${EVENT_ID}`]: () => ({ status: 200, body: event(limit) }),
+    [`GET /orgs/${ORG_ID}/events/${EVENT_ID}`]: () => ({ status: 200, body: event(limit, state.status) }),
+    [`PATCH /orgs/${ORG_ID}/events/${EVENT_ID}`]: () => ({ status: 200, body: event(limit, state.status) }),
     [`PATCH /orgs/${ORG_ID}/events/${EVENT_ID}/order-limit`]: (request) => {
+      if (state.status === 'cancelled') return eventCancelled();
       const value = (request.postDataJSON() as { maxTicketsPerOrder: number }).maxTicketsPerOrder;
       if (!Number.isInteger(value) || value < 1 || value > 50) {
         return apiError(400, 'VALIDATION_FAILED', { issues: [{ path: 'maxTicketsPerOrder', code: 'too_small' }] });
       }
       limit = value;
-      return { status: 200, body: event(limit) };
+      return { status: 200, body: event(limit, state.status) };
     },
     [`GET ${ticketTypesPath}`]: () => ({ status: 200, body: ticketTypes }),
     [`POST ${ticketTypesPath}`]: (request): Reply => {
+      if (state.status === 'cancelled') return eventCancelled();
       const body = request.postDataJSON() as Body;
       if (body.price > 0 && body.price < 2_000) {
         return apiError(400, 'VALIDATION_FAILED', { issues: [{ path: 'price', code: 'custom' }] });
@@ -143,7 +162,7 @@ async function openApi(
     ...overrides,
   };
   const calls = await mockOrganizerApi(page, handlers);
-  return { calls, ticketTypes };
+  return { calls, ticketTypes, state };
 }
 
 const writes = (calls: Call[]) => calls.filter((c) => c.method !== 'GET');
@@ -434,6 +453,84 @@ test('wizard bước 2: gõ giới hạn 4 rồi bấm "Tiếp" (không bấm "L
     .toEqual([
       { method: 'PATCH', path: `/orgs/${ORG_ID}/events/${EVENT_ID}/order-limit`, body: { maxTicketsPerOrder: 4 } },
     ]);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Story 7.1-b: Sự kiện đã hủy → tab "Hạng vé" chỉ đọc
+// ---------------------------------------------------------------------------------------------------------------
+
+const READ_ONLY_BANNER = 'Sự kiện đã hủy, không sửa được Hạng vé.';
+const limitSection = (page: Page) => page.locator('[data-slot="order-limit"]');
+
+async function expectReadOnly(page: Page) {
+  await expect(page.getByText(READ_ONLY_BANNER)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Thêm Hạng vé' })).toHaveCount(0);
+  await expect(rows(page).getByRole('button')).toHaveCount(0);
+  await expect(page.getByLabel('Số Vé tối đa mỗi Đơn')).toBeDisabled();
+  const save = limitSection(page).getByRole('button', { name: 'Lưu' });
+  await expect(save).toBeDisabled();
+  // Lý do tắt hiện dưới nút và nối bằng aria-describedby.
+  const reason = limitSection(page).locator('[data-slot="order-limit-read-only"]');
+  await expect(reason).toHaveText('Sự kiện đã hủy');
+  await expect(save).toHaveAttribute('aria-describedby', (await reason.getAttribute('id'))!);
+}
+
+test('Sự kiện đã hủy: banner, không "Thêm Hạng vé"/"Sửa"/"Xóa", ô giới hạn và "Lưu" tắt kèm lý do; không gọi lệnh ghi nào', async ({
+  page,
+}) => {
+  const { calls } = await openApi(page, [ticketType(0, { sold: 3 }), ticketType(1, { name: 'Đôi' })], {}, 'cancelled');
+  await page.goto(`${base}?tab=hang-ve`);
+  await expect(rows(page)).toHaveCount(2);
+  await expect(rows(page).first()).toContainText('Đã bán 3');
+  await expectReadOnly(page);
+  await expect(page.getByLabel('Số Vé tối đa mỗi Đơn')).toHaveValue('10');
+  expect(writes(calls)).toEqual([]);
+});
+
+test('Sự kiện đã hủy, chưa có Hạng vé: không mời thêm Hạng vé', async ({ page }) => {
+  await openApi(page, [], {}, 'cancelled');
+  await page.goto(`${base}?tab=hang-ve`);
+  await expect(page.getByText('Chưa có Hạng vé nào.')).toBeVisible();
+  await expect(page.getByText('Thêm Hạng vé với giá và số suất để bán vé.')).toHaveCount(0);
+  await expectReadOnly(page);
+});
+
+test('Lưu giới hạn trên trang cũ (Sự kiện vừa bị hủy) → 409 EVENT_CANCELLED: banner câu api, Sự kiện tải lại, tab thành chỉ đọc', async ({
+  page,
+}) => {
+  const { calls, state } = await openApi(page, [ticketType(0)], {}, 'published');
+  await page.goto(`${base}?tab=hang-ve`);
+  await expect(page.getByRole('button', { name: 'Thêm Hạng vé' })).toBeVisible();
+  const eventGets = () => calls.filter((c) => c.method === 'GET' && c.path === `/orgs/${ORG_ID}/events/${EVENT_ID}`);
+  const before = eventGets().length;
+
+  state.status = 'cancelled';
+  await page.getByLabel('Số Vé tối đa mỗi Đơn').fill('4');
+  await limitSection(page).getByRole('button', { name: 'Lưu' }).click();
+  await expect(limitSection(page).getByText(EVENT_CANCELLED_MESSAGE)).toBeVisible();
+  await expect.poll(() => eventGets().length).toBeGreaterThan(before);
+  await expectReadOnly(page);
+  // Ô tắt hiện giá trị của server, không giữ số chưa lưu được.
+  await expect(page.getByLabel('Số Vé tối đa mỗi Đơn')).toHaveValue('10');
+  expect(writes(calls)).toHaveLength(1);
+});
+
+test('Sửa Hạng vé trên trang cũ → 409 EVENT_CANCELLED: banner câu api trong Dialog; đóng Dialog thì tab đã chỉ đọc', async ({
+  page,
+}) => {
+  const { state } = await openApi(page, [ticketType(0)], {}, 'published');
+  await page.goto(`${base}?tab=hang-ve`);
+  await page.getByRole('button', { name: 'Sửa Đơn nam' }).click();
+  await expect(dialog(page).getByRole('heading', { name: 'Sửa Hạng vé' })).toBeVisible();
+  state.status = 'cancelled';
+  await inDialog(page, 'Số suất').fill('40');
+  await dialog(page).getByRole('button', { name: 'Lưu', exact: true }).click();
+  await expect(dialog(page).getByText('Chưa lưu được Hạng vé')).toBeVisible();
+  await expect(dialog(page).getByText(EVENT_CANCELLED_MESSAGE)).toBeVisible();
+
+  await dialog(page).getByRole('button', { name: 'Hủy' }).click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expectReadOnly(page);
 });
 
 test('320px: danh sách, ô giới hạn và Dialog không cuộn ngang', async ({ page }) => {

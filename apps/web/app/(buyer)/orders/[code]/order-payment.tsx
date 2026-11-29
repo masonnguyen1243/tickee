@@ -2,7 +2,7 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { BuyerOrderStatus, formatVnd, type BuyerOrderPayment, type BuyerOrderView } from '@tickee/contracts';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 import { CountdownChip } from '@/components/tickee/countdown-chip';
 import { ReassuranceLine } from '@/components/tickee/reassurance-line';
@@ -32,6 +32,8 @@ type OrderPaymentProps = {
   longWait: boolean;
   /** Mất mạng (trình duyệt báo offline hoặc lần tải lại gần nhất lỗi mạng): dòng nhỏ trấn an. */
   offline: boolean;
+  /** Dòng báo lần tải lại lỗi (không phải lỗi mạng) của Trang Đơn, dưới dòng chờ (Story 7.1-b). */
+  notice?: ReactNode;
 };
 
 /** Dòng mất mạng (Story 3.7, copy chốt ở 3.9 khi đã có email Vé và "Vé của tôi"). */
@@ -84,7 +86,7 @@ function WaitingDot() {
  * - Chưa có link: "Chưa tạo được link thanh toán" + "Thử lại" (gọi lại cho cùng Đơn, spinner, chặn bấm lặp); hết giờ thì
  *   ẩn "Thử lại" và chờ máy chủ báo hết hạn.
  */
-export function OrderPayment({ order, payment, receivedAt, longWait, offline }: OrderPaymentProps) {
+export function OrderPayment({ order, payment, receivedAt, longWait, offline, notice }: OrderPaymentProps) {
   const queryClient = useQueryClient();
   const seconds = useServerCountdown(order.expiresAt, order.serverNow, receivedAt);
   const timeUp = seconds === 0 || order.buyerStatus === BuyerOrderStatus.CONFIRMING;
@@ -168,6 +170,7 @@ export function OrderPayment({ order, payment, receivedAt, longWait, offline }: 
             {OFFLINE_TEXT}
           </p>
         ) : null}
+        {notice}
       </div>
 
       {checkoutUrl && !confirming ? (

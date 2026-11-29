@@ -6,20 +6,23 @@ import {
   ErrorCode,
   eventPagePath,
   MY_TICKETS_PATH,
+  orderPath,
   PaymentLinkError,
   type BuyerOrderView,
 } from '@tickee/contracts';
 import { SearchX } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 import { EmptyState } from '@/components/tickee/empty-state';
 import { OrganizerContact } from '@/components/tickee/organizer-contact';
 import { StatusBadge } from '@/components/tickee/status-badge';
 import { StatusBanner } from '@/components/tickee/status-banner';
 import { Button } from '@/components/ui/button';
+import { isNetworkError } from '@/lib/api/errors';
 import { messageOf } from '@/lib/api/message-of';
 import { hasErrorCode } from '@/lib/auth/api';
+import { LOGIN_PATH, withReturnTo } from '@/lib/auth/return-to';
 import { priceLabel } from '@/lib/event/selection';
 import { buyerOrderQueryKey, fetchBuyerOrder } from '@/lib/order/api';
 import {
@@ -33,8 +36,8 @@ import {
 } from '@/lib/order/live';
 import {
   CANCELLED_BY_ORGANIZER,
-  EVENT_CANCELLED,
   EVENT_ENDED_UNPAID,
+  eventCancelledText,
   HOLD_EXPIRED,
   SALES_PAUSED,
   UNDER_REVIEW,
@@ -124,9 +127,10 @@ function StatusBlock({ order }: { order: BuyerOrderView }) {
         </div>
       );
     case BuyerOrderStatus.EVENT_CANCELLED:
+      // Story 7.1: chỉ Đơn đã có tiền về mới có câu hoàn tiền (Đơn chờ bị hủy chưa trả gì).
       return (
         <div data-slot="order-event-cancelled" className="flex flex-col gap-stack">
-          <StatusBanner tone="warning" title={EVENT_CANCELLED} />
+          <StatusBanner tone="warning" title={eventCancelledText(order.moneyReceived)} />
           <OrganizerContact organizer={order.organizer} />
         </div>
       );
@@ -158,10 +162,53 @@ function statusAnnouncement(order: BuyerOrderView): string {
     case BuyerOrderStatus.CANCELLED_BY_ORGANIZER:
       return CANCELLED_BY_ORGANIZER;
     case BuyerOrderStatus.EVENT_CANCELLED:
-      return EVENT_CANCELLED;
+      return eventCancelledText(order.moneyReceived);
     default:
       return UNKNOWN_STATUS;
   }
+}
+
+/** Đơn bị hủy (BTC hủy Đơn, Sự kiện hủy): badge neutral "Đã hủy" cạnh tiêu đề. */
+const CANCELLED_STATUSES: readonly string[] = [
+  BuyerOrderStatus.CANCELLED_BY_ORGANIZER,
+  BuyerOrderStatus.EVENT_CANCELLED,
+];
+
+/**
+ * Dòng báo lần tải lại lỗi khi trang đã có dữ liệu (lỗi có phản hồi, không phải lỗi mạng: lỗi mạng có dòng mất kết nối
+ * riêng). 401 → "Phiên đăng nhập đã hết hạn." + "Đăng nhập lại" (quay về Trang Đơn); lỗi khác → "Chưa cập nhật được
+ * trạng thái Đơn." + "Thử lại". Spinner của "Thử lại" chỉ theo lần bấm nút này, không theo polling hay lần thử lại nền.
+ * Trang vẫn giữ dữ liệu cũ; dòng tự ẩn khi lần tải sau thành công.
+ */
+function RefreshError({ code, error, onRetry }: { code: string; error: unknown; onRetry: () => Promise<unknown> }) {
+  const [retrying, setRetrying] = useState(false);
+  const retry = () => {
+    if (retrying) return;
+    setRetrying(true);
+    void onRetry().finally(() => setRetrying(false));
+  };
+  const expired = hasErrorCode(error, ErrorCode.UNAUTHENTICATED);
+  return (
+    <div
+      role="status"
+      data-slot="order-refresh-error"
+      className="flex flex-wrap items-center gap-x-2 text-meta text-muted-foreground"
+    >
+      <span>{expired ? 'Phiên đăng nhập đã hết hạn.' : 'Chưa cập nhật được trạng thái Đơn.'}</span>
+      {expired ? (
+        <Link
+          href={withReturnTo(LOGIN_PATH, orderPath(code))}
+          className="inline-flex min-h-6 items-center text-foreground underline underline-offset-4"
+        >
+          Đăng nhập lại
+        </Link>
+      ) : (
+        <Button type="button" variant="link" size="sm" className="py-1" loading={retrying} onClick={retry}>
+          Thử lại
+        </Button>
+      )}
+    </div>
+  );
 }
 
 /** Tóm tắt Đơn (bản chụp lúc đặt): từng dòng Hạng vé và tổng. */
@@ -234,7 +281,8 @@ function useLongWait(waiting: boolean): boolean {
  * Thành công với từng Vé (Sự kiện đã kết thúc: màn "Sự kiện đã kết thúc", không Vé); trạng thái khác → khối trạng
  * thái (kèm liên hệ BTC khi cần) rồi tóm tắt. Đơn chưa trả (chờ tiền hay hết hạn) mà Sự kiện đã kết thúc (E3-2) → khối
  * "Sự kiện đã kết thúc. Đơn này không thanh toán được nữa." kèm liên hệ BTC thay màn thanh toán. Mã sai, Đơn của người
- * khác hay không có → thông báo riêng (`404 ORDER_NOT_FOUND`).
+ * khác hay không có → thông báo riêng (`404 ORDER_NOT_FOUND`). Đã có dữ liệu mà lần tải lại lỗi (không phải lỗi mạng) →
+ * dòng `RefreshError` ở mọi nhánh, trang giữ dữ liệu cũ.
  */
 export function OrderView({ code }: { code: string }) {
   const { query: order, offline } = useLiveResource({
@@ -276,7 +324,14 @@ export function OrderView({ code }: { code: string }) {
   if (!order.data) return <BuyerSkeleton />;
 
   const data = order.data;
-  if (data.buyerStatus === BuyerOrderStatus.PAID) return <OrderSuccess order={data} celebrate={celebrate} />;
+  // Lần tải lại lỗi khi đã có dữ liệu (Story 7.1-b): một dòng ở mọi nhánh; lỗi mạng giữ dòng mất kết nối như cũ.
+  const refreshError: ReactNode =
+    order.isError && !offline && !isNetworkError(order.error) ? (
+      <RefreshError code={code} error={order.error} onRetry={() => order.refetch()} />
+    ) : null;
+  if (data.buyerStatus === BuyerOrderStatus.PAID) {
+    return <OrderSuccess order={data} celebrate={celebrate} notice={refreshError} />;
+  }
   const payment = waiting && !unpaidAfterEnd(data) ? data.payment : null;
   // Cùng một gốc và cùng vùng `aria-live` (con đầu, `sr-only` nên không chiếm chỗ trong flex) cho mọi trạng thái chưa
   // trả: Đơn đổi trạng thái thì vùng này vẫn gắn, chỉ đổi chữ, nên được đọc.
@@ -293,6 +348,7 @@ export function OrderView({ code }: { code: string }) {
             receivedAt={order.dataUpdatedAt}
             longWait={longWait}
             offline={offline}
+            notice={refreshError}
           />
           <OrderSummary order={data} />
         </>
@@ -302,9 +358,7 @@ export function OrderView({ code }: { code: string }) {
             <p className="text-meta text-muted-foreground">{data.event.name}</p>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <h1 className="text-headline">Đơn của bạn</h1>
-              {data.buyerStatus === BuyerOrderStatus.CANCELLED_BY_ORGANIZER ? (
-                <StatusBadge tone="neutral">Đã hủy</StatusBadge>
-              ) : null}
+              {CANCELLED_STATUSES.includes(data.buyerStatus) ? <StatusBadge tone="neutral">Đã hủy</StatusBadge> : null}
             </div>
             <p className="text-meta text-muted-foreground">
               Mã Đơn{' '}
@@ -314,6 +368,7 @@ export function OrderView({ code }: { code: string }) {
             </p>
           </div>
           <StatusBlock order={data} />
+          {refreshError}
           <OrderSummary order={data} />
         </>
       )}

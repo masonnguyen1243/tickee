@@ -6,10 +6,13 @@ import {
   CHECKER_REVOKED_MESSAGE,
   CHECKIN_LIVE_URL,
   checkinEvent,
+  checkinEventCancelled,
+  EVENT_CANCELLED_NOTE,
   EVENT_ENDED_MESSAGE,
   EVENT_ENDED_NOTE,
   eventEnded,
   mockCheckinApi,
+  NO_LONGER_CHECKER_TITLE,
   scanResult,
   type CheckinHandler,
 } from './checkin-mock';
@@ -655,6 +658,61 @@ test('Sự kiện vừa kết thúc khi đang quét (Story 5.6): POST scans → 
   await expect.poll(async () => (await camera.state()).live).toBe(0);
   await expect.poll(async () => (await wakeLock()).released).toBe(1);
   await page.waitForTimeout(500);
+  expect(scans(calls)).toHaveLength(1);
+});
+
+test('Sự kiện vừa bị hủy khi đang quét (Story 7.1-b): POST scans → 403 CHECKIN_EVENT_CANCELLED → màn hết quyền kèm "Sự kiện đã hủy.", camera tắt, không gửi lại', async ({
+  page,
+}) => {
+  const { camera, wakeLock, calls } = await openScanScreen(page, { scan: checkinEventCancelled });
+  await startCamera(page, camera);
+  await camera.show(ticketCode(1));
+  await expect(page.getByRole('heading', { name: NO_LONGER_CHECKER_TITLE, exact: true })).toBeVisible();
+  await expect(page.getByText(EVENT_CANCELLED_NOTE, { exact: true })).toBeVisible();
+  await expect(page.getByText(EVENT_ENDED_NOTE, { exact: true })).toHaveCount(0);
+  await expect(page.getByText(EVENT_NAME)).toHaveCount(0);
+  await expect(viewport(page)).toHaveCount(0);
+  await expect(overlay(page)).toHaveCount(0);
+  await expect.poll(async () => (await camera.state()).live).toBe(0);
+  await expect.poll(async () => (await wakeLock()).released).toBe(1);
+  await page.waitForTimeout(500);
+  expect(scans(calls)).toHaveLength(1);
+});
+
+test('Sự kiện bị hủy, tải lại Sự kiện sau lần xanh trả 403 CHECKIN_EVENT_CANCELLED: màn hết quyền kèm "Sự kiện đã hủy."', async ({
+  page,
+}) => {
+  let cancelled = false;
+  const { camera, calls } = await openScanScreen(page, {
+    event: () =>
+      cancelled ? checkinEventCancelled() : checkinEvent(EVENT_ID, EVENT_NAME, { checkedInCount: 3, validTicketCount: 10 }),
+    scan: () => {
+      cancelled = true;
+      return scanResult(OK);
+    },
+  });
+  await startCamera(page, camera);
+  const loadsBefore = eventLoads(calls);
+  await camera.show(ticketCode(1));
+  await expect(overlay(page)).toHaveAttribute('data-tone', 'success');
+  await expect.poll(() => eventLoads(calls), { timeout: 5000 }).toBeGreaterThan(loadsBefore);
+  await expect(page.getByRole('heading', { name: NO_LONGER_CHECKER_TITLE, exact: true })).toBeVisible();
+  await expect(page.getByText(EVENT_CANCELLED_NOTE, { exact: true })).toBeVisible();
+  await expect.poll(async () => (await camera.state()).live).toBe(0);
+});
+
+test('quét trả invalid CANCELLED (Story 7.1-b): đỏ "Vé không hợp lệ" + "Vé đã hủy", không màn hết quyền', async ({
+  page,
+}) => {
+  const { camera, calls } = await openScanScreen(page, {
+    scan: () => scanResult({ outcome: 'invalid', reason: 'CANCELLED' }),
+  });
+  await startCamera(page, camera);
+  await camera.show(ticketCode(1));
+  await expect(overlay(page)).toHaveAttribute('data-tone', 'danger');
+  await expect(overlay(page).locator('[data-slot="scan-result-title"]')).toHaveText('Vé không hợp lệ');
+  await expect(overlay(page).locator('[data-slot="scan-result-detail"]')).toHaveText('Vé đã hủy');
+  await expect(page.getByText(EVENT_CANCELLED_NOTE, { exact: true })).toHaveCount(0);
   expect(scans(calls)).toHaveLength(1);
 });
 

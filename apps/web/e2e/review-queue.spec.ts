@@ -97,14 +97,42 @@ type Detail = {
 /** Mục chỉ kết thúc bằng hoàn tay hoặc bỏ qua (không phát Vé); mục chưa khớp còn "Ghép với Đơn" đứng đầu (Story 4.4-b). */
 const REFUND_ONLY = ['event_cancelled', 'duplicate_payment'];
 
-/** Thao tác của mục `open` như api tính (Đơn `review`, mục chỉ hoàn, mục chưa khớp). */
-const actionsOf = (type: string): string[] =>
-  type === 'unmatched' ? ['match', 'refund', 'dismiss'] : REFUND_ONLY.includes(type) ? ['refund', 'dismiss'] : ['approve', 'reject'];
+/** Trạng thái Đơn của mục mà bảng thao tác xét. */
+type OrderState = { status: string; cancelReason: string | null } | null;
+
+/**
+ * Thao tác của mục `open` như api tính (`reviewActionsFor` ở `payment/review-actions.ts`, luật Story 7.1-a), theo thứ
+ * tự: Đơn đã đóng (`cancelled` vì Sự kiện hủy, hoặc `refunded`) → hoàn tay / bỏ qua, xét trước mọi luật khác; mục chưa
+ * khớp → ghép / hoàn tay / bỏ qua; mục chỉ hoàn → hoàn tay / bỏ qua; Đơn `review` → duyệt / từ chối; Đơn bị từ chối →
+ * hoàn tay; Đơn `paid` → hoàn tay / bỏ qua; còn lại không có thao tác.
+ */
+const actionsOf = (type: string, order: OrderState): string[] => {
+  const closed =
+    (order?.status === 'cancelled' && order.cancelReason === 'event_cancelled') || order?.status === 'refunded';
+  if (closed) return ['refund', 'dismiss'];
+  if (type === 'unmatched') return ['match', 'refund', 'dismiss'];
+  if (REFUND_ONLY.includes(type)) return ['refund', 'dismiss'];
+  if (order?.status === 'review') return ['approve', 'reject'];
+  if (order?.status === 'cancelled' && order.cancelReason === 'rejected') return ['refund'];
+  if (order?.status === 'paid') return ['refund', 'dismiss'];
+  return [];
+};
 
 /** `ReviewItemDetail` của một mục trong `ITEMS`; `actions` như api tính cho mục `open` (Đơn `review` hoặc mục chỉ hoàn). */
 function detailOf(item: Item, patch: Partial<Detail> = {}): Detail {
   const orphan = item.type === 'orphan';
   const unmatched = item.type === 'unmatched';
+  const order = item.order
+    ? {
+        code: item.order.code,
+        status: item.type === 'duplicate_payment' ? 'paid' : 'review',
+        cancelReason: null as string | null,
+        buyerName: item.order.buyerName,
+        ticketCount: 2,
+        totalAmount: item.order.totalAmount,
+        createdAt: '2026-11-16T07:58:00+07:00',
+      }
+    : null;
   return {
     id: item.id,
     type: item.type,
@@ -120,23 +148,13 @@ function detailOf(item: Item, patch: Partial<Detail> = {}): Detail {
       paymentMethod: 'qr',
       providerOrderId: unmatched ? 'TK0000ZZZZ' : null,
     },
-    order: item.order
-      ? {
-          code: item.order.code,
-          status: item.type === 'duplicate_payment' ? 'paid' : 'review',
-          cancelReason: null,
-          buyerName: item.order.buyerName,
-          ticketCount: 2,
-          totalAmount: item.order.totalAmount,
-          createdAt: '2026-11-16T07:58:00+07:00',
-        }
-      : null,
+    order,
     event: item.event,
     log: [
       { kind: 'payment_received', at: '2026-11-16T08:11:30+07:00' },
       { kind: 'item_opened', at: item.createdAt },
     ],
-    actions: actionsOf(item.type),
+    actions: actionsOf(item.type, order),
     approveBlockedReason: null,
     ...patch,
   };
@@ -342,7 +360,14 @@ async function act(state: State, call: ActionCall): Promise<Reply> {
       log('rejected');
       break;
     case 'refund':
-      if (detail.order?.status === 'cancelled') detail.order.status = 'refunded';
+      // Chỉ Đơn bị từ chối (mục không thuộc loại chỉ hoàn) chuyển "Đã hoàn tay"; Đơn đã đóng giữ nguyên (Story 7.1).
+      if (
+        detail.order?.status === 'cancelled' &&
+        detail.order.cancelReason === 'rejected' &&
+        !REFUND_ONLY.includes(detail.type)
+      ) {
+        detail.order.status = 'refunded';
+      }
       resolve('refunded');
       log('refunded');
       break;
@@ -1011,6 +1036,48 @@ test.describe('thao tác trên mục (Story 4.4-a)', () => {
     await expect(page.locator('[data-slot="empty-state"]')).toContainText('Không có gì cần xử lý.');
     await expect(heading(page)).toBeFocused();
     expect(state.actions.map((a) => a.action)).toEqual(['refund']);
+  });
+
+  /** Mục `open` như api trả khi Đơn của mục ở `status`/`cancelReason` (bảng thao tác tính lại theo luật 7.1-a). */
+  const withOrder = (item: Item, status: string, cancelReason: string | null): Detail => {
+    const detail = detailOf(item);
+    Object.assign(detail.order!, { status, cancelReason });
+    detail.actions = actionsOf(detail.type, detail.order as OrderState);
+    return detail;
+  };
+
+  test('Story 7.1: mục lệch tiền của Đơn hủy vì Sự kiện hủy → chỉ "Đã hoàn tay"/"Bỏ qua"; Dialog "Mục rời hàng Cần xử lý; Đơn … giữ nguyên."; Đơn giữ cancelled', async ({
+    page,
+  }) => {
+    const detail = withOrder(ITEMS[0]!, 'cancelled', 'event_cancelled');
+    expect(detail.actions).toEqual(['refund', 'dismiss']);
+    const { state } = await openApi(page, { details: { [itemId(1)]: detail } });
+    await page.goto(queuePath);
+    await cards(page).nth(0).click();
+    await expect(footerOf(page).getByRole('button')).toHaveText(['Đã hoàn tay', 'Bỏ qua']);
+    await footerOf(page).getByRole('button', { name: 'Đã hoàn tay' }).click();
+    const refund = page.getByRole('dialog', { name: 'Ghi nhận đã hoàn tay?' });
+    await expect(refund).toContainText(
+      'Bạn đã chuyển trả 250.000đ cho khách ngoài Tickee. Mục rời hàng Cần xử lý; Đơn TK5R8W1CAB giữ nguyên. Không hoàn tác được.',
+    );
+    await expect(refund).not.toContainText('chuyển "Đã hoàn tay"');
+    await refund.getByRole('button', { name: 'Đã hoàn tay' }).click();
+    await expect(toastOf(page, 'Đã ghi nhận hoàn tay 250.000đ.')).toBeVisible();
+    expect(state.actions.map((a) => a.action)).toEqual(['refund']);
+    expect(state.details[itemId(1)]!.order!.status).toBe('cancelled');
+  });
+
+  test('Story 7.1: mục của Đơn đã hoàn (refunded) → chỉ "Đã hoàn tay"/"Bỏ qua"; Dialog nêu Đơn giữ nguyên', async ({ page }) => {
+    const detail = withOrder(ITEMS[2]!, 'refunded', 'rejected');
+    expect(detail.actions).toEqual(['refund', 'dismiss']);
+    await openApi(page, { details: { [itemId(3)]: detail } });
+    await page.goto(queuePath);
+    await cards(page).nth(2).click();
+    await expect(footerOf(page).getByRole('button')).toHaveText(['Đã hoàn tay', 'Bỏ qua']);
+    await footerOf(page).getByRole('button', { name: 'Đã hoàn tay' }).click();
+    const refund = page.getByRole('dialog', { name: 'Ghi nhận đã hoàn tay?' });
+    await expect(refund).toContainText('Mục rời hàng Cần xử lý; Đơn TK9B2X7EAB giữ nguyên.');
+    await expect(refund).not.toContainText('chuyển "Đã hoàn tay"');
   });
 
   test('thua cuộc đua (409 REVIEW_ACTION_NOT_ALLOWED): toast "Mục này vừa được xử lý.", hàng và chi tiết tải lại', async ({

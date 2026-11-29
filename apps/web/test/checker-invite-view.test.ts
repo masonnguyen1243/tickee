@@ -2,10 +2,13 @@ import type { CheckerInvite, EventStatus } from '@tickee/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
+  CHECKER_INVITE_VOID_BADGE,
+  CHECKER_INVITE_VOID_CANCELLED,
   checkerInviteView,
   COPY_INVITE_EXPIRED,
   COPY_INVITE_EXPIRED_FINAL,
   COPY_INVITE_NO_TOKEN,
+  COPY_INVITE_VOID,
   CREATE_INVITE_DISABLED,
   type CheckerInviteViewInput,
 } from '@/lib/checkin/invite-view';
@@ -115,11 +118,27 @@ describe('checkerInviteView', () => {
     });
   });
 
-  it('Sự kiện đã hủy: link hết hiệu lực dù api còn trả active', () => {
+  it('Sự kiện đã hủy (Story 7.1): badge "Hết hiệu lực", câu hết hiệu lực thay thời điểm hết hạn, dù api còn trả active', () => {
     const view = checkerInviteView(input({ eventStatus: 'cancelled', hasToken: true }));
-    expect(view.badge?.label).toBe('Đã hết hạn');
-    expect(view.createDisabledReason).toBe(CREATE_INVITE_DISABLED.cancelled);
-    expect(view.copyDisabledReason).toBe(COPY_INVITE_EXPIRED_FINAL);
-    expect(view.confirmBeforeCreate).toBe(false);
+    expect(view).toEqual({
+      badge: { label: 'Hết hiệu lực', tone: 'neutral' },
+      expiry: 'Link hết hiệu lực vì Sự kiện đã hủy.',
+      active: false,
+      createDisabledReason: CREATE_INVITE_DISABLED.cancelled,
+      copyDisabledReason: 'Link đã hết hiệu lực.',
+      confirmBeforeCreate: false,
+    });
+    expect(CHECKER_INVITE_VOID_BADGE).toEqual({ label: 'Hết hiệu lực', tone: 'neutral' });
+    expect(CHECKER_INVITE_VOID_CANCELLED).toBe('Link hết hiệu lực vì Sự kiện đã hủy.');
+    expect(COPY_INVITE_VOID).toBe('Link đã hết hiệu lực.');
+  });
+
+  it('Sự kiện đã hủy và đã quá giờ kết thúc, api trả link hết hạn với mốc còn ở tương lai: vẫn "Hết hiệu lực", không giờ', () => {
+    const view = checkerInviteView(
+      input({ eventStatus: 'cancelled', eventEnded: true, invite: invite({ active: false, expiresAt: '2099-01-01T00:00:00+07:00' }) }),
+    );
+    expect(view.badge).toEqual(CHECKER_INVITE_VOID_BADGE);
+    expect(view.expiry).toBe(CHECKER_INVITE_VOID_CANCELLED);
+    expect(view.expiry).not.toMatch(/Hết hạn lúc/);
   });
 });

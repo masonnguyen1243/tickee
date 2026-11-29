@@ -25,11 +25,9 @@ import { messageOf } from '@/lib/api/message-of';
 import { hasErrorCode } from '@/lib/auth/api';
 import { priceLabel } from '@/lib/event/selection';
 import { buyerOrderQueryKey } from '@/lib/order/api';
+import { eventCancelledText } from '@/lib/order/status-copy';
 import { fetchMyTicket, myTicketQueryKey } from '@/lib/tickets/api';
 import { useScreenWakeLock } from '@/lib/tickets/wake-lock';
-
-/** Câu của Vé hủy vì Sự kiện hủy (EXPERIENCE › Vé của tôi & Chi tiết Vé, FR-33). */
-const TICKET_EVENT_CANCELLED = 'Sự kiện đã hủy. BTC sẽ liên hệ hoàn tiền.';
 
 /** Tải lần đầu: `ticket-card` với ô QR xám (EXPERIENCE › Vé của tôi & Chi tiết Vé). */
 function TicketSkeleton() {
@@ -215,7 +213,10 @@ export function TicketDetail({ ticketId }: { ticketId: string }) {
                 ) : undefined
               }
             />
-            {cancelled && data.eventCancelled ? <StatusBanner tone="warning" title={TICKET_EVENT_CANCELLED} /> : null}
+            {/* Vé hủy vì Sự kiện hủy (FR-33): Đơn 0đ không có câu hoàn tiền (Story 7.1-b). */}
+            {cancelled && data.eventCancelled ? (
+              <StatusBanner tone="warning" title={eventCancelledText(data.receipt.totalAmount > 0)} />
+            ) : null}
             {cancelled && !data.eventCancelled ? <OrganizerContact organizer={data.organizer} /> : null}
           </>
         )}

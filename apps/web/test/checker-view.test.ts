@@ -9,14 +9,20 @@ import {
   checkerName,
   checkerRowView,
   DELETED_ACCOUNT,
+  EVENT_CANCELLED_NOTE,
   EVENT_ENDED_NOTE,
   isCheckerGone,
   isNoAccessError,
-  isRestoreEnded,
+  NO_ACCESS_CODES,
   NO_CHECKERS,
   NO_LONGER_CHECKER,
   noAccessView,
+  RESTORE_CANCELLED_MESSAGE,
+  RESTORE_DISABLED_CANCELLED,
   RESTORE_DISABLED_ENDED,
+  RESTORE_ENDED_MESSAGE,
+  restoreStaleMessage,
+  type CheckerEventState,
 } from '@/lib/checkin/checker-view';
 
 /*
@@ -36,9 +42,14 @@ const checker = (overrides: Partial<CheckerListItem> = {}): CheckerListItem => (
 
 const apiError = (code: ErrorCode, message = 'Câu của api.') => new ApiError(code, message, null, 403);
 
+/** Sự kiện đang mở bán, chưa kết thúc. */
+const OPEN: CheckerEventState = { cancelled: false, ended: false };
+const ENDED: CheckerEventState = { cancelled: false, ended: true };
+const CANCELLED: CheckerEventState = { cancelled: true, ended: false };
+
 describe('checkerRowView', () => {
   it('CTV active có tên: tên, email ở dòng phụ, "Nhận lúc" giờ Việt Nam, "Đang hoạt động" success, "Thu hồi" bấm được', () => {
-    expect(checkerRowView(checker(), false)).toEqual({
+    expect(checkerRowView(checker(), OPEN)).toEqual({
       label: 'Trần Thị Bình',
       email: 'binh@vidu.vn',
       accepted: 'Nhận lúc 10:04 22/11/2026',
@@ -50,19 +61,19 @@ describe('checkerRowView', () => {
   });
 
   it('giờ nhận theo giờ Việt Nam dù api trả offset khác', () => {
-    expect(checkerRowView(checker({ acceptedAt: '2026-11-22T03:04:00Z' }), false).accepted).toBe(
+    expect(checkerRowView(checker({ acceptedAt: '2026-11-22T03:04:00Z' }), OPEN).accepted).toBe(
       'Nhận lúc 10:04 22/11/2026',
     );
   });
 
   it('không có tên (tài khoản OTP): dòng chính là email, không lặp email ở dòng phụ', () => {
-    const view = checkerRowView(checker({ name: null }), false);
+    const view = checkerRowView(checker({ name: null }), OPEN);
     expect(view.label).toBe('binh@vidu.vn');
     expect(view.email).toBeNull();
   });
 
   it('tài khoản không còn: "Tài khoản đã xóa", không email', () => {
-    const view = checkerRowView(checker({ name: null, email: null }), false);
+    const view = checkerRowView(checker({ name: null, email: null }), OPEN);
     expect(view.label).toBe(DELETED_ACCOUNT);
     expect(DELETED_ACCOUNT).toBe('Tài khoản đã xóa');
     expect(view.email).toBeNull();
@@ -70,18 +81,26 @@ describe('checkerRowView', () => {
 
   it('CTV đã thu hồi: "Đã thu hồi" neutral, "Khôi phục"; Sự kiện đã kết thúc → tắt kèm lý do', () => {
     const revoked = checker({ status: 'revoked', revokedAt: '2026-11-23T08:00:00+07:00' });
-    expect(checkerRowView(revoked, false)).toMatchObject({
+    expect(checkerRowView(revoked, OPEN)).toMatchObject({
       badge: { label: 'Đã thu hồi', tone: 'neutral' },
       action: 'restore',
       actionLabel: 'Khôi phục',
       disabledReason: null,
     });
-    expect(checkerRowView(revoked, true).disabledReason).toBe(RESTORE_DISABLED_ENDED);
+    expect(checkerRowView(revoked, ENDED).disabledReason).toBe(RESTORE_DISABLED_ENDED);
     expect(RESTORE_DISABLED_ENDED).toBe('Sự kiện đã kết thúc');
   });
 
   it('Sự kiện đã kết thúc: "Thu hồi" vẫn bấm được', () => {
-    expect(checkerRowView(checker(), true)).toMatchObject({ action: 'revoke', disabledReason: null });
+    expect(checkerRowView(checker(), ENDED)).toMatchObject({ action: 'revoke', disabledReason: null });
+  });
+
+  it('Sự kiện đã hủy (Story 7.1): "Khôi phục" tắt với lý do "Sự kiện đã hủy", thắng "đã kết thúc"; "Thu hồi" vẫn bấm được', () => {
+    const revoked = checker({ status: 'revoked', revokedAt: '2026-11-23T08:00:00+07:00' });
+    expect(checkerRowView(revoked, CANCELLED)).toMatchObject({ action: 'restore', disabledReason: 'Sự kiện đã hủy' });
+    expect(RESTORE_DISABLED_CANCELLED).toBe('Sự kiện đã hủy');
+    expect(checkerRowView(revoked, { cancelled: true, ended: true }).disabledReason).toBe(RESTORE_DISABLED_CANCELLED);
+    expect(checkerRowView(checker(), CANCELLED)).toMatchObject({ action: 'revoke', disabledReason: null });
   });
 
   it('nhãn trạng thái và câu danh sách trống', () => {
@@ -123,19 +142,30 @@ describe('checkerName và checkerDialogView', () => {
     });
   });
 
-  it('phân loại lỗi: 404 (CTV hay Sự kiện không còn) và 409 EVENT_ALREADY_ENDED', () => {
+  it('phân loại lỗi: 404 (CTV hay Sự kiện không còn); 409 EVENT_ALREADY_ENDED và EVENT_CANCELLED đi đường toast + tải lại', () => {
     expect(isCheckerGone(apiError(ErrorCode.NOT_FOUND))).toBe(true);
     expect(isCheckerGone(apiError(ErrorCode.EVENT_NOT_FOUND))).toBe(true);
     expect(isCheckerGone(apiError(ErrorCode.EVENT_ALREADY_ENDED))).toBe(false);
     expect(isCheckerGone(new Error('x'))).toBe(false);
-    expect(isRestoreEnded(apiError(ErrorCode.EVENT_ALREADY_ENDED))).toBe(true);
-    expect(isRestoreEnded(apiError(ErrorCode.NOT_FOUND))).toBe(false);
+    expect(restoreStaleMessage(apiError(ErrorCode.EVENT_ALREADY_ENDED))).toBe(RESTORE_ENDED_MESSAGE);
+    expect(RESTORE_ENDED_MESSAGE).toBe('Sự kiện đã kết thúc, không khôi phục được CTV. Đã tải lại.');
+    expect(restoreStaleMessage(apiError(ErrorCode.EVENT_CANCELLED))).toBe(RESTORE_CANCELLED_MESSAGE);
+    expect(RESTORE_CANCELLED_MESSAGE).toBe('Sự kiện đã hủy, không khôi phục được CTV. Đã tải lại.');
+    expect(restoreStaleMessage(apiError(ErrorCode.NOT_FOUND))).toBeNull();
+    expect(restoreStaleMessage(new Error('x'))).toBeNull();
   });
 });
 
 describe('màn hết quyền của Màn quét', () => {
-  it('NOT_A_MEMBER, CHECKER_REVOKED, EVENT_ENDED là lỗi hết quyền; mã khác, lỗi không phải ApiError thì không', () => {
-    for (const code of [ErrorCode.NOT_A_MEMBER, ErrorCode.CHECKER_REVOKED, ErrorCode.EVENT_ENDED]) {
+  it('NOT_A_MEMBER, CHECKER_REVOKED, EVENT_ENDED, CHECKIN_EVENT_CANCELLED là lỗi hết quyền; mã khác, lỗi không phải ApiError thì không', () => {
+    const codes = [
+      ErrorCode.NOT_A_MEMBER,
+      ErrorCode.CHECKER_REVOKED,
+      ErrorCode.EVENT_ENDED,
+      ErrorCode.CHECKIN_EVENT_CANCELLED,
+    ];
+    expect([...NO_ACCESS_CODES].sort()).toEqual([...codes].sort());
+    for (const code of codes) {
       expect(isNoAccessError(apiError(code)), code).toBe(true);
     }
     for (const code of [ErrorCode.FORBIDDEN_ROLE, ErrorCode.UNAUTHENTICATED, ErrorCode.INTERNAL_ERROR]) {
@@ -151,6 +181,14 @@ describe('màn hết quyền của Màn quét', () => {
     });
     expect(NO_LONGER_CHECKER).toBe('Bạn không còn quyền soát vé cho Sự kiện này.');
     expect(EVENT_ENDED_NOTE).toBe('Sự kiện đã kết thúc.');
+  });
+
+  it('CHECKIN_EVENT_CANCELLED (Story 7.1): tiêu đề cố định kèm "Sự kiện đã hủy."', () => {
+    expect(noAccessView(apiError(ErrorCode.CHECKIN_EVENT_CANCELLED, 'Câu khác'))).toEqual({
+      title: 'Bạn không còn quyền soát vé cho Sự kiện này.',
+      description: 'Sự kiện đã hủy.',
+    });
+    expect(EVENT_CANCELLED_NOTE).toBe('Sự kiện đã hủy.');
   });
 
   it('CHECKER_REVOKED, NOT_A_MEMBER: câu của api, không dòng mô tả', () => {

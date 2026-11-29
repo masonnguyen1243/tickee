@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { MY_TICKETS_PATH, type BuyerOrderView, type MyTicketDetail } from '@tickee/contracts';
 import { Check } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 
 import { StageBlock } from '@/components/tickee/stage-block';
 import { StatusBanner } from '@/components/tickee/status-banner';
@@ -68,14 +68,25 @@ type OrderSuccessProps = {
    * tác dụng khi Sự kiện đã kết thúc.
    */
   celebrate: boolean;
+  /** Dòng báo lần tải lại lỗi (không phải lỗi mạng) của Trang Đơn, đầu màn (Story 7.1-b). */
+  notice?: ReactNode;
 };
 
 /**
  * Trang Đơn khi `buyerStatus = paid`: Sự kiện đã kết thúc (`event.ended`, theo đồng hồ DB lúc tải) → màn đã kết thúc;
  * còn lại → màn Thành công. Hai màn là hai component riêng nên đổi màn (Đơn tải lại sau mốc kết thúc) không trộn hook.
  */
-export function OrderSuccess({ order, celebrate }: OrderSuccessProps) {
-  return order.event.ended ? <OrderEnded order={order} /> : <OrderReady order={order} celebrate={celebrate} />;
+export function OrderSuccess({ order, celebrate, notice }: OrderSuccessProps) {
+  return order.event.ended ? (
+    <OrderEnded order={order} notice={notice} />
+  ) : (
+    <OrderReady order={order} celebrate={celebrate} notice={notice} />
+  );
+}
+
+/** Chỗ cho dòng báo tải lại lỗi ở đầu màn Thành công / đã kết thúc. */
+function Notice({ children }: { children: ReactNode }) {
+  return children ? <div className="mb-stack">{children}</div> : null;
 }
 
 /**
@@ -84,10 +95,11 @@ export function OrderSuccess({ order, celebrate }: OrderSuccessProps) {
  * tôi."; không thẻ Vé, không Mã QR vé, không "Đã gửi Vé tới…", không banner "đang được chuẩn bị"; không rung, không
  * trượt. Máy chủ đã không trả Vé nào (`tickets = []`). Cuối màn vẫn có Mã Đơn và "Xem Vé của tôi".
  */
-function OrderEnded({ order }: { order: BuyerOrderView }) {
+function OrderEnded({ order, notice }: { order: BuyerOrderView; notice?: ReactNode }) {
   const heading = useHeadingFocus();
   return (
     <div className="flex flex-col pt-2" data-slot="order-ended">
+      <Notice>{notice}</Notice>
       <StageBlock aria-live="polite" className="flex flex-col items-center gap-1 py-5 text-center">
         <Wordmark tone="stage" />
         <p className="mt-3 text-meta text-stage-muted wrap-break-word">{order.event.name}</p>
@@ -112,7 +124,7 @@ function OrderEnded({ order }: { order: BuyerOrderView }) {
  * tắt animation), không rung. Cuối màn: Mã Đơn và nút chính "Xem Vé của tôi"; biên nhận nằm ở Chi tiết Vé (3.9), không
  * ở đây.
  */
-function OrderReady({ order, celebrate }: OrderSuccessProps) {
+function OrderReady({ order, celebrate, notice }: OrderSuccessProps) {
   useSuccessVibration(celebrate);
   const queryClient = useQueryClient();
   // Tạo lại link xong: ghi token mới vào Đơn và vào Chi tiết Vé đó (nếu đã có trong cache) rồi tải lại cả hai, để không
@@ -132,6 +144,7 @@ function OrderReady({ order, celebrate }: OrderSuccessProps) {
   const heading = useHeadingFocus();
   return (
     <div className="flex flex-col pt-2" data-slot="order-success" data-celebrate={celebrate ? 'true' : 'false'}>
+      <Notice>{notice}</Notice>
       <StageBlock
         aria-live="polite"
         className="flex flex-col items-center gap-1 pt-5 pb-[46px] text-center"

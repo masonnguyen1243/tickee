@@ -1,6 +1,9 @@
 import {
   EventBuyerCount,
   eventBuyerCountApiPath,
+  eventCancelApiPath,
+  EventCancelPreview,
+  eventCancelPreviewApiPath,
   EventDetail,
   EventForm,
   EventList,
@@ -166,3 +169,18 @@ export const unhideEvent = (orgId: string, eventId: string) =>
  */
 export const endEvent = (orgId: string, eventId: string) =>
   apiRequest(`${eventPath(orgId, eventId)}/end`, { schema: EventDetail, init: { method: 'POST' } });
+
+/**
+ * Số liệu cho `Dialog` "Hủy Sự kiện" (Story 7.1): số Vé `valid` sẽ bị vô hiệu và số Người mua sẽ nhận email hủy nếu hủy
+ * lúc này. Chỉ đọc, có thể lệch vài Đơn so với lúc bấm xác nhận.
+ */
+export const fetchEventCancelPreview = (orgId: string, eventId: string) =>
+  apiRequest(eventCancelPreviewApiPath(orgId, eventId), { schema: EventCancelPreview });
+
+/**
+ * Hủy Sự kiện (Story 7.1; không body, không hoàn tác): `published`/`hidden` (kể cả đã quá giờ kết thúc) → `cancelled`,
+ * ngừng bán, vô hiệu mọi Vé, email báo Người mua. Trả Sự kiện đã `cancelled`. Sai trạng thái (nháp, đã hủy, hai người
+ * bấm cùng lúc) → `EVENT_STATUS_CONFLICT`.
+ */
+export const cancelEvent = (orgId: string, eventId: string) =>
+  apiRequest(eventCancelApiPath(orgId, eventId), { schema: EventDetail, init: { method: 'POST' } });

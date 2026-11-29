@@ -5,12 +5,15 @@ import {
   checkerRevoked,
   CHECKER_REVOKED_MESSAGE,
   checkinEvent,
+  checkinEventCancelled,
+  EVENT_CANCELLED_NOTE,
   EVENT_ENDED_MESSAGE,
   EVENT_ENDED_NOTE,
   eventEnded,
   lookupRateLimited,
   lookupResult,
   mockCheckinApi,
+  NO_LONGER_CHECKER_TITLE,
   notAMember,
   NOT_A_MEMBER_MESSAGE,
   scanResult,
@@ -641,6 +644,33 @@ test('Sự kiện vừa kết thúc (Story 5.6): check-in tay → 403 EVENT_ENDE
   await checkInButton(rows(page).first()).click();
   await expect(page.getByRole('heading', { name: EVENT_ENDED_MESSAGE })).toBeVisible();
   await expect(page.getByText(EVENT_ENDED_NOTE, { exact: true })).toBeVisible();
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(overlay(page)).toHaveCount(0);
+});
+
+test('Sự kiện vừa bị hủy (Story 7.1-b): tra → 403 CHECKIN_EVENT_CANCELLED → màn hết quyền kèm "Sự kiện đã hủy."; check-in tay cũng vậy', async ({
+  page,
+}) => {
+  const { camera } = await openScanScreen(page, { lookup: checkinEventCancelled });
+  await startCamera(page, camera);
+  await openLookup(page);
+  await input(page).fill('0912345678');
+  await expect(page.getByRole('heading', { name: NO_LONGER_CHECKER_TITLE, exact: true })).toBeVisible();
+  await expect(page.getByText(EVENT_CANCELLED_NOTE, { exact: true })).toBeVisible();
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(page.getByText(EVENT_NAME)).toHaveCount(0);
+  await expect.poll(async () => (await camera.state()).live).toBe(0);
+});
+
+test('Sự kiện vừa bị hủy (Story 7.1-b): check-in tay → 403 CHECKIN_EVENT_CANCELLED → màn hết quyền kèm "Sự kiện đã hủy.", không overlay', async ({
+  page,
+}) => {
+  await openScanScreen(page, { lookup: () => lookupResult([ticket(1)]), checkIn: { 1: checkinEventCancelled } });
+  await openLookup(page);
+  await input(page).fill('0912345678');
+  await checkInButton(rows(page).first()).click();
+  await expect(page.getByRole('heading', { name: NO_LONGER_CHECKER_TITLE, exact: true })).toBeVisible();
+  await expect(page.getByText(EVENT_CANCELLED_NOTE, { exact: true })).toBeVisible();
   await expect(sheet(page)).toHaveCount(0);
   await expect(overlay(page)).toHaveCount(0);
 });

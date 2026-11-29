@@ -8,6 +8,7 @@ import type { ReactNode } from 'react';
 import { useCurrentOrganization } from '@/components/tickee/current-organization';
 import { PageHeading } from '@/components/tickee/page-heading';
 import { StatusBadge } from '@/components/tickee/status-badge';
+import { StatusBanner } from '@/components/tickee/status-banner';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useEventSaleStatus } from '@/lib/event/sale-status';
@@ -15,7 +16,7 @@ import { useEventSaleStatus } from '@/lib/event/sale-status';
 import { EventGate } from '../event-gate';
 import { eventSaleBadge } from '../event-status';
 import { PublicEventLink } from '../public-event-link';
-import { PurchaseFormEditor } from '../purchase-form-editor';
+import { PurchaseFormEditor, PurchaseFormReview } from '../purchase-form-editor';
 import { TicketTypesEditor } from '../ticket-types-editor';
 
 import { CheckinTab } from './checkin-tab';
@@ -92,10 +93,24 @@ function EventInfo({ orgId, event }: { orgId: string; event: EventDetail }) {
 }
 
 /**
+ * Tab "Form mua" của Sự kiện đã hủy (Story 7.1): banner và bản xem trước chỉ đọc `PurchaseFormReview` (cùng phần xem
+ * trước của bước 4 wizard) thay cho trình sửa, nên không có nút nào phải tắt kèm lý do.
+ */
+function CancelledPurchaseForm({ orgId, eventId }: { orgId: string; eventId: string }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-section" data-slot="purchase-form-read-only">
+      <StatusBanner tone="neutral" title="Sự kiện đã hủy, không sửa được Form mua." />
+      <PurchaseFormReview orgId={orgId} eventId={eventId} />
+    </div>
+  );
+}
+
+/**
  * Khung tab của một Sự kiện. URL là nguồn của tab đang mở (`?tab=`, Tổng quan là mặc định, không ghi vào URL): link
  * trong trang đổi `?tab=` (vd. "Xem tất cả Đơn", `needs-action-card` của Story 6.1) thì khung không remount mà vẫn chuyển
  * tab, và bộ lọc tab Đơn (`trangThai`, `tim`) đọc cùng URL. Bấm tab → thay URL bằng `history.replaceState` (Next đồng bộ
- * `useSearchParams`, không tải lại trang, không gọi server), chỉ giữ `?tab=`.
+ * `useSearchParams`, không tải lại trang, không gọi server), chỉ giữ `?tab=`. Sự kiện đã hủy (Story 7.1): tab "Hạng vé"
+ * và "Form mua" chỉ đọc.
  */
 export function EventTabs({ eventId }: { eventId: string }) {
   const organization = useCurrentOrganization();
@@ -127,9 +142,13 @@ export function EventTabs({ eventId }: { eventId: string }) {
                 {t.key === 'don' ? (
                   <OrdersTab orgId={organization.id} event={event} />
                 ) : t.key === 'hang-ve' ? (
-                  <TicketTypesEditor orgId={organization.id} event={event} />
+                  <TicketTypesEditor orgId={organization.id} event={event} readOnly={event.status === 'cancelled'} />
                 ) : t.key === 'form-mua' ? (
-                  <PurchaseFormEditor orgId={organization.id} eventId={event.id} />
+                  event.status === 'cancelled' ? (
+                    <CancelledPurchaseForm orgId={organization.id} eventId={event.id} />
+                  ) : (
+                    <PurchaseFormEditor orgId={organization.id} eventId={event.id} />
+                  )
                 ) : t.key === 'check-in' ? (
                   <CheckinTab orgId={organization.id} event={event} />
                 ) : t.key === 'cai-dat' ? (

@@ -27,7 +27,7 @@ import { checkerInviteView, NO_CHECKER_INVITE, REPLACE_INVITE_CONSEQUENCES } fro
 import { copyWithToast } from '@/lib/clipboard';
 import { eventQueryKey, eventsQueryKey } from '@/lib/event/api';
 
-import { isEventEnded } from '../event-status';
+import { EVENT_STATUS_STALE_MESSAGE, isEventEnded } from '../event-status';
 import { useOrigin } from '../public-event-link';
 import { ActionWithReason } from './action-with-reason';
 import { CheckerList } from './checker-list';
@@ -49,7 +49,6 @@ import { CheckinProgress } from './checkin-progress';
 
 /** Trạng thái Sự kiện ở server khác thứ đang hiện: tải lại, không báo lỗi tại chỗ. */
 const STALE_CODES = [ErrorCode.EVENT_STATUS_CONFLICT, ErrorCode.EVENT_CANCELLED, ErrorCode.EVENT_ALREADY_ENDED];
-const STALE_MESSAGE = 'Trạng thái Sự kiện vừa đổi. Đã tải lại.';
 const isStale = (error: unknown) => STALE_CODES.some((code) => hasErrorCode(error, code));
 
 function InviteSkeleton() {
@@ -94,7 +93,7 @@ function CheckerInviteBlock({ orgId, event }: { orgId: string; event: EventDetai
       if (hasErrorCode(error, ErrorCode.UNAUTHENTICATED)) goToLogin();
       else if (isStale(error)) {
         setConfirming(false);
-        toast.info(STALE_MESSAGE);
+        toast.info(EVENT_STATUS_STALE_MESSAGE);
         void queryClient.invalidateQueries({ queryKey: eventQueryKey(orgId, event.id) });
         void queryClient.invalidateQueries({ queryKey: eventsQueryKey(orgId) });
         void queryClient.invalidateQueries({ queryKey: inviteKey });

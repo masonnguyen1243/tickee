@@ -1,6 +1,7 @@
 /*
- * Câu trạng thái Đơn phía Người mua (Story 3.7), dùng chung cho Trang Đơn (`order-view.tsx`) và `order-card` của "Vé của
- * tôi" (Story 3.9): một trạng thái chỉ có một câu ở mọi nơi.
+ * Câu trạng thái Đơn phía Người mua (Story 3.7), dùng chung cho Trang Đơn (`order-view.tsx`), `order-card` của "Vé của
+ * tôi" (Story 3.9) và Chi tiết Vé: một trạng thái chỉ có một câu ở mọi nơi. Hàm thuần, kiểm bằng Vitest môi trường
+ * node.
  */
 
 /**
@@ -15,8 +16,20 @@ export const HOLD_EXPIRED = 'Hết thời gian giữ chỗ. Chỗ đã được 
 export const UNDER_REVIEW = 'BTC đang kiểm tra thanh toán';
 /** `cancelled_by_organizer`. */
 export const CANCELLED_BY_ORGANIZER = 'BTC đã hủy Đơn này. Liên hệ BTC để được hoàn tiền nếu bạn đã chuyển.';
-/** `event_cancelled`. */
-export const EVENT_CANCELLED = 'Sự kiện đã hủy — BTC sẽ liên hệ hoàn tiền.';
+/**
+ * `event_cancelled` (Story 7.1): câu chung cho Đơn và Vé của Sự kiện đã hủy. Thẻ Đơn ở "Vé của tôi" chỉ ghi câu này
+ * (không biết tiền đã về hay chưa); Trang Đơn và Chi tiết Vé thêm `REFUND_CONTACT` khi đã có tiền về
+ * (`eventCancelledText`).
+ */
+export const EVENT_CANCELLED = 'Sự kiện đã hủy.';
+/** Thêm sau `EVENT_CANCELLED` chỉ khi Người mua đã có tiền về: hứa hoàn tiền cho Đơn chưa trả là sai. */
+export const REFUND_CONTACT = 'BTC sẽ liên hệ hoàn tiền.';
+/**
+ * Câu `event_cancelled` theo tiền đã về: Trang Đơn dùng `BuyerOrderView.moneyReceived`, Chi tiết Vé dùng tổng Đơn > 0
+ * (Đơn 0đ không có câu hoàn tiền).
+ */
+export const eventCancelledText = (moneyReceived: boolean): string =>
+  moneyReceived ? `${EVENT_CANCELLED} ${REFUND_CONTACT}` : EVENT_CANCELLED;
 /** `buyerStatus` lạ (máy chủ mới hơn bản web): trạng thái an toàn, không bao giờ trống hay kẹt. */
 export const UNKNOWN_STATUS = 'Chúng tôi đang cập nhật trạng thái Đơn.';
 /**

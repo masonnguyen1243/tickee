@@ -3,6 +3,9 @@ import {
   ErrorCode,
   formatVnd,
   MATCH_CANDIDATES_LIMIT,
+  OrderCancelReason,
+  OrderStatus,
+  REFUND_ONLY_REVIEW_ITEM_TYPES,
   ReviewAction,
   ReviewApproveBlockedReason,
   ReviewItemLogKind,
@@ -11,6 +14,7 @@ import {
   type MatchCandidate,
   type ReviewActionResult,
   type ReviewItemLogEntry,
+  type ReviewItemOrder,
   type ReviewItemType,
 } from '@tickee/contracts';
 
@@ -243,6 +247,41 @@ export function reviewActionToast(result: Pick<ReviewActionResult, 'action' | 'o
     case ReviewAction.MATCH:
       return `Đã ghép giao dịch vào Đơn ${result.orderCode ?? ''}. Đã phát ${result.ticketCount} Vé.`;
   }
+}
+
+/** Đủ để chọn câu hậu quả của "Đã hoàn tay": loại mục, Đơn liên quan (nếu có) và số tiền của mục. */
+export type RefundDescriptionInput = {
+  type: ReviewItemType;
+  order: Pick<ReviewItemOrder, 'code' | 'status' | 'cancelReason'> | null;
+  receivedAmount: number | null;
+};
+
+/**
+ * Hậu quả của `Dialog` "Đã hoàn tay" (Story 4.4; chép luật `closesOnly` của api, Story 7.1). Câu "Đơn X chuyển 'Đã
+ * hoàn tay'" chỉ khi Đơn `cancelled` vì bị từ chối (`rejected`) và mục không thuộc loại chỉ hoàn. Đơn đã đóng
+ * (`cancelled` vì Sự kiện hủy, hoặc `refunded`) → mục rời hàng, Đơn giữ nguyên. Còn lại (mục chỉ hoàn, Đơn `paid` nhờ
+ * ghép giao dịch khác) → Đơn, Vé và doanh thu giữ nguyên. Bảng thao tác vẫn là `detail.actions` của api.
+ */
+export function refundDescription({ type, order, receivedAmount }: RefundDescriptionInput): string {
+  const refundsOrder =
+    !REFUND_ONLY_REVIEW_ITEM_TYPES.includes(type) &&
+    order?.status === OrderStatus.CANCELLED &&
+    order.cancelReason === OrderCancelReason.REJECTED;
+  const closedOrder =
+    (order?.status === OrderStatus.CANCELLED && order.cancelReason === OrderCancelReason.EVENT_CANCELLED) ||
+    order?.status === OrderStatus.REFUNDED;
+  let effect: string;
+  if (order && refundsOrder) effect = `Đơn ${order.code} chuyển "Đã hoàn tay", mục rời hàng Cần xử lý.`;
+  else if (order && closedOrder) effect = `Mục rời hàng Cần xử lý; Đơn ${order.code} giữ nguyên.`;
+  else if (order) effect = `Mục rời hàng Cần xử lý; Đơn ${order.code}, Vé và doanh thu giữ nguyên.`;
+  else effect = 'Mục rời hàng Cần xử lý.';
+  return [
+    receivedAmount === null
+      ? 'Bạn đã hoàn tiền cho khách ngoài Tickee.'
+      : `Bạn đã chuyển trả ${formatVnd(receivedAmount)} cho khách ngoài Tickee.`,
+    effect,
+    'Không hoàn tác được.',
+  ].join(' ');
 }
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -14,6 +14,12 @@ export const EVENT_STATUS_BADGE: Readonly<Record<EventStatus, Badge>> = {
 
 const ENDED_BADGE: Badge = { label: 'Đã kết thúc', tone: 'neutral' };
 
+/**
+ * Toast khi trạng thái Sự kiện ở server khác thứ đang hiện (409: người khác vừa Ẩn, Kết thúc, Hủy…) và trang vừa tải
+ * lại Sự kiện. Dùng chung cho tab Cài đặt (trạng thái bán, Hủy Sự kiện) và tab Check-in (link mời CTV).
+ */
+export const EVENT_STATUS_STALE_MESSAGE = 'Trạng thái Sự kiện vừa đổi. Đã tải lại.';
+
 /** Đủ để biết Sự kiện đã kết thúc: `EventSummary` (danh sách) hoặc `EventDetail` (có thêm `endedManuallyAt`). */
 type EndedInput = Pick<EventSummary, 'status' | 'effectiveEndAt'> & { endedManuallyAt?: string | null };
 
