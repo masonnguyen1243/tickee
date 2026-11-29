@@ -182,6 +182,25 @@ export async function releaseOrderHeld(tx: Tx, orderId: string): Promise<void> {
 }
 
 /**
+ * Bản theo lô của `releaseOrderHeld` (hủy Sự kiện, Story 7.1): nhả toàn bộ chỗ đang giữ của các Đơn `orderIds` vừa rời
+ * `pending` mà không bán. Cộng số Vé theo Hạng vé trên mọi Đơn rồi mỗi Hạng vé một câu `held -= n` theo `ticket_type_id`
+ * tăng dần (`releaseHeld`), nên số câu không tăng theo số Đơn. Danh sách rỗng → không truy vấn.
+ */
+export async function releaseOrdersHeld(tx: Tx, orderIds: readonly string[]): Promise<void> {
+  if (orderIds.length === 0) return;
+  const lines = await tx
+    .select({
+      ticketTypeId: orderItems.ticketTypeId,
+      quantity: sql<number>`SUM(${orderItems.quantity})::int`.mapWith(Number),
+    })
+    .from(orderItems)
+    .where(inArray(orderItems.orderId, [...orderIds]))
+    .groupBy(orderItems.ticketTypeId)
+    .orderBy(asc(orderItems.ticketTypeId));
+  await releaseHeld(tx, lines);
+}
+
+/**
  * Chốt bán phần đang giữ của một Đơn vừa chuyển `pending → paid` (Story 3.5, bảng phép tồn kho AD-2): `held -= n, sold
  * += n` cho từng dòng, theo `ticket_type_id` tăng dần. `sold + held` không đổi nên không cần điều kiện số suất; CHECK
  * `held >= 0` chặn chốt quá số đang giữ (lỗi lập trình → transaction lỗi, không âm thầm sai số).

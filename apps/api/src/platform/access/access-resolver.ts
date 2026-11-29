@@ -26,6 +26,8 @@ export interface CheckerEventAccess {
   organizationId: string;
   /** Trạng thái CTV của người gọi ở Sự kiện; `null` khi chưa từng nhận lời mời. */
   checker: CheckerStatus | null;
+  /** Sự kiện đã hủy (`events.status = 'cancelled'`, Story 7.1): CTV `active` hết quyền như khi Sự kiện đã kết thúc. */
+  cancelled: boolean;
   /**
    * Sự kiện đã kết thúc (Story 5.6, AD-14): đã bấm "Kết thúc", hoặc đồng hồ DB đã tới `effective_end_at` (cùng luật
    * `ended` của cổng check-in). CTV `active` hết quyền từ mốc này.

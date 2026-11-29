@@ -1,10 +1,10 @@
-import { formatEventTimeRange, formatVnDateTime } from '@tickee/contracts';
+import { formatEventTimeRange, formatVnd, formatVnDateTime } from '@tickee/contracts';
 import { escapeHtml, type EmailMessage } from '../../platform/email/index.js';
 
 /*
  * Mẫu email cho Người mua (tiếng Việt): email Vé (mỗi Vé một link chia sẻ) và email báo tiền về muộn mà Hạng vé đã hết
  * (`orphan` `sold_out`) của Story 3.8; email báo Sự kiện đổi giờ hoặc địa điểm của Story 3.10; email báo BTC đã hủy Đơn
- * (`order_rejected`) của Story 4.4. Bản text và bản HTML; mọi
+ * (`order_rejected`) của Story 4.4; email báo Sự kiện đã hủy (`event_cancelled`) của Story 7.1. Bản text và bản HTML; mọi
  * chuỗi đưa vào HTML qua `escapeHtml`. Không đính Mã QR vé: QR nằm sau link chia sẻ. Link chứa token nên chỉ nằm trong
  * nội dung email, không bao giờ vào log.
  */
@@ -162,6 +162,55 @@ export function buildOrderRejectedEmail({ eventName, orderCode, organizer, order
       <p style="${P_STYLE}">${details.map(escapeHtml).join('<br>')}</p>
       <p style="${P_STYLE}">${contact.map(escapeHtml).join('<br>')}</p>
       <p style="${MUTED_STYLE}">Xem Đơn của bạn: <a href="${escapeHtml(orderLink)}" style="color:#1C1917">${escapeHtml(orderLink)}</a></p>`),
+  };
+}
+
+export interface EventCancelledEmailInput {
+  eventName: string;
+  orderCode: string;
+  organizer: OrganizerContactLine;
+  /** Số tiền đã trả ghi trên Đơn (`paid_amount`); `null` hoặc 0 thì không có dòng số tiền. */
+  paidAmount: number | null;
+  /** Đơn từng có Vé (có `paid_at`, gồm Đơn 0đ, hoặc có dòng `tickets`). */
+  hadTickets: boolean;
+  /** Đơn có tiền về (`paid_amount` > 0, hoặc có mục Cần xử lý). */
+  moneyReceived: boolean;
+}
+
+/** Câu báo chính của email `event_cancelled`. */
+export const EVENT_CANCELLED_MESSAGE = 'Sự kiện đã hủy.';
+/** Dòng báo Vé của Đơn từng có Vé. */
+export const EVENT_CANCELLED_TICKETS_VOID = 'Vé của Đơn này không còn hiệu lực.';
+/** Dòng hoàn tiền của Đơn có tiền về. */
+export const EVENT_CANCELLED_REFUND = 'BTC sẽ liên hệ hoàn tiền.';
+
+/**
+ * Email báo Người mua khi Sự kiện bị hủy (Story 7.1, Đơn `cancel_reason` `event_cancelled`): "Sự kiện đã hủy.", tên Sự
+ * kiện, mã Đơn và kênh liên hệ BTC, rồi theo Đơn:
+ * - `paid_amount` > 0: thêm số tiền đã trả và "BTC sẽ liên hệ hoàn tiền.";
+ * - có tiền về mà không có `paid_amount` (Đơn `review`, tiền về sau khi hủy): chỉ thêm "BTC sẽ liên hệ hoàn tiền.";
+ * - từng có Vé (kể cả Đơn 0đ): "Vé của Đơn này không còn hiệu lực." (Đơn 0đ chỉ có dòng này).
+ * Không có link Vé hay Mã QR vé.
+ */
+export function buildEventCancelledEmail(input: EventCancelledEmailInput): Omit<EmailMessage, 'to'> {
+  const { eventName, orderCode, organizer, paidAmount, hadTickets, moneyReceived } = input;
+  const details = [
+    `Sự kiện: ${eventName}`,
+    `Mã Đơn: ${orderCode}`,
+    ...(paidAmount !== null && paidAmount > 0 ? [`Số tiền đã trả: ${formatVnd(paidAmount)}`] : []),
+  ];
+  const notes = [
+    ...(hadTickets ? [EVENT_CANCELLED_TICKETS_VOID] : []),
+    ...(moneyReceived ? [EVENT_CANCELLED_REFUND] : []),
+  ];
+  const contact = organizerContactLines(organizer);
+  return {
+    subject: `Sự kiện đã hủy · ${eventName}`,
+    text: [EVENT_CANCELLED_MESSAGE, '', ...details, '', ...notes, '', ...contact].join('\n'),
+    html: page(`      <p style="${P_STYLE}">${escapeHtml(EVENT_CANCELLED_MESSAGE)}</p>
+      <p style="${P_STYLE}">${details.map(escapeHtml).join('<br>')}</p>
+      <p style="${P_STYLE}">${notes.map(escapeHtml).join('<br>')}</p>
+      <p style="${P_STYLE}">${contact.map(escapeHtml).join('<br>')}</p>`),
   };
 }
 

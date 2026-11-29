@@ -34,9 +34,10 @@ const toDate = (value: Date | string | null | undefined): Date | null => {
  * - Có `:orgId` (route BTC): không là thành viên (kể cả BTC không tồn tại hay `orgId` sai dạng) → 403 `NOT_A_MEMBER`;
  *   vai thiếu quyền → 403 `FORBIDDEN_ROLE`. Qua thì gắn `req.accessContext`.
  * - Không có `:orgId` mà có `:eventId` (route CTV, AD-26): ghép cổng `ACCESS_RESOLVER` (vai trong BTC sở hữu Sự kiện) và
- *   `CHECKER_ACCESS_RESOLVER` (BTC sở hữu, trạng thái CTV, Sự kiện đã kết thúc). Owner/Admin kiểm theo
- *   `ROLE_PERMISSIONS`, kể cả khi Sự kiện đã kết thúc; CTV `revoked` → 403 `CHECKER_REVOKED`; CTV `active` khi Sự kiện
- *   đã kết thúc → 403 `EVENT_ENDED` (Story 5.6, AD-14); CTV `active` còn lại chỉ có `CHECKER_PERMISSIONS` (quyền khác →
+ *   `CHECKER_ACCESS_RESOLVER` (BTC sở hữu, trạng thái CTV, Sự kiện đã hủy, đã kết thúc). Owner/Admin kiểm theo
+ *   `ROLE_PERMISSIONS`, kể cả khi Sự kiện đã hủy hay đã kết thúc; CTV `revoked` → 403 `CHECKER_REVOKED`; CTV `active` khi
+ *   Sự kiện đã hủy → 403 `CHECKIN_EVENT_CANCELLED` (Story 7.1), đã kết thúc → 403 `EVENT_ENDED` (Story 5.6, AD-14); CTV
+ *   `active` còn lại chỉ có `CHECKER_PERMISSIONS` (quyền khác →
  *   403 `FORBIDDEN_ROLE`); còn lại (kể cả Sự kiện không tồn tại, `eventId` sai dạng) → 403 `NOT_A_MEMBER`. Qua thì gắn
  *   `req.eventAccessContext`.
  * - Không có tham số nào: lỗi cấu hình (500).
@@ -102,8 +103,9 @@ export class PermissionGuard implements CanActivate {
 
   /**
    * Route CTV (`/v1/checkin/events/:eventId/…`): Owner/Admin của BTC sở hữu Sự kiện thắng mọi trạng thái CTV (quét
-   * không cần lời mời, kể cả khi Sự kiện đã kết thúc); không thì theo dòng `checkers` của người gọi ở đúng Sự kiện này,
-   * theo thứ tự: `revoked` → `CHECKER_REVOKED`; `active` mà Sự kiện đã kết thúc → `EVENT_ENDED`; `active` → quyền CTV.
+   * không cần lời mời, kể cả khi Sự kiện đã hủy hay đã kết thúc); không thì theo dòng `checkers` của người gọi ở đúng Sự
+   * kiện này, theo thứ tự: `revoked` → `CHECKER_REVOKED`; `active` mà Sự kiện đã hủy → `CHECKIN_EVENT_CANCELLED` (Story
+   * 7.1, trước "đã kết thúc"); `active` mà Sự kiện đã kết thúc → `EVENT_ENDED`; `active` → quyền CTV.
    */
   private async eventRoute(
     req: GuardRequest,
@@ -128,6 +130,7 @@ export class PermissionGuard implements CanActivate {
     } else if (event.checker === 'revoked') {
       throw new AppError(ErrorCode.CHECKER_REVOKED, 'Bạn không còn quyền soát vé cho Sự kiện này.');
     } else if (event.checker === 'active') {
+      if (event.cancelled) throw new AppError(ErrorCode.CHECKIN_EVENT_CANCELLED, CHECKIN_EVENT_CANCELLED_MESSAGE);
       if (event.ended) throw new AppError(ErrorCode.EVENT_ENDED, 'Bạn không còn quyền soát vé cho Sự kiện này.');
       if (!checkerHasPermission(permission)) throw forbiddenRole(permission);
       req.eventAccessContext = { userId, organizationId, eventId, role: null, assignedEventIds: [eventId], stepUpAt };
@@ -139,6 +142,9 @@ export class PermissionGuard implements CanActivate {
 }
 
 const notAMember = () => new AppError(ErrorCode.NOT_A_MEMBER, 'Bạn không phải thành viên của BTC này.');
+
+/** Câu của `403 CHECKIN_EVENT_CANCELLED` (Story 7.1): Màn quét hiện câu này tới khi web có màn riêng (Story 7.1-b). */
+const CHECKIN_EVENT_CANCELLED_MESSAGE = 'Sự kiện đã hủy. Bạn không còn quyền soát vé cho Sự kiện này.';
 
 /** Route CTV: cùng mã `NOT_A_MEMBER` (không lộ Sự kiện nào có thật), câu theo ngữ cảnh soát vé. */
 const notAChecker = () => new AppError(ErrorCode.NOT_A_MEMBER, 'Bạn không có quyền soát vé cho Sự kiện này.');

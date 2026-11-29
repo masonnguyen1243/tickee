@@ -3,6 +3,11 @@ export { type OrderingJobsConfig } from './buyer-email-jobs.js';
 // Tra tay (Story 5.5): id Đơn của Sự kiện khớp SĐT/email Người mua (`flows`).
 export { orderIdsByBuyerContact, type BuyerContactScope } from './buyer-contact-read.js';
 export { enqueueEventChangeEmail, EventChangeEmailQueues, paidBuyerCount } from './event-change-email-jobs.js';
+// Hủy Sự kiện (Story 7.1, `flows.cancelEvent`): hủy Đơn trong `tx`, tín hiệu cho mọi Đơn của Sự kiện, job gốc fan-out
+// email và Google Sheets, số Người mua nhận email cho `cancel-preview`; cổng mục Cần xử lý mà `payment` cài đặt.
+export { cancelEmailBuyerCountOf, cancelOrdersOfEvent, type EventOrdersCancelScope } from './event-cancel.js';
+export { enqueueEventCancelled, EventCancelledQueues } from './event-cancelled-jobs.js';
+export { ORDER_REVIEW_ITEMS, type OrderReviewItemReader } from './review-items-port.js';
 // Tab Đơn (Story 6.1): danh sách lọc ở server, phân trang keyset, chi tiết một Đơn; CSV (Story 6.3): cột câu hỏi form và
 // câu trả lời theo lô (`reporting`).
 export {
@@ -55,7 +60,7 @@ export {
   type MatchCandidateRow,
   type MatchScope,
 } from './match-read.js';
-export { notifyEventOrdersChanged } from './order-changed.js';
+export { notifyEventOrdersCancelled, notifyEventOrdersChanged } from './order-changed.js';
 export { ORDER_CODE_GENERATOR, type OrderCodeGenerator } from './order-code.js';
 export { markExpired, type MarkExpiredResult } from './order-jobs.js';
 export { OrderingJobsModule } from './ordering-jobs.module.js';

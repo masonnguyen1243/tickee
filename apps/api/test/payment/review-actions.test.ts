@@ -321,8 +321,6 @@ describe('bảng thao tác (hàm thuần)', () => {
       // Story 4.4-b: Đơn đã `paid` nhờ ghép một giao dịch khác → mục chỉ còn đóng (khoản thừa).
       expect(reviewActionsFor(state({ type, order: { status: 'paid', cancelReason: null } }))).toEqual(['refund', 'dismiss']);
       for (const order of [
-        { status: 'cancelled', cancelReason: 'event_cancelled' },
-        { status: 'refunded', cancelReason: 'rejected' },
         { status: 'pending', cancelReason: null },
         { status: 'expired', cancelReason: null },
         null,
@@ -333,6 +331,18 @@ describe('bảng thao tác (hàm thuần)', () => {
     for (const type of ['event_cancelled', 'duplicate_payment'] as const) {
       for (const order of [{ status: 'paid', cancelReason: null } as const, { status: 'review', cancelReason: null } as const, null]) {
         expect(reviewActionsFor(state({ type, order })), type).toEqual(['refund', 'dismiss']);
+      }
+    }
+    // Story 7.1: mục open mọi loại của Đơn `cancelled` (`event_cancelled`) hoặc `refunded` (mọi lý do) → chỉ đóng mục;
+    // xét trước các luật theo Đơn (`review` → duyệt/từ chối, `rejected` → chỉ hoàn).
+    for (const type of ['amount_mismatch', 'orphan', 'event_cancelled', 'duplicate_payment'] as const) {
+      for (const order of [
+        { status: 'cancelled', cancelReason: 'event_cancelled' },
+        { status: 'refunded', cancelReason: 'rejected' },
+        { status: 'refunded', cancelReason: 'event_cancelled' },
+      ] as const) {
+        expect(reviewActionsFor(state({ type, order })), `${type} ${JSON.stringify(order)}`).toEqual(['refund', 'dismiss']);
+        expect(reviewActionsFor(state({ type, order, status: 'resolved', resolution: 'refunded' }))).toEqual([]);
       }
     }
     // Story 4.4-b: "Ghép với Đơn" đứng đầu (nút primary).
@@ -689,16 +699,22 @@ describe('Từ chối và Đã hoàn tay', () => {
     await expectInvariants(h, sale.event.id);
   });
 
-  it('Sự kiện đã hủy: "Đã hoàn tay" đóng mục, Đơn giữ review (không có review → refunded)', async () => {
+  it('Sự kiện đã hủy (Story 7.1): tiền về cho Đơn pending → Đơn cancelled (event_cancelled); "Đã hoàn tay" chỉ đóng mục, Đơn giữ nguyên', async () => {
     const org = await freshOrg();
     const sale = await eventOnSale(org, [TIER]);
     const placed = await place(sale, [1]);
     await setEvent(sale.event.id, CANCELLED);
     const itemId = await itemIdOf(await pay(org, placed.code, placed.total));
-    expect(await detailOf(org, itemId)).toMatchObject({ type: 'event_cancelled', actions: ['refund', 'dismiss'] });
-    await actOk(org, itemId, 'refund');
-    expect(await orderRowOf(placed.orderId)).toMatchObject({ status: 'review', cancel_reason: null });
+    expect(await orderRowOf(placed.orderId)).toMatchObject({ status: 'cancelled', cancel_reason: 'event_cancelled' });
+    expect(await detailOf(org, itemId)).toMatchObject({
+      type: 'event_cancelled',
+      order: { status: 'cancelled', cancelReason: 'event_cancelled' },
+      actions: ['refund', 'dismiss'],
+    });
+    expect(await actOk(org, itemId, 'refund')).toMatchObject({ resolution: 'refunded', orderStatus: 'cancelled' });
+    expect(await orderRowOf(placed.orderId)).toMatchObject({ status: 'cancelled', cancel_reason: 'event_cancelled' });
     expect(await itemRow(itemId)).toMatchObject({ status: 'resolved', resolution: 'refunded' });
+    expect(await auditOf(org.orgId, [placed.orderId])).toEqual([]);
   });
 });
 
@@ -1336,5 +1352,81 @@ describe('Ghép với Đơn (Story 4.4-b)', () => {
       itemId,
       resolution: 'approved',
     });
+  });
+});
+
+describe('Sự kiện đã hủy (Story 7.1)', () => {
+  const cancelEvent = async (org: Org, eventId: string) => {
+    const res = await h.http.post(`/v1/orgs/${org.orgId}/events/${eventId}/cancel`).set('cookie', org.owner.cookie);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+  };
+
+  /**
+   * AC 7.1: Đơn `review` lệch tiền → "Ghép với Đơn" một khoản đủ tiền → Đơn `paid` → hủy Sự kiện → Đơn `cancelled`
+   * (`event_cancelled`); mục lệch tiền còn `open` chỉ còn "Đã hoàn tay"/"Bỏ qua", cả hai chỉ đóng mục.
+   */
+  async function mismatchThenMatchedThenCancelled(org: ActionOrg) {
+    const sale = await eventOnSale(org, [TIER]);
+    const { placed, itemId: mismatch } = await mismatchItem(org, sale, 100_000, [1]);
+    const unmatched = await itemIdOf(
+      await pay(org, strayCode(), placed.total, { paidAt: new Date(Date.now() - 60_000).toISOString() }),
+    );
+    const matched = await act(org, unmatched, 'match', { body: { orderCode: placed.code } });
+    expect(matched.status, JSON.stringify(matched.body)).toBe(200);
+    expect(await orderRowOf(placed.orderId)).toMatchObject({ status: 'paid', paid_amount: String(placed.total) });
+    expect(await detailOf(org, mismatch)).toMatchObject({ status: 'open', actions: ['refund', 'dismiss'] });
+
+    await cancelEvent(org, sale.event.id);
+    expect(await orderRowOf(placed.orderId)).toMatchObject({
+      status: 'cancelled',
+      cancel_reason: 'event_cancelled',
+      paid_amount: String(placed.total),
+    });
+    expect(await itemRow(mismatch)).toMatchObject({ status: 'open', resolution: null });
+    expect(await detailOf(org, mismatch)).toMatchObject({
+      type: 'amount_mismatch',
+      order: { status: 'cancelled', cancelReason: 'event_cancelled' },
+      actions: ['refund', 'dismiss'],
+    });
+    // Duyệt tay/Từ chối không còn: 409, không đổi gì.
+    for (const action of ['approve', 'reject'] as const) {
+      expect((await actError(org, mismatch, action, 409)).code, action).toBe('REVIEW_ACTION_NOT_ALLOWED');
+    }
+    return { sale, placed, mismatch };
+  }
+
+  it('AC: lệch tiền → ghép đủ → paid → hủy → "Đã hoàn tay" đóng mục lệch tiền, Đơn giữ cancelled (event_cancelled)', async () => {
+    const org = await freshOrg();
+    const { placed, mismatch } = await mismatchThenMatchedThenCancelled(org);
+    const before = await auditOf(org.orgId, [placed.orderId]);
+    expect(await actOk(org, mismatch, 'refund')).toMatchObject({
+      status: 'resolved',
+      resolution: 'refunded',
+      orderStatus: 'cancelled',
+    });
+    expect(await orderRowOf(placed.orderId)).toMatchObject({ status: 'cancelled', cancel_reason: 'event_cancelled' });
+    expect(await itemRow(mismatch)).toMatchObject({ status: 'resolved', resolution: 'refunded' });
+    // Không audit nào trên Đơn (Đơn không đổi); chỉ dòng của mục.
+    expect(await auditOf(org.orgId, [placed.orderId])).toEqual(before);
+    expect((await auditOf(org.orgId, [mismatch])).map((a) => a.action)).toEqual(['review_item.refund']);
+  });
+
+  it('AC: … kể cả khi Đơn đã refunded: "Đã hoàn tay" và "Bỏ qua" vẫn chỉ đóng mục', async () => {
+    const org = await freshOrg();
+    const { placed, mismatch } = await mismatchThenMatchedThenCancelled(org);
+    // "Đã hoàn tay" phần 1 (`cancelled → refunded`) là Story 7.2: đặt tay.
+    await h.db.pool.query("UPDATE orders SET status = 'refunded' WHERE id = $1", [placed.orderId]);
+    expect(await detailOf(org, mismatch)).toMatchObject({
+      order: { status: 'refunded', cancelReason: 'event_cancelled' },
+      actions: ['refund', 'dismiss'],
+    });
+    expect(await actOk(org, mismatch, 'refund')).toMatchObject({ resolution: 'refunded', orderStatus: 'refunded' });
+    expect(await orderRowOf(placed.orderId)).toMatchObject({ status: 'refunded', cancel_reason: 'event_cancelled' });
+
+    // Mục trùng tiền thứ hai của cùng Đơn đã hoàn: "Bỏ qua" cũng chỉ đóng mục.
+    const duplicate = await itemIdOf(await pay(org, placed.code, placed.total));
+    expect(await detailOf(org, duplicate)).toMatchObject({ type: 'event_cancelled', actions: ['refund', 'dismiss'] });
+    expect(await actOk(org, duplicate, 'dismiss')).toMatchObject({ resolution: 'dismissed', orderStatus: 'refunded' });
+    expect(await orderRowOf(placed.orderId)).toMatchObject({ status: 'refunded', cancel_reason: 'event_cancelled' });
   });
 });

@@ -1,16 +1,25 @@
 import { Inject, Injectable, Module } from '@nestjs/common';
-import { BuyerEmailKind, EventStatus, FunnelEventType, OrderStatus, ReviewItemReason } from '@tickee/contracts';
+import {
+  BuyerEmailKind,
+  EventStatus,
+  FunnelEventType,
+  OrderCancelReason,
+  OrderStatus,
+  ReviewItemReason,
+} from '@tickee/contracts';
 import { and, asc, eq, sql, type SQL } from 'drizzle-orm';
 import type { PgBoss } from 'pg-boss';
 import { audit } from '../../platform/audit/index.js';
 import { dbClock, type DbExecutor, type Tx } from '../../platform/db/index.js';
 import { BOSS } from '../../platform/jobs/index.js';
+import type { RealtimeIds } from '../../platform/realtime/index.js';
 import { lockEventByIdForShare, organizationLocked, type PublicEventRef } from '../event/index.js';
 import { enqueueSheetRowChanged, SheetRowChangedQueues, TicketsService } from '../ticketing/index.js';
 import { BuyerEmailQueues, enqueueBuyerEmail } from './buyer-email-jobs.js';
 import { releaseOrderHeld, sellInventory, settleHeld } from './inventory.service.js';
 import { notifyOrderChanged, orderSignalColumns } from './order-changed.js';
 import { OrderReviewDecisions } from './order-review.js';
+import { isUnpaidEventCancelled, type EventCancelledPaymentFacts } from './reconciliation-jobs.js';
 import { checkoutFunnelEvents, orderItems, orders, type PaidSource } from './schema.js';
 
 /**
@@ -21,17 +30,18 @@ import { checkoutFunnelEvents, orderItems, orders, type PaidSource } from './sch
  *   không còn ở trạng thái nguồn cho phép (`ManualApproval.from`), không thuộc BTC của người duyệt, hoặc (ghép) khác
  *   `ManualApproval.totalAmount`. Không đổi gì.
  * - `already_settled`: chỉ nguồn `reconciliation` — Đơn đã rời `pending`/`expired` (khoản tiền này đã được ghi nhận, vd.
- *   IPN tới trước), không đổi gì, không tạo mục.
- * - `event_cancelled`: Sự kiện đã hủy.
+ *   IPN tới trước), không đổi gì, không tạo mục. Không áp cho Đơn mà lệnh hủy Sự kiện chuyển từ `pending` sang
+ *   `cancelled` khi chưa ghi nhận tiền (Story 7.1, `isUnpaidEventCancelled`): Đơn đó đi bước 3 → `event_cancelled`.
+ * - `event_cancelled`: Sự kiện đã hủy (Story 7.1: Đơn `pending`/`expired` → `cancelled` `event_cancelled`, không phát Vé).
  * - `duplicate_payment`: Đơn đã `paid`/`cancelled`/`refunded`/`review` (trả trùng).
  * - `mismatch`: số tiền ghi nhận khác `total_amount`.
  * - `orphan`: tiền về muộn mà không phát được Vé, kèm `reason` (`event_ended`/`event_locked`/`sold_out`).
  *
  * Khác `paid`/`lost_race`/`already_settled`, Đơn `pending`/`expired` đã chuyển `review` trong `tx` (trừ
- * `duplicate_payment`, và `event_cancelled` khi Đơn ở trạng thái khác: giữ nguyên); bên gọi (`payment`) tạo `review_item`
- * trong cùng `tx`. Nguồn `manual` (Story 4.4) không bao giờ đổi Đơn ngoài `paid`: `event_cancelled` và `orphan`
- * (`event_ended`/`event_locked`/`sold_out`) nghĩa là chưa duyệt/ghép được, Đơn giữ nguyên trạng thái (`review` vẫn
- * `review`, `expired` vẫn `expired`).
+ * `duplicate_payment`; `event_cancelled` chuyển Đơn `pending`/`expired` sang `cancelled` `event_cancelled` thay vì
+ * `review`, trạng thái khác giữ nguyên); bên gọi (`payment`) tạo `review_item` trong cùng `tx`. Nguồn `manual` (Story
+ * 4.4) không bao giờ đổi Đơn ngoài `paid`: `event_cancelled` và `orphan` (`event_ended`/`event_locked`/`sold_out`) nghĩa
+ * là chưa duyệt/ghép được, Đơn giữ nguyên trạng thái (`review` vẫn `review`, `expired` vẫn `expired`).
  */
 export type MarkPaidResult =
   | { outcome: 'paid' }
@@ -165,6 +175,42 @@ type Reviewable = typeof OrderStatus.PENDING | typeof OrderStatus.EXPIRED;
 const isReviewable = (status: OrderStatus): status is Reviewable =>
   status === OrderStatus.PENDING || status === OrderStatus.EXPIRED;
 
+/** Đơn đã khóa ở bước 3–7 của nguồn qua Cổng thanh toán: trạng thái, luật Đơn hủy theo Sự kiện, id cho tín hiệu. */
+type LockedGatewayOrder = EventCancelledPaymentFacts & RealtimeIds;
+
+/**
+ * Nhánh Sự kiện đã hủy của nguồn qua Cổng thanh toán (Story 7.1, AD-3, AD-7), Đơn đã khóa: tiền về cho Đơn `expired` →
+ * CAS sang `cancelled` (`event_cancelled`) thay vì `review` (Người mua không kẹt ở "BTC đang kiểm tra"). Nhánh `pending`
+ * (CAS như trên, nhả chỗ đang giữ) chỉ để phòng: TX1 tạo Đơn khóa Sự kiện `FOR SHARE`, `flows.cancelEvent` khóa `FOR
+ * UPDATE` rồi hủy mọi Đơn `pending`, nên không Đơn `pending` nào còn sau lệnh hủy; chỉ tới được khi Sự kiện thành
+ * `cancelled` không qua lệnh hủy. Cùng `tx`: `order_changed` + `event_orders_changed`, `sheet_row_changed`, email
+ * `event_cancelled` (id cố định theo Đơn). Đơn
+ * `cancelled` `event_cancelled` (lệnh hủy đã chuyển) giữ nguyên trạng thái nhưng vẫn enqueue email (cùng id với job gốc
+ * `ordering.event-cancelled`, nên không gửi lặp) và phát `order_changed` + `event_orders_changed`: khoản tiền này làm
+ * Đơn thành "có tiền về" (`BuyerOrderView.moneyReceived` đổi). Trạng thái khác giữ nguyên, không tín hiệu. 0 dòng ở CAS
+ * là lỗi lập trình (Đơn đã khóa) → ném, cả `tx` rollback.
+ */
+async function settleEventCancelled(tx: Tx, boss: PgBoss, orderId: string, locked: LockedGatewayOrder): Promise<void> {
+  const { status } = locked;
+  if (isReviewable(status)) {
+    const [cancelled] = await tx
+      .update(orders)
+      .set({ status: OrderStatus.CANCELLED, cancelReason: OrderCancelReason.EVENT_CANCELLED })
+      .where(and(eq(orders.id, orderId), eq(orders.status, status)))
+      .returning(orderSignalColumns);
+    if (!cancelled) throw new Error(`markPaid: CAS ${status} → cancelled thua dù đã khóa Đơn`);
+    if (status === OrderStatus.PENDING) await releaseOrderHeld(tx, orderId);
+    await notifyOrderChanged(tx, cancelled);
+    await enqueueSheetRowChanged(boss, tx, { eventId: cancelled.eventId, orderId: cancelled.id });
+    await enqueueBuyerEmail(boss, tx, BuyerEmailKind.EVENT_CANCELLED, orderId);
+    return;
+  }
+  if (status === OrderStatus.CANCELLED && locked.cancelReason === OrderCancelReason.EVENT_CANCELLED) {
+    await notifyOrderChanged(tx, { id: locked.id, organizationId: locked.organizationId, eventId: locked.eventId });
+    await enqueueBuyerEmail(boss, tx, BuyerEmailKind.EVENT_CANCELLED, orderId);
+  }
+}
+
 /**
  * CAS `from → review` (Đơn đã khóa nên không thể thua đua; 0 dòng là lỗi lập trình → ném, cả `tx` rollback). `pending`
  * thì nhả chỗ đang giữ (`held -= n`); `expired` đã nhả lúc hết hạn. Phát `order_changed` trong `tx` (Trang Đơn hiện "BTC
@@ -194,9 +240,10 @@ const isManualSource = (status: OrderStatus, approval: ManualApproval): status i
  * của bên gọi. Một transaction: khóa Sự kiện `FOR SHARE` → (nguồn có phí: khóa Đơn, thứ tự kiểm 3–7 của AD-7) → CAS Đơn
  * → `paid` (kèm `paid_at`, `paid_amount`, `paid_source`) → phép tồn kho theo nguồn → phát N Vé (`ticketing`, kèm link
  * chia sẻ) → enqueue email Vé (Story 3.8, mọi nguồn) → enqueue `integration.sheet_row_changed` (Story 6.5, mọi nguồn) →
- * audit `order.paid` → phễu `paid` → tín hiệu `order_changed` (trừ nguồn `free`). Mọi lần Đơn chuyển `review` cũng phát
- * `order_changed` và enqueue `sheet_row_changed`; tiền về muộn hết chỗ (`orphan` `sold_out`) còn enqueue email báo Người
- * mua. Không bao giờ phát Vé từ request của trình duyệt hay `returnUrl`.
+ * audit `order.paid` → phễu `paid` → tín hiệu `order_changed` (trừ nguồn `free`). Mọi lần Đơn chuyển `review` (hay
+ * `cancelled` vì Sự kiện đã hủy, Story 7.1) cũng phát `order_changed` và enqueue `sheet_row_changed`; tiền về muộn hết
+ * chỗ (`orphan` `sold_out`) và tiền về sau khi hủy Sự kiện còn enqueue email báo Người mua. Không bao giờ phát Vé từ
+ * request của trình duyệt hay `returnUrl`.
  */
 @Injectable()
 export class OrderPayments {
@@ -222,8 +269,9 @@ export class OrderPayments {
    *   `paid_at` = Vé `issued_at` = đồng hồ DB. Đơn không còn `pending` → `lost_race`.
    * - `ipn` (Story 3.5, 3.6): khóa Sự kiện `FOR SHARE` rồi khóa Đơn `FOR NO KEY UPDATE`, rồi bước 3–7 của AD-7 trên
    *   trạng thái đã khóa, dừng ở nhánh đầu khớp:
-   *   3. Sự kiện đã hủy → `event_cancelled` (Đơn `pending`/`expired` → `review`; trạng thái khác giữ nguyên, kể cả
-   *      `cancelled`).
+   *   3. Sự kiện đã hủy → `event_cancelled` (Story 7.1: Đơn `pending`/`expired` → `cancelled` `event_cancelled`, nhả
+   *      `held` nếu `pending`, email hủy; Đơn `cancelled` `event_cancelled` giữ nguyên, vẫn enqueue email hủy cùng id;
+   *      trạng thái khác giữ nguyên).
    *   4. Đơn `paid`/`cancelled`/`refunded`/`review` → `duplicate_payment` (không đổi gì).
    *   5. `paidAmount ≠ total_amount` → `mismatch` (Đơn → `review`).
    *   6. Tiền về muộn (Đơn `expired`, hoặc đồng hồ DB đã quá `effective_end_at`): quá `effective_end_at` → `orphan`
@@ -237,7 +285,8 @@ export class OrderPayments {
    * - `reconciliation` (Story 4.1, kết quả tra trạng thái đơn Gateway): như `ipn` (cùng khóa, bước 3–7, bán lại có điều
    *   kiện khi tiền về muộn), trừ một điều: sau khi khóa Đơn, Đơn không còn `pending`/`expired` → `already_settled`, không
    *   đổi Đơn, không tạo mục. Tra theo `orderId` là hỏi lại khoản tiền của chính đơn Gateway đó, không bao giờ là trả
-   *   trùng (khoản trả thật lần hai vẫn tới bằng IPN và đi bước 4).
+   *   trùng (khoản trả thật lần hai vẫn tới bằng IPN và đi bước 4). Ngoại lệ (Story 7.1): Đơn mà lệnh hủy Sự kiện chuyển
+   *   từ `pending` sang `cancelled` khi chưa ghi nhận tiền (`isUnpaidEventCancelled`) đi tiếp bước 3 như IPN.
    * - `manual` (Story 4.4, BTC "Duyệt tay phát Vé" trên mục `amount_mismatch`/`orphan`, hoặc "Ghép với Đơn" một giao
    *   dịch `unmatched`, Story 4.4-b): đường riêng, không đi bước 3–7 (bước 4 sẽ trả `duplicate_payment` cho Đơn
    *   `review`). Khóa Sự kiện `FOR SHARE` rồi khóa Đơn `FOR NO KEY UPDATE`: Đơn không ở trạng thái trong
@@ -279,8 +328,8 @@ export class OrderPayments {
     // *trước* mọi khóa ở đây: "Duyệt tay" và "Ghép với Đơn" (nguồn `manual`) đi mục → Sự kiện → Đơn → tồn kho; ghép chỉ
     // gắn `payment_events.order_id` sau khi `markPaid` trả `paid` (khóa ngoại lấy `KEY SHARE` trên Đơn đã khóa, không
     // chờ). "Từ chối" và "Đã hoàn tay" (`OrderReviewDecisions`) chỉ CAS Đơn sau khi khóa mục, không khóa Sự kiện. Đường
-    // mới khóa cả Sự kiện lẫn mục (vd. hủy Sự kiện, Story 7.1) phải giữ thứ tự mục → Sự kiện → Đơn để không deadlock với
-    // thao tác này.
+    // mới khóa cả Sự kiện lẫn mục phải giữ thứ tự mục → Sự kiện → Đơn để không deadlock với thao tác này. Hủy Sự kiện
+    // (Story 7.1, `flows.cancelEvent`) không chạm mục: khóa Sự kiện `FOR UPDATE` → CAS Đơn → tồn kho, cùng thứ tự ở đây.
     const event = await lockEventByIdForShare(tx, current.eventId);
     if (source === 'ipn' || source === 'reconciliation') {
       return this.settleGateway(tx, orderId, source, event, current.totalAmount, paidAmount, options.paidAt ?? null);
@@ -318,7 +367,13 @@ export class OrderPayments {
     // INSERT `payment_events` của bên gọi đã giữ `KEY SHARE` trên Đơn (khóa ngoại), `FOR UPDATE` sẽ deadlock giữa hai IPN
     // cùng Đơn.
     const [locked] = await tx
-      .select({ status: orders.status })
+      .select({
+        ...orderSignalColumns,
+        status: orders.status,
+        cancelReason: orders.cancelReason,
+        paidAt: orders.paidAt,
+        paymentLink: orders.paymentLink,
+      })
       .from(orders)
       .where(eq(orders.id, orderId))
       .for('no key update');
@@ -326,12 +381,16 @@ export class OrderPayments {
     const status = locked.status;
 
     // Đối soát bù hỏi lại khoản tiền của chính đơn Gateway: Đơn đã rời `pending`/`expired` nghĩa là khoản này đã được ghi
-    // nhận (IPN tới trước, hay một lần tra trước). Không bao giờ thành "Thanh toán trùng" hay mục Cần xử lý khác.
-    if (source === 'reconciliation' && !isReviewable(status)) return { outcome: 'already_settled' };
+    // nhận (IPN tới trước, hay một lần tra trước). Không bao giờ thành "Thanh toán trùng" hay mục Cần xử lý khác. Trừ Đơn
+    // lệnh hủy Sự kiện chuyển sang `cancelled` khi chưa ghi nhận tiền (Story 7.1): rời `pending` không phải vì tiền về, nên
+    // đi bước 3 (khoản IPN đã ghi thì bên gọi đã dừng ở `duplicate` nhờ khóa `payment_events`, không tới đây).
+    if (source === 'reconciliation' && !isReviewable(status) && !isUnpaidEventCancelled(locked)) {
+      return { outcome: 'already_settled' };
+    }
 
-    // 3. Sự kiện đã hủy.
+    // 3. Sự kiện đã hủy: không bao giờ phát Vé; bên gọi tạo mục `event_cancelled`.
     if (event.status === EventStatus.CANCELLED) {
-      if (isReviewable(status)) await moveToReview(tx, this.boss, orderId, status);
+      await settleEventCancelled(tx, this.boss, orderId, locked);
       return { outcome: 'event_cancelled' };
     }
     // 4. Đơn không còn chờ tiền.

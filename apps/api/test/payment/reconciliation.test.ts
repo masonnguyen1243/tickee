@@ -8,6 +8,7 @@ import type { PgBoss } from 'pg-boss';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   firstCheckAt,
+  reconcilableOrderIdsOf,
   RECONCILE_ORDER_QUEUE_OPTIONS,
   ReconcileOrderPayload,
   reconcileJobId,
@@ -61,7 +62,8 @@ import { expectInvariants, orderState, paymentEventsOf, postIpn, reviewItemsOf }
  * của API tra đơn Gateway). Mọi dòng của I/O Matrix gọi thẳng `ReconciliationWorker.reconcile` (dựng trên DB, pg-boss
  * producer và lõi IPN của api: không có worker nền chen vào); lịch tra (phút, giờ) giả lập bằng cách lùi
  * `payment_link_attempt_at`/`expires_at` của Đơn (đồng hồ DB vẫn thật). Khối "worker thật" chạy job của TX2 qua pg-boss.
- * Sau mỗi nhánh: bất biến tồn kho – Vé (`expectInvariants`).
+ * Sau mỗi nhánh: bất biến tồn kho – Vé (`expectInvariants`). Story 7.1: Đơn `pending` có link mà lệnh hủy Sự kiện chuyển
+ * sang `cancelled` vẫn được tra (khối "Sự kiện đã hủy").
  */
 
 const QUEUE = JobQueue.PAYMENT_RECONCILE_ORDER;
@@ -810,6 +812,119 @@ describe('I/O Matrix', () => {
     expect(await paymentEventsOf(h, org.orgId, placed.code)).toHaveLength(1);
     expect(await orderState(h, placed.code)).toMatchObject({ status: 'expired', tickets: 0 });
     await expectInvariants(h, placed.eventId);
+  });
+});
+
+describe('Sự kiện đã hủy (Story 7.1)', () => {
+  const cancelEvent = async (eventId: string) => {
+    const res = await h.http.post(`/v1/orgs/${org.orgId}/events/${eventId}/cancel`).set('cookie', org.owner.cookie);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+  };
+
+  async function orderRowOf(orderId: string) {
+    const { rows } = await h.db.pool.query<{ status: string; cancel_reason: string | null; paid_at: Date | null }>(
+      'SELECT status, cancel_reason, paid_at FROM orders WHERE id = $1',
+      [orderId],
+    );
+    return rows[0]!;
+  }
+
+  /** Đơn `pending` có link (job tra của TX2 đã có), rồi Owner hủy Sự kiện: Đơn `cancelled` (`event_cancelled`), nhả chỗ. */
+  async function placedThenCancelled(quantity = 2) {
+    const placed = await place(quantity);
+    const job = await onlyJob(placed.orderId);
+    await cancelEvent(placed.eventId);
+    expect(await orderRowOf(placed.orderId)).toEqual({ status: 'cancelled', cancel_reason: 'event_cancelled', paid_at: null });
+    expect(await inventory(h, placed.tierId)).toEqual({ capacity: 20, sold: 0, held: 0 });
+    return { placed, job };
+  }
+
+  /** Giả lập job của mốc + 2 phút chạy lúc + 3 phút; trả mốc kế (+ 5 phút) theo mốc neo đã lùi. */
+  async function atThreeMinutes(orderId: string): Promise<Date> {
+    await elapse(orderId, 3 * 60);
+    const { attemptAt } = await anchorsOf(orderId);
+    return new Date(attemptAt.getTime() + 5 * MIN);
+  }
+
+  it('IPN mất: Người mua trả ngay trước lúc hủy, Tingee báo success → mục event_cancelled, email hủy, Đơn giữ cancelled (không Vé); mốc kế vẫn được hẹn', async () => {
+    const { placed, job } = await placedThenCancelled();
+    const paid = fake.markPaid(placed.code);
+    const next = await atThreeMinutes(placed.orderId);
+
+    expect(await run(job)).toEqual({ result: 'checked', gatewayStatus: 'success', branch: 'event_cancelled', next });
+
+    expect(await orderState(h, placed.code)).toMatchObject({
+      status: 'cancelled',
+      paid_source: null,
+      paid_amount: null,
+      tickets: 0,
+    });
+    expect((await orderRowOf(placed.orderId)).cancel_reason).toBe('event_cancelled');
+    const events = await paymentEventsOf(h, org.orgId, placed.code);
+    expect(events).toMatchObject([
+      { kind: 'payment', status: 'success', order_id: placed.orderId, provider_transaction_code: paid.providerTransactionCode },
+    ]);
+    expect(await reviewItemsOf(h, { orderId: placed.orderId })).toMatchObject([
+      { type: 'event_cancelled', status: 'open', payment_event_id: events[0]!.id, organization_id: org.orgId },
+    ]);
+    expect(await buyerEmails(placed.orderId)).toEqual([{ kind: 'event_cancelled', orderId: placed.orderId }]);
+    expect((await reconcileJobs(placed.orderId)).at(-1)).toMatchObject({
+      id: reconcileJobId(placed.orderId, next),
+      data: { orderId: placed.orderId, failures: 0 },
+      startAfter: next,
+    });
+    expect(lookupsOf(placed.code)).toHaveLength(1);
+    expect(await inventory(h, placed.tierId)).toEqual({ capacity: 20, sold: 0, held: 0 });
+    await expectInvariants(h, placed.eventId);
+  });
+
+  it('IPN đã ghi khoản đó trước → kết quả tra ra duplicate (khóa payment_events): không thêm mục, không thêm email; mốc kế vẫn được hẹn', async () => {
+    const { placed, job } = await placedThenCancelled(1);
+    const paid = fake.markPaid(placed.code);
+    await sendIpn(
+      fakeIpnPayload(placed.code, placed.total, { providerTransactionCode: paid.providerTransactionCode, paidAt: paid.paidAt }),
+    ).expect(200);
+    expect(await reviewItemsOf(h, { orderId: placed.orderId })).toMatchObject([{ type: 'event_cancelled' }]);
+    expect(await buyerEmails(placed.orderId)).toEqual([{ kind: 'event_cancelled', orderId: placed.orderId }]);
+    const next = await atThreeMinutes(placed.orderId);
+
+    expect(await run(job)).toEqual({ result: 'checked', gatewayStatus: 'success', branch: 'duplicate', next });
+
+    expect(await paymentEventsOf(h, org.orgId, placed.code)).toHaveLength(1);
+    expect(await reviewItemsOf(h, { orderId: placed.orderId })).toHaveLength(1);
+    expect(await buyerEmails(placed.orderId)).toHaveLength(1);
+    expect(await orderRowOf(placed.orderId)).toEqual({ status: 'cancelled', cancel_reason: 'event_cancelled', paid_at: null });
+    expect((await reconcileJobs(placed.orderId)).at(-1)).toMatchObject({ id: reconcileJobId(placed.orderId, next) });
+    await expectInvariants(h, placed.eventId);
+  });
+
+  it('Đơn paid bị lệnh hủy chuyển cancelled (đã có paid_at, khoản đã ghi) → not_open, không gọi Tingee, dừng chuỗi', async () => {
+    const placed = await place(1);
+    await sendIpn(fakeIpnPayload(placed.code, placed.total)).expect(200);
+    const job = await onlyJob(placed.orderId);
+    await cancelEvent(placed.eventId);
+    expect((await orderRowOf(placed.orderId)).status).toBe('cancelled');
+
+    expect(await run(job)).toEqual({ result: 'skipped', reason: 'not_open' });
+    expect(lookupsOf(placed.code)).toEqual([]);
+    expect(await reconcileJobs(placed.orderId)).toEqual([job]);
+  });
+
+  it('Mở lại dịch vụ thanh toán (Story 4.2): Đơn hủy theo Sự kiện chưa ghi nhận tiền nằm trong tập tra tới expires_at + 24 giờ; Đơn paid bị hủy thì không', async () => {
+    const sale = await newSale();
+    const unpaid = await placeOn(sale, 1);
+    const paidOrder = await placeOn(sale, 1);
+    await sendIpn(fakeIpnPayload(paidOrder.code, paidOrder.total)).expect(200);
+    await cancelEvent(sale.event.id);
+    const { rows } = await h.db.pool.query<{ now: Date }>('SELECT now() AS now');
+    const now = rows[0]!.now;
+
+    const ids = await reconcilableOrderIdsOf(h.db.orm, org.orgId, now);
+    expect(ids).toContain(unpaid.orderId);
+    expect(ids).not.toContain(paidOrder.orderId);
+    // Quá mốc cuối (expires_at + 24 giờ): chuỗi mốc đã hết, không tra nữa.
+    await elapse(unpaid.orderId, 25 * 3600);
+    expect(await reconcilableOrderIdsOf(h.db.orm, org.orgId, now)).not.toContain(unpaid.orderId);
   });
 });
 

@@ -25,7 +25,7 @@ import {
   buildTicketsEmail,
   ORDER_REJECTED_MESSAGE,
 } from '../../src/modules/ordering/buyer-email.js';
-import { markExpired, OrderPayments } from '../../src/modules/ordering/index.js';
+import { markExpired, ORDER_REVIEW_ITEMS, OrderPayments } from '../../src/modules/ordering/index.js';
 import { TicketsService } from '../../src/modules/ticketing/index.js';
 import { DATABASE, type Database } from '../../src/platform/db/index.js';
 import { EMAIL_TRANSPORT } from '../../src/platform/email/index.js';
@@ -290,6 +290,7 @@ describe('sendBuyerEmail (handler)', () => {
     db: h.db,
     email,
     tickets: h.app.get(TicketsService),
+    reviewItems: h.app.get(ORDER_REVIEW_ITEMS),
     webOrigin: TEST_WEB_ORIGIN,
   });
   const send = (payload: SendBuyerEmailPayload) => sendBuyerEmail(sender(), payload);

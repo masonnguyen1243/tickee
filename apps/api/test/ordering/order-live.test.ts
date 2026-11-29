@@ -330,7 +330,8 @@ describe('BuyerOrderView.buyerStatus', () => {
       ['pending', at, false, 'confirming'],
       ['pending', after, true, 'confirming'],
       ['expired', after, false, 'expired'],
-      ['expired', after, true, 'expired'],
+      // Story 7.1: Đơn hết hạn của Sự kiện đã hủy không mời đặt lại.
+      ['expired', after, true, 'event_cancelled'],
       ['paid', at, false, 'paid'],
       ['paid', at, true, 'event_cancelled'],
       ['review', at, false, 'under_review'],

@@ -45,9 +45,11 @@ export const JobQueue = {
   /**
    * Email cho Người mua của một Đơn (`ordering`, Story 3.8), payload `SendBuyerEmailPayload` (`{ kind, orderId }`, không
    * email, tên hay token). `tickets`: email Vé, enqueue trong `markPaid` khi Đơn chuyển `paid` (mọi nguồn); `orphan_sold_out`:
-   * tiền về muộn mà Hạng vé đã hết, enqueue ở nhánh `sold_out` của IPN. Enqueue bằng chính `tx` của thay đổi; id job suy
-   * cố định từ (`kind`, `orderId`) nên enqueue lặp không tạo job thứ hai trong khi dòng job cũ còn trong bảng của pg-boss
-   * (job đã xong bị xóa sau `deleteAfterSeconds` của queue, mặc định 7 ngày; sau đó enqueue lại sẽ tạo job mới).
+   * tiền về muộn mà Hạng vé đã hết, enqueue ở nhánh `sold_out` của IPN; `order_rejected` (Story 4.4); `event_cancelled`
+   * (Story 7.1): job gốc `ORDERING_EVENT_CANCELLED` và nhánh Sự kiện đã hủy của `markPaid`. Enqueue bằng chính `tx` của
+   * thay đổi; id job suy cố định từ (`kind`, `orderId`) nên enqueue lặp không tạo job thứ hai trong khi dòng job cũ còn
+   * trong bảng của pg-boss (job đã xong bị xóa sau `deleteAfterSeconds` của queue, mặc định 7 ngày; sau đó enqueue lại
+   * sẽ tạo job mới).
    */
   ORDERING_SEND_BUYER_EMAIL: 'ordering.send-buyer-email',
   /** Dead-letter của `ORDERING_SEND_BUYER_EMAIL`: job hết lượt retry được chép sang đây. */
@@ -61,6 +63,17 @@ export const JobQueue = {
   ORDERING_SEND_EVENT_CHANGE_EMAIL: 'ordering.send-event-change-email',
   /** Dead-letter của `ORDERING_SEND_EVENT_CHANGE_EMAIL`: job hết lượt retry được chép sang đây. */
   ORDERING_SEND_EVENT_CHANGE_EMAIL_DEAD_LETTER: 'ordering.send-event-change-email.dead-letter',
+  /**
+   * Job gốc sau khi hủy Sự kiện (`ordering`, Story 7.1), payload `EventCancelledPayload` (chỉ `{ eventId }`). Lệnh hủy
+   * (`flows.cancelEvent`) enqueue bằng chính `tx` hủy, id cố định theo Sự kiện (đã có thì không làm gì). Worker liệt kê
+   * mọi Đơn `cancel_reason = 'event_cancelled'` của Sự kiện lúc chạy rồi tạo cho mỗi Đơn một job
+   * `INTEGRATION_SHEET_ROW_CHANGED` và, nếu Đơn thuộc diện nhận, một email `event_cancelled` của
+   * `ORDERING_SEND_BUYER_EMAIL` (id cố định theo Đơn, nên chạy lại không gửi lặp). Không enqueue từng Đơn trong `tx` hủy
+   * để không kéo dài khóa của Sự kiện.
+   */
+  ORDERING_EVENT_CANCELLED: 'ordering.event-cancelled',
+  /** Dead-letter của `ORDERING_EVENT_CANCELLED`: job hết lượt retry (lỗi DB) được chép sang đây. */
+  ORDERING_EVENT_CANCELLED_DEAD_LETTER: 'ordering.event-cancelled.dead-letter',
   /**
    * Lưới an toàn hết hạn Đơn (`ordering`, Story 4.6-c, AD-4): job cron mỗi phút, chỉ vai worker lên lịch. Không payload,
    * không retry, không dead-letter: lượt kế làm lại. Mỗi lượt cho hết hạn (bằng chính hàm của `ORDERING_EXPIRE_ORDER`,
@@ -189,6 +202,13 @@ export const BuyerEmailKind = {
    * Đơn, liên hệ BTC để được hoàn tiền.
    */
   ORDER_REJECTED: 'order_rejected',
+  /**
+   * Sự kiện đã hủy (Story 7.1, Đơn `cancel_reason` `event_cancelled`), cho Đơn từng có Vé (kể cả Đơn 0đ) hoặc có tiền về:
+   * tên Sự kiện, mã Đơn, kênh liên hệ BTC; Đơn có `paid_amount` > 0 thêm số tiền đã trả và "BTC sẽ liên hệ hoàn tiền";
+   * Đơn có tiền về mà không có `paid_amount` chỉ thêm "BTC sẽ liên hệ hoàn tiền"; Đơn 0đ chỉ báo Vé không còn hiệu lực.
+   * Không có link Vé hay Mã QR vé.
+   */
+  EVENT_CANCELLED: 'event_cancelled',
 } as const;
 export type BuyerEmailKind = (typeof BuyerEmailKind)[keyof typeof BuyerEmailKind];
 export const buyerEmailKindSchema = z.enum(BuyerEmailKind);
@@ -206,6 +226,10 @@ export const SendEventChangeEmailPayload = z.object({
   userId: z.uuid().optional(),
 });
 export type SendEventChangeEmailPayload = z.infer<typeof SendEventChangeEmailPayload>;
+
+/** Payload của job gốc `ordering.event-cancelled` (Story 7.1): chỉ id Sự kiện vừa hủy, không PII. */
+export const EventCancelledPayload = z.object({ eventId: z.uuid() });
+export type EventCancelledPayload = z.infer<typeof EventCancelledPayload>;
 
 /** Payload của job `payment.service-resumed` (Story 4.2): chỉ id BTC vừa được mở lại dịch vụ thanh toán. */
 export const PaymentServiceResumedPayload = z.object({ organizationId: z.uuid() });

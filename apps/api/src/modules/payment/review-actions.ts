@@ -64,13 +64,24 @@ const isRefundOnly = (type: ReviewItemTypeValue) => REFUND_ONLY_REVIEW_ITEM_TYPE
 const isRejectedOrder = (order: ReviewActionOrderState | null) =>
   order?.status === OrderStatus.CANCELLED && order.cancelReason === OrderCancelReason.REJECTED;
 /**
- * "Đã hoàn tay" chỉ đóng mục, Đơn giữ nguyên: mục chỉ hoàn, hoặc mục `amount_mismatch`/`orphan` mà Đơn đã `paid` nhờ ghép
- * một giao dịch khác (Story 4.4-b; khoản của mục là khoản thừa, như Thanh toán trùng).
+ * Đơn đã đóng sau khi hủy Sự kiện hoặc đã hoàn (Story 7.1): `cancelled` (`event_cancelled`), hoặc `refunded` với mọi lý
+ * do. Mục `open` của Đơn này chỉ còn đóng được ("Đã hoàn tay", "Bỏ qua"); Đơn không đổi nữa.
  */
-const closesOnly = (state: ReviewActionState) => isRefundOnly(state.type) || state.order?.status === OrderStatus.PAID;
+const isClosedOrder = (order: ReviewActionOrderState | null) =>
+  (order?.status === OrderStatus.CANCELLED && order.cancelReason === OrderCancelReason.EVENT_CANCELLED) ||
+  order?.status === OrderStatus.REFUNDED;
+/**
+ * "Đã hoàn tay" chỉ đóng mục, Đơn giữ nguyên: mục chỉ hoàn; mục `amount_mismatch`/`orphan` mà Đơn đã `paid` nhờ ghép
+ * một giao dịch khác (Story 4.4-b; khoản của mục là khoản thừa, như Thanh toán trùng); hoặc mục mọi loại của Đơn đã đóng
+ * (`isClosedOrder`, Story 7.1).
+ */
+const closesOnly = (state: ReviewActionState) =>
+  isRefundOnly(state.type) || state.order?.status === OrderStatus.PAID || isClosedOrder(state.order);
 
 /**
  * Bảng thao tác (hàm thuần, `reporting` dùng cho `ReviewItemDetail.actions`), theo thứ tự hiện nút (đầu là nút primary):
+ * - mục `open` mọi loại gắn Đơn `cancelled` (`event_cancelled`) hoặc Đơn `refunded` (mọi lý do) → `refund`, `dismiss`,
+ *   cả hai chỉ đóng mục (Story 7.1; xét trước các luật theo Đơn bên dưới);
  * - mục `unmatched` `open` → `match`, `refund`, `dismiss` (Story 4.4-b);
  * - mục `event_cancelled`/`duplicate_payment` `open` → `refund`, `dismiss`;
  * - mục `amount_mismatch`/`orphan` `open`, Đơn `review` → `approve`, `reject`;
@@ -82,6 +93,7 @@ const closesOnly = (state: ReviewActionState) => isRefundOnly(state.type) || sta
  */
 export function reviewActionsFor(state: ReviewActionState): ReviewAction[] {
   if (state.status !== ReviewItemStatus.OPEN) return [];
+  if (isClosedOrder(state.order)) return [ReviewAction.REFUND, ReviewAction.DISMISS];
   if (state.type === ReviewItemType.UNMATCHED) return [ReviewAction.MATCH, ReviewAction.REFUND, ReviewAction.DISMISS];
   if (isRefundOnly(state.type)) return [ReviewAction.REFUND, ReviewAction.DISMISS];
   if (state.order?.status === OrderStatus.REVIEW) return [ReviewAction.APPROVE, ReviewAction.REJECT];
@@ -296,8 +308,8 @@ export class ReviewActionsService {
       }
       case ReviewAction.REFUND: {
         if (closesOnly(state)) {
-          // Mục chỉ hoàn, hoặc mục lệch tiền/mồ côi của Đơn đã `paid` nhờ ghép: chỉ đóng mục; Đơn (kể cả Đơn đã từ chối
-          // của mục khác), Vé, doanh thu giữ nguyên.
+          // Mục chỉ hoàn, mục lệch tiền/mồ côi của Đơn đã `paid` nhờ ghép, hoặc mục của Đơn đã đóng (hủy Sự kiện, đã
+          // hoàn; Story 7.1): chỉ đóng mục; Đơn (kể cả Đơn đã từ chối của mục khác), Vé, doanh thu giữ nguyên.
           await this.closeItem(tx, ctx, item, ReviewItemResolution.REFUNDED, null, 'review_item.refund');
           await this.notifyOrderUnchanged(tx, ctx, item);
         } else {

@@ -416,7 +416,7 @@ describe('Matrix: tiền về muộn', () => {
 });
 
 describe('Matrix: Sự kiện đã hủy', () => {
-  it('Đơn ở mọi trạng thái: pending/expired → review (nhả held nếu pending); paid/review/cancelled giữ nguyên; mỗi khoản một mục event_cancelled, kể cả khoản thứ hai cho cùng Đơn', async () => {
+  it('Story 7.1: pending/expired → cancelled (event_cancelled, nhả held nếu pending, email hủy); paid/review/cancelled giữ nguyên; mỗi khoản một mục event_cancelled, kể cả khoản thứ hai cho cùng Đơn', async () => {
     const sale = await saleOf([{ ...TIER_A, capacity: 20 }]);
     const tier = sale.tiers[0]!.id;
     const pending = await placeIn(sale, [2]);
@@ -430,7 +430,7 @@ describe('Matrix: Sự kiện đã hủy', () => {
       type: 'amount_mismatch',
       orderId: review.orderId,
     });
-    // Hủy Sự kiện (Story 7.1) đưa Đơn chờ sang `cancelled` và nhả chỗ; ở đây Đơn đã hết hạn rồi mới hủy.
+    // Đơn đã bị lệnh hủy Sự kiện chuyển (ở đây đặt tay, rồi mới đặt Sự kiện `cancelled` bằng SQL như các ca trên).
     const cancelled = await placeIn(sale, [1]);
     await expire(cancelled);
     await h.db.pool.query("UPDATE orders SET status = 'cancelled', cancel_reason = 'event_cancelled' WHERE id = $1", [
@@ -439,16 +439,21 @@ describe('Matrix: Sự kiện đã hủy', () => {
     expect(await inventory(h, tier)).toEqual({ capacity: 20, sold: 3, held: 2 });
     await setEvent(sale.event.id, CANCELLED);
 
-    const expectations: [Placed, string][] = [
-      [pending, 'review'],
-      [expired, 'review'],
-      [paidOrder, 'paid'],
-      [review, 'review'],
-      [cancelled, 'cancelled'],
+    const expectations: [Placed, string, string | null][] = [
+      [pending, 'cancelled', 'event_cancelled'],
+      [expired, 'cancelled', 'event_cancelled'],
+      [paidOrder, 'paid', null],
+      [review, 'review', null],
+      [cancelled, 'cancelled', 'event_cancelled'],
     ];
-    for (const [placed, status] of expectations) {
+    for (const [placed, status, cancelReason] of expectations) {
       await expectReviewItem(paid(placed), { branch: 'event_cancelled', type: 'event_cancelled', orderId: placed.orderId });
       expect(await orderState(h, placed.code), status).toMatchObject({ status, tickets: placed === paidOrder ? 3 : 0 });
+      const { rows } = await h.db.pool.query<{ cancel_reason: string | null }>(
+        'SELECT cancel_reason FROM orders WHERE id = $1',
+        [placed.orderId],
+      );
+      expect(rows[0]!.cancel_reason, status).toBe(cancelReason);
     }
     // Nhả held của Đơn pending; Vé đã bán giữ nguyên.
     expect(await inventory(h, tier)).toEqual({ capacity: 20, sold: 3, held: 0 });
@@ -457,12 +462,25 @@ describe('Matrix: Sự kiện đã hủy', () => {
       id: mismatchItem.id,
       status: 'open',
     });
+    // Email hủy (id cố định theo Đơn) cho Đơn vừa chuyển và Đơn đã `cancelled` `event_cancelled`; Đơn paid/review không đổi
+    // ở đây nên không có (job gốc của lệnh hủy lo các Đơn đó).
+    const boss = h.app.get<PgBoss>(BOSS);
+    for (const [placed, , cancelReason] of expectations) {
+      const jobs = await boss.findJobs(JobQueue.ORDERING_SEND_BUYER_EMAIL, {
+        data: { kind: 'event_cancelled', orderId: placed.orderId },
+      });
+      expect(jobs, placed.code).toHaveLength(cancelReason ? 1 : 0);
+    }
 
-    // Khoản trả thứ hai cho cùng Đơn (giờ đã review) → thêm một mục event_cancelled.
+    // Khoản trả thứ hai cho cùng Đơn (giờ đã `cancelled`) → thêm một mục event_cancelled, Đơn giữ nguyên, email không lặp.
     await expectReviewItem(paid(pending), { branch: 'event_cancelled', type: 'event_cancelled', orderId: pending.orderId });
+    expect(await orderState(h, pending.code)).toMatchObject({ status: 'cancelled', tickets: 0 });
     const items = await reviewItemsOf(h, { orderId: pending.orderId });
     expect(items.map((i) => i.type)).toEqual(['event_cancelled', 'event_cancelled']);
     expect(new Set(items.map((i) => i.payment_event_id)).size).toBe(2);
+    expect(
+      await boss.findJobs(JobQueue.ORDERING_SEND_BUYER_EMAIL, { data: { kind: 'event_cancelled', orderId: pending.orderId } }),
+    ).toHaveLength(1);
     expect(await auditCount(paidOrder.orderId)).toBe(1);
     await expectInvariants(h, sale.event.id);
   });

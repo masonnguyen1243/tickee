@@ -1,12 +1,13 @@
 import { Module } from '@nestjs/common';
 import { EventModule } from '../modules/event/index.js';
 import { SheetRevocationQueues } from '../modules/integration/index.js';
-import { EventChangeEmailQueues } from '../modules/ordering/index.js';
+import { EventCancelledQueues, EventChangeEmailQueues } from '../modules/ordering/index.js';
 import { SheetRowChangedQueues } from '../modules/ticketing/index.js';
 import { CheckerInviteAcceptanceController } from './checker-invite.controller.js';
 import { CheckersListController } from './checkers.controller.js';
 import { CheckinLookupController } from './checkin-lookup.controller.js';
 import { CheckinScanController } from './checkin-scan.controller.js';
+import { EventCancelController } from './event-cancel.controller.js';
 import { EventEditController } from './event-edit.controller.js';
 import { MemberRemovalController } from './member-removal.controller.js';
 import { TicketTypesController } from './ticket-types.controller.js';
@@ -22,19 +23,21 @@ import { TicketTypesController } from './ticket-types.controller.js';
  * cục từ `CheckinLookupLimitModule`). Danh sách CTV của Sự kiện (Story 5.6) ghép `checkin`, `event` và `identity` (tên,
  * email). `SheetRowChangedQueues` tạo queue `sheet_row_changed` (Story 6.5) mà hai luồng check-in enqueue vào. Xóa Admin
  * (Story 6.6) ghép `organizer`, `checkin` (thu hồi CTV) và `integration` (kết nối Google Sheets người đó cấp chuyển mất
- * quyền); `SheetRevocationQueues` tạo queue email mất quyền mà luồng này enqueue vào.
+ * quyền); `SheetRevocationQueues` tạo queue email mất quyền mà luồng này enqueue vào. Hủy Sự kiện (Story 7.1) ghép `event`,
+ * `ordering` và `ticketing`; `EventCancelledQueues` tạo queue job gốc `ordering.event-cancelled` mà lệnh hủy enqueue vào.
  */
 @Module({
   imports: [EventModule],
   controllers: [
     TicketTypesController,
     EventEditController,
+    EventCancelController,
     CheckerInviteAcceptanceController,
     CheckersListController,
     CheckinScanController,
     CheckinLookupController,
     MemberRemovalController,
   ],
-  providers: [EventChangeEmailQueues, SheetRowChangedQueues, SheetRevocationQueues],
+  providers: [EventChangeEmailQueues, EventCancelledQueues, SheetRowChangedQueues, SheetRevocationQueues],
 })
 export class FlowsModule {}

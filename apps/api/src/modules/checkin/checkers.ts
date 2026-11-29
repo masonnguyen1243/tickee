@@ -4,7 +4,7 @@ import { orgScope, type AccessContext, type CheckerStatus } from '../../platform
 import { audit, type AuditAction } from '../../platform/audit/index.js';
 import type { Database, DbExecutor, Tx } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
-import { lockEventForCheckerInvite } from '../event/index.js';
+import { eventCancelled, lockEventForCheckerInvite } from '../event/index.js';
 import { inviteActiveSql, type InviteEventState } from './invite-rule.js';
 import { hashCheckerInviteToken } from './invite-token.js';
 import { checkerInvites, checkers } from './schema.js';
@@ -150,7 +150,8 @@ const ACTION_RULES = {
  * "Thu hồi" (`revoke`) hoặc "Khôi phục" (`restore`) CTV `checkerId` của Sự kiện `eventId`, một transaction:
  * 1. khóa Sự kiện của BTC `FOR UPDATE` (`lockEventForCheckerInvite`; lạ, sai dạng, của BTC khác → `404 EVENT_NOT_FOUND`):
  *    hai lần bấm đồng thời xếp hàng, và chạy tuần tự với "Kết thúc";
- * 2. khôi phục khi Sự kiện đã kết thúc → `409 EVENT_ALREADY_ENDED`; thu hồi không bị chặn theo thời gian;
+ * 2. khôi phục khi Sự kiện đã hủy → `409 EVENT_CANCELLED` (Story 7.1, xét trước mọi kiểm khác), khi Sự kiện đã kết thúc
+ *    → `409 EVENT_ALREADY_ENDED`; thu hồi không bị chặn theo thời gian hay trạng thái Sự kiện;
  * 3. `UPDATE` có điều kiện trên `status` trong `orgScope` và `event_id`: thu hồi ghi `revoked` + người bấm + `now()`;
  *    khôi phục ghi `active` và xóa `revoked_*` (lịch sử ở audit);
  * 4. không dòng nào đổi: dòng đã ở trạng thái đích → xong, không ghi gì, không audit (lần bấm trước giữ người/lúc thu
@@ -168,6 +169,7 @@ export async function setCheckerStatus(
   const rule = ACTION_RULES[action];
   await db.transaction(async (tx) => {
     const event = await lockEventForCheckerInvite(tx, ctx, eventId);
+    if (action === CheckerAction.RESTORE && event.status === 'cancelled') throw eventCancelled();
     if (action === CheckerAction.RESTORE && event.ended) {
       throw new AppError(ErrorCode.EVENT_ALREADY_ENDED, 'Sự kiện đã kết thúc, không khôi phục được CTV.');
     }

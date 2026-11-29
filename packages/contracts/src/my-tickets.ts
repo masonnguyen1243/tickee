@@ -91,12 +91,13 @@ export type MyPendingOrderItem = z.infer<typeof MyPendingOrderItem>;
  * `awaiting_payment` | `confirming` | `under_review` | `cancelled_by_organizer` | `event_cancelled`, cộng Đơn `expired`
  * trong `EXPIRED_ORDER_VISIBLE_MINUTES` phút sau `expires_at`. `buyerStatus` cùng bảng với `BuyerOrderView` (nhận cả chuỗi
  * lạ từ máy chủ mới hơn bản web). Không lộ loại Cần xử lý hay số tiền lệch. `expiresAt` đếm ngược theo
- * `MyTicketsView.serverNow`; `organizer`: tên và kênh liên hệ BTC hiện tại.
+ * `MyTicketsView.serverNow`; `organizer`: tên và kênh liên hệ BTC hiện tại. `event.ended` (Story 7.1): cùng nghĩa
+ * `BuyerOrderView.event.ended`, đồng hồ DB đã quá `effective_end_at` lúc trả lời.
  */
 export const MyPendingOrder = z.object({
   code: z.string().regex(ORDER_CODE_PATTERN),
   buyerStatus: z.union([buyerOrderStatusSchema, z.string()]),
-  event: MyTicketEvent,
+  event: MyTicketEvent.extend({ ended: z.boolean() }),
   items: z.array(MyPendingOrderItem).min(1),
   totalAmount: z.number().int().min(0),
   expiresAt: EventDateTime,

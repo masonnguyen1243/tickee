@@ -11,7 +11,7 @@ import type { z } from 'zod';
 import { orgScope, type AccessContext } from '../../platform/access/index.js';
 import type { DbExecutor, Tx } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
-import { notFound, UUID } from './event.service.js';
+import { eventCancelled, notFound, UUID } from './event.service.js';
 import { events, ticketTypes } from './schema.js';
 
 /*
@@ -34,8 +34,10 @@ export function assertTicketTypeId(ticketTypeId: string): void {
 export type LockedEventRef = Pick<typeof events.$inferSelect, 'id' | 'status' | 'slug'>;
 
 /**
- * Khóa dòng Sự kiện của BTC (`FOR UPDATE`): mọi thao tác Hạng vé của cùng Sự kiện chạy tuần tự, kể cả thêm Hạng vé mới
- * (khóa tồn kho không chặn được dòng chưa có). Id lạ, sai dạng hoặc của BTC khác → `404 EVENT_NOT_FOUND`.
+ * Khóa dòng Sự kiện của BTC (`FOR UPDATE`) cho một lệnh ghi Hạng vé hoặc câu hỏi form mua: mọi thao tác Hạng vé của cùng
+ * Sự kiện chạy tuần tự, kể cả thêm Hạng vé mới (khóa tồn kho không chặn được dòng chưa có). Id lạ, sai dạng hoặc của BTC
+ * khác → `404 EVENT_NOT_FOUND`. Sự kiện đã hủy → `409 EVENT_CANCELLED` ngay sau khi khóa, trước mọi kiểm khác (Story 7.1:
+ * Sự kiện đã hủy chỉ đọc; câu `LAST_TICKET_TYPE` không còn chạy tới), nên dòng trả về không bao giờ `cancelled`.
  */
 export async function lockEventForTicketTypes(tx: Tx, ctx: AccessContext, eventId: string): Promise<LockedEventRef> {
   if (!UUID.test(eventId)) throw notFound();
@@ -45,6 +47,7 @@ export async function lockEventForTicketTypes(tx: Tx, ctx: AccessContext, eventI
     .where(and(orgScope(ctx)(events), eq(events.id, eventId)))
     .for('update');
   if (!row) throw notFound();
+  if (row.status === 'cancelled') throw eventCancelled();
   return row;
 }
 

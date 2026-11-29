@@ -247,6 +247,27 @@ export type EventPendingPaymentCount = z.infer<typeof EventPendingPaymentCount>;
 export const eventPendingPaymentCountApiPath = (organizationId: string, eventId: string): string =>
   `/orgs/${encodeURIComponent(organizationId)}/events/${encodeURIComponent(eventId)}/pending-payment-count`;
 
+/**
+ * `GET /v1/orgs/:orgId/events/:eventId/cancel-preview` (Story 7.1): số liệu cho `Dialog` "Hủy Sự kiện" nếu hủy lúc này.
+ * Chỉ đọc, không khóa, nên có thể lệch vài Đơn so với lúc bấm xác nhận.
+ * - `validTickets`: số Vé `valid` của Sự kiện (kể cả Vé đã check-in), tức số Vé sẽ bị vô hiệu.
+ * - `emailBuyers`: số `user_id` khác nhau của các Đơn sẽ nhận email hủy: Đơn `paid` (từng có Vé, kể cả Đơn 0đ) và Đơn
+ *   `review` (có tiền về).
+ */
+export const EventCancelPreview = z.object({
+  validTickets: z.number().int().nonnegative(),
+  emailBuyers: z.number().int().nonnegative(),
+});
+export type EventCancelPreview = z.infer<typeof EventCancelPreview>;
+
+/** Đường API (sau `/v1`) của `EventCancelPreview`. */
+export const eventCancelPreviewApiPath = (organizationId: string, eventId: string): string =>
+  `/orgs/${encodeURIComponent(organizationId)}/events/${encodeURIComponent(eventId)}/cancel-preview`;
+
+/** Đường API (sau `/v1`) của lệnh hủy Sự kiện (Story 7.1): `POST`, không body, trả `EventDetail`. */
+export const eventCancelApiPath = (organizationId: string, eventId: string): string =>
+  `/orgs/${encodeURIComponent(organizationId)}/events/${encodeURIComponent(eventId)}/cancel`;
+
 // `PublicEvent` (`GET /v1/events/:slug`) nằm ở `sellability.ts`: nó dùng schema Hạng vé, mà `ticket-type.ts` lại import
 // file này.
 

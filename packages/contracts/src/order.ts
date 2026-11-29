@@ -353,8 +353,8 @@ export type BuyerOrderPayment = z.infer<typeof BuyerOrderPayment>;
  * |---|---|---|
  * | `pending`, giờ máy chủ < `expires_at` | bất kỳ | `awaiting_payment` |
  * | `pending`, giờ máy chủ ≥ `expires_at` | bất kỳ | `confirming` |
- * | `expired` | bất kỳ | `expired` |
- * | `paid`/`review`/`cancelled`/`refunded` | đã hủy | `event_cancelled` |
+ * | `expired` | chưa hủy | `expired` |
+ * | `expired`/`paid`/`review`/`cancelled`/`refunded` | đã hủy | `event_cancelled` |
  * | `paid` | chưa hủy | `paid` |
  * | `review` | chưa hủy | `under_review` |
  * | `cancelled`/`refunded` | chưa hủy | `cancelled_by_organizer` |
@@ -403,6 +403,8 @@ export type BuyerOrderOrganizer = z.infer<typeof BuyerOrderOrganizer>;
  * - `tickets`: các Vé theo `seq` (kèm Mã QR vé và token link chia sẻ), chỉ khi `buyerStatus = paid` và
  *   `event.ended = false`; còn lại rỗng (máy chủ không ký Mã QR vé cho Sự kiện đã kết thúc, FR-24).
  * - `organizer`: tên và kênh liên hệ BTC hiện tại.
+ * - `moneyReceived` (Story 7.1): Tickee đã ghi nhận tiền về cho Đơn, tức `paid_amount` > 0 hoặc Đơn có mục Cần xử lý (Đơn
+ *   `review` không ghi `paid_amount`, AD-28). Đơn 0đ là `false`. Web dùng để thêm câu "BTC sẽ liên hệ hoàn tiền".
  */
 export const BuyerOrderView = z.object({
   code: z.string().regex(ORDER_CODE_PATTERN),
@@ -419,6 +421,7 @@ export const BuyerOrderView = z.object({
   payment: BuyerOrderPayment.nullable(),
   tickets: z.array(BuyerTicket),
   organizer: BuyerOrderOrganizer,
+  moneyReceived: z.boolean(),
 });
 export type BuyerOrderView = z.infer<typeof BuyerOrderView>;
 

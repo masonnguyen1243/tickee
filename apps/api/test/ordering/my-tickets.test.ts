@@ -174,7 +174,7 @@ describe('GET /v1/me/tickets', () => {
     expect(view.pending[1]).toEqual({
       code: olderPending.order.code,
       buyerStatus: 'awaiting_payment',
-      event: { name: 'Workshop cà phê', startsAt: olderPending.order.event.startsAt, venue: null },
+      event: { name: 'Workshop cà phê', startsAt: olderPending.order.event.startsAt, venue: null, ended: false },
       items: [{ name: 'Đơn nam', quantity: 2 }],
       totalAmount: 2 * PRICE,
       expiresAt: olderPending.order.expiresAt,

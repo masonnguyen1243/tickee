@@ -178,6 +178,7 @@ Các mục dưới đây bị reject trong triage của Epic 1 với lý do "ch�
   summary: `StatusNotice` chưa có id đối tượng (BTC/Sự kiện): khóa đóng banner trong `sessionStorage` và React key chỉ là `code:version`, nên story đầu tiên phát thông báo phạm vi `event` hoặc `dismissible: true` phải thêm id đối tượng vào hợp đồng và vào cả hai khóa.
   evidence: Review 02/11 (blind-hunter, edge-case-hunter), triage #5. Hôm nay chưa với tới: hai mã Closed Beta đều không đóng được và đều phạm vi `organization`, `version` là mốc thời gian theo BTC. Hai thông báo Sự kiện cùng mã + version sẽ trùng React key và đóng một cái ẩn luôn cái kia; khóa đóng còn dính sang BTC khác trong cùng tab.
 - Story nhận (21/11/2026, E4-8): 7.1. Notice Sự kiện đã hủy là thông báo phạm vi `event` đầu tiên; `reporting/notices.service.ts:146` đã có notice `dismissible`.
+- Đã xử lý (29/11/2026, 7.1-a): mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-6-6-mat-quyen-google-sheets-va-ket-noi-lai.md`. Bằng chứng: `apps/web/lib/reporting/status-notices.ts:225` (`statusNoticeDismissKey` thêm `eventId` vào khóa đóng, cũng là `key` React của banner). Notice Sự kiện đã hủy ("{n} Đơn cần hoàn tiền") là việc của 7.2.
 - source_spec: `_bmad-output/implementation-artifacts/spec-2-5-duyet-btc-vao-closed-beta.md`
   summary: `GET /v1/admin/organizations` (hàng duyệt Closed Beta) chưa phân trang; tab "Đã duyệt" tăng theo số BTC.
   evidence: Review 02/11, triage #9. Closed Beta chỉ vài chục BTC nên chưa thành vấn đề; thêm `limit` + cursor trước khi mở rộng ngoài Closed Beta.
@@ -352,6 +353,8 @@ Các mục dưới đây bị reject trong triage của Epic 1 với lý do "ch�
 
 - Sự kiện `cancelled` chỉ bị chặn sửa thông tin (`PATCH …/events/:eventId` → `409 EVENT_CANCELLED`); Hạng vé, câu hỏi form mua vé và `PATCH …/order-limit` vẫn ghi được, tab Hạng vé/Form mua vẫn sửa được. `form.service.ts:30` ghi "2.10/2.12 thêm guard" nhưng chưa có. Chưa ai gặp vì chưa có đường hủy Sự kiện — làm cùng Epic 7 (cùng mục khóa Sự kiện đã hoãn).
 - Story nhận (21/11/2026, E4-8): 7.1. Hủy Sự kiện là đường đầu tiên tạo Sự kiện `cancelled`; chặn sửa Hạng vé, form và giới hạn Đơn trong story đó.
+- Đã xử lý (29/11/2026, 7.1-a): phần api của mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-7-1-a-api-huy-su-kien.md`: mọi lệnh Hạng vé, câu hỏi form và `PATCH …/order-limit` của Sự kiện đã hủy → `409 EVENT_CANCELLED` ngay sau khi khóa dòng Sự kiện. Bằng chứng: `apps/api/src/modules/event/ticket-type.service.ts:50`, `apps/api/src/modules/event/event.service.ts:291`. Phần web (tab Hạng vé, Form mua, giới hạn Đơn chỉ đọc) còn mở.
+- Story nhận (29/11/2026, 7.1-a): 7.1-b. Phần web (tab Hạng vé, Form mua, giới hạn Đơn chỉ đọc khi Sự kiện đã hủy), Mason duyệt.
 
 - source_spec: none
   summary: Story 2.13-b — luồng "Đổi key Tingee": xác nhận lại, nhập key mới, chọn tài khoản; credential mới thành hiện hành, tài khoản của credential cũ gỡ mềm, credential cũ giữ (mã hóa), ipnKey không đổi; audit + email cảnh báo; key sai/Tingee lỗi giữ nguyên hiện trạng.
@@ -467,6 +470,8 @@ Các mục dưới đây bị reject trong triage của Epic 1 với lý do "ch�
   summary: Story 3.9/7.5. `BuyerTicket` chưa có `status`/`checkedInAt`, và `ticketsOfOrder` không lọc Vé `cancelled`. Khi đã có luồng hủy hoặc vô hiệu Vé, Vé đã hủy vẫn hiện thẻ với QR quét được.
   evidence: Review 3.3 (BH, EC) triage #11. Hiện chưa có đường nào đặt `tickets.status = 'cancelled'`. Story làm hủy Vé (7.1/7.5) hoặc hiển thị Vé (3.9: đã check-in hay đã hủy thì QR mờ .25 + badge) phải thêm `status` vào contract và render đúng.
 - Đã xử lý phần hiển thị (12/11/2026): `_bmad-output/implementation-artifacts/spec-3-9-ve-cua-toi-va-chi-tiet-ve.md`. "Vé của tôi" và Chi tiết Vé có `status` của Vé phía Người mua (`MyTicketStatus`: `valid` | `checked_in` | `cancelled`; Vé hủy hoặc Sự kiện hủy → `cancelled`) với badge Hợp lệ/Đã check-in/Đã hủy; Chi tiết Vé chỉ có Mã QR vé khi Vé chưa hủy, Sự kiện chưa hủy và chưa quá `effective_end_at` (máy chủ không ký trong các trường hợp còn lại). Còn lại cho 7.1/7.5: `BuyerTicket` (Trang Đơn) giữ nguyên dạng theo spec 3.9 và `ticketsOfOrder` vẫn không lọc Vé `cancelled`, nên luồng hủy Vé phải xử lý Trang Đơn.
+- Đã xử lý (29/11/2026, 7.1-a): phần 7.1 của mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-7-1-a-api-huy-su-kien.md`: Đơn của Sự kiện đã hủy có `buyerStatus` `event_cancelled`, Trang Đơn trả `tickets` rỗng. Bằng chứng: `apps/api/src/modules/ordering/order-view.ts:89`. Phần Vé `voided` trên Đơn `paid` còn mở.
+- Story nhận (29/11/2026, 7.1-a): 7.5. Phần Vé `voided` trên Đơn `paid` (Trang Đơn và "Vé của tôi"), Mason duyệt.
 - source_spec: `_bmad-output/implementation-artifacts/spec-3-3-dang-ky-su-kien-mien-phi-va-nhan-ve-ngay.md`
   summary: Story 3.7. Màn Thành công rung và chạy hiệu ứng trượt lên mỗi lần mount, kể cả khi tải lại hoặc mở lại Trang Đơn sau này. 3.7 nên chốt "khoảnh khắc" chỉ chạy khi Đơn vừa chuyển `paid` trong lúc đang xem, hoặc khi vừa từ Checkout sang.
   evidence: Review 3.3 (BH, EC) triage #15. `order-success.tsx` `useSuccessVibration` + `animate-ticket-rise` không có điều kiện. 3.3 không xử lý vì sửa phải thêm state, mà 3.7 sẽ dùng lại màn này cho chuyển trạng thái realtime.
@@ -548,15 +553,19 @@ Các mục dưới đây bị reject trong triage của Epic 1 với lý do "ch�
   summary: Trang Đơn đã có dữ liệu mà lần tải lại lỗi không phải lỗi mạng (401 phiên hết hạn, 5xx, body sai schema) thì vẫn hiện màn chờ cũ, không báo gì, và polling 2 giây cứ lỗi tiếp.
   evidence: Review 3.7 (EC) triage #29. `order-view.tsx` chỉ hiện banner lỗi khi `isError && !data`; hành vi này có từ 3.4 (polling 5 giây), 3.7 không đổi. Dòng mất mạng của 3.7 chỉ xét lỗi mạng (`isNetworkError`). Story nào chạm lại Trang Đơn hoặc dựng xử lý phiên hết hạn toàn cục thì thêm một dòng "Chưa cập nhật được" hoặc chuyển sang đăng nhập khi 401.
 - Story nhận (21/11/2026, E4-8): 7.1. 7.1 chạm lại Trang Đơn (trạng thái Sự kiện đã hủy).
+- Story nhận (29/11/2026, 7.1-a): 7.1-b. Story 7.1 tách đôi; mục này chỉ có phần web (Trang Đơn), Mason duyệt.
 - source_spec: `_bmad-output/implementation-artifacts/spec-3-7-trang-don-tu-chuyen-thanh-cong-theo-thoi-gian-thuc.md`
   summary: Story 7.1. Khi hủy Sự kiện, phát `order_changed` (`realtime.notify` trong chính `tx` hủy) cho mọi Đơn bị ảnh hưởng của Sự kiện, kể cả Đơn mà `status` không đổi; hoặc thêm một tín hiệu cấp Sự kiện mà bộ lọc của `GET /v1/me/orders/:code/live` cũng nhận.
   evidence: `buyerStatus` của Đơn `paid`/`review`/`cancelled`/`refunded` thành `event_cancelled` chỉ vì `events.status = 'cancelled'` (`ordering/buyer-status.ts`), không có CAS nào trên `orders` nên không có `order_changed`. Trang Đơn đang mở (đã `paid` hay `under_review`: không polling) sẽ đứng ở trạng thái cũ, vẫn hiện Mã QR vé, tới khi tải lại hoặc tab visible lại. Bộ lọc hiện tại ở `orders.controller.ts` › `live` chỉ nhận `order_changed` có `id` trùng Đơn.
 - Ghi thêm (12/11/2026, `_bmad-output/implementation-artifacts/spec-3-9-ve-cua-toi-va-chi-tiet-ve.md`): stream `GET /v1/me/tickets/live` của "Vé của tôi" cũng chỉ nhận `order_changed` (lọc theo tập id Đơn của người xem), nên Vé của Sự kiện vừa hủy vẫn hiện "Hợp lệ" trên danh sách đang mở tới lần tải sau (tab hiện lại, có mạng lại). Chi tiết Vé tải lại mỗi lần mở nên không bao giờ ký QR cho Sự kiện đã hủy. 7.1 phát tín hiệu thì cả hai trang tự đúng.
+- Đã xử lý (29/11/2026, 7.1-a): mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-7-1-a-api-huy-su-kien.md`: lệnh hủy phát `order_changed` cho mọi Đơn của Sự kiện (mọi trạng thái) bằng một câu `SELECT pg_notify(…) FROM orders` trong chính `tx` hủy; Trang Đơn và "Vé của tôi" đang mở đổi theo. Bằng chứng: `apps/api/src/modules/ordering/order-changed.ts:44`, `apps/api/src/flows/event-cancel.flow.ts:66`.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-3-8-email-ve-va-link-chia-se-ve.md`
   summary: Người mua đã trả tiền mà không có Vé vì lý do khác `sold_out` (mục Cần xử lý `orphan` `event_ended`/`event_locked`, `amount_mismatch`, `event_cancelled`) không nhận email nào; cần quyết có gửi email báo (vd. "BTC sẽ liên hệ") qua hàng đợi `ordering.send-buyer-email` hay để BTC tự liên hệ (Story 4.4/7.1).
   evidence: Review 3.8 (BH) triage #7. Có từ trước 3.8: AC 3.6 trong epics chỉ đòi email cho `sold_out`, 3.8 làm đúng phần đó. Các nhánh khác chỉ tạo `review_item`; Trang Đơn hiện `under_review` + kênh liên hệ BTC nhưng Người mua phải tự mở lại trang mới biết.
 - Story nhận (21/11/2026, E4-8): 7.1, chưa quyết. 7.1 chốt có gửi email báo Người mua hay để BTC tự liên hệ (retro Epic 4 C4).
+- Đã xử lý (29/11/2026, 7.1-a): phần `event_cancelled` của mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-7-1-a-api-huy-su-kien.md` (Quyết định 4): email hủy cho Đơn có Vé (kể cả 0đ) và Đơn có tiền về, kể cả tiền về sau khi hủy. Bằng chứng: `apps/api/src/modules/ordering/event-cancelled-jobs.ts:112`, `apps/api/src/modules/ordering/mark-paid.ts:193`.
+- Chấp nhận (29/11/2026, Mason duyệt ở 7.1-a): phần còn lại (mục `orphan` `event_ended`/`event_locked`, `amount_mismatch` khi Sự kiện chưa hủy) không gửi email: BTC tự liên hệ, Trang Đơn đã hiện "BTC đang kiểm tra" + kênh liên hệ (Quyết định 4 của spec 7.1-a).
 
 ## Deferred from: build of spec-3-10-bao-nguoi-mua-khi-doi-gio-hoac-dia-diem.md (2026-11-12)
 
@@ -583,6 +592,7 @@ Các mục dưới đây bị reject trong triage của Epic 1 với lý do "ch�
 - source_spec: `_bmad-output/implementation-artifacts/spec-3-11-tong-quan-su-kien-thay-don-dau-tien-ngay-lap-tuc.md`
   summary: Story 7.1. Chốt cách tính doanh thu trên Tổng quan sau khi hủy Sự kiện, và phát `event_orders_changed` khi hủy (cùng chỗ với `order_changed` của mục 7.1 ở phần 3.7 phía trên) để Tổng quan đang mở đổi theo.
   evidence: Spec 3.11 › Never: "Không đặt luật doanh thu riêng cho Sự kiện đã hủy (7.1 quyết)". Hiện `ordering.eventRevenueOf` cộng mọi Đơn `paid` bất kể Sự kiện đã hủy.
+- Đã xử lý (29/11/2026, 7.1-a): mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-7-1-a-api-huy-su-kien.md` (Quyết định 5): doanh thu Tổng quan giữ công thức `eventRevenueOf` (Đơn `paid`), nên về 0 sau khi hủy; tiền phải hoàn xem ở danh sách hoàn tiền (7.2). Lệnh hủy phát một `event_orders_changed` trong `tx`. Bằng chứng: `apps/api/src/modules/ordering/event-overview-read.ts:33`, `apps/api/src/modules/ordering/order-changed.ts:44`.
 - source_spec: `_bmad-output/implementation-artifacts/spec-3-11-tong-quan-su-kien-thay-don-dau-tien-ngay-lap-tuc.md`
   summary: `GET …/overview` đọc doanh thu và "Đơn gần đây" bằng hai câu độc lập (READ COMMITTED, chạy song song), nên một lần trả lời có thể lệch nhau đúng một Đơn vừa đổi giữa hai câu (vd. Đơn hiện "Đã thanh toán" mà "· n Đơn" chưa tăng). Tín hiệu của chính thay đổi đó làm web tải lại ngay sau, nên tự đúng. Nếu cần khớp tuyệt đối thì chạy cả ba câu trong một transaction `REPEATABLE READ READ ONLY`.
   evidence: `reporting/event-overview.service.ts` › `overview`. Chấp nhận ở 3.11 vì REST là sự thật và mỗi thay đổi đều kèm tín hiệu tải lại (AD-17).
@@ -657,6 +667,7 @@ Mỗi mục dưới đây có đúng một story nhận. Story nhận đọc m�
   summary: Story 4.4, 7.1, 7.2, 7.5 (C6). Mọi nơi mới ghi `orders.status` (4.4 "Từ chối" và "Duyệt tay phát Vé"; 7.1 hủy Sự kiện; 7.2 "Đã hoàn tay" → `refunded`) phải phát `order_changed` và `event_orders_changed` trong cùng `tx` (AD-17). Hiện việc này chỉ dựa vào quy ước. Cân nhắc hàm chung `transitionOrder(tx, …)` phát tín hiệu sẵn. Riêng 7.5: doanh thu Tổng quan phải bỏ Đơn có toàn bộ Vé `voided`.
   evidence: `eventRevenueOf` (`ordering/event-overview-read.ts:17-29`) cộng mọi Đơn `paid`, chưa biết Vé `voided`; `epics.md` Story 7.5. Các mục 4.4 (đóng `review_item` không đổi Đơn) và 7.1 (tín hiệu khi hủy) ở phần "build of spec-3-7" và "build of spec-3-11" là trường hợp riêng của mục này. Retro Epic 3 C6 (LOW).
 - Đã xử lý (21/11/2026, E4-8): phần 4.4 của mục ngay trên đã làm ở Story 4.4. Bằng chứng: `ordering/order-review.ts:63,92`, `payment/review-actions.ts:285,420`. Phần 7.1, 7.2, 7.5 vẫn mở.
+- Đã xử lý (29/11/2026, 7.1-a): phần 7.1 của mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-7-1-a-api-huy-su-kien.md`: lệnh hủy và nhánh Sự kiện đã hủy của `markPaid` phát `order_changed` + `event_orders_changed` trong cùng `tx`. Bằng chứng: `apps/api/src/modules/ordering/order-changed.ts:44`, `apps/api/src/modules/ordering/mark-paid.ts:193`. Không tạo hàm chung `transitionOrder` (spec 7.1-a › Never). Phần 7.2, 7.5 vẫn mở.
 - source_spec: `_bmad-output/implementation-artifacts/epic-3-retro-2026-11-12.md`
   summary: Story 5.8 (C2). Đo trong bài test tải: commit có `NOTIFY` bị Postgres tuần tự hóa, và một số transaction vẫn `NOTIFY` khi đang giữ khóa dòng `ticket_type_inventory`; 3.11 thêm một commit `NOTIFY` cho mỗi Đơn. Nếu nghẽn thì dời `NOTIFY` ra sau khóa nóng hoặc gom.
   evidence: `ordering/order-changed.ts:36-40` (đã cấm `NOTIFY` trong TX1 vì lý do này); `notifyOrderChanged` ở `mark-paid.ts:134,336`, `order-jobs.ts:117,142`, `payment-link.ts:251`; `announceOrderCreated` ở `orders.service.ts:161`. Spec 3.11 triage #2 chỉ xét round trip. Chưa đo trên PG 18. Retro Epic 3 C2 (MEDIUM, chưa đo).
@@ -757,10 +768,14 @@ Mason chọn tách ngày 13/11/2026: làm E3-2 trước (`spec-epic-3-e3-2-ket-t
 - source_spec: `_bmad-output/implementation-artifacts/spec-epic-3-e3-2-ket-thuc-va-link-dang-song.md`
   summary: Story 7.1. Khi có đường hủy Sự kiện, Đơn chưa có link của Sự kiện đã hủy bị chốt link E3-2 hết hạn `sales_paused` và Trang Đơn hiện "Sự kiện tạm ngừng bán. Bạn thử lại sau nhé." + "Về trang Sự kiện" (`buyerStatusOf` trả `expired`, không phải `event_cancelled`). 7.1 phải chọn câu cho Đơn `expired` của Sự kiện đã hủy (vd. ưu tiên `event_cancelled` hoặc kiểm `event.status` trước câu `SALES_PAUSED`).
   evidence: Review E3-2 #11 (BH, ECH). Hiện chưa xảy ra: không code nào đặt `events.status = 'cancelled'` (Story 7.1 backlog). `apps/web/app/(buyer)/orders/[code]/order-view.tsx` › `StatusBlock`.
+- Đã xử lý (29/11/2026, 7.1-a): phần api của mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-7-1-a-api-huy-su-kien.md`: `buyerStatusOf` trả `event_cancelled` cho Đơn `expired` của Sự kiện đã hủy, nên Trang Đơn không còn đi nhánh `SALES_PAUSED`. Bằng chứng: `apps/api/src/modules/ordering/buyer-status.ts:22`. Phần web (câu "BTC sẽ liên hệ hoàn tiền" chỉ khi `moneyReceived`) còn mở.
+- Story nhận (29/11/2026, 7.1-a): 7.1-b. Phần web: câu `StatusBlock` cho `event_cancelled` theo `moneyReceived`, Mason duyệt.
 - source_spec: `_bmad-output/implementation-artifacts/spec-epic-3-e3-2-ket-thuc-va-link-dang-song.md`
   summary: Thẻ Đơn ở "Vé của tôi" (`order-card` › `AwaitingPayment`) vẫn hiện đếm ngược + "Tiếp tục thanh toán" cho Đơn chờ tiền của Sự kiện đã kết thúc; nút dẫn tới Trang Đơn đang báo "Sự kiện đã kết thúc. Đơn này không thanh toán được nữa." Cần đổi thẻ theo `event.ended` cho cùng một câu ở mọi nơi.
   evidence: Review E3-2 #12 (BH, low). Spec E3-2 (Never) giữ nguyên `order-card`. `apps/web/components/tickee/order-card.tsx:48-56`.
 - Story nhận (21/11/2026, E4-8): 7.1. 7.1 chạm thẻ Đơn và Trang Đơn theo trạng thái Sự kiện.
+- Đã xử lý (29/11/2026, 7.1-a): phần api của mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-7-1-a-api-huy-su-kien.md`: `MyPendingOrder.event.ended`. Bằng chứng: `apps/api/src/modules/ordering/my-tickets.service.ts:231`. Trường này gần như luôn `false` vì `pendingOrders` đã lọc Sự kiện đã kết thúc (mục `story: 7.1-b` của spec 7.1-a). Phần web còn mở.
+- Story nhận (29/11/2026, 7.1-a): 7.1-b. Phần web của thẻ Đơn (chỉ còn ca danh sách cũ trên web), Mason duyệt.
 
 ## Deferred from: build Story 4.2, tách phạm vi (2026-11-13)
 
@@ -846,6 +861,7 @@ Spec 4.2 đầy đủ khoảng 5.500 token. Mason chọn tách ba ngày 13/11/20
   summary: Story 7.1/7.2. Đơn `review` chỉ có mục `event_cancelled` (tiền về sau khi Sự kiện bị hủy) giữ `review` sau khi BTC "Đã hoàn tay"/"Bỏ qua" mọi mục của nó, vì AD-3 không có `review → refunded` và 4.4-a chỉ đóng mục. Người mua thấy "BTC đang kiểm tra" mãi. Khi làm hủy Sự kiện, chốt chuyển Đơn này sang `cancelled` (`event_cancelled`) rồi `refunded`, hoặc để `flows.cancelEvent` chuyển cả Đơn `review`.
   evidence: Build 4.4-a. `payment/review-actions.ts` › `apply` (nhánh refund-only chỉ `closeItem`); test `review-actions.test.ts` "Sự kiện đã hủy: Đã hoàn tay đóng mục, Đơn giữ review". Hiện chưa xảy ra được: hủy Sự kiện là Story 7.1.
 - Story nhận (26/11/2026, E5-4): 7.1. Mason chốt Đơn `review` và Đơn `expired` có tiền về sau khi hủy chuyển `cancelled` (`event_cancelled`); mục của chúng chỉ đóng. AC 7.1, AD-3, AD-7, AD-28 đã ghi.
+- Đã xử lý (29/11/2026, 7.1-a): mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-7-1-a-api-huy-su-kien.md`: lệnh hủy chuyển Đơn `review` sang `cancelled` (`event_cancelled`); tiền về sau khi hủy cho Đơn `pending`/`expired` → `cancelled` (`event_cancelled`) thay cho `review`; mục `open` của Đơn `cancelled` (`event_cancelled`) hoặc `refunded` chỉ còn "Đã hoàn tay"/"Bỏ qua", cả hai chỉ đóng mục. Bằng chứng: `apps/api/src/modules/ordering/event-cancel.ts:36`, `apps/api/src/modules/ordering/mark-paid.ts:195`, `apps/api/src/modules/payment/review-actions.ts:96`.
 
 ## Deferred from: code review of spec-4-4-b-ghep-voi-don.md (2026-11-16)
 
@@ -1190,6 +1206,7 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   summary: Sự kiện đã hủy thì tab Check-in hiện badge "Đã hết hạn" kèm "Hết hạn lúc <thời điểm còn ở tương lai>": `GET …/checker-invite` chỉ đặt `active:false`, `expiresAt` vẫn là `LEAST(expires_at, effective_end_at)`. Cần câu chữ riêng (vd. "Hết hiệu lực vì Sự kiện đã hủy") hoặc ẩn thời điểm.
   evidence: Review 5.1 (Blind Hunter BH1, low). `apps/api/src/modules/checkin/checker-invite.service.ts` (`latest`), `apps/web/lib/checkin/invite-view.ts` (`checkerInviteView`). Hiện chưa route nào đặt `events.status='cancelled'`, nên người dùng chưa gặp; luồng hủy Sự kiện của 7.1 sẽ làm nó xảy ra (7.1 cũng chặn sửa link mời CTV sau khi hủy).
   story: 7.1
+- Story nhận (29/11/2026, 7.1-a): 7.1-b. Story 7.1 tách đôi; mục này chỉ có phần web (badge link mời "Hết hiệu lực"), Mason duyệt.
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-1-link-moi-ctv-va-tab-check-in.md`
   summary: Luật "link mời CTV còn hiệu lực" (chưa thu hồi, `now()` trước `LEAST(expires_at, effective_end_at)`, Sự kiện chưa hủy và chưa bấm "Kết thúc") đang nằm một phần trong SQL, một phần trong JS của `CheckerInviteService.latest`. `flows.acceptCheckerInvite` của 5.2 phải dùng đúng luật này: tách một hàm dùng chung để badge ở tab Check-in và việc nhận lời mời không lệch nhau.
   evidence: Review 5.1 (Blind Hunter BH13, low). Hiện chỉ một nơi dùng nên chưa tách; 5.2 là nơi thứ hai.
@@ -1201,6 +1218,7 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   story: E2-8
 - Gặp lại (28/11/2026, E4-10): hai lượt `pnpm test:e2e` của lượt tách file (trước và sau patch review) đều 1437 xanh, 1 đỏ ở ca này (android-chromium, dòng 376); mỗi lần chạy lại riêng spec `--repeat-each=3`: 108/108 xanh. E4-10 không chạm code ảnh Sự kiện.
 - Gặp lại (28/11/2026, E6-4): `pnpm test:e2e` của E6-4 1443 xanh, 1 đỏ ở ca này (android-chromium, dòng 376: `puts` rỗng). Chạy lại riêng `NEXT_PUBLIC_API_BASE_URL=http://localhost:3001 npx playwright test e2e/event-image.spec.ts:346 --repeat-each=5` (trong `apps/web`, 10 lượt trên hai project): 9 xanh, 1 đỏ (android-chromium). E6-4 không chạm code ảnh Sự kiện.
+- Gặp lại (29/11/2026, 7.1-a): `pnpm test:e2e` của 7.1-a 1445 xanh, 1 đỏ ở ca này (android-chromium, dòng 376: `puts` rỗng). Chạy lại riêng trong `apps/web` `npx playwright test e2e/event-image.spec.ts:346 --project=android-chromium`: 8/8 đỏ; chạy cả hai project (không lọc `--project`): 3/3 lượt xanh. Lượt e2e đầy đủ ở vòng 1 của 7.1-a: 1446 xanh. 7.1-a không chạm code hay test ảnh Sự kiện (file test chạm lần cuối ở `4aec00a`).
 
 ## Deferred from: tách phạm vi Story 5.2 khi build (2026-11-23)
 
@@ -1221,6 +1239,8 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   summary: Route CTV (`PermissionGuard` nhánh Sự kiện, `GET /v1/checkin/events/:eventId`) vẫn cho CTV `active` vào khi Sự kiện đã hủy, và `CheckinEvent` không có trạng thái để Màn quét biết. Khi làm hủy Sự kiện, quyết route CTV trả gì (vd. màn hết quyền hay đỏ `CANCELLED` ở lượt quét) và thêm trạng thái vào response nếu cần.
   evidence: Review 5.2-a (Blind Hunter BH12, low). Hiện chưa route nào đặt `events.status='cancelled'`; 5.6 chỉ nhận ca quá `effective_end_at` (`EVENT_ENDED`).
   story: 7.1
+- Đã xử lý (29/11/2026, 7.1-a): phần api của mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-7-1-a-api-huy-su-kien.md` (Quyết định 3): CTV `active` gọi route `/v1/checkin/events/:eventId/…` của Sự kiện đã hủy → `403 CHECKIN_EVENT_CANCELLED`, xét trước `EVENT_ENDED`; Owner/Admin vẫn vào, quét ra `invalid CANCELLED`; không thêm trạng thái vào `CheckinEvent`. Bằng chứng: `apps/api/src/platform/access/permission.guard.ts:133`. Phần web (màn hết quyền của Màn quét) còn mở.
+- Story nhận (29/11/2026, 7.1-a): 7.1-b. Phần web: màn hết quyền của Màn quét cho `CHECKIN_EVENT_CANCELLED`, Mason duyệt.
 
 ## Deferred from: tách phạm vi Story 5.3 khi build (2026-11-23)
 
@@ -1259,6 +1279,8 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   summary: Sự kiện `cancelled` đã quá `effective_end_at` (hoặc đã bấm "Kết thúc") lệch luật "đã kết thúc" giữa web và api ở hai chỗ. (1) Tab Check-in: `isEventEnded` của web trả `false` cho `cancelled`, nên "Khôi phục" CTV vẫn bật, trong khi `checkinEnded` của api bỏ qua `status` và trả `409 EVENT_ALREADY_ENDED`; bấm lần nào cũng 409, toast "Đã tải lại" mà nút vẫn bật. (2) Route CTV: guard trả `403 EVENT_ENDED`, nên Màn quét hiện "Sự kiện đã kết thúc." cho Sự kiện thực ra đã hủy. Khi làm hủy Sự kiện, chốt luật khôi phục CTV và câu màn hết quyền cho Sự kiện đã hủy (thêm lý do "Sự kiện đã hủy" cho nút, hoặc mã/câu riêng ở guard).
   evidence: Review 5.6 (Verification Gap VG-O1, Blind Hunter BH1, Edge Case Hunter EC6, EC8; low). `apps/web/app/(dashboard)/btc/[orgId]/su-kien/event-status.ts:25` (`isEventEnded` chỉ tính `published`/`hidden`), `apps/web/app/(dashboard)/btc/[orgId]/su-kien/[eventId]/checker-list.tsx` (`eventEnded`), `apps/api/src/modules/checkin/checkers.ts` (`setCheckerStatus`), `apps/api/src/platform/access/permission.guard.ts` (`eventRoute`). Chưa route nào ghi `events.status='cancelled'`, nên người dùng chưa gặp; cùng chủ đề với mục "Route CTV … vẫn cho CTV `active` vào khi Sự kiện đã hủy" (story 7.1).
   story: 7.1
+- Đã xử lý (29/11/2026, 7.1-a): phần api của mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-7-1-a-api-huy-su-kien.md`: "Khôi phục" CTV của Sự kiện đã hủy → `409 EVENT_CANCELLED`, xét trước `EVENT_ALREADY_ENDED`; route CTV trả `403 CHECKIN_EVENT_CANCELLED` trước `EVENT_ENDED`. Bằng chứng: `apps/api/src/modules/checkin/checkers.ts:172`, `apps/api/src/platform/access/permission.guard.ts:133`. Phần web (nút "Khôi phục" tắt kèm lý do, câu Màn quét) còn mở.
+- Story nhận (29/11/2026, 7.1-a): 7.1-b. Phần web: nút "Khôi phục" tắt kèm lý do "Sự kiện đã hủy" và câu Màn quét, Mason duyệt.
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-6-thu-hoi-khoi-phuc-ctv-va-het-quyen.md`
   summary: Unit test web `apps/web/test/dependency-rules.test.ts` › "mã nguồn thật không vi phạm" chập chờn: chạy dependency-cruiser bằng process con trong hạn mặc định 5 giây của Vitest, nên quá hạn khi máy đang bận (vd. build web và e2e chạy cùng lúc). Sửa: đặt `testTimeout` riêng cho ca này (vd. 30 giây) như các test gọi process con khác.
   evidence: Kiểm chứng 5.6 (25/11/2026): chạy `pnpm --filter @tickee/web test` 3 lần trong lúc build web và e2e chạy nền, fail 1 lần với "Test timed out in 5000ms" ở `dependency-rules.test.ts:16`; hai lần còn lại 469/469. `pnpm lint:deps` (cùng luật) pass. Story 5.6 không chạm file này; test có từ 4.7-f (`60e42df`).
@@ -1270,6 +1292,7 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   summary: Hủy Sự kiện chuyển Vé `valid` (kể cả đã check-in) sang `cancelled` thì phải phát `event_checkins_changed` cho Sự kiện trong cùng tx, vì tab Check-in và đỉnh Màn quét đang nối SSE không polling, nên giữ số k/N cũ tới lần check-in kế tiếp (mà Sự kiện đã hủy thì không còn check-in).
   evidence: Review 5.7 (Blind Hunter BH1, Edge Case Hunter EC1, low). Chỉ `apps/api/src/modules/ticketing/check-in.ts` (`checkIn`) phát `event_checkins_changed`; stream `GET /v1/checkin/events/:eventId/live` (`checkin/checkin-event.controller.ts`) chỉ lọc topic này; `effectivePollInterval` (`apps/web/lib/realtime/live-signal.ts`) tắt polling khi đã nối.
   story: 7.1
+- Đã xử lý (29/11/2026, 7.1-a): mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-7-1-a-api-huy-su-kien.md`: lệnh hủy phát một `event_checkins_changed` trong `tx` hủy. Bằng chứng: `apps/api/src/flows/event-cancel.flow.ts:67`.
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-7-theo-doi-check-in-realtime.md`
   summary: Vô hiệu Vé đã phát (`voided`) phải phát `event_checkins_changed` cho Sự kiện trong cùng tx, để tab Check-in và đỉnh Màn quét đang nối SSE trừ Vé đó khỏi k/N ngay, không chờ lần check-in kế tiếp.
   evidence: Review 5.7 (Blind Hunter BH1, Edge Case Hunter EC1, low). Cùng bằng chứng với mục 7.1 ngay trên; `CheckinEvent` chỉ đếm Vé `valid`.
@@ -1392,3 +1415,18 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   summary: E2E `apps/web/e2e/payout-account.spec.ts:752` › "hủy liên kết tài khoản cuối làm mới trạng thái bán của Sự kiện (Story 4.2-c): về trang chủ BTC thì đọc lại" chập chờn trên `ios-webkit`: hết hạn 30 giây.
   evidence: Kiểm chứng 6.4 (27/11/2026, `spec-6-4-ket-noi-google-sheets.md:240`): cả bộ e2e 1.423 xanh, 1 đỏ ở ca này; chạy lại riêng 11 lần: 10/11 xanh; cả spec 72/72 xanh. 6.4 không chạm trang Tài khoản nhận tiền hay trang chủ BTC. File chạm lần cuối ở `fad7465`.
   story: E2-8
+
+## Deferred from: build of spec-7-1-a-api-huy-su-kien.md (2026-11-29)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-7-1-a-api-huy-su-kien.md`
+  summary: Story 7.1-b, phần web của Hủy Sự kiện: nút "Hủy Sự kiện" và `Dialog` gõ đúng tên (gọi `GET …/cancel-preview`) ở tab Cài đặt; tab Hạng vé, Form mua, giới hạn Đơn chỉ đọc (kèm điều kiện E4-10 F3 tách `ticket-types-editor.tsx`/`purchase-form-editor.tsx`); tab Check-in ("Khôi phục" tắt kèm lý do, badge link mời "Hết hiệu lực"); màn hết quyền Màn quét cho mã `CHECKIN_EVENT_CANCELLED`; Trang Đơn (câu `event_cancelled` theo `moneyReceived`, dòng "Chưa cập nhật được"); thẻ Đơn của Sự kiện đã kết thúc (`event.ended`); câu xác nhận "Đã hoàn tay" theo `cancelReason`; e2e.
+  evidence: Build 7.1 (29/11/2026): spec gộp đo 27.330 ký tự, vượt ngưỡng 24.000; Mason chọn tách như 5.2-a/b và 5.3-a/b. 7.1-a làm API và contracts (cả `moneyReceived`, `MyPendingOrder.event.ended`, `ReviewItemDetail.order.cancelReason`, `EventCancelPreview`, mã 403 CTV) để 7.1-b chỉ chạm web. Các mục hoãn chỉ có phần web (Story nhận 7.1) vẫn mở cho 7.1-b; danh sách ở `spec-7-1-a-api-huy-su-kien.md` › Boundaries & Constraints › Never.
+  story: 7.1-b
+- source_spec: `_bmad-output/implementation-artifacts/spec-7-1-a-api-huy-su-kien.md`
+  summary: Story 7.2. Khi Đơn `cancelled`(`event_cancelled`) chuyển `refunded` ("Đã hoàn tay" phần 1), hoặc mọi mục của Đơn đã đóng, người mua vẫn được báo "BTC sẽ liên hệ hoàn tiền": `BuyerOrderView.moneyReceived` vẫn `true` (nghĩa là "đã từng có tiền về"), `buyerStatus` vẫn `event_cancelled` (web không thấy `refunded`), và handler email `event_cancelled` không xét Đơn `refunded` khi job gửi muộn hay retry SMTP.
+  evidence: Review 7.1-a lượt 1, Triage #10 và #13 (BH). `apps/api/src/modules/ordering/order-view.ts` (`moneyReceived`), `apps/api/src/modules/ordering/buyer-email-jobs.ts` (nhánh `EVENT_CANCELLED` chỉ xét `cancel_reason`), `apps/api/src/modules/ordering/buyer-status.ts`. 7.1-a chưa có đường `cancelled`(`event_cancelled`) → `refunded`, nên chưa xảy ra. 7.2 chốt câu chữ cho Đơn đã hoàn (vd. thêm trạng thái hay cờ "đã hoàn" cho web, handler email bỏ qua Đơn `refunded`).
+  story: 7.2
+- source_spec: `_bmad-output/implementation-artifacts/spec-7-1-a-api-huy-su-kien.md`
+  summary: Story 7.1-b. `MyPendingOrder.event.ended` (7.1-a) gần như luôn `false`, vì `GET /v1/me/tickets` › `pendingOrders` đã lọc bỏ Đơn chờ của Sự kiện đã kết thúc. Mục hoãn "Thẻ Đơn ở 'Vé của tôi' (`order-card` › `AwaitingPayment`)…" chỉ còn ca danh sách cũ trên web (trang mở qua mốc kết thúc mà chưa tải lại). 7.1-b chốt cách xử lý ca đó (tính theo `startsAt`/đồng hồ trên web, tải lại khi qua mốc, hay chấp nhận) và có giữ trường này không.
+  evidence: Review 7.1-a lượt 1, Triage #20 (EC). `apps/api/src/modules/ordering/my-tickets.service.ts:197-200` (`open` lọc `!event.ended`). Trường đúng như khối frozen của spec 7.1-a, nên không bỏ ở 7.1-a.
+  story: 7.1-b

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   firstCheckAt,
+  isUnpaidEventCancelled,
   nextCheckAt,
   RECONCILE_MAX_FAILURES,
   RECONCILE_RETRY_DELAYS_MS,
@@ -12,7 +13,8 @@ import {
 
 /*
  * Story 4.1: lịch tra của Đối soát bù là hàm thuần của trạng thái Đơn, `payment_link_attempt_at`, `expires_at` và đồng hồ
- * DB (truyền vào). Không cần DB.
+ * DB (truyền vào). Không cần DB. Story 7.1: Đơn mà lệnh hủy Sự kiện chuyển từ `pending` sang `cancelled` khi chưa ghi nhận
+ * tiền (`unpaidEventCancelled`) tra theo lịch của Đơn `pending`.
  */
 
 const MIN = 60_000;
@@ -21,8 +23,10 @@ const attemptAt = new Date('2026-11-13T03:00:00.123Z');
 /** Sau TX2: `expires_at` = lượt + 15 phút. */
 const expiresAt = new Date(attemptAt.getTime() + 15 * MIN);
 const at = (base: Date, ms: number) => new Date(base.getTime() + ms);
-const pending: ReconcileSchedule = { status: 'pending', attemptAt, expiresAt };
-const expired: ReconcileSchedule = { status: 'expired', attemptAt, expiresAt };
+const pending: ReconcileSchedule = { status: 'pending', unpaidEventCancelled: false, attemptAt, expiresAt };
+const expired: ReconcileSchedule = { status: 'expired', unpaidEventCancelled: false, attemptAt, expiresAt };
+/** Story 7.1: Đơn `pending` có link bị lệnh hủy Sự kiện chuyển `cancelled` (`event_cancelled`), chưa ghi nhận tiền. */
+const cancelledUnpaid: ReconcileSchedule = { status: 'cancelled', unpaidEventCancelled: true, attemptAt, expiresAt };
 
 describe('reconcileCheckpoints', () => {
   it('pending: lượt + 2, + 5, + 10 phút, expires_at, rồi expires_at + 30 phút, + 2 giờ, + 24 giờ', () => {
@@ -43,12 +47,40 @@ describe('reconcileCheckpoints', () => {
 
   it('Đơn không còn chờ tiền (paid, review, cancelled, refunded) → không mốc nào', () => {
     for (const status of ['paid', 'review', 'cancelled', 'refunded'] as const) {
-      expect(reconcileCheckpoints({ status, attemptAt, expiresAt }), status).toEqual([]);
+      expect(reconcileCheckpoints({ status, unpaidEventCancelled: false, attemptAt, expiresAt }), status).toEqual([]);
     }
   });
 
+  it('Story 7.1: Đơn cancelled theo Sự kiện chưa ghi nhận tiền → cùng chuỗi mốc với Đơn pending', () => {
+    expect(reconcileCheckpoints(cancelledUnpaid)).toEqual(reconcileCheckpoints(pending));
+  });
+
   it('thiếu payment_link_attempt_at (không xảy ra sau TX2) → chỉ các mốc theo expires_at', () => {
-    expect(reconcileCheckpoints({ status: 'pending', attemptAt: null, expiresAt })[0]).toEqual(expiresAt);
+    expect(reconcileCheckpoints({ status: 'pending', unpaidEventCancelled: false, attemptAt: null, expiresAt })[0]).toEqual(
+      expiresAt,
+    );
+  });
+});
+
+describe('isUnpaidEventCancelled (Story 7.1)', () => {
+  const base = {
+    status: 'cancelled',
+    cancelReason: 'event_cancelled',
+    paidAt: null,
+    paymentLink: 'https://pay.example/x',
+  } as const;
+
+  it('cancelled + event_cancelled + chưa có paid_at + có link → true', () => {
+    expect(isUnpaidEventCancelled(base)).toBe(true);
+  });
+
+  it('thiếu một điều kiện → false: Đơn paid bị hủy (có paid_at), lý do rejected, chưa từng có link, trạng thái khác', () => {
+    expect(isUnpaidEventCancelled({ ...base, paidAt: new Date() })).toBe(false);
+    expect(isUnpaidEventCancelled({ ...base, cancelReason: 'rejected' })).toBe(false);
+    expect(isUnpaidEventCancelled({ ...base, paymentLink: null })).toBe(false);
+    for (const status of ['pending', 'expired', 'paid', 'review', 'refunded'] as const) {
+      expect(isUnpaidEventCancelled({ ...base, status }), status).toBe(false);
+    }
   });
 });
 
@@ -75,8 +107,16 @@ describe('nextCheckAt', () => {
     expect(nextCheckAt(pending, at(expiresAt, 25 * HOUR))).toBeNull();
   });
 
+  it('Story 7.1: Đơn cancelled theo Sự kiện chưa ghi nhận tiền → mốc sau link rồi mốc sau hết hạn, như pending', () => {
+    expect(nextCheckAt(cancelledUnpaid, attemptAt)).toEqual(at(attemptAt, 2 * MIN));
+    expect(nextCheckAt(cancelledUnpaid, at(attemptAt, 11 * MIN))).toEqual(expiresAt);
+    expect(nextCheckAt(cancelledUnpaid, at(expiresAt, 1))).toEqual(at(expiresAt, 30 * MIN));
+    expect(nextCheckAt(cancelledUnpaid, at(expiresAt, 24 * HOUR))).toBeNull();
+  });
+
   it('Đơn không còn chờ tiền → null', () => {
-    expect(nextCheckAt({ status: 'paid', attemptAt, expiresAt }, attemptAt)).toBeNull();
+    expect(nextCheckAt({ status: 'paid', unpaidEventCancelled: false, attemptAt, expiresAt }, attemptAt)).toBeNull();
+    expect(nextCheckAt({ ...cancelledUnpaid, unpaidEventCancelled: false }, attemptAt)).toBeNull();
   });
 });
 

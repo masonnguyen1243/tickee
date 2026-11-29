@@ -12,12 +12,13 @@ import { eventOpenForTickets, saleEventById } from '../event/index.js';
 import { organizerContactOf, payoutRecipientOf } from '../organizer/index.js';
 import type { TicketsService } from '../ticketing/index.js';
 import { buyerStatusOf } from './buyer-status.js';
+import type { OrderReviewItemReader } from './review-items-port.js';
 import { orderAnswers, orderItems, type orders } from './schema.js';
 
 /*
  * Read model `BuyerOrderView` của Trang Đơn: hàm thường (không phải provider Nest) nhận `db` của người gọi (ngoài
- * transaction hay trong `tx`) và `TicketsService` để đọc Vé. Người gọi: `OrdersService` (tạo Đơn, tra Đơn, thử lại
- * link).
+ * transaction hay trong `tx`), `TicketsService` để đọc Vé và cổng mục Cần xử lý của `payment` (`moneyReceived`, Story
+ * 7.1). Người gọi: `OrdersService` (tạo Đơn, tra Đơn, thử lại link).
  */
 
 type OrderRow = typeof orders.$inferSelect;
@@ -29,10 +30,16 @@ type OrderRow = typeof orders.$inferSelect;
  * Sự kiện (cùng đợt với các truy vấn khác), Sự kiện không còn dùng được cho Vé (`eventOpenForTickets`: đã hủy hay đã quá
  * `effective_end_at`, FR-24, AD-14) thì không đọc Vé, không ký gì. Đơn có phí kèm phần thanh toán (`paymentOf`, đọc
  * sau Sự kiện: Sự kiện đã kết thúc thì không trả checkout URL); `organizer` là tên và kênh liên hệ BTC hiện tại.
+ * `moneyReceived`: `paid_amount` > 0, hoặc Đơn có mục Cần xử lý (chỉ hỏi cổng khi `paid_amount` chưa đủ trả lời).
  */
-export async function buyerOrderView(db: DbExecutor, tickets: TicketsService, row: OrderRow): Promise<BuyerOrderView> {
+export async function buyerOrderView(
+  db: DbExecutor,
+  tickets: TicketsService,
+  reviewItems: OrderReviewItemReader,
+  row: OrderRow,
+): Promise<BuyerOrderView> {
   const eventRead = saleEventById(db, row.eventId);
-  const [items, answers, event, ownTickets, payment, organizer] = await Promise.all([
+  const [items, answers, event, ownTickets, payment, organizer, moneyReceived] = await Promise.all([
     db
       .select()
       .from(orderItems)
@@ -51,6 +58,7 @@ export async function buyerOrderView(db: DbExecutor, tickets: TicketsService, ro
     }),
     eventRead.then((saleEvent) => paymentOf(row, db, saleEvent.ended)),
     organizerContactOf(db, { organizationId: row.organizationId }),
+    (row.paidAmount ?? 0) > 0 || reviewItems.ordersWithReviewItems(db, [row.id]).then((ids) => ids.has(row.id)),
   ]);
   if (!organizer) throw new Error('Không đọc được BTC của Đơn');
   const now = new Date();
@@ -80,6 +88,7 @@ export async function buyerOrderView(db: DbExecutor, tickets: TicketsService, ro
     // Chỉ trả Vé khi `buyerStatus = paid`.
     tickets: buyerStatus === BuyerOrderStatus.PAID ? ownTickets : [],
     organizer,
+    moneyReceived,
   };
 }
 

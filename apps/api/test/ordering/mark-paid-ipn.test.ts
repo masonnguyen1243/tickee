@@ -192,11 +192,12 @@ describe('markPaid nguồn ipn: Đơn pending', () => {
     const cancelled = await pendingOrder();
     await setEvent(cancelled.eventId, `${ENDED}, ${CANCELLED}`);
     expect(await ipnPaid(cancelled.id, cancelled.total + 5)).toEqual({ outcome: 'event_cancelled' });
-    expect(await orderState(h, cancelled.code)).toMatchObject({ status: 'review', tickets: 0 });
+    // Story 7.1: Đơn pending của Sự kiện đã hủy → cancelled (event_cancelled), không phải review.
+    expect(await orderState(h, cancelled.code)).toMatchObject({ status: 'cancelled', tickets: 0 });
     expect(await inventory(h, cancelled.b)).toEqual({ capacity: 3, sold: 0, held: 0 });
     // Sự kiện đã hủy đứng trước Đơn không còn chờ tiền: khoản sau vẫn là event_cancelled.
     expect(await ipnPaid(cancelled.id, cancelled.total)).toEqual({ outcome: 'event_cancelled' });
-    expect((await orderState(h, cancelled.code)).status).toBe('review');
+    expect((await orderState(h, cancelled.code)).status).toBe('cancelled');
     await expectInvariants(h, cancelled.eventId);
 
     const mismatch = await pendingOrder();
@@ -296,7 +297,7 @@ describe('markPaid nguồn ipn: tiền về muộn cho Đơn expired', () => {
     }
   });
 
-  it('lệch tiền → mismatch (đứng trước tiền về muộn); Sự kiện hủy → event_cancelled; Đơn review', async () => {
+  it('lệch tiền → mismatch (đứng trước tiền về muộn), Đơn review; Sự kiện hủy → event_cancelled, Đơn cancelled', async () => {
     const mismatch = await expiredOrder();
     expect(await ipnPaid(mismatch.id, mismatch.total - 1)).toEqual({ outcome: 'mismatch' });
     expect(await orderState(h, mismatch.code)).toMatchObject({ status: 'review', tickets: 0 });
@@ -305,7 +306,8 @@ describe('markPaid nguồn ipn: tiền về muộn cho Đơn expired', () => {
     const cancelled = await expiredOrder();
     await setEvent(cancelled.eventId, CANCELLED);
     expect(await ipnPaid(cancelled.id, cancelled.total)).toEqual({ outcome: 'event_cancelled' });
-    expect(await orderState(h, cancelled.code)).toMatchObject({ status: 'review', tickets: 0 });
+    // Story 7.1: Đơn expired của Sự kiện đã hủy → cancelled (event_cancelled).
+    expect(await orderState(h, cancelled.code)).toMatchObject({ status: 'cancelled', tickets: 0 });
     expect(await inventory(h, cancelled.a)).toEqual({ capacity: 5, sold: 0, held: 0 });
     await expectInvariants(h, cancelled.eventId);
   });
@@ -408,8 +410,39 @@ describe('markPaid nguồn reconciliation (Story 4.1)', () => {
     const cancelled = await pendingOrder();
     await setEvent(cancelled.eventId, CANCELLED);
     expect(await reconciled(cancelled.id, cancelled.total)).toEqual({ outcome: 'event_cancelled' });
-    expect(await orderState(h, cancelled.code)).toMatchObject({ status: 'review', tickets: 0 });
+    expect(await orderState(h, cancelled.code)).toMatchObject({ status: 'cancelled', tickets: 0 });
     await expectInvariants(h, cancelled.eventId);
+  });
+
+  it('Story 7.1: Đơn cancelled (event_cancelled) chưa ghi nhận tiền và có link → bước 3: event_cancelled, Đơn giữ nguyên, email hủy; chưa từng có link hay đã có paid_at → already_settled', async () => {
+    const order = await expiredOrder();
+    await setEvent(order.eventId, CANCELLED);
+    const markCancelled = (set: string) =>
+      h.db.pool.query(`UPDATE orders SET status = 'cancelled', cancel_reason = 'event_cancelled'${set} WHERE id = $1`, [
+        order.id,
+      ]);
+
+    // Chưa từng có link (Tingee của file này từ chối tạo link): không có đơn Gateway để tra.
+    await markCancelled('');
+    expect(await reconciled(order.id, order.total)).toEqual({ outcome: 'already_settled' });
+    expect(await buyerEmails(order.id)).toEqual([]);
+
+    // Có link: Đơn lệnh hủy chuyển từ pending khi chưa ghi nhận tiền → không already_settled, đi bước 3.
+    await markCancelled(", payment_link = 'https://pay.example/link'");
+    expect(await reconciled(order.id, order.total)).toEqual({ outcome: 'event_cancelled' });
+    expect(await orderState(h, order.code)).toMatchObject({
+      status: 'cancelled',
+      paid_source: null,
+      paid_amount: null,
+      tickets: 0,
+    });
+    expect(await buyerEmails(order.id)).toEqual([{ kind: 'event_cancelled', orderId: order.id }]);
+
+    // Đơn paid bị hủy (có paid_at): khoản tiền đã ghi → already_settled.
+    await markCancelled(", paid_at = now(), paid_amount = total_amount, paid_source = 'ipn'");
+    expect(await reconciled(order.id, order.total)).toEqual({ outcome: 'already_settled' });
+    expect(await buyerEmails(order.id)).toHaveLength(1);
+    await expectInvariants(h, order.eventId);
   });
 });
 

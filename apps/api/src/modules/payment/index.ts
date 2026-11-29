@@ -18,6 +18,7 @@ export {
   type IpnOutcome,
   type IpnReviewItem,
 } from './ipn-processor.js';
+export { OrderReviewItemsModule, ordersWithReviewItems } from './order-review-items.js';
 export {
   PaymentJobsModule,
   PaymentModule,
