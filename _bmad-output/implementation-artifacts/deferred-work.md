@@ -1462,6 +1462,7 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
 - source_spec: `_bmad-output/implementation-artifacts/spec-7-3-nguoi-mua-bao-cao-su-kien.md`
   summary: Giới hạn theo IP của mọi bộ đếm (tạo Đơn, tra tay, OTP, báo cáo Sự kiện) HMAC nguyên địa chỉ IPv6, nên một máy đổi địa chỉ trong cùng /64 là lách được giới hạn theo IP; nên gom IP về khóa /64 (IPv6) trong lõi chung `platform/rate-limit` trước khi tính HMAC.
   evidence: Review 7.3 (Edge Case Hunter), Triage #11, medium. `ipHmac` của `ordering/order-rate-limit.ts`, `checkin/lookup-rate-limit.ts`, `identity/otp-rate-limit.ts`, `admin/event-reports.service.ts` đều `hmacHex(key, 'ip:' + ip)` với nguyên `req.ip`. Có từ trước 7.3; sửa một chỗ trong helper chung là đủ, đổi HMAC chỉ làm lệch các dòng còn trong cửa sổ đếm.
+  story: E4-4
 - source_spec: `_bmad-output/implementation-artifacts/spec-7-3-nguoi-mua-bao-cao-su-kien.md`
   summary: Story 7.6 (xóa tài khoản, rút đồng ý) phải xử lý `event_reports`: gỡ liên kết người báo cáo (`reporter_user_id`, `reporter_ip_hmac`) và ẩn danh `description` (đã trong `PII_COLUMNS.admin`); hiện `tickee_app` chỉ UPDATE được `status` và hai cột kia `NOT NULL`, nên 7.6 phải sửa `UPDATE_PROTECTED_COLUMNS` và cho phép NULL bằng migration.
   evidence: Review 7.3 Triage #12 (để 7.6 xét) và Quyết định 4 của spec 7.3 (Mason, 29/11/2026: giữ `reporter_ip_hmac`, 7.6 gỡ khi xóa tài khoản). Ràng buộc ở `apps/api/src/platform/db/grants.ts` (`public.event_reports`) và `apps/api/drizzle/0041_event_reports.sql`.
