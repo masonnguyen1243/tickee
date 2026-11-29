@@ -12,6 +12,10 @@ type Badge = { label: string; tone: StatusTone };
 
 export const CHECKER_INVITE_ACTIVE_BADGE: Badge = { label: 'Còn hạn', tone: 'success' };
 export const CHECKER_INVITE_EXPIRED_BADGE: Badge = { label: 'Đã hết hạn', tone: 'neutral' };
+/** Link của Sự kiện đã hủy (Story 7.1): hết hiệu lực ngay, không phải hết hạn theo giờ. */
+export const CHECKER_INVITE_VOID_BADGE: Badge = { label: 'Hết hiệu lực', tone: 'neutral' };
+/** Dòng thay cho "Hết hạn lúc …" khi Sự kiện đã hủy (mốc hạn của api có thể còn ở tương lai). */
+export const CHECKER_INVITE_VOID_CANCELLED = 'Link hết hiệu lực vì Sự kiện đã hủy.';
 
 /** Chưa có link nào cho Sự kiện. */
 export const NO_CHECKER_INVITE = 'Chưa có link mời';
@@ -29,6 +33,8 @@ export const COPY_INVITE_NO_TOKEN = 'Link đầy đủ chỉ hiện ngay sau khi
 export const COPY_INVITE_EXPIRED = 'Link đã hết hạn. Tạo link mới để có link gửi đi.';
 /** Link đã hết hạn, Sự kiện không còn cho tạo link (lý do nằm ở "Tạo link mới"). */
 export const COPY_INVITE_EXPIRED_FINAL = 'Link đã hết hạn.';
+/** Link hết hiệu lực vì Sự kiện đã hủy (Story 7.1; lý do nằm ở "Tạo link mới"). */
+export const COPY_INVITE_VOID = 'Link đã hết hiệu lực.';
 
 /** Hậu quả của "Tạo link mới" khi đang có link còn hạn (`ConfirmDialog`). */
 export const REPLACE_INVITE_CONSEQUENCES = 'Link cũ hết hiệu lực ngay. CTV đã nhận lời mời vẫn giữ quyền.';
@@ -47,7 +53,10 @@ export type CheckerInviteViewInput = {
 export type CheckerInviteView = {
   /** Badge trạng thái link; `null` khi chưa có link (hiện `NO_CHECKER_INVITE`). */
   badge: Badge | null;
-  /** "Hết hạn lúc HH:mm dd/MM/yyyy (giờ Việt Nam)"; `null` khi chưa có link. */
+  /**
+   * "Hết hạn lúc HH:mm dd/MM/yyyy (giờ Việt Nam)"; Sự kiện đã hủy → `CHECKER_INVITE_VOID_CANCELLED`; `null` khi chưa có
+   * link.
+   */
   expiry: string | null;
   /** Link còn hiệu lực theo cả api lẫn Sự kiện đang hiện (đã hủy/đã kết thúc thì hết). */
   active: boolean;
@@ -69,7 +78,8 @@ function createDisabledReason(status: EventStatus, ended: boolean): string | nul
 /**
  * Trạng thái hiển thị của link mời CTV. `active` của api (đồng hồ DB) là gốc; Sự kiện đang hiện đã hủy hoặc đã kết thúc
  * (vd. vừa bấm "Kết thúc" ở Cài đặt, dữ liệu link chưa tải lại) cũng làm link hết hiệu lực, và hạn hiển thị không vượt
- * `effectiveEndAt` của Sự kiện, như api tính.
+ * `effectiveEndAt` của Sự kiện, như api tính. Sự kiện đã hủy (Story 7.1): badge "Hết hiệu lực" và câu "Link hết hiệu
+ * lực vì Sự kiện đã hủy." thay cho thời điểm hết hạn (api giữ `expiresAt` cũ, có thể còn ở tương lai).
  */
 export function checkerInviteView({
   eventStatus,
@@ -89,7 +99,17 @@ export function checkerInviteView({
       confirmBeforeCreate: false,
     };
   }
-  const active = invite.active && eventStatus !== EventStatus.CANCELLED && !eventEnded;
+  if (eventStatus === EventStatus.CANCELLED) {
+    return {
+      badge: CHECKER_INVITE_VOID_BADGE,
+      expiry: CHECKER_INVITE_VOID_CANCELLED,
+      active: false,
+      createDisabledReason: createReason,
+      copyDisabledReason: COPY_INVITE_VOID,
+      confirmBeforeCreate: false,
+    };
+  }
+  const active = invite.active && !eventEnded;
   const expiresAt = Math.min(Date.parse(invite.expiresAt), Date.parse(effectiveEndAt));
   let copyReason: string | null = null;
   if (!active) copyReason = createReason ? COPY_INVITE_EXPIRED_FINAL : COPY_INVITE_EXPIRED;

@@ -7,7 +7,8 @@ import { mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
 /*
  * Form mua vé (Story 2.9): trình sửa dùng chung ở wizard bước 3 và tab "Form mua" — trường mặc định chỉ đọc, câu hỏi
  * riêng (Thêm/Sửa qua `Dialog`, Xóa qua `Dialog` nêu hậu quả, "Lên"/"Xuống"), phần xem trước; bước 4 hiện mục "Form
- * mua" bằng cùng phần xem trước. API giả có trạng thái như api thật (id câu hỏi và id phương án ổn định).
+ * mua" bằng cùng phần xem trước. API giả có trạng thái như api thật (id câu hỏi và id phương án ổn định). Story 7.1-b:
+ * Sự kiện đã hủy → tab "Form mua" là bản xem trước chỉ đọc; mọi lệnh ghi form trả 409 `EVENT_CANCELLED`.
  */
 
 const CONSENTED = '2026-10-29T01:02:03.000Z';
@@ -30,12 +31,14 @@ type Question = {
 };
 type Body = { label: string; kind: 'text' | 'choice'; required: boolean; options: { id?: string; label: string }[] };
 
-const event = () => ({
+type EventStatus = 'draft' | 'published' | 'cancelled';
+
+const event = (status: EventStatus = 'draft') => ({
   id: EVENT_ID,
   organizationId: ORG_ID,
   slug: 'giai-co-vua-mo-rong-a2b3',
   name: 'Giải cờ vua mở rộng',
-  status: 'draft',
+  status,
   startsAt: '2026-11-16T07:00:00+07:00',
   endsAt: '2026-11-16T17:00:00+07:00',
   effectiveEndAt: '2026-11-16T23:59:59+07:00',
@@ -89,9 +92,11 @@ async function openApi(
   page: Page,
   seeded: Question[] = [],
   intercept: (key: string) => Reply | undefined = () => undefined,
-): Promise<{ calls: Call[]; questions: Question[] }> {
+  initialStatus: EventStatus = 'draft',
+): Promise<{ calls: Call[]; questions: Question[]; state: { status: EventStatus } }> {
   await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED) });
   const questions = [...seeded];
+  const state = { status: initialStatus };
   let nextQuestion = seeded.length;
   /** Phương án mới: id `0b50`…`0b99`, không trùng id phương án của câu hỏi dựng sẵn. */
   let nextOption = 50;
@@ -140,8 +145,8 @@ async function openApi(
   const handlers: Record<string, Handler> = {
     [`GET /orgs/${ORG_ID}`]: () => organization({ role: 'admin' }),
     'GET /me/memberships': () => ({ status: 200, body: [{ organizationId: ORG_ID, name: ORG_NAME, role: 'admin' }] }),
-    [`GET /orgs/${ORG_ID}/events/${EVENT_ID}`]: () => ({ status: 200, body: event() }),
-    [`PATCH /orgs/${ORG_ID}/events/${EVENT_ID}`]: () => ({ status: 200, body: event() }),
+    [`GET /orgs/${ORG_ID}/events/${EVENT_ID}`]: () => ({ status: 200, body: event(state.status) }),
+    [`PATCH /orgs/${ORG_ID}/events/${EVENT_ID}`]: () => ({ status: 200, body: event(state.status) }),
     [`GET ${formPath}`]: () => ({ status: 200, body: { questions } }),
     [`POST ${formPath}/questions`]: (request) => {
       if (questions.length >= 20) return apiError(409, 'FORM_QUESTION_LIMIT_REACHED', { limit: 20 });
@@ -170,15 +175,22 @@ async function openApi(
     },
     ...perQuestion,
   };
+  // Story 7.1: Sự kiện đã hủy → mọi lệnh ghi form trả 409 `EVENT_CANCELLED` (câu của api).
+  const cancelledWrite = (key: string): Reply | undefined =>
+    state.status === 'cancelled' && !key.startsWith('GET ') && key.includes('/form')
+      ? { status: 409, body: { error: { code: 'EVENT_CANCELLED', message: EVENT_CANCELLED_MESSAGE, details: null } } }
+      : undefined;
   const intercepted = Object.fromEntries(
     Object.entries(handlers).map(([key, handler]): [string, Handler] => [
       key,
-      (request) => intercept(key) ?? handler(request),
+      (request) => intercept(key) ?? cancelledWrite(key) ?? handler(request),
     ]),
   );
   const calls = await mockOrganizerApi(page, intercepted);
-  return { calls, questions };
+  return { calls, questions, state };
 }
+
+const EVENT_CANCELLED_MESSAGE = 'Sự kiện đã hủy, không sửa được nữa.';
 
 const writes = (calls: Call[]) => calls.filter((c) => c.method !== 'GET');
 const formWrites = (calls: Call[]) => writes(calls).filter((c) => c.path.startsWith(formPath));
@@ -612,6 +624,63 @@ test('đủ 20 câu hỏi: "Thêm câu hỏi" tắt kèm lý do', async ({ page 
   await expect(rows(page)).toHaveCount(20);
   await expect(page.getByRole('button', { name: 'Thêm câu hỏi' })).toBeDisabled();
   await expect(page.getByText('Đã đủ 20 câu hỏi. Xóa bớt để thêm câu mới.')).toBeVisible();
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Story 7.1-b: Sự kiện đã hủy → tab "Form mua" chỉ đọc
+// ---------------------------------------------------------------------------------------------------------------
+
+const READ_ONLY_BANNER = 'Sự kiện đã hủy, không sửa được Form mua.';
+
+async function expectReadOnly(page: Page) {
+  await expect(page.getByText(READ_ONLY_BANNER)).toBeVisible();
+  const review = page.locator('[data-slot="purchase-form-review"]');
+  await expect(review.getByRole('heading', { name: 'Form mua' })).toBeVisible();
+  // Trình sửa không còn: không thêm/sửa/xóa/sắp thứ tự.
+  await expect(rows(page)).toHaveCount(0);
+  await expect(page.locator('[data-slot="purchase-form-read-only"]').getByRole('button')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Thêm câu hỏi' })).toHaveCount(0);
+}
+
+test('Sự kiện đã hủy: tab "Form mua" là banner + bản xem trước chỉ đọc đúng các câu hỏi; không gọi lệnh ghi nào', async ({
+  page,
+}) => {
+  const { calls } = await openApi(page, [level(0), club(1)], undefined, 'cancelled');
+  await page.goto(`${base}?tab=form-mua`);
+  await expectReadOnly(page);
+  const reviewFields = page.locator('[data-slot="purchase-form-review"] [data-slot="purchase-form-field"]');
+  await expect(reviewFields).toHaveCount(5);
+  expect(await fieldNames(reviewFields)).toEqual(['Tên', 'Số điện thoại', 'Email', 'Trình độ', 'Câu lạc bộ']);
+  expect(writes(calls)).toEqual([]);
+});
+
+test('thêm câu hỏi trên trang cũ (Sự kiện vừa bị hủy) → 409 EVENT_CANCELLED: Sự kiện tải lại, tab thành chỉ đọc', async ({
+  page,
+}) => {
+  const { calls, state } = await openApi(page, [club(0)], undefined, 'published');
+  await page.goto(`${base}?tab=form-mua`);
+  await expect(rows(page)).toHaveCount(1);
+  state.status = 'cancelled';
+  await page.getByRole('button', { name: 'Thêm câu hỏi' }).click();
+  await inDialog(page, 'Câu hỏi').fill('Size áo');
+  await dialog(page).getByRole('button', { name: 'Thêm', exact: true }).click();
+  await expectReadOnly(page);
+  await expect(dialog(page)).toHaveCount(0);
+  expect(formWrites(calls)).toHaveLength(1);
+});
+
+test('"Lên" trên trang cũ (Sự kiện vừa bị hủy) → 409 EVENT_CANCELLED: tab thành chỉ đọc, thứ tự giữ như server', async ({
+  page,
+}) => {
+  const { state } = await openApi(page, [level(0), club(1)], undefined, 'published');
+  await page.goto(`${base}?tab=form-mua`);
+  await expect(rows(page)).toHaveCount(2);
+  state.status = 'cancelled';
+  await page.getByRole('button', { name: 'Lên Câu lạc bộ' }).click();
+  await expectReadOnly(page);
+  expect(
+    await fieldNames(page.locator('[data-slot="purchase-form-review"] [data-slot="purchase-form-field"]')),
+  ).toEqual(['Tên', 'Số điện thoại', 'Email', 'Trình độ', 'Câu lạc bộ']);
 });
 
 test('320px: trình sửa, xem trước và Dialog không cuộn ngang', async ({ page }) => {

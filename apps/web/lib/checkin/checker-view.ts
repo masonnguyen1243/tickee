@@ -12,7 +12,8 @@ import { messageOf } from '@/lib/api/message-of';
 
 /*
  * CTV của Sự kiện (Story 5.6, FR-26, UX-DR33, UX-DR39): câu chữ và hàm thuần cho khối "CTV soát vé" của tab Check-in
- * (hàng, nút, hộp xác nhận, toast) và cho màn hết quyền của Màn quét. Kiểm bằng Vitest môi trường node; giờ luôn theo
+ * (hàng, nút, hộp xác nhận, toast) và cho màn hết quyền của Màn quét. Story 7.1: Sự kiện đã hủy tắt "Khôi phục" và làm
+ * Màn quét của CTV thành màn hết quyền. Kiểm bằng Vitest môi trường node; giờ luôn theo
  * giờ Việt Nam (không theo múi giờ máy).
  */
 
@@ -30,6 +31,8 @@ export const DELETED_ACCOUNT = 'Tài khoản đã xóa';
 
 /** Lý do tắt "Khôi phục": cùng nguồn "đã kết thúc" với "Tạo link mới" (`isEventEnded` của dashboard). */
 export const RESTORE_DISABLED_ENDED = 'Sự kiện đã kết thúc';
+/** Lý do tắt "Khôi phục" khi Sự kiện đã hủy (Story 7.1); thắng "đã kết thúc" (đã hủy và đã quá giờ kết thúc). */
+export const RESTORE_DISABLED_CANCELLED = 'Sự kiện đã hủy';
 
 export const CHECKER_STATUS_BADGE: Readonly<Record<CheckerStatus, Badge>> = {
   [CheckerStatus.ACTIVE]: { label: 'Đang hoạt động', tone: 'success' },
@@ -60,12 +63,30 @@ export type CheckerRowView = {
   badge: Badge;
   action: CheckerAction;
   actionLabel: string;
-  /** Lý do tắt nút; `null` = bấm được. Chỉ "Khôi phục" bị tắt (Sự kiện đã kết thúc); "Thu hồi" luôn bấm được. */
+  /**
+   * Lý do tắt nút; `null` = bấm được. Chỉ "Khôi phục" bị tắt (Sự kiện đã hủy hoặc đã kết thúc); "Thu hồi" luôn bấm
+   * được.
+   */
   disabledReason: string | null;
 };
 
-/** Hàng của một CTV. `eventEnded`: Sự kiện đang hiện đã kết thúc (`isEventEnded`). */
-export function checkerRowView(checker: CheckerListItem, eventEnded: boolean): CheckerRowView {
+/** Trạng thái của Sự kiện đang hiện mà "Khôi phục" phải xét. */
+export type CheckerEventState = {
+  /** `status = cancelled` (Story 7.1). */
+  cancelled: boolean;
+  /** Đã kết thúc (`isEventEnded`; trả `false` cho Sự kiện đã hủy). */
+  ended: boolean;
+};
+
+/** Lý do tắt "Khôi phục": đã hủy thắng đã kết thúc (api kiểm `EVENT_CANCELLED` trước `EVENT_ALREADY_ENDED`). */
+const restoreDisabledReason = ({ cancelled, ended }: CheckerEventState): string | null => {
+  if (cancelled) return RESTORE_DISABLED_CANCELLED;
+  if (ended) return RESTORE_DISABLED_ENDED;
+  return null;
+};
+
+/** Hàng của một CTV trong Sự kiện đang hiện (`event`: đã hủy, đã kết thúc). */
+export function checkerRowView(checker: CheckerListItem, event: CheckerEventState): CheckerRowView {
   const action = checkerActionOf(checker.status);
   return {
     label: checker.name ?? checker.email ?? DELETED_ACCOUNT,
@@ -74,7 +95,7 @@ export function checkerRowView(checker: CheckerListItem, eventEnded: boolean): C
     badge: CHECKER_STATUS_BADGE[checker.status],
     action,
     actionLabel: CHECKER_ACTION_LABEL[action],
-    disabledReason: action === CheckerAction.RESTORE && eventEnded ? RESTORE_DISABLED_ENDED : null,
+    disabledReason: action === CheckerAction.RESTORE ? restoreDisabledReason(event) : null,
   };
 }
 
@@ -116,32 +137,45 @@ export function checkerDialogView(action: CheckerAction, name: string): CheckerD
 export const CHECKER_GONE_MESSAGE = 'CTV này không còn trong Sự kiện. Đã tải lại danh sách.';
 /** `409 EVENT_ALREADY_ENDED` khi "Khôi phục": Sự kiện vừa kết thúc ở server; Sự kiện và danh sách được tải lại. */
 export const RESTORE_ENDED_MESSAGE = 'Sự kiện đã kết thúc, không khôi phục được CTV. Đã tải lại.';
+/** `409 EVENT_CANCELLED` khi "Khôi phục" (Story 7.1): Sự kiện vừa bị hủy ở server; tải lại Sự kiện và danh sách. */
+export const RESTORE_CANCELLED_MESSAGE = 'Sự kiện đã hủy, không khôi phục được CTV. Đã tải lại.';
 
 /** Lỗi "không còn" của thu hồi / khôi phục: CTV lạ hay của Sự kiện khác (`NOT_FOUND`), Sự kiện không còn. */
 export const isCheckerGone = (error: unknown): boolean =>
   error instanceof ApiError && (error.code === ErrorCode.NOT_FOUND || error.code === ErrorCode.EVENT_NOT_FOUND);
 
-/** Sự kiện đã kết thúc ở server khi "Khôi phục" (dữ liệu Sự kiện trên trang đã cũ). */
-export const isRestoreEnded = (error: unknown): boolean =>
-  error instanceof ApiError && error.code === ErrorCode.EVENT_ALREADY_ENDED;
+/**
+ * Toast của lỗi "Khôi phục" do dữ liệu Sự kiện trên trang đã cũ: Sự kiện đã kết thúc (`EVENT_ALREADY_ENDED`) hoặc đã
+ * hủy (`EVENT_CANCELLED`, Story 7.1) ở server; nơi gọi đóng hộp xác nhận và tải lại. Lỗi khác → `null` (báo trong hộp).
+ */
+export function restoreStaleMessage(error: unknown): string | null {
+  if (!(error instanceof ApiError)) return null;
+  if (error.code === ErrorCode.EVENT_CANCELLED) return RESTORE_CANCELLED_MESSAGE;
+  if (error.code === ErrorCode.EVENT_ALREADY_ENDED) return RESTORE_ENDED_MESSAGE;
+  return null;
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Màn hết quyền của Màn quét (UX-DR33)
 // ---------------------------------------------------------------------------------------------------------------
 
-/** Tiêu đề màn hết quyền khi CTV bị thu hồi hoặc Sự kiện đã kết thúc. */
+/** Tiêu đề màn hết quyền khi CTV bị thu hồi, Sự kiện đã kết thúc hoặc đã hủy. */
 export const NO_LONGER_CHECKER = 'Bạn không còn quyền soát vé cho Sự kiện này.';
 /** Dòng mô tả thêm khi lý do là `EVENT_ENDED`. */
 export const EVENT_ENDED_NOTE = 'Sự kiện đã kết thúc.';
+/** Dòng mô tả thêm khi lý do là `CHECKIN_EVENT_CANCELLED` (Story 7.1). */
+export const EVENT_CANCELLED_NOTE = 'Sự kiện đã hủy.';
 
 /**
- * `403` của route CTV làm Màn quét thành màn hết quyền: người xem không quét được Sự kiện này (`NOT_A_MEMBER`, cả Sự kiện
- * lạ hay id sai dạng), CTV đã bị thu hồi (`CHECKER_REVOKED`), hoặc Sự kiện đã kết thúc với CTV (`EVENT_ENDED`).
+ * `403` của route CTV làm Màn quét thành màn hết quyền (lúc tải, quét, tra tay và check-in tay): người xem không quét
+ * được Sự kiện này (`NOT_A_MEMBER`, cả Sự kiện lạ hay id sai dạng), CTV đã bị thu hồi (`CHECKER_REVOKED`), Sự kiện đã
+ * kết thúc với CTV (`EVENT_ENDED`), hoặc Sự kiện đã hủy với CTV (`CHECKIN_EVENT_CANCELLED`, Story 7.1).
  */
 export const NO_ACCESS_CODES: readonly ErrorCode[] = [
   ErrorCode.NOT_A_MEMBER,
   ErrorCode.CHECKER_REVOKED,
   ErrorCode.EVENT_ENDED,
+  ErrorCode.CHECKIN_EVENT_CANCELLED,
 ];
 
 export const isNoAccessError = (error: unknown): boolean =>
@@ -150,12 +184,16 @@ export const isNoAccessError = (error: unknown): boolean =>
 export type NoAccessView = { title: string; description: string | null };
 
 /**
- * Màn hết quyền của một lỗi `isNoAccessError`: `EVENT_ENDED` → `NO_LONGER_CHECKER` kèm `EVENT_ENDED_NOTE`; còn lại → câu
- * của api (không lộ tên Sự kiện), không có dòng mô tả.
+ * Màn hết quyền của một lỗi `isNoAccessError`: `EVENT_ENDED` → `NO_LONGER_CHECKER` kèm `EVENT_ENDED_NOTE`;
+ * `CHECKIN_EVENT_CANCELLED` → `NO_LONGER_CHECKER` kèm `EVENT_CANCELLED_NOTE`; còn lại → câu của api (không lộ tên Sự
+ * kiện), không có dòng mô tả.
  */
 export function noAccessView(error: unknown): NoAccessView {
   if (error instanceof ApiError && error.code === ErrorCode.EVENT_ENDED) {
     return { title: NO_LONGER_CHECKER, description: EVENT_ENDED_NOTE };
+  }
+  if (error instanceof ApiError && error.code === ErrorCode.CHECKIN_EVENT_CANCELLED) {
+    return { title: NO_LONGER_CHECKER, description: EVENT_CANCELLED_NOTE };
   }
   return { title: messageOf(error), description: null };
 }

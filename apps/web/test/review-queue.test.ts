@@ -31,6 +31,7 @@ import {
   matchSoldOutMessage,
   nextFocusItemId,
   paymentMethodLabel,
+  refundDescription,
   REVIEW_ACTION_FAILURE_TITLE,
   REVIEW_ACTION_LABEL,
   REVIEW_ACTION_RACE_TOAST,
@@ -224,6 +225,46 @@ describe('thao tác trên mục (Story 4.4)', () => {
     expect(reviewActionToast({ ...base, action: 'dismiss', orderCode: null })).toBe('Đã bỏ qua mục.');
     expect(reviewActionToast({ ...base, action: 'match' })).toBe('Đã ghép giao dịch vào Đơn TK5R8W1CAB. Đã phát 2 Vé.');
     expect(REVIEW_ACTION_RACE_TOAST).toBe('Mục này vừa được xử lý.');
+  });
+
+  it('câu "Đã hoàn tay" (Story 7.1): chỉ Đơn bị từ chối mới chuyển "Đã hoàn tay"; Đơn đã đóng giữ nguyên', () => {
+    const order = (status: 'cancelled' | 'refunded' | 'paid', cancelReason: 'rejected' | 'event_cancelled' | null) => ({
+      code: 'TK5R8W1CAB',
+      status,
+      cancelReason,
+    });
+    const tail = 'Không hoàn tác được.';
+    // Đơn bị từ chối, mục lệch tiền: Đơn chuyển "Đã hoàn tay".
+    expect(
+      refundDescription({ type: 'amount_mismatch', order: order('cancelled', 'rejected'), receivedAmount: 250_000 }),
+    ).toBe(
+      `Bạn đã chuyển trả 250.000đ cho khách ngoài Tickee. Đơn TK5R8W1CAB chuyển "Đã hoàn tay", mục rời hàng Cần xử lý. ${tail}`,
+    );
+    // Đơn hủy vì Sự kiện hủy, mục mọi loại: chỉ đóng mục.
+    for (const type of ['amount_mismatch', 'orphan', 'event_cancelled', 'duplicate_payment'] as const) {
+      expect(refundDescription({ type, order: order('cancelled', 'event_cancelled'), receivedAmount: 250_000 }), type).toBe(
+        `Bạn đã chuyển trả 250.000đ cho khách ngoài Tickee. Mục rời hàng Cần xử lý; Đơn TK5R8W1CAB giữ nguyên. ${tail}`,
+      );
+    }
+    // Đơn đã hoàn (mọi lý do): chỉ đóng mục.
+    for (const reason of ['rejected', 'event_cancelled'] as const) {
+      expect(refundDescription({ type: 'amount_mismatch', order: order('refunded', reason), receivedAmount: null })).toBe(
+        `Bạn đã hoàn tiền cho khách ngoài Tickee. Mục rời hàng Cần xử lý; Đơn TK5R8W1CAB giữ nguyên. ${tail}`,
+      );
+    }
+    // Mục chỉ hoàn của Đơn bị từ chối, mục lệch tiền của Đơn đã thanh toán: Đơn, Vé, doanh thu giữ nguyên.
+    expect(
+      refundDescription({ type: 'duplicate_payment', order: order('cancelled', 'rejected'), receivedAmount: 250_000 }),
+    ).toBe(
+      `Bạn đã chuyển trả 250.000đ cho khách ngoài Tickee. Mục rời hàng Cần xử lý; Đơn TK5R8W1CAB, Vé và doanh thu giữ nguyên. ${tail}`,
+    );
+    expect(refundDescription({ type: 'amount_mismatch', order: order('paid', null), receivedAmount: 250_000 })).toBe(
+      `Bạn đã chuyển trả 250.000đ cho khách ngoài Tickee. Mục rời hàng Cần xử lý; Đơn TK5R8W1CAB, Vé và doanh thu giữ nguyên. ${tail}`,
+    );
+    // Mục chưa khớp: không Đơn.
+    expect(refundDescription({ type: 'unmatched', order: null, receivedAmount: 250_000 })).toBe(
+      `Bạn đã chuyển trả 250.000đ cho khách ngoài Tickee. Mục rời hàng Cần xử lý. ${tail}`,
+    );
   });
 
   it('mục rời hàng khi resolved; "Từ chối" giữ mục open', () => {

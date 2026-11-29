@@ -8,10 +8,11 @@ import { apiError, corsHeaders, WEB_ORIGIN, type Call, type Reply } from './iden
  * Màn quét `GET /checkin/events/:eventId`, Story 5.2; quét `POST /checkin/events/:eventId/scans`, Story 5.3; tra tay
  * `POST /checkin/events/:eventId/lookups` và check-in tay `POST /checkin/events/:eventId/tickets/:ticketId/check-in`,
  * Story 5.5 — handler đọc header `Idempotency-Key` bằng `request.headers()`; hết quyền `403 CHECKER_REVOKED` / `403
- * EVENT_ENDED`, Story 5.6). Mặc định SSE số liệu check-in `GET /checkin/events/:eventId/live` (Story 5.7) → 503 (không
- * realtime: polling 10 giây; spec cần realtime dùng `fakeEventSource`). Lời gọi khác
- * không có handler → 500; handler trả `'abort'` → lỗi mạng (không có phản hồi). Handler treo quá hạn 3 giây của client
- * (Story 5.4): client đã hủy request nên trả lời sau đó có thể ném; bỏ qua lỗi đó. Trả về danh sách lời gọi để kiểm.
+ * EVENT_ENDED`, Story 5.6; `403 CHECKIN_EVENT_CANCELLED`, Story 7.1). Mặc định SSE số liệu check-in
+ * `GET /checkin/events/:eventId/live` (Story 5.7) → 503 (không realtime: polling 10 giây; spec cần realtime dùng
+ * `fakeEventSource`). Lời gọi khác không có handler → 500; handler trả `'abort'` → lỗi mạng (không có phản hồi).
+ * Handler treo quá hạn 3 giây của client (Story 5.4): client đã hủy request nên trả lời sau đó có thể ném; bỏ qua lỗi
+ * đó. Trả về danh sách lời gọi để kiểm.
  */
 
 /** Handler của API CTV giả: một phản hồi, hoặc `'abort'` để giả lỗi mạng. */
@@ -50,9 +51,17 @@ export const EVENT_ENDED_MESSAGE = 'Bạn không còn quyền soát vé cho Sự
 /** Dòng mô tả thêm của màn hết quyền khi lý do là `EVENT_ENDED`. */
 export const EVENT_ENDED_NOTE = 'Sự kiện đã kết thúc.';
 
+/** Câu của api cho `403 CHECKIN_EVENT_CANCELLED` (CTV khi Sự kiện đã hủy, Story 7.1). Web không hiện câu này. */
+export const CHECKIN_EVENT_CANCELLED_MESSAGE = 'Sự kiện đã hủy. Bạn không còn quyền soát vé cho Sự kiện này.';
+/** Màn hết quyền khi lý do là `CHECKIN_EVENT_CANCELLED` (Story 7.1-b): tiêu đề cố định và dòng mô tả. */
+export const NO_LONGER_CHECKER_TITLE = 'Bạn không còn quyền soát vé cho Sự kiện này.';
+export const EVENT_CANCELLED_NOTE = 'Sự kiện đã hủy.';
+
 export const notAMember = (): Reply => checkinError(403, 'NOT_A_MEMBER', NOT_A_MEMBER_MESSAGE);
 export const checkerRevoked = (): Reply => checkinError(403, 'CHECKER_REVOKED', CHECKER_REVOKED_MESSAGE);
 export const eventEnded = (): Reply => checkinError(403, 'EVENT_ENDED', EVENT_ENDED_MESSAGE);
+export const checkinEventCancelled = (): Reply =>
+  checkinError(403, 'CHECKIN_EVENT_CANCELLED', CHECKIN_EVENT_CANCELLED_MESSAGE);
 export const inviteInvalid = (): Reply => checkinError(404, 'CHECKER_INVITE_INVALID', CHECKER_INVITE_INVALID_MESSAGE);
 
 /** `CheckerInvitePreview`. */

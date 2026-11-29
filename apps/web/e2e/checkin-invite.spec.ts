@@ -13,8 +13,8 @@ import { mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
  * bộ nhớ): chuyển tab vẫn sao chép được, tải lại thì "Sao chép link" tắt kèm lý do.
  *
  * Story 5.6: khối "CTV soát vé". `GET …/checkers` trả CTV theo lúc nhận; `POST …/checkers/:id/{revoke,restore}` đổi
- * trạng thái (đã ở trạng thái đích → 204 như thường; CTV lạ → 404 NOT_FOUND; khôi phục khi đã kết thúc → 409
- * EVENT_ALREADY_ENDED).
+ * trạng thái (đã ở trạng thái đích → 204 như thường; CTV lạ → 404 NOT_FOUND; khôi phục khi đã hủy → 409 EVENT_CANCELLED
+ * (Story 7.1, xét trước); khôi phục khi đã kết thúc → 409 EVENT_ALREADY_ENDED).
  *
  * Story 5.7: khối `checkin-progress` đầu tab: `GET /checkin/events/:eventId` trả `state.checkin`, tự cập nhật qua SSE
  * `…/live` (giả bằng `EventSource` điều khiển được, hoặc 503 mặc định → polling 10 giây). Ca full-stack (stream thật,
@@ -160,6 +160,7 @@ function checkerAction(state: State, id: string, action: 'revoke' | 'restore'): 
   if (state.failAction) return apiError(500, 'INTERNAL_ERROR');
   const checker = state.checkers.find((c) => c.id === id);
   if (!checker) return apiError(404, 'NOT_FOUND');
+  if (action === 'restore' && state.status === 'cancelled') return apiError(409, 'EVENT_CANCELLED');
   if (action === 'restore' && state.endedManuallyAt) return apiError(409, 'EVENT_ALREADY_ENDED');
   if (action === 'revoke' && checker.status === 'active') {
     checker.status = 'revoked';
@@ -382,6 +383,26 @@ test('Sự kiện đã kết thúc: link cũ "Đã hết hạn" kèm thời đi�
   await expect(createButton(page)).toHaveAccessibleDescription(createReason);
   await expect(copyButton(page)).toBeDisabled();
   await expect(block(page).getByText('Link đã hết hạn.', { exact: true })).toBeVisible();
+  expect(posts(calls)).toEqual([]);
+});
+
+test('Sự kiện đã hủy (Story 7.1): link cũ "Hết hiệu lực" kèm "Link hết hiệu lực vì Sự kiện đã hủy.", không thời điểm; hai nút tắt kèm lý do', async ({
+  page,
+}) => {
+  // api giữ `expiresAt` cũ (còn ở tương lai) và chỉ đặt `active: false`.
+  const old = { id: inviteId(92), createdAt: '2026-11-19T09:00:00+07:00', expiresAt: EXPIRES_AT, active: false };
+  const { calls } = await openApi(page, { status: 'cancelled', invites: [old] });
+  await page.goto(checkinTab);
+  await expect(block(page).locator('[data-slot="status-badge"]')).toHaveText('Hết hiệu lực');
+  await expect(block(page).locator('[data-slot="checker-invite-expiry"]')).toHaveText(
+    'Link hết hiệu lực vì Sự kiện đã hủy.',
+  );
+  await expect(block(page).getByText(EXPIRY_TEXT)).toHaveCount(0);
+  const createReason = 'Sự kiện đã hủy, không tạo được link mời mới.';
+  await expect(createButton(page)).toBeDisabled();
+  await expect(createButton(page)).toHaveAccessibleDescription(createReason);
+  await expect(copyButton(page)).toBeDisabled();
+  await expect(copyButton(page)).toHaveAccessibleDescription('Link đã hết hiệu lực.');
   expect(posts(calls)).toEqual([]);
 });
 
@@ -615,6 +636,51 @@ test('Sự kiện vừa kết thúc ở server (409 EVENT_ALREADY_ENDED khi khô
   await expect(restore).toBeDisabled();
   await expect(restore).toHaveAccessibleDescription('Sự kiện đã kết thúc');
   // Khối link mời đọc cùng Sự kiện vừa tải lại.
+  await expect(createButton(page)).toBeDisabled();
+  expect(actionsTo(calls, CUONG.id, 'restore')).toHaveLength(1);
+});
+
+test('Sự kiện đã hủy (Story 7.1): "Khôi phục" tắt kèm lý do "Sự kiện đã hủy" (cả khi đã quá giờ kết thúc, không gọi api); "Thu hồi" vẫn bấm được', async ({
+  page,
+}) => {
+  const { calls } = await openApi(page, {
+    status: 'cancelled',
+    endedManuallyAt: '2026-11-20T08:30:00+07:00',
+    checkers: [BINH, CUONG],
+  });
+  await page.goto(checkinTab);
+  const restore = rowOf(page, 'cuong.le@vidu.vn').getByRole('button', { name: 'Khôi phục' });
+  await expect(restore).toBeDisabled();
+  await expect(rowOf(page, 'cuong.le@vidu.vn').getByText('Sự kiện đã hủy', { exact: true })).toBeVisible();
+  await expect(restore).toHaveAccessibleDescription('Sự kiện đã hủy');
+  expect(actionsTo(calls, CUONG.id, 'restore')).toEqual([]);
+
+  await rowOf(page, 'Trần Thị Bình').getByRole('button', { name: 'Thu hồi' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Thu hồi', exact: true }).click();
+  await expect(page.getByText('Đã thu hồi quyền soát vé của Trần Thị Bình.')).toBeVisible();
+  await expect(rowOf(page, 'Trần Thị Bình').getByRole('button', { name: 'Khôi phục' })).toBeDisabled();
+  await expect(rowOf(page, 'Trần Thị Bình').getByRole('button', { name: 'Khôi phục' })).toHaveAccessibleDescription(
+    'Sự kiện đã hủy',
+  );
+});
+
+test('Sự kiện vừa bị hủy ở server (409 EVENT_CANCELLED khi khôi phục): đóng Dialog, toast, tải lại Sự kiện → "Khôi phục" tắt kèm lý do, link mời hết hiệu lực', async ({
+  page,
+}) => {
+  const old = { id: inviteId(93), createdAt: '2026-11-19T09:00:00+07:00', expiresAt: EXPIRES_AT, active: true };
+  const { calls, state } = await openApi(page, { checkers: [CUONG], invites: [old] });
+  await page.goto(checkinTab);
+  const restore = rowOf(page, 'cuong.le@vidu.vn').getByRole('button', { name: 'Khôi phục' });
+  await expect(restore).toBeEnabled();
+  await expect(block(page).locator('[data-slot="status-badge"]')).toHaveText('Còn hạn');
+  state.status = 'cancelled';
+  await restore.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Khôi phục', exact: true }).click();
+  await expect(page.getByText('Sự kiện đã hủy, không khôi phục được CTV. Đã tải lại.')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(restore).toBeDisabled();
+  await expect(restore).toHaveAccessibleDescription('Sự kiện đã hủy');
+  await expect(block(page).locator('[data-slot="status-badge"]')).toHaveText('Hết hiệu lực');
   await expect(createButton(page)).toBeDisabled();
   expect(actionsTo(calls, CUONG.id, 'restore')).toHaveLength(1);
 });

@@ -6,7 +6,13 @@ import { useId } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { priceLabel } from '@/lib/event/selection';
-import { CANCELLED_BY_ORGANIZER, EVENT_CANCELLED, UNDER_REVIEW, UNKNOWN_STATUS } from '@/lib/order/status-copy';
+import {
+  CANCELLED_BY_ORGANIZER,
+  EVENT_CANCELLED,
+  EVENT_ENDED_UNPAID,
+  UNDER_REVIEW,
+  UNKNOWN_STATUS,
+} from '@/lib/order/status-copy';
 import { useServerCountdown } from '@/lib/order/use-server-countdown';
 import { cn } from '@/lib/utils';
 
@@ -76,6 +82,15 @@ function Footer(props: OrderCardProps) {
   switch (order.buyerStatus) {
     case BuyerOrderStatus.AWAITING_PAYMENT:
     case BuyerOrderStatus.CONFIRMING:
+      // Sự kiện đã kết thúc (`event.ended`, Story 7.1-b): cùng câu với Trang Đơn, không đếm ngược, không mời trả.
+      if (order.event.ended) {
+        return (
+          <>
+            <Note>{EVENT_ENDED_UNPAID}</Note>
+            {contact}
+          </>
+        );
+      }
       return <AwaitingPayment {...props} />;
     case BuyerOrderStatus.UNDER_REVIEW:
       return contact;
@@ -87,6 +102,7 @@ function Footer(props: OrderCardProps) {
         </>
       );
     case BuyerOrderStatus.EVENT_CANCELLED:
+      // Không có câu hoàn tiền: thẻ không biết tiền đã về hay chưa (Trang Đơn và email hủy ghi đủ).
       return (
         <>
           <Note>{EVENT_CANCELLED}</Note>
@@ -113,9 +129,12 @@ const DIMMED: readonly string[] = [BuyerOrderStatus.CANCELLED_BY_ORGANIZER, Buye
  * `order-card` (DESIGN.md › order-card, Story 3.9): thẻ cho Đơn chưa thành Vé trong nhóm "Đơn đang chờ" của Vé của tôi —
  * **không bao giờ có QR nào**. Hàng trên: tên Sự kiện + `status-badge`; hàng giữa: ngày-giờ · Hạng vé × số lượng · số
  * tiền · mã Đơn; hàng dưới theo `buyerStatus`:
- * - Chờ thanh toán: đếm ngược + "Tiếp tục thanh toán"; về 0 → "Đang xác nhận thanh toán".
+ * - Chờ thanh toán: đếm ngược + "Tiếp tục thanh toán"; về 0 → "Đang xác nhận thanh toán". Sự kiện đã kết thúc
+ *   (`event.ended`, danh sách tải trước mốc kết thúc): "Sự kiện đã kết thúc. Đơn này không thanh toán được nữa." +
+ *   liên hệ BTC, không đếm ngược, không nút.
  * - `under_review`: badge warning "BTC đang kiểm tra thanh toán" + liên hệ BTC, không có nút chính.
- * - Đã hủy (BTC hủy Đơn, Sự kiện hủy): badge neutral "Đã hủy" + liên hệ BTC, thẻ mờ nhẹ (tên Sự kiện chữ muted).
+ * - Đã hủy (BTC hủy Đơn, Sự kiện hủy): badge neutral "Đã hủy" + câu trạng thái + liên hệ BTC, thẻ mờ nhẹ (tên Sự kiện
+ *   chữ muted). Sự kiện hủy chỉ ghi "Sự kiện đã hủy." (không câu hoàn tiền).
  * - `expired` (máy chủ báo, trong 30 phút sau hạn): chỉ badge neutral "Hết hạn", không câu, không nút.
  * - `buyerStatus` lạ: câu an toàn + liên hệ BTC.
  */

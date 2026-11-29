@@ -21,9 +21,9 @@ import {
   checkerName,
   checkerRowView,
   isCheckerGone,
-  isRestoreEnded,
   NO_CHECKERS,
-  RESTORE_ENDED_MESSAGE,
+  restoreStaleMessage,
+  type CheckerEventState,
 } from '@/lib/checkin/checker-view';
 import { eventQueryKey, eventsQueryKey } from '@/lib/event/api';
 
@@ -34,8 +34,8 @@ import { ActionWithReason } from './action-with-reason';
  * Khối "CTV soát vé" của tab Check-in (Story 5.6, FR-26, UX-DR39): mọi CTV đã nhận lời mời của Sự kiện, theo lúc nhận
  * (hàng không đổi chỗ khi đổi trạng thái). Mỗi hàng: tên (không có thì email), email, "Nhận lúc …", trạng thái và nút
  * "Thu hồi" (`destructive`) hoặc "Khôi phục" (`secondary`). Sự kiện đã kết thúc (cùng nguồn `isEventEnded` với "Tạo link
- * mới"): "Khôi phục" tắt kèm lý do, "Thu hồi" vẫn bấm được. Cả hai thao tác hỏi trước bằng `ConfirmDialog` nêu hậu quả.
- * Không realtime: Màn quét đang mở của CTV đổi ở lượt request kế tiếp.
+ * mới") hoặc đã hủy (Story 7.1): "Khôi phục" tắt kèm lý do, "Thu hồi" vẫn bấm được. Cả hai thao tác hỏi trước bằng
+ * `ConfirmDialog` nêu hậu quả. Không realtime: Màn quét đang mở của CTV đổi ở lượt request kế tiếp.
  */
 
 type Target = { checker: CheckerListItem; action: CheckerAction };
@@ -52,14 +52,14 @@ function ListSkeleton() {
 
 function CheckerRow({
   checker,
-  eventEnded,
+  eventState,
   onAction,
 }: {
   checker: CheckerListItem;
-  eventEnded: boolean;
+  eventState: CheckerEventState;
   onAction: (target: Target) => void;
 }) {
-  const view = checkerRowView(checker, eventEnded);
+  const view = checkerRowView(checker, eventState);
   return (
     <li className="flex items-center gap-3 py-3" data-slot="checker-row">
       <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -100,8 +100,9 @@ function CheckerRow({
 /**
  * Hộp xác nhận "Thu hồi" / "Khôi phục" (mẫu `RemoveDialog`): xử lý kết quả đặt trên `useMutation` (session chưa qua lớp
  * hai thì `Providers` gửi lại đúng mutation này). Xong → đóng, toast, tải lại danh sách. `404` (CTV hay Sự kiện không còn)
- * → đóng, toast, tải lại danh sách; `409 EVENT_ALREADY_ENDED` khi khôi phục → đóng, toast, tải lại Sự kiện và danh sách;
- * `401` → đăng nhập; lỗi khác hiện trong `Dialog`. `target` giữ lần mở gần nhất để nội dung không đổi khi đang đóng.
+ * → đóng, toast, tải lại danh sách; `409 EVENT_ALREADY_ENDED` hoặc `EVENT_CANCELLED` (Story 7.1) khi khôi phục → đóng,
+ * toast, tải lại Sự kiện và danh sách; `401` → đăng nhập; lỗi khác hiện trong `Dialog`. `target` giữ lần mở gần nhất
+ * để nội dung không đổi khi đang đóng.
  */
 function CheckerActionDialog({
   orgId,
@@ -131,14 +132,15 @@ function CheckerActionDialog({
       void queryClient.invalidateQueries({ queryKey: listKey });
     },
     onError: (error) => {
+      const stale = restoreStaleMessage(error);
       if (hasErrorCode(error, ErrorCode.UNAUTHENTICATED)) goToLogin();
       else if (isCheckerGone(error)) {
         onClose();
         toast.info(CHECKER_GONE_MESSAGE);
         void queryClient.invalidateQueries({ queryKey: listKey });
-      } else if (isRestoreEnded(error)) {
+      } else if (stale) {
         onClose();
-        toast.info(RESTORE_ENDED_MESSAGE);
+        toast.info(stale);
         void queryClient.invalidateQueries({ queryKey: eventQueryKey(orgId, eventId) });
         void queryClient.invalidateQueries({ queryKey: eventsQueryKey(orgId) });
         void queryClient.invalidateQueries({ queryKey: listKey });
@@ -146,7 +148,8 @@ function CheckerActionDialog({
     },
   });
   const error = mutation.error;
-  const failure = error && !handledElsewhere(error) && !isCheckerGone(error) && !isRestoreEnded(error) ? error : null;
+  const failure =
+    error && !handledElsewhere(error) && !isCheckerGone(error) && !restoreStaleMessage(error) ? error : null;
   const view = target ? checkerDialogView(target.action, checkerName(target.checker)) : null;
 
   return (
@@ -180,7 +183,7 @@ export function CheckerList({ orgId, event }: { orgId: string; event: EventDetai
     queryKey: checkersQueryKey(orgId, event.id),
     queryFn: ({ signal }) => fetchCheckers(orgId, event.id, signal),
   });
-  const eventEnded = isEventEnded(event);
+  const eventState: CheckerEventState = { cancelled: event.status === 'cancelled', ended: isEventEnded(event) };
 
   const onAction = (next: Target) => {
     setTarget(next);
@@ -198,7 +201,7 @@ export function CheckerList({ orgId, event }: { orgId: string; event: EventDetai
       ) : (
         <ul className="flex min-w-0 flex-col divide-y divide-border">
           {checkers.map((checker) => (
-            <CheckerRow key={checker.id} checker={checker} eventEnded={eventEnded} onAction={onAction} />
+            <CheckerRow key={checker.id} checker={checker} eventState={eventState} onAction={onAction} />
           ))}
         </ul>
       );

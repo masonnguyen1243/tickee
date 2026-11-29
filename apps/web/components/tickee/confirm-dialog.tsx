@@ -33,6 +33,8 @@ type ConfirmDialogProps = {
   /** Thao tác đang chạy: nút xác nhận quay spinner, Dialog không đóng được. */
   pending: boolean;
   confirmDisabled?: boolean;
+  /** Id của dòng nêu lý do nút xác nhận đang tắt (vd. "Gõ đúng tên…"), gắn vào nút bằng `aria-describedby`. */
+  confirmDescribedBy?: string;
   failureTitle: string;
   /** Câu báo lỗi của lần thử gần nhất; rỗng thì không có banner. */
   failure?: string | null | false;
@@ -66,6 +68,7 @@ export function ConfirmDialog({
   onConfirm,
   pending,
   confirmDisabled,
+  confirmDescribedBy,
   confirmVariant = 'destructive',
   failureTitle,
   asForm = false,
@@ -94,6 +97,7 @@ export function ConfirmDialog({
         className="w-full"
         loading={pending}
         disabled={confirmDisabled}
+        aria-describedby={confirmDescribedBy}
         onClick={asForm ? undefined : onConfirm}
       >
         {confirmLabel}

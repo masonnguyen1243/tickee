@@ -1,15 +1,7 @@
 'use client';
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import {
-  DISMISS_REASON_MAX,
-  ErrorCode,
-  formatVnd,
-  OrderStatus,
-  REFUND_ONLY_REVIEW_ITEM_TYPES,
-  ReviewAction,
-  type ReviewItemDetail,
-} from '@tickee/contracts';
+import { DISMISS_REASON_MAX, ErrorCode, ReviewAction, type ReviewItemDetail } from '@tickee/contracts';
 import { useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
@@ -31,6 +23,7 @@ import {
   dismissReasonError,
   isPrimaryReviewAction,
   leftQueue,
+  refundDescription,
   REVIEW_ACTION_FAILURE_TITLE,
   REVIEW_ACTION_LABEL,
   REVIEW_ACTION_RACE_TOAST,
@@ -219,11 +212,6 @@ export function ReviewActions({
   if (detail.actions.length === 0 && !inline) return null;
 
   const code = detail.order?.code ?? null;
-  const amount = detail.transaction.receivedAmount;
-  // "Đã hoàn tay" chuyển Đơn sang `refunded` chỉ khi Đơn đã bị từ chối; mục chỉ hoàn, hoặc mục lệch tiền/mồ côi của Đơn
-  // đã thanh toán nhờ ghép giao dịch khác (Story 4.4-b), chỉ đóng mục.
-  const refundsOrder =
-    !REFUND_ONLY_REVIEW_ITEM_TYPES.includes(detail.type) && detail.order?.status === OrderStatus.CANCELLED;
   const keepFocusOnLeave = (event: Event) => {
     if (leaving.current || focusRefund.current) event.preventDefault();
   };
@@ -232,16 +220,6 @@ export function ReviewActions({
     if (!leaving.current) matchButton.current?.focus();
   };
   const reasonError = dismissReasonError(reason);
-
-  const refundDescription = [
-    amount === null ? 'Bạn đã hoàn tiền cho khách ngoài Tickee.' : `Bạn đã chuyển trả ${formatVnd(amount)} cho khách ngoài Tickee.`,
-    refundsOrder
-      ? `Đơn ${code ?? ''} chuyển "Đã hoàn tay", mục rời hàng Cần xử lý.`
-      : code
-        ? `Mục rời hàng Cần xử lý; Đơn ${code}, Vé và doanh thu giữ nguyên.`
-        : 'Mục rời hàng Cần xử lý.',
-    'Không hoàn tác được.',
-  ].join(' ');
 
   return (
     <section aria-label="Thao tác" data-slot="review-actions" className="flex flex-col gap-stack border-t border-border pt-4">
@@ -318,7 +296,11 @@ export function ReviewActions({
         onOpenChange={(open) => !open && requestClose()}
         title="Ghi nhận đã hoàn tay?"
         descriptionClassName="wrap-break-word"
-        description={refundDescription}
+        description={refundDescription({
+          type: detail.type,
+          order: detail.order,
+          receivedAmount: detail.transaction.receivedAmount,
+        })}
         confirmLabel={REVIEW_ACTION_LABEL[ReviewAction.REFUND]}
         onConfirm={() => confirm(ReviewAction.REFUND)}
         pending={pendingAction === ReviewAction.REFUND}

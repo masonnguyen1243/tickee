@@ -11,7 +11,8 @@ import { mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
  * địa điểm của Sự kiện đã mở bán, chưa kết thúc → đếm Người mua (`GET …/buyer-count`) rồi `Dialog` "Email sẽ được gửi tới
  * {n} Người mua." trước khi `PATCH`. E3-2: bấm "Kết thúc" → đếm Đơn đang chờ thanh toán (`GET …/pending-payment-count`)
  * rồi mới mở `Dialog` nêu đủ hậu quả (và số Đơn đó khi > 0). Story 4.2-c: `GET …/event-sale-status` có trạng thái, suy
- * `reason` từ trạng thái Sự kiện của API giả (badge Tổng quan lấy nhãn từ đây).
+ * `reason` từ trạng thái Sự kiện của API giả (badge Tổng quan lấy nhãn từ đây). Story 7.1-b: khu "Hủy Sự kiện" lấy số
+ * liệu `GET …/cancel-preview` rồi mở `Dialog` gõ đúng tên Sự kiện; `POST …/cancel` theo luật trạng thái như server.
  */
 
 test.use({ timezoneId: 'America/New_York' });
@@ -45,7 +46,10 @@ type State = {
   failCount?: boolean;
   /** Chặn phản hồi `GET …/buyer-count` tới khi promise xong. */
   holdCount?: Promise<void>;
-  /** Session hết hạn: `GET …/buyer-count`, `GET …/pending-payment-count` và `GET /identity/me` trả 401. */
+  /**
+   * Session hết hạn: `GET …/buyer-count`, `GET …/pending-payment-count`, `GET …/cancel-preview`, `POST …/cancel` và
+   * `GET /identity/me` trả 401.
+   */
   signedOut?: boolean;
   /** `GET …/pending-payment-count` trả số này (E3-2). */
   pendingOrders: number;
@@ -67,6 +71,16 @@ type State = {
   holdSale?: Promise<void>;
   /** `reason` api trả thay cho lý do suy từ trạng thái (vd. `paused`, máy khách không tự tính được). */
   saleReason?: EventSaleReason | null;
+  /** `GET …/cancel-preview` trả số liệu này (Story 7.1). */
+  cancelPreview: { validTickets: number; emailBuyers: number };
+  /** `GET …/cancel-preview` trả 500. */
+  failCancelPreview?: boolean;
+  /** Chặn phản hồi `GET …/cancel-preview` tới khi promise xong. */
+  holdCancelPreview?: Promise<void>;
+  /** Chặn phản hồi `POST …/cancel` tới khi promise xong. */
+  holdCancel?: Promise<void>;
+  /** `POST …/cancel` trả 500. */
+  failCancel?: boolean;
 };
 
 const NOT_STARTED_MESSAGE = 'Sự kiện chưa bắt đầu — dùng Ẩn để dừng nhận Đơn.';
@@ -112,6 +126,7 @@ async function openApi(page: Page, initial: Partial<State> = {}): Promise<{ call
     endedManuallyAt: null,
     buyers: 0,
     pendingOrders: 0,
+    cancelPreview: { validTickets: 48, emailBuyers: 30 },
     ...initial,
   };
   await mockIdentityApi(page, { 'GET /identity/me': () => (state.signedOut ? unauthenticated() : me(CONSENTED)) });
@@ -186,6 +201,22 @@ async function openApi(page: Page, initial: Partial<State> = {}): Promise<{ call
       }
       if (new Date(state.startsAt).getTime() > Date.now()) return apiError(409, 'EVENT_NOT_STARTED');
       state.endedManuallyAt = vnIso(Date.now());
+      return { status: 200, body: eventOf(state) };
+    },
+    [`GET ${eventPath}/cancel-preview`]: async () => {
+      if (state.holdCancelPreview) await state.holdCancelPreview;
+      if (state.signedOut) return unauthenticated();
+      return state.failCancelPreview ? apiError(500, 'INTERNAL_ERROR') : { status: 200, body: state.cancelPreview };
+    },
+    // Hủy (Story 7.1): chỉ từ `published`/`hidden`, kể cả đã quá giờ kết thúc.
+    [`POST ${eventPath}/cancel`]: async () => {
+      if (state.holdCancel) await state.holdCancel;
+      if (state.signedOut) return unauthenticated();
+      if (state.failCancel) return apiError(500, 'INTERNAL_ERROR');
+      if (state.status !== 'published' && state.status !== 'hidden') {
+        return apiError(409, 'EVENT_STATUS_CONFLICT', { status: state.status });
+      }
+      state.status = 'cancelled';
       return { status: 200, body: eventOf(state) };
     },
   };
@@ -814,6 +845,236 @@ test('đếm Người mua trả 401 (session hết hạn): sang trang đăng nh�
   await page.waitForURL(`**/dang-nhap?returnTo=${encodeURIComponent(base)}`);
   expect(buyerCounts(calls)).toHaveLength(1);
   expect(patches(calls)).toEqual([]);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Story 7.1-b: Hủy Sự kiện
+// ---------------------------------------------------------------------------------------------------------------
+
+const cancelSection = (page: Page) => page.locator('[data-slot="cancel-event"]');
+const cancelButton = (page: Page) => cancelSection(page).getByRole('button', { name: 'Hủy Sự kiện' });
+const cancelPreviews = (calls: Call[]) =>
+  calls.filter((c) => c.method === 'GET' && c.path === `${eventPath}/cancel-preview`);
+const CANCEL_CONSEQUENCES_48_30 =
+  'Ngừng bán ngay. Mọi Vé (48) sẽ bị vô hiệu, kể cả Vé đã check-in. Email gửi tới 30 Người mua. Bạn tự hoàn tiền ngoài Tickee. Không hoàn tác được.';
+const CANCEL_DONE = 'Đã hủy Sự kiện. Email đang được gửi tới Người mua.';
+const STALE_TOAST = 'Trạng thái Sự kiện vừa đổi. Đã tải lại.';
+const nameInput = (page: Page) => page.getByRole('dialog').getByLabel('Gõ tên Sự kiện để xác nhận');
+const confirmCancel = (page: Page) => page.getByRole('dialog').getByRole('button', { name: 'Hủy Sự kiện' });
+
+const CANCELLABLE: [string, Partial<State>][] = [
+  ['đang mở bán', { status: 'published' }],
+  ['đang ẩn', { status: 'hidden' }],
+  ['đã bấm "Kết thúc"', { status: 'published', endedManuallyAt: '2026-11-01T09:30:00+07:00' }],
+  ['ẩn, đã tự kết thúc', { status: 'hidden', endsAt: '2026-11-01T17:00:00+07:00', effectiveEndAt: '2026-11-01T23:59:59+07:00' }],
+];
+for (const [label, initial] of CANCELLABLE) {
+  test(`Sự kiện ${label}: có khu "Hủy Sự kiện" với nút destructive`, async ({ page }) => {
+    await openApi(page, initial);
+    await page.goto(settings);
+    await expect(cancelSection(page).getByRole('heading', { name: 'Hủy Sự kiện' })).toBeVisible();
+    await expect(cancelButton(page)).toHaveClass(/bg-destructive/);
+  });
+}
+
+for (const status of ['draft', 'cancelled'] as const) {
+  test(`Sự kiện ${status}: không có khu "Hủy Sự kiện"`, async ({ page }) => {
+    await openApi(page, { status });
+    await page.goto(settings);
+    await expect(statusSection(page)).toBeVisible();
+    await expect(cancelSection(page)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Hủy Sự kiện' })).toHaveCount(0);
+  });
+}
+
+test('Hủy Sự kiện: lấy số liệu trước (spinner, không bấm lặp); Dialog có số; gõ sai giữ nút tắt; gõ đúng → POST một lần → badge "Đã hủy", tab chỉ đọc', async ({
+  page,
+}) => {
+  let release = () => {};
+  const { calls, state } = await openApi(page, {
+    holdCancelPreview: new Promise<void>((resolve) => (release = resolve)),
+  });
+  await page.goto(settings);
+  await cancelButton(page).click();
+  await expect(cancelButton(page)).toHaveAttribute('aria-busy', 'true');
+  await cancelButton(page).click({ force: true });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  release();
+
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading', { name: 'Hủy Sự kiện?' })).toBeVisible();
+  expect(cancelPreviews(calls)).toHaveLength(1);
+  await expect(dialog.locator('[data-slot="cancel-event-consequences"]')).toHaveText(CANCEL_CONSEQUENCES_48_30);
+
+  // Nút xác nhận tắt tới khi gõ đúng tên; lý do nối bằng aria-describedby.
+  const confirm = confirmCancel(page);
+  const hint = dialog.locator('[data-slot="cancel-event-name-hint"]');
+  await expect(confirm).toBeDisabled();
+  await expect(hint).toHaveText('Gõ đúng "Giải chạy Hà Nội 2026" để bật nút Hủy Sự kiện.');
+  const hintId = await hint.getAttribute('id');
+  await expect(confirm).toHaveAttribute('aria-describedby', hintId!);
+  for (const wrong of ['Giai chay Ha Noi 2026', 'Giải chạy Hà Nội 2026!', 'giải chạy hà nội 2026', 'Giải chạy Hà Nội']) {
+    await nameInput(page).fill(wrong);
+    await expect(confirm, wrong).toBeDisabled();
+  }
+  // Enter khi chưa khớp không gửi gì.
+  await nameInput(page).press('Enter');
+  expect(callsTo(calls, 'cancel')).toEqual([]);
+
+  // Bộ gõ ra NFD, thừa khoảng trắng hai đầu: vẫn khớp.
+  await nameInput(page).fill('  Giải chạy Hà Nội 2026  '.normalize('NFD'));
+  await expect(confirm).toBeEnabled();
+  await expect(hint).toHaveText('Tên Sự kiện đã khớp.');
+  await expect(confirm).not.toHaveAttribute('aria-describedby', /.+/);
+
+  let releaseCancel = () => {};
+  state.holdCancel = new Promise<void>((resolve) => (releaseCancel = resolve));
+  await confirm.click();
+  await expect(confirm).toHaveAttribute('aria-busy', 'true');
+  await page.keyboard.press('Escape');
+  await dialog.getByRole('button', { name: 'Quay lại' }).click();
+  await expect(dialog.getByRole('heading', { name: 'Hủy Sự kiện?' })).toBeVisible();
+  releaseCancel();
+
+  await expect(page.getByText(CANCEL_DONE)).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(callsTo(calls, 'cancel')).toHaveLength(1);
+  await expect(cancelSection(page)).toHaveCount(0);
+  // Khu "Hủy Sự kiện" (cùng nút mở Dialog) đã bị gỡ: focus về tiêu đề "Trạng thái bán", không rơi về body.
+  await expect(statusSection(page).getByRole('heading', { name: 'Trạng thái bán' })).toBeFocused();
+  await expect(page.getByText('Thông tin chỉ để xem, không sửa được nữa.')).toBeVisible();
+  await expect(statusSection(page)).toContainText('Sự kiện đã hủy, không đổi trạng thái được nữa.');
+
+  await page.getByRole('tab', { name: 'Tổng quan' }).click();
+  await expect(page.locator('[data-slot="event-overview"] [data-slot="status-badge"]')).toHaveText('Đã hủy');
+
+  await page.getByRole('tab', { name: 'Hạng vé' }).click();
+  await expect(page.getByText('Sự kiện đã hủy, không sửa được Hạng vé.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Thêm Hạng vé' })).toHaveCount(0);
+  await expect(page.getByLabel('Số Vé tối đa mỗi Đơn')).toBeDisabled();
+  await expect(page.locator('[data-slot="order-limit"]').getByRole('button', { name: 'Lưu' })).toBeDisabled();
+
+  await page.getByRole('tab', { name: 'Form mua' }).click();
+  await expect(page.getByText('Sự kiện đã hủy, không sửa được Form mua.')).toBeVisible();
+  await expect(page.locator('[data-slot="purchase-form-review"]')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Thêm câu hỏi/ })).toHaveCount(0);
+  expect(callsTo(calls, 'cancel')).toHaveLength(1);
+});
+
+test('Hủy Sự kiện: số 0 thì đổi sang câu "chưa có"', async ({ page }) => {
+  await openApi(page, { cancelPreview: { validTickets: 0, emailBuyers: 0 } });
+  await page.goto(settings);
+  await cancelButton(page).click();
+  await expect(page.getByRole('dialog').locator('[data-slot="cancel-event-consequences"]')).toHaveText(
+    'Ngừng bán ngay. Chưa có Vé nào được phát. Chưa có Người mua nào cần báo qua email. Bạn tự hoàn tiền ngoài Tickee. Không hoàn tác được.',
+  );
+});
+
+test('Hủy Sự kiện: Esc và "Quay lại" đóng Dialog, không gọi POST …/cancel; mở lại thì ô gõ trống', async ({ page }) => {
+  const { calls, state } = await openApi(page);
+  await page.goto(settings);
+  await cancelButton(page).click();
+  await nameInput(page).fill('Giải chạy Hà Nội 2026');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  await cancelButton(page).click();
+  await expect(nameInput(page)).toHaveValue('');
+  await expect(confirmCancel(page)).toBeDisabled();
+  await page.getByRole('dialog').getByRole('button', { name: 'Quay lại' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  expect(callsTo(calls, 'cancel')).toEqual([]);
+  expect(cancelPreviews(calls)).toHaveLength(2);
+  expect(state.status).toBe('published');
+  await expect(cancelSection(page)).toBeVisible();
+});
+
+test('Hủy Sự kiện khi trạng thái vừa đổi (409 EVENT_STATUS_CONFLICT): Dialog đóng, toast, tải lại thấy Sự kiện đã hủy', async ({
+  page,
+}) => {
+  const { calls, state } = await openApi(page);
+  await page.goto(settings);
+  await cancelButton(page).click();
+  await nameInput(page).fill('Giải chạy Hà Nội 2026');
+  // Người khác vừa hủy ở phiên khác.
+  state.status = 'cancelled';
+  await confirmCancel(page).click();
+  await expect(page.getByText(STALE_TOAST)).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByText('Thông tin chỉ để xem, không sửa được nữa.')).toBeVisible();
+  await expect(cancelSection(page)).toHaveCount(0);
+  await expect(statusSection(page).getByRole('heading', { name: 'Trạng thái bán' })).toBeFocused();
+  await expect(page.getByText(CANCEL_DONE)).toHaveCount(0);
+  expect(callsTo(calls, 'cancel')).toHaveLength(1);
+});
+
+test('Hủy Sự kiện lỗi 500: banner trong Dialog, Dialog vẫn mở; bấm lại thành công', async ({ page }) => {
+  const { calls, state } = await openApi(page, { failCancel: true });
+  await page.goto(settings);
+  await cancelButton(page).click();
+  await nameInput(page).fill('Giải chạy Hà Nội 2026');
+  await confirmCancel(page).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('Chưa hủy được Sự kiện')).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: 'Hủy Sự kiện?' })).toBeVisible();
+  await expect(cancelSection(page).locator('[data-slot="status-banner"]')).toHaveCount(0);
+
+  state.failCancel = false;
+  await confirmCancel(page).click();
+  await expect(page.getByText(CANCEL_DONE)).toBeVisible();
+  expect(callsTo(calls, 'cancel')).toHaveLength(2);
+});
+
+test('lấy số liệu hủy lỗi 500: banner tại khu, không mở Dialog; bấm lại được thì mở Dialog, banner mất', async ({ page }) => {
+  const { calls, state } = await openApi(page, { failCancelPreview: true });
+  await page.goto(settings);
+  await cancelButton(page).click();
+  await expect(cancelSection(page).getByText('Chưa tải được số liệu hủy')).toBeVisible();
+  await expect(cancelSection(page).getByText('Chưa hủy được Sự kiện')).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(callsTo(calls, 'cancel')).toEqual([]);
+
+  state.failCancelPreview = false;
+  await cancelButton(page).click();
+  await expect(page.getByRole('dialog').getByRole('heading', { name: 'Hủy Sự kiện?' })).toBeVisible();
+  await expect(cancelSection(page).getByText('Chưa tải được số liệu hủy')).toHaveCount(0);
+  expect(cancelPreviews(calls)).toHaveLength(2);
+});
+
+test('lấy số liệu hủy trả 401 (session hết hạn): sang trang đăng nhập kèm returnTo, không Dialog', async ({ page }) => {
+  const { calls, state } = await openApi(page);
+  await page.goto(settings);
+  state.signedOut = true;
+  await cancelButton(page).click();
+  await page.waitForURL(`**/dang-nhap?returnTo=${encodeURIComponent(base)}`);
+  expect(callsTo(calls, 'cancel')).toEqual([]);
+});
+
+test('Hủy Sự kiện trả 401 (session hết hạn): sang trang đăng nhập kèm returnTo, Sự kiện không đổi', async ({
+  page,
+}) => {
+  const { calls, state } = await openApi(page);
+  await page.goto(settings);
+  await cancelButton(page).click();
+  await nameInput(page).fill('Giải chạy Hà Nội 2026');
+  state.signedOut = true;
+  await confirmCancel(page).click();
+  await page.waitForURL(`**/dang-nhap?returnTo=${encodeURIComponent(base)}`);
+  expect(callsTo(calls, 'cancel')).toHaveLength(1);
+  expect(state.status).toBe('published');
+});
+
+test('320px: Dialog "Hủy Sự kiện" không cuộn ngang', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await openApi(page, { name: 'Giải chạy Hà Nội 2026 — mùa thu, cự ly 42km dành cho mọi lứa tuổi' });
+  await page.goto(settings);
+  await cancelButton(page).click();
+  await expect(page.getByRole('dialog').getByRole('heading', { name: 'Hủy Sự kiện?' })).toBeVisible();
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
 });
 
 test('320px: tab Cài đặt không cuộn ngang', async ({ page }) => {

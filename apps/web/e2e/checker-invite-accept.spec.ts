@@ -4,12 +4,15 @@ import {
   CHECKER_REVOKED_MESSAGE,
   checkerRevoked,
   checkinEvent,
+  checkinEventCancelled,
+  EVENT_CANCELLED_NOTE,
   EVENT_ENDED_MESSAGE,
   EVENT_ENDED_NOTE,
   eventEnded,
   inviteInvalid,
   invitePreview,
   mockCheckinApi,
+  NO_LONGER_CHECKER_TITLE,
   NOT_A_MEMBER_MESSAGE,
   notAMember,
 } from './checkin-mock';
@@ -397,18 +400,22 @@ test.describe('Màn quét /events/:eventId: tải Sự kiện', () => {
   });
 
   // Story 5.6: CTV khi Sự kiện đã kết thúc (`EVENT_ENDED`) cũng vào màn hết quyền, thêm dòng "Sự kiện đã kết thúc.".
+  // Story 7.1-b: CTV khi Sự kiện đã hủy (`CHECKIN_EVENT_CANCELLED`): tiêu đề cố định, thêm dòng "Sự kiện đã hủy.".
   const FORBIDDEN: [string, () => Reply, string, string | null][] = [
     ['NOT_A_MEMBER', notAMember, NOT_A_MEMBER_MESSAGE, null],
     ['CHECKER_REVOKED', checkerRevoked, CHECKER_REVOKED_MESSAGE, null],
     ['EVENT_ENDED', eventEnded, EVENT_ENDED_MESSAGE, EVENT_ENDED_NOTE],
+    ['CHECKIN_EVENT_CANCELLED', checkinEventCancelled, NO_LONGER_CHECKER_TITLE, EVENT_CANCELLED_NOTE],
   ];
   for (const [code, reply, message, note] of FORBIDDEN) {
-    test(`403 ${code}: màn hết quyền${note ? ' kèm "Sự kiện đã kết thúc."' : ''}, không tên Sự kiện`, async ({ page }) => {
+    test(`403 ${code}: màn hết quyền${note ? ` kèm "${note}"` : ''}, không tên Sự kiện`, async ({ page }) => {
       await signedIn(page);
       await mockCheckinApi(page, { [`GET /checkin/events/${EVENT_ID}`]: reply });
       await page.goto(SCAN_PATH);
-      await expect(page.getByRole('heading', { name: message })).toBeVisible();
-      await expect(page.getByText(EVENT_ENDED_NOTE, { exact: true })).toHaveCount(note ? 1 : 0);
+      await expect(page.getByRole('heading', { name: message, exact: true })).toBeVisible();
+      for (const known of [EVENT_ENDED_NOTE, EVENT_CANCELLED_NOTE]) {
+        await expect(page.getByText(known, { exact: true })).toHaveCount(known === note ? 1 : 0);
+      }
       await expect(page.getByText(EVENT_NAME)).toHaveCount(0);
       await expect(enableCamera(page)).toHaveCount(0);
     });

@@ -84,12 +84,20 @@ type LiveReply = { kind: 'error'; reply: Reply } | { kind: 'stream'; types: stri
  */
 async function mockOrderApi(page: Page, options: { live?: (n: number) => LiveReply } = {}) {
   await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED) }, { origin: ORIGIN });
-  const state = { order: order() as Record<string, unknown>, fail: false };
+  /** `fail`: lỗi mạng; `failWith`: phản hồi lỗi có status (5xx, 401) cho `GET /me/orders/:code`. */
+  const state = { order: order() as Record<string, unknown>, fail: false, failWith: undefined as Reply | undefined };
   const gets: number[] = [];
   const lives: number[] = [];
   await page.route('**/v1/me/orders/*', (route) => {
     gets.push(Date.now());
     if (state.fail) return route.abort('failed');
+    if (state.failWith) {
+      return route.fulfill({
+        status: state.failWith.status,
+        headers: { ...cors, 'content-type': 'application/json' },
+        body: JSON.stringify(state.failWith.body),
+      });
+    }
     return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify(state.order) });
   });
   const answer = async (route: Route, reply: LiveReply): Promise<void> => {
@@ -363,14 +371,39 @@ test.describe('Màn theo buyerStatus', () => {
     await expect(qrImages(page)).toHaveCount(0);
   });
 
-  test('event_cancelled → "Sự kiện đã hủy — BTC sẽ liên hệ hoàn tiền." + liên hệ BTC, không Mã QR vé', async ({ page }) => {
+  test('event_cancelled, đã có tiền về (moneyReceived) → badge "Đã hủy" + "Sự kiện đã hủy. BTC sẽ liên hệ hoàn tiền." + liên hệ BTC, không Mã QR vé', async ({
+    page,
+  }) => {
     const api = await mockOrderApi(page);
-    api.state.order = order({ buyerStatus: 'event_cancelled', payment: { ...order().payment, checkoutUrl: null } });
+    api.state.order = order({
+      buyerStatus: 'event_cancelled',
+      payment: { ...order().payment, checkoutUrl: null },
+      moneyReceived: true,
+    });
     await page.goto(ORDER_PATH);
-    await expect(banner(page)).toHaveText('Sự kiện đã hủy — BTC sẽ liên hệ hoàn tiền.');
+    await expect(page.locator('[data-slot="status-badge"]')).toHaveText('Đã hủy');
+    await expect(banner(page)).toHaveText('Sự kiện đã hủy. BTC sẽ liên hệ hoàn tiền.');
+    await expect(page.locator('[data-slot="order-status-announcement"]')).toHaveText(
+      'Sự kiện đã hủy. BTC sẽ liên hệ hoàn tiền.',
+    );
     await expectContact(page);
     await expect(qrImages(page)).toHaveCount(0);
     await expect(heading(page)).toHaveCount(0);
+  });
+
+  test('event_cancelled, chưa có tiền về (Đơn chờ bị hủy) → chỉ "Sự kiện đã hủy." + liên hệ BTC, không hứa hoàn tiền, không đếm ngược', async ({
+    page,
+  }) => {
+    const api = await mockOrderApi(page);
+    api.state.order = order({ buyerStatus: 'event_cancelled', moneyReceived: false });
+    await page.goto(ORDER_PATH);
+    await expect(page.locator('[data-slot="status-badge"]')).toHaveText('Đã hủy');
+    await expect(banner(page)).toHaveText('Sự kiện đã hủy.');
+    await expect(page.locator('[data-slot="order-status-announcement"]')).toHaveText('Sự kiện đã hủy.');
+    await expect(page.getByText(/hoàn tiền/)).toHaveCount(0);
+    await expectContact(page);
+    await expect(page.locator('[data-slot="order-payment"]')).toHaveCount(0);
+    await expect(page.locator('[data-slot="countdown-chip"]')).toHaveCount(0);
   });
 
   test('paid mà Sự kiện đã kết thúc → "Sự kiện đã kết thúc" (focus), không QR, không "Chia sẻ Vé", không "Đã gửi Vé tới"; có Mã Đơn, "Xem Vé của tôi"', async ({
@@ -571,11 +604,118 @@ test.describe('Chờ lâu và mất mạng', () => {
     await page.goto(ORDER_PATH);
     await expect(waitingLine(page)).toHaveText(WAITING);
     await expect(page.locator('[data-slot="offline-line"]')).toHaveCount(0);
+    const before = api.gets.length;
     api.state.fail = true;
     await expect(page.locator('[data-slot="offline-line"]')).toHaveText(OFFLINE, { timeout: 5_000 });
     // Màn chờ giữ nguyên dữ liệu cũ, không báo lỗi tải Đơn.
     await expect(waitingLine(page)).toHaveText(WAITING);
+    // Hết lượt thử lại (lỗi mạng thành `error` của truy vấn): vẫn chỉ dòng mất kết nối, không dòng lỗi tải lại.
+    await expect.poll(() => api.gets.length, { timeout: 8_000 }).toBeGreaterThan(before + 2);
+    await expect(page.locator('[data-slot="order-refresh-error"]')).toHaveCount(0);
     api.state.fail = false;
     await expect(page.locator('[data-slot="offline-line"]')).toHaveCount(0, { timeout: 8_000 });
+  });
+});
+
+test.describe('Lần tải lại lỗi khi đã có dữ liệu (Story 7.1-b)', () => {
+  const refreshError = (page: Page) => page.locator('[data-slot="order-refresh-error"]');
+  const STALE = 'Chưa cập nhật được trạng thái Đơn.';
+  const EXPIRED = 'Phiên đăng nhập đã hết hạn.';
+
+  test('đang chờ tiền, polling trả 500 → giữ màn chờ + "Chưa cập nhật được trạng thái Đơn." + "Thử lại"; "Thử lại" được → dòng ẩn', async ({
+    page,
+  }) => {
+    const api = await mockOrderApi(page);
+    await page.goto(ORDER_PATH);
+    await expect(waitingLine(page)).toHaveText(WAITING);
+    await expect(refreshError(page)).toHaveCount(0);
+
+    api.state.failWith = apiError(500, 'INTERNAL_ERROR');
+    // Polling 2 giây + 2 lần thử lại của TanStack (1 + 2 giây).
+    await expect(refreshError(page)).toContainText(STALE, { timeout: 10_000 });
+    await expect(page.locator('[data-slot="payment-status"] [data-slot="order-refresh-error"]')).toBeVisible();
+    await expect(waitingLine(page)).toHaveText(WAITING);
+    await expect(page.locator('[data-slot="offline-line"]')).toHaveCount(0);
+
+    api.state.failWith = undefined;
+    api.state.order = paidOrder();
+    await refreshError(page).getByRole('button', { name: 'Thử lại' }).click();
+    await expect(heading(page)).toBeVisible({ timeout: 3_000 });
+    await expect(refreshError(page)).toHaveCount(0);
+  });
+
+  test('Thành công, lần tải lại (tab hiện lại) trả 401 → "Phiên đăng nhập đã hết hạn." + "Đăng nhập lại" về Trang Đơn; giữ Vé; lần sau được → dòng ẩn', async ({
+    page,
+  }) => {
+    const api = await mockOrderApi(page);
+    api.state.order = paidOrder();
+    await page.goto(ORDER_PATH);
+    await expect(heading(page)).toBeVisible();
+
+    api.state.failWith = apiError(401, 'UNAUTHENTICATED');
+    const before = api.gets.length;
+    await setVisibility(page, 'hidden');
+    await setVisibility(page, 'visible');
+    await expect.poll(() => api.gets.length).toBeGreaterThan(before);
+    await expect(refreshError(page)).toContainText(EXPIRED);
+    const login = refreshError(page).getByRole('link', { name: 'Đăng nhập lại' });
+    await expect(login).toHaveAttribute('href', `/dang-nhap?returnTo=${encodeURIComponent(ORDER_PATH)}`);
+    await expect(refreshError(page).getByRole('button', { name: 'Thử lại' })).toHaveCount(0);
+    await expect(qrImages(page)).toHaveCount(2);
+
+    api.state.failWith = undefined;
+    // Qua cửa sổ gom 1 giây của lần nhắc trước.
+    await page.waitForTimeout(1_200);
+    await setVisibility(page, 'hidden');
+    await setVisibility(page, 'visible');
+    await expect(refreshError(page)).toHaveCount(0, { timeout: 3_000 });
+  });
+
+  test('khối trạng thái (event_cancelled), lần tải lại trả 500 → dòng "Chưa cập nhật được…" dưới khối; lần sau được → dòng ẩn', async ({
+    page,
+  }) => {
+    const api = await mockOrderApi(page);
+    api.state.order = order({
+      buyerStatus: 'event_cancelled',
+      payment: { ...order().payment, checkoutUrl: null },
+      moneyReceived: true,
+    });
+    await page.goto(ORDER_PATH);
+    await expect(banner(page)).toHaveText('Sự kiện đã hủy. BTC sẽ liên hệ hoàn tiền.');
+
+    api.state.failWith = apiError(500, 'INTERNAL_ERROR');
+    await setVisibility(page, 'hidden');
+    await setVisibility(page, 'visible');
+    await expect(refreshError(page)).toContainText(STALE, { timeout: 8_000 });
+    await expect(banner(page)).toHaveText('Sự kiện đã hủy. BTC sẽ liên hệ hoàn tiền.');
+
+    // Không polling ở trạng thái này: chỉ "Thử lại" gọi lại.
+    api.state.failWith = undefined;
+    const before = api.gets.length;
+    await refreshError(page).getByRole('button', { name: 'Thử lại' }).click();
+    await expect.poll(() => api.gets.length).toBeGreaterThan(before);
+    await expect(refreshError(page)).toHaveCount(0, { timeout: 3_000 });
+  });
+
+  test('màn đã kết thúc của Đơn đã trả (OrderEnded), lần tải lại trả 500 → dòng "Chưa cập nhật được…" trong màn đó', async ({
+    page,
+  }) => {
+    const api = await mockOrderApi(page);
+    api.state.order = order({
+      buyerStatus: 'paid',
+      event: { ...order().event, ended: true },
+      payment: { ...order().payment, checkoutUrl: null },
+      tickets: [],
+    });
+    await page.goto(ORDER_PATH);
+    const ended = page.locator('[data-slot="order-ended"]');
+    await expect(ended.getByRole('heading', { level: 1, name: 'Sự kiện đã kết thúc' })).toBeVisible();
+
+    api.state.failWith = apiError(500, 'INTERNAL_ERROR');
+    await setVisibility(page, 'hidden');
+    await setVisibility(page, 'visible');
+    const line = ended.locator('[data-slot="order-refresh-error"]');
+    await expect(line).toContainText(STALE, { timeout: 8_000 });
+    await expect(line.getByRole('button', { name: 'Thử lại' })).toBeVisible();
   });
 });
