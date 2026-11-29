@@ -3,7 +3,6 @@ import {
   CheckinLookupRequest,
   ErrorCode,
   IDEMPOTENCY_KEY_HEADER,
-  IdempotencyKey,
   Permission,
   type CheckinLookupResult,
   type ScanResult,
@@ -15,25 +14,15 @@ import { CheckinLookupRateLimiter } from '../modules/checkin/index.js';
 import { SheetRowChangedQueues } from '../modules/ticketing/index.js';
 import { EventAccess, RequirePermission, type EventAccessContext } from '../platform/access/index.js';
 import { DATABASE, type Database } from '../platform/db/index.js';
-import { AppError, parseRequest } from '../platform/http/index.js';
+import { AppError, clientIp, idempotencyKeyOf, parseRequest } from '../platform/http/index.js';
 import { BOSS } from '../platform/jobs/index.js';
 import { lookupTickets, manualCheckIn } from './checkin-lookup.flow.js';
-
-/** IP của request (`req.ip` theo `TRUST_PROXY_HOPS`), như bộ đếm tạo Đơn. */
-const clientIp = (req: Request): string => req.ip ?? req.socket.remoteAddress ?? 'unknown';
 
 /** Lỗi `400 VALIDATION_FAILED` cùng dạng với `parseRequest`: chỉ đường dẫn và mã, không lặp lại giá trị. */
 const invalid = (path: string, raw: unknown) =>
   new AppError(ErrorCode.VALIDATION_FAILED, 'Yêu cầu không hợp lệ.', {
     details: { issues: [{ path, code: raw === undefined ? 'invalid_type' : 'invalid_format' }] },
   });
-
-/** `Idempotency-Key` thiếu hoặc không phải uuid → `400 VALIDATION_FAILED`. */
-function idempotencyKeyOf(raw: unknown): string {
-  const parsed = IdempotencyKey.safeParse(raw);
-  if (!parsed.success) throw invalid(`headers.${IDEMPOTENCY_KEY_HEADER}`, raw);
-  return parsed.data;
-}
 
 /** `ticketId` trong đường dẫn không phải uuid → `400 VALIDATION_FAILED`. */
 function ticketIdOf(raw: string): string {

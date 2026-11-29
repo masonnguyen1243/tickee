@@ -457,6 +457,18 @@ describe('POST /v1/events/:slug/orders — chống trùng và Đơn chờ', () =
     expect(await attempts()).toBe(3);
   });
 
+  it('khóa không phân biệt hoa/thường: tạo bằng uuid chữ thường, gửi lại cùng uuid viết hoa → 200 Đơn cũ, không Đơn thứ hai', async () => {
+    const buyer = await signUp(h);
+    const s = await standardEvent();
+    const key = randomUUID().toLowerCase();
+    const body = orderBody([{ ticketTypeId: s.a.id, quantity: 2 }], { answers: s.answers });
+    const first = parseOrder((await postOrder(h, buyer, s.event.slug, body, key).expect(201)).body);
+    const replay = parseOrder((await postOrder(h, buyer, s.event.slug, body, key.toUpperCase()).expect(200)).body);
+    expect(replay.code).toBe(first.code);
+    expect(await ordersOfEvent(h, s.event.id)).toHaveLength(1);
+    expect(await inventory(h, s.a.id)).toMatchObject({ held: 2 });
+  });
+
   it('hai request song song cùng khóa → đúng một Đơn, một 201 và một 200 cùng mã, giữ chỗ một lần', async () => {
     const buyer = await signUp(h);
     const s = await standardEvent();

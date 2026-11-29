@@ -14,9 +14,8 @@ import {
   type TicketTypeSoldOutDetails,
 } from '@tickee/contracts';
 import { and, eq, sql, type SQL } from 'drizzle-orm';
-import pg from 'pg';
 import type { PgBoss } from 'pg-boss';
-import type { Tx } from '../../platform/db/index.js';
+import { uniqueViolation, type Tx } from '../../platform/db/index.js';
 import { AppError, parseRequest } from '../../platform/http/index.js';
 import { buyerFormQuestions, lockSaleEventBySlug, type TicketTypeRow } from '../event/index.js';
 import { holdInventory, sellInventory, type InventoryLine } from './inventory.service.js';
@@ -57,16 +56,6 @@ export interface PlaceOrderDeps {
 }
 
 const CODE_KEY = 'orders_code_key';
-
-/** Tên unique index bị vi phạm (ở chính lỗi hoặc một tầng `cause` của Drizzle); không phải → `null`. */
-export function uniqueViolation(err: unknown): string | null {
-  let current: unknown = err;
-  for (let depth = 0; depth < 8 && typeof current === 'object' && current !== null; depth++) {
-    if (current instanceof pg.DatabaseError && current.code === '23505') return current.constraint ?? null;
-    current = (current as { cause?: unknown }).cause;
-  }
-  return null;
-}
 
 const soldOut = (ticketTypeId: string, ticketTypeName: string) => {
   const details: TicketTypeSoldOutDetails = { ticketTypeId, ticketTypeName };

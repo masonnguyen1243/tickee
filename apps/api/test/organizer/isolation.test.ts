@@ -245,6 +245,16 @@ describe('cách ly BTC', () => {
     expect(permissionOf('/v1/checkin/events/:eventId/tickets/:ticketId/check-in', 'POST')).toBe(Permission.CHECKIN_LOOKUP);
   });
 
+  it('kho route: báo cáo Sự kiện của Người mua (Story 7.3) cần đăng nhập, không @Public, không quyền BTC, không Quản trị Tingee', () => {
+    const route = routes.find((r) => r.method === 'POST' && r.path === '/v1/events/:slug/reports');
+    expect(route).toMatchObject({
+      permission: undefined,
+      isPublic: false,
+      platformAdmin: false,
+      handler: 'EventReportsController.create',
+    });
+  });
+
   it('kho route: không route nào vừa @Public() vừa @RequirePermission; route có quyền chỉ dưới /v1/orgs/:orgId hoặc /v1/checkin/events/:eventId', () => {
     const publicAndGuarded = routes.filter((r) => r.isPublic && r.permission).map(label);
     expect(publicAndGuarded).toEqual([]);

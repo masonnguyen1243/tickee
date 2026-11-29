@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Controller, Get } from '@nestjs/common';
-import { ErrorResponse } from '@tickee/contracts';
+import { ErrorResponse, eventReportApiPath, IDEMPOTENCY_KEY_HEADER } from '@tickee/contracts';
 import type { Response } from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ADMIN_IP_BLOCKED } from '../../src/modules/admin/admin-ip.middleware.js';
@@ -221,6 +221,15 @@ describe('ADMIN_ALLOWED_CIDRS đặt, TRUST_PROXY_HOPS=1', () => {
     await get(proxied, '/healthz', OUT_OF_RANGE).expect(200);
     const anonymous = await get(proxied, '/v1/me/memberships', OUT_OF_RANGE);
     expect(anonymous.status).toBe(401);
+    // Báo cáo Sự kiện (Story 7.3): controller ở mô-đun `admin` nhưng route Người mua ngoài `/v1/admin`, không chịu giới hạn IP.
+    const report = await proxied.http
+      .post(`/v1${eventReportApiPath(`khong-co-${randomUUID()}`)}`)
+      .set('x-forwarded-for', OUT_OF_RANGE)
+      .set('cookie', admin.cookie)
+      .set(IDEMPOTENCY_KEY_HEADER, randomUUID())
+      .send({ reason: 'scam', description: 'Thu tiền rồi không tổ chức.' });
+    expect(report.status, report.text).toBe(404);
+    expect(ErrorResponse.parse(report.body).error.code).toBe('EVENT_NOT_FOUND');
   });
 
 });

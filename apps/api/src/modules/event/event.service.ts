@@ -16,12 +16,11 @@ import {
   type EventOrderLimitInput,
 } from '@tickee/contracts';
 import { and, desc, eq, sql } from 'drizzle-orm';
-import pg from 'pg';
 import type { PgBoss } from 'pg-boss';
 import type { z } from 'zod';
 import { orgScope, type AccessContext } from '../../platform/access/index.js';
 import { audit } from '../../platform/audit/index.js';
-import { DATABASE, type Database, type Tx } from '../../platform/db/index.js';
+import { DATABASE, uniqueViolation, type Database, type Tx } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
 import { BOSS } from '../../platform/jobs/index.js';
 import { OBJECT_STORAGE, type ObjectStorage } from '../../platform/storage/index.js';
@@ -53,16 +52,6 @@ export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 export const notFound = () => new AppError(ErrorCode.EVENT_NOT_FOUND, 'Không tìm thấy Sự kiện này.');
 /** Sửa Sự kiện đã hủy (thông tin, Hạng vé, form mua, giới hạn Vé/Đơn, khôi phục CTV): `409 EVENT_CANCELLED`. */
 export const eventCancelled = () => new AppError(ErrorCode.EVENT_CANCELLED, 'Sự kiện đã hủy, không sửa được.');
-
-/** Vi phạm unique index `constraint` (ở chính lỗi hoặc một tầng `cause` của Drizzle). */
-function isUniqueViolation(err: unknown, constraint: string): boolean {
-  let current: unknown = err;
-  for (let depth = 0; depth < 8 && typeof current === 'object' && current !== null; depth++) {
-    if (current instanceof pg.DatabaseError && current.code === '23505' && current.constraint === constraint) return true;
-    current = (current as { cause?: unknown }).cause;
-  }
-  return false;
-}
 
 /** Một dòng `events` đầy đủ (kể cả cột nội bộ như `time_venue_version`); trả ra api qua `detailOf`. */
 export type EventRow = typeof events.$inferSelect;
@@ -229,7 +218,7 @@ export class EventService {
         });
         return detailOf(row, this.storage);
       } catch (err) {
-        if (attempt < SLUG_ATTEMPTS && isUniqueViolation(err, SLUG_KEY)) continue;
+        if (attempt < SLUG_ATTEMPTS && uniqueViolation(err) === SLUG_KEY) continue;
         throw err;
       }
     }

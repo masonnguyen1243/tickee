@@ -1,8 +1,9 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ErrorCode, EVENT_IMAGE_PRESIGN_LIMITS, type EventImageRateLimitedDetails } from '@tickee/contracts';
-import { and, desc, eq, gt, inArray, lte, sql, type SQL } from 'drizzle-orm';
-import { DATABASE, dbNow, type Database } from '../../platform/db/index.js';
+import { eq, inArray, lte, sql, type SQL } from 'drizzle-orm';
+import { DATABASE, type Database } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
+import { advisoryLock, retryAfterSeconds } from '../../platform/rate-limit/index.js';
 import { eventImagePresigns } from './schema.js';
 
 /** Marker của dòng log `info` khi cấp một URL upload ảnh Sự kiện. */
@@ -20,7 +21,7 @@ export type EventImagePresignLimit = 'organization' | 'user';
 type Outcome<T> = { issued: T } | { limited: { limits: EventImagePresignLimit[]; retryAfterSeconds: number } };
 
 /**
- * Giới hạn presign ảnh Sự kiện (Story 4.7-d), đếm trong Postgres theo mẫu `ordering/order-rate-limit.ts`: tối đa
+ * Giới hạn presign ảnh Sự kiện (Story 4.7-d), đếm trong Postgres bằng lõi chung `platform/rate-limit`: tối đa
  * `perOrganization` lần mỗi BTC và `perUser` lần mỗi tài khoản (gộp mọi BTC) trong cửa sổ trượt `windowSeconds`
  * (`EVENT_IMAGE_PRESIGN_LIMITS`). Chỉ lần cấp thành công được đếm. Không giới hạn theo IP.
  */
@@ -43,10 +44,8 @@ export class EventImagePresignLimiter {
   async issue<T>(userId: string, organizationId: string, sign: () => Promise<T>): Promise<T> {
     const { windowSeconds, perOrganization, perUser } = EVENT_IMAGE_PRESIGN_LIMITS;
     const outcome = await this.db.transaction(async (tx): Promise<Outcome<T>> => {
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`event-image-presign-user:${userId}`}, 0))`);
-      await tx.execute(
-        sql`SELECT pg_advisory_xact_lock(hashtextextended(${`event-image-presign-org:${organizationId}`}, 0))`,
-      );
+      await advisoryLock(tx, `event-image-presign-user:${userId}`);
+      await advisoryLock(tx, `event-image-presign-org:${organizationId}`);
       const since = sql`now() - make_interval(secs => ${windowSeconds})`;
       const t = eventImagePresigns;
       // Hai giới hạn dùng chung một cửa sổ: dòng đã ra khỏi cửa sổ không còn tính cho giới hạn nào, của ai cũng xóa.
@@ -58,31 +57,24 @@ export class EventImagePresignLimiter {
         .for('update', { skipLocked: true });
       await tx.delete(t).where(inArray(t.id, expired));
 
-      /** `created_at` (ms) của lần cấp thứ `limit` (từ mới nhất) trong cửa sổ; chưa đủ `limit` lần → `undefined`. */
-      const nth = async (match: SQL, limit: number): Promise<number | undefined> => {
-        const [row] = await tx
-          .select({ createdAt: t.createdAt })
-          .from(t)
-          .where(and(match, gt(t.createdAt, since)))
-          .orderBy(desc(t.createdAt))
-          .offset(limit - 1)
-          .limit(1);
-        return row?.createdAt.getTime();
-      };
-
-      // Thời điểm (ms) sớm nhất được cấp lại theo từng giới hạn đang chạm.
-      const blocked: { limit: EventImagePresignLimit; allowedAt: number }[] = [];
-      const oldestOrg = await nth(eq(t.organizationId, organizationId), perOrganization);
-      if (oldestOrg !== undefined) blocked.push({ limit: 'organization', allowedAt: oldestOrg + windowSeconds * 1000 });
-      const oldestUser = await nth(eq(t.userId, userId), perUser);
-      if (oldestUser !== undefined) blocked.push({ limit: 'user', allowedAt: oldestUser + windowSeconds * 1000 });
+      // Từng giới hạn riêng để log được giới hạn nào đang chặn; số giây chờ là của giới hạn chặn lâu nhất.
+      const rules: { limit: EventImagePresignLimit; match: SQL; max: number }[] = [
+        { limit: 'organization', match: eq(t.organizationId, organizationId), max: perOrganization },
+        { limit: 'user', match: eq(t.userId, userId), max: perUser },
+      ];
+      const blocked: { limit: EventImagePresignLimit; retryAfterSeconds: number }[] = [];
+      for (const { limit, match, max } of rules) {
+        const retryAfter = await retryAfterSeconds(tx, {
+          createdAt: t.createdAt,
+          rules: [{ match, limit: max, windowSeconds }],
+        });
+        if (retryAfter !== null) blocked.push({ limit, retryAfterSeconds: retryAfter });
+      }
       if (blocked.length > 0) {
-        const now = (await dbNow(tx)).getTime();
-        const latest = Math.max(...blocked.map((b) => b.allowedAt));
         return {
           limited: {
             limits: blocked.map((b) => b.limit),
-            retryAfterSeconds: Math.max(1, Math.ceil((latest - now) / 1000)),
+            retryAfterSeconds: Math.max(...blocked.map((b) => b.retryAfterSeconds)),
           },
         };
       }
@@ -93,12 +85,12 @@ export class EventImagePresignLimiter {
     });
 
     if ('issued' in outcome) return outcome.issued;
-    const { limits, retryAfterSeconds } = outcome.limited;
+    const { limits, retryAfterSeconds: retryAfter } = outcome.limited;
     this.logger.warn(
-      { marker: EVENT_IMAGE_PRESIGN_LIMITED, userId, organizationId, limits, retryAfterSeconds },
+      { marker: EVENT_IMAGE_PRESIGN_LIMITED, userId, organizationId, limits, retryAfterSeconds: retryAfter },
       'Chặn presign ảnh Sự kiện: vượt giới hạn',
     );
-    const details: EventImageRateLimitedDetails = { retryAfterSeconds };
+    const details: EventImageRateLimitedDetails = { retryAfterSeconds: retryAfter };
     throw new AppError(ErrorCode.EVENT_IMAGE_RATE_LIMITED, 'Bạn đã tải quá nhiều ảnh. Vui lòng thử lại sau.', {
       details,
     });

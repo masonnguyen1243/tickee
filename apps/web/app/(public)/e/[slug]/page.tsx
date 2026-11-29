@@ -1,6 +1,7 @@
-import { ErrorCode, formatEventTimeRange, EventStatus, type PublicEvent } from '@tickee/contracts';
-import { Building2 } from 'lucide-react';
+import { ErrorCode, eventReportPath, formatEventTimeRange, EventStatus, type PublicEvent } from '@tickee/contracts';
+import { Building2, Flag } from 'lucide-react';
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
 
 import { hasErrorCode } from '@/lib/auth/api';
@@ -64,9 +65,29 @@ function TextSection({ id, heading, text }: { id?: string; heading: string; text
 }
 
 /**
+ * Link "Báo cáo Sự kiện" cuối trang (Story 7.3): `<Link>` thường, không thêm JS. Hiện ở mọi trạng thái (kể cả đã hủy, bị
+ * khóa, đã kết thúc); mở trang báo cáo của Người mua (cần đăng nhập, giữ `returnTo`). Trang có `purchase-bar` nổi đã chừa
+ * đáy (globals.css) nên link cuối trang luôn cuộn được lên trên thanh.
+ */
+function ReportLink({ slug }: { slug: string }) {
+  return (
+    <p data-slot="event-report-link">
+      <Link
+        href={eventReportPath(slug)}
+        prefetch={false}
+        className="inline-flex min-h-11 items-center gap-1.5 text-meta text-muted-foreground underline underline-offset-4 hover:text-foreground"
+      >
+        <Flag aria-hidden="true" className="size-4 shrink-0" />
+        Báo cáo Sự kiện
+      </Link>
+    </p>
+  );
+}
+
+/**
  * Trang Sự kiện công khai `/e/{slug}` (Story 2.11-b). Phần tĩnh SSR, cache 30 giây; trạng thái bán và số vé tải ở
- * trình duyệt (`ticket-tiers.tsx`). Mobile: hero, BTC, banner, Hạng vé, mô tả, `purchase-bar` nổi dính đáy. ≥ `lg`: 2
- * cột, Hạng vé và `purchase-bar` dính bên phải (Story 3.1).
+ * trình duyệt (`ticket-tiers.tsx`). Mobile: hero, BTC, banner, Hạng vé, mô tả, link "Báo cáo Sự kiện", `purchase-bar`
+ * nổi dính đáy. ≥ `lg`: 2 cột, Hạng vé và `purchase-bar` dính bên phải (Story 3.1); mô tả và link báo cáo ở cột trái.
  */
 export default async function PublicEventPage({ params }: Props) {
   const { slug } = await params;
@@ -104,14 +125,13 @@ export default async function PublicEventPage({ params }: Props) {
           />
         </div>
       </aside>
-      {event.description || event.refundPolicy ? (
-        <div className="flex min-w-0 flex-col gap-section lg:col-start-1 lg:row-start-2">
-          {event.description ? <TextSection heading="Giới thiệu" text={event.description} /> : null}
-          {event.refundPolicy ? (
-            <TextSection id={REFUND_POLICY_ANCHOR} heading="Chính sách hoàn vé" text={event.refundPolicy} />
-          ) : null}
-        </div>
-      ) : null}
+      <div className="flex min-w-0 flex-col gap-section lg:col-start-1 lg:row-start-2">
+        {event.description ? <TextSection heading="Giới thiệu" text={event.description} /> : null}
+        {event.refundPolicy ? (
+          <TextSection id={REFUND_POLICY_ANCHOR} heading="Chính sách hoàn vé" text={event.refundPolicy} />
+        ) : null}
+        <ReportLink slug={slug} />
+      </div>
     </div>
   );
 }

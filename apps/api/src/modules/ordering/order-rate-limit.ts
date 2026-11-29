@@ -1,9 +1,9 @@
-import { createHmac, hkdfSync } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { ErrorCode, ORDER_RATE_LIMITS, type OrderRateLimitedDetails } from '@tickee/contracts';
-import { and, desc, eq, gt, sql, type SQL } from 'drizzle-orm';
-import { DATABASE, dbNow, type Database } from '../../platform/db/index.js';
+import { eq } from 'drizzle-orm';
+import { DATABASE, type Database } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
+import { advisoryLock, hmacHex, hmacKeyOf, retryAfterSeconds } from '../../platform/rate-limit/index.js';
 import { orderCreateAttempts } from './schema.js';
 
 /** Token DI của cấu hình `ordering` (env vai api). */
@@ -40,11 +40,11 @@ export class OrderRateLimiter {
     @Inject(DATABASE) private readonly db: Database,
     @Inject(ORDERING_CONFIG) config: OrderRateLimitConfig,
   ) {
-    this.key = Buffer.from(hkdfSync('sha256', config.BETTER_AUTH_SECRET, 'tickee', 'ordering.order-create-attempts', 32));
+    this.key = hmacKeyOf(config.BETTER_AUTH_SECRET, 'ordering.order-create-attempts');
   }
 
   ipHmac(ip: string): string {
-    return createHmac('sha256', this.key).update(`ip:${ip}`).digest('hex');
+    return hmacHex(this.key, `ip:${ip}`);
   }
 
   /**
@@ -57,32 +57,17 @@ export class OrderRateLimiter {
     const ipHmac = this.ipHmac(ip);
     const { windowSeconds, perUser, perIp } = ORDER_RATE_LIMITS;
     await this.db.transaction(async (tx) => {
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`order-create-user:${userId}`}, 0))`);
-      const since = sql`now() - make_interval(secs => ${windowSeconds})`;
+      await advisoryLock(tx, `order-create-user:${userId}`);
       const t = orderCreateAttempts;
-      /** `created_at` của lần thử thứ `limit` (tính từ mới nhất) trong cửa sổ; chưa đủ `limit` lần → `undefined`. */
-      const nth = async (match: SQL, limit: number): Promise<number | undefined> => {
-        const [row] = await tx
-          .select({ createdAt: t.createdAt })
-          .from(t)
-          .where(and(match, gt(t.createdAt, since)))
-          .orderBy(desc(t.createdAt))
-          .offset(limit - 1)
-          .limit(1);
-        return row?.createdAt.getTime();
-      };
-
-      // Thời điểm (ms) sớm nhất được thử lại theo từng giới hạn đang chạm.
-      const allowedAt: number[] = [];
-      const oldestUser = await nth(eq(t.userId, userId), perUser);
-      if (oldestUser !== undefined) allowedAt.push(oldestUser + windowSeconds * 1000);
-      const oldestIp = await nth(eq(t.ipHmac, ipHmac), perIp);
-      if (oldestIp !== undefined) allowedAt.push(oldestIp + windowSeconds * 1000);
-      if (allowedAt.length > 0) {
-        const now = (await dbNow(tx)).getTime();
-        const details: OrderRateLimitedDetails = {
-          retryAfterSeconds: Math.max(1, Math.ceil((Math.max(...allowedAt) - now) / 1000)),
-        };
+      const retryAfter = await retryAfterSeconds(tx, {
+        createdAt: t.createdAt,
+        rules: [
+          { match: eq(t.userId, userId), limit: perUser, windowSeconds },
+          { match: eq(t.ipHmac, ipHmac), limit: perIp, windowSeconds },
+        ],
+      });
+      if (retryAfter !== null) {
+        const details: OrderRateLimitedDetails = { retryAfterSeconds: retryAfter };
         throw new AppError(ErrorCode.ORDER_RATE_LIMITED, 'Bạn gửi Đơn quá nhanh. Vui lòng thử lại sau.', { details });
       }
       await tx.insert(t).values({ userId, ipHmac });

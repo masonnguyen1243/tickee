@@ -14,6 +14,6 @@ module.exports = {
   checkin: ['ticketing', 'event'],
   reporting: ['ordering', 'ticketing', 'payment', 'event', 'organizer', 'integration'],
   integration: ['ordering', 'ticketing', 'event', 'organizer', 'identity'],
-  admin: ['organizer'],
+  admin: ['organizer', 'event'],
   tingee: [],
 };

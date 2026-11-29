@@ -2,8 +2,6 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
   CreateOrderRequest,
   ErrorCode,
-  IDEMPOTENCY_KEY_HEADER,
-  IdempotencyKey,
   ORDER_CODE_PATTERN,
   orderRequestFor,
   OrderStatus,
@@ -13,8 +11,8 @@ import {
 } from '@tickee/contracts';
 import { and, desc, eq } from 'drizzle-orm';
 import type { PgBoss } from 'pg-boss';
-import { DATABASE, type Database } from '../../platform/db/index.js';
-import { AppError, parseRequest } from '../../platform/http/index.js';
+import { DATABASE, uniqueViolation, type Database } from '../../platform/db/index.js';
+import { AppError, idempotencyKeyOf, parseRequest } from '../../platform/http/index.js';
 import { BOSS } from '../../platform/jobs/index.js';
 import { buyerFormQuestions, publicEventBySlug } from '../event/index.js';
 import { TicketsService } from '../ticketing/index.js';
@@ -25,7 +23,7 @@ import { expireOrder, expiryKindOf, OrderQueues, overduePending } from './order-
 import { OrderRateLimiter } from './order-rate-limit.js';
 import { buyerOrderView } from './order-view.js';
 import { PaymentLinks } from './payment-link.js';
-import { placeOrder, uniqueViolation, type Buyer, type PlacedOrder } from './place-order.js';
+import { placeOrder, type Buyer, type PlacedOrder } from './place-order.js';
 import { ORDER_REVIEW_ITEMS, type OrderReviewItemReader } from './review-items-port.js';
 import { orders } from './schema.js';
 
@@ -64,14 +62,6 @@ const pendingExists = (code: string) => {
     details,
   });
 };
-
-/** `Idempotency-Key` thiếu hoặc không phải uuid → `400 VALIDATION_FAILED` (cùng dạng với `parseRequest`). */
-function idempotencyKeyOf(raw: unknown): string {
-  const parsed = IdempotencyKey.safeParse(raw);
-  if (parsed.success) return parsed.data.toLowerCase();
-  const issue = { path: `headers.${IDEMPOTENCY_KEY_HEADER}`, code: raw === undefined ? 'invalid_type' : 'invalid_format' };
-  throw new AppError(ErrorCode.VALIDATION_FAILED, 'Yêu cầu không hợp lệ.', { details: { issues: [issue] } });
-}
 
 @Injectable()
 export class OrdersService {
@@ -122,7 +112,8 @@ export class OrdersService {
     rawKey: unknown,
     body: unknown,
   ): Promise<{ order: BuyerOrderView; created: boolean }> {
-    const key = idempotencyKeyOf(rawKey);
+    // Lưu chữ thường: cùng uuid khác hoa/thường là một khóa.
+    const key = idempotencyKeyOf(rawKey).toLowerCase();
     parseRequest(CreateOrderRequest, body);
     const existing = await this.byKey(buyer.id, key);
     if (existing) return { order: await this.withPaymentLink(existing, buyer, ip), created: false };

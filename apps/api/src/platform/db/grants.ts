@@ -91,6 +91,18 @@ export const UPDATE_PROTECTED_COLUMNS: Readonly<Record<string, readonly string[]
   // CTV của Sự kiện (Story 5.2): chỉ `status`, `revoked_by`, `revoked_at` ghi được (thu hồi/khôi phục, Story 5.6); BTC,
   // Sự kiện, tài khoản và lúc nhận cố định từ lúc nhận lời mời.
   'public.checkers': ['id', 'organization_id', 'event_id', 'user_id', 'created_at'],
+  // Báo cáo Sự kiện (Story 7.3): chỉ `status` ghi được (Story 7.4 đóng báo cáo); Sự kiện, BTC, người báo cáo, HMAC IP, lý
+  // do, mô tả và lúc gửi cố định từ lúc tạo.
+  'public.event_reports': [
+    'id',
+    'event_id',
+    'organization_id',
+    'reporter_user_id',
+    'reporter_ip_hmac',
+    'reason',
+    'description',
+    'created_at',
+  ],
 };
 
 const quoteIdent = (name: string) => `"${name.replaceAll('"', '""')}"`;

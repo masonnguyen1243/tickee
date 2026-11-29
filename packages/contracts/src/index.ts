@@ -5,6 +5,7 @@ export * from './csv.js';
 export * from './errors.js';
 export * from './event.js';
 export * from './event-orders.js';
+export * from './event-reports.js';
 export * from './form.js';
 export * from './google-sheets.js';
 export * from './identity.js';

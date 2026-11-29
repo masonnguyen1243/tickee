@@ -18,15 +18,21 @@ import {
 } from './admin-ip.middleware.js';
 import { ClosedBetaController } from './closed-beta.controller.js';
 import { DeadLetterAdminController } from './dead-letter.controller.js';
+import { EventReportsController } from './event-reports.controller.js';
+import { EVENT_REPORTS_CONFIG, EventReportsService, type EventReportsConfig } from './event-reports.service.js';
 import { PaymentServiceAdminController } from './payment-service.controller.js';
 
-/** Cấu hình của khu `/v1/admin/*`, chỉ vai api. */
-export type AdminConfig = Pick<ApiConfig, 'ADMIN_ALLOWED_CIDRS'>;
+/** Cấu hình của mô-đun `admin`, chỉ vai api: giới hạn IP của `/v1/admin/*`, khóa gốc HMAC IP của báo cáo Sự kiện. */
+export type AdminConfig = Pick<ApiConfig, 'ADMIN_ALLOWED_CIDRS' | 'BETTER_AUTH_SECRET'>;
 
 /**
- * Khu Quản trị Tingee `/v1/admin/*` (AD-26). Mọi controller ở đây mang `@RequirePlatformAdmin()`; guard nằm ở
+ * Khu Quản trị Tingee `/v1/admin/*` (AD-26). Mọi route dưới `/v1/admin` mang `@RequirePlatformAdmin()`; guard nằm ở
  * `identity` (đăng ký toàn cục), nên `admin` không phụ thuộc `identity`. Cần `DbModule` và `JobsModule` (toàn cục; mở lại
  * dịch vụ thanh toán enqueue job "đã mở lại", Story 4.2; requeue job dead-letter, Story 4.6-d) ở gốc DI.
+ *
+ * Ngoại lệ duy nhất là `EventReportsController` (Story 7.3): `admin` sở hữu bảng `event_reports` và lệnh tạo `POST
+ * /v1/events/:slug/reports`, nhưng đó là route Người mua nằm ngoài khu `/v1/admin`, nên không mang
+ * `@RequirePlatformAdmin()` và không chịu giới hạn IP bên dưới.
  *
  * Giới hạn IP (Story 4.7-a): có `ADMIN_ALLOWED_CIDRS` thì `AdminIpMiddleware` chặn mọi đường dẫn `/v1/admin` và
  * `/v1/admin/*` (global prefix `v1` tự áp cho middleware) trước mọi guard; không có (chỉ `development`/`test`, schema
@@ -43,10 +49,20 @@ export class AdminModule implements NestModule, OnApplicationBootstrap {
     const cidrs = config.ADMIN_ALLOWED_CIDRS;
     return {
       module: AdminModule,
-      controllers: [ClosedBetaController, PaymentServiceAdminController, DeadLetterAdminController],
+      controllers: [
+        ClosedBetaController,
+        PaymentServiceAdminController,
+        DeadLetterAdminController,
+        EventReportsController,
+      ],
       providers: [
         PaymentServiceQueues,
         { provide: ADMIN_IP_ALLOWLIST, useValue: cidrs ? adminIpAllowlist(cidrs) : null },
+        {
+          provide: EVENT_REPORTS_CONFIG,
+          useValue: { BETTER_AUTH_SECRET: config.BETTER_AUTH_SECRET } satisfies EventReportsConfig,
+        },
+        EventReportsService,
       ],
     };
   }

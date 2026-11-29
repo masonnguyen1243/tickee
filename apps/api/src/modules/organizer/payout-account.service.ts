@@ -16,14 +16,13 @@ import {
   type TingeeKeyPreview,
 } from '@tickee/contracts';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
-import pg from 'pg';
 import type { PgBoss } from 'pg-boss';
 import type { z } from 'zod';
 import { orgScope, type AccessContext } from '../../platform/access/index.js';
 import { audit } from '../../platform/audit/index.js';
 import type { ApiConfig } from '../../platform/config/index.js';
 import { parseCredentialKeys, SecretBox } from '../../platform/crypto/index.js';
-import { DATABASE, dbNow, type Database, type DbExecutor, type Tx } from '../../platform/db/index.js';
+import { DATABASE, dbNow, uniqueViolation, type Database, type DbExecutor, type Tx } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
 import { BOSS } from '../../platform/jobs/index.js';
 import { assertReauth, consumeReauth, type ReauthProof } from '../identity/index.js';
@@ -165,16 +164,6 @@ const notLinkedYet = () =>
     ErrorCode.PAYOUT_ACCOUNT_NOT_LINKED_YET,
     'BTC chưa liên kết tài khoản nhận tiền nào. Nhập key Tingee ở form kết nối.',
   );
-
-/** Vi phạm unique index `constraint` (ở chính lỗi hoặc một tầng `cause` của Drizzle). */
-function isUniqueViolation(err: unknown, constraint: string): boolean {
-  let current: unknown = err;
-  for (let depth = 0; depth < 8 && typeof current === 'object' && current !== null; depth++) {
-    if (current instanceof pg.DatabaseError && current.code === '23505' && current.constraint === constraint) return true;
-    current = (current as { cause?: unknown }).cause;
-  }
-  return false;
-}
 
 @Injectable()
 export class PayoutAccountService {
@@ -319,7 +308,7 @@ export class PayoutAccountService {
       });
     } catch (err) {
       // Khóa dòng BTC đã xếp hàng hai tab; unique index một phần là lưới an toàn cuối cùng.
-      if (isUniqueViolation(err, CURRENT_VA_KEY)) throw alreadyLinked();
+      if (uniqueViolation(err) === CURRENT_VA_KEY) throw alreadyLinked();
       throw err;
     }
     return accountDto(row);
@@ -563,7 +552,7 @@ export class PayoutAccountService {
       });
     } catch (err) {
       // Khóa dòng BTC và gỡ mềm trước khi chèn đã loại trùng VA; unique index một phần là lưới an toàn cuối cùng.
-      if (isUniqueViolation(err, CURRENT_VA_KEY)) throw alreadyLinked();
+      if (uniqueViolation(err) === CURRENT_VA_KEY) throw alreadyLinked();
       throw err;
     }
   }

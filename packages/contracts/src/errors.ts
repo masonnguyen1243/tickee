@@ -292,6 +292,11 @@ export const ErrorCode = {
   SHEETS_ALREADY_CONNECTED: 'SHEETS_ALREADY_CONNECTED',
   /** "Ngắt kết nối" Google Sheets (Story 6.4) khi Sự kiện không có kết nối nào (vd. người khác vừa ngắt). */
   SHEETS_NOT_CONNECTED: 'SHEETS_NOT_CONNECTED',
+  /**
+   * Gửi báo cáo Sự kiện quá nhanh (Story 7.3): vượt `EVENT_REPORT_RATE_LIMITS` theo tài khoản hoặc theo IP. Không ghi gì.
+   * `details`: `EventReportRateLimitedDetails` (`retryAfterSeconds` theo giới hạn chặn lâu nhất).
+   */
+  EVENT_REPORT_RATE_LIMITED: 'EVENT_REPORT_RATE_LIMITED',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

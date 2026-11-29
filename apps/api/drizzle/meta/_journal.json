@@ -288,6 +288,13 @@
       "when": 1795834252600,
       "tag": "0040_sheet_auth_revoked_at",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1795958996136,
+      "tag": "0041_event_reports",
+      "breakpoints": true
     }
   ]
 }

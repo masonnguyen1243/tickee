@@ -11,6 +11,9 @@ export const PII_COLUMNS = {
   ordering: ['buyer_name', 'buyer_phone', 'buyer_email', 'answer'],
   // Tên Người mua chụp lên Vé lúc phát (`tickets.holder_name`, Story 3.3).
   ticketing: ['holder_name'],
+  // Mô tả tự do của báo cáo Sự kiện (`event_reports.description`, Story 7.3): có thể chứa thông tin cá nhân. Log che
+  // mọi khóa `description` (kể cả mô tả Sự kiện).
+  admin: ['description'],
 } as const satisfies Record<string, readonly string[]>;
 
 const snakeToCamel = (s: string): string => s.replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase());
