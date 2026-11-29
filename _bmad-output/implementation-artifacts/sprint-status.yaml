@@ -29,7 +29,7 @@
 # - Build (bmad-build) reviews inside its own run, then _bmad/custom/bmad-build.toml sets the story 'done' on the story branch (same PR)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 10-28-2026 14:52
-last_updated: 11-29-2026 21:36
+last_updated: 11-29-2026 21:41
 project: tickee
 project_key: NOKEY
 tracking_system: file-system
@@ -106,7 +106,7 @@ development_status:
   epic-7: in-progress
   7-1-hủy-sự-kiện: done
   7-2-danh-sách-hoàn-tiền-và-đánh-dấu-đã-hoàn-tay: done
-  7-3-người-mua-báo-cáo-sự-kiện: review
+  7-3-người-mua-báo-cáo-sự-kiện: done
   7-4-quản-trị-tingee-xem-báo-cáo-và-khóa-mở-khóa: backlog
   7-5-vô-hiệu-vé-đã-phát: backlog
   7-6-xóa-tài-khoản-tickee-hoặc-rút-đồng-ý: backlog
@@ -617,6 +617,10 @@ action_items:
     owner: "Mason"
     status: in-progress
     ref: "_bmad-output/implementation-artifacts/epic-5-retro-2026-11-26.md"
+    note: "Phần helper xong qua _bmad-output/implementation-artifacts/spec-7-3-nguoi-mua-bao-cao-su-kien.md
+      (29/11/2026, Mason chọn ở Story 7.3): platform/rate-limit dùng chung cho 4 bộ đếm cũ và bộ báo cáo,
+      clientIp và idempotencyKeyOf ở platform/http. Còn: hash token vào platform/crypto, tách
+      checkin-event-screen.tsx, cột checkin_method."
   - id: "epic-5-retro-e5-6-quy-trinh-build"
     epic: 5
     action: "E5-6 (trước Story 6.1): bmad-build.toml bước 02 đọc action_items chưa
