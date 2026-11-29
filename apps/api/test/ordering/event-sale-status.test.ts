@@ -185,18 +185,24 @@ describe('GET /v1/orgs/:orgId/event-sale-status', () => {
     expect(await statusOf(event.id)).toEqual({ eventId: event.id, reason: 'paused', partial: false });
   });
 
+  const LOCK = sql`locked_at = now(), locked_by = '00000000-0000-4000-8000-000000000001', lock_reason = 'test'`;
+
   it.each([
-    ['hidden', sql`status = 'hidden'`],
-    ['cancelled', sql`status = 'cancelled'`],
-    ['locked', sql`locked_at = now()`],
-    ['ended', sql`effective_end_at = now() - interval '1 second'`],
+    ['hidden', 'events', sql`status = 'hidden'`],
+    ['cancelled', 'events', sql`status = 'cancelled'`],
+    ['locked', 'events', LOCK],
+    // Story 7.4: BTC bị khóa (ba cột của `organizations`) → mọi Sự kiện của BTC `locked`.
+    ['locked', 'organizations', LOCK],
+    ['ended', 'events', sql`effective_end_at = now() - interval '1 second'`],
     // "Đã kết thúc" thắng "Ẩn" (Story 2.12), như trang công khai.
-    ['ended', sql`status = 'hidden', effective_end_at = now() - interval '1 second'`],
-  ])('%s → reason tương ứng, partial false (kể cả khi BTC bị ngắt)', async (reason, set) => {
+    ['ended', 'events', sql`status = 'hidden', effective_end_at = now() - interval '1 second'`],
+  ] as const)('%s (%s) → reason tương ứng, partial false (kể cả khi BTC bị ngắt)', async (reason, table, set) => {
     await allowPaidSales();
     const event = await eventOnSale([100_000, 0]);
     await suspendPaymentService();
-    await h.db.orm.execute(sql`UPDATE events SET ${set} WHERE id = ${event.id}`);
+    // BTC mới mỗi test (`beforeEach`): khóa BTC không cần dọn.
+    if (table === 'organizations') await h.db.orm.execute(sql`UPDATE organizations SET ${set} WHERE id = ${orgId}`);
+    else await h.db.orm.execute(sql`UPDATE events SET ${set} WHERE id = ${event.id}`);
     expect(await statusOf(event.id)).toEqual({ eventId: event.id, reason, partial: false });
   });
 

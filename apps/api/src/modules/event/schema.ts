@@ -54,8 +54,12 @@ export const events = pgTable(
     imageKey: text('image_key'),
     /** Bắt buộc để mở bán (Story 2.10); nháp để trống được. */
     refundPolicy: text('refund_policy'),
+    /**
+     * Quản trị Tingee khóa Sự kiện (Story 7.4, AD-27): trục riêng, không đổi `status`. Ba cột cùng có hoặc cùng `NULL`
+     * (CHECK). Chỉ Sự kiện không còn nháp khóa được; đặt/xóa bằng `FOR UPDATE` + compare-and-set (`event-moderation.ts`).
+     */
     lockedAt: timestamptz('locked_at'),
-    /** Quản trị Tingee khóa Sự kiện (Epic 7). Không khai FK: `event` không được phụ thuộc `identity` (AD-10). */
+    /** Quản trị Tingee khóa Sự kiện. Không khai FK: `event` không được phụ thuộc `identity` (AD-10). */
     lockedBy: uuid('locked_by'),
     lockReason: text('lock_reason'),
     /** Giới hạn Vé/Đơn (Story 2.8): mặc định 10, khoảng 1–50. */
@@ -82,6 +86,11 @@ export const events = pgTable(
     check(
       'events_ended_manually_check',
       sql`${t.endedManuallyAt} IS NULL OR ${t.effectiveEndAt} = ${t.endedManuallyAt}`,
+    ),
+    // Khóa Sự kiện (Story 7.4): ba cột cùng có hoặc cùng `NULL`.
+    check(
+      'events_lock_check',
+      sql`(${t.lockedAt} IS NULL AND ${t.lockedBy} IS NULL AND ${t.lockReason} IS NULL) OR (${t.lockedAt} IS NOT NULL AND ${t.lockedBy} IS NOT NULL AND ${t.lockReason} IS NOT NULL)`,
     ),
   ],
 );

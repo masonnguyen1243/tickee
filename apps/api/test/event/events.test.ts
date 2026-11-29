@@ -374,7 +374,7 @@ describe('API công khai theo slug', () => {
   it.each([
     ['hidden', sql`status = 'hidden'`, 'hidden'],
     ['cancelled', sql`status = 'cancelled'`, 'cancelled'],
-    ['bị khóa', sql`status = 'published', locked_at = now(), lock_reason = 'vi phạm'`, 'published'],
+    ['bị khóa', sql`status = 'published', locked_at = now(), locked_by = '00000000-0000-4000-8000-000000000001', lock_reason = 'vi phạm'`, 'published'],
   ])('Sự kiện %s vẫn trả 200 (Ẩn vẫn mở được bằng link), không lộ lý do khóa', async (_label, set, status) => {
     const event = await created();
     await h.db.orm.execute(sql`UPDATE events SET ${set} WHERE id = ${event.id}`);

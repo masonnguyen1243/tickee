@@ -8,7 +8,7 @@ export const APP_DB_ROLE = 'tickee_app';
  * nên quyền này vẫn bị chặn sau mỗi lần migrate. `checkout_funnel_events`: phễu mua (Story 3.1). `order_items`,
  * `order_answers`: bản chụp dòng Đơn và câu trả lời form lúc đặt (Story 3.2). `payment_events`: IPN Tingee đã nhận
  * (Story 3.5; `INSERT … ON CONFLICT DO NOTHING` chỉ cần INSERT; riêng cột `order_id` được UPDATE lại qua
- * `UPDATE_PROTECTED_COLUMNS`, Story 4.4-b).
+ * `UPDATE_PROTECTED_COLUMNS`, Story 4.4-b). `moderation_log`: nhật ký khóa/mở khóa của Quản trị Tingee (Story 7.4).
  */
 export const APPEND_ONLY_TABLES = [
   'public.audit_events',
@@ -16,6 +16,7 @@ export const APPEND_ONLY_TABLES = [
   'public.order_items',
   'public.order_answers',
   'public.payment_events',
+  'public.moderation_log',
 ] as const;
 
 /**
@@ -91,8 +92,8 @@ export const UPDATE_PROTECTED_COLUMNS: Readonly<Record<string, readonly string[]
   // CTV của Sự kiện (Story 5.2): chỉ `status`, `revoked_by`, `revoked_at` ghi được (thu hồi/khôi phục, Story 5.6); BTC,
   // Sự kiện, tài khoản và lúc nhận cố định từ lúc nhận lời mời.
   'public.checkers': ['id', 'organization_id', 'event_id', 'user_id', 'created_at'],
-  // Báo cáo Sự kiện (Story 7.3): chỉ `status` ghi được (Story 7.4 đóng báo cáo); Sự kiện, BTC, người báo cáo, HMAC IP, lý
-  // do, mô tả và lúc gửi cố định từ lúc tạo.
+  // Báo cáo Sự kiện (Story 7.3): chỉ `status`, `closed_at`, `closed_by` ghi được ("Đánh dấu đã xử lý", Story 7.4); Sự kiện,
+  // BTC, người báo cáo, HMAC IP, lý do, mô tả và lúc gửi cố định từ lúc tạo.
   'public.event_reports': [
     'id',
     'event_id',

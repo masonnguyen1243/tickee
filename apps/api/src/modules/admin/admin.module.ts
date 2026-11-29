@@ -18,6 +18,7 @@ import {
 } from './admin-ip.middleware.js';
 import { ClosedBetaController } from './closed-beta.controller.js';
 import { DeadLetterAdminController } from './dead-letter.controller.js';
+import { EventReportsAdminController } from './event-reports-admin.controller.js';
 import { EventReportsController } from './event-reports.controller.js';
 import { EVENT_REPORTS_CONFIG, EventReportsService, type EventReportsConfig } from './event-reports.service.js';
 import { PaymentServiceAdminController } from './payment-service.controller.js';
@@ -27,17 +28,19 @@ export type AdminConfig = Pick<ApiConfig, 'ADMIN_ALLOWED_CIDRS' | 'BETTER_AUTH_S
 
 /**
  * Khu Quản trị Tingee `/v1/admin/*` (AD-26). Mọi route dưới `/v1/admin` mang `@RequirePlatformAdmin()`; guard nằm ở
- * `identity` (đăng ký toàn cục), nên `admin` không phụ thuộc `identity`. Cần `DbModule` và `JobsModule` (toàn cục; mở lại
- * dịch vụ thanh toán enqueue job "đã mở lại", Story 4.2; requeue job dead-letter, Story 4.6-d) ở gốc DI.
+ * `identity` (đăng ký toàn cục). `admin` chỉ đọc email Quản trị Tingee qua read model của `identity` (nhật ký khóa của
+ * mục Báo cáo, Story 7.4). Cần `DbModule` và `JobsModule` (toàn cục; mở lại dịch vụ thanh toán enqueue job "đã mở lại",
+ * Story 4.2; requeue job dead-letter, Story 4.6-d) ở gốc DI.
  *
  * Ngoại lệ duy nhất là `EventReportsController` (Story 7.3): `admin` sở hữu bảng `event_reports` và lệnh tạo `POST
  * /v1/events/:slug/reports`, nhưng đó là route Người mua nằm ngoài khu `/v1/admin`, nên không mang
  * `@RequirePlatformAdmin()` và không chịu giới hạn IP bên dưới.
  *
  * Giới hạn IP (Story 4.7-a): có `ADMIN_ALLOWED_CIDRS` thì `AdminIpMiddleware` chặn mọi đường dẫn `/v1/admin` và
- * `/v1/admin/*` (global prefix `v1` tự áp cho middleware) trước mọi guard; không có (chỉ `development`/`test`, schema
- * bắt buộc ở production) thì không giới hạn và log `warn` một lần lúc khởi động. Có thì log `info` một lần với số dải
- * IPv4/IPv6 (không nêu địa chỉ), để kiểm sau deploy là giới hạn đã nạp.
+ * `/v1/admin/*` (global prefix `v1` tự áp cho middleware) trước mọi guard, theo đường dẫn chứ không theo mô-đun: route
+ * khóa/mở khóa `/v1/admin/events|organizations/:id/lock|unlock` ở `FlowsModule` (Story 7.4) cũng bị chặn; không có (chỉ
+ * `development`/`test`, schema bắt buộc ở production) thì không giới hạn và log `warn` một lần lúc khởi động. Có thì log
+ * `info` một lần với số dải IPv4/IPv6 (không nêu địa chỉ), để kiểm sau deploy là giới hạn đã nạp.
  */
 @Module({})
 export class AdminModule implements NestModule, OnApplicationBootstrap {
@@ -53,6 +56,7 @@ export class AdminModule implements NestModule, OnApplicationBootstrap {
         ClosedBetaController,
         PaymentServiceAdminController,
         DeadLetterAdminController,
+        EventReportsAdminController,
         EventReportsController,
       ],
       providers: [

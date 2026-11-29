@@ -11,6 +11,7 @@ import {
   TingeeKeyPreview,
 } from '@tickee/contracts';
 import { sql } from 'drizzle-orm';
+import pg from 'pg';
 import type { PgBoss } from 'pg-boss';
 import type { Response } from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -23,7 +24,8 @@ import {
 } from '../../src/modules/tingee/index.js';
 import { parseCredentialKeys, SecretBox } from '../../src/platform/crypto/index.js';
 import { BOSS } from '../../src/platform/jobs/index.js';
-import { TEST_CREDENTIAL_KEYS, TEST_WEB_ORIGIN, testCredentialKey } from '../helpers.js';
+import { REALTIME_CHANNEL } from '../../src/platform/realtime/index.js';
+import { databaseUrl, TEST_CREDENTIAL_KEYS, TEST_WEB_ORIGIN, testCredentialKey } from '../helpers.js';
 import {
   createHarness,
   reauthToken,
@@ -1388,6 +1390,67 @@ describe('đổi key Tingee (Story 2.13-b)', () => {
       expect(summary(await overview())).toEqual([[otherVcb.vaAccountNumber, true]]);
       await expectOneDefault();
     });
+  });
+});
+
+describe('tín hiệu org_status_changed (Story 7.4 Quyết định 5)', () => {
+  /** Kết nối `LISTEN` riêng: các tín hiệu đã commit. */
+  let listener: pg.Client;
+  const notified: Record<string, unknown>[] = [];
+  const statusSignals = () => notified.filter((n) => n.type === 'org_status_changed' && n.organizationId === orgId);
+
+  beforeAll(async () => {
+    listener = new pg.Client({ connectionString: databaseUrl() });
+    await listener.connect();
+    listener.on('notification', (message) => notified.push(JSON.parse(message.payload ?? '{}') as Record<string, unknown>));
+    await listener.query(`LISTEN ${REALTIME_CHANNEL}`);
+  });
+  afterAll(async () => {
+    await listener.end();
+  });
+
+  /** `action` phát đúng một `org_status_changed` cấp BTC khi commit. */
+  async function expectSignal(action: () => Promise<unknown>): Promise<void> {
+    const before = statusSignals().length;
+    await action();
+    await expect.poll(() => statusSignals().length, { timeout: 2_000 }).toBe(before + 1);
+    expect(statusSignals().at(-1)).toEqual({ type: 'org_status_changed', id: orgId, organizationId: orgId });
+  }
+
+  it('liên kết, đặt mặc định, hủy liên kết, đổi key: mỗi lệnh một tín hiệu; đặt lại tài khoản đang mặc định và lệnh lỗi không phát', async () => {
+    const acb = trackedAccount({ bankName: 'ACB', bankBin: '970416', accountName: 'CLB CO VUA QUAN 3' });
+    fake.merchant(MAIN.clientId).accounts.push(acb);
+    expectOk(await connect(MAIN));
+    let mbLinked!: PayoutAccount;
+    await expectSignal(async () => {
+      mbLinked = await link(mb);
+    });
+    let acbLinked!: PayoutAccount;
+    await expectSignal(async () => {
+      acbLinked = await link(acb);
+    });
+    await expectSignal(async () => expectOk(await setDefault(acbLinked.id)));
+
+    const before = statusSignals().length;
+    expectOk(await setDefault(acbLinked.id));
+    expectError(await unlink(randomUUID()), 404, 'NOT_FOUND');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(statusSignals()).toHaveLength(before);
+
+    await expectSignal(async () => expectOk(await unlink(mbLinked.id)));
+
+    const otherAccount = fake.merchant(OTHER.clientId).accounts[0]!;
+    await expectSignal(async () =>
+      expectOk(
+        await withReauth(
+          () =>
+            h.http
+              .post(`${base()}/credential/replacement`)
+              .send({ ...OTHER, vaAccountNumber: String(otherAccount.vaAccountNumber) }),
+          {},
+        ),
+      ),
+    );
   });
 });
 

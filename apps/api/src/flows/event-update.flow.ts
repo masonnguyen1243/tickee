@@ -50,7 +50,8 @@ export async function updateEvent(
     }
     return after;
   });
-  return eventDetailOf(row, images);
+  // Lệnh ghi đã qua kiểm khóa BTC trong cùng transaction (Story 7.4).
+  return eventDetailOf(row, images, false);
 }
 
 /**

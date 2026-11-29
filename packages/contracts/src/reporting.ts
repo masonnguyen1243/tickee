@@ -26,6 +26,18 @@ import {
  * Story sau thêm mã vào đây và vào `STATUS_NOTICE_PRIORITY` (khác `NoticeCode` của toast qua URL ở web).
  */
 export const StatusNoticeCode = {
+  /**
+   * Quản trị Tingee đang khóa BTC (Story 7.4, `organizations.locked_at`): mọi Sự kiện ngừng nhận Đơn, không tạo hay mở bán
+   * Sự kiện (danger, chặn bán, không đóng được; Owner và Admin). `data.reason`: lý do khóa (chỉ thành viên BTC thấy, trang
+   * công khai và Người mua không bao giờ thấy). `version` = lúc khóa (ISO).
+   */
+  ORGANIZATION_LOCKED: 'ORGANIZATION_LOCKED',
+  /**
+   * Quản trị Tingee đang khóa một Sự kiện (Story 7.4, `events.locked_at`): Sự kiện ngừng nhận Đơn (danger, chặn bán, không
+   * đóng được; Owner và Admin). Mỗi Sự kiện bị khóa còn bán được nếu mở khóa (chưa hủy, chưa qua `effective_end_at`) một
+   * thông báo, `data = { eventId, eventName, reason }`, `version` = lúc khóa (ISO).
+   */
+  EVENT_LOCKED: 'EVENT_LOCKED',
   /** Quản trị Tingee đã thu hồi Closed Beta: Hạng vé có phí Tạm ngừng bán (danger, chặn bán, không đóng được). */
   CLOSED_BETA_REVOKED: 'CLOSED_BETA_REVOKED',
   /**
@@ -89,6 +101,10 @@ export const statusNoticeCodeSchema = z.enum(StatusNoticeCode);
  * vị trí của nó.
  */
 export const STATUS_NOTICE_PRIORITY: readonly StatusNoticeCode[] = [
+  // Bậc 1 (Story 7.4): khóa BTC trước khóa Sự kiện; nhiều Sự kiện bị khóa thì giữ thứ tự api trả (lúc khóa tăng dần).
+  StatusNoticeCode.ORGANIZATION_LOCKED,
+  StatusNoticeCode.EVENT_LOCKED,
+  // Bậc 2 "Đã hủy" không đi qua `notices` (banner của Story 7.1 ở trang Sự kiện).
   StatusNoticeCode.CLOSED_BETA_REVOKED,
   // Bậc 4: một BTC chỉ có tối đa một trong năm mã (mỗi lý do ngắt một mã).
   StatusNoticeCode.PAYMENT_SERVICE_SUSPENDED_TOKEN,
@@ -157,9 +173,10 @@ export const statusNoticesApiPath = (organizationId: string): string =>
 /**
  * Đường SSE (sau `/v1`) cấp BTC (Story 4.2-b, AD-17; Owner và Admin: `org.read`): chỉ đẩy tín hiệu cấp BTC của BTC này
  * (`org_status_changed`, và `org_review_items_changed` khi vai có `review_queue.handle`, Story 4.3) cùng `resync`. Web
- * tải lại `notices` (dải banner), tổng quan Tài khoản nhận tiền, badge và hàng Cần xử lý. Với `org_status_changed`, hiện
- * cờ dịch vụ thanh toán (bật, đổi lý do, tắt) và cảnh báo Token (vượt ngưỡng, về trên ngưỡng, Owner tắt cảnh báo; Story
- * 4.5-b) phát; Closed Beta và tài khoản nhận tiền chưa phát (xem `deferred-work.md`).
+ * tải lại `notices` (dải banner), tổng quan Tài khoản nhận tiền, badge và hàng Cần xử lý. Với `org_status_changed`: cờ
+ * dịch vụ thanh toán (bật, đổi lý do, tắt), cảnh báo Token (vượt ngưỡng, về trên ngưỡng, Owner tắt cảnh báo; Story
+ * 4.5-b), duyệt/thu hồi Closed Beta, liên kết/hủy liên kết/đặt mặc định tài khoản nhận tiền, đổi key Tingee và khóa/mở
+ * khóa Sự kiện hoặc BTC (Story 7.4) đều phát.
  */
 export const organizationLiveApiPath = (organizationId: string): string =>
   `/orgs/${encodeURIComponent(organizationId)}/live`;

@@ -4,6 +4,7 @@ import {
   ConnectTingeeRequest,
   ErrorCode,
   isBlockedBankBin,
+  RealtimeTopic,
   maskTingeeClientId,
   ReplaceTingeeKeyRequest,
   SelectPayoutAccountRequest,
@@ -25,6 +26,7 @@ import { parseCredentialKeys, SecretBox } from '../../platform/crypto/index.js';
 import { DATABASE, dbNow, uniqueViolation, type Database, type DbExecutor, type Tx } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
 import { BOSS } from '../../platform/jobs/index.js';
+import { realtime } from '../../platform/realtime/index.js';
 import { assertReauth, consumeReauth, type ReauthProof } from '../identity/index.js';
 import {
   TINGEE_CLIENT,
@@ -59,7 +61,8 @@ import { organizations, payoutAccounts, tingeeCredentials } from './schema.js';
  * Đặt mặc định và hủy liên kết đổi nơi nhận tiền nên đòi xác nhận lại (Story 2.13-a): ngay sau khóa dòng BTC, transaction
  * tiêu một lần xác nhận của session (`consumeReauth`; thiếu → `REAUTH_REQUIRED`); thao tác lỗi sau đó (404) thì
  * rollback, lần xác nhận còn dùng được. Mỗi lần tài khoản mặc định đổi, cùng transaction enqueue email cảnh báo Owner và
- * mọi Admin.
+ * mọi Admin. Liên kết, hủy liên kết, đặt mặc định (khi có đổi) và đổi key phát `org_status_changed` trong cùng
+ * transaction (Story 7.4 Quyết định 5: banner và tổng quan tải lại ngay khi SSE cấp BTC đang nối).
  *
  * Dịch vụ thanh toán (Story 4.2): tổng quan kèm cờ `payment_service_*` của BTC; đổi key hợp lệ khi BTC đang bị ngắt vì
  * key (`credential_invalid`, `gateway_permission_missing`) hay vì VA của tài khoản mặc định
@@ -304,6 +307,8 @@ export class PayoutAccountService {
             'linked_at',
           ],
         });
+        // Banner `PAYOUT_ACCOUNT_NOT_LINKED` (tài khoản đầu tiên) tải lại ngay (Story 7.4 Quyết định 5).
+        await realtime.notifyOrganization(tx, RealtimeTopic.ORG_STATUS_CHANGED, ctx.organizationId);
         return created;
       });
     } catch (err) {
@@ -344,6 +349,8 @@ export class PayoutAccountService {
         target: { type: 'payout_account', id: target.id },
         changedFields: ['retired_at', ...(target.isDefault ? ['is_default'] : [])],
       });
+      // Hủy tài khoản cuối cùng làm hiện banner `PAYOUT_ACCOUNT_NOT_LINKED` (Story 7.4 Quyết định 5).
+      await realtime.notifyOrganization(tx, RealtimeTopic.ORG_STATUS_CHANGED, ctx.organizationId);
       if (target.isDefault) {
         const [next] = await tx
           .select({ id: pa.id })
@@ -389,6 +396,8 @@ export class PayoutAccountService {
         if (old) await this.notifyDefaultChanged(tx, ctx, old.id, target.id);
         // VA mới chưa được Tingee kiểm: còn bị từ chối thì lần tạo link kế bật cờ lại.
         await resumeAfterDefaultChanged(this.boss, tx, ctx);
+        // Tổng quan Tài khoản nhận tiền và banner tải lại ngay (Story 7.4 Quyết định 5).
+        await realtime.notifyOrganization(tx, RealtimeTopic.ORG_STATUS_CHANGED, ctx.organizationId);
       }
       return this.overviewOf(tx, ctx);
     });
@@ -548,6 +557,8 @@ export class PayoutAccountService {
         // `payout_account_not_allowed`: `listAccounts` không thấy được quyền "Cổng thanh toán" hay VA được cho phép,
         // nên tin Owner; lần tạo link kế kiểm lại (còn lỗi thì bật cờ lại). Lý do khác key mới không chữa được.
         await resumeAfterNewKey(this.boss, tx, ctx);
+        // Tài khoản và key hiện hành đổi: tổng quan và banner tải lại ngay (Story 7.4 Quyết định 5).
+        await realtime.notifyOrganization(tx, RealtimeTopic.ORG_STATUS_CHANGED, ctx.organizationId);
         return this.overviewOf(tx, ctx);
       });
     } catch (err) {

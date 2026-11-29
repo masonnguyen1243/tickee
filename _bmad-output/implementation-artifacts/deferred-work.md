@@ -1077,6 +1077,7 @@ Phần code của 4.7 không cần chọn nhà cung cấp hạ tầng được t
   summary: E2-8. E2E `apps/web/e2e/public-event-revalidate.spec.ts:15` › "BTC đổi tên: trang vẫn trả bản cache cho tới khi gọi /api/revalidate…" chập chờn khi chạy cả bộ: sau `revalidate` trả 204 và `page.reload()`, tiêu đề vẫn là tên cũ quá 5 giây (android-chromium).
   evidence: Kiểm chứng 4.7-d (19/11/2026): fail 1 lần trong lượt chạy toàn bộ e2e giả lập (1117/1118); chạy riêng `--repeat-each=3` 6/6 pass; lượt chạy toàn bộ của agent triển khai cùng nhánh 1118/1118. Diff 4.7-d không chạm trang Sự kiện công khai hay revalidate.
 - Gặp lại (29/11/2026, 7.3): ca này nay ở `apps/web/e2e/public-event-revalidate.spec.ts:17`; `pnpm test:e2e` của 7.3 (sau patch review) đỏ một lần (android-chromium, `:74` tiêu đề vẫn "Giải chạy tên cũ" sau 5 giây). Chạy lại riêng cùng `event-image.spec.ts:346`, `--repeat-each=3`, hai project: 12/12 xanh. 7.3 thêm link báo cáo vào trang Sự kiện nhưng không đổi cache/revalidate; file test chạm lần cuối ở `4625a18`.
+- Gặp lại (30/11/2026, 7.4-a): `pnpm test:e2e` sau patch review của 7.4-a 1.594 xanh, 2 đỏ, một ở ca này (android-chromium, 5,4 giây). Chạy lại riêng cùng ca kia `--repeat-each=3`: 12/12 xanh.
 
 ## Deferred from: code review of spec-4-7-e-khoa-migrate-mot-lan.md (2026-11-19)
 
@@ -1229,6 +1230,7 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
 - Gặp lại (29/11/2026, 7.1-a): `pnpm test:e2e` của 7.1-a 1445 xanh, 1 đỏ ở ca này (android-chromium, dòng 376: `puts` rỗng). Chạy lại riêng trong `apps/web` `npx playwright test e2e/event-image.spec.ts:346 --project=android-chromium`: 8/8 đỏ; chạy cả hai project (không lọc `--project`): 3/3 lượt xanh. Lượt e2e đầy đủ ở vòng 1 của 7.1-a: 1446 xanh. 7.1-a không chạm code hay test ảnh Sự kiện (file test chạm lần cuối ở `4aec00a`).
 - Gặp lại (29/11/2026, 7.2): `pnpm test:e2e` của 7.2 1.547 xanh, 1 đỏ ở ca này (android-chromium). Chạy lại `--repeat-each=3`: 5/6 xanh. Gặp tiếp ở lần kiểm chứng sau review lượt 1 của 7.2: 1.565 xanh, 1 đỏ ở ca này; chạy lại riêng `--repeat-each=3` 2/3 xanh. File test chạm lần cuối ở commit `4aec00a` (19/11/2026).
 - Gặp lại (29/11/2026, 7.3): `pnpm test:e2e` của 7.3 (sau patch review) 1.594 xanh, 2 đỏ, một ở ca này (android-chromium, dòng 376: `puts` rỗng). Chạy lại riêng trong `apps/web` `npx playwright test e2e/event-image.spec.ts:346 e2e/public-event-revalidate.spec.ts --repeat-each=3` (hai project): 12/12 xanh. 7.3 chỉ đổi phía api của bộ đếm presign (e2e giả API); file test chạm lần cuối ở `4aec00a`.
+- Gặp lại (30/11/2026, 7.4-a): `pnpm test:e2e` sau patch review của 7.4-a 1.594 xanh, 2 đỏ, một ở ca này (android-chromium, 490ms). Chạy lại riêng cùng ca kia `--repeat-each=3`: 12/12 xanh. 7.4-a không chạm web ngoài nội dung notice khóa.
 
 ## Deferred from: tách phạm vi Story 5.2 khi build (2026-11-23)
 
@@ -1427,6 +1429,7 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   summary: E2E `apps/web/e2e/payout-account.spec.ts:752` › "hủy liên kết tài khoản cuối làm mới trạng thái bán của Sự kiện (Story 4.2-c): về trang chủ BTC thì đọc lại" chập chờn trên `ios-webkit`: hết hạn 30 giây.
   evidence: Kiểm chứng 6.4 (27/11/2026, `spec-6-4-ket-noi-google-sheets.md:240`): cả bộ e2e 1.423 xanh, 1 đỏ ở ca này; chạy lại riêng 11 lần: 10/11 xanh; cả spec 72/72 xanh. 6.4 không chạm trang Tài khoản nhận tiền hay trang chủ BTC. File chạm lần cuối ở `fad7465`.
   story: E2-8
+- Gặp lại (30/11/2026, 7.4-a): `pnpm test:e2e` cả bộ 1.595 xanh, 1 đỏ ở ca này trên `ios-webkit` (hết hạn); chạy lại cả spec trên WebKit 36/36 xanh. 7.4-a chỉ đổi api (e2e này giả API), file test vẫn chạm lần cuối ở `fad7465`.
 
 ## Deferred from: build of spec-7-1-a-api-huy-su-kien.md (2026-11-29)
 
@@ -1467,3 +1470,26 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   summary: Story 7.6 (xóa tài khoản, rút đồng ý) phải xử lý `event_reports`: gỡ liên kết người báo cáo (`reporter_user_id`, `reporter_ip_hmac`) và ẩn danh `description` (đã trong `PII_COLUMNS.admin`); hiện `tickee_app` chỉ UPDATE được `status` và hai cột kia `NOT NULL`, nên 7.6 phải sửa `UPDATE_PROTECTED_COLUMNS` và cho phép NULL bằng migration.
   evidence: Review 7.3 Triage #12 (để 7.6 xét) và Quyết định 4 của spec 7.3 (Mason, 29/11/2026: giữ `reporter_ip_hmac`, 7.6 gỡ khi xóa tài khoản). Ràng buộc ở `apps/api/src/platform/db/grants.ts` (`public.event_reports`) và `apps/api/drizzle/0041_event_reports.sql`.
   story: 7.6
+
+## Deferred from: build of spec-7-4-a-api-khoa-mo-khoa-va-bao-cao.md (2026-11-29)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-7-4-a-api-khoa-mo-khoa-va-bao-cao.md`
+  summary: Story 7.4-b, phần web của khóa/mở khóa và mục Báo cáo: tab "Báo cáo" ở `/admin` (bảng nhóm theo Sự kiện, lọc "Chờ xử lý"/"Tất cả", empty state "Chưa có báo cáo nào."); trang chi tiết `/admin/bao-cao/:eventId` (báo cáo, badge danger "Bị khóa" của Sự kiện và BTC, nhật ký khóa/mở khóa); `Dialog` khóa (chọn Sự kiện hay BTC, lý do bắt buộc, "Khóa" `button-destructive`), `Dialog` mở khóa (lý do bắt buộc), "Đánh dấu đã xử lý"; badge "Bị khóa" ở trang Sự kiện của BTC; nút sửa, Hạng vé, Form mua, giới hạn Đơn, mở bán, Ẩn, Hiện lại, Kết thúc, Hủy tắt kèm lý do khi Sự kiện hoặc BTC bị khóa; "Tạo Sự kiện" tắt kèm lý do khi BTC bị khóa; tải lại Sự kiện khi mutation nhận `409 EVENT_LOCKED`/`ORGANIZATION_LOCKED`; e2e (kể cả banner hai notice khóa và step-up phát lại thao tác khóa).
+  evidence: Build 7.4 (29/11/2026): spec gộp đo 28.937 ký tự, vượt ngưỡng 24.000; Mason chọn tách như 7.1-a/b. 7.4-a làm API và contracts (route `/v1/admin/event-reports*`, lock/unlock, `ORGANIZATION_LOCKED`, notice `ORGANIZATION_LOCKED`/`EVENT_LOCKED` kèm nội dung web theo UX, `EventDetail.lock`/`organizationLocked`) để 7.4-b chỉ chạm web.
+  story: 7.4-b
+- source_spec: `_bmad-output/implementation-artifacts/spec-7-4-a-api-khoa-mo-khoa-va-bao-cao.md`
+  summary: Story 7.6 (xóa tài khoản, rút đồng ý) phải xét các cột id người dùng mới của 7.4-a và phụ thuộc của mục Báo cáo: `moderation_log.actor_user_id` (bảng append-only, muốn xóa trắng thì phải đổi `grants.ts`), `event_reports.closed_by`, `events.locked_by`, `organizations.locked_by` (đều là id Quản trị Tingee); chi tiết nhóm báo cáo coi `reporter_ip_hmac` luôn có (`row.reporterIpHmac.slice(0, 6)` ở `admin/event-reports-admin.service.ts`, `reporterIpLabel: z.string().length(6)` ở `contracts/src/moderation.ts`), nên khi 7.6 cho cột đó `NULL` thì chi tiết sẽ lỗi.
+  evidence: Review 7.4-a lượt 1, Triage #16 (BH, để 7.6 xét). Mục 7.6 của review 7.3 (#12) đã dự định gỡ `reporter_user_id`/`reporter_ip_hmac` khi xóa tài khoản.
+  story: 7.6
+- source_spec: `_bmad-output/implementation-artifacts/spec-7-4-a-api-khoa-mo-khoa-va-bao-cao.md`
+  summary: Story 7.4-b. Khóa/mở khóa chỉ phát `org_status_changed` (topic cấp BTC); trang Sự kiện của BTC đang mở cần tải lại `EventDetail` (`lock`, `organizationLocked`) và trạng thái bán khi nhận tín hiệu này, không thì nút vẫn bật tới khi một lệnh ghi nhận `409 EVENT_LOCKED`/`ORGANIZATION_LOCKED`.
+  evidence: Review 7.4-a lượt 1, Triage #18 (BH, để 7.4-b xét). Dải banner (`status-banner-stack.tsx`) đã tải lại `notices` và trạng thái bán theo tín hiệu này; trang Sự kiện thì chưa.
+  story: 7.4-b
+- source_spec: `_bmad-output/implementation-artifacts/spec-7-4-a-api-khoa-mo-khoa-va-bao-cao.md`
+  summary: Vitest api `apps/api/test/payment/review-actions.test.ts` (project api, Postgres của `scripts/dev-env.sh`) đỏ rồi xanh không sửa code: `:1233` "Ghép với Đơn (Story 4.4-b) › Đơn không hợp lệ … → 409 MATCH_ORDER_NOT_ELIGIBLE…" hết hạn 30 giây (vitest ghi ~254 giây); `:468` "Duyệt tay phát Vé › hết chỗ (Đơn hai Hạng vé…)", `:550` "Từ chối và Đã hoàn tay › mồ côi: Từ chối → Đơn cancelled…", `:744` "Bỏ qua › chưa khớp: lý do thiếu…" lệch ở `log.at(-1)` (mong thao tác vừa làm, thực tế `payment_received`), nhật ký sắp theo `at` mà `paidAt` lấy giờ máy test còn thao tác lấy `now()` của DB.
+  evidence: Patch review 7.4-a lượt 1 (30/11/2026), subagent chạy riêng file: lần 1 đỏ 1/42 (`:1233`), lần 2 đỏ 3/42 (`:468`, `:550`, `:744`), lần 3 xanh 42/42, không sửa code hay test giữa các lần; sau lần 2 `date -u` của máy và `select now()` của Postgres khớp nhau. Ca kẹt ~254 giây gợi ý máy/VM Docker treo tạm rồi đồng hồ VM tụt (chưa đo được độ lệch lúc đỏ). Commit chạm file lần cuối `713b20d`; 7.4-a thêm hai hàng "BTC bị khóa" (không đỏ lần nào).
+  story: E2-8
+- source_spec: `_bmad-output/implementation-artifacts/spec-7-4-a-api-khoa-mo-khoa-va-bao-cao.md`
+  summary: Vitest api `apps/api/test/event/event-cancel.test.ts:838` "tiền về sau khi hủy (markPaid, nhánh Sự kiện đã hủy) › Đơn refunded giữ nguyên, mục event_cancelled, không email hủy" (project api, Postgres của `scripts/dev-env.sh`) đỏ trong lần chạy cả bộ: `itemIdOf` (`:186`) thấy 2 mục Cần xử lý cho một mã giao dịch thay vì 1.
+  evidence: Kiểm chứng sau patch review 7.4-a (30/11/2026): `pnpm test --force` đỏ 1/2.170 ở ca này; chạy lại riêng file 3 lần: 22/22 xanh cả ba, không sửa code. 7.4-a không chạm file test này (commit chạm lần cuối `f3854a1`) và không đổi nhánh tiền về sau khi hủy của `markPaid`. Nghi trùng mã giao dịch của hai lần `pay()` khi máy tải nặng (chưa kiểm).
+  story: E2-8

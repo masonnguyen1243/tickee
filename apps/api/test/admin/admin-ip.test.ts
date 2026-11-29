@@ -67,12 +67,33 @@ function expectBlocked(res: Response) {
   expect(errorOf(res)).toEqual({ code: 'ADMIN_IP_NOT_ALLOWED', message: BLOCKED_MESSAGE, details: null });
 }
 
-/** Ba danh sách của `/admin` (Closed Beta, Tạm ngừng bán, Dead-letter). */
+/** Các danh sách của `/admin` (Closed Beta, Tạm ngừng bán, Dead-letter, Báo cáo của Story 7.4). */
 const ADMIN_LISTS = [
   '/v1/admin/organizations?closedBeta=pending',
   '/v1/admin/organizations/payment-service/suspended',
   '/v1/admin/dead-letters',
+  '/v1/admin/event-reports',
 ];
+
+/**
+ * Lệnh khóa/mở khóa của Story 7.4: controller ở `FlowsModule` (không phải `AdminModule`), nhưng nằm dưới `/v1/admin` nên
+ * middleware giới hạn IP (khớp theo đường dẫn) vẫn áp. Id ngẫu nhiên: trong dải thì tới handler (404 của miền).
+ */
+const LOCK_ROUTES = () => [
+  `/v1/admin/events/${randomUUID()}/lock`,
+  `/v1/admin/events/${randomUUID()}/unlock`,
+  `/v1/admin/organizations/${randomUUID()}/lock`,
+  `/v1/admin/organizations/${randomUUID()}/unlock`,
+  `/v1/admin/event-reports/${randomUUID()}/close`,
+];
+
+const postAdmin = (h: Harness, path: string, ip: string, cookie: string) =>
+  h.http
+    .post(path)
+    .set('x-forwarded-for', ip)
+    .set('cookie', cookie)
+    .set(IDEMPOTENCY_KEY_HEADER, randomUUID())
+    .send({ reason: 'Kiểm giới hạn IP' });
 
 const get = (h: Harness, path: string, ip?: string, cookie?: string) => {
   let req = h.http.get(path);
@@ -97,6 +118,12 @@ describe('ADMIN_ALLOWED_CIDRS đặt, TRUST_PROXY_HOPS=1', () => {
     expect(approve.status, JSON.stringify(approve.body)).toBe(404);
     expect(errorOf(approve).code).toBe('NOT_FOUND');
     expect(blockedLines(requestId)).toEqual([]);
+    // Story 7.4: khóa/mở khóa (FlowsModule) và đóng báo cáo tới được handler.
+    for (const path of LOCK_ROUTES()) {
+      const res = await postAdmin(proxied, path, IN_RANGE, admin.cookie);
+      expect(res.status, `${path} ${JSON.stringify(res.body)}`).toBe(404);
+      expect(errorOf(res).code).toMatch(/^(EVENT_NOT_FOUND|NOT_FOUND)$/);
+    }
   });
 
   it('IP ngoài dải, Quản trị Tingee đã step-up → 403 ADMIN_IP_NOT_ALLOWED ở mọi route; log warn admin_ip_blocked, không có IP', async () => {
@@ -110,6 +137,8 @@ describe('ADMIN_ALLOWED_CIDRS đặt, TRUST_PROXY_HOPS=1', () => {
         .set('x-request-id', requestId)
         .set('cookie', admin.cookie),
     );
+    // Story 7.4: route khóa/mở khóa ở FlowsModule cũng bị chặn (middleware khớp theo đường dẫn, không theo mô-đun).
+    for (const path of LOCK_ROUTES()) expectBlocked(await postAdmin(proxied, path, OUT_OF_RANGE, admin.cookie));
     const lines = blockedLines(requestId);
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatchObject({ level: 40, context: 'AdminIpMiddleware', method: 'POST', path: approvePath });

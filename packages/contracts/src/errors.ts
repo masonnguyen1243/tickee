@@ -244,8 +244,20 @@ export const ErrorCode = {
    * thao tác không áp cho loại mục này. Không đổi gì.
    */
   REVIEW_ACTION_NOT_ALLOWED: 'REVIEW_ACTION_NOT_ALLOWED',
-  /** "Duyệt tay phát Vé" hoặc "Ghép với Đơn" (Story 4.4) khi Sự kiện hoặc BTC đang bị khóa. Không đổi gì. */
+  /**
+   * Sự kiện đang bị Quản trị Tingee khóa (Story 7.4, `events.locked_at`): mọi lệnh ghi của BTC lên Sự kiện (sửa thông tin,
+   * Hạng vé, form mua, giới hạn Đơn, mở bán, Ẩn, Hiện lại, Kết thúc, Hủy) bị chặn, kiểm trước `ORGANIZATION_LOCKED`. Sự
+   * kiện đã hủy kiểm trước khóa và giữ mã cũ: sửa thông tin, Hạng vé, form, giới hạn Đơn → `EVENT_CANCELLED`; Ẩn, Hiện
+   * lại, Kết thúc, Hủy → `EVENT_STATUS_CONFLICT`; Mở bán → `EVENT_NOT_DRAFT`. Cũng là mã của "Duyệt tay phát Vé" hoặc
+   * "Ghép với Đơn" (Story 4.4) khi Sự kiện hoặc BTC đang bị khóa. Không đổi gì.
+   */
   EVENT_LOCKED: 'EVENT_LOCKED',
+  /**
+   * BTC đang bị Quản trị Tingee khóa (Story 7.4, `organizations.locked_at`): mọi lệnh ghi của BTC lên Sự kiện (như
+   * `EVENT_LOCKED`, kể cả Sự kiện nháp) và tạo Sự kiện mới bị chặn. BTC vẫn xem và xuất Đơn, check-in, tra tay, mời/thu
+   * hồi CTV. Không đổi gì; lý do khóa chỉ ở `notices`.
+   */
+  ORGANIZATION_LOCKED: 'ORGANIZATION_LOCKED',
   /**
    * "Ghép với Đơn" (Story 4.4-b): Đơn được chọn không ghép được — không có, thuộc BTC khác, không còn `expired`/`review`
    * (kể cả khi giao dịch khác vừa ghép vào Đơn đó), hoặc `total_amount` khác số tiền nhận. Một mã cho mọi trường hợp để

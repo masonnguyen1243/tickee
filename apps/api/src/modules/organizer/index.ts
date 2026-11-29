@@ -9,6 +9,16 @@ export {
   type ClosedBetaState,
 } from './closed-beta.js';
 export { payoutAccountStatusOf, type PayoutAccountState } from './payout-account.service.js';
+// Khóa BTC (Story 7.4): `flows` đặt/xóa, `event` và `reporting` đọc, `admin` đọc theo lô.
+export {
+  clearOrganizationLock,
+  moderatedOrganizationsOf,
+  organizationLockOf,
+  setOrganizationLock,
+  type ModeratedOrganizationRow,
+  type OrganizationLock,
+  type OrganizationLockChange,
+} from './organization-moderation.js';
 export {
   lockMemberRole,
   memberNamesOf,

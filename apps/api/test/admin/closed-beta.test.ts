@@ -4,6 +4,7 @@ import { DiscoveryModule, Reflector } from '@nestjs/core';
 import { AuthService } from '@thallesp/nestjs-better-auth';
 import { ClosedBetaOrganizationList, ErrorResponse, type ClosedBetaStatus } from '@tickee/contracts';
 import { fromNodeHeaders } from 'better-auth/node';
+import pg from 'pg';
 import type { Response } from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Auth } from '../../src/modules/identity/auth.js';
@@ -11,7 +12,8 @@ import { PlatformAdminGuard } from '../../src/modules/identity/platform-admin.gu
 import { PLATFORM_ADMIN_ROUTE_PREFIX, RequirePlatformAdmin } from '../../src/platform/access/index.js';
 import { DATABASE, type Database } from '../../src/platform/db/index.js';
 import { runMigrations } from '../../src/roles/migrate.js';
-import { migrationDatabaseUrl } from '../helpers.js';
+import { REALTIME_CHANNEL } from '../../src/platform/realtime/index.js';
+import { databaseUrl, migrationDatabaseUrl } from '../helpers.js';
 import { createHarness, signIn, signUp, signUpWithTotp, totpCode, type Harness } from '../identity/harness.js';
 import { ADMIN_ROUTE, discoverRoutes } from '../organizer/routes.js';
 import { setPlatformAdminFlag, signUpPlatformAdmin } from './platform-admin.js';
@@ -108,6 +110,14 @@ describe('khu /v1/admin/* — ai được vào', () => {
         // Story 4.6-d: dead-letter của pg-boss.
         'GET /v1/admin/dead-letters',
         'POST /v1/admin/dead-letters/:id/requeue',
+        // Story 7.4: mục Báo cáo (`admin`) và khóa/mở khóa (`flows`, vẫn dưới `/v1/admin`).
+        'GET /v1/admin/event-reports',
+        'GET /v1/admin/event-reports/:eventId',
+        'POST /v1/admin/event-reports/:eventId/close',
+        'POST /v1/admin/events/:eventId/lock',
+        'POST /v1/admin/events/:eventId/unlock',
+        'POST /v1/admin/organizations/:orgId/lock',
+        'POST /v1/admin/organizations/:orgId/unlock',
       ]),
     );
     const misconfigured = adminRoutes
@@ -288,6 +298,29 @@ describe('duyệt và thu hồi', () => {
     expectError(await approve(randomUUID()), 404, 'NOT_FOUND');
     expectError(await revoke(randomUUID()), 404, 'NOT_FOUND');
     expectError(await approve('khong-phai-uuid'), 404, 'NOT_FOUND');
+  });
+
+  it('Story 7.4: duyệt và thu hồi phát org_status_changed cấp BTC trong cùng transaction; bấm lại (không đổi) không phát', async () => {
+    const listener = new pg.Client({ connectionString: databaseUrl() });
+    const notified: Record<string, unknown>[] = [];
+    await listener.connect();
+    listener.on('notification', (message) => notified.push(JSON.parse(message.payload ?? '{}') as Record<string, unknown>));
+    await listener.query(`LISTEN ${REALTIME_CHANNEL}`);
+    try {
+      const orgId = await createOrg();
+      const signals = () => notified.filter((n) => n.type === 'org_status_changed' && n.organizationId === orgId);
+      const expected = { type: 'org_status_changed', id: orgId, organizationId: orgId };
+      await approve(orgId).expect(204);
+      await expect.poll(() => signals().length, { timeout: 2_000 }).toBe(1);
+      expect(signals()).toEqual([expected]);
+      await revoke(orgId).expect(204);
+      await expect.poll(() => signals().length, { timeout: 2_000 }).toBe(2);
+      await revoke(orgId).expect(204);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(signals()).toEqual([expected, expected]);
+    } finally {
+      await listener.end();
+    }
   });
 
   it('nhiều Quản trị Tingee bấm Duyệt cùng lúc → đều 204, đúng một dòng audit', async () => {

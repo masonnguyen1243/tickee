@@ -31,7 +31,8 @@ import { realtime } from '../platform/realtime/index.js';
 /**
  * `POST /v1/orgs/:orgId/events/:eventId/cancel` (Owner, Admin), một transaction:
  * 1–2. khóa Sự kiện, kiểm trạng thái (`published`/`hidden`, kể cả đã quá `effective_end_at`; khác → `409
- *      EVENT_STATUS_CONFLICT`), compare-and-set sang `cancelled` (`event.cancelEventRow`);
+ *      EVENT_STATUS_CONFLICT`) và khóa (Sự kiện hay BTC bị khóa → `409 EVENT_LOCKED` / `ORGANIZATION_LOCKED`, Story 7.4),
+ *      compare-and-set sang `cancelled` (`event.cancelEventRow`);
  * 3. Đơn `pending` → `cancelled` (`event_cancelled`) và nhả `held`; Đơn `paid`/`review` → `cancelled` (`event_cancelled`),
  *    giữ `paid_*` (`ordering.cancelOrdersOfEvent`);
  * 4. mọi Vé `valid`, kể cả đã check-in → `cancelled` (`event_cancelled`) (`ticketing.cancelTicketsOfEvent`);
@@ -69,7 +70,8 @@ export async function cancelEvent(
     await enqueuePublicPageRevalidation(boss, tx, event.slug);
     return event;
   });
-  return eventDetailOf(row, images);
+  // Lệnh ghi đã qua kiểm khóa BTC trong cùng transaction (Story 7.4).
+  return eventDetailOf(row, images, false);
 }
 
 /**

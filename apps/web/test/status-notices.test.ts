@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { StatusNoticesResponse } from '@/lib/reporting/api';
 import {
+  EVENT_LOCKED_TITLE,
   isStatusNoticeDismissed,
+  ORGANIZATION_LOCKED_TITLE,
   saveStatusNoticeDismissed,
   SHEETS_AUTH_REVOKED_TITLE,
   STATUS_NOTICE_CONTENT,
@@ -296,5 +298,68 @@ describe('mất quyền ghi Google Sheets (Story 6.6)', () => {
       },
     ]);
     expect(parsed.map((n) => n.code)).toEqual(['SHEETS_AUTH_REVOKED']);
+  });
+});
+
+describe('BTC hoặc Sự kiện bị khóa (Story 7.4)', () => {
+  const EVENT = '019a3b2c-0714-7abc-8def-0123456789ab';
+
+  it('BTC bị khóa: tiêu đề của UX, mô tả có lý do và chữ "Liên hệ Tingee", không hành động; như nhau cho Owner và Admin', () => {
+    const data = { reason: 'Nhiều báo cáo lừa đảo chưa được làm rõ' };
+    const owner = statusNoticeContent('ORGANIZATION_LOCKED', 'owner', data);
+    expect(owner).toEqual({
+      title: 'BTC đang bị khóa — mọi Sự kiện ngừng nhận Đơn.',
+      description: 'Lý do: Nhiều báo cáo lừa đảo chưa được làm rõ. Liên hệ Tingee.',
+    });
+    expect(ORGANIZATION_LOCKED_TITLE).toBe(owner.title);
+    expect(statusNoticeContent('ORGANIZATION_LOCKED', 'admin', data)).toEqual(owner);
+    // Lý do đã có dấu câu cuối: không lặp dấu chấm.
+    expect(statusNoticeContent('ORGANIZATION_LOCKED', 'owner', { reason: '  Vi phạm điều khoản.  ' }).description).toBe(
+      'Lý do: Vi phạm điều khoản. Liên hệ Tingee.',
+    );
+    // Thiếu lý do (hay sai kiểu): chỉ còn "Liên hệ Tingee.".
+    for (const bad of [{}, { reason: '' }, { reason: 42 }]) {
+      expect(statusNoticeContent('ORGANIZATION_LOCKED', 'owner', bad), JSON.stringify(bad)).toEqual({
+        title: ORGANIZATION_LOCKED_TITLE,
+        description: 'Liên hệ Tingee.',
+      });
+    }
+  });
+
+  it('Sự kiện bị khóa: tiêu đề của UX, mô tả nêu tên Sự kiện, lý do và "Liên hệ Tingee", không hành động', () => {
+    const data = { eventId: EVENT, eventName: 'Đêm nhạc mùa đông', reason: 'Thông tin vé sai sự thật' };
+    expect(statusNoticeContent('EVENT_LOCKED', 'owner', data)).toEqual({
+      title: 'Sự kiện bị khóa — ngừng nhận Đơn.',
+      description: 'Sự kiện “Đêm nhạc mùa đông”. Lý do: Thông tin vé sai sự thật. Liên hệ Tingee.',
+    });
+    expect(EVENT_LOCKED_TITLE).toBe('Sự kiện bị khóa — ngừng nhận Đơn.');
+    expect(statusNoticeContent('EVENT_LOCKED', 'admin', data)).toEqual(statusNoticeContent('EVENT_LOCKED', 'owner', data));
+    expect(statusNoticeContent('EVENT_LOCKED', 'owner', { eventId: EVENT }).description).toBe('Liên hệ Tingee.');
+  });
+
+  it('thông báo api trả được web nhận và đứng đầu thứ tự ưu tiên', () => {
+    const parsed = StatusNoticesResponse.parse([
+      {
+        code: 'ORGANIZATION_LOCKED',
+        severity: 'danger',
+        blocking: true,
+        dismissible: false,
+        scope: 'organization',
+        audience: ['owner', 'admin'],
+        data: { reason: 'Vi phạm' },
+        version: '2026-11-29T03:04:05.123Z',
+      },
+      {
+        code: 'EVENT_LOCKED',
+        severity: 'danger',
+        blocking: true,
+        dismissible: false,
+        scope: 'event',
+        audience: ['owner', 'admin'],
+        data: { eventId: EVENT, eventName: 'Đêm nhạc', reason: 'Vi phạm' },
+        version: '2026-11-29T03:04:05.123Z',
+      },
+    ]);
+    expect(parsed.map((n) => n.code)).toEqual(['ORGANIZATION_LOCKED', 'EVENT_LOCKED']);
   });
 });

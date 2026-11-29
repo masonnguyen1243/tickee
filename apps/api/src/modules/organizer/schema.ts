@@ -61,6 +61,15 @@ export const organizations = pgTable(
      * `null` khi có ngưỡng.
      */
     tokenBelowThresholdSince: timestamptz('token_below_threshold_since'),
+    /**
+     * Quản trị Tingee khóa BTC (Story 7.4, AD-27): trục riêng, không đổi trạng thái nào khác. Ba cột cùng có hoặc cùng
+     * `NULL` (CHECK). Đặt/xóa bằng `FOR UPDATE` + compare-and-set (`organization-moderation.ts`). Khóa chỉ chặn bán và lệnh
+     * ghi của BTC lên Sự kiện; `lock_reason` chỉ Quản trị Tingee và thành viên BTC (`notices`) thấy.
+     */
+    lockedAt: timestamptz('locked_at'),
+    /** Quản trị Tingee khóa BTC. Không FK, như `events.locked_by`. */
+    lockedBy: uuid('locked_by'),
+    lockReason: text('lock_reason'),
     createdAt: createdAt(),
     updatedAt: timestamptz('updated_at')
       .notNull()
@@ -95,6 +104,11 @@ export const organizations = pgTable(
     index('organizations_token_alert_idx')
       .on(t.id)
       .where(sql`${t.tokenAlertThreshold} IS NOT NULL`),
+    // Khóa BTC (Story 7.4): ba cột cùng có hoặc cùng `NULL`.
+    check(
+      'organizations_lock_check',
+      sql`(${t.lockedAt} IS NULL AND ${t.lockedBy} IS NULL AND ${t.lockReason} IS NULL) OR (${t.lockedAt} IS NOT NULL AND ${t.lockedBy} IS NOT NULL AND ${t.lockReason} IS NOT NULL)`,
+    ),
   ],
 );
 

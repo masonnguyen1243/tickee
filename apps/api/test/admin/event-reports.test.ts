@@ -149,9 +149,11 @@ async function seed(
   ageSeconds = 600,
 ): Promise<void> {
   await h.db.orm.execute(sql`
-    INSERT INTO event_reports (event_id, organization_id, reporter_user_id, reporter_ip_hmac, reason, status, created_at)
+    INSERT INTO event_reports
+      (event_id, organization_id, reporter_user_id, reporter_ip_hmac, reason, status, created_at, closed_at, closed_by)
     SELECT ${event.id}::uuid, ${orgId}::uuid, coalesce(${who.userId ?? null}::uuid, uuidv7()),
-      coalesce(${who.ipHmac ?? null}::text, 'hat-giong'), 'other', 'closed', now() - make_interval(secs => ${ageSeconds})
+      coalesce(${who.ipHmac ?? null}::text, 'hat-giong'), 'other', 'closed', now() - make_interval(secs => ${ageSeconds}),
+      now(), uuidv7()
     FROM generate_series(1, ${n}::int)`);
 }
 
@@ -244,7 +246,10 @@ describe('đã có báo cáo mở', () => {
     expect(after.filter((r) => r.status === 'open')).toEqual(before);
     expect(after).toHaveLength(PER_USER);
     // Báo cáo đã đóng (Story 7.4) thì gửi lại tạo báo cáo mới: lần này mới chạm giới hạn theo tài khoản.
-    await h.db.pool.query(`UPDATE event_reports SET status = 'closed' WHERE id = $1`, [before[0]!.id]);
+    await h.db.pool.query(`UPDATE event_reports SET status = 'closed', closed_at = now(), closed_by = $2 WHERE id = $1`, [
+      before[0]!.id,
+      randomUUID(),
+    ]);
     expectError(await report(reporter, event.slug), 429, 'EVENT_REPORT_RATE_LIMITED');
   });
 
@@ -466,7 +471,7 @@ describe('vượt giới hạn', () => {
 });
 
 describe('quyền DB', () => {
-  it('tickee_app chỉ UPDATE được status: cột khác → 42501', async () => {
+  it('tickee_app chỉ UPDATE được status, closed_at, closed_by (Story 7.4): cột khác → 42501; đóng phải kèm người đóng và lúc đóng (CHECK)', async () => {
     const reporter = await signUp(h);
     const event = await newEvent();
     expectResult(await report(reporter, event.slug), 201, 'created');
@@ -486,7 +491,17 @@ describe('quyền DB', () => {
         column,
       ).rejects.toMatchObject({ code: '42501' });
     }
-    await h.db.pool.query(`UPDATE event_reports SET status = 'closed' WHERE id = $1`, [row!.id]);
+    // CHECK `event_reports_closed_check`: `closed` thiếu người đóng/lúc đóng, hay `open` có người đóng → 23514.
+    await expect(
+      h.db.pool.query(`UPDATE event_reports SET status = 'closed' WHERE id = $1`, [row!.id]),
+    ).rejects.toMatchObject({ code: '23514' });
+    await expect(
+      h.db.pool.query(`UPDATE event_reports SET closed_at = now(), closed_by = $2 WHERE id = $1`, [row!.id, randomUUID()]),
+    ).rejects.toMatchObject({ code: '23514' });
+    await h.db.pool.query(`UPDATE event_reports SET status = 'closed', closed_at = now(), closed_by = $2 WHERE id = $1`, [
+      row!.id,
+      randomUUID(),
+    ]);
     expect((await reportsOf({ eventId: event.id }))[0]!.status).toBe('closed');
   });
 });
@@ -520,13 +535,19 @@ describe('BTC không thấy người báo cáo', () => {
     }
   });
 
-  it('chỉ mô-đun admin chạm bảng event_reports (không route BTC hay read model nào đọc được)', () => {
+  it('chỉ mô-đun admin chạm bảng event_reports và moderation_log (không route BTC hay read model nào đọc được)', () => {
     const srcRoot = fileURLToPath(new URL('../../src', import.meta.url));
     const files = readdirSync(srcRoot, { recursive: true, encoding: 'utf8' })
       .filter((file) => file.endsWith('.ts'))
       .map((file) => file.split(sep).join('/'));
-    const touching = files.filter((file) => /event_reports|eventReports\b/.test(readFileSync(join(srcRoot, file), 'utf8')));
-    expect(touching.length).toBeGreaterThan(0);
-    expect(touching.filter((file) => !file.startsWith('modules/admin/') && file !== 'platform/db/grants.ts')).toEqual([]);
+    // Story 7.4: nhật ký khóa/mở khóa (`moderation_log`) cũng vậy; `flows` ghi qua `admin.appendModerationLog`.
+    for (const table of [/event_reports|eventReports\b/, /moderation_log|moderationLog\b/]) {
+      const touching = files.filter((file) => table.test(readFileSync(join(srcRoot, file), 'utf8')));
+      expect(touching.length, String(table)).toBeGreaterThan(0);
+      expect(
+        touching.filter((file) => !file.startsWith('modules/admin/') && file !== 'platform/db/grants.ts'),
+        String(table),
+      ).toEqual([]);
+    }
   });
 });

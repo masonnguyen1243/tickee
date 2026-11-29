@@ -10,6 +10,7 @@ import { CheckinScanController } from './checkin-scan.controller.js';
 import { EventCancelController } from './event-cancel.controller.js';
 import { EventEditController } from './event-edit.controller.js';
 import { MemberRemovalController } from './member-removal.controller.js';
+import { ModerationController } from './moderation.controller.js';
 import { TicketTypesController } from './ticket-types.controller.js';
 
 /**
@@ -25,6 +26,8 @@ import { TicketTypesController } from './ticket-types.controller.js';
  * (Story 6.6) ghép `organizer`, `checkin` (thu hồi CTV) và `integration` (kết nối Google Sheets người đó cấp chuyển mất
  * quyền); `SheetRevocationQueues` tạo queue email mất quyền mà luồng này enqueue vào. Hủy Sự kiện (Story 7.1) ghép `event`,
  * `ordering` và `ticketing`; `EventCancelledQueues` tạo queue job gốc `ordering.event-cancelled` mà lệnh hủy enqueue vào.
+ * Khóa/mở khóa Sự kiện hoặc BTC của Quản trị Tingee (Story 7.4) ghép `event`/`organizer` (cột khóa), `admin` (nhật ký) và
+ * revalidate trang công khai; route dưới `/v1/admin` nên giới hạn IP của `AdminModule` vẫn áp (khớp theo đường dẫn).
  */
 @Module({
   imports: [EventModule],
@@ -37,6 +40,7 @@ import { TicketTypesController } from './ticket-types.controller.js';
     CheckinScanController,
     CheckinLookupController,
     MemberRemovalController,
+    ModerationController,
   ],
   providers: [EventChangeEmailQueues, EventCancelledQueues, SheetRowChangedQueues, SheetRevocationQueues],
 })

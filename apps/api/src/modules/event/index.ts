@@ -11,12 +11,22 @@ export {
   type LockedCheckinEventRef,
 } from './checkin-gate.js';
 export { cancelEventRow } from './event-status.service.js';
+// Khóa Sự kiện (Story 7.4): `flows` đặt/xóa, `admin` đọc theo lô, `reporting.notices` đọc Sự kiện đang bị khóa.
+export {
+  clearEventLock,
+  lockedEventsOfOrganization,
+  moderatedEventsOf,
+  setEventLock,
+  type EventLock,
+  type EventLockChange,
+  type LockedEventOfOrganization,
+  type ModeratedEventRow,
+} from './event-moderation.js';
 export { EventModule } from './event.module.js';
 export {
   applyEventEdit,
   detailOf as eventDetailOf,
   EVENT_SLUG_SUFFIX,
-  eventCancelled,
   type EventDraftValues,
   type EventEditResult,
   type EventImageUrls,
@@ -46,6 +56,7 @@ export {
   type EventJobsConfig,
 } from './public-page-jobs.js';
 export { organizationLocked, paidSalesAllowed, refundPolicySet, type PaidSalesRules } from './sale-rules.js';
+export { eventCancelled } from './write-guard.js';
 export {
   assertEventOfOrganization,
   assertTicketTypeId,

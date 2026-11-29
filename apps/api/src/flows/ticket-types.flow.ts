@@ -45,8 +45,8 @@ import { AppError } from '../platform/http/index.js';
  * tuần tự, nên phép kiểm trần 200 suất miễn phí cộng tổng trên dữ liệu không đổi được giữa chừng.
  *
  * Guard (E2-3), đều chạy sau khi khóa, lỗi thì cả transaction rollback (không lưu, không audit, không revalidate):
- * - Sự kiện đã hủy (Story 7.1): `409 EVENT_CANCELLED` ngay khi khóa dòng Sự kiện (`lockEventForTicketTypes`), trước mọi
- *   kiểm khác.
+ * - Sự kiện đã hủy (Story 7.1): `409 EVENT_CANCELLED`; Sự kiện hay BTC bị khóa (Story 7.4): `409 EVENT_LOCKED` /
+ *   `ORGANIZATION_LOCKED`. Cả ba ngay khi khóa dòng Sự kiện (`lockEventForTicketTypes`), trước mọi kiểm khác.
  * - Trần suất miễn phí (`exceedsFreeEventCap`): mọi Sự kiện, mọi trạng thái, kể cả Sự kiện có Hạng vé có phí; chỉ chặn
  *   thay đổi làm tăng tổng suất 0đ.
  * - Sự kiện không còn nháp: Hạng vé trở thành có phí (tạo mới, hoặc 0đ → có phí) thì BTC phải đủ điều kiện bán Vé có phí
@@ -67,7 +67,10 @@ interface LockedEvent {
   inventory: Map<string, InventoryRow>;
 }
 
-/** Khóa dòng Sự kiện (đã hủy → `409 EVENT_CANCELLED`) rồi mọi dòng tồn kho (theo id), sau đó mới đọc Hạng vé. */
+/**
+ * Khóa dòng Sự kiện (đã hủy → `409 EVENT_CANCELLED`, bị khóa → `409 EVENT_LOCKED`/`ORGANIZATION_LOCKED`) rồi mọi dòng tồn
+ * kho (theo id), sau đó mới đọc Hạng vé.
+ */
 async function lockEvent(tx: Tx, ctx: AccessContext, eventId: string): Promise<LockedEvent> {
   const event = await lockEventForTicketTypes(tx, ctx, eventId);
   const rows = await lockInventoryForEvent(tx, eventId);

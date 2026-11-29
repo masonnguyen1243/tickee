@@ -175,7 +175,7 @@ async function expire(placed: Placed): Promise<void> {
 const setEvent = (eventId: string, set: string) => h.db.pool.query(`UPDATE events SET ${set} WHERE id = $1`, [eventId]);
 const ENDED = "effective_end_at = now() - interval '1 minute'";
 const CANCELLED = "status = 'cancelled'";
-const LOCKED = "locked_at = now(), lock_reason = 'test'";
+const LOCKED = "locked_at = now(), locked_by = '00000000-0000-4000-8000-000000000001', lock_reason = 'test'";
 
 async function auditCount(orderId: string): Promise<number> {
   const { rows } = await h.db.pool.query("SELECT 1 FROM audit_events WHERE action = 'order.paid' AND target_id = $1", [
@@ -412,6 +412,37 @@ describe('Matrix: tiền về muộn', () => {
     expect(await inventory(h, pending.tiers[0]!)).toEqual({ capacity: 5, sold: 2, held: 0 });
     expect(await reviewItemsOf(h, { orderId: pending.orderId })).toEqual([]);
     await expectInvariants(h, sale.event.id);
+  });
+});
+
+describe('Matrix: BTC bị khóa (Story 7.4, B7)', () => {
+  it('BTC bị khóa (organizations.locked_at, Sự kiện không khóa), đúng tiền: Đơn expired → review + mục orphan/event_locked, không bán lại; Đơn pending → paid + N Vé, không mục', async () => {
+    const sale = await saleOf([TIER_A]);
+    const pending = await placeIn(sale, [2]);
+    const expired = await placeIn(sale, [1]);
+    await expire(expired);
+    await h.db.pool.query(`UPDATE organizations SET ${LOCKED} WHERE id = $1`, [org.orgId]);
+    try {
+      await expectReviewItem(paid(expired), {
+        branch: 'orphan',
+        type: 'orphan',
+        reason: 'event_locked',
+        orderId: expired.orderId,
+      });
+      expect(await orderState(h, expired.code)).toMatchObject({ status: 'review', tickets: 0 });
+      expect(await inventory(h, pending.tiers[0]!)).toEqual({ capacity: 5, sold: 0, held: 2 });
+
+      await expectPaid(paid(pending));
+      expect(await orderState(h, pending.code)).toMatchObject({ status: 'paid', tickets: 2 });
+      expect(await inventory(h, pending.tiers[0]!)).toEqual({ capacity: 5, sold: 2, held: 0 });
+      expect(await reviewItemsOf(h, { orderId: pending.orderId })).toEqual([]);
+      await expectInvariants(h, sale.event.id);
+    } finally {
+      await h.db.pool.query(
+        'UPDATE organizations SET locked_at = NULL, locked_by = NULL, lock_reason = NULL WHERE id = $1',
+        [org.orgId],
+      );
+    }
   });
 });
 
