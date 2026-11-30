@@ -14,7 +14,8 @@
     "test:e2e": "sh scripts/dev-env.sh turbo build --filter=@tickee/web && pnpm --filter @tickee/web test:e2e",
     "test:e2e:fullstack": "sh scripts/dev-env.sh turbo build --filter=@tickee/web --filter=@tickee/api && pnpm --filter @tickee/web test:e2e:fullstack",
     "lint:deps": "turbo lint:deps",
-    "db:seed": "pnpm --filter @tickee/api db:seed"
+    "db:seed": "pnpm --filter @tickee/api db:seed",
+    "tunnel:ipn": "ngrok http 3001 --traffic-policy-file scripts/ngrok-tingee-ipn.yml"
   },
   "devDependencies": {
     "turbo": "2.11.10",

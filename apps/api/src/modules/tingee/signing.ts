@@ -37,6 +37,14 @@ export function sign(timestamp: string, body: string, secret: string): string {
   return createHmac('sha512', secret).update(`${timestamp}:${body}`).digest('hex');
 }
 
+/**
+ * `encryptedToken` của phản hồi xác thực URL webhook (`webhook-type: url-validation`, tài liệu Tingee "Xác thực URL
+ * webhook"): hex thường (64 ký tự) của `HMAC_SHA256(secret, plainToken)`, khóa là Secret Token của credential.
+ */
+export function urlValidationToken(secret: string, plainToken: string): string {
+  return createHmac('sha256', secret).update(plainToken).digest('hex');
+}
+
 /** So chữ ký thời gian hằng. */
 export function verifySignature(timestamp: string, body: string, secret: string, signature: string): boolean {
   const expected = Buffer.from(sign(timestamp, body, secret), 'utf8');

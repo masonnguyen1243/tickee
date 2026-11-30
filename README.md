@@ -149,10 +149,10 @@ và nêu tên biến thiếu.
   có luật này thì `pnpm dev` vẫn chạy fake nhưng api gọi Tingee thật,
   vốn không biết key demo: Đơn có phí báo "Chưa tạo được link thanh toán".
 
-  Cố ý gọi Tingee thật từ máy dev (vd. thử UAT qua đường hầm cho E3-3, để Tingee gửi IPN tới URL IPN dựng từ
-  `API_PUBLIC_URL`) thì đặt thêm `TINGEE_ALLOW_REAL_IN_DEVELOPMENT=true`. Khi đó dùng key của merchant UAT thật (key
-  demo chỉ fake hiểu) và tắt `TINGEE_ORDER_STATUS_QUERY` (API tra đơn mới có hợp đồng tạm mà chỉ fake hiểu).
-  `API_PUBLIC_URL` đặt URL `https:` của đường hầm thì api log `warn` `node_env_not_production`, đúng dự kiến. Trong lúc
+  Cố ý gọi Tingee thật từ máy dev (vd. thử UAT và nhận IPN thật qua tunnel ngrok cho E3-3, xem "Nhận IPN Tingee UAT
+  thật qua ngrok") thì đặt thêm `TINGEE_ALLOW_REAL_IN_DEVELOPMENT=true`. Khi đó dùng key của merchant UAT thật (key
+  demo chỉ fake hiểu) và tắt `TINGEE_ORDER_STATUS_QUERY` (API tra đơn mới có hợp đồng tạm mà chỉ fake hiểu). Giữ
+  `API_PUBLIC_URL=http://localhost:3001`: đổi sang URL của tunnel làm hỏng đăng nhập local (mục đó). Trong lúc
   cờ bật, `pnpm dev:check` in cảnh báo kèm host Tingee ở mỗi lần `pnpm dev`. Xong thì bỏ cờ (chuyển dòng thành comment)
   và trả `TINGEE_BASE_URL` về `http://localhost:4010`. Cờ chỉ có tác dụng ở `development`: `test` không áp luật này, `production` bỏ qua cờ (luật https vẫn áp).
 - **Không bao giờ đổi giá trị của một phiên bản khóa đã dùng** trong `TINGEE_CREDENTIAL_KEYS` và `TICKET_QR_KEYS` (vd.
@@ -245,6 +245,53 @@ Tingee, mỗi merchant có một Đường dẫn IPN: api trả ACK thì fake nh
 khởi động lại. IPN của Đơn thuộc BTC khác gửi vào URL này thì api chỉ lưu và vẫn trả 200: trang giả vẫn về Trang Đơn
 nhưng Đơn còn chờ thanh toán. Khi đó dán URL IPN của đúng BTC rồi bấm lại.
 
+### Nhận IPN Tingee UAT thật qua ngrok
+
+Tingee UAT không gọi được `localhost`. Muốn Tingee UAT gửi IPN thật tới api local (kể cả request xác thực URL IPN khi
+lưu "Đường dẫn IPN" trên portal) thì mở tunnel ngrok chỉ cho đường IPN: `pnpm tunnel:ipn` (`ngrok http 3001` với traffic
+policy `scripts/ngrok-tingee-ipn.yml`). Cần ngrok 3 đã có authtoken (`ngrok config add-authtoken …`). Việc này chỉ mở
+đường nhận IPN thật; lưu body IPN thật làm fixture vẫn thuộc E3-3.
+
+1. `.env` trỏ Tingee UAT như "Hai bẫy của `.env` local": `TINGEE_BASE_URL=https://uat-open-api.tingee.vn`,
+   `TINGEE_ALLOW_REAL_IN_DEVELOPMENT=true`, tắt `TINGEE_ORDER_STATUS_QUERY`. **Không đổi `API_PUBLIC_URL`** (giữ
+   `http://localhost:3001`): better-auth (`baseURL`, cookie `Secure`), callback Google và Google Sheets dùng biến này, đổi
+   sang URL ngrok là hỏng đăng nhập local.
+2. `pnpm dev`, rồi ở terminal khác `pnpm tunnel:ipn`. ngrok in URL công khai (`https://….ngrok-free.app`; chưa có domain
+   riêng thì URL đổi mỗi lần chạy, phải dán lại vào portal).
+3. Ở trang Tài khoản nhận tiền, kết nối key của merchant UAT thật (key demo chỉ fake hiểu) và liên kết tài khoản. Trên
+   portal UAT (`https://uat-baas-portal.tingee.vn`) › API Credentials, bật quyền "Xác thực webhook" cho chính key đó
+   (bước 1 của thẻ "Cấu hình trên Tingee"): Tingee chỉ lưu URL IPN khi xác thực được URL bằng key có quyền này.
+4. Ghép URL IPN cho Tingee: ô "URL IPN" ở trang Tài khoản nhận tiền dựng từ `API_PUBLIC_URL` nên vẫn là
+   `http://localhost:3001/v1/payments/tingee/ipn/{ipnKey}`; chỉ lấy `{ipnKey}` (đoạn cuối). URL dán vào Tingee =
+   `<URL ngrok>/v1/payments/tingee/ipn/{ipnKey}`. Dán vào ô "Đường dẫn IPN" ở "Cấu hình thanh toán (Payment Gateway)" rồi
+   lưu. Tingee gửi request xác thực (`webhook-type: url-validation`); api trả `{plainToken, encryptedToken}` ký bằng
+   Secret Token của key hiện hành của BTC, và Tingee lưu URL. Portal báo lỗi khi lưu thì xem log của `@tickee/api#dev`:
+   `url_validation_client_mismatch` (key gửi xác thực không phải key hiện hành đã nhập vào Tickee),
+   `url_validation_no_credential` (BTC chưa kết nối key), `url_validation_invalid_body`; `unknown_ipn_key` là `ipnKey`
+   sai. Không thấy dòng log nào ở api thì request không tới api: xem bảng điều khiển ngrok (`http://127.0.0.1:4040`),
+   404 là do policy (sai đường, thừa `/` cuối), 502 là api chưa chạy.
+   Chỉ gắn URL cho Payment Gateway. Gắn cả cho kênh "QR code" (biến động số dư) thì mỗi giao dịch Tingee gửi thêm một
+   webhook `webhook-type: balance-change` (cùng mã giao dịch với IPN `payment-link`): api ký đúng thì trả ACK và bỏ qua
+   (log info "Bỏ qua webhook biến động số dư của Tingee…"), nhưng có thể vẫn tốn Token của merchant. Thấy dòng log đó
+   thì gỡ URL khỏi kênh QR code trên portal.
+5. Xong thì tắt tunnel (Ctrl+C: URL ngrok chết, Tingee không gọi tới máy dev được nữa) và trả `.env` về Tingee fake như
+   "Hai bẫy của `.env` local". Trên portal UAT, xóa hoặc trả "Đường dẫn IPN" về giá trị cũ (và gỡ URL ngrok khỏi kênh
+   QR code nếu đã gắn): không thì Tingee vẫn gửi (và gửi lại) webhook tới URL ngrok đã chết. Merchant UAT dùng chung chỉ có một "Đường dẫn IPN": người sau dán URL của mình
+   là chiếm IPN của người trước.
+
+Tunnel chỉ mở đường IPN: policy cho qua đúng `/v1/payments/tingee/ipn/{ipnKey}`; mọi đường khác (`/healthz`,
+`/v1/auth/*`, `/v1/orgs/*`…) ngrok tự trả 404, request không tới api. Kiểm tay (Secret Token sẽ nằm trong lịch sử shell):
+
+```sh
+NGROK=https://….ngrok-free.app; KEY=<ipnKey>; TOKEN=$(openssl rand -hex 16)
+# Đổi clientId sang Client ID sai thì nhận 400 (`url_validation_client_mismatch`).
+curl -s -X POST "$NGROK/v1/payments/tingee/ipn/$KEY" -H 'content-type: application/json' \
+  -H 'webhook-type: url-validation' \
+  -d "{\"event\":\"url-validation\",\"plainToken\":\"$TOKEN\",\"clientId\":\"<Client ID của key hiện hành>\"}"
+printf %s "$TOKEN" | openssl dgst -sha256 -hmac '<Secret Token của key hiện hành>'   # = encryptedToken
+curl -s -o /dev/null -w '%{http_code}\n' "$NGROK/healthz"                              # 404, api không nhận
+```
+
 ### Giới hạn hay chạm khi kiểm tay
 
 Các giới hạn dưới đây đếm trong bảng của DB (không có biến env đè), nên kiểm tay lặp lại vài lần là chạm. Gỡ ở local bằng
@@ -319,7 +366,7 @@ Kênh `platform/alerts` (Story 4.6-b) gửi email `[Tickee vận hành] <tiêu �
 | `dead_letter` | có job mới trong một queue `*.dead-letter` (một email mỗi queue mỗi lượt quét) | một lần mỗi job |
 | `pending_order_overdue` | lưới an toàn `ordering.safety-sweep` (mỗi phút) cho hết hạn Đơn `pending` quá hạn hơn 2 phút mà job hết hạn chưa xử lý | một lần mỗi mã Đơn |
 | `inventory_drift` | đối chiếu tồn kho `ordering.inventory-check` (mỗi 10 phút) thấy `held`/`sold` của Hạng vé lệch với Đơn `pending`/Vé đã phát | một lần mỗi bộ số liệu lệch của Hạng vé |
-| `ipn_failures` | một instance api nhận từ `OPS_ALERT_IPN_FAILURES` IPN lỗi trong 5 phút: 401 (chữ ký/timestamp sai, kể cả key cũ không ràng được Đơn), 400 chữ ký đúng mà body hỏng, 5xx; email nêu số lần theo lý do `signature` / `invalid_body` / `server_error`. Không đếm `ipnKey` lạ (404), body quá lớn (413), client ngắt kết nối | cả hệ thống, `OPS_ALERT_COOLDOWN_MINUTES` |
+| `ipn_failures` | một instance api nhận từ `OPS_ALERT_IPN_FAILURES` IPN lỗi trong 5 phút: 401 (chữ ký/timestamp sai, kể cả key cũ không ràng được Đơn), 400 chữ ký đúng mà body hỏng, 5xx; email nêu số lần theo lý do `signature` / `invalid_body` / `server_error`. Không đếm `ipnKey` lạ (404), body quá lớn (413), client ngắt kết nối, webhook `balance-change` ký đúng (ACK và bỏ qua) | cả hệ thống, `OPS_ALERT_COOLDOWN_MINUTES` |
 | `payment_link_slow` | một instance api có p95 (nearest-rank) thời gian `create-link` trong 5 phút vượt `OPS_ALERT_LINK_P95_MS`, khi có từ `OPS_ALERT_LINK_MIN_SAMPLES` lần gọi (mọi kết quả, kể cả timeout) | cả hệ thống, `OPS_ALERT_COOLDOWN_MINUTES` |
 | `ticket_issuance_drop` | Đơn có lượt tạo link trong khung (75 → 15 phút trước) có từ `OPS_ALERT_ISSUANCE_MIN_ORDERS` Đơn mà tỉ lệ đã được trả tiền dưới `OPS_ALERT_ISSUANCE_RATIO` lần tỉ lệ của cùng khung 7 ngày trước (khung nền không có Đơn thì bỏ qua) | cả hệ thống, `OPS_ALERT_COOLDOWN_MINUTES` |
 

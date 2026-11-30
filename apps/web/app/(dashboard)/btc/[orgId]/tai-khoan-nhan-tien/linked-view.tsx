@@ -182,7 +182,8 @@ function UnlinkDialog({
 
 /**
  * Đã liên kết: Client ID (che) + "Đổi key Tingee", danh sách tài khoản (mặc định, đặt mặc định, hủy liên kết), "Thêm
- * tài khoản", URL IPN để dán vào portal Tingee và checklist hai bước.
+ * tài khoản", URL IPN để dán vào portal Tingee và checklist ba bước (bật quyền "Xác thực webhook" cho key đang kết
+ * nối: Tingee chỉ lưu URL IPN khi xác thực được URL bằng key có quyền này).
  */
 export function LinkedView({
   orgId,
@@ -296,7 +297,7 @@ export function LinkedView({
         <div className="flex flex-col gap-1">
           <h2 className="text-title">Cấu hình trên Tingee</h2>
           <p className="text-meta text-muted-foreground">
-            Làm hai bước này trên portal Tingee để Tingee báo thanh toán về Tickee.
+            Làm ba bước này trên portal Tingee để Tingee báo thanh toán về Tickee.
           </p>
         </div>
         {ipnUrl ? (
@@ -318,6 +319,17 @@ export function LinkedView({
           </div>
         ) : null}
         <ol className="flex list-decimal flex-col gap-2 pl-5 text-body" data-slot="tingee-setup-steps">
+          <li>
+            Ở mục <TingeeLink href={`${portalUrl}/api-credentials`}>API Credentials</TingeeLink>, bật quyền “Xác thực
+            webhook” cho key Tingee đang kết nối với Tickee
+            {credential ? (
+              <>
+                {' '}
+                (Client ID <span className="tabular-nums whitespace-nowrap">{credential.clientIdMasked}</span>)
+              </>
+            ) : null}
+            . Thiếu quyền này thì Tingee không lưu được URL IPN.
+          </li>
           <li>
             Mở <TingeeLink href={portalUrl}>portal Tingee</TingeeLink>, vào “Cấu hình thanh toán (Payment Gateway)” và
             dán URL IPN vào ô “Đường dẫn IPN”.

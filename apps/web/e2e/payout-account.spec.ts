@@ -419,6 +419,9 @@ test('chưa kết nối: hướng dẫn + form; key sai → lỗi tại form, gi
   const guide = page.locator('[data-slot="tingee-guide"]');
   await expect(guide.getByRole('heading', { name: 'Chưa có tài khoản Tingee?' })).toBeVisible();
   await expect(guide.locator('li')).toHaveCount(3);
+  await expect(guide.locator('li').nth(2)).toContainText(
+    'cấp quyền “Cổng thanh toán”, “Tài khoản & Định danh” và “Xác thực webhook”',
+  );
   await expect(guide.getByRole('link', { name: 'portal Tingee' })).toHaveAttribute('href', PORTAL);
   await expect(guide.getByRole('link', { name: 'API Credentials' })).toHaveAttribute('href', `${PORTAL}/api-credentials`);
   await expect(field(page, 'Secret Token')).toHaveAttribute('type', 'password');
@@ -622,7 +625,7 @@ test('đọc danh sách: Tingee tạm lỗi (503) → "Thử lại" hiện danh 
   await expect(optionRows(page)).toHaveCount(3);
 });
 
-test('đã liên kết: thẻ tài khoản, URL IPN + "Sao chép" (toast), checklist hai bước; không có form hay danh sách', async ({
+test('đã liên kết: thẻ tài khoản, URL IPN + "Sao chép" (toast), checklist ba bước; không có form hay danh sách', async ({
   page,
   browserName,
 }) => {
@@ -639,12 +642,21 @@ test('đã liên kết: thẻ tài khoản, URL IPN + "Sao chép" (toast), check
   const setup = page.locator('[data-slot="tingee-setup"]');
   await expect(setup.getByRole('heading', { name: 'Cấu hình trên Tingee' })).toBeVisible();
   await expect(field(page, 'URL IPN')).toHaveValue(IPN_URL);
+  await expect(setup).toContainText('Làm ba bước này trên portal Tingee');
   const steps = setup.locator('[data-slot="tingee-setup-steps"] li');
-  await expect(steps).toHaveCount(2);
-  await expect(steps.nth(0)).toContainText('Đường dẫn IPN');
-  await expect(steps.nth(0).getByRole('link', { name: 'portal Tingee' })).toHaveAttribute('href', PORTAL);
-  await expect(steps.nth(1)).toContainText('Các Tài khoản cho phép thanh toán');
-  await expect(steps.nth(1)).toContainText('chọn tài khoản MB Bank •••• 4321 rồi lưu.');
+  await expect(steps).toHaveCount(3);
+  // Bước đầu: bật quyền "Xác thực webhook" cho đúng key đang kết nối (Tingee chỉ lưu URL IPN khi xác thực được URL).
+  await expect(steps.nth(0)).toContainText(
+    'bật quyền “Xác thực webhook” cho key Tingee đang kết nối với Tickee (Client ID ••••2c3d).',
+  );
+  await expect(steps.nth(0).getByRole('link', { name: 'API Credentials' })).toHaveAttribute(
+    'href',
+    `${PORTAL}/api-credentials`,
+  );
+  await expect(steps.nth(1)).toContainText('Đường dẫn IPN');
+  await expect(steps.nth(1).getByRole('link', { name: 'portal Tingee' })).toHaveAttribute('href', PORTAL);
+  await expect(steps.nth(2)).toContainText('Các Tài khoản cho phép thanh toán');
+  await expect(steps.nth(2)).toContainText('chọn tài khoản MB Bank •••• 4321 rồi lưu.');
 
   await setup.getByRole('button', { name: 'Sao chép' }).click();
   await expect(page.getByText('Đã sao chép')).toBeVisible();
@@ -687,11 +699,11 @@ test('nhiều tài khoản: thêm tài khoản thứ hai, đặt mặc định, 
   expect(posts(calls).map((c) => c.body)).toEqual([{ vaAccountNumber: ACB.vaAccountNumber }]);
   await expect(accountRow(page, 'MB Bank').locator('[data-slot="status-badge"]')).toHaveText('Mặc định');
   await expect(accountRow(page, 'ACB').locator('[data-slot="status-badge"]')).toHaveCount(0);
-  // Checklist bước 2: chọn mọi tài khoản đã liên kết.
-  const step2 = page.locator('[data-slot="tingee-setup-steps"] li').nth(1);
-  await expect(step2).toContainText('mọi tài khoản đã liên kết');
-  await expect(step2).toContainText('MB Bank •••• 4321');
-  await expect(step2).toContainText('ACB •••• 2222');
+  // Checklist bước 3: chọn mọi tài khoản đã liên kết.
+  const step3 = page.locator('[data-slot="tingee-setup-steps"] li').nth(2);
+  await expect(step3).toContainText('mọi tài khoản đã liên kết');
+  await expect(step3).toContainText('MB Bank •••• 4321');
+  await expect(step3).toContainText('ACB •••• 2222');
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
 
   // Mở lại "Thêm tài khoản": ACB vừa thêm hiện "Đã liên kết" (tính từ tổng quan, không từ cache danh sách), không gọi

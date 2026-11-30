@@ -63,7 +63,8 @@ export function TingeeGuide({ portalUrl }: { portalUrl: string }) {
         <li>Liên kết tài khoản ngân hàng của CLB trên Tingee.</li>
         <li>
           Tạo API key ở mục <TingeeLink href={`${portalUrl}/api-credentials`}>API Credentials</TingeeLink>, cấp quyền
-          “Cổng thanh toán” và “Tài khoản &amp; Định danh”, rồi dán Client ID và Secret Token vào form bên dưới.
+          “Cổng thanh toán”, “Tài khoản &amp; Định danh” và “Xác thực webhook”, rồi dán Client ID và Secret Token vào form
+          bên dưới.
         </li>
       </ol>
     </section>

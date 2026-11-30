@@ -16,7 +16,7 @@ export const IPN_FAILURE_WINDOW_MS = 5 * 60_000;
 /**
  * Lý do một IPN lỗi được đếm: `signature` (401: timestamp/chữ ký sai, hoặc chỉ khớp key cũ mà không ràng được Đơn),
  * `invalid_body` (400: chữ ký đúng mà JSON/schema hỏng), `server_error` (5xx). Không đếm `ipnKey` lạ (404), body quá
- * lớn (413), client ngắt kết nối.
+ * lớn (413), client ngắt kết nối, webhook biến động số dư (`balance-change`) ký đúng (ACK và bỏ qua).
  */
 export const IPN_FAILURE_REASONS = ['signature', 'invalid_body', 'server_error'] as const;
 export type IpnFailureReason = (typeof IPN_FAILURE_REASONS)[number];
