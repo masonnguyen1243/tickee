@@ -55,7 +55,8 @@ const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 
 
 /**
  * Vé theo giờ Sự kiện (`direction` 1 tăng dần, −1 giảm dần); cùng giờ thì Đơn mua trước đứng trước (`purchasedAt` tăng
- * dần, khớp "Mua lúc" in trên thẻ Đơn), rồi mã Đơn, rồi "Vé k/N".
+ * dần, khớp "Mua lúc" in trên khối Đơn), rồi mã Đơn, rồi "Vé k/N". Web gom theo thứ tự xuất hiện, nên thứ tự này cũng là
+ * thứ tự thẻ Sự kiện và thứ tự khối Đơn trong mỗi thẻ.
  */
 const byEventTime =
   (direction: 1 | -1, purchaseOf: (ticket: OwnTicket) => Purchase) =>
@@ -82,6 +83,8 @@ export class MyTicketsService {
    * - `history`: Vé có Sự kiện đã quá `effective_end_at`, theo giờ Sự kiện giảm dần (cùng giờ: Đơn mua trước trước).
    * Mỗi Vé (cả hai nhóm) kèm thời điểm mua của Đơn (`purchasedAt`: `paid_at`, thiếu thì `created_at`; `free`: Đơn tổng 0đ),
    * đọc bằng một truy vấn theo danh sách Đơn của các Vé trong cùng transaction.
+   * - Mỗi Vé (cả hai nhóm) kèm `eventId`: web gom thẻ theo Sự kiện theo thứ tự xuất hiện. Lịch sử kèm `eventEndsAt`: mốc sớm
+   *   hơn của `ends_at` và `effective_end_at` (BTC bấm "Kết thúc" sớm thì không in giờ kết thúc dự kiến còn ở tương lai).
    */
   list(userId: string): Promise<MyTicketsView> {
     return this.db.orm.transaction(async (tx) => {
@@ -103,6 +106,7 @@ export class MyTicketsService {
           .map(
             (t): MyTicketItem => ({
               id: t.id,
+              eventId: t.event.id,
               event: eventOf(t.event),
               ticketTypeName: t.ticketTypeName,
               seq: t.seq,
@@ -119,8 +123,12 @@ export class MyTicketsService {
           .map(
             (t): MyTicketHistoryItem => ({
               id: t.id,
+              eventId: t.event.id,
               eventName: t.event.name,
               eventStartsAt: toEventIso(t.event.startsAt),
+              eventEndsAt: toEventIso(
+                t.event.effectiveEndAt < t.event.endsAt ? t.event.effectiveEndAt : t.event.endsAt,
+              ),
               ticketTypeName: t.ticketTypeName,
               seq: t.seq,
               count: t.count,

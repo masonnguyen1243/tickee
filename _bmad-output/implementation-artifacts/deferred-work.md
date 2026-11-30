@@ -1539,3 +1539,9 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   summary: Thẻ "Cấu hình trên Tingee" (`apps/web/app/(dashboard)/btc/[orgId]/tai-khoan-nhan-tien/linked-view.tsx:296-345`) không dặn BTC chỉ gắn URL IPN cho Payment Gateway, không gắn cho kênh "QR code" (biến động số dư). Api giờ ACK webhook `balance-change` và chỉ log info, nên BTC gắn nhầm sẽ không thấy gì, trong khi có thể bị trừ Token thêm cho mỗi giao dịch (medium nếu Tingee trừ Token cho webhook này, chưa kiểm). Nếu đúng: thêm câu dặn vào thẻ và cập nhật `apps/web/e2e/payout-account.spec.ts:643-656`.
   evidence: Review build balance-change (30/11/2026), Triage #1 (BH; maybe-false). UAT 30/11: mỗi thanh toán sinh hai webhook cùng mã giao dịch (`payment-link` và `balance-change`). Cách chốt: so số Token của merchant UAT trước và sau một thanh toán khi URL gắn cho cả hai kênh, rồi khi chỉ gắn cho Payment Gateway, hoặc hỏi Tingee.
   story: E3-3
+
+## Deferred from: code review of spec-ve-cua-toi-the-su-kien-ngay-mua.md (2026-11-30)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-ve-cua-toi-the-su-kien-ngay-mua.md`
+  summary: Thẻ lịch sử ở "Vé của tôi" (tab "Đã kết thúc", `apps/web/components/tickee/ticket-event-card.tsx`) không phân biệt Sự kiện đã hủy với Sự kiện đã diễn ra: in khoảng giờ dự kiến và mọi dòng "Chưa check-in". Cần trạng thái Sự kiện (hoặc Vé `cancelled`) trong `MyTicketHistoryItem` để thẻ ghi "Sự kiện đã hủy" hay badge "Đã hủy".
+  evidence: Review build thẻ theo Sự kiện (30/11/2026), Triage #14 (BH, medium). Có từ trước: `MyTicketHistoryItem` chưa bao giờ mang trạng thái; dòng lịch sử của spec 3.9 cũng chỉ ghi "ngày · Chưa check-in". Chi tiết Vé đã ghi "Sự kiện đã hủy" (`MyTicketDetail.eventCancelled`).

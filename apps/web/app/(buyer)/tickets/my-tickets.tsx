@@ -8,24 +8,27 @@ import { useId, useState, type ReactNode } from 'react';
 import { EmptyState } from '@/components/tickee/empty-state';
 import { OrderCard } from '@/components/tickee/order-card';
 import { StatusBanner } from '@/components/tickee/status-banner';
-import { TicketOrderCard } from '@/components/tickee/ticket-order-card';
+import { TicketEventCard } from '@/components/tickee/ticket-event-card';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { messageOf } from '@/lib/api/message-of';
 import { useLiveResource } from '@/lib/realtime/use-live-resource';
 import { fetchMyTickets, myTicketsQueryKey } from '@/lib/tickets/api';
-import { defaultTabOf, groupByOrder, isMyTicketsTab, MY_TICKETS_TABS, type MyTicketsTab } from '@/lib/tickets/group';
+import { defaultTabOf, groupByEvent, isMyTicketsTab, MY_TICKETS_TABS, type MyTicketsTab } from '@/lib/tickets/group';
 import { myTicketsLivePath, myTicketsPollInterval } from '@/lib/tickets/live';
 import { cn } from '@/lib/utils';
 
-/** Tải lần đầu: `Skeleton` gồm 2 thẻ (EXPERIENCE › Vé của tôi & Chi tiết Vé). */
+/**
+ * Tải lần đầu: `Skeleton` gồm 2 thẻ (EXPERIENCE › Vé của tôi & Chi tiết Vé), cao gần bằng thẻ Sự kiện một khối Đơn để
+ * trang không nhảy khi tải xong.
+ */
 function MyTicketsSkeleton() {
   return (
     <div role="status" aria-busy="true" data-slot="my-tickets-skeleton" className="flex flex-col gap-stack">
       <span className="sr-only">Đang tải Vé của bạn</span>
-      <Skeleton className="h-28" />
-      <Skeleton className="h-28" />
+      <Skeleton className="h-56" />
+      <Skeleton className="h-56" />
     </div>
   );
 }
@@ -102,9 +105,9 @@ function MyTicketsTabs({ view, receivedAt }: TabsBodyProps) {
         ) : null}
         {active.length > 0 ? (
           <Section slot="my-tickets-active" title="Vé còn hiệu lực" hideHeading={pending.length === 0}>
-            {groupByOrder(active).map((group) => (
-              <li key={group.orderCode}>
-                <TicketOrderCard variant="upcoming" tickets={group.tickets} serverNow={serverNow} />
+            {groupByEvent(active).map((group) => (
+              <li key={group.eventId}>
+                <TicketEventCard variant="upcoming" group={group} serverNow={serverNow} />
               </li>
             ))}
           </Section>
@@ -113,9 +116,9 @@ function MyTicketsTabs({ view, receivedAt }: TabsBodyProps) {
       <TabsContent value="ended" className="flex flex-col gap-section">
         {history.length > 0 ? (
           <Section slot="my-tickets-history" title="Lịch sử" hideHeading>
-            {groupByOrder(history).map((group) => (
-              <li key={group.orderCode}>
-                <TicketOrderCard variant="history" tickets={group.tickets} />
+            {groupByEvent(history).map((group) => (
+              <li key={group.eventId}>
+                <TicketEventCard variant="history" group={group} />
               </li>
             ))}
           </Section>
@@ -128,9 +131,10 @@ function MyTicketsTabs({ view, receivedAt }: TabsBodyProps) {
 }
 
 /**
- * "Vé của tôi" (Story 3.9, FR-22, FR-24; giao diện theo Đơn và hai tab: spec Vé của tôi: ngày mua và giao diện): một nơi
- * gom mọi Vé và Đơn đang chờ của chính Người mua. Mỗi Đơn một thẻ (ô lịch, khoảng giờ Sự kiện, địa điểm, "Mã Đơn · Mua
- * lúc …", các dòng Vé mở Chi tiết Vé); `order-card` không bao giờ có QR. Không có gì → `empty-state` không nút, không tab.
+ * "Vé của tôi" (Story 3.9, FR-22, FR-24; hai tab: spec Vé của tôi: ngày mua và giao diện; thẻ theo Sự kiện: spec Vé của
+ * tôi: thẻ theo Sự kiện, ô lịch là ngày mua): một nơi gom mọi Vé và Đơn đang chờ của chính Người mua. Mỗi Sự kiện một thẻ
+ * (tên, chip, dòng giờ gọn, địa điểm, "N Vé · M Đơn"), bên trong mỗi Đơn một khối (ô lịch ngày mua, "Mua lúc HH:mm · Mã
+ * Đơn", các dòng Vé mở Chi tiết Vé); `order-card` không bao giờ có QR. Không có gì → `empty-state` không nút, không tab.
  * Tự cập nhật qua `useLiveResource` + `GET /v1/me/tickets/live` (Đơn được trả → thẻ Đơn chờ rời, thẻ Vé hiện mà không cần
  * tải lại); stream mở lại khi tập mã Đơn trong danh sách đổi; không có SSE thì polling 2 giây khi có Đơn chờ tiền.
  */

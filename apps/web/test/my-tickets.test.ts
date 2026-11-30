@@ -2,13 +2,14 @@ import type { MyTicketsView } from '@tickee/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { myTicketQueryKey, myTicketsQueryKey } from '@/lib/tickets/api';
-import { dateTileOf, defaultTabOf, groupByOrder, isEventLive, isMyTicketsTab } from '@/lib/tickets/group';
+import { dateTileOf, defaultTabOf, formatEventSpan, groupByEvent, isEventLive, isMyTicketsTab } from '@/lib/tickets/group';
 import { myTicketsLivePath, myTicketsPollInterval, orderCodesOf } from '@/lib/tickets/live';
 
 /*
  * "Vé của tôi" tự cập nhật (Story 3.9): khóa của tập mã Đơn trong đường SSE (stream mở lại khi tập đổi) và chu kỳ
- * polling khi chưa có SSE. Gom Vé theo Đơn, chip "Đang diễn ra", ô lịch và tab mặc định (spec Vé của tôi: ngày mua và
- * giao diện). Màn hình được kiểm bằng Playwright (`e2e/my-tickets.spec.ts`).
+ * polling khi chưa có SSE. Gom Vé theo Sự kiện rồi Đơn, dòng giờ gọn, chip "Đang diễn ra", ô lịch (ngày mua) và tab mặc
+ * định (spec Vé của tôi: thẻ theo Sự kiện, ô lịch là ngày mua). Màn hình được kiểm bằng Playwright
+ * (`e2e/my-tickets.spec.ts`).
  */
 
 const ticket = (orderCode: string) => ({ orderCode });
@@ -56,29 +57,75 @@ describe('myTicketsPollInterval', () => {
   });
 });
 
-describe('groupByOrder', () => {
-  const t = (id: string, orderCode: string, seq: number) => ({ id, orderCode, seq });
+describe('groupByEvent', () => {
+  const t = (id: string, eventId: string, orderCode: string, seq: number) => ({ id, eventId, orderCode, seq });
+  const shape = (groups: ReturnType<typeof groupByEvent<ReturnType<typeof t>>>) =>
+    groups.map((g) => [g.eventId, g.orders.map((o) => [o.orderCode, o.tickets.map((x) => x.id)])]);
 
-  it('một thẻ mỗi Đơn, theo thứ tự Vé đầu tiên của Đơn trong danh sách API; Vé trong thẻ theo seq', () => {
-    const groups = groupByOrder([
-      t('a', 'TK22222222', 2),
-      t('b', 'TK11111111', 1),
-      t('c', 'TK22222222', 1),
-      t('d', 'TK33333333', 1),
-      t('e', 'TK11111111', 2),
+  it('một thẻ mỗi Sự kiện, khối Đơn bên trong; thẻ và khối theo thứ tự xuất hiện trong danh sách API; Vé theo seq', () => {
+    // 5 Vé ở 4 Đơn của Sự kiện E1; danh sách API xen một Vé của Sự kiện E2 giữa các Vé của E1: E2 là thẻ thứ hai, các
+    // Vé sau của E1 vẫn vào thẻ E1.
+    const groups = groupByEvent([
+      t('a', 'E1', 'TK2TFD2YYJ', 1),
+      t('b', 'E1', 'TKGWBSS6PX', 2),
+      t('x', 'E2', 'TK9WX4CD7E', 1),
+      t('c', 'E1', 'TKGWBSS6PX', 1),
+      t('d', 'E1', 'TKJTMAEK6Y', 1),
+      t('e', 'E1', 'TKNEZ82FBB', 1),
     ]);
-    expect(groups.map((g) => [g.orderCode, g.tickets.map((x) => x.id)])).toEqual([
-      ['TK22222222', ['c', 'a']],
-      ['TK11111111', ['b', 'e']],
-      ['TK33333333', ['d']],
+    expect(shape(groups)).toEqual([
+      [
+        'E1',
+        [
+          ['TK2TFD2YYJ', ['a']],
+          ['TKGWBSS6PX', ['c', 'b']],
+          ['TKJTMAEK6Y', ['d']],
+          ['TKNEZ82FBB', ['e']],
+        ],
+      ],
+      ['E2', [['TK9WX4CD7E', ['x']]]],
+    ]);
+  });
+
+  it('một Đơn: một thẻ, một khối; hai Sự kiện giữ thứ tự API (lịch sử giờ giảm dần cũng vậy)', () => {
+    expect(shape(groupByEvent([t('a', 'E1', 'TK1', 1), t('b', 'E1', 'TK1', 2)]))).toEqual([['E1', [['TK1', ['a', 'b']]]]]);
+    expect(shape(groupByEvent([t('a', 'E2', 'TK2', 1), t('b', 'E1', 'TK1', 1)]))).toEqual([
+      ['E2', [['TK2', ['a']]]],
+      ['E1', [['TK1', ['b']]]],
     ]);
   });
 
   it('danh sách rỗng → không thẻ nào; không đổi mảng đầu vào', () => {
-    expect(groupByOrder([])).toEqual([]);
-    const input = [t('a', 'TK1', 2), t('b', 'TK1', 1)];
-    groupByOrder(input);
-    expect(input.map((x) => x.id)).toEqual(['a', 'b']);
+    expect(groupByEvent([])).toEqual([]);
+    const input = [t('a', 'E1', 'TK1', 2), t('b', 'E1', 'TK1', 1)];
+    const snapshot = structuredClone(input);
+    groupByEvent(input);
+    expect(input).toEqual(snapshot);
+  });
+});
+
+describe('formatEventSpan', () => {
+  it('khác ngày cùng năm: "HH:mm dd/MM → HH:mm dd/MM/yyyy", không có thứ', () => {
+    expect(formatEventSpan('2026-11-25T09:48:00+07:00', '2026-12-02T09:48:00+07:00')).toBe('09:48 25/11 → 09:48 02/12/2026');
+  });
+
+  it('cùng ngày: "HH:mm – HH:mm dd/MM/yyyy"', () => {
+    expect(formatEventSpan('2099-11-15T07:00:00+07:00', '2099-11-15T11:30:00+07:00')).toBe('07:00 – 11:30 15/11/2099');
+  });
+
+  it('khác năm: ghi năm cả hai đầu', () => {
+    expect(formatEventSpan('2026-12-31T20:00:00+07:00', '2027-01-01T02:00:00+07:00')).toBe(
+      '20:00 31/12/2026 → 02:00 01/01/2027',
+    );
+  });
+
+  it('ngày theo giờ Việt Nam, không theo UTC', () => {
+    // Cùng ngày UTC (30/11) nhưng 23:00 → 01:00 giờ Việt Nam là hai ngày.
+    expect(formatEventSpan('2026-11-30T16:00:00Z', '2026-11-30T18:00:00Z')).toBe('23:00 30/11 → 01:00 01/12/2026');
+    // Khác ngày UTC (29/11 → 30/11) nhưng cùng ngày 30/11 giờ Việt Nam.
+    expect(formatEventSpan('2026-11-29T17:30:00Z', '2026-11-30T10:00:00Z')).toBe('00:30 – 17:00 30/11/2026');
+    // Giao thừa giờ Việt Nam: 31/12 17:00Z đã là năm sau.
+    expect(formatEventSpan('2026-12-31T13:00:00Z', '2026-12-31T17:30:00Z')).toBe('20:00 31/12/2026 → 00:30 01/01/2027');
   });
 });
 
@@ -100,12 +147,14 @@ describe('isEventLive', () => {
 });
 
 describe('dateTileOf', () => {
-  it('ngày, "Th <tháng>", năm theo giờ Việt Nam', () => {
+  it('ngày, "Th <tháng>", năm theo giờ Việt Nam (ô lịch ngày mua: 12:23 30/11/2026 → 30, Th 11, 2026)', () => {
+    expect(dateTileOf('2026-11-30T05:23:00.000Z')).toEqual({ day: '30', month: 'Th 11', year: '2026' });
     expect(dateTileOf('2026-11-25T09:48:00+07:00')).toEqual({ day: '25', month: 'Th 11', year: '2026' });
     expect(dateTileOf('2027-01-05T08:00:00+07:00')).toEqual({ day: '05', month: 'Th 1', year: '2027' });
   });
 
-  it('qua nửa đêm giờ Việt Nam: 17:30Z ngày 30/11 là 01/12; 31/12 17:00Z là năm sau', () => {
+  it('qua nửa đêm giờ Việt Nam: 17:30Z ngày 29/11 là 30/11, ngày 30/11 là 01/12; 31/12 17:00Z là năm sau', () => {
+    expect(dateTileOf('2026-11-29T17:30:00.000Z')).toEqual({ day: '30', month: 'Th 11', year: '2026' });
     expect(dateTileOf('2026-11-30T17:30:00Z')).toEqual({ day: '01', month: 'Th 12', year: '2026' });
     expect(dateTileOf('2026-11-30T16:59:59Z')).toEqual({ day: '30', month: 'Th 11', year: '2026' });
     expect(dateTileOf('2026-12-31T17:00:00Z')).toEqual({ day: '01', month: 'Th 1', year: '2027' });

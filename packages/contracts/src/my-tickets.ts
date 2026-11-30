@@ -66,13 +66,15 @@ export const MyTicketEvent = z.object({
 export type MyTicketEvent = z.infer<typeof MyTicketEvent>;
 
 /**
- * Một Vé còn hiệu lực (Sự kiện chưa quá `effective_end_at`): Sự kiện, tên Hạng vé đã chụp lúc phát, "Vé k/N", mã Đơn,
- * trạng thái, và thời điểm mua của Đơn: `purchasedAt` = `orders.paid_at` (dữ liệu cũ thiếu thì `orders.created_at`),
- * `free` = Đơn tổng 0đ (web ghi "Đăng ký lúc" thay cho "Mua lúc"). Mọi Vé cùng Đơn có cùng `purchasedAt`/`free`. Không
- * có Mã QR vé hay token link chia sẻ.
+ * Một Vé còn hiệu lực (Sự kiện chưa quá `effective_end_at`): id và thông tin Sự kiện, tên Hạng vé đã chụp lúc phát, "Vé
+ * k/N", mã Đơn, trạng thái, và thời điểm mua của Đơn: `purchasedAt` = `orders.paid_at` (dữ liệu cũ thiếu thì
+ * `orders.created_at`), `free` = Đơn tổng 0đ (web ghi "Đăng ký lúc" thay cho "Mua lúc"). Mọi Vé cùng Đơn có cùng
+ * `purchasedAt`/`free`. `eventId`: khóa web gom thẻ theo Sự kiện (mỗi Sự kiện một thẻ, các Đơn bên trong). Không có Mã QR
+ * vé hay token link chia sẻ.
  */
 export const MyTicketItem = z.object({
   id: z.uuid(),
+  eventId: z.uuid(),
   event: MyTicketEvent,
   ticketTypeName: z.string(),
   seq: z.number().int().min(1),
@@ -111,14 +113,18 @@ export const MyPendingOrder = z.object({
 export type MyPendingOrder = z.infer<typeof MyPendingOrder>;
 
 /**
- * Một Vé đã sang lịch sử (Sự kiện đã quá `effective_end_at`): tên và giờ bắt đầu của Sự kiện, Hạng vé, "Vé k/N", đã
- * check-in hay chưa (`attended`), mã Đơn, và `purchasedAt`/`free` cùng nghĩa `MyTicketItem`. Không có QR, không có link
- * chia sẻ.
+ * Một Vé đã sang lịch sử (Sự kiện đã quá `effective_end_at`): id, tên, giờ bắt đầu và giờ kết thúc của Sự kiện, Hạng vé,
+ * "Vé k/N", đã check-in hay chưa (`attended`), mã Đơn, và `eventId`, `purchasedAt`/`free` cùng nghĩa `MyTicketItem` (thẻ
+ * lịch sử gom theo Sự kiện, in khoảng giờ như thẻ còn hiệu lực). `eventEndsAt`: mốc sớm hơn của `ends_at` (BTC nhập) và
+ * `effective_end_at` — BTC bấm "Kết thúc" sớm thì là lúc kết thúc thật, không phải giờ dự kiến còn ở tương lai. Không có
+ * QR, không có link chia sẻ.
  */
 export const MyTicketHistoryItem = z.object({
   id: z.uuid(),
+  eventId: z.uuid(),
   eventName: z.string(),
   eventStartsAt: EventDateTime,
+  eventEndsAt: EventDateTime,
   ticketTypeName: z.string(),
   seq: z.number().int().min(1),
   count: z.number().int().min(1),

@@ -14,6 +14,7 @@ import {
 } from '../src/my-tickets.js';
 
 const TICKET = '019a3b2c-0b00-7abc-8def-000000000001';
+const EVENT_ID = '019a3b2c-0e00-7abc-8def-000000000001';
 const QR = `t1.${TICKET}.${'q'.repeat(43)}`;
 const TOKEN = 'Zx9_aB3-kLm0Qr7Tu1Vw2y';
 const EVENT = {
@@ -26,6 +27,7 @@ const ORGANIZER = { name: 'CLB ABC', contactPhone: '0901234567', contactEmail: n
 
 const item = {
   id: TICKET,
+  eventId: EVENT_ID,
   event: EVENT,
   ticketTypeName: 'Đơn nam',
   seq: 1,
@@ -48,8 +50,10 @@ const pending = {
 
 const history = {
   id: TICKET,
+  eventId: EVENT_ID,
   eventName: EVENT.name,
   eventStartsAt: EVENT.startsAt,
+  eventEndsAt: EVENT.endsAt,
   ticketTypeName: 'Đơn nam',
   seq: 2,
   count: 2,
@@ -122,6 +126,21 @@ describe('MyTicketsView', () => {
     const { orderCode: _orderCode, ...noOrderCode } = history;
     expect(MyTicketHistoryItem.safeParse(noOrderCode).success).toBe(false);
     expect(MyTicketHistoryItem.safeParse({ ...history, orderCode: 'TK123' }).success).toBe(false);
+  });
+
+  it('khóa gom thẻ theo Sự kiện: eventId (uuid) bắt buộc ở Vé còn hiệu lực và lịch sử; lịch sử có giờ kết thúc', () => {
+    for (const [schema, value] of [
+      [MyTicketItem, item],
+      [MyTicketHistoryItem, history],
+    ] as const) {
+      const { eventId: _eventId, ...noEventId } = value;
+      expect(schema.safeParse(noEventId).success).toBe(false);
+      expect(schema.safeParse({ ...value, eventId: 'su-kien-1' }).success).toBe(false);
+    }
+    const { eventEndsAt: _eventEndsAt, ...noEventEndsAt } = history;
+    expect(MyTicketHistoryItem.safeParse(noEventEndsAt).success).toBe(false);
+    expect(MyTicketHistoryItem.safeParse({ ...history, eventEndsAt: '02/12/2026' }).success).toBe(false);
+    expect(MyTicketHistoryItem.parse(history).eventEndsAt).toBe(EVENT.endsAt);
   });
 
   it('Sự kiện có giờ kết thúc (endsAt) ở Vé, Đơn chờ và Chi tiết Vé', () => {
