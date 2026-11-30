@@ -40,4 +40,4 @@ export {
   type TingeeDomainError,
 } from './errors.js';
 export { tingeePortalUrl } from './portal.js';
-export { parseTingeeTimestamp, sign, tingeeTimestamp, verifySignature } from './signing.js';
+export { parseTingeeTimestamp, sign, tingeeTimestamp, urlValidationToken, verifySignature } from './signing.js';

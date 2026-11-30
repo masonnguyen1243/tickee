@@ -9,14 +9,23 @@ import { ipnRecipientOf, payoutAccountCredentialOf, type IpnCredential } from '.
 import { parseTingeeTimestamp, verifySignature } from '../tingee/index.js';
 import { IpnFailureMonitor, isServerError } from './ipn-failure-alert.js';
 import { IpnProcessor, TingeeIpn } from './ipn-processor.js';
+import {
+  answerUrlValidation,
+  isUrlValidationRequest,
+  type UrlValidationRejection,
+  type UrlValidationResponse,
+} from './ipn-url-validation.js';
 
 /*
  * Endpoint nhận IPN của Tingee (Story 3.5, AD-7): `POST /v1/payments/tingee/ipn/:ipnKey`, `@Public` với guard người
  * dùng. Thứ tự: tra BTC theo `ipnKey` (lạ → 404, chưa đọc byte body nào) → đọc byte thô tối đa 64 KB (parser JSON toàn
- * cục bỏ qua tiền tố `TINGEE_IPN_PATH`) → kiểm `x-request-timestamp` và `x-signature` trên đúng byte nhận được → parse
- * JSON + schema → (chỉ khớp secret của credential đã thay: ràng với Đơn của credential đó) → lõi xử lý (`IpnProcessor`).
- * Không bao giờ log secret, chữ ký, raw body hay `customerEmail`. Request kết thúc bằng 401, 400 body hỏng hay 5xx được
- * ghi nhận cho luật cảnh báo `ipn_failures` (Story 4.6-e, `IpnFailureMonitor`); ghi nhận không đổi mã trả về hay log.
+ * cục bỏ qua tiền tố `TINGEE_IPN_PATH`) → request xác thực URL của Tingee (`webhook-type: url-validation`,
+ * `ipn-url-validation.ts`) thì trả `{plainToken, encryptedToken}` và dừng → kiểm `x-request-timestamp` và `x-signature`
+ * trên đúng byte nhận được → parse JSON + schema → (chỉ khớp secret của credential đã thay: ràng với Đơn của credential
+ * đó) → lõi xử lý (`IpnProcessor`). Không bao giờ log secret, chữ ký, token xác thực, raw body hay `customerEmail`.
+ * Request IPN kết thúc bằng 401, 400 body hỏng hay 5xx được ghi nhận cho luật cảnh báo `ipn_failures` (Story 4.6-e,
+ * `IpnFailureMonitor`); ghi nhận không đổi mã trả về hay log. Request xác thực URL bị từ chối (400) không được ghi nhận:
+ * đó là lỗi cấu hình lúc BTC thiết lập, không phải IPN lỗi.
  */
 
 /** Token DI của cấu hình IPN. */
@@ -177,6 +186,9 @@ interface ReceiveProgress {
   readingBody: boolean;
 }
 
+/** Phản hồi 200 của endpoint: ACK IPN, hoặc phản hồi xác thực URL IPN. */
+export type IpnReply = typeof IPN_ACK | UrlValidationResponse;
+
 const headerOf = (req: IncomingMessage, name: string): string | undefined => {
   const value = req.headers[name];
   return typeof value === 'string' ? value : undefined;
@@ -199,12 +211,14 @@ export class TingeeIpnController {
    * `413` body > 64 KB; `401 IPN_SIGNATURE_INVALID` timestamp hoặc chữ ký sai, hoặc chỉ khớp secret của credential đã
    * thay mà không ràng được với Đơn có link tạo bằng credential đó (không lưu gì); `400 VALIDATION_FAILED` chữ ký đúng
    * nhưng JSON/schema hỏng (Tingee gửi lại).
+   * Request xác thực URL: `200 {"plainToken","encryptedToken"}`; `400 VALIDATION_FAILED` body hỏng, BTC không có
+   * credential hiện hành, hoặc `clientId` khác credential hiện hành (không lưu gì).
    * Luật `ipn_failures` (Story 4.6-e): 401 đếm `signature`, 400 body hỏng đếm `invalid_body`, mọi lỗi thành 5xx đếm
-   * `server_error`; không đếm 404, 413 hay client ngắt kết nối khi đang gửi body.
+   * `server_error`; không đếm 404, 413, client ngắt kết nối khi đang gửi body, hay request xác thực URL bị từ chối.
    */
   @Post(':ipnKey')
   @HttpCode(200)
-  async receive(@Param('ipnKey') ipnKey: string, @Req() req: IncomingMessage): Promise<typeof IPN_ACK> {
+  async receive(@Param('ipnKey') ipnKey: string, @Req() req: IncomingMessage): Promise<IpnReply> {
     const progress: ReceiveProgress = { readingBody: false };
     try {
       return await this.handle(ipnKey, req, progress);
@@ -216,7 +230,7 @@ export class TingeeIpnController {
     }
   }
 
-  private async handle(ipnKey: string, req: IncomingMessage, progress: ReceiveProgress): Promise<typeof IPN_ACK> {
+  private async handle(ipnKey: string, req: IncomingMessage, progress: ReceiveProgress): Promise<IpnReply> {
     const recipient = IPN_KEY_PATTERN.test(ipnKey)
       ? await ipnRecipientOf(this.db.orm, this.settings.secretBox, ipnKey)
       : null;
@@ -229,6 +243,10 @@ export class TingeeIpnController {
     progress.readingBody = true;
     const body = (await readRawBody(req, IPN_MAX_BODY_BYTES)).toString('utf8');
     progress.readingBody = false;
+    // Trước bước kiểm chữ ký: Tingee không ký request xác thực URL theo công thức IPN.
+    if (isUrlValidationRequest(headerOf(req, 'webhook-type'), body)) {
+      return this.validateUrl(organizationId, recipient.credentials, body);
+    }
     const signature = checkIpnSignature({
       timestamp: headerOf(req, 'x-request-timestamp'),
       signature: headerOf(req, 'x-signature'),
@@ -259,6 +277,35 @@ export class TingeeIpnController {
 
     await this.processor.process(organizationId, payload.ipn);
     return IPN_ACK;
+  }
+
+  /**
+   * Trả lời request xác thực URL IPN bằng credential hiện hành của BTC (`answerUrlValidation`). Từ chối → log warn
+   * `{organizationId, reason}` (kèm tên trường lỗi khi body hỏng) rồi ném 400; không lưu gì, không ghi nhận vào
+   * `IpnFailureMonitor`. Không log `plainToken`, `encryptedToken`, secret hay body.
+   */
+  private validateUrl(
+    organizationId: string,
+    credentials: readonly IpnCredential[],
+    body: string,
+  ): UrlValidationResponse {
+    const answer = answerUrlValidation(body, credentials);
+    if (answer.ok) {
+      this.logger.log({ organizationId }, 'Trả lời xác thực URL IPN của Tingee');
+      return answer.response;
+    }
+    const messages: Record<UrlValidationRejection, string> = {
+      url_validation_invalid_body: 'Body xác thực URL IPN không hợp lệ.',
+      url_validation_no_credential: 'BTC chưa kết nối key Tingee.',
+      url_validation_client_mismatch: 'Client ID không khớp key Tingee đang kết nối với Tickee.',
+    };
+    this.logger.warn(
+      answer.reason === 'url_validation_invalid_body'
+        ? { organizationId, reason: answer.reason, fields: answer.fields }
+        : { organizationId, reason: answer.reason },
+      'Từ chối xác thực URL IPN của Tingee',
+    );
+    throw new AppError(ErrorCode.VALIDATION_FAILED, messages[answer.reason]);
   }
 
   /** Log warn `{organizationId, reason}`, ghi nhận IPN lỗi `signature`, rồi trả lỗi 401 để ném. Không lưu gì. */

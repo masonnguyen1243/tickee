@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { parseTingeeTimestamp, sign, tingeeTimestamp, verifySignature } from '../../src/modules/tingee/index.js';
+import {
+  parseTingeeTimestamp,
+  sign,
+  tingeeTimestamp,
+  urlValidationToken,
+  verifySignature,
+} from '../../src/modules/tingee/index.js';
 
 describe('ký request Tingee', () => {
   it('timestamp yyyyMMddHHmmssSSS theo giờ Asia/Ho_Chi_Minh (UTC+7)', () => {
@@ -27,5 +33,17 @@ describe('ký request Tingee', () => {
     expect(verifySignature('20261103080203004', `${body} `, 'tingee-test-secret', signature)).toBe(false);
     expect(verifySignature('20261103080203004', body, 'sai', signature)).toBe(false);
     expect(verifySignature('20261103080203004', body, 'tingee-test-secret', 'ngan')).toBe(false);
+  });
+
+  it('encryptedToken xác thực URL webhook = hex thường của HMAC_SHA256(secret, plainToken) — vector cố định', () => {
+    // Tính độc lập: printf %s <plainToken> | openssl dgst -sha256 -hmac <secret>
+    const token = urlValidationToken('tingee-test-secret', '7f3a9c2e1b8d4f6a0c5e2b9d8a7f6e5d');
+    expect(token).toBe('bc821ab5b5b9fc07974a4857e3c7eba7b48de030029aa7b8fcfe5950de3b2d90');
+    expect(token).toMatch(/^[0-9a-f]{64}$/);
+    expect(urlValidationToken('tingee-test-secret', 'a')).toBe(
+      'bcad2185e6adf52f35202e6f5f8b0c086ba8009c154517c256c3f1b53d8aa5b7',
+    );
+    // Khóa là secret, thông điệp là plainToken (không đảo).
+    expect(urlValidationToken('7f3a9c2e1b8d4f6a0c5e2b9d8a7f6e5d', 'tingee-test-secret')).not.toBe(token);
   });
 });

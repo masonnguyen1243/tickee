@@ -71,10 +71,15 @@ export async function defaultPayoutTargetOf(
   };
 }
 
-/** Một credential Tingee của BTC với Secret Token đã giải mã, để kiểm chữ ký IPN. */
+/**
+ * Một credential Tingee của BTC với Secret Token đã giải mã, để kiểm chữ ký IPN và ký phản hồi xác thực URL IPN
+ * (`url-validation`).
+ */
 export interface IpnCredential {
   /** `tingee_credentials.id`: IPN chỉ khớp secret của credential đã thay thì phải ràng được Đơn của credential này. */
   id: string;
+  /** `x-client-id` (không phải secret): request xác thực URL IPN gửi kèm để chọn credential ký phản hồi. */
+  clientId: string;
   secretToken: string;
   /** Credential hiện hành (`retired_at IS NULL`). */
   current: boolean;
@@ -103,7 +108,12 @@ export async function ipnRecipientOf(db: DbExecutor, secretBox: SecretBox, ipnKe
     .where(eq(organizations.tingeeIpnKey, ipnKey));
   if (!org) return null;
   const rows = await db
-    .select({ id: cred.id, secretTokenCiphertext: cred.secretTokenCiphertext, retiredAt: cred.retiredAt })
+    .select({
+      id: cred.id,
+      clientId: cred.clientId,
+      secretTokenCiphertext: cred.secretTokenCiphertext,
+      retiredAt: cred.retiredAt,
+    })
     .from(cred)
     .where(eq(cred.organizationId, org.id))
     .orderBy(sql`${cred.retiredAt} DESC NULLS FIRST`, desc(cred.createdAt), desc(cred.id));
@@ -111,6 +121,7 @@ export async function ipnRecipientOf(db: DbExecutor, secretBox: SecretBox, ipnKe
     organizationId: org.id,
     credentials: rows.map((row) => ({
       id: row.id,
+      clientId: row.clientId,
       secretToken: secretBox.open(row.secretTokenCiphertext),
       current: row.retiredAt === null,
     })),
