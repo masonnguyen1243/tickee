@@ -138,6 +138,15 @@ webhook" cho chính credential đã nhập vào Tickee (portal cho một credent
   giữa các lần chạy. Sửa thành nguyên `orgId`; chạy hai lần liền: 15/15 xanh cả hai.
 - `pnpm tunnel:ipn` trước api thật chưa chạy được ở lượt cài đặt (classifier quyền chặn subagent mở tunnel tới api dev);
   policy đã kiểm bằng `ngrok http 3999` trước một echo server.
+- Kiểm thủ công (30/11/2026): `pnpm tunnel:ipn`, curl request xác thực qua URL ngrok và một đường ngoài IPN, so
+  `encryptedToken` với openssl — đạt. Agent chạy `pnpm tunnel:ipn` trước api `pnpm dev` (cổng 3001), curl qua
+  `https://rhoda-raptorial-trey.ngrok-free.dev`.
+- Kiểm thủ công (30/11/2026): AC request xác thực tới `<URL ngrok>/v1/payments/tingee/ipn/<ipnKey>` → 200 với
+  `encryptedToken` đúng — đạt. BTC demo (`demo-btc-ipn-key-seedQ`, `clientId` đúng): 200, `encryptedToken` khớp
+  `openssl dgst -sha256 -hmac`; `clientId` sai: 400 `VALIDATION_FAILED`; BTC "test" (key UAT thật, không `clientId`): 200.
+- Kiểm thủ công (30/11/2026): AC `<URL ngrok>/healthz`, `/v1/auth/get-session` → ngrok trả 404, api không nhận — đạt.
+  `/healthz`, `/v1/auth/get-session`, `/v1/orgs`, `/`, `/v1/payments/tingee/ipn/`, `/v1/payments/tingee/ipn/<key>/x`: 404
+  `text/plain` "Not Found" của policy ngrok (lỗi của api là JSON; `/healthz` gọi thẳng api trả 200).
 
 ## Spec Change Log
 
