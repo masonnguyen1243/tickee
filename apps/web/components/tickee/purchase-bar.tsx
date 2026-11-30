@@ -22,7 +22,7 @@ export function PurchaseBar({ caption, total, action, className }: PurchaseBarPr
     <div
       data-slot="purchase-bar"
       className={cn(
-        'fixed inset-x-[10px] bottom-[calc(10px+env(safe-area-inset-bottom))] z-40 mx-auto flex min-h-purchase-bar max-w-content-max-buyer items-center justify-between gap-3.5 rounded-xl bg-bar py-2.5 pr-2.5 pl-4.5 text-stage-foreground',
+        'fixed right-[10px] left-[calc(10px_+_100vw_-_100%)] bottom-[calc(10px+env(safe-area-inset-bottom))] z-40 mx-auto flex min-h-purchase-bar max-w-content-max-buyer items-center justify-between gap-3.5 rounded-xl bg-bar py-2.5 pr-2.5 pl-4.5 text-stage-foreground',
         'lg:static lg:inset-auto lg:mx-0 lg:max-w-none',
         className,
       )}

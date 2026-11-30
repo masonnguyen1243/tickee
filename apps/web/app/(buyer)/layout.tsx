@@ -9,9 +9,11 @@ import { SiteHeader } from '@/components/tickee/site-header';
  */
 export default function BuyerLayout({ children }: { children: ReactNode }) {
   return (
-    <div className="mx-auto w-full max-w-content-max-buyer px-gutter-mobile">
-      <SiteHeader />
-      <main className="pb-section">{children}</main>
+    <div className="scrollbar-balance">
+      <div className="mx-auto w-full max-w-content-max-buyer px-gutter-mobile">
+        <SiteHeader />
+        <main className="pb-section">{children}</main>
+      </div>
     </div>
   );
 }

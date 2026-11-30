@@ -8,9 +8,11 @@ import { SiteHeader } from '@/components/tickee/site-header';
  */
 export default function PublicLayout({ children }: { children: ReactNode }) {
   return (
-    <div className="mx-auto w-full max-w-content-max-buyer px-gutter-mobile lg:has-[[data-layout=wide]]:max-w-content-max-landing">
-      <SiteHeader />
-      <main className="pb-section">{children}</main>
+    <div className="scrollbar-balance">
+      <div className="mx-auto w-full max-w-content-max-buyer px-gutter-mobile lg:has-[[data-layout=wide]]:max-w-content-max-landing">
+        <SiteHeader />
+        <main className="pb-section">{children}</main>
+      </div>
     </div>
   );
 }
