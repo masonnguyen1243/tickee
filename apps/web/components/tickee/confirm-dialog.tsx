@@ -1,6 +1,6 @@
 'use client';
 
-import { useLayoutEffect, useRef, type ComponentProps, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ComponentProps, type ReactElement, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -39,6 +39,11 @@ type ConfirmDialogProps = {
   /** Câu báo lỗi của lần thử gần nhất; rỗng thì không có banner. */
   failure?: string | null | false;
   /**
+   * Hành động của banner lỗi (vd. "Thử lại" dạng `Button variant="link"`; với `asForm` là nút `submit`, gửi lại như nút
+   * xác nhận).
+   */
+  failureAction?: ReactElement;
+  /**
    * Thân và footer nằm trong `<form>`: nút xác nhận là `submit`, Enter trong ô nhập của `children` cũng xác nhận (trừ
    * khi `confirmDisabled` hoặc đang `pending`).
    */
@@ -75,6 +80,7 @@ export function ConfirmDialog({
   formClassName,
   onCloseAutoFocus,
   failure,
+  failureAction,
   ...content
 }: ConfirmDialogProps) {
   const held = useRef<HeldContent>(content);
@@ -88,7 +94,10 @@ export function ConfirmDialog({
   };
 
   // Đang đóng thì bỏ banner lỗi: nơi gọi đã reset thao tác.
-  const banner = open && failure ? <StatusBanner tone="danger" title={failureTitle} description={failure} /> : null;
+  const banner =
+    open && failure ? (
+      <StatusBanner tone="danger" title={failureTitle} description={failure} action={failureAction} />
+    ) : null;
   const footer = (
     <DialogFooter>
       <Button

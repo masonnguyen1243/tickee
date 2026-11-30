@@ -13,6 +13,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
+import { eventDetailsQueryPrefix, eventsQueryKey } from '@/lib/event/api';
 import { refreshEventSaleStatus } from '@/lib/event/sale-status';
 import { googleSheetsQueryPrefix } from '@/lib/integration/google-sheets';
 import { payoutAccountQueryKey } from '@/lib/organizer/api';
@@ -46,7 +47,38 @@ const PAID_SALES_CODES: ReadonlySet<StatusNoticeCode> = new Set([
   StatusNoticeCode.CLOSED_BETA_PENDING,
   StatusNoticeCode.PAYOUT_ACCOUNT_NOT_LINKED,
 ]);
+/**
+ * Mã notice khóa (Story 7.4-b): Sự kiện đang mở trên trang (`EventDetail.lock`, `organizationLocked`) và danh sách Sự
+ * kiện phải theo kịp khi các mã này xuất hiện hay mất.
+ */
+const LOCK_CODES: ReadonlySet<StatusNoticeCode> = new Set([
+  StatusNoticeCode.ORGANIZATION_LOCKED,
+  StatusNoticeCode.EVENT_LOCKED,
+]);
 const pollInterval = () => STATUS_NOTICES_POLL_MS;
+
+/** Khóa so sánh của các notice có mã trong `codes` (theo `code`, Sự kiện, `version`); `undefined` khi chưa tải. */
+const noticeSetKey = (orgId: string, notices: StatusNotice[] | undefined, codes: ReadonlySet<StatusNoticeCode>) =>
+  notices
+    ?.filter((n) => codes.has(n.code))
+    .map((n) => statusNoticeDismissKey(orgId, n))
+    .join('|');
+
+/**
+ * Gọi `onChange` khi `key` đổi so với lần trước (bỏ lần có dữ liệu đầu tiên) trong lúc chưa có SSE: polling không có
+ * `onSignal`, nên tài nguyên khác theo kịp banner qua đây.
+ */
+function useNoticeSetChange(key: string | undefined, connected: boolean, onChange: () => void) {
+  const last = useRef(key);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  useEffect(() => {
+    if (key === undefined) return;
+    const previous = last.current;
+    last.current = key;
+    if (!connected && previous !== undefined && previous !== key) onChangeRef.current();
+  }, [key, connected]);
+}
 
 function NoticeBanner({ notice, onDismiss }: { notice: StatusNotice; onDismiss: (notice: StatusNotice) => void }) {
   const organization = useCurrentOrganization();
@@ -86,10 +118,12 @@ function NoticeBanner({ notice, onDismiss }: { notice: StatusNotice; onDismiss: 
  * (`org_status_changed`, `org_review_items_changed`, `resync`) tải lại `notices`, tổng quan Tài khoản nhận tiền (khối
  * "Dịch vụ thanh toán", chỉ khi trang đó đang mở), trạng thái bán của Sự kiện (badge "Tạm ngừng bán" ở trang chủ BTC và
  * tab Tổng quan, Story 4.2-c), số mục, hàng, chi tiết Cần xử lý (badge ở sidebar và tab bar, trang Cần xử lý; Story
- * 4.3), và mục Google Sheets ở tab Cài đặt Sự kiện (Story 6.6). Đây là EventSource cấp BTC duy nhất của khung: nơi khác không mở stream thứ hai mà đọc `onConnectedChange` (qua
- * `OrganizationLiveProvider`) để chỉ polling khi chưa có stream. Không có SSE thì polling `notices` 10 giây; banner về
- * điều kiện bán Vé có phí (dịch vụ thanh toán, Closed Beta, tài khoản nhận tiền) đổi giữa hai lần polling thì hai tài
- * nguyên kia cũng tải lại.
+ * 4.3), mục Google Sheets ở tab Cài đặt Sự kiện (Story 6.6), và Sự kiện đang mở cùng danh sách Sự kiện (khóa/mở khóa,
+ * Story 7.4-b: trang Sự kiện chuyển chỉ đọc mà không tải lại trang). Đây là EventSource cấp BTC duy nhất của khung: nơi
+ * khác không mở stream thứ hai mà đọc `onConnectedChange` (qua `OrganizationLiveProvider`) để chỉ polling khi chưa có
+ * stream. Không có SSE thì polling `notices` 10 giây; banner về điều kiện bán Vé có phí (dịch vụ thanh toán, Closed
+ * Beta, tài khoản nhận tiền) đổi giữa hai lần polling thì hai tài nguyên kia cũng tải lại; notice khóa
+ * (`ORGANIZATION_LOCKED`, `EVENT_LOCKED`) xuất hiện hay mất thì Sự kiện, danh sách Sự kiện và trạng thái bán tải lại.
  */
 export function StatusBannerStack({
   orgId,
@@ -104,8 +138,14 @@ export function StatusBannerStack({
     void queryClient.invalidateQueries({ queryKey: payoutAccountQueryKey(orgId), exact: true });
     void refreshEventSaleStatus(queryClient, orgId);
   };
+  /** Story 7.4-b: khóa/mở khóa đổi `EventDetail` (`lock`, `organizationLocked`) của mọi Sự kiện đang có trong cache. */
+  const reloadEvents = () => {
+    void queryClient.invalidateQueries({ queryKey: eventDetailsQueryPrefix(orgId) });
+    void queryClient.invalidateQueries({ queryKey: eventsQueryKey(orgId) });
+  };
   const refreshOnSignal = () => {
     refreshPaymentServiceViews();
+    reloadEvents();
     // Tín hiệu là lời nhắc chung (stream không nói topic nào): badge, hàng và chi tiết Cần xử lý cùng tải lại.
     void queryClient.invalidateQueries({ queryKey: reviewQueueQueryPrefix(orgId) });
     // Story 6.6: kết nối Google Sheets vừa mất quyền, được kết nối lại hay bị ngắt ở nơi khác → mục Google Sheets ở tab Cài
@@ -126,20 +166,12 @@ export function StatusBannerStack({
   }, [connected]);
 
   // Polling (không có SSE nên không có `onSignal`): khối "Dịch vụ thanh toán" và badge trạng thái bán theo kịp banner khi
-  // điều kiện bán Vé có phí đổi.
-  const paidSalesKey = notices.data
-    ?.filter((n) => PAID_SALES_CODES.has(n.code))
-    .map((n) => statusNoticeDismissKey(orgId, n))
-    .join('|');
-  const lastPaidSalesKey = useRef(paidSalesKey);
-  const refreshViewsRef = useRef(refreshPaymentServiceViews);
-  refreshViewsRef.current = refreshPaymentServiceViews;
-  useEffect(() => {
-    if (paidSalesKey === undefined) return;
-    const previous = lastPaidSalesKey.current;
-    lastPaidSalesKey.current = paidSalesKey;
-    if (!connected && previous !== undefined && previous !== paidSalesKey) refreshViewsRef.current();
-  }, [paidSalesKey, connected]);
+  // điều kiện bán Vé có phí đổi; Sự kiện đang mở theo kịp khi notice khóa xuất hiện hay mất (Story 7.4-b).
+  useNoticeSetChange(noticeSetKey(orgId, notices.data, PAID_SALES_CODES), connected, refreshPaymentServiceViews);
+  useNoticeSetChange(noticeSetKey(orgId, notices.data, LOCK_CODES), connected, () => {
+    reloadEvents();
+    void refreshEventSaleStatus(queryClient, orgId);
+  });
   /** Đã đóng ở lần render này của trang (sessionStorage giữ cho lần tải sau). */
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set());
   const [sheetOpen, setSheetOpen] = useState(false);

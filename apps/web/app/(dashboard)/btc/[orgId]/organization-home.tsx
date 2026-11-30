@@ -8,12 +8,13 @@ import {
   OrganizationSection,
   organizationSectionPath,
   Role,
+  StatusNoticeCode,
   type EventSaleStatus,
   type EventSummary,
 } from '@tickee/contracts';
 import { CalendarDays, Plus, ShieldCheck, X } from 'lucide-react';
 import Link from 'next/link';
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 
 import { useCurrentOrganization } from '@/components/tickee/current-organization';
 import { EmptyState } from '@/components/tickee/empty-state';
@@ -25,7 +26,9 @@ import { handledElsewhere } from '@/lib/api/handled-elsewhere';
 import { messageOf } from '@/lib/api/message-of';
 import { fetchMe, ME_QUERY_KEY } from '@/lib/auth/api';
 import { eventsQueryKey, fetchEvents } from '@/lib/event/api';
+import { ORGANIZATION_LOCKED_REASON } from '@/lib/event/lock';
 import { useEventSaleStatus } from '@/lib/event/sale-status';
+import { fetchStatusNotices, statusNoticesQueryKey } from '@/lib/reporting/api';
 
 import { eventSaleBadge } from './su-kien/event-status';
 
@@ -156,7 +159,57 @@ function EventListSkeleton() {
   );
 }
 
-/** Danh sách Sự kiện của BTC (Story 2.7): `event-card` mới tạo trước; trống thì `empty-state` + "Tạo Sự kiện". */
+/**
+ * BTC đang bị Quản trị Tingee khóa (Story 7.4-b): đọc `notices` (cùng cache với dải banner của khung, luôn chạy và tự
+ * cập nhật theo tín hiệu cấp BTC hoặc polling) có `ORGANIZATION_LOCKED`. Chưa tải được thì coi như không khóa (api vẫn
+ * chặn tạo Sự kiện, wizard báo câu của api).
+ */
+function useOrganizationLocked(orgId: string): boolean {
+  const notices = useQuery({
+    queryKey: statusNoticesQueryKey(orgId),
+    queryFn: ({ signal }) => fetchStatusNotices(orgId, signal),
+  });
+  return (notices.data ?? []).some((notice) => notice.code === StatusNoticeCode.ORGANIZATION_LOCKED);
+}
+
+/**
+ * "Tạo Sự kiện": link tới wizard; BTC bị khóa → nút tắt, lý do ngay dưới (nối bằng `aria-describedby`).
+ * `size`: `sm` ở đầu danh sách (kèm icon), mặc định ở `empty-state`.
+ */
+function CreateEventAction({ href, locked, size }: { href: string; locked: boolean; size?: 'sm' }) {
+  const reasonId = useId();
+  const content = (
+    <>
+      {size === 'sm' ? <Plus aria-hidden="true" /> : null}
+      Tạo Sự kiện
+    </>
+  );
+  if (!locked) {
+    return (
+      <Button asChild variant="primary-on-light" size={size}>
+        <Link href={href}>{content}</Link>
+      </Button>
+    );
+  }
+  return (
+    <div
+      className={`flex min-w-0 flex-col gap-1 ${size === 'sm' ? 'items-start sm:items-end sm:text-right' : 'items-center'}`}
+      data-slot="create-event-locked"
+    >
+      <Button type="button" variant="primary-on-light" size={size} disabled aria-describedby={reasonId}>
+        {content}
+      </Button>
+      <p id={reasonId} className="text-meta text-muted-foreground">
+        {ORGANIZATION_LOCKED_REASON}
+      </p>
+    </div>
+  );
+}
+
+/**
+ * Danh sách Sự kiện của BTC (Story 2.7): `event-card` mới tạo trước; trống thì `empty-state` + "Tạo Sự kiện". BTC bị khóa
+ * (Story 7.4-b): cả hai nút "Tạo Sự kiện" tắt kèm lý do.
+ */
 function EventListSection() {
   const organization = useCurrentOrganization();
   const createHref = organizationSectionPath(organization.id, OrganizationSection.CREATE_EVENT);
@@ -165,6 +218,7 @@ function EventListSection() {
     queryFn: ({ signal }) => fetchEvents(organization.id, signal),
   });
   const saleStatus = useEventSaleStatus(organization.id);
+  const locked = useOrganizationLocked(organization.id);
 
   let body: ReactNode;
   if (events.data && events.data.length > 0) {
@@ -182,11 +236,7 @@ function EventListSection() {
         title="Chưa có Sự kiện nào."
         description="Sự kiện bạn tạo sẽ hiện ở đây."
         className="rounded-lg bg-card px-card-padding shadow-card"
-        action={
-          <Button asChild variant="primary-on-light">
-            <Link href={createHref}>Tạo Sự kiện</Link>
-          </Button>
-        }
+        action={<CreateEventAction href={createHref} locked={locked} />}
       />
     );
   } else if (events.isError && !handledElsewhere(events.error)) {
@@ -214,12 +264,7 @@ function EventListSection() {
           Sự kiện
         </h2>
         {events.data && events.data.length > 0 ? (
-          <Button asChild variant="primary-on-light" size="sm">
-            <Link href={createHref}>
-              <Plus aria-hidden="true" />
-              Tạo Sự kiện
-            </Link>
-          </Button>
+          <CreateEventAction href={createHref} locked={locked} size="sm" />
         ) : null}
       </div>
       {body}

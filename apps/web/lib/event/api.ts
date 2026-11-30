@@ -27,8 +27,13 @@ import { apiRequest } from '@/lib/api/client';
 
 /** Khóa TanStack Query: danh sách Sự kiện của một BTC. */
 export const eventsQueryKey = (orgId: string) => ['event', 'list', orgId] as const;
+/**
+ * Gốc khóa của mọi Sự kiện (chi tiết) của một BTC: tín hiệu cấp BTC (`org_status_changed`, vd. khóa/mở khóa, Story
+ * 7.4-b) tải lại Sự kiện đang mở bằng một lệnh invalidate không `exact`.
+ */
+export const eventDetailsQueryPrefix = (orgId: string) => ['event', 'detail', orgId] as const;
 /** Một Sự kiện của BTC (tab Tổng quan, wizard thiết lập). */
-export const eventQueryKey = (orgId: string, eventId: string) => ['event', 'detail', orgId, eventId] as const;
+export const eventQueryKey = (orgId: string, eventId: string) => [...eventDetailsQueryPrefix(orgId), eventId] as const;
 /** Hạng vé (kèm tồn kho) của một Sự kiện: wizard bước 2 và tab "Hạng vé" dùng chung. */
 export const ticketTypesQueryKey = (orgId: string, eventId: string) =>
   ['event', 'ticket-types', orgId, eventId] as const;

@@ -15,6 +15,7 @@ import { handledElsewhere } from '@/lib/api/handled-elsewhere';
 import { messageOf } from '@/lib/api/message-of';
 import { hasErrorCode } from '@/lib/auth/api';
 import { eventQueryKey, eventsQueryKey, fetchEvent } from '@/lib/event/api';
+import { isFrozenError } from '@/lib/event/lock';
 import { refreshEventSaleStatus } from '@/lib/event/sale-status';
 
 function PageSkeleton() {
@@ -28,18 +29,19 @@ function PageSkeleton() {
 }
 
 /**
- * Mutation bất kỳ trong trang Sự kiện (Hạng vé, câu hỏi form, giới hạn Đơn, khôi phục CTV…) nhận `409 EVENT_CANCELLED`:
- * Sự kiện đã bị hủy ở nơi khác mà trang còn dữ liệu cũ. Tải lại Sự kiện (cùng danh sách và trạng thái bán) để tab đang
- * mở chuyển sang chỉ đọc (Story 7.1). Theo dõi ở một chỗ thay vì `onError` của từng trình sửa; banner lỗi của trình sửa
- * vẫn giữ câu của api. Mẫu `subscribe` của `DashboardShell`.
+ * Mutation bất kỳ trong trang Sự kiện (Hạng vé, câu hỏi form, giới hạn Đơn, khôi phục CTV…) nhận `409 EVENT_CANCELLED`
+ * (Story 7.1), `409 EVENT_LOCKED` hoặc `409 ORGANIZATION_LOCKED` (Story 7.4-b): Sự kiện đã bị hủy hay khóa (hoặc BTC bị
+ * khóa) ở nơi khác mà trang còn dữ liệu cũ. Tải lại Sự kiện (cùng danh sách và trạng thái bán) để tab đang mở chuyển
+ * sang chỉ đọc. Theo dõi ở một chỗ thay vì `onError` của từng trình sửa; banner lỗi của trình sửa vẫn giữ câu của api.
+ * Mẫu `subscribe` của `DashboardShell`.
  */
-function useReloadWhenCancelled(orgId: string, eventId: string) {
+function useReloadWhenFrozen(orgId: string, eventId: string) {
   const queryClient = useQueryClient();
   useEffect(
     () =>
       queryClient.getMutationCache().subscribe((event) => {
         if (event.type !== 'updated' || event.action.type !== 'error') return;
-        if (!hasErrorCode(event.action.error, ErrorCode.EVENT_CANCELLED)) return;
+        if (!isFrozenError(event.action.error)) return;
         void queryClient.invalidateQueries({ queryKey: eventQueryKey(orgId, eventId) });
         void queryClient.invalidateQueries({ queryKey: eventsQueryKey(orgId) });
         void refreshEventSaleStatus(queryClient, orgId);
@@ -51,7 +53,7 @@ function useReloadWhenCancelled(orgId: string, eventId: string) {
 /**
  * Tải một Sự kiện của BTC đang mở rồi render `children(event)`. Đang tải → skeleton; id lạ hoặc của BTC khác
  * (`EVENT_NOT_FOUND`) → `empty-state` kèm link về danh sách; lỗi khác → banner "Thử lại". Mutation trong trang nhận
- * `409 EVENT_CANCELLED` → tải lại Sự kiện (`useReloadWhenCancelled`).
+ * `409 EVENT_CANCELLED`, `EVENT_LOCKED` hoặc `ORGANIZATION_LOCKED` → tải lại Sự kiện (`useReloadWhenFrozen`).
  */
 export function EventGate({ eventId, children }: { eventId: string; children: (event: EventDetail) => ReactNode }) {
   const organization = useCurrentOrganization();
@@ -59,7 +61,7 @@ export function EventGate({ eventId, children }: { eventId: string; children: (e
     queryKey: eventQueryKey(organization.id, eventId),
     queryFn: ({ signal }) => fetchEvent(organization.id, eventId, signal),
   });
-  useReloadWhenCancelled(organization.id, eventId);
+  useReloadWhenFrozen(organization.id, eventId);
 
   if (event.data) return children(event.data);
   if (!event.isError || handledElsewhere(event.error)) return <PageSkeleton />;

@@ -22,30 +22,22 @@ import { messageOf } from '@/lib/api/message-of';
 import { hasErrorCode } from '@/lib/auth/api';
 import { useGoToLogin } from '@/lib/auth/use-go-to-login';
 import { eventQueryKey, updateOrderLimit } from '@/lib/event/api';
+import { readOnlyReasonOf } from '@/lib/event/lock';
 
 import { parseWholeNumber } from './ticket-type-dialogs';
 
 const ORDER_LIMIT_MESSAGE = `Nhập số nguyên từ ${MAX_TICKETS_PER_ORDER_MIN} đến ${MAX_TICKETS_PER_ORDER_MAX}.`;
 
-/** Lý do tắt ô và nút "Lưu" khi Sự kiện đã hủy (Story 7.1). */
-const READ_ONLY_REASON = 'Sự kiện đã hủy';
-
 /**
  * Ô "Giới hạn Vé/Đơn" (không phải `<form>`: trong wizard nó nằm trong form của wizard). Enter trong ô thì lưu ô này,
  * không gửi form wizard. Rời ô (blur) với giá trị hợp lệ khác giá trị đã lưu cũng lưu, nên bấm "Tiếp"/"Lưu nháp"/"Quay
- * lại" của wizard ngay sau khi gõ không làm mất giá trị. `readOnly` (Sự kiện đã hủy, Story 7.1): ô và nút "Lưu" tắt, lý
- * do `READ_ONLY_REASON` dưới nút (nối bằng `aria-describedby`); banner lỗi của lần lưu trước (vd. 409 `EVENT_CANCELLED`
- * trên trang cũ) vẫn giữ câu của api.
+ * lại" của wizard ngay sau khi gõ không làm mất giá trị. Sự kiện không sửa được (`readOnlyReasonOf`: đã hủy, Story 7.1;
+ * Sự kiện hoặc BTC bị khóa, Story 7.4-b): ô và nút "Lưu" tắt, lý do dưới nút (nối bằng `aria-describedby`); banner lỗi
+ * của lần lưu trước (vd. 409 `EVENT_CANCELLED`/`EVENT_LOCKED` trên trang cũ) vẫn giữ câu của api.
  */
-export function OrderLimitField({
-  orgId,
-  event,
-  readOnly = false,
-}: {
-  orgId: string;
-  event: EventDetail;
-  readOnly?: boolean;
-}) {
+export function OrderLimitField({ orgId, event }: { orgId: string; event: EventDetail }) {
+  const readOnlyReason = readOnlyReasonOf(event, 'order-limit');
+  const readOnly = readOnlyReason !== null;
   const ids = useId();
   const inputId = `${ids}-limit`;
   const hintId = `${inputId}-hint`;
@@ -57,7 +49,8 @@ export function OrderLimitField({
   const [error, setError] = useState<string | undefined>();
   /** Giá trị đã lưu gần nhất: không gửi lại khi không đổi (vd. blur ngay trước khi bấm "Lưu"). */
   const lastSaved = useRef(event.maxTicketsPerOrder);
-  // Vừa thành chỉ đọc (Sự kiện đã hủy, tải lại sau 409): ô tắt hiện giá trị của server, không giữ số chưa lưu được.
+  // Vừa thành chỉ đọc (Sự kiện đã hủy hay bị khóa, tải lại sau 409 hoặc tín hiệu): ô tắt hiện giá trị của server, không
+  // giữ số chưa lưu được.
   const [shownReadOnly, setShownReadOnly] = useState(readOnly);
   if (readOnly !== shownReadOnly) {
     setShownReadOnly(readOnly);
@@ -155,7 +148,7 @@ export function OrderLimitField({
           </Button>
           {readOnly ? (
             <p id={reasonId} data-slot="order-limit-read-only" className="text-meta text-muted-foreground">
-              {READ_ONLY_REASON}
+              {readOnlyReason}
             </p>
           ) : null}
         </div>

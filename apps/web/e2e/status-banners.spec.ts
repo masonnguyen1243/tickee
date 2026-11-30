@@ -816,3 +816,107 @@ test('mất quyền Google Sheets khi đang mở tab Cài đặt (trạng thái 
   expect(connects()).toHaveLength(1);
   expect(visited).toEqual([SHEETS_AUTH_URL]);
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Story 7.4-b: BTC hoặc Sự kiện bị Quản trị Tingee khóa
+// ---------------------------------------------------------------------------------------------------------------
+
+const ORGANIZATION_LOCKED_TITLE = 'BTC đang bị khóa — mọi Sự kiện ngừng nhận Đơn.';
+const EVENT_LOCKED_TITLE = 'Sự kiện bị khóa — ngừng nhận Đơn.';
+const ORGANIZATION_LOCKED_REASON = 'BTC đang bị Tingee khóa nên không tạo hay thay đổi được Sự kiện.';
+const organizationLocked = () =>
+  statusNotice('ORGANIZATION_LOCKED', {
+    data: { reason: 'Nhiều báo cáo lừa đảo' },
+    version: '2026-11-30T03:00:00.000Z',
+  });
+const eventLocked = () =>
+  statusNotice('EVENT_LOCKED', {
+    scope: 'event',
+    data: { eventId: PAID_ID, eventName: 'Giải cờ nhanh có phí', reason: 'Lừa đảo rõ ràng.' },
+    version: '2026-11-29T03:00:00.000Z',
+  });
+const eventGets = (calls: Call[]) => calls.filter((c) => c.method === 'GET' && c.path === `/orgs/${ORG_ID}/events`);
+const createButton = (page: Page) => page.getByRole('button', { name: 'Tạo Sự kiện' });
+
+/** "Tạo Sự kiện" là nút tắt (không còn link), lý do BTC bị khóa nối bằng `aria-describedby`. */
+async function expectCreateLocked(page: Page) {
+  await expect(page.getByRole('link', { name: 'Tạo Sự kiện' })).toHaveCount(0);
+  await expect(createButton(page)).toBeDisabled();
+  const describedBy = await createButton(page).getAttribute('aria-describedby');
+  await expect(page.locator(`[id="${describedBy}"]`)).toHaveText(ORGANIZATION_LOCKED_REASON);
+}
+
+test('Bị khóa: banner danger không đóng được cho BTC và cho Sự kiện, nêu lý do và "Liên hệ Tingee." (không link)', async ({
+  page,
+}) => {
+  await openDashboard(page, () => [organizationLocked(), eventLocked()]);
+  await expect(banners(page)).toHaveCount(2);
+  const [org, event] = [banners(page).nth(0), banners(page).nth(1)];
+  await expect(org).toHaveAttribute('data-tone', 'danger');
+  await expect(org).toContainText(ORGANIZATION_LOCKED_TITLE);
+  await expect(org).toContainText('Lý do: Nhiều báo cáo lừa đảo. Liên hệ Tingee.');
+  await expect(event).toHaveAttribute('data-tone', 'danger');
+  await expect(event).toContainText(EVENT_LOCKED_TITLE);
+  await expect(event).toContainText('Sự kiện “Giải cờ nhanh có phí”. Lý do: Lừa đảo rõ ràng. Liên hệ Tingee.');
+  for (const banner of [org, event]) {
+    await expect(banner.getByRole('button')).toHaveCount(0);
+    await expect(banner.getByRole('link')).toHaveCount(0);
+  }
+  await expect(closeButtons(page)).toHaveCount(0);
+});
+
+test('BTC bị khóa: "Tạo Sự kiện" ở empty state và đầu danh sách tắt kèm lý do', async ({ page }) => {
+  let events: unknown[] = [];
+  await openDashboard(page, () => [organizationLocked()], {
+    handlers: saleHandlers(() => events, () => []),
+  });
+  await expect(page.getByText('Chưa có Sự kiện nào.')).toBeVisible();
+  await expectCreateLocked(page);
+
+  events = THREE_EVENTS;
+  await page.reload();
+  await expect(page.locator('[data-slot="event-card"]')).toHaveCount(3);
+  await expectCreateLocked(page);
+});
+
+test('stream cấp BTC: org_status_changed khi BTC bị khóa → danh sách Sự kiện tải lại, "Tạo Sự kiện" tắt; mở khóa thì bật lại, không tải lại trang', async ({
+  page,
+}) => {
+  const sse = await fakeEventSource(page, { url: ORG_LIVE_URL });
+  let notices: Notice[] = [];
+  const calls = await openDashboard(page, () => notices, { handlers: saleHandlers(() => THREE_EVENTS, ON_SALE) });
+  await expect.poll(sse.count).toBe(1);
+  await sse.open();
+  await expect(page.getByRole('link', { name: 'Tạo Sự kiện' })).toBeVisible();
+  await page.evaluate(() => ((window as unknown as { __mark: boolean }).__mark = true));
+
+  const before = eventGets(calls).length;
+  notices = [organizationLocked()];
+  await sse.message('org_status_changed');
+  await expect(banners(page).first()).toContainText(ORGANIZATION_LOCKED_TITLE, { timeout: 3_000 });
+  await expectCreateLocked(page);
+  await expect.poll(() => eventGets(calls).length).toBeGreaterThan(before);
+
+  notices = [];
+  await sse.message('org_status_changed');
+  await expect(page.getByRole('link', { name: 'Tạo Sự kiện' })).toBeVisible({ timeout: 3_000 });
+  await expect(banners(page)).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { __mark?: boolean }).__mark)).toBe(true);
+});
+
+test('không có SSE (503): notice khóa xuất hiện ở lần polling → danh sách Sự kiện và trạng thái bán tải lại, "Tạo Sự kiện" tắt', async ({
+  page,
+}) => {
+  test.setTimeout(45_000);
+  let notices: Notice[] = [];
+  const calls = await openDashboard(page, () => notices, { handlers: saleHandlers(() => THREE_EVENTS, ON_SALE) });
+  await expect(page.getByRole('link', { name: 'Tạo Sự kiện' })).toBeVisible();
+  await expect.poll(() => eventGets(calls).length).toBeGreaterThanOrEqual(1);
+  const beforeEvents = eventGets(calls).length;
+  const beforeSale = saleGets(calls).length;
+  notices = [organizationLocked()];
+  await expect(banners(page).first()).toContainText(ORGANIZATION_LOCKED_TITLE, { timeout: 15_000 });
+  await expectCreateLocked(page);
+  await expect.poll(() => eventGets(calls).length).toBeGreaterThan(beforeEvents);
+  await expect.poll(() => saleGets(calls).length).toBeGreaterThan(beforeSale);
+});

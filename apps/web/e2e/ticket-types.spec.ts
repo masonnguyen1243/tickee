@@ -2,13 +2,14 @@ import type { Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
 import { apiError, me, mockIdentityApi, type Call, type Handler, type Reply } from './identity-mock';
-import { mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
+import { EVENT_LOCKED_MESSAGE, mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
 
 /*
  * Hạng vé (Story 2.8): trình sửa dùng chung ở wizard bước 2 và tab "Hạng vé". Thêm/Sửa qua `Dialog` chứa form, Xóa qua
  * `Dialog` xác nhận, ô "Giới hạn Vé/Đơn" cạnh danh sách. API giả có trạng thái như api thật (sàn giá 2.000đ, trần 200
  * suất miễn phí mỗi Sự kiện, số suất không dưới đã bán + đang giữ chỗ). Story 7.1-b: Sự kiện đã hủy → tab chỉ đọc; mọi
- * lệnh ghi của API giả trả 409 `EVENT_CANCELLED` khi Sự kiện đã hủy (kể cả trang mở từ trước khi hủy).
+ * lệnh ghi của API giả trả 409 `EVENT_CANCELLED` khi Sự kiện đã hủy (kể cả trang mở từ trước khi hủy). Story 7.4-b: Sự
+ * kiện hoặc BTC bị khóa → tab và wizard bước 2 chỉ đọc kèm lý do; lưu giới hạn trên trang cũ → 409 `EVENT_LOCKED`.
  */
 
 test.use({ timezoneId: 'America/New_York' });
@@ -38,7 +39,10 @@ type TicketType = {
 
 type EventStatus = 'draft' | 'published' | 'cancelled';
 
-const event = (maxTicketsPerOrder = 10, status: EventStatus = 'draft') => ({
+/** Khóa của Sự kiện/BTC (Story 7.4-b) trên `EventDetail`. */
+type Lock = { lock: { lockedAt: string } | null; organizationLocked: boolean };
+
+const event = (maxTicketsPerOrder = 10, status: EventStatus = 'draft', lock: Lock = { lock: null, organizationLocked: false }) => ({
   id: EVENT_ID,
   organizationId: ORG_ID,
   slug: 'giai-chay-ha-noi-2026-a2b3',
@@ -56,6 +60,7 @@ const event = (maxTicketsPerOrder = 10, status: EventStatus = 'draft') => ({
   maxTicketsPerOrder,
   createdAt: '2026-11-03T03:00:00+07:00',
   updatedAt: '2026-11-03T03:00:00+07:00',
+  ...lock,
 });
 
 const ticketType = (n: number, overrides: Partial<TicketType> = {}): TicketType => ({
@@ -85,6 +90,10 @@ const eventCancelled = (): Reply => ({
   status: 409,
   body: { error: { code: 'EVENT_CANCELLED', message: EVENT_CANCELLED_MESSAGE, details: null } },
 });
+const eventLocked = (): Reply => ({
+  status: 409,
+  body: { error: { code: 'EVENT_LOCKED', message: EVENT_LOCKED_MESSAGE, details: null } },
+});
 
 /**
  * API giả có trạng thái: Sự kiện (mặc định nháp) + Hạng vé của nó; `overrides` thay handler theo `"METHOD path"`.
@@ -95,10 +104,10 @@ async function openApi(
   seeded: TicketType[] = [],
   overrides: Record<string, Handler> = {},
   initialStatus: EventStatus = 'draft',
-): Promise<{ calls: Call[]; ticketTypes: TicketType[]; state: { status: EventStatus } }> {
+): Promise<{ calls: Call[]; ticketTypes: TicketType[]; state: { status: EventStatus } & Lock }> {
   await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED) });
   const ticketTypes = [...seeded];
-  const state = { status: initialStatus };
+  const state: { status: EventStatus } & Lock = { status: initialStatus, lock: null, organizationLocked: false };
   let limit = 10;
   let next = seeded.length;
   const perTicketType = Object.fromEntries(
@@ -135,10 +144,11 @@ async function openApi(
   const handlers: Record<string, Handler> = {
     [`GET /orgs/${ORG_ID}`]: () => organization({ role: 'admin' }),
     'GET /me/memberships': () => ({ status: 200, body: [{ organizationId: ORG_ID, name: ORG_NAME, role: 'admin' }] }),
-    [`GET /orgs/${ORG_ID}/events/${EVENT_ID}`]: () => ({ status: 200, body: event(limit, state.status) }),
+    [`GET /orgs/${ORG_ID}/events/${EVENT_ID}`]: () => ({ status: 200, body: event(limit, state.status, state) }),
     [`PATCH /orgs/${ORG_ID}/events/${EVENT_ID}`]: () => ({ status: 200, body: event(limit, state.status) }),
     [`PATCH /orgs/${ORG_ID}/events/${EVENT_ID}/order-limit`]: (request) => {
       if (state.status === 'cancelled') return eventCancelled();
+      if (state.lock) return eventLocked();
       const value = (request.postDataJSON() as { maxTicketsPerOrder: number }).maxTicketsPerOrder;
       if (!Number.isInteger(value) || value < 1 || value > 50) {
         return apiError(400, 'VALIDATION_FAILED', { issues: [{ path: 'maxTicketsPerOrder', code: 'too_small' }] });
@@ -547,4 +557,70 @@ test('320px: danh sách, ô giới hạn và Dialog không cuộn ngang', async 
   await page.getByRole('button', { name: 'Thêm Hạng vé' }).click();
   await expect(dialog(page)).toBeVisible();
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Story 7.4-b: Sự kiện hoặc BTC bị khóa → Hạng vé chỉ đọc
+// ---------------------------------------------------------------------------------------------------------------
+
+const EVENT_LOCKED_REASON = 'Sự kiện đang bị Tingee khóa nên không thay đổi được.';
+const ORGANIZATION_LOCKED_REASON = 'BTC đang bị Tingee khóa nên không tạo hay thay đổi được Sự kiện.';
+const LOCKED_AT = '2026-11-30T10:00:00+07:00';
+
+async function expectLockedReadOnly(page: Page, reason: string) {
+  await expect(page.locator('[data-slot="ticket-types-editor"] > [data-slot="status-banner"]')).toHaveText(reason);
+  await expect(page.getByRole('button', { name: 'Thêm Hạng vé' })).toHaveCount(0);
+  await expect(rows(page).getByRole('button')).toHaveCount(0);
+  await expect(page.getByLabel('Số Vé tối đa mỗi Đơn')).toBeDisabled();
+  const save = limitSection(page).getByRole('button', { name: 'Lưu' });
+  await expect(save).toBeDisabled();
+  const line = limitSection(page).locator('[data-slot="order-limit-read-only"]');
+  await expect(line).toHaveText(reason);
+  await expect(save).toHaveAttribute('aria-describedby', (await line.getAttribute('id'))!);
+}
+
+test('Sự kiện bị khóa: tab "Hạng vé" chỉ đọc kèm lý do (banner, giới hạn tắt nối lý do); không gọi lệnh ghi nào', async ({
+  page,
+}) => {
+  const { calls, state } = await openApi(page, [ticketType(0, { sold: 2 })], {}, 'published');
+  state.lock = { lockedAt: LOCKED_AT };
+  await page.goto(`${base}?tab=hang-ve`);
+  await expect(rows(page)).toHaveCount(1);
+  await expectLockedReadOnly(page, EVENT_LOCKED_REASON);
+  expect(writes(calls)).toEqual([]);
+});
+
+test('BTC bị khóa: Sự kiện nháp ở wizard bước 2 cũng chỉ đọc kèm lý do BTC bị khóa', async ({ page }) => {
+  const { calls, state } = await openApi(page, [ticketType(0)]);
+  state.organizationLocked = true;
+  await page.goto(`${base}/thiet-lap?buoc=2`);
+  await expect(page.getByText('Bước 2/4 · Hạng vé')).toBeVisible();
+  await expectLockedReadOnly(page, ORGANIZATION_LOCKED_REASON);
+  await expect(page.getByRole('button', { name: 'Tiếp' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Lưu nháp' })).toHaveCount(0);
+  expect(writes(calls)).toEqual([]);
+});
+
+test('Lưu giới hạn trên trang cũ (Sự kiện vừa bị khóa) → 409 EVENT_LOCKED: banner câu api, Sự kiện tải lại, tab chỉ đọc kèm lý do khóa', async ({
+  page,
+}) => {
+  const { calls, state } = await openApi(page, [ticketType(0)], {}, 'published');
+  await page.goto(`${base}?tab=hang-ve`);
+  await expect(page.getByRole('button', { name: 'Thêm Hạng vé' })).toBeVisible();
+  state.lock = { lockedAt: LOCKED_AT };
+  await page.getByLabel('Số Vé tối đa mỗi Đơn').fill('4');
+  await limitSection(page).getByRole('button', { name: 'Lưu' }).click();
+  await expect(limitSection(page).getByText(EVENT_LOCKED_MESSAGE)).toBeVisible();
+  await expectLockedReadOnly(page, EVENT_LOCKED_REASON);
+  await expect(page.getByLabel('Số Vé tối đa mỗi Đơn')).toHaveValue('10');
+  expect(writes(calls)).toHaveLength(1);
+});
+
+test('Sự kiện đã hủy và bị khóa: giữ câu chỉ đọc của Sự kiện đã hủy', async ({ page }) => {
+  const { state } = await openApi(page, [ticketType(0)], {}, 'cancelled');
+  state.lock = { lockedAt: LOCKED_AT };
+  state.organizationLocked = true;
+  await page.goto(`${base}?tab=hang-ve`);
+  await expectReadOnly(page);
+  await expect(page.getByText(EVENT_LOCKED_REASON)).toHaveCount(0);
 });

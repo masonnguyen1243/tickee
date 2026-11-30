@@ -2,8 +2,17 @@ import type { Page } from '@playwright/test';
 import type { EventSaleReason } from '@tickee/contracts';
 
 import { expect, test } from './fixtures';
-import { apiError, me, mockIdentityApi, unauthenticated, type Call, type Handler } from './identity-mock';
-import { mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
+import { apiError, me, mockIdentityApi, unauthenticated, type Call, type Handler, type Reply } from './identity-mock';
+import { fakeEventSource } from './live-mock';
+import {
+  EVENT_LOCKED_MESSAGE,
+  mockOrganizerApi,
+  organization,
+  ORG_ID,
+  ORG_LIVE_URL,
+  ORGANIZATION_LOCKED_MESSAGE,
+  statusNotice,
+} from './organizer-mock';
 
 /*
  * Tab "Cài đặt" của Sự kiện (Story 2.12): form thông tin (dùng chung với wizard bước 1), Ẩn / Hiện lại (không hỏi xác
@@ -13,6 +22,9 @@ import { mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
  * rồi mới mở `Dialog` nêu đủ hậu quả (và số Đơn đó khi > 0). Story 4.2-c: `GET …/event-sale-status` có trạng thái, suy
  * `reason` từ trạng thái Sự kiện của API giả (badge Tổng quan lấy nhãn từ đây). Story 7.1-b: khu "Hủy Sự kiện" lấy số
  * liệu `GET …/cancel-preview` rồi mở `Dialog` gõ đúng tên Sự kiện; `POST …/cancel` theo luật trạng thái như server.
+ * Story 7.4-b: Sự kiện hoặc BTC bị khóa (`EventDetail.lock`, `organizationLocked`) → chỉ đọc, nút tắt kèm lý do; lệnh ghi
+ * của API giả trả 409 `EVENT_LOCKED`/`ORGANIZATION_LOCKED` sau "đã hủy" (như api); tín hiệu cấp BTC (`EventSource` giả)
+ * hoặc polling `notices` tải lại Sự kiện.
  */
 
 test.use({ timezoneId: 'America/New_York' });
@@ -81,6 +93,12 @@ type State = {
   holdCancel?: Promise<void>;
   /** `POST …/cancel` trả 500. */
   failCancel?: boolean;
+  /** Quản trị Tingee đang khóa Sự kiện (Story 7.4). */
+  lock?: { lockedAt: string } | null;
+  /** BTC đang bị khóa (Story 7.4). */
+  organizationLocked?: boolean;
+  /** `GET /orgs/:id/notices`. */
+  notices?: unknown[];
 };
 
 const NOT_STARTED_MESSAGE = 'Sự kiện chưa bắt đầu — dùng Ẩn để dừng nhận Đơn.';
@@ -111,7 +129,18 @@ const eventOf = (state: State) => ({
   maxTicketsPerOrder: 10,
   createdAt: '2026-11-03T03:00:00+07:00',
   updatedAt: '2026-11-03T03:00:00+07:00',
+  lock: state.lock ?? null,
+  organizationLocked: state.organizationLocked ?? false,
 });
+
+/** 409 khóa theo thứ tự của api (Sự kiện trước BTC); `undefined` khi không khóa. */
+const lockedReply = (state: State): Reply | undefined => {
+  if (state.lock) return { status: 409, body: { error: { code: 'EVENT_LOCKED', message: EVENT_LOCKED_MESSAGE, details: null } } };
+  if (state.organizationLocked) {
+    return { status: 409, body: { error: { code: 'ORGANIZATION_LOCKED', message: ORGANIZATION_LOCKED_MESSAGE, details: null } } };
+  }
+  return undefined;
+};
 
 async function openApi(page: Page, initial: Partial<State> = {}): Promise<{ calls: Call[]; state: State }> {
   const state: State = {
@@ -139,6 +168,7 @@ async function openApi(page: Page, initial: Partial<State> = {}): Promise<{ call
       return { status: 200, body: [{ id, slug, name, status, startsAt, endsAt, effectiveEndAt, imageUrl }] };
     },
     [`GET ${eventPath}`]: () => ({ status: 200, body: eventOf(state) }),
+    [`GET /orgs/${ORG_ID}/notices`]: () => ({ status: 200, body: state.notices ?? [] }),
     // Trạng thái bán như api (Story 4.2-c): nháp không có trong danh sách; hủy > kết thúc > Ẩn; còn lại đang bán.
     [`GET ${SALE_STATUS_PATH}`]: async () => {
       if (state.holdSale) await state.holdSale;
@@ -155,6 +185,8 @@ async function openApi(page: Page, initial: Partial<State> = {}): Promise<{ call
       }
       if (state.failPatch === 'server') return apiError(500, 'INTERNAL');
       if (state.status === 'cancelled') return apiError(409, 'EVENT_CANCELLED');
+      const locked = lockedReply(state);
+      if (locked) return locked;
       const body = request.postDataJSON() as Pick<State, 'name' | 'startsAt' | 'endsAt' | 'venue' | 'description'>;
       Object.assign(state, {
         name: body.name,
@@ -178,6 +210,9 @@ async function openApi(page: Page, initial: Partial<State> = {}): Promise<{ call
     [`POST ${eventPath}/hide`]: async () => {
       if (state.hold) await state.hold;
       if (state.failHide) return apiError(500, 'INTERNAL');
+      if (state.status === 'cancelled') return apiError(409, 'EVENT_STATUS_CONFLICT', { status: state.status });
+      const locked = lockedReply(state);
+      if (locked) return locked;
       if (state.status !== 'published') return apiError(409, 'EVENT_STATUS_CONFLICT', { status: state.status });
       if (ended()) return apiError(409, 'EVENT_ALREADY_ENDED');
       state.status = 'hidden';
@@ -185,6 +220,9 @@ async function openApi(page: Page, initial: Partial<State> = {}): Promise<{ call
     },
     [`POST ${eventPath}/unhide`]: async () => {
       if (state.hold) await state.hold;
+      if (state.status === 'cancelled') return apiError(409, 'EVENT_STATUS_CONFLICT', { status: state.status });
+      const locked = lockedReply(state);
+      if (locked) return locked;
       if (state.status !== 'hidden') return apiError(409, 'EVENT_STATUS_CONFLICT', { status: state.status });
       if (ended()) return apiError(409, 'EVENT_ALREADY_ENDED');
       state.status = 'published';
@@ -195,6 +233,8 @@ async function openApi(page: Page, initial: Partial<State> = {}): Promise<{ call
       if (state.status !== 'published' && state.status !== 'hidden') {
         return apiError(409, 'EVENT_STATUS_CONFLICT', { status: state.status });
       }
+      const locked = lockedReply(state);
+      if (locked) return locked;
       if (ended()) return apiError(409, 'EVENT_ALREADY_ENDED');
       if (state.forceNotStarted) {
         return { status: 409, body: { error: { code: 'EVENT_NOT_STARTED', message: NOT_STARTED_MESSAGE, details: null } } };
@@ -216,6 +256,8 @@ async function openApi(page: Page, initial: Partial<State> = {}): Promise<{ call
       if (state.status !== 'published' && state.status !== 'hidden') {
         return apiError(409, 'EVENT_STATUS_CONFLICT', { status: state.status });
       }
+      const locked = lockedReply(state);
+      if (locked) return locked;
       state.status = 'cancelled';
       return { status: 200, body: eventOf(state) };
     },
@@ -1082,6 +1124,220 @@ test('320px: tab Cài đặt không cuộn ngang', async ({ page }) => {
   await openApi(page);
   await page.goto(settings);
   await expect(statusSection(page)).toBeVisible();
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Story 7.4-b: Sự kiện hoặc BTC bị khóa → tab Cài đặt chỉ đọc, nút tắt kèm lý do
+// ---------------------------------------------------------------------------------------------------------------
+
+const EVENT_LOCKED_REASON = 'Sự kiện đang bị Tingee khóa nên không thay đổi được.';
+const ORGANIZATION_LOCKED_REASON = 'BTC đang bị Tingee khóa nên không tạo hay thay đổi được Sự kiện.';
+const ORGANIZATION_LOCKED_TITLE = 'BTC đang bị khóa — mọi Sự kiện ngừng nhận Đơn.';
+const LOCKED_AT = '2026-11-30T10:00:00+07:00';
+const organizationLockedNotice = () =>
+  statusNotice('ORGANIZATION_LOCKED', {
+    severity: 'danger',
+    blocking: true,
+    data: { reason: 'Nhiều báo cáo lừa đảo' },
+    version: '2026-11-30T03:00:00.000Z',
+  });
+const writes = (calls: Call[]) => calls.filter((c) => c.method !== 'GET');
+const infoBanner = (page: Page) => page.locator('[data-slot="event-info-form"] [data-slot="status-banner"]');
+
+/** Nút `name` tắt, lý do `reason` nối bằng `aria-describedby`. */
+async function expectDisabledWithReason(page: Page, button: ReturnType<Page['getByRole']>, reason: string) {
+  await expect(button).toBeDisabled();
+  const describedBy = await button.getAttribute('aria-describedby');
+  expect(describedBy).toBeTruthy();
+  await expect(page.locator(`[id="${describedBy}"]`)).toHaveText(reason);
+}
+
+/** Tab Cài đặt chỉ đọc vì khóa: form không sửa được, Ẩn/Hiện lại, Kết thúc, Hủy tắt kèm lý do. */
+async function expectSettingsLocked(page: Page, reason: string, toggle: 'Ẩn Sự kiện' | 'Hiện lại' = 'Ẩn Sự kiện') {
+  await expect(infoBanner(page)).toHaveText(`${reason}Thông tin chỉ để xem.`);
+  await expect(field(page, 'Tên Sự kiện')).toHaveAttribute('readonly', '');
+  await expect(saveButton(page)).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Ảnh bìa' }).getByRole('button')).toHaveCount(0);
+  await expectDisabledWithReason(page, statusSection(page).getByRole('button', { name: toggle, exact: true }), reason);
+  await expectDisabledWithReason(page, statusSection(page).getByRole('button', { name: 'Kết thúc', exact: true }), reason);
+  await expectDisabledWithReason(page, cancelButton(page), reason);
+}
+
+test('Sự kiện bị khóa: form chỉ đọc kèm banner; Ẩn, Kết thúc, Hủy tắt kèm lý do; không gọi lệnh ghi nào', async ({
+  page,
+}) => {
+  const { calls } = await openApi(page, { lock: { lockedAt: LOCKED_AT } });
+  await page.goto(settings);
+  await expectSettingsLocked(page, EVENT_LOCKED_REASON);
+  // Bấm nút đã tắt (ép) không gọi gì.
+  await statusSection(page).getByRole('button', { name: 'Ẩn Sự kiện' }).click({ force: true });
+  await cancelButton(page).click({ force: true });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(writes(calls)).toEqual([]);
+  expect(pendingCounts(calls)).toEqual([]);
+  expect(cancelPreviews(calls)).toEqual([]);
+});
+
+test('BTC bị khóa, Sự kiện đang ẩn: "Hiện lại", Kết thúc, Hủy tắt kèm lý do BTC bị khóa', async ({ page }) => {
+  await openApi(page, { status: 'hidden', organizationLocked: true });
+  await page.goto(settings);
+  await expectSettingsLocked(page, ORGANIZATION_LOCKED_REASON, 'Hiện lại');
+});
+
+test('BTC bị khóa, Sự kiện chưa bắt đầu: "Kết thúc" nêu lý do khóa (không phải "chưa bắt đầu")', async ({ page }) => {
+  await openApi(page, { organizationLocked: true, startsAt: '2099-11-16T07:00:00+07:00' });
+  await page.goto(settings);
+  await expectDisabledWithReason(
+    page,
+    statusSection(page).getByRole('button', { name: 'Kết thúc', exact: true }),
+    ORGANIZATION_LOCKED_REASON,
+  );
+  await expect(page.getByText(NOT_STARTED_MESSAGE)).toHaveCount(0);
+});
+
+test('Sự kiện đã hủy và bị khóa: giao diện hủy của 7.1 giữ nguyên, không có lý do khóa', async ({ page }) => {
+  await openApi(page, { status: 'cancelled', lock: { lockedAt: LOCKED_AT }, organizationLocked: true });
+  await page.goto(settings);
+  await expect(page.getByText('Thông tin chỉ để xem, không sửa được nữa.')).toBeVisible();
+  await expect(statusSection(page)).toContainText('Sự kiện đã hủy, không đổi trạng thái được nữa.');
+  await expect(statusSection(page).getByRole('button')).toHaveCount(0);
+  await expect(cancelSection(page)).toHaveCount(0);
+  await expect(page.getByText(EVENT_LOCKED_REASON)).toHaveCount(0);
+});
+
+test('AC: đang mở tab Cài đặt, BTC bị khóa (tín hiệu org_status_changed) → không tải lại trang mà Ẩn, Kết thúc, Hủy, form chuyển tắt/chỉ đọc kèm lý do và banner BTC bị khóa hiện; mở khóa thì bật lại', async ({
+  page,
+}) => {
+  const sse = await fakeEventSource(page, { url: ORG_LIVE_URL });
+  const { calls, state } = await openApi(page);
+  await page.goto(settings);
+  await expect.poll(sse.count).toBe(1);
+  await sse.open();
+  await expect(statusSection(page).getByRole('button', { name: 'Ẩn Sự kiện' })).toBeEnabled();
+  await expect(saveButton(page)).toBeVisible();
+
+  // Đánh dấu trang: tải lại trang thì dấu mất.
+  await page.evaluate(() => ((window as unknown as { __mark: boolean }).__mark = true));
+  state.organizationLocked = true;
+  state.notices = [organizationLockedNotice()];
+  await sse.message('org_status_changed');
+  await expectSettingsLocked(page, ORGANIZATION_LOCKED_REASON);
+  const banner = page.locator('[data-slot="status-banner-stack"] [data-slot="status-banner"]');
+  await expect(banner).toHaveCount(1);
+  await expect(banner).toContainText(ORGANIZATION_LOCKED_TITLE);
+  await expect(banner).toContainText('Lý do: Nhiều báo cáo lừa đảo.');
+  await expect(banner).toHaveAttribute('data-tone', 'danger');
+  await expect(banner.getByRole('button', { name: 'Đóng thông báo' })).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { __mark?: boolean }).__mark)).toBe(true);
+
+  // Mở khóa: tín hiệu tiếp theo bật lại mọi thứ.
+  state.organizationLocked = false;
+  state.notices = [];
+  await sse.message('org_status_changed');
+  await expect(statusSection(page).getByRole('button', { name: 'Ẩn Sự kiện' })).toBeEnabled();
+  await expect(saveButton(page)).toBeVisible();
+  await expect(banner).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { __mark?: boolean }).__mark)).toBe(true);
+  expect(writes(calls)).toEqual([]);
+});
+
+test('không có SSE: polling thấy notice khóa Sự kiện xuất hiện → Sự kiện tải lại, tab chuyển chỉ đọc', async ({ page }) => {
+  test.setTimeout(45_000);
+  const { state } = await openApi(page);
+  await page.goto(settings);
+  await expect(statusSection(page).getByRole('button', { name: 'Ẩn Sự kiện' })).toBeEnabled();
+  state.lock = { lockedAt: LOCKED_AT };
+  state.notices = [
+    statusNotice('EVENT_LOCKED', {
+      severity: 'danger',
+      blocking: true,
+      scope: 'event',
+      data: { eventId: EVENT_ID, eventName: 'Giải chạy Hà Nội 2026', reason: 'Lừa đảo rõ ràng' },
+      version: '2026-11-30T03:00:00.000Z',
+    }),
+  ];
+  // Polling `notices` 10 giây.
+  await expect(statusSection(page).getByRole('button', { name: 'Ẩn Sự kiện' })).toBeDisabled({ timeout: 20_000 });
+  await expectSettingsLocked(page, EVENT_LOCKED_REASON);
+  await expect(page.locator('[data-slot="status-banner-stack"]')).toContainText('Sự kiện bị khóa — ngừng nhận Đơn.');
+});
+
+test('Ẩn trên trang cũ (Sự kiện vừa bị khóa) → 409 EVENT_LOCKED: toast câu api, Sự kiện tải lại, nút tắt kèm lý do', async ({
+  page,
+}) => {
+  const { calls, state } = await openApi(page);
+  await page.goto(settings);
+  // Trang đã có Sự kiện chưa khóa rồi mới bị khóa ở nơi khác.
+  await expect(statusSection(page).getByRole('button', { name: 'Ẩn Sự kiện' })).toBeEnabled();
+  state.lock = { lockedAt: LOCKED_AT };
+  await statusSection(page).getByRole('button', { name: 'Ẩn Sự kiện' }).click();
+  await expect(page.getByText(EVENT_LOCKED_MESSAGE)).toBeVisible();
+  await expectSettingsLocked(page, EVENT_LOCKED_REASON);
+  await expect(page.getByText('Chưa đổi được trạng thái')).toHaveCount(0);
+  expect(callsTo(calls, 'hide')).toHaveLength(1);
+});
+
+test('Dialog "Kết thúc" trên trang cũ (Sự kiện vừa bị khóa) → 409 EVENT_LOCKED: toast câu api, Dialog đóng, không banner lỗi, nút tắt kèm lý do', async ({
+  page,
+}) => {
+  const { calls, state } = await openApi(page);
+  await page.goto(settings);
+  await statusSection(page).getByRole('button', { name: 'Kết thúc', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading', { name: 'Kết thúc Sự kiện?' })).toBeVisible();
+  state.lock = { lockedAt: LOCKED_AT };
+  await dialog.getByRole('button', { name: 'Kết thúc', exact: true }).click();
+  await expect(page.getByText(EVENT_LOCKED_MESSAGE)).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByText('Chưa kết thúc được')).toHaveCount(0);
+  await expect(page.getByText('Chưa đổi được trạng thái')).toHaveCount(0);
+  await expectSettingsLocked(page, EVENT_LOCKED_REASON);
+  expect(callsTo(calls, 'end')).toHaveLength(1);
+});
+
+test('lưu thông tin trên trang cũ (BTC vừa bị khóa) → 409 ORGANIZATION_LOCKED: toast câu api, form chỉ đọc với giá trị server', async ({
+  page,
+}) => {
+  const { calls, state } = await openApi(page);
+  await page.goto(settings);
+  // Trang đã có Sự kiện chưa khóa rồi mới bị khóa ở nơi khác.
+  await expect(saveButton(page)).toBeVisible();
+  await expect(field(page, 'Tên Sự kiện')).toHaveValue('Giải chạy Hà Nội 2026');
+  state.organizationLocked = true;
+  await field(page, 'Tên Sự kiện').fill('Tên chưa lưu');
+  await saveButton(page).click();
+  await expect(page.getByText(ORGANIZATION_LOCKED_MESSAGE)).toBeVisible();
+  await expect(page.getByText('Chưa lưu được thông tin')).toHaveCount(0);
+  await expectSettingsLocked(page, ORGANIZATION_LOCKED_REASON);
+  await expect(field(page, 'Tên Sự kiện')).toHaveValue('Giải chạy Hà Nội 2026');
+  expect(patches(calls)).toHaveLength(1);
+});
+
+test('Hủy Sự kiện trên trang cũ (Sự kiện vừa bị khóa) → 409 EVENT_LOCKED: Dialog đóng, toast câu api, nút tắt kèm lý do', async ({
+  page,
+}) => {
+  const { calls, state } = await openApi(page);
+  await page.goto(settings);
+  await cancelButton(page).click();
+  await nameInput(page).fill('Giải chạy Hà Nội 2026');
+  state.lock = { lockedAt: LOCKED_AT };
+  await confirmCancel(page).click();
+  await expect(page.getByText(EVENT_LOCKED_MESSAGE)).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expectSettingsLocked(page, EVENT_LOCKED_REASON);
+  expect(callsTo(calls, 'cancel')).toHaveLength(1);
+  expect(state.status).toBe('published');
+});
+
+test('320px: tab Cài đặt của Sự kiện bị khóa không cuộn ngang', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await openApi(page, { organizationLocked: true, notices: [organizationLockedNotice()] });
+  await page.goto(settings);
+  await expectSettingsLocked(page, ORGANIZATION_LOCKED_REASON);
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );

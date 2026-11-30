@@ -3,11 +3,14 @@ import type { EventSaleReason } from '@tickee/contracts';
 
 import { expect, test } from './fixtures';
 import { apiError, me, mockIdentityApi, type Call, type Handler } from './identity-mock';
+import { fakeEventSource } from './live-mock';
 import {
   ALWAYS_CONDITIONS,
   mockOrganizerApi,
   organization,
   ORG_ID,
+  ORG_LIVE_URL,
+  ORGANIZATION_LOCKED_MESSAGE,
   readiness,
   saleStatus,
   statusNotice,
@@ -16,7 +19,8 @@ import {
 /*
  * Wizard bước 4 "Xem trước & mở bán" (Story 2.10): danh sách điều kiện chưa đạt kèm link sửa nhanh, nút "Mở bán" tắt có
  * lý do, mở bán xong hiện link công khai + "Sao chép link". API giả có trạng thái: điều kiện tính từ Sự kiện hiện tại
- * (chính sách hoàn vé) cộng các mã ép thêm từ test.
+ * (chính sách hoàn vé) cộng các mã ép thêm từ test. Story 7.4-b: BTC hoặc Sự kiện bị khóa → wizard `thiet-lap` chỉ đọc
+ * (không "Lưu nháp", "Tiếp", "Mở bán"); tạo Sự kiện khi BTC bị khóa → banner câu của api.
  */
 
 test.use({ timezoneId: 'America/New_York' });
@@ -31,15 +35,15 @@ const SALE_STATUS_PATH = `/orgs/${ORG_ID}/event-sale-status`;
 const PAID_CONDITIONS = [...ALWAYS_CONDITIONS, 'CLOSED_BETA_APPROVED', 'PAYOUT_ACCOUNT_LINKED', 'PAID_PRICE_MINIMUM'];
 
 type State = {
-  status: 'draft' | 'published';
+  status: 'draft' | 'published' | 'cancelled';
   refundPolicy: string | null;
   name: string;
   /** Mã điều kiện trả về (thứ tự như server). */
   codes: string[];
   /** Mã chưa đạt ép thêm (ngoài REFUND_POLICY tính từ chính sách). */
   forcedUnmet: string[];
-  /** Lần mở bán tới trả lỗi này (rồi tự xóa). */
-  publishError?: { status: number; code: string; details?: unknown; then?: (state: State) => void };
+  /** Lần mở bán tới trả lỗi này (rồi tự xóa); `message` thay câu mặc định của API giả. */
+  publishError?: { status: number; code: string; message?: string; details?: unknown; then?: (state: State) => void };
   /** Tải điều kiện trả 500 tới khi test tắt cờ (query tự thử lại khi 5xx, nên không dùng lỗi một lần). */
   readinessFails?: boolean;
   /** Chặn phản hồi tải điều kiện tới khi promise xong. */
@@ -52,6 +56,9 @@ type State = {
   notices: unknown[];
   /** `reason` của `GET /orgs/:id/event-sale-status` khi Sự kiện đã mở bán (Story 4.2-c); nháp không có trong danh sách. */
   saleReason: EventSaleReason | null;
+  /** Quản trị Tingee đang khóa Sự kiện / BTC (Story 7.4). */
+  lock?: { lockedAt: string } | null;
+  organizationLocked?: boolean;
 };
 
 const eventOf = (state: State) => ({
@@ -72,6 +79,8 @@ const eventOf = (state: State) => ({
   maxTicketsPerOrder: 10,
   createdAt: '2026-11-03T03:00:00+07:00',
   updatedAt: '2026-11-03T03:00:00+07:00',
+  lock: state.lock ?? null,
+  organizationLocked: state.organizationLocked ?? false,
 });
 
 const unmetOf = (state: State) => [
@@ -116,12 +125,20 @@ async function openApi(page: Page, initial: Partial<State> = {}): Promise<{ call
       if (state.readinessFails) return apiError(500, 'INTERNAL_ERROR');
       return { status: 200, body: readiness(state.codes, unmetOf(state)) };
     },
+    // Story 7.4-b: BTC bị khóa → tạo Sự kiện trả 409 `ORGANIZATION_LOCKED` (câu của api).
+    [`POST /orgs/${ORG_ID}/events`]: () => ({
+      status: 409,
+      body: { error: { code: 'ORGANIZATION_LOCKED', message: ORGANIZATION_LOCKED_MESSAGE, details: null } },
+    }),
     [`POST ${eventPath}/publish`]: async () => {
       if (state.holdPublish) await state.holdPublish;
       const error = state.publishError;
       if (error) {
         state.publishError = undefined;
         error.then?.(state);
+        if (error.message) {
+          return { status: error.status, body: { error: { code: error.code, message: error.message, details: null } } };
+        }
         return apiError(error.status, error.code, error.details ?? null);
       }
       if (state.status !== 'draft') return apiError(409, 'EVENT_NOT_DRAFT');
@@ -435,3 +452,164 @@ test('mở bán lỗi 500 → banner "Chưa mở bán được"; "Thử lại" m
   await expect(panel(page).locator('[data-slot="public-event-link"]')).toBeVisible();
   expect(publishCalls(calls)).toHaveLength(2);
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Story 7.4-b: BTC hoặc Sự kiện bị khóa → wizard chỉ đọc
+// ---------------------------------------------------------------------------------------------------------------
+
+const ORGANIZATION_LOCKED_REASON = 'BTC đang bị Tingee khóa nên không tạo hay thay đổi được Sự kiện.';
+const EVENT_LOCKED_REASON = 'Sự kiện đang bị Tingee khóa nên không thay đổi được.';
+
+test('BTC bị khóa: thiet-lap của Sự kiện nháp chỉ đọc — không "Lưu nháp"/"Tiếp"/"Mở bán", "Bước sau" không lưu, bước 4 nêu lý do', async ({
+  page,
+}) => {
+  const { calls } = await openApi(page, { organizationLocked: true });
+  await page.goto(`${base}/thiet-lap`);
+  await expect(page.getByText('Bước 1/4 · Thông tin')).toBeVisible();
+  await expect(page.locator('[data-slot="event-info-form"] [data-slot="status-banner"]')).toHaveText(
+    ORGANIZATION_LOCKED_REASON,
+  );
+  await expect(page.getByLabel('Tên Sự kiện')).toHaveAttribute('readonly', '');
+  await expect(page.getByRole('button', { name: 'Lưu nháp' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Tiếp' })).toHaveCount(0);
+  // Enter trong ô chỉ đọc không lưu.
+  await page.getByLabel('Tên Sự kiện').press('Enter');
+
+  for (const next of ['Bước 2/4 · Hạng vé', 'Bước 3/4 · Form mua', 'Bước 4/4 · Xem trước & mở bán']) {
+    await page.getByRole('button', { name: 'Bước sau' }).click();
+    await expect(page.getByText(next)).toBeVisible();
+  }
+  await expect(page.getByRole('button', { name: 'Bước sau' })).toHaveCount(0);
+  await expect(panel(page).locator('[data-slot="publish-frozen"]')).toHaveText(ORGANIZATION_LOCKED_REASON);
+  await expect(publishButton(page)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Quay lại' }).click();
+  await expect(page.getByText('Bước 3/4 · Form mua')).toBeVisible();
+
+  // Tổng quan và tab Cài đặt của Sự kiện nháp: không mời mở bán, nêu lý do khóa và "Xem thiết lập".
+  for (const path of [base, `${base}?tab=cai-dat`]) {
+    await page.goto(path);
+    const locked = page.locator('[data-slot="event-setup-locked"]');
+    await expect(locked).toContainText(ORGANIZATION_LOCKED_REASON);
+    await expect(page.getByRole('link', { name: 'Tiếp tục thiết lập' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Xem thiết lập' })).toHaveAttribute('href', `${base}/thiet-lap`);
+    await expect(page.getByText('để mở bán; sau đó mới Ẩn hoặc Kết thúc được.')).toHaveCount(0);
+  }
+  expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
+  expect(calls.filter((c) => c.path.endsWith('/publish-readiness'))).toEqual([]);
+});
+
+test('Sự kiện đã mở bán bị khóa: bước 4 nêu lý do khóa thay cho "Đang mở bán", vẫn có link công khai', async ({ page }) => {
+  await openApi(page, { status: 'published', lock: { lockedAt: '2026-11-30T10:00:00+07:00' } });
+  await page.goto(`${base}/thiet-lap?buoc=4`);
+  await expect(panel(page).locator('[data-slot="publish-frozen"]')).toHaveText(EVENT_LOCKED_REASON);
+  await expect(panel(page).getByRole('heading', { name: 'Đang mở bán' })).toHaveCount(0);
+  await expect(panel(page).locator('[data-slot="public-event-link"]')).toBeVisible();
+});
+
+test('mở bán khi BTC vừa bị khóa → 409 ORGANIZATION_LOCKED: toast câu api, Sự kiện tải lại, panel chỉ còn lý do', async ({
+  page,
+}) => {
+  const { calls } = await openApi(page, {
+    publishError: {
+      status: 409,
+      code: 'ORGANIZATION_LOCKED',
+      message: ORGANIZATION_LOCKED_MESSAGE,
+      then: (state) => (state.organizationLocked = true),
+    },
+  });
+  await page.goto(`${base}/thiet-lap?buoc=4`);
+  await expect(panel(page).getByText('Đã đủ điều kiện mở bán.')).toBeVisible();
+  await publishButton(page).click();
+  await expect(page.getByText(ORGANIZATION_LOCKED_MESSAGE)).toBeVisible();
+  await expect(panel(page).locator('[data-slot="publish-frozen"]')).toHaveText(ORGANIZATION_LOCKED_REASON);
+  await expect(publishButton(page)).toHaveCount(0);
+  await expect(page.getByText('Chưa mở bán được', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Lưu nháp' })).toHaveCount(0);
+  expect(publishCalls(calls)).toHaveLength(1);
+});
+
+test('vào thẳng su-kien/tao khi BTC bị khóa rồi lưu → banner câu api, không "Thử lại"', async ({ page }) => {
+  const { calls } = await openApi(page);
+  await page.goto(`/btc/${ORG_ID}/su-kien/tao`);
+  await page.getByLabel('Tên Sự kiện').fill('Giải mới');
+  await page.getByLabel('Bắt đầu').fill('2099-12-01T08:00');
+  await page.getByLabel('Kết thúc').fill('2099-12-01T17:00');
+  await page.getByRole('button', { name: 'Lưu nháp' }).click();
+  const banner = page.locator('[data-slot="event-wizard"] > [data-slot="status-banner"]');
+  await expect(banner).toContainText('Chưa lưu được Sự kiện');
+  await expect(banner).toContainText(ORGANIZATION_LOCKED_MESSAGE);
+  await expect(banner.getByRole('button', { name: 'Thử lại' })).toHaveCount(0);
+  expect(calls.filter((c) => c.method === 'POST' && c.path === `/orgs/${ORG_ID}/events`)).toHaveLength(1);
+});
+
+test('tới bước 4 bằng "Tiếp" rồi "Mở bán" nhận 409 ORGANIZATION_LOCKED: vẫn ở bước 4, panel nêu lý do, focus ở tiêu đề "Mở bán"', async ({
+  page,
+}) => {
+  await openApi(page, {
+    publishError: {
+      status: 409,
+      code: 'ORGANIZATION_LOCKED',
+      message: ORGANIZATION_LOCKED_MESSAGE,
+      then: (state) => (state.organizationLocked = true),
+    },
+  });
+  await page.goto(`${base}/thiet-lap`);
+  await expect(page.getByText('Bước 1/4 · Thông tin')).toBeVisible();
+  for (const next of ['Bước 2/4 · Hạng vé', 'Bước 3/4 · Form mua', 'Bước 4/4 · Xem trước & mở bán']) {
+    await page.getByRole('button', { name: 'Tiếp' }).click();
+    await expect(page.getByText(next)).toBeVisible();
+  }
+  await expect(panel(page).getByText('Đã đủ điều kiện mở bán.')).toBeVisible();
+  await publishButton(page).click();
+  await expect(page.getByText(ORGANIZATION_LOCKED_MESSAGE)).toBeVisible();
+  await expect(panel(page).locator('[data-slot="publish-frozen"]')).toHaveText(ORGANIZATION_LOCKED_REASON);
+  await expect(page.getByText('Bước 4/4 · Xem trước & mở bán')).toBeVisible();
+  await expect(panel(page).getByRole('heading', { name: 'Mở bán' })).toBeFocused();
+});
+
+test('đang sửa ở bước 1, BTC bị khóa (tín hiệu org_status_changed): ô chỉ đọc hiện giá trị của server, vẫn ở bước 1', async ({
+  page,
+}) => {
+  const sse = await fakeEventSource(page, { url: ORG_LIVE_URL });
+  const { calls, state } = await openApi(page);
+  // Mở ở bước 2 rồi quay lại bước 1: wizard mount lại không được nhảy về bước của `?buoc=`.
+  await page.goto(`${base}/thiet-lap?buoc=2`);
+  await expect.poll(sse.count).toBe(1);
+  await sse.open();
+  await page.getByRole('button', { name: 'Quay lại' }).click();
+  await expect(page.getByText('Bước 1/4 · Thông tin')).toBeVisible();
+  await page.getByLabel('Tên Sự kiện').fill('Tên chưa lưu');
+
+  state.organizationLocked = true;
+  state.notices = [statusNotice('ORGANIZATION_LOCKED', { data: { reason: 'Nhiều báo cáo lừa đảo' } })];
+  await sse.message('org_status_changed');
+  await expect(page.getByLabel('Tên Sự kiện')).toHaveAttribute('readonly', '');
+  await expect(page.getByLabel('Tên Sự kiện')).toHaveValue('Giải chạy Hà Nội 2026');
+  await expect(page.getByText('Bước 1/4 · Thông tin')).toBeVisible();
+  await expect(page.locator('[data-slot="event-info-form"] [data-slot="status-banner"]')).toHaveText(
+    ORGANIZATION_LOCKED_REASON,
+  );
+  await expect(page.getByRole('button', { name: 'Lưu nháp' })).toHaveCount(0);
+  expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
+});
+
+test('Sự kiện đã hủy: wizard thiet-lap chỉ đọc kèm banner hủy, bước 4 nêu "không mở bán được", không gửi lệnh ghi nào', async ({
+  page,
+}) => {
+  const { calls } = await openApi(page, { status: 'cancelled' });
+  await page.goto(`${base}/thiet-lap`);
+  await expect(page.locator('[data-slot="event-info-form"] [data-slot="status-banner"]')).toHaveText(
+    'Sự kiện đã hủy, không sửa được nữa.',
+  );
+  await expect(page.getByLabel('Tên Sự kiện')).toHaveAttribute('readonly', '');
+  await expect(page.getByRole('button', { name: 'Lưu nháp' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Tiếp' })).toHaveCount(0);
+
+  await page.goto(`${base}/thiet-lap?buoc=4`);
+  await expect(panel(page).locator('[data-slot="publish-frozen"]')).toHaveText('Sự kiện đã hủy, không mở bán được.');
+  await expect(publishButton(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Lưu nháp' })).toHaveCount(0);
+  expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
+  expect(calls.filter((c) => c.path.endsWith('/publish-readiness'))).toEqual([]);
+});
+

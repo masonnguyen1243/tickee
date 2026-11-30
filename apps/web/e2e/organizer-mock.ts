@@ -170,8 +170,18 @@ export const saleStatus = (eventId: string, reason: EventSaleReason | null = nul
   partial,
 });
 
+/**
+ * Câu của api cho lệnh ghi của BTC lên Sự kiện bị khóa / thuộc BTC bị khóa (Story 7.4-a), nguyên văn
+ * `apps/api/src/modules/event/write-guard.ts`: web toast hoặc hiện đúng câu này.
+ */
+export const EVENT_LOCKED_MESSAGE = 'Sự kiện đang bị Tingee khóa, không thay đổi được. Liên hệ Tingee.';
+export const ORGANIZATION_LOCKED_MESSAGE =
+  'BTC đang bị Tingee khóa, không tạo hay thay đổi được Sự kiện. Liên hệ Tingee.';
+
 /** Mức độ và chặn bán mặc định của từng mã, giống api (`reporting.notices`). */
 const NOTICE_DEFAULTS: Record<string, { severity: string; blocking: boolean }> = {
+  ORGANIZATION_LOCKED: { severity: 'danger', blocking: true },
+  EVENT_LOCKED: { severity: 'danger', blocking: true },
   CLOSED_BETA_REVOKED: { severity: 'danger', blocking: true },
   CLOSED_BETA_PENDING: { severity: 'warning', blocking: false },
   PAYOUT_ACCOUNT_NOT_LINKED: { severity: 'danger', blocking: true },
