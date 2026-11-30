@@ -204,6 +204,10 @@ export const MAX_TICKETS_PER_ORDER_DEFAULT = 10;
 export const MAX_TICKETS_PER_ORDER_MIN = 1;
 export const MAX_TICKETS_PER_ORDER_MAX = 50;
 
+/** Khóa của Sự kiện ở bề mặt BTC (`EventDetail.lock`, Story 7.4): chỉ lúc khóa. */
+export const EventLockSummary = z.object({ lockedAt: EventDateTime });
+export type EventLockSummary = z.infer<typeof EventLockSummary>;
+
 /** `GET`/`POST`/`PATCH /v1/orgs/:orgId/events[/:eventId]`. */
 export const EventDetail = EventSummary.extend({
   organizationId: z.uuid(),
@@ -218,6 +222,17 @@ export const EventDetail = EventSummary.extend({
   maxTicketsPerOrder: z.number().int(),
   createdAt: EventDateTime,
   updatedAt: EventDateTime,
+  /**
+   * Quản trị Tingee đang khóa Sự kiện (Story 7.4): lúc khóa; `null` khi không bị khóa. Không có lý do (lý do chỉ ở
+   * `notices`) hay người khóa. Bị khóa thì mọi lệnh ghi của BTC lên Sự kiện trả `409 EVENT_LOCKED`. Mặc định `null` khi
+   * vắng (phản hồi của api cũ trong lúc deploy).
+   */
+  lock: EventLockSummary.nullable().default(null),
+  /**
+   * BTC của Sự kiện đang bị khóa (Story 7.4): mọi lệnh ghi của BTC lên Sự kiện trả `409 ORGANIZATION_LOCKED`. Mặc định
+   * `false` khi vắng (phản hồi của api cũ trong lúc deploy).
+   */
+  organizationLocked: z.boolean().default(false),
 });
 export type EventDetail = z.infer<typeof EventDetail>;
 

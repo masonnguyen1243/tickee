@@ -180,6 +180,10 @@ const errorOf = (res: Response) => ErrorResponse.parse(res.body).error;
 async function newOrg(name: string, credential: TingeeCredential = MAIN, account: FakeAccount = mainAccount): Promise<Org> {
   const org = await paidReadyOrg(h, { name, credential, payout: payoutOf(account) });
   created.push(org.orgId);
+  // Duyệt Closed Beta (trong `paidReadyOrg`) phát `org_status_changed` (Story 7.4): bỏ tín hiệu lúc dựng để mỗi test chỉ
+  // đếm tín hiệu của chính nó.
+  await expect.poll(() => statusSignalsOf(org.orgId).length).toBe(1);
+  for (let i = notified.length - 1; i >= 0; i--) if (notified[i]!.organizationId === org.orgId) notified.splice(i, 1);
   return org;
 }
 

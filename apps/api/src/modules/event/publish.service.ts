@@ -22,12 +22,15 @@ import { enqueuePublicPageRevalidation, PublicPageQueues } from './public-page-j
 import { organizationLocked, paidSalesAllowed, refundPolicySet } from './sale-rules.js';
 import { events } from './schema.js';
 import { ticketTypesOf } from './ticket-type.service.js';
+import { assertEventUnlocked } from './write-guard.js';
 
 /*
  * Điều kiện mở bán và mở bán Sự kiện (FR-8, Story 2.10, AD-34). `publishReadiness` là nơi duy nhất xét điều kiện:
  * `GET …/publish-readiness` trả kết quả cho web, lệnh "Mở bán" gọi lại đúng hàm này trong transaction (sau khi khóa
- * dòng `events`) rồi chuyển `draft` → `published` bằng compare-and-set. Khóa Sự kiện (`locked_at`) và trạng thái
- * dịch vụ thanh toán không chặn mở bán (chỉ làm "Tạm ngừng bán" sau khi mở bán, qua `ordering.sellability`).
+ * dòng `events`) rồi chuyển `draft` → `published` bằng compare-and-set. Trạng thái dịch vụ thanh toán không chặn mở bán
+ * (chỉ làm "Tạm ngừng bán" sau khi mở bán, qua `ordering.sellability`). BTC bị khóa: điều kiện `ORGANIZATION_NOT_LOCKED`
+ * chưa đạt (AD-34), và lệnh "Mở bán" trả `409 ORGANIZATION_LOCKED` như mọi lệnh ghi của BTC lên Sự kiện (Story 7.4). Khóa
+ * Sự kiện không có trong điều kiện: Sự kiện nháp không khóa được.
  */
 
 type EventRow = typeof events.$inferSelect;
@@ -83,8 +86,9 @@ export class PublishService {
   }
 
   /**
-   * Mở bán: khóa dòng Sự kiện, không còn nháp → `409 EVENT_NOT_DRAFT`; tính lại điều kiện trong cùng transaction, còn
-   * thiếu → `409 EVENT_NOT_READY` (`details.unmet`). Đạt hết thì CAS `draft` → `published`, audit `event.published` và
+   * Mở bán: khóa dòng Sự kiện; đã hủy → `409 EVENT_NOT_DRAFT` (như trước); Sự kiện hay BTC bị khóa → `409 EVENT_LOCKED` /
+   * `ORGANIZATION_LOCKED` (Story 7.4); không còn nháp → `409 EVENT_NOT_DRAFT`; tính lại điều kiện trong cùng transaction,
+   * còn thiếu → `409 EVENT_NOT_READY` (`details.unmet`). Đạt hết thì CAS `draft` → `published`, audit `event.published` và
    * enqueue revalidate trang `/e/{slug}` (xóa trang 404 cũ nếu đã cache) trong cùng transaction.
    */
   async publish(ctx: AccessContext, eventId: string): Promise<EventDetail> {
@@ -98,6 +102,8 @@ export class PublishService {
         .where(and(orgScope(ctx)(events), eq(events.id, eventId)))
         .for('update');
       if (!current) throw notFound();
+      if (current.status === 'cancelled') throw notDraft();
+      await assertEventUnlocked(tx, current);
       if (current.status !== 'draft') throw notDraft();
       const unmet = unmetConditions(await publishReadiness(tx, ctx, current));
       if (unmet.length > 0) {
@@ -119,7 +125,8 @@ export class PublishService {
       await enqueuePublicPageRevalidation(this.boss, tx, updated.slug);
       return updated;
     });
-    return detailOf(row, this.storage);
+    // Vừa qua `assertEventUnlocked` trong cùng transaction.
+    return detailOf(row, this.storage, false);
   }
 }
 

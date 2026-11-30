@@ -194,7 +194,23 @@ const strayCode = () =>
 const setEvent = (eventId: string, set: string) => h.db.pool.query(`UPDATE events SET ${set} WHERE id = $1`, [eventId]);
 const ENDED = "effective_end_at = now() - interval '1 minute'";
 const CANCELLED = "status = 'cancelled'";
-const LOCKED = "locked_at = now(), lock_reason = 'test'";
+const LOCKED = "locked_at = now(), locked_by = '00000000-0000-4000-8000-000000000001', lock_reason = 'test'";
+/** Hàng "BTC bị khóa" (Story 7.4): đặt ba cột khóa của `organizations` thay cho cột của Sự kiện. */
+const ORG_LOCKED = 'organization';
+
+/**
+ * Đặt trạng thái của ca: `ORG_LOCKED` khóa BTC (ba cột của `organizations`), còn lại đổi dòng Sự kiện. Trả hàm dọn (mở
+ * khóa BTC) cho `finally`.
+ */
+async function applyEventState(orgId: string, eventId: string, set: string): Promise<() => Promise<unknown>> {
+  if (set !== ORG_LOCKED) {
+    await setEvent(eventId, set);
+    return async () => undefined;
+  }
+  await h.db.pool.query(`UPDATE organizations SET ${LOCKED} WHERE id = $1`, [orgId]);
+  return () =>
+    h.db.pool.query('UPDATE organizations SET locked_at = NULL, locked_by = NULL, lock_reason = NULL WHERE id = $1', [orgId]);
+}
 
 const actionPath = (orgId: string, itemId: string, action: ReviewAction) =>
   `/v1/orgs/${orgId}/review-items/${itemId}/${action}`;
@@ -496,22 +512,28 @@ describe('Duyệt tay phát Vé', () => {
     ['đã hủy', CANCELLED, 'event_cancelled', 'EVENT_CANCELLED'],
     ['đã kết thúc', ENDED, 'event_ended', 'EVENT_ALREADY_ENDED'],
     ['bị khóa', LOCKED, 'event_locked', 'EVENT_LOCKED'],
+    // Story 7.4: khóa BTC (cột thật) cũng chặn "Duyệt tay phát Vé" như khóa Sự kiện.
+    ['của BTC bị khóa', ORG_LOCKED, 'event_locked', 'EVENT_LOCKED'],
   ])('Sự kiện %s: nút tắt kèm lý do; API 409 tương ứng, không đổi gì, không tín hiệu (rollback)', async (_label, set, reason, code) => {
     const org = await freshOrg();
     const sale = await eventOnSale(org, [TIER]);
     const { placed, itemId } = await mismatchItem(org, sale, 100_000, [1]);
-    await setEvent(sale.event.id, set);
-    expect(await detailOf(org, itemId)).toMatchObject({ actions: ['approve', 'reject'], approveBlockedReason: reason });
+    const cleanup = await applyEventState(org.orgId, sale.event.id, set);
+    try {
+      expect(await detailOf(org, itemId)).toMatchObject({ actions: ['approve', 'reject'], approveBlockedReason: reason });
 
-    const before = signalsOf(org.orgId).length;
-    expect((await actError(org, itemId, 'approve', 409)).code).toBe(code);
-    expect(await orderState(h, placed.code)).toMatchObject({ status: 'review', tickets: 0 });
-    expect(await itemRow(itemId)).toMatchObject({ status: 'open' });
-    expect(await auditOf(org.orgId, [itemId, placed.orderId])).toEqual([]);
-    await sleep(300);
-    expect(signalsOf(org.orgId)).toHaveLength(before);
-    // Từ chối vẫn làm được.
-    expect(await actOk(org, itemId, 'reject')).toMatchObject({ orderStatus: 'cancelled', status: 'open' });
+      const before = signalsOf(org.orgId).length;
+      expect((await actError(org, itemId, 'approve', 409)).code).toBe(code);
+      expect(await orderState(h, placed.code)).toMatchObject({ status: 'review', tickets: 0 });
+      expect(await itemRow(itemId)).toMatchObject({ status: 'open' });
+      expect(await auditOf(org.orgId, [itemId, placed.orderId])).toEqual([]);
+      await sleep(300);
+      expect(signalsOf(org.orgId)).toHaveLength(before);
+      // Từ chối vẫn làm được.
+      expect(await actOk(org, itemId, 'reject')).toMatchObject({ orderStatus: 'cancelled', status: 'open' });
+    } finally {
+      await cleanup();
+    }
   });
 
   it('Sự kiện đã hủy thắng đã kết thúc (cùng thứ tự kiểm với markPaid)', async () => {
@@ -1182,24 +1204,30 @@ describe('Ghép với Đơn (Story 4.4-b)', () => {
     ['đã hủy', CANCELLED, 'event_cancelled', 'EVENT_CANCELLED'],
     ['đã kết thúc', ENDED, 'event_ended', 'EVENT_ALREADY_ENDED'],
     ['bị khóa', LOCKED, 'event_locked', 'EVENT_LOCKED'],
+    // Story 7.4: khóa BTC (cột thật) cũng chặn "Ghép với Đơn" như khóa Sự kiện.
+    ['của BTC bị khóa', ORG_LOCKED, 'event_locked', 'EVENT_LOCKED'],
   ])('Sự kiện %s: ứng viên tắt kèm lý do; API 409 tương ứng, không đổi gì, không audit, không tín hiệu (rollback)', async (_label, set, reason, code) => {
     const org = await freshOrg();
     const sale = await eventOnSale(org, [TIER]);
     const placed = await expiredOrder(org, sale, [1]);
     const itemId = await unmatchedItem(org, placed.total);
-    await setEvent(sale.event.id, set);
-    expect((await candidatesOf(org, itemId)).candidates).toEqual([
-      expect.objectContaining({ code: placed.code, blockedReason: reason }),
-    ]);
+    const cleanup = await applyEventState(org.orgId, sale.event.id, set);
+    try {
+      expect((await candidatesOf(org, itemId)).candidates).toEqual([
+        expect.objectContaining({ code: placed.code, blockedReason: reason }),
+      ]);
 
-    const before = signalsOf(org.orgId).length;
-    expect((await matchError(org, itemId, placed.code, 409)).code).toBe(code);
-    expect(await orderState(h, placed.code)).toMatchObject({ status: 'expired', tickets: 0 });
-    expect(await itemRow(itemId)).toMatchObject({ status: 'open' });
-    expect((await paymentEventOf(itemId)).order_id).toBeNull();
-    expect(await auditOf(org.orgId, [itemId, placed.orderId])).toEqual([]);
-    await sleep(300);
-    expect(signalsOf(org.orgId)).toHaveLength(before);
+      const before = signalsOf(org.orgId).length;
+      expect((await matchError(org, itemId, placed.code, 409)).code).toBe(code);
+      expect(await orderState(h, placed.code)).toMatchObject({ status: 'expired', tickets: 0 });
+      expect(await itemRow(itemId)).toMatchObject({ status: 'open' });
+      expect((await paymentEventOf(itemId)).order_id).toBeNull();
+      expect(await auditOf(org.orgId, [itemId, placed.orderId])).toEqual([]);
+      await sleep(300);
+      expect(signalsOf(org.orgId)).toHaveLength(before);
+    } finally {
+      await cleanup();
+    }
   });
 
   it('Đơn không hợp lệ (của BTC khác, pending, paid, đã hủy, khác số tiền, mã không có) → 409 MATCH_ORDER_NOT_ELIGIBLE, không đổi gì; mã sai dạng → 400', async () => {

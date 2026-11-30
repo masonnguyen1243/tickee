@@ -1,6 +1,6 @@
 import type { AccessContext } from '../../platform/access/index.js';
 import type { DbExecutor } from '../../platform/db/index.js';
-import { closedBetaStatusOf, payoutAccountStatusOf } from '../organizer/index.js';
+import { closedBetaStatusOf, organizationLockOf, payoutAccountStatusOf } from '../organizer/index.js';
 
 /*
  * Luật bán dùng chung (AD-21, AD-34): `publishReadiness` (có được mở bán không, Story 2.10) và `ordering.sellability`
@@ -14,11 +14,12 @@ type OrganizationScope = Pick<AccessContext, 'organizationId'>;
 export const refundPolicySet = (refundPolicy: string | null): boolean => (refundPolicy ?? '').trim() !== '';
 
 /**
- * BTC có đang bị khóa không. Chưa có khóa BTC (Epic 7) nên luôn `false`; Epic 7 thay phần thân hàm này bằng truy vấn
- * trục khóa của BTC (qua read model của `organizer`).
+ * BTC có đang bị Quản trị Tingee khóa không (Story 7.4, `organizations.locked_at`, qua read model của `organizer`). Đọc
+ * không khóa dòng `organizations`: TX1 hay `markPaid` chạy ngay trước lúc khóa commit cho kết quả như xảy ra trước khi
+ * khóa. BTC không còn → `false`.
  */
-export async function organizationLocked(_db: DbExecutor, _scope: OrganizationScope): Promise<boolean> {
-  return false;
+export async function organizationLocked(db: DbExecutor, scope: OrganizationScope): Promise<boolean> {
+  return (await organizationLockOf(db, scope)) !== null;
 }
 
 /** Điều kiện riêng của Hạng vé > 0đ, theo BTC. */

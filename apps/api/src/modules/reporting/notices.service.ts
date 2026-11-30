@@ -16,14 +16,16 @@ import {
 import type { AccessContext } from '../../platform/access/index.js';
 import { DATABASE, type Database } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
-import { ticketEventsByIds } from '../event/index.js';
+import { lockedEventsOfOrganization, ticketEventsByIds, type LockedEventOfOrganization } from '../event/index.js';
 import { revokedSheetConnectionsOf, type RevokedSheetConnection } from '../integration/index.js';
 import {
   closedBetaStatusOf,
+  organizationLockOf,
   paymentServiceStateOf,
   payoutAccountStatusOf,
   tokenAlertStateOf,
   type ClosedBetaState,
+  type OrganizationLock,
   type PaymentServiceRow,
   type PayoutAccountState,
   type TokenAlertRow,
@@ -44,6 +46,45 @@ export interface NoticesSettings {
 export type OrganizationNoticeScope = Pick<AccessContext, 'organizationId' | 'role'>;
 
 const MEMBERS = [Role.OWNER, Role.ADMIN];
+
+/**
+ * Thông báo khóa (Story 7.4): BTC bị khóa → `ORGANIZATION_LOCKED` (`data.reason`); mỗi Sự kiện bị khóa còn bán được nếu
+ * mở khóa (chưa hủy, chưa kết thúc; Quyết định 7) → một `EVENT_LOCKED` (`data = { eventId, eventName, reason }`, khóa
+ * trước đứng trước). Danger, chặn bán, không đóng được,
+ * Owner và Admin; `version` = lúc khóa (khóa lại sau khi mở là lần mới). Lý do chỉ ở đây (trang công khai, Người mua và
+ * `EventDetail` không có); người khóa và nhật ký không bao giờ ra bề mặt BTC.
+ */
+function lockNotices(
+  organizationLock: OrganizationLock | null,
+  lockedEvents: readonly LockedEventOfOrganization[],
+): StatusNotice[] {
+  const notices: StatusNotice[] = [];
+  if (organizationLock) {
+    notices.push({
+      code: StatusNoticeCode.ORGANIZATION_LOCKED,
+      severity: StatusNoticeSeverity.DANGER,
+      blocking: true,
+      dismissible: false,
+      scope: StatusNoticeScope.ORGANIZATION,
+      audience: MEMBERS,
+      data: { reason: organizationLock.reason },
+      version: organizationLock.lockedAt.toISOString(),
+    });
+  }
+  for (const event of lockedEvents) {
+    notices.push({
+      code: StatusNoticeCode.EVENT_LOCKED,
+      severity: StatusNoticeSeverity.DANGER,
+      blocking: true,
+      dismissible: false,
+      scope: StatusNoticeScope.EVENT,
+      audience: MEMBERS,
+      data: { eventId: event.id, eventName: event.name, reason: event.lock.reason },
+      version: event.lock.lockedAt.toISOString(),
+    });
+  }
+  return notices;
+}
 
 /** Thông báo của trục Closed Beta; `version` là mốc đổi trạng thái gần nhất (chưa đổi thì là lúc tạo BTC). */
 function closedBetaNotices(state: ClosedBetaState): StatusNotice[] {
@@ -185,9 +226,9 @@ function sheetsAuthRevokedNotices(
 
 /**
  * `reporting.notices(scope)` (AD-34): nguồn duy nhất cho `status-banner` của dashboard. Chỉ đọc qua read model của mô-đun
- * sở hữu (Closed Beta, tài khoản nhận tiền, dịch vụ thanh toán, cảnh báo Token: `organizer`; kết nối Google Sheets mất
- * quyền: `integration`, tên Sự kiện: `event`); trả thông báo có vai của người xem trong `audience`, sắp theo
- * `STATUS_NOTICE_PRIORITY`.
+ * sở hữu (khóa BTC, Closed Beta, tài khoản nhận tiền, dịch vụ thanh toán, cảnh báo Token: `organizer`; kết nối Google
+ * Sheets mất quyền: `integration`; tên Sự kiện, Sự kiện bị khóa: `event`); trả thông báo có vai của người xem trong
+ * `audience`, sắp theo `STATUS_NOTICE_PRIORITY`.
  */
 @Injectable()
 export class NoticesService {
@@ -205,8 +246,11 @@ export class NoticesService {
     const tokenAlert = await tokenAlertStateOf(this.db.orm, scope);
     const revokedSheets = await revokedSheetConnectionsOf(this.db.orm, scope);
     const eventNames = await this.eventNamesOf(scope, revokedSheets);
+    const organizationLock = await organizationLockOf(this.db.orm, scope);
+    const lockedEvents = await lockedEventsOfOrganization(this.db.orm, scope);
     const { tingeePortalUrl } = this.settings;
     const all = [
+      ...lockNotices(organizationLock, lockedEvents),
       ...closedBetaNotices(closedBeta),
       ...(paymentService ? paymentServiceNotices(paymentService, tingeePortalUrl) : []),
       ...payoutNotices(payout, closedBeta.createdAt),

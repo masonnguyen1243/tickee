@@ -687,16 +687,30 @@ describe('chốt link theo sellability (E3-2)', () => {
   });
 
   // Story 7.1: Đơn hết hạn của Sự kiện đã hủy có `buyerStatus` `event_cancelled` (không mời đặt lại).
+  const LOCK = sql`locked_at = now(), locked_by = '00000000-0000-4000-8000-000000000001', lock_reason = 'test'`;
+  /** Hàng "BTC bị khóa" (Story 7.4): khóa ba cột của `organizations` thay cho dòng Sự kiện. */
+  const ORG_LOCKED = 'organization';
+
   it.each([
     ['Ẩn (POST …/hide)', 'hidden', null, 'expired'],
-    ['Sự kiện bị khóa', 'locked', sql`locked_at = now()`, 'expired'],
+    ['Sự kiện bị khóa', 'locked', LOCK, 'expired'],
+    ['BTC bị khóa', 'locked', ORG_LOCKED, 'expired'],
     ['Sự kiện hủy', 'cancelled', sql`status = 'cancelled'`, 'event_cancelled'],
   ])('"Thử lại" sau %s → 200 expired, sales_paused, nhả chỗ; không gọi Tingee', async (_name, saleReason, set, buyerStatus) => {
     const placed = await placeWithoutLink();
-    if (set) await h.db.orm.execute(sql`UPDATE events SET ${set} WHERE id = ${placed.eventId}`);
+    if (set === ORG_LOCKED) await h.db.orm.execute(sql`UPDATE organizations SET ${LOCK} WHERE id = ${org.orgId}`);
+    else if (set) await h.db.orm.execute(sql`UPDATE events SET ${set} WHERE id = ${placed.eventId}`);
     else await h.http.post(`${eventsPath(org, placed.eventId)}/hide`).set('cookie', org.owner.cookie).expect(200);
-    const res = await retry(placed.buyer, placed.order.code).expect(200);
-    await expectBlocked(placed, res.body, saleReason, org, buyerStatus);
+    try {
+      const res = await retry(placed.buyer, placed.order.code).expect(200);
+      await expectBlocked(placed, res.body, saleReason, org, buyerStatus);
+    } finally {
+      if (set === ORG_LOCKED) {
+        await h.db.orm.execute(
+          sql`UPDATE organizations SET locked_at = NULL, locked_by = NULL, lock_reason = NULL WHERE id = ${org.orgId}`,
+        );
+      }
+    }
   });
 
   it('"Thử lại" sau khi Closed Beta bị thu hồi (mất điều kiện bán Vé có phí) → 200 expired, sales_paused; không gọi Tingee', async () => {

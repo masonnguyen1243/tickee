@@ -11,8 +11,9 @@ import type { z } from 'zod';
 import { orgScope, type AccessContext } from '../../platform/access/index.js';
 import type { DbExecutor, Tx } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
-import { eventCancelled, notFound, UUID } from './event.service.js';
+import { notFound, UUID } from './event.service.js';
 import { events, ticketTypes } from './schema.js';
+import { assertEventWritable } from './write-guard.js';
 
 /*
  * Hạng vé (FR-7, Story 2.8): `event` sở hữu `ticket_types` (tên, mô tả, giá, giờ bán). Số suất và tồn kho thuộc
@@ -36,19 +37,26 @@ export type LockedEventRef = Pick<typeof events.$inferSelect, 'id' | 'status' | 
 /**
  * Khóa dòng Sự kiện của BTC (`FOR UPDATE`) cho một lệnh ghi Hạng vé hoặc câu hỏi form mua: mọi thao tác Hạng vé của cùng
  * Sự kiện chạy tuần tự, kể cả thêm Hạng vé mới (khóa tồn kho không chặn được dòng chưa có). Id lạ, sai dạng hoặc của BTC
- * khác → `404 EVENT_NOT_FOUND`. Sự kiện đã hủy → `409 EVENT_CANCELLED` ngay sau khi khóa, trước mọi kiểm khác (Story 7.1:
- * Sự kiện đã hủy chỉ đọc; câu `LAST_TICKET_TYPE` không còn chạy tới), nên dòng trả về không bao giờ `cancelled`.
+ * khác → `404 EVENT_NOT_FOUND`. Ngay sau khi khóa, trước mọi kiểm khác (`assertEventWritable`): Sự kiện đã hủy → `409
+ * EVENT_CANCELLED` (Story 7.1: Sự kiện đã hủy chỉ đọc; câu `LAST_TICKET_TYPE` không còn chạy tới), Sự kiện bị khóa → `409
+ * EVENT_LOCKED`, BTC bị khóa → `409 ORGANIZATION_LOCKED` (Story 7.4). Dòng trả về không bao giờ `cancelled` hay bị khóa.
  */
 export async function lockEventForTicketTypes(tx: Tx, ctx: AccessContext, eventId: string): Promise<LockedEventRef> {
   if (!UUID.test(eventId)) throw notFound();
   const [row] = await tx
-    .select({ id: events.id, status: events.status, slug: events.slug })
+    .select({
+      id: events.id,
+      status: events.status,
+      slug: events.slug,
+      organizationId: events.organizationId,
+      lockedAt: events.lockedAt,
+    })
     .from(events)
     .where(and(orgScope(ctx)(events), eq(events.id, eventId)))
     .for('update');
   if (!row) throw notFound();
-  if (row.status === 'cancelled') throw eventCancelled();
-  return row;
+  await assertEventWritable(tx, row);
+  return { id: row.id, status: row.status, slug: row.slug };
 }
 
 /** Sự kiện có thuộc BTC không (không khóa); không → `404 EVENT_NOT_FOUND`. */

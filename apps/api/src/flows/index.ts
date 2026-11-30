@@ -7,4 +7,5 @@ export { cancelEvent, eventCancelPreview } from './event-cancel.flow.js';
 export { eventBuyerCount, eventPendingPaymentCount, updateEvent } from './event-update.flow.js';
 export { FlowsModule } from './flows.module.js';
 export { removeMember, type MemberRemoval } from './member-removal.flow.js';
+export { lockEvent, lockOrganization, unlockEvent, unlockOrganization } from './moderation.flow.js';
 export { createTicketType, deleteTicketType, listTicketTypes, updateTicketType } from './ticket-types.flow.js';

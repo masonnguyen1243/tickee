@@ -236,11 +236,30 @@ describe('POST …/publish', () => {
     expect(await statusOf(event.id)).toBe('published');
   });
 
-  it('khóa Sự kiện (locked_at) không chặn mở bán', async () => {
+  it('Story 7.4: BTC bị khóa (cột thật) → readiness ORGANIZATION_NOT_LOCKED chưa đạt; Mở bán → 409 ORGANIZATION_LOCKED, không ghi gì; mở khóa thì mở bán được', async () => {
     const event = await newEvent();
     await addTicketType(event.id, 0);
-    await h.db.orm.execute(sql`UPDATE events SET locked_at = now(), lock_reason = 'test' WHERE id = ${event.id}`);
+    await h.db.orm.execute(
+      sql`UPDATE organizations SET locked_at = now(), locked_by = ${platformAdmin.userId}, lock_reason = 'Kiểm tra' WHERE id = ${orgId}`,
+    );
+    expect(await readiness(event.id)).toEqual({
+      REFUND_POLICY: true,
+      HAS_TICKET_TYPE: true,
+      EVENT_NOT_ENDED: true,
+      ORGANIZATION_NOT_LOCKED: false,
+    });
+    expect(errorOf((await publish(event.id).expect(409)).body).code).toBe('ORGANIZATION_LOCKED');
+    expect(await statusOf(event.id)).toBe('draft');
+    expect(await publishAudits(event.id)).toEqual([]);
+
+    await h.db.orm.execute(sql`UPDATE organizations SET locked_at = NULL, locked_by = NULL, lock_reason = NULL WHERE id = ${orgId}`);
+    expect((await readiness(event.id)).ORGANIZATION_NOT_LOCKED).toBe(true);
     await publish(event.id).expect(200);
+  });
+
+  it('Story 7.4: không có điều kiện khóa Sự kiện (Sự kiện nháp không khóa được)', async () => {
+    const event = await newEvent();
+    expect(await codes(event.id)).toEqual(ALWAYS);
   });
 
   it('mở bán lần hai → 409 EVENT_NOT_DRAFT; Sự kiện ẩn cũng vậy', async () => {

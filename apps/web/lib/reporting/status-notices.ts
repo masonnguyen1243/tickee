@@ -127,10 +127,50 @@ function sheetsAuthRevokedContent(data: StatusNotice['data']): StatusNoticeConte
   };
 }
 
+/** Tiêu đề banner BTC bị khóa (Story 7.4, câu của UX). */
+export const ORGANIZATION_LOCKED_TITLE = 'BTC đang bị khóa — mọi Sự kiện ngừng nhận Đơn.';
+/** Tiêu đề banner Sự kiện bị khóa (Story 7.4, câu của UX). */
+export const EVENT_LOCKED_TITLE = 'Sự kiện bị khóa — ngừng nhận Đơn.';
+/** Chữ "Liên hệ Tingee" của banner khóa: chưa có kênh liên hệ nên không phải link (PRD Câu hỏi mở #7). */
+export const CONTACT_TINGEE = 'Liên hệ Tingee.';
+
+/** Chuỗi `data[key]` đã bỏ khoảng trắng hai đầu; thiếu hay không phải chuỗi → `''`. */
+const textOf = (data: StatusNotice['data'], key: string): string => {
+  const value = data[key];
+  return typeof value === 'string' ? value.trim() : '';
+};
+
+/** "Lý do: <lý do>." (không lặp dấu chấm khi lý do đã kết thúc bằng dấu câu); không có lý do → `''`. */
+const reasonSentence = (reason: string): string => (reason ? `Lý do: ${reason}${/[.!?…]$/.test(reason) ? '' : '.'}` : '');
+
+/**
+ * Story 7.4: BTC bị Quản trị Tingee khóa (danger, không đóng được; Owner và Admin): tiêu đề của UX, mô tả nêu lý do khóa
+ * (`data.reason`, chỉ thành viên BTC thấy) và "Liên hệ Tingee" (không link).
+ */
+function organizationLockedContent(data: StatusNotice['data']): StatusNoticeContent {
+  const reason = reasonSentence(textOf(data, 'reason'));
+  return { title: ORGANIZATION_LOCKED_TITLE, description: [reason, CONTACT_TINGEE].filter(Boolean).join(' ') };
+}
+
+/**
+ * Story 7.4: một Sự kiện bị Quản trị Tingee khóa (mỗi Sự kiện một banner): tiêu đề của UX, mô tả nêu tên Sự kiện
+ * (`data.eventName`), lý do khóa (`data.reason`) và "Liên hệ Tingee" (không link).
+ */
+function eventLockedContent(data: StatusNotice['data']): StatusNoticeContent {
+  const name = textOf(data, 'eventName');
+  const reason = reasonSentence(textOf(data, 'reason'));
+  return {
+    title: EVENT_LOCKED_TITLE,
+    description: [name ? `Sự kiện “${name}”.` : '', reason, CONTACT_TINGEE].filter(Boolean).join(' '),
+  };
+}
+
 /** Mỗi mã trong `StatusNoticeCode` bắt buộc có nội dung (thiếu thì lỗi typecheck). */
 export const STATUS_NOTICE_CONTENT: Readonly<
   Record<StatusNoticeCode, StatusNoticeContent | StatusNoticeContentByRole | StatusNoticeContentOf>
 > = {
+  ORGANIZATION_LOCKED: organizationLockedContent,
+  EVENT_LOCKED: eventLockedContent,
   CLOSED_BETA_REVOKED: {
     title: 'Closed Beta đã bị thu hồi',
     description: 'Hạng vé có phí của BTC đang Tạm ngừng bán. Hạng vé 0đ vẫn bán bình thường.',

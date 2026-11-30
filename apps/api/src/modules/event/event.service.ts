@@ -25,7 +25,9 @@ import { AppError } from '../../platform/http/index.js';
 import { BOSS } from '../../platform/jobs/index.js';
 import { OBJECT_STORAGE, type ObjectStorage } from '../../platform/storage/index.js';
 import { enqueuePublicPageRevalidation, PublicPageQueues } from './public-page-jobs.js';
+import { organizationLocked } from './sale-rules.js';
 import { events } from './schema.js';
+import { assertEventWritable, assertOrganizationUnlocked } from './write-guard.js';
 
 /*
  * Sự kiện nháp (FR-6, Story 2.7): Owner và Admin tạo, sửa, đọc Sự kiện của BTC mình; mọi truy vấn qua `orgScope(ctx)`.
@@ -50,8 +52,6 @@ const SLUG_ATTEMPTS = 5;
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const notFound = () => new AppError(ErrorCode.EVENT_NOT_FOUND, 'Không tìm thấy Sự kiện này.');
-/** Sửa Sự kiện đã hủy (thông tin, Hạng vé, form mua, giới hạn Vé/Đơn, khôi phục CTV): `409 EVENT_CANCELLED`. */
-export const eventCancelled = () => new AppError(ErrorCode.EVENT_CANCELLED, 'Sự kiện đã hủy, không sửa được.');
 
 /** Một dòng `events` đầy đủ (kể cả cột nội bộ như `time_venue_version`); trả ra api qua `detailOf`. */
 export type EventRow = typeof events.$inferSelect;
@@ -64,7 +64,12 @@ export type EventImageUrls = Pick<ObjectStorage, 'publicUrlOf'>;
 export const eventImageUrlOf = (images: EventImageUrls, imageKey: string | null): string | null =>
   imageKey === null ? null : images.publicUrlOf(imageKey);
 
-export const detailOf = (row: EventRow, images: EventImageUrls): EventDetail => ({
+/**
+ * `EventDetail` của một dòng. `organizationLocked`: BTC của Sự kiện đang bị khóa (Story 7.4) — lệnh ghi đã qua
+ * `assertEventUnlocked` trong cùng transaction thì là `false`, đường đọc tự tra. Khóa Sự kiện chỉ trả lúc khóa (lý do chỉ
+ * ở `notices`, người khóa không bao giờ ra bề mặt BTC).
+ */
+export const detailOf = (row: EventRow, images: EventImageUrls, organizationLocked: boolean): EventDetail => ({
   id: row.id,
   organizationId: row.organizationId,
   slug: row.slug,
@@ -82,6 +87,8 @@ export const detailOf = (row: EventRow, images: EventImageUrls): EventDetail => 
   maxTicketsPerOrder: row.maxTicketsPerOrder,
   createdAt: toEventIso(row.createdAt),
   updatedAt: toEventIso(row.updatedAt),
+  lock: row.lockedAt ? { lockedAt: toEventIso(row.lockedAt) } : null,
+  organizationLocked,
 });
 
 /**
@@ -135,8 +142,9 @@ export interface EventEditResult {
 
 /**
  * Sửa Sự kiện trong `tx` của người gọi (Story 2.12; `flows/event-update.flow.ts` gọi, Story 3.10): thay toàn bộ các
- * trường của `EventDraftInput` ở mọi trạng thái trừ `cancelled` (→ `409 EVENT_CANCELLED`). Key ảnh không đúng tiền tố
- * BTC → `400` trước khi chạm DB (Story 4.8-a). Khóa dòng `FOR UPDATE` theo `orgScope`; id lạ, sai dạng hoặc của BTC khác
+ * trường của `EventDraftInput` ở mọi trạng thái trừ `cancelled` (→ `409 EVENT_CANCELLED`), không sửa được khi Sự kiện hay
+ * BTC đang bị khóa (→ `409 EVENT_LOCKED` / `ORGANIZATION_LOCKED`, Story 7.4; `assertEventWritable`). Key ảnh không đúng
+ * tiền tố BTC → `400` trước khi chạm DB (Story 4.8-a). Khóa dòng `FOR UPDATE` theo `orgScope`; id lạ, sai dạng hoặc của BTC khác
  * → `404 EVENT_NOT_FOUND`. Slug giữ nguyên; `effective_end_at` tính lại trừ khi đã bấm "Kết thúc". Không có trường đổi
  * → trả luôn, không ghi. Đổi hay gỡ ảnh là một trường đổi như mọi trường khác. Có thì `UPDATE` (đổi giờ hoặc địa điểm
  * thì tăng `time_venue_version` trong cùng lệnh), audit `event.updated` (`changedFields` là tên trường, không ghi giá
@@ -158,7 +166,7 @@ export async function applyEventEdit(
     .where(and(orgScope(ctx)(events), eq(events.id, eventId)))
     .for('update');
   if (!current) throw notFound();
-  if (current.status === 'cancelled') throw eventCancelled();
+  await assertEventWritable(tx, current);
   const next = columnsOf(input, current);
   const changedFields = changedFieldsOf(current, next);
   if (changedFields.length === 0) return { before: current, after: current, changedFields };
@@ -193,8 +201,9 @@ export class EventService {
   ) {}
 
   /**
-   * Tạo Sự kiện nháp kèm audit `event.created`. Key ảnh không đúng tiền tố BTC → `400`. Slug trùng thì sinh hậu tố
-   * khác, tối đa `SLUG_ATTEMPTS` lần.
+   * Tạo Sự kiện nháp kèm audit `event.created`. Key ảnh không đúng tiền tố BTC → `400`. BTC đang bị khóa → `409
+   * ORGANIZATION_LOCKED` (Story 7.4), kiểm trong transaction ngay trước khi chèn. Slug trùng thì sinh hậu tố khác, tối đa
+   * `SLUG_ATTEMPTS` lần.
    */
   async create(ctx: AccessContext, input: EventDraftValues): Promise<EventDetail> {
     assertOwnEventImageKey(ctx, input.imageKey);
@@ -203,6 +212,7 @@ export class EventService {
       const slug = `${base}-${this.slugSuffix()}`;
       try {
         const row = await this.db.transaction(async (tx) => {
+          await assertOrganizationUnlocked(tx, ctx);
           const [created] = await tx
             .insert(events)
             .values({ organizationId: ctx.organizationId, slug, status: 'draft', ...columnsOf(input) })
@@ -216,7 +226,8 @@ export class EventService {
           });
           return created;
         });
-        return detailOf(row, this.storage);
+        // Vừa qua `assertOrganizationUnlocked` trong cùng transaction.
+        return detailOf(row, this.storage, false);
       } catch (err) {
         if (attempt < SLUG_ATTEMPTS && uniqueViolation(err) === SLUG_KEY) continue;
         throw err;
@@ -257,12 +268,13 @@ export class EventService {
       .from(events)
       .where(and(orgScope(ctx)(events), eq(events.id, eventId)));
     if (!row) throw notFound();
-    return detailOf(row, this.storage);
+    return detailOf(row, this.storage, await organizationLocked(this.db.orm, ctx));
   }
 
   /**
    * Đổi giới hạn Vé/Đơn (Story 2.8). Khóa dòng Sự kiện như mọi thao tác Hạng vé; Sự kiện đã hủy → `409 EVENT_CANCELLED`
-   * ngay sau khi khóa (Story 7.1, kể cả khi giá trị không đổi); audit `event.updated` với
+   * ngay sau khi khóa (Story 7.1, kể cả khi giá trị không đổi), rồi Sự kiện hay BTC bị khóa → `409 EVENT_LOCKED` /
+   * `ORGANIZATION_LOCKED` (Story 7.4); audit `event.updated` với
    * `changedFields: ['maxTicketsPerOrder']` chỉ khi giá trị đổi. Trang Sự kiện công khai hiện giới hạn này (Story 3.1)
    * nên Sự kiện đã mở bán mà giá trị đổi thì enqueue revalidate `/e/{slug}` trong cùng transaction.
    */
@@ -277,7 +289,7 @@ export class EventService {
         .where(and(orgScope(ctx)(events), eq(events.id, eventId)))
         .for('update');
       if (!current) throw notFound();
-      if (current.status === 'cancelled') throw eventCancelled();
+      await assertEventWritable(tx, current);
       if (current.maxTicketsPerOrder === input.maxTicketsPerOrder) return current;
       const [updated] = await tx
         .update(events)
@@ -295,6 +307,7 @@ export class EventService {
       if (updated.status !== 'draft') await enqueuePublicPageRevalidation(this.boss, tx, updated.slug);
       return updated;
     });
-    return detailOf(row, this.storage);
+    // Vừa qua `assertEventWritable` trong cùng transaction.
+    return detailOf(row, this.storage, false);
   }
 }

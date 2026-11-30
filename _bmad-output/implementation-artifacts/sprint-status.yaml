@@ -29,7 +29,7 @@
 # - Build (bmad-build) reviews inside its own run, then _bmad/custom/bmad-build.toml sets the story 'done' on the story branch (same PR)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 10-28-2026 14:52
-last_updated: 11-29-2026 21:41
+last_updated: 11-30-2026 06:42
 project: tickee
 project_key: NOKEY
 tracking_system: file-system
@@ -107,7 +107,7 @@ development_status:
   7-1-hủy-sự-kiện: done
   7-2-danh-sách-hoàn-tiền-và-đánh-dấu-đã-hoàn-tay: done
   7-3-người-mua-báo-cáo-sự-kiện: done
-  7-4-quản-trị-tingee-xem-báo-cáo-và-khóa-mở-khóa: backlog
+  7-4-quản-trị-tingee-xem-báo-cáo-và-khóa-mở-khóa: in-progress
   7-5-vô-hiệu-vé-đã-phát: backlog
   7-6-xóa-tài-khoản-tickee-hoặc-rút-đồng-ý: backlog
   7-7-quản-trị-tingee-đặt-lại-totp: backlog
@@ -551,7 +551,11 @@ action_items:
       phần test, defineCronQueue, F2, F5.
       F3 phần su-kien/ticket-types-editor.tsx đã tách ở _bmad-output/implementation-artifacts/spec-7-1-b-web-huy-su-kien.md
       (29/11/2026, Quyết định 1: order-limit-field.tsx, ticket-type-dialogs.tsx); F3 của purchase-form-editor.tsx,
-      payout-account.service.ts vẫn mở"
+      payout-account.service.ts vẫn mở.
+      Dời hạn (29/11/2026, Mason chốt ở Story 7.4-a, Quyết định 5): thêm lệnh phát
+      tín hiệu realtime không tính là mở rộng; hạn tách payout-account.service.ts giữ
+      cho story đầu tiên thêm tính năng vào file. 7.4-a thêm notifyOrganization vào
+      select, unlink, setDefault, replaceKey mà không tách"
   - id: "epic-4-retro-e4-11-no-nho-tu-deferred-work"
     epic: 4
     action: "E4-11 (trước Closed Beta): nợ nhỏ gom từ deferred-work.md ở E4-8 (test

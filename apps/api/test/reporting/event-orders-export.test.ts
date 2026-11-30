@@ -853,10 +853,20 @@ describe('quyền, phạm vi và lỗi', () => {
     expect(res.text).not.toContain(placed.code);
   });
 
-  it('Sự kiện bị khóa vẫn xuất được (Story 7.4)', async () => {
+  it('Sự kiện bị khóa, rồi cả BTC bị khóa (cột thật của Story 7.4) vẫn xuất được', async () => {
     const sale = await saleEvent();
     const placed = await place(sale);
-    await h.db.pool.query(`UPDATE events SET locked_at = now(), lock_reason = 'kiểm tra' WHERE id = $1`, [sale.event.id]);
+    const LOCK = `locked_at = now(), locked_by = '00000000-0000-4000-8000-000000000001', lock_reason = 'kiểm tra'`;
+    await h.db.pool.query(`UPDATE events SET ${LOCK} WHERE id = $1`, [sale.event.id]);
     expect(codesOf(await exportOf(sale.event.id))).toEqual([placed.code]);
+    await h.db.pool.query(`UPDATE organizations SET ${LOCK} WHERE id = $1`, [org.orgId]);
+    try {
+      expect(codesOf(await exportOf(sale.event.id))).toEqual([placed.code]);
+    } finally {
+      await h.db.pool.query(
+        'UPDATE organizations SET locked_at = NULL, locked_by = NULL, lock_reason = NULL WHERE id = $1',
+        [org.orgId],
+      );
+    }
   });
 });

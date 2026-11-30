@@ -1,6 +1,7 @@
 import {
   CLOSED_BETA_TRANSITIONS,
   ErrorCode,
+  RealtimeTopic,
   Role,
   type ClosedBetaAction,
   type ClosedBetaOrganization,
@@ -17,6 +18,7 @@ import {
 import { audit, type AuditAction } from '../../platform/audit/index.js';
 import type { Database, DbExecutor } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
+import { realtime } from '../../platform/realtime/index.js';
 import { userContacts } from '../identity/index.js';
 import { members, organizations } from './schema.js';
 
@@ -40,7 +42,8 @@ export type ClosedBetaChange = 'changed' | 'unchanged';
 
 /**
  * Duyệt (`pending|revoked → approved`) hoặc thu hồi (`approved → revoked`) Closed Beta của một BTC: compare-and-set
- * kèm audit `organization.closed_beta_approved|revoked` (`changedFields: ['closed_beta_status']`) trong một `tx`.
+ * kèm audit `organization.closed_beta_approved|revoked` (`changedFields: ['closed_beta_status']`) và tín hiệu
+ * `org_status_changed` (banner `CLOSED_BETA_*` của BTC tải lại, Story 7.4 Quyết định 5) trong một `tx`.
  * Hai Quản trị Tingee bấm cùng lúc: lần sau chờ khóa dòng rồi thấy trạng thái đích → `unchanged`, nên đúng một dòng
  * audit. Đã ở trạng thái đích → `unchanged`; trạng thái nguồn không hợp lệ → 409 `CLOSED_BETA_TRANSITION_INVALID`;
  * id lạ hoặc sai dạng → 404.
@@ -68,6 +71,7 @@ export async function changeClosedBetaStatus(
         target: { type: 'organization', id },
         changedFields: ['closed_beta_status'],
       });
+      await realtime.notifyOrganization(tx, RealtimeTopic.ORG_STATUS_CHANGED, id);
       return 'changed';
     }
 

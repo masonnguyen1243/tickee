@@ -11,6 +11,7 @@ import { OBJECT_STORAGE, type ObjectStorage } from '../../platform/storage/index
 import { detailOf, notFound, UUID } from './event.service.js';
 import { enqueuePublicPageRevalidation, PublicPageQueues } from './public-page-jobs.js';
 import { events } from './schema.js';
+import { assertEventUnlocked } from './write-guard.js';
 
 /*
  * Ẩn, Hiện lại và Kết thúc sớm Sự kiện (Story 2.12, AD-14). Cả ba chung một khung: khóa dòng `events` → kiểm trạng
@@ -18,6 +19,10 @@ import { events } from './schema.js';
  * `PublishService.publish`). "Kết thúc" không đổi `status`: đặt `ended_manually_at` = `effective_end_at` = lúc bấm;
  * "Đã kết thúc" luôn tính từ `effective_end_at`; `ordering.sellability` xét `effectiveEndAt <= now` trước `hidden` nên
  * "Đã kết thúc" thắng "Ẩn". Vì thế Ẩn/Hiện lại sau khi đã kết thúc vô nghĩa → `409 EVENT_ALREADY_ENDED`.
+ *
+ * Thứ tự kiểm sau khi khóa dòng (Story 7.4): Sự kiện đã hủy → `409 EVENT_STATUS_CONFLICT` (`details.status: 'cancelled'`,
+ * như trước) → Sự kiện bị khóa → `409 EVENT_LOCKED` → BTC bị khóa → `409 ORGANIZATION_LOCKED` → trạng thái khác không cho
+ * phép → `409 EVENT_STATUS_CONFLICT` → kiểm riêng của thao tác.
  */
 
 type EventRow = typeof events.$inferSelect;
@@ -75,16 +80,20 @@ const CANCELLABLE: readonly EventStatus[] = ['published', 'hidden'];
 
 /**
  * Bước Sự kiện của "Hủy Sự kiện" (Story 7.1, AD-27), trong `tx` của `flows.cancelEvent`: khóa dòng `events` `FOR UPDATE`
- * theo `orgScope(ctx)` (id lạ, sai dạng hoặc của BTC khác → `404 EVENT_NOT_FOUND`); trạng thái khác `published`/`hidden`
- * → `409 EVENT_STATUS_CONFLICT` kèm `details.status` (như Ẩn/Kết thúc; kể cả lệnh hủy thứ hai chờ khóa rồi đọc
- * `cancelled`); rồi compare-and-set `status IN ('published','hidden')` → `cancelled`. Không xét `effective_end_at`: Sự
- * kiện đã quá giờ kết thúc vẫn hủy được. Không audit, không revalidate: flow làm sau khi hủy Đơn và Vé. Trả dòng đã hủy.
+ * theo `orgScope(ctx)` (id lạ, sai dạng hoặc của BTC khác → `404 EVENT_NOT_FOUND`); đã hủy → `409 EVENT_STATUS_CONFLICT`
+ * (kể cả lệnh hủy thứ hai chờ khóa rồi đọc `cancelled`); Sự kiện hay BTC bị khóa → `409 EVENT_LOCKED` /
+ * `ORGANIZATION_LOCKED` (Story 7.4); trạng thái khác `published`/`hidden` → `409 EVENT_STATUS_CONFLICT` kèm
+ * `details.status` (như Ẩn/Kết thúc); rồi compare-and-set `status IN ('published','hidden')` → `cancelled`. Không xét
+ * `effective_end_at`: Sự kiện đã quá giờ kết thúc vẫn hủy được. Không audit, không revalidate: flow làm sau khi hủy Đơn
+ * và Vé. Trả dòng đã hủy.
  */
 export async function cancelEventRow(tx: Tx, ctx: AccessContext, eventId: string): Promise<EventRow> {
   if (!UUID.test(eventId)) throw notFound();
   const scoped = and(orgScope(ctx)(events), eq(events.id, eventId));
   const [current] = await tx.select().from(events).where(scoped).for('update');
   if (!current) throw notFound();
+  if (current.status === 'cancelled') throw statusConflict(current.status);
+  await assertEventUnlocked(tx, current);
   if (!CANCELLABLE.includes(current.status)) throw statusConflict(current.status);
   const [cancelled] = await tx
     .update(events)
@@ -133,6 +142,8 @@ export class EventStatusService {
         .where(and(orgScope(ctx)(events), eq(events.id, eventId)))
         .for('update');
       if (!current) throw notFound();
+      if (current.status === 'cancelled') throw statusConflict(current.status);
+      await assertEventUnlocked(tx, current);
       if (!t.allowed.includes(current.status)) throw statusConflict(current.status);
       const now = new Date();
       t.check?.(current, now);
@@ -151,6 +162,7 @@ export class EventStatusService {
       await enqueuePublicPageRevalidation(this.boss, tx, updated.slug);
       return updated;
     });
-    return detailOf(row, this.storage);
+    // Vừa qua `assertEventUnlocked` trong cùng transaction.
+    return detailOf(row, this.storage, false);
   }
 }

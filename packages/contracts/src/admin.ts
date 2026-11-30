@@ -154,3 +154,34 @@ export const ADMIN_DEAD_LETTERS_API_PATH = '/admin/dead-letters';
  */
 export const adminDeadLetterRequeueApiPath = (jobId: string): string =>
   `${ADMIN_DEAD_LETTERS_API_PATH}/${encodeURIComponent(jobId)}/requeue`;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Quản trị Tingee: mục Báo cáo, khóa và mở khóa (Story 7.4; schema ở `moderation.ts`)
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Trang chi tiết một nhóm báo cáo (web, Story 7.4-b). */
+export const adminEventReportPath = (eventId: string): string => `${ADMIN_PATH}/bao-cao/${encodeURIComponent(eventId)}`;
+
+/** Đường API (sau `/v1`) của danh sách nhóm báo cáo (`GET`, query `status=pending|all`). */
+export const ADMIN_EVENT_REPORTS_API_PATH = '/admin/event-reports';
+
+/** Đường API (sau `/v1`) của chi tiết một nhóm báo cáo (`GET`). */
+export const adminEventReportApiPath = (eventId: string): string =>
+  `${ADMIN_EVENT_REPORTS_API_PATH}/${encodeURIComponent(eventId)}`;
+
+/** Đường API (sau `/v1`) của "Đánh dấu đã xử lý" (`POST`, `Idempotency-Key`, không body). */
+export const adminEventReportCloseApiPath = (eventId: string): string => `${adminEventReportApiPath(eventId)}/close`;
+
+/** Đường API (sau `/v1`) khóa một Sự kiện (`POST`, `Idempotency-Key`, body `LockRequest`, trả `LockStatus`). */
+export const adminEventLockApiPath = (eventId: string): string => `/admin/events/${encodeURIComponent(eventId)}/lock`;
+
+/** Đường API (sau `/v1`) mở khóa một Sự kiện (`POST`, `Idempotency-Key`, body `LockRequest`, trả `LockStatus`). */
+export const adminEventUnlockApiPath = (eventId: string): string => `/admin/events/${encodeURIComponent(eventId)}/unlock`;
+
+/** Đường API (sau `/v1`) khóa một BTC (`POST`, `Idempotency-Key`, body `LockRequest`, trả `LockStatus`). */
+export const adminOrganizationLockApiPath = (organizationId: string): string =>
+  `/admin/organizations/${encodeURIComponent(organizationId)}/lock`;
+
+/** Đường API (sau `/v1`) mở khóa một BTC (`POST`, `Idempotency-Key`, body `LockRequest`, trả `LockStatus`). */
+export const adminOrganizationUnlockApiPath = (organizationId: string): string =>
+  `/admin/organizations/${encodeURIComponent(organizationId)}/unlock`;

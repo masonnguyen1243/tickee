@@ -162,7 +162,7 @@ describe('enqueue trong markPaid', () => {
   });
 
   it('orphan khác sold_out (đã kết thúc, bị khóa) và lệch tiền → không job email', async () => {
-    for (const set of ["effective_end_at = now() - interval '1 minute'", "locked_at = now(), lock_reason = 'test'"]) {
+    for (const set of ["effective_end_at = now() - interval '1 minute'", "locked_at = now(), locked_by = '00000000-0000-4000-8000-000000000001', lock_reason = 'test'"]) {
       const { orderId, order, sale } = await placeOrder(100_000, 1);
       expect(await db.transaction((tx) => markExpired(tx, orderId))).toBe('expired');
       await h.db.pool.query(`UPDATE events SET ${set} WHERE id = $1`, [sale.event.id]);

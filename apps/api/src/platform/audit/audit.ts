@@ -111,6 +111,27 @@ export type AuditAction =
    * Đơn và Vé. Người và lúc hủy chỉ lưu ở dòng này (không có cột `cancelled_by`/`cancelled_at`).
    */
   | 'event.cancelled'
+  /**
+   * Quản trị Tingee khóa Sự kiện (Story 7.4, `flows.lockEvent`; đối tượng: `{ type: 'event', id }`; `organizationId`: BTC
+   * của Sự kiện; `changedFields`: `locked_at`, `locked_by`, `lock_reason`). Lý do chỉ ở nhật ký khóa của `admin`. Khóa lặp không
+   * ghi.
+   */
+  | 'event.locked'
+  /** Quản trị Tingee mở khóa Sự kiện (Story 7.4, `flows.unlockEvent`; như `event.locked`). Mở khóa lặp không ghi. */
+  | 'event.unlocked'
+  /**
+   * Quản trị Tingee khóa BTC (Story 7.4, `flows.lockOrganization`; đối tượng: `{ type: 'organization', id }`;
+   * `changedFields`: `locked_at`, `locked_by`, `lock_reason`). Lý do chỉ ở nhật ký khóa của `admin`. Khóa lặp không ghi.
+   */
+  | 'organization.locked'
+  /** Quản trị Tingee mở khóa BTC (Story 7.4, `flows.unlockOrganization`; như `organization.locked`). */
+  | 'organization.unlocked'
+  /**
+   * Quản trị Tingee "Đánh dấu đã xử lý" nhóm báo cáo của một Sự kiện (Story 7.4): một dòng mỗi báo cáo `open` được đóng
+   * (đối tượng: `{ type: 'event_report', id }`; `organizationId`: BTC của Sự kiện; `changedFields`: `status`, `closed_at`,
+   * `closed_by`). Không ghi lý do, mô tả hay người báo cáo.
+   */
+  | 'event_report.closed'
   /** Owner/Admin thêm Hạng vé (kèm dòng tồn kho) cho Sự kiện (Story 2.8). */
   | 'ticket_type.created'
   /** Owner/Admin sửa Hạng vé (`changedFields`: tên trường trong `TICKET_TYPE_FIELDS` đã đổi, không ghi giá trị). */

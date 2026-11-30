@@ -10,6 +10,7 @@ export * from './form.js';
 export * from './google-sheets.js';
 export * from './identity.js';
 export * from './jobs.js';
+export * from './moderation.js';
 export * from './money.js';
 export * from './my-tickets.js';
 export * from './notifications.js';

@@ -23,9 +23,10 @@ import { z } from 'zod';
  *   Tổng quan Sự kiện (Story 4.3). Tín hiệu cấp BTC: `id` = `organizationId`, không có `eventId` (mục `unmatched` không
  *   gắn Sự kiện nào). Phát trong cùng `tx` với INSERT `review_items` (IPN và Đối soát bù).
  * - `org_status_changed`: thành viên BTC → `notices`, vai trò. Tín hiệu cấp BTC: `id` = `organizationId`, không có
- *   `eventId`. Hiện cờ dịch vụ thanh toán (Story 4.2: bật, đổi lý do hoặc tắt), cảnh báo Token (Story 4.5-b: vượt
- *   ngưỡng, về trên ngưỡng, Owner tắt cảnh báo) và kết nối Google Sheets (Story 6.6: chuyển `auth_revoked`, kết nối lại)
- *   phát; duyệt/thu hồi Closed Beta và liên kết/hủy liên kết tài khoản nhận tiền chưa phát (xem `deferred-work.md`).
+ *   `eventId`. Phát trong cùng `tx` với: cờ dịch vụ thanh toán (Story 4.2: bật, đổi lý do hoặc tắt), cảnh báo Token
+ *   (Story 4.5-b: vượt ngưỡng, về trên ngưỡng, Owner tắt cảnh báo), kết nối Google Sheets (Story 6.6: chuyển
+ *   `auth_revoked`, kết nối lại), duyệt/thu hồi Closed Beta, liên kết/hủy liên kết/đặt mặc định tài khoản nhận tiền, đổi
+ *   key Tingee và khóa/mở khóa Sự kiện hoặc BTC (Story 7.4).
  */
 export const RealtimeTopic = {
   ORDER_CHANGED: 'order_changed',

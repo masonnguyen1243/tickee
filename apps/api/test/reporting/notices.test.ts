@@ -140,6 +140,80 @@ describe('GET /v1/orgs/:orgId/notices', () => {
     expect(again?.version).not.toBe(notLinked?.version);
   });
 
+  it('Story 7.4: BTC bị khóa → ORGANIZATION_LOCKED đứng đầu; mỗi Sự kiện không nháp bị khóa → một EVENT_LOCKED (khóa trước đứng trước); kèm lý do; mở khóa → hết', async () => {
+    const event = async (name: string) => {
+      const res = await h.http
+        .post(`/v1/orgs/${orgId}/events`)
+        .set('cookie', owner.cookie)
+        .send({ name, startsAt: '2099-11-16T07:00:00+07:00', endsAt: '2099-11-16T17:00:00+07:00' })
+        .expect(201);
+      await h.db.orm.execute(sql`UPDATE events SET status = 'published' WHERE id = ${res.body.id as string}`);
+      return res.body as { id: string; name: string };
+    };
+    const first = await event('Giải chạy sáng');
+    const second = await event('Giải chạy tối');
+    const lock = (table: 'events' | 'organizations', id: string, reason: string, at: string) =>
+      h.db.pool.query(
+        `UPDATE ${table} SET locked_at = $3::timestamptz, locked_by = $4, lock_reason = $2 WHERE id = $1`,
+        [id, reason, at, platformAdmin.userId],
+      );
+    await lock('events', second.id, 'Lý do khóa tối', '2026-11-29T01:00:00Z');
+    await lock('events', first.id, 'Lý do khóa sáng', '2026-11-29T02:00:00Z');
+    await lock('organizations', orgId, 'Lý do khóa BTC', '2026-11-29T03:00:00Z');
+
+    const base = { severity: 'danger', blocking: true, dismissible: false, audience: ['owner', 'admin'] };
+    for (const cookie of [owner.cookie, admin.cookie]) {
+      const notices = await allNoticesOf(cookie);
+      expect(notices.slice(0, 3)).toEqual([
+        { ...base, code: 'ORGANIZATION_LOCKED', scope: 'organization', data: { reason: 'Lý do khóa BTC' }, version: '2026-11-29T03:00:00.000Z' },
+        {
+          ...base,
+          code: 'EVENT_LOCKED',
+          scope: 'event',
+          data: { eventId: second.id, eventName: second.name, reason: 'Lý do khóa tối' },
+          version: '2026-11-29T01:00:00.000Z',
+        },
+        {
+          ...base,
+          code: 'EVENT_LOCKED',
+          scope: 'event',
+          data: { eventId: first.id, eventName: first.name, reason: 'Lý do khóa sáng' },
+          version: '2026-11-29T02:00:00.000Z',
+        },
+      ]);
+      expect(notices.slice(3).map((n) => n.code)).toEqual(['PAYOUT_ACCOUNT_NOT_LINKED', 'CLOSED_BETA_PENDING']);
+    }
+
+    for (const [table, id] of [['events', first.id], ['events', second.id], ['organizations', orgId]] as const) {
+      await h.db.pool.query(`UPDATE ${table} SET locked_at = NULL, locked_by = NULL, lock_reason = NULL WHERE id = $1`, [id]);
+    }
+    expect((await allNoticesOf(owner.cookie)).map((n) => n.code)).toEqual(['PAYOUT_ACCOUNT_NOT_LINKED', 'CLOSED_BETA_PENDING']);
+  });
+
+  it('Story 7.4 Quyết định 7: Sự kiện bị khóa đã hủy hay đã kết thúc không có EVENT_LOCKED; Sự kiện bị khóa còn bán thì có', async () => {
+    const event = async (name: string, set: string) => {
+      const res = await h.http
+        .post(`/v1/orgs/${orgId}/events`)
+        .set('cookie', owner.cookie)
+        .send({ name, startsAt: '2099-11-16T07:00:00+07:00', endsAt: '2099-11-16T17:00:00+07:00' })
+        .expect(201);
+      const id = res.body.id as string;
+      await h.db.pool.query(
+        `UPDATE events SET ${set}, locked_at = now(), locked_by = $2, lock_reason = 'Kiểm Quyết định 7' WHERE id = $1`,
+        [id, platformAdmin.userId],
+      );
+      return id;
+    };
+    const onSale = await event('Còn bán', "status = 'published'");
+    await event('Đã hủy', "status = 'cancelled'");
+    await event(
+      'Đã kết thúc',
+      "status = 'published', starts_at = now() - interval '3 hours', ends_at = now() - interval '1 hour', effective_end_at = now() - interval '1 hour'",
+    );
+    const locked = (await allNoticesOf(owner.cookie)).filter((n) => n.code === 'EVENT_LOCKED');
+    expect(locked.map((n) => n.data.eventId)).toEqual([onSale]);
+  });
+
   it('không là thành viên → 403 NOT_A_MEMBER', async () => {
     const outsider = await signUp(h);
     const res = await h.http.get(`/v1/orgs/${orgId}/notices`).set('cookie', outsider.cookie);
