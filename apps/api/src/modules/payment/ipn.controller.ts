@@ -21,8 +21,8 @@ import {
  * dùng. Thứ tự: tra BTC theo `ipnKey` (lạ → 404, chưa đọc byte body nào) → đọc byte thô tối đa 64 KB (parser JSON toàn
  * cục bỏ qua tiền tố `TINGEE_IPN_PATH`) → request xác thực URL của Tingee (`webhook-type: url-validation`,
  * `ipn-url-validation.ts`) thì trả `{plainToken, encryptedToken}` và dừng → kiểm `x-request-timestamp` và `x-signature`
- * trên đúng byte nhận được → parse JSON + schema → (chỉ khớp secret của credential đã thay: ràng với Đơn của credential
- * đó) → lõi xử lý (`IpnProcessor`). Không bao giờ log secret, chữ ký, token xác thực, raw body hay `customerEmail`.
+ * trên đúng byte nhận được → webhook biến động số dư (`webhook-type: balance-change`) thì ACK và dừng → parse JSON +
+ * schema → (chỉ khớp secret của credential đã thay: ràng với Đơn của credential đó) → lõi xử lý (`IpnProcessor`). Không bao giờ log secret, chữ ký, token xác thực, raw body hay `customerEmail`.
  * Request IPN kết thúc bằng 401, 400 body hỏng hay 5xx được ghi nhận cho luật cảnh báo `ipn_failures` (Story 4.6-e,
  * `IpnFailureMonitor`); ghi nhận không đổi mã trả về hay log. Request xác thực URL bị từ chối (400) không được ghi nhận:
  * đó là lỗi cấu hình lúc BTC thiết lập, không phải IPN lỗi.
@@ -186,6 +186,22 @@ interface ReceiveProgress {
   readingBody: boolean;
 }
 
+/**
+ * `webhook-type` của webhook biến động số dư (kênh "QR code" trên portal Tingee): mỗi khoản tiền vào tài khoản nhận,
+ * kể cả tiền trả qua link. Body có `accountNumber`, `vaAccountNumber`, `transactionCode`, `amount`, `content`… nhưng
+ * không có `orderId`, không theo schema `TingeeIpn`. Tickee không dùng: ký đúng thì ACK và bỏ qua.
+ */
+export const BALANCE_CHANGE_WEBHOOK_TYPE = 'balance-change';
+
+/** Header `webhook-type` là `balance-change` (không phân biệt hoa thường, bỏ khoảng trắng hai đầu). */
+export function isBalanceChangeWebhook(webhookType: string | undefined): boolean {
+  return webhookType?.trim().toLowerCase() === BALANCE_CHANGE_WEBHOOK_TYPE;
+}
+
+/** `webhook-type` để log (chẩn đoán loại webhook lạ): chữ thường, bỏ khoảng trắng, tối đa 64 ký tự; không có → `null`. */
+const webhookTypeForLog = (webhookType: string | undefined): string | null =>
+  webhookType?.trim().toLowerCase().slice(0, 64) || null;
+
 /** Phản hồi 200 của endpoint: ACK IPN, hoặc phản hồi xác thực URL IPN. */
 export type IpnReply = typeof IPN_ACK | UrlValidationResponse;
 
@@ -213,6 +229,8 @@ export class TingeeIpnController {
    * nhưng JSON/schema hỏng (Tingee gửi lại).
    * Request xác thực URL: `200 {"plainToken","encryptedToken"}`; `400 VALIDATION_FAILED` body hỏng, BTC không có
    * credential hiện hành, hoặc `clientId` khác credential hiện hành (không lưu gì).
+   * Webhook biến động số dư (`webhook-type: balance-change`) ký đúng: `200` ACK, bỏ qua (không parse, không lưu); ký sai
+   * vẫn `401` như IPN.
    * Luật `ipn_failures` (Story 4.6-e): 401 đếm `signature`, 400 body hỏng đếm `invalid_body`, mọi lỗi thành 5xx đếm
    * `server_error`; không đếm 404, 413, client ngắt kết nối khi đang gửi body, hay request xác thực URL bị từ chối.
    */
@@ -243,8 +261,9 @@ export class TingeeIpnController {
     progress.readingBody = true;
     const body = (await readRawBody(req, IPN_MAX_BODY_BYTES)).toString('utf8');
     progress.readingBody = false;
+    const webhookType = headerOf(req, 'webhook-type');
     // Trước bước kiểm chữ ký: Tingee không ký request xác thực URL theo công thức IPN.
-    if (isUrlValidationRequest(headerOf(req, 'webhook-type'), body)) {
+    if (isUrlValidationRequest(webhookType, body)) {
       return this.validateUrl(organizationId, recipient.credentials, body);
     }
     const signature = checkIpnSignature({
@@ -254,18 +273,29 @@ export class TingeeIpnController {
       credentials: recipient.credentials,
       now: Date.now(),
     });
-    if (!signature.ok) throw await this.rejected(organizationId, signature.reason);
+    if (!signature.ok) throw await this.rejected(organizationId, signature.reason, webhookType);
+
+    if (isBalanceChangeWebhook(webhookType)) {
+      // Kênh "QR code" (biến động số dư) của Tingee: cùng giao dịch đã báo qua IPN `payment-link`. ACK để Tingee không
+      // gửi lại; không parse, không lưu, không đếm lỗi. Không log body (số tài khoản, nội dung chuyển khoản). Chỉ khớp
+      // secret của credential đã thay vẫn ACK (không có gì đổi), nhưng ghi `retiredKey` để thấy key cũ còn được dùng.
+      this.logger.log(
+        { organizationId, webhookType: BALANCE_CHANGE_WEBHOOK_TYPE, retiredKey: !signature.current },
+        'Bỏ qua webhook biến động số dư của Tingee (Tickee đối soát Đơn bằng IPN payment-link)',
+      );
+      return IPN_ACK;
+    }
 
     const payload = parseIpnBody(body);
     if (!signature.current) {
       // Secret cũ (có thể đã lộ: lý do thường gặp để đổi key) chỉ có hiệu lực với Đơn có link tạo trước khi đổi key.
       const unbound = await this.retiredKeyRejection(organizationId, payload, signature.retiredCredentialIds);
-      if (unbound) throw await this.rejected(organizationId, unbound);
+      if (unbound) throw await this.rejected(organizationId, unbound, webhookType);
     }
     if (!payload.ok) {
       // Chỉ log tên trường lỗi, không log giá trị.
       this.logger.error(
-        { organizationId, reason: payload.reason, fields: payload.fields },
+        { organizationId, reason: payload.reason, fields: payload.fields, webhookType: webhookTypeForLog(webhookType) },
         'IPN Tingee đúng chữ ký nhưng body không phải JSON hoặc sai schema',
       );
       await this.failures.record('invalid_body');
@@ -308,10 +338,17 @@ export class TingeeIpnController {
     throw new AppError(ErrorCode.VALIDATION_FAILED, messages[answer.reason]);
   }
 
-  /** Log warn `{organizationId, reason}`, ghi nhận IPN lỗi `signature`, rồi trả lỗi 401 để ném. Không lưu gì. */
-  private async rejected(organizationId: string, reason: IpnSignatureRejection | RetiredKeyRejection): Promise<AppError> {
+  /**
+   * Log warn `{organizationId, reason, webhookType}`, ghi nhận IPN lỗi `signature`, rồi trả lỗi 401 để ném. Không lưu
+   * gì.
+   */
+  private async rejected(
+    organizationId: string,
+    reason: IpnSignatureRejection | RetiredKeyRejection,
+    webhookType: string | undefined,
+  ): Promise<AppError> {
     this.logger.warn(
-      { organizationId, reason },
+      { organizationId, reason, webhookType: webhookTypeForLog(webhookType) },
       reason.startsWith('retired_key_')
         ? 'Từ chối IPN Tingee: ký bằng key cũ nhưng không thuộc Đơn có link tạo bằng key đó'
         : 'Từ chối IPN Tingee: chữ ký hoặc timestamp không hợp lệ',
