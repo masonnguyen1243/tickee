@@ -8,9 +8,11 @@ import { SiteHeader } from '@/components/tickee/site-header';
  */
 export default function AdminLayout({ children }: { children: ReactNode }) {
   return (
-    <div className="mx-auto w-full max-w-6xl px-gutter-mobile md:px-8">
-      <SiteHeader />
-      <main className="pb-section">{children}</main>
+    <div className="scrollbar-balance">
+      <div className="mx-auto w-full max-w-6xl px-gutter-mobile md:px-8">
+        <SiteHeader />
+        <main className="pb-section">{children}</main>
+      </div>
     </div>
   );
 }

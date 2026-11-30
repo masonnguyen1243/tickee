@@ -310,6 +310,18 @@
   }
 }
 
+/*
+ * Cột căn giữa (header + nội dung các trang không phải dashboard) cân giữa cửa sổ dù trang có thanh cuộn dọc hay không.
+ * Thanh cuộn cổ điển (Windows, macOS bật "luôn hiện") chiếm 15–17px bên phải: trang dài thì có, trang ngắn thì không,
+ * nên cột nhảy ngang khi đổi tab/đổi trang (vd. "Vé của tôi": Sắp diễn ra ↔ Đã kết thúc), và trang dài lệch trái (lề phải
+ * rộng hơn lề trái). Đặt lên phần tử bọc ngay trong <body>: `100vw - 100%` = bề rộng thanh cuộn đang chiếm, đệm bên trái
+ * đúng bằng đó. Khi Radix khóa cuộn (Dialog, Sheet, DropdownMenu) thanh cuộn ẩn nhưng body được bù `margin-right` cùng
+ * bề rộng, nên phép tính vẫn ra đúng số đó và cột đứng yên. Thanh cuộn nổi (mobile, macOS mặc định): bằng 0.
+ */
+@utility scrollbar-balance {
+  padding-left: calc(100vw - 100%);
+}
+
 /* Tôn trọng prefers-reduced-motion: tắt animation và transition. */
 @media (prefers-reduced-motion: reduce) {
   *,
