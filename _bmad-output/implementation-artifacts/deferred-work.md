@@ -1545,3 +1545,4 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
 - source_spec: `_bmad-output/implementation-artifacts/spec-ve-cua-toi-the-su-kien-ngay-mua.md`
   summary: Thẻ lịch sử ở "Vé của tôi" (tab "Đã kết thúc", `apps/web/components/tickee/ticket-event-card.tsx`) không phân biệt Sự kiện đã hủy với Sự kiện đã diễn ra: in khoảng giờ dự kiến và mọi dòng "Chưa check-in". Cần trạng thái Sự kiện (hoặc Vé `cancelled`) trong `MyTicketHistoryItem` để thẻ ghi "Sự kiện đã hủy" hay badge "Đã hủy".
   evidence: Review build thẻ theo Sự kiện (30/11/2026), Triage #14 (BH, medium). Có từ trước: `MyTicketHistoryItem` chưa bao giờ mang trạng thái; dòng lịch sử của spec 3.9 cũng chỉ ghi "ngày · Chưa check-in". Chi tiết Vé đã ghi "Sự kiện đã hủy" (`MyTicketDetail.eventCancelled`).
+  story: 7.5
