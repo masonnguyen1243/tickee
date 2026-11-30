@@ -40,17 +40,29 @@ const OPEN_STATUSES = [OrderStatus.PENDING, OrderStatus.REVIEW, OrderStatus.CANC
 const eventOf = (event: TicketEventRef): MyTicketEvent => ({
   name: event.name,
   startsAt: toEventIso(event.startsAt),
+  endsAt: toEventIso(event.endsAt),
   venue: event.venue,
 });
+
+/** Thời điểm mua của Đơn của Vé (`MyTicketItem.purchasedAt`/`free`). */
+interface Purchase {
+  purchasedAt: string;
+  free: boolean;
+}
 
 /** So hai chuỗi để xếp ổn định (mã Đơn, id). */
 const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-/** Vé theo giờ Sự kiện (`direction` 1 tăng dần, −1 giảm dần), rồi mã Đơn, rồi "Vé k/N". */
+/**
+ * Vé theo giờ Sự kiện (`direction` 1 tăng dần, −1 giảm dần); cùng giờ thì Đơn mua trước đứng trước (`purchasedAt` tăng
+ * dần, khớp "Mua lúc" in trên khối Đơn), rồi mã Đơn, rồi "Vé k/N". Web gom theo thứ tự xuất hiện, nên thứ tự này cũng là
+ * thứ tự thẻ Sự kiện và thứ tự khối Đơn trong mỗi thẻ.
+ */
 const byEventTime =
-  (direction: 1 | -1) =>
+  (direction: 1 | -1, purchaseOf: (ticket: OwnTicket) => Purchase) =>
   (a: OwnTicket, b: OwnTicket): number =>
     direction * (a.event.startsAt.getTime() - b.event.startsAt.getTime()) ||
+    Date.parse(purchaseOf(a).purchasedAt) - Date.parse(purchaseOf(b).purchasedAt) ||
     compareText(a.orderCode, b.orderCode) ||
     a.seq - b.seq;
 
@@ -64,46 +76,65 @@ export class MyTicketsService {
 
   /**
    * `GET /v1/me/tickets`: chỉ Đơn và Vé có `user_id` = `userId`.
-   * - `active`: Vé có Sự kiện chưa quá `effective_end_at`, theo giờ Sự kiện tăng dần.
+   * - `active`: Vé có Sự kiện chưa quá `effective_end_at`, theo giờ Sự kiện tăng dần (cùng giờ: Đơn mua trước trước).
    * - `pending`: Đơn chưa `paid` (`pending`/`review`/`cancelled`/`refunded`) của Sự kiện chưa kết thúc, cộng Đơn `expired`
    *   trong `EXPIRED_ORDER_VISIBLE_MINUTES` phút sau `expires_at`; mới nhất trước. `buyerStatus` theo `buyerStatusOf`;
    *   `event.ended` (Story 7.1) theo đồng hồ DB của transaction, cùng nghĩa `BuyerOrderView.event.ended`.
-   * - `history`: Vé có Sự kiện đã quá `effective_end_at`, theo giờ Sự kiện giảm dần.
+   * - `history`: Vé có Sự kiện đã quá `effective_end_at`, theo giờ Sự kiện giảm dần (cùng giờ: Đơn mua trước trước).
+   * Mỗi Vé (cả hai nhóm) kèm thời điểm mua của Đơn (`purchasedAt`: `paid_at`, thiếu thì `created_at`; `free`: Đơn tổng 0đ),
+   * đọc bằng một truy vấn theo danh sách Đơn của các Vé trong cùng transaction.
+   * - Mỗi Vé (cả hai nhóm) kèm `eventId`: web gom thẻ theo Sự kiện theo thứ tự xuất hiện. Lịch sử kèm `eventEndsAt`: mốc sớm
+   *   hơn của `ends_at` và `effective_end_at` (BTC bấm "Kết thúc" sớm thì không in giờ kết thúc dự kiến còn ở tương lai).
    */
   list(userId: string): Promise<MyTicketsView> {
     return this.db.orm.transaction(async (tx) => {
       const now = await dbNow(tx);
       const owned = await this.tickets.ticketsOfUser(tx, userId);
+      const purchases = await this.purchasesOf(tx, userId, owned.map((t) => t.orderId));
+      const purchaseOf = (ticket: OwnTicket): Purchase => {
+        const purchase = purchases.get(ticket.orderId);
+        // Vé chỉ phát trong `markPaid` của chính Đơn đó, cùng `user_id`: không thể thiếu.
+        if (!purchase) throw new Error('Không đọc được Đơn của Vé');
+        return purchase;
+      };
       const pending = await this.pendingOrders(tx, userId, now);
       return {
         serverNow: now.toISOString(),
         active: owned
           .filter((t) => !t.event.ended)
-          .sort(byEventTime(1))
+          .sort(byEventTime(1, purchaseOf))
           .map(
             (t): MyTicketItem => ({
               id: t.id,
+              eventId: t.event.id,
               event: eventOf(t.event),
               ticketTypeName: t.ticketTypeName,
               seq: t.seq,
               count: t.count,
               orderCode: t.orderCode,
               status: t.status,
+              ...purchaseOf(t),
             }),
           ),
         pending,
         history: owned
           .filter((t) => t.event.ended)
-          .sort(byEventTime(-1))
+          .sort(byEventTime(-1, purchaseOf))
           .map(
             (t): MyTicketHistoryItem => ({
               id: t.id,
+              eventId: t.event.id,
               eventName: t.event.name,
               eventStartsAt: toEventIso(t.event.startsAt),
+              eventEndsAt: toEventIso(
+                t.event.effectiveEndAt < t.event.endsAt ? t.event.effectiveEndAt : t.event.endsAt,
+              ),
               ticketTypeName: t.ticketTypeName,
               seq: t.seq,
               count: t.count,
               attended: t.attended,
+              orderCode: t.orderCode,
+              ...purchaseOf(t),
             }),
           ),
       };
@@ -176,6 +207,29 @@ export class MyTicketsService {
   async liveOrderIds(userId: string): Promise<ReadonlySet<string>> {
     const rows = await this.db.orm.select({ id: orders.id }).from(orders).where(eq(orders.userId, userId));
     return new Set(rows.map((row) => row.id));
+  }
+
+  /**
+   * Thời điểm mua của các Đơn `orderIds` của chính `userId`, theo id Đơn: một truy vấn (khóa chính), danh sách rỗng thì
+   * không chạm DB. `paid_at` thiếu (dữ liệu cũ) → `created_at`.
+   */
+  private async purchasesOf(
+    db: DbExecutor,
+    userId: string,
+    orderIds: readonly string[],
+  ): Promise<Map<string, Purchase>> {
+    const ids = [...new Set(orderIds)];
+    if (ids.length === 0) return new Map();
+    const rows = await db
+      .select({ id: orders.id, paidAt: orders.paidAt, createdAt: orders.createdAt, totalAmount: orders.totalAmount })
+      .from(orders)
+      .where(and(eq(orders.userId, userId), inArray(orders.id, ids)));
+    return new Map(
+      rows.map((row) => [
+        row.id,
+        { purchasedAt: (row.paidAt ?? row.createdAt).toISOString(), free: row.totalAmount === 0 },
+      ]),
+    );
   }
 
   /** Nhóm "Đơn đang chờ" lúc `now` (đồng hồ DB của transaction `db`). */

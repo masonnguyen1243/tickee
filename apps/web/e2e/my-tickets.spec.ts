@@ -7,20 +7,36 @@ import { expectQrImageEncodes } from './qr-image';
 import { recordWakeLock } from './wake-lock-mock';
 
 /*
- * Story 3.9: "Vé của tôi" (`/tickets`) và Chi tiết Vé (`/tickets/:ticketId`). API (`/v1/me/tickets`, `/:ticketId`,
- * `/live`, tạo lại link) giả bằng `page.route`; luồng SSE giả bằng `EventSource` điều khiển được (`live-mock.ts`). Ca
- * full-stack (stream thật, cách ly hai Người mua, IPN → tín hiệu) ở test tích hợp api `test/ordering/my-tickets.test.ts`.
+ * Story 3.9: "Vé của tôi" (`/tickets`) và Chi tiết Vé (`/tickets/:ticketId`); hai tab "Sắp diễn ra" / "Đã kết thúc" (spec
+ * Vé của tôi: ngày mua và giao diện); thẻ theo Sự kiện, mỗi Đơn một khối có ô lịch là ngày mua (spec Vé của tôi: thẻ theo
+ * Sự kiện, ô lịch là ngày mua). API (`/v1/me/tickets`, `/:ticketId`, `/live`, tạo lại link) giả bằng `page.route`; luồng
+ * SSE giả bằng `EventSource` điều khiển được (`live-mock.ts`). Ca full-stack (stream thật, cách ly hai Người mua, IPN →
+ * tín hiệu) ở test tích hợp api `test/ordering/my-tickets.test.ts`.
  */
 
 const CONSENTED = '2026-10-29T01:02:03.000Z';
 const ORGANIZER = { name: 'CLB Chạy Bộ Phố Cổ', contactPhone: '0901234567', contactEmail: 'lienhe@clbchaybo.vn' };
-const EVENT = { name: 'Giải chạy Hồ Gươm mùa thu 2026', startsAt: '2099-11-15T07:00:00+07:00', venue: 'Hồ Hoàn Kiếm, Hà Nội' };
+const EVENT = {
+  name: 'Giải chạy Hồ Gươm mùa thu 2026',
+  startsAt: '2099-11-15T07:00:00+07:00',
+  endsAt: '2099-11-15T11:30:00+07:00',
+  venue: 'Hồ Hoàn Kiếm, Hà Nội',
+};
 const CODE = 'TK8F3Q2AXM';
 const PENDING_CODE = 'TK7M2P9XAB';
 const OTHER_CODE = 'TK5NQ8RZ2C';
+const HISTORY_CODE = 'TK2HQ7MZ9W';
+const HISTORY_OTHER_CODE = 'TK6RV3NB8D';
+const HISTORY_THIRD_CODE = 'TK3RST9VWX';
+/** 12:30 30/11/2026 giờ Việt Nam. */
+const PURCHASED_AT = '2026-11-30T05:30:00.000Z';
 const HOLDER = 'Nguyễn Văn An';
 
 const ticketId = (n: number) => `019a3b2c-0b00-7abc-8def-${String(n).padStart(12, '0')}`;
+/** Id Sự kiện giả (uuid v7): `EVENT` là Sự kiện 1, Sự kiện lịch sử mặc định là Sự kiện 50. */
+const eventId = (n: number) => `019a3b2c-0e00-7abc-8def-${String(n).padStart(12, '0')}`;
+const EVENT_ID = eventId(1);
+const HISTORY_EVENT_ID = eventId(50);
 const ticketQr = (n: number) => `t1.${ticketId(n)}.${String(n).padStart(43, 'q')}`;
 /** Token giả 22 ký tự base64url, phiên bản `v` của link Vé `n`. */
 const shareToken = (n: number, v = 1) => `share${v}${String(n).padStart(16, 'S')}`;
@@ -28,12 +44,15 @@ const shareToken = (n: number, v = 1) => `share${v}${String(n).padStart(16, 'S')
 function activeTicket(n: number, patch: Record<string, unknown> = {}) {
   return {
     id: ticketId(n),
+    eventId: EVENT_ID,
     event: EVENT,
     ticketTypeName: 'Vé VIP',
     seq: n,
     count: 2,
     orderCode: CODE,
     status: 'valid',
+    purchasedAt: PURCHASED_AT,
+    free: false,
     ...patch,
   };
 }
@@ -42,7 +61,13 @@ function pendingOrder(code: string, patch: Record<string, unknown> = {}) {
   return {
     code,
     buyerStatus: 'awaiting_payment',
-    event: { name: 'Workshop Pha chế Cà phê Mộc', startsAt: '2099-11-30T09:00:00+07:00', venue: null, ended: false },
+    event: {
+      name: 'Workshop Pha chế Cà phê Mộc',
+      startsAt: '2099-11-30T09:00:00+07:00',
+      endsAt: '2099-11-30T11:00:00+07:00',
+      venue: null,
+      ended: false,
+    },
     items: [{ name: 'Vé thường', quantity: 2 }],
     totalAmount: 400_000,
     expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
@@ -54,12 +79,17 @@ function pendingOrder(code: string, patch: Record<string, unknown> = {}) {
 function historyTicket(n: number, patch: Record<string, unknown> = {}) {
   return {
     id: ticketId(n),
+    eventId: HISTORY_EVENT_ID,
     eventName: 'Giải Pickleball Mùa hè',
     eventStartsAt: '2026-06-15T07:00:00+07:00',
+    eventEndsAt: '2026-06-16T17:00:00+07:00',
     ticketTypeName: 'Đơn nam',
     seq: 1,
     count: 1,
     attended: true,
+    orderCode: HISTORY_CODE,
+    purchasedAt: '2026-06-01T01:00:00.000Z',
+    free: false,
     ...patch,
   };
 }
@@ -185,24 +215,45 @@ async function recordWebShare(page: Page): Promise<() => Promise<ShareData[]>> {
 const main = (page: Page) => page.locator('main');
 const rows = (page: Page) => page.locator('[data-slot="ticket-row"]');
 const cards = (page: Page) => page.locator('[data-slot="order-card"]');
-const groupHeadings = (page: Page) => main(page).getByRole('heading', { level: 2 });
+const eventCards = (page: Page) => page.locator('[data-slot="ticket-event-card"]');
+/** Khối Đơn bên trong thẻ Sự kiện. */
+const orderBlocks = (scope: Page | Locator) => scope.locator('[data-slot="ticket-order"]');
+const sectionHeadings = (page: Page) => main(page).getByRole('heading', { level: 2 });
+const tab = (page: Page, name: 'Sắp diễn ra' | 'Đã kết thúc') => page.getByRole('tab', { name });
 const qrImages = (page: Page) => page.getByRole('img', { name: /^Mã QR vé/ });
+/** `data-slot` của các khu trong tab đang mở, theo thứ tự trên trang. */
+const sectionSlots = (page: Page) =>
+  main(page)
+    .locator('section[data-slot^="my-tickets-"]')
+    .evaluateAll((els) => els.map((e) => e.getAttribute('data-slot')));
 
 test.describe('Vé của tôi /tickets', () => {
-  test('tải lần đầu: Skeleton 2 thẻ; rồi ba nhóm đúng thứ tự, dòng Vé mở Chi tiết, badge theo trạng thái, không QR', async ({
+  test('tải lần đầu: Skeleton 2 thẻ; rồi tab "Sắp diễn ra": "Đơn đang chờ" trên khu Vé; 3 Vé ở 2 Đơn cùng Sự kiện → một thẻ Sự kiện (tên, khoảng giờ, địa điểm, "N Vé · M Đơn" một lần), mỗi Đơn một khối (ô lịch ngày mua, "Mua lúc HH:mm · Mã Đơn"), dòng Vé mở đúng Chi tiết, badge theo trạng thái, không QR', async ({
     page,
   }) => {
     const api = await mockMyTickets(page);
     let release: () => void = () => undefined;
     api.hold = { until: new Promise<void>((resolve) => (release = resolve)) };
+    // 3 Vé ở 2 Đơn của cùng Sự kiện, thứ tự như API (giờ mua tăng dần): Đơn 0đ mua lúc 00:30 30/11/2026 (17:30Z hôm
+    // trước) đứng trước Đơn có phí mua lúc 12:30.
     api.view = {
       active: [
+        activeTicket(3, {
+          orderCode: OTHER_CODE,
+          seq: 1,
+          count: 1,
+          status: 'cancelled',
+          free: true,
+          purchasedAt: '2026-11-29T17:30:00.000Z',
+        }),
         activeTicket(1),
         activeTicket(2, { status: 'checked_in' }),
-        activeTicket(3, { orderCode: OTHER_CODE, seq: 1, count: 1, status: 'cancelled', event: { ...EVENT, venue: null } }),
       ],
       pending: [pendingOrder(PENDING_CODE)],
-      history: [historyTicket(4), historyTicket(5, { attended: false, eventName: 'Workshop Làm nến thơm' })],
+      history: [
+        historyTicket(4),
+        historyTicket(5, { eventId: eventId(51), attended: false, eventName: 'Workshop Làm nến thơm' }),
+      ],
     };
     await page.goto('/tickets');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Vé của tôi');
@@ -212,48 +263,316 @@ test.describe('Vé của tôi /tickets', () => {
     api.hold = null;
     release();
 
-    await expect(groupHeadings(page)).toHaveText(['Vé còn hiệu lực', 'Đơn đang chờ', 'Lịch sử']);
+    await expect(page.getByRole('tab')).toHaveText(['Sắp diễn ra', 'Đã kết thúc']);
     await expect(skeleton).toHaveCount(0);
-    const active = page.locator('[data-slot="my-tickets-active"]');
-    await expect(active.locator('[data-slot="ticket-row"]')).toHaveCount(3);
-    const first = active.locator('[data-slot="ticket-row"]').first();
-    await expect(first).toHaveAttribute('href', `/tickets/${ticketId(1)}`);
-    await expect(first).toContainText(EVENT.name);
-    await expect(first).toContainText('Chủ nhật, 15/11/2099 · 07:00');
-    await expect(first).toContainText(EVENT.venue);
-    await expect(first.locator('[data-slot="ticket-row-tier"]')).toHaveText('Vé VIP · Vé 1/2');
-    await expect(active.locator('[data-slot="status-badge"]')).toHaveText(['Hợp lệ', 'Đã check-in', 'Đã hủy']);
-    const tones = await active.locator('[data-slot="status-badge"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-tone')));
-    expect(tones).toEqual(['success', 'neutral', 'danger']);
-
+    await expect(tab(page, 'Sắp diễn ra')).toHaveAttribute('aria-selected', 'true');
+    expect(new URL(page.url()).search).toBe('');
+    // "Đơn đang chờ" (đếm ngược Giữ chỗ, "Tiếp tục thanh toán" như cũ) đứng trên khu Vé; lịch sử ở tab kia.
+    expect(await sectionSlots(page)).toEqual(['my-tickets-pending', 'my-tickets-active']);
+    await expect(sectionHeadings(page)).toHaveText(['Đơn đang chờ', 'Vé còn hiệu lực']);
+    // Có khu "Đơn đang chờ" phía trên → tiêu đề khu Vé hiện ra (không chỉ cho trình đọc màn hình).
+    await expect(sectionHeadings(page).nth(1)).not.toHaveClass(/sr-only/);
     await expect(cards(page)).toHaveCount(1);
-    const history = page.locator('[data-slot="my-tickets-history"] [data-slot="ticket-row"]');
-    await expect(history.locator('[data-slot="ticket-row-when"]')).toHaveText([
-      '15/06/2026 · Đã tham dự',
-      '15/06/2026 · Chưa check-in',
+    await expect(cards(page).locator('[data-slot="countdown-chip"]')).toHaveText(/^Giữ chỗ còn \d\d:\d\d$/);
+    await expect(cards(page).getByRole('link', { name: 'Tiếp tục thanh toán' })).toHaveAttribute(
+      'href',
+      `/orders/${PENDING_CODE}`,
+    );
+    await expect(page.locator('[data-slot="my-tickets-history"]')).toHaveCount(0);
+
+    // Một thẻ Sự kiện: tên, dòng giờ, địa điểm, đếm in đúng một lần.
+    const active = page.locator('[data-slot="my-tickets-active"]');
+    await expect(active.locator('[data-slot="ticket-event-card"]')).toHaveCount(1);
+    const card = eventCards(page).first();
+    await expect(card).toHaveAttribute('data-event-id', EVENT_ID);
+    await expect(active.getByRole('heading', { level: 3 })).toHaveText([EVENT.name]);
+    await expect(card.locator('[data-slot="ticket-event-time"]')).toHaveText('07:00 – 11:30 15/11/2099');
+    await expect(card.locator('[data-slot="ticket-event-venue"]')).toHaveText(EVENT.venue);
+    await expect(card.locator('[data-slot="ticket-event-count"]')).toHaveText('3 Vé · 2 Đơn');
+    // Sự kiện năm 2099 chưa bắt đầu theo serverNow → không chip.
+    await expect(page.locator('[data-slot="ticket-event-live"]')).toHaveCount(0);
+
+    // Hai khối Đơn theo thứ tự API; ô lịch là ngày mua (không phải ngày Sự kiện 15/11/2099).
+    await expect(orderBlocks(card)).toHaveCount(2);
+    expect(await orderBlocks(card).evaluateAll((els) => els.map((e) => e.getAttribute('data-order-code')))).toEqual([
+      OTHER_CODE,
+      CODE,
     ]);
-    await expect(history.locator('[data-slot="status-badge"]')).toHaveCount(0);
-    await expect(history.first()).toHaveAttribute('href', `/tickets/${ticketId(4)}`);
+    const [free, paid] = [orderBlocks(card).nth(0), orderBlocks(card).nth(1)];
+    // Mua qua nửa đêm giờ Việt Nam: 17:30Z ngày 29/11 là 00:30 ngày 30/11.
+    await expect(free.locator('[data-slot="ticket-order-date"] > span')).toHaveText(['30', 'Th 11', '2026']);
+    await expect(free.locator('[data-slot="ticket-order-date"]')).toHaveAttribute('aria-hidden', 'true');
+    // Ô lịch chỉ để nhìn: dòng mua kèm ngày đầy đủ và nhãn "Mã Đơn" cho trình đọc màn hình (`sr-only`).
+    await expect(free.locator('[data-slot="ticket-order-purchased"]')).toHaveText(
+      `Đăng ký lúc 00:30 30/11/2026 · Mã Đơn ${OTHER_CODE}`,
+    );
+    await expect(free.locator('[data-slot="ticket-order-purchased"] .sr-only')).toHaveText(['30/11/2026', 'Mã Đơn']);
+    await expect(free.locator('[data-slot="ticket-order-code"]')).toHaveText(OTHER_CODE);
+    await expect(free.locator('[data-slot="ticket-row"]')).toHaveCount(1);
+    await expect(paid.locator('[data-slot="ticket-order-date"] > span')).toHaveText(['30', 'Th 11', '2026']);
+    await expect(paid.locator('[data-slot="ticket-order-purchased"]')).toHaveText(`Mua lúc 12:30 30/11/2026 · Mã Đơn ${CODE}`);
+    await expect(paid.locator('[data-slot="ticket-row"]')).toHaveCount(2);
+    await expect(paid.locator('[data-slot="ticket-row-tier"]')).toHaveText(['Vé VIP · Vé 1/2', 'Vé VIP · Vé 2/2']);
+    // Trình đọc màn hình: dòng Vé mang tên Sự kiện làm mô tả (tên Hạng vé lặp giữa các Đơn).
+    await expect(paid.locator('[data-slot="ticket-row"]').first()).toHaveAccessibleName(/^Vé VIP · Vé 1\/2\s*Hợp lệ$/);
+    await expect(paid.locator('[data-slot="ticket-row"]').first()).toHaveAccessibleDescription(EVENT.name);
+
+    // Mỗi dòng Vé mở đúng Chi tiết Vé, badge riêng.
+    const activeRows = active.locator('[data-slot="ticket-row"]');
+    expect(await activeRows.evaluateAll((els) => els.map((e) => e.getAttribute('href')))).toEqual(
+      [3, 1, 2].map((n) => `/tickets/${ticketId(n)}`),
+    );
+    await expect(active.locator('[data-slot="status-badge"]')).toHaveText(['Đã hủy', 'Hợp lệ', 'Đã check-in']);
+    const tones = await active.locator('[data-slot="status-badge"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-tone')));
+    expect(tones).toEqual(['danger', 'success', 'neutral']);
     // Danh sách không bao giờ có Mã QR vé.
     await expect(qrImages(page)).toHaveCount(0);
     await expect(page.locator('[data-slot="qr-plate"]')).toHaveCount(0);
 
     // Chạm dòng Vé → Chi tiết Vé.
-    await first.click();
+    await paid.locator('[data-slot="ticket-row"]').first().click();
     await page.waitForURL(`**/tickets/${ticketId(1)}`);
     await expect(page.locator('[data-slot="ticket-card"]')).toBeVisible();
   });
 
-  test('nhóm rỗng thì ẩn: chỉ có Vé còn hiệu lực → một nhóm', async ({ page }) => {
+  test('hai Sự kiện trở lên → mỗi Sự kiện một thẻ, thứ tự như API; chip "Đang diễn ra" theo serverNow (không theo đồng hồ máy); dòng giờ gọn: khác ngày, cùng ngày, khác năm; Sự kiện đã hủy không chip; không địa điểm → không dòng địa điểm', async ({
+    page,
+  }) => {
+    // Đồng hồ máy đã qua mọi Sự kiện; máy chủ đang ở 12:30 30/11/2099.
+    await page.clock.install({ time: new Date('2101-06-01T00:00:00.000Z') });
+    const api = await mockMyTickets(page);
+    api.serverOffsetMs = Date.parse('2099-11-30T05:30:00.000Z') - Date.now();
+    api.view = {
+      ...emptyView(),
+      // Thứ tự như API: giờ Sự kiện tăng dần, cùng Sự kiện thì giờ mua tăng dần.
+      active: [
+        // Sự kiện đang diễn ra, hai Đơn: Đơn đầu chỉ có Vé đã hủy, Đơn sau còn Vé hợp lệ → thẻ vẫn có chip.
+        activeTicket(5, {
+          orderCode: 'TK8QRS2TVW',
+          seq: 1,
+          count: 1,
+          status: 'cancelled',
+          purchasedAt: '2026-11-29T05:30:00.000Z',
+          event: { ...EVENT, startsAt: '2099-11-25T09:48:00+07:00', endsAt: '2099-12-02T09:48:00+07:00' },
+        }),
+        activeTicket(1, {
+          seq: 1,
+          count: 1,
+          event: { ...EVENT, startsAt: '2099-11-25T09:48:00+07:00', endsAt: '2099-12-02T09:48:00+07:00' },
+        }),
+        // Sự kiện đã hủy, đang trong khoảng giờ: Vé hủy còn ở `active` tới `effective_end_at` → không chip.
+        activeTicket(3, {
+          eventId: eventId(3),
+          orderCode: 'TK9WX4CD7E',
+          seq: 1,
+          count: 1,
+          status: 'cancelled',
+          event: { ...EVENT, name: 'Giải đã hủy', startsAt: '2099-11-28T08:00:00+07:00', endsAt: '2099-12-01T17:00:00+07:00' },
+        }),
+        activeTicket(2, {
+          eventId: eventId(2),
+          orderCode: OTHER_CODE,
+          seq: 1,
+          count: 1,
+          event: { ...EVENT, name: 'Đêm nhạc Trịnh', startsAt: '2099-12-10T19:00:00+07:00', endsAt: '2099-12-10T22:00:00+07:00', venue: null },
+        }),
+        activeTicket(4, {
+          eventId: eventId(4),
+          orderCode: 'TK4HJK6MNP',
+          seq: 1,
+          count: 1,
+          event: { ...EVENT, name: 'Đêm giao thừa', startsAt: '2099-12-31T20:00:00+07:00', endsAt: '2100-01-01T02:00:00+07:00' },
+        }),
+      ],
+    };
+    await page.goto('/tickets');
+    await expect(eventCards(page)).toHaveCount(4);
+    expect(await eventCards(page).evaluateAll((els) => els.map((e) => e.getAttribute('data-event-id')))).toEqual(
+      [1, 3, 2, 4].map(eventId),
+    );
+    await expect(eventCards(page).getByRole('heading', { level: 3 })).toHaveText([
+      EVENT.name,
+      'Giải đã hủy',
+      'Đêm nhạc Trịnh',
+      'Đêm giao thừa',
+    ]);
+    const [live, cancelled, later, newYear] = [0, 1, 2, 3].map((i) => eventCards(page).nth(i)) as [
+      Locator,
+      Locator,
+      Locator,
+      Locator,
+    ];
+    // Đơn đầu chỉ có Vé đã hủy nhưng Đơn sau còn Vé hợp lệ → chip (xét mọi Vé của thẻ, không chỉ Đơn đầu).
+    await expect(live.locator('[data-slot="ticket-event-live"]')).toHaveText('Đang diễn ra');
+    await expect(orderBlocks(live).first().locator('[data-slot="status-badge"]')).toHaveText('Đã hủy');
+    // Khác ngày, cùng năm: năm ghi một lần, không có thứ. Dòng gọn chỉ để nhìn; trình đọc màn hình đọc bản đầy đủ.
+    await expect(live.locator('[data-slot="ticket-event-time"]')).toHaveText('09:48 25/11 → 09:48 02/12/2099');
+    await expect(live.locator('[data-slot="ticket-event-time"]')).toHaveAttribute('aria-hidden', 'true');
+    await expect(live.locator('[data-slot="ticket-event-time-full"]')).toHaveText(
+      'Thứ tư, 25/11/2099 · 09:48 – Thứ tư, 02/12/2099 · 09:48',
+    );
+    await expect(live.locator('[data-slot="ticket-event-time-full"]')).toHaveClass(/sr-only/);
+    await expect(live.locator('[data-slot="ticket-event-count"]')).toHaveText('2 Vé · 2 Đơn');
+    // Ô lịch của khối Đơn là ngày mua, không phải ngày bắt đầu Sự kiện (25/11/2099).
+    const paidBlock = live.locator(`[data-slot="ticket-order"][data-order-code="${CODE}"]`);
+    await expect(paidBlock.locator('[data-slot="ticket-order-date"] > span')).toHaveText(['30', 'Th 11', '2026']);
+    await expect(paidBlock.locator('[data-slot="ticket-order-purchased"]')).toHaveText(
+      `Mua lúc 12:30 30/11/2026 · Mã Đơn ${CODE}`,
+    );
+    await expect(cancelled.locator('[data-slot="status-badge"]')).toHaveText('Đã hủy');
+    await expect(cancelled.locator('[data-slot="ticket-event-live"]')).toHaveCount(0);
+    await expect(later.locator('[data-slot="ticket-event-live"]')).toHaveCount(0);
+    // Cùng ngày.
+    await expect(later.locator('[data-slot="ticket-event-time"]')).toHaveText('19:00 – 22:00 10/12/2099');
+    await expect(later.locator('[data-slot="ticket-event-venue"]')).toHaveCount(0);
+    // Khác năm: năm ghi cả hai đầu.
+    await expect(newYear.locator('[data-slot="ticket-event-time"]')).toHaveText('20:00 31/12/2099 → 02:00 01/01/2100');
+    // Chỉ thẻ đang diễn ra có chip (Sự kiện đã hủy, chưa bắt đầu: không).
+    await expect(page.locator('[data-slot="ticket-event-live"]')).toHaveCount(1);
+  });
+
+  test('tab "Đã kết thúc" theo ?tab=ended: thẻ Sự kiện lịch sử cùng cấu trúc (khoảng giờ gọn, khối Đơn, "Đã tham dự"/"Chưa check-in"; không badge, không địa điểm, không chip); bấm tab đổi URL bằng replaceState; mở Chi tiết Vé rồi Back → về đúng tab', async ({
+    page,
+  }) => {
+    const api = await mockMyTickets(page);
+    api.view = {
+      ...emptyView(),
+      active: [activeTicket(1)],
+      // Thứ tự như API: giờ Sự kiện giảm dần, rồi giờ mua tăng dần.
+      history: [
+        historyTicket(6, {
+          eventId: eventId(51),
+          orderCode: HISTORY_OTHER_CODE,
+          eventName: 'Workshop Làm nến thơm',
+          eventStartsAt: '2026-09-20T18:00:00+07:00',
+          eventEndsAt: '2026-09-20T21:00:00+07:00',
+          free: true,
+        }),
+        historyTicket(4, { seq: 1, count: 2 }),
+        historyTicket(5, { seq: 2, count: 2, attended: false }),
+        historyTicket(7, { orderCode: HISTORY_THIRD_CODE, purchasedAt: '2026-06-02T13:45:00.000Z' }),
+      ],
+    };
+    await page.goto('/tickets?tab=ended');
+    await expect(tab(page, 'Đã kết thúc')).toHaveAttribute('aria-selected', 'true');
+    const history = page.locator('[data-slot="my-tickets-history"]');
+    await expect(history.locator('[data-slot="ticket-event-card"]')).toHaveCount(2);
+    await expect(page.locator('[data-slot="my-tickets-active"]')).toHaveCount(0);
+    // Khu duy nhất của tab: tiêu đề "Lịch sử" chỉ cho trình đọc màn hình.
+    await expect(sectionHeadings(page)).toHaveText(['Lịch sử']);
+    await expect(sectionHeadings(page)).toHaveClass(/sr-only/);
+    const [candles, summer] = [eventCards(page).nth(0), eventCards(page).nth(1)];
+    await expect(candles).toHaveAttribute('data-event-id', eventId(51));
+    await expect(candles.getByRole('heading', { level: 3 })).toHaveText('Workshop Làm nến thơm');
+    await expect(candles.locator('[data-slot="ticket-event-time"]')).toHaveText('18:00 – 21:00 20/09/2026');
+    await expect(candles.locator('[data-slot="ticket-event-count"]')).toHaveText('1 Vé · 1 Đơn');
+    await expect(candles.locator('[data-slot="ticket-order-purchased"]')).toHaveText(
+      `Đăng ký lúc 08:00 01/06/2026 · Mã Đơn ${HISTORY_OTHER_CODE}`,
+    );
+
+    await expect(summer).toHaveAttribute('data-event-id', HISTORY_EVENT_ID);
+    await expect(summer.locator('[data-slot="ticket-event-time"]')).toHaveText('07:00 15/06 → 17:00 16/06/2026');
+    await expect(summer.locator('[data-slot="ticket-event-count"]')).toHaveText('3 Vé · 2 Đơn');
+    await expect(orderBlocks(summer)).toHaveCount(2);
+    const [first, second] = [orderBlocks(summer).nth(0), orderBlocks(summer).nth(1)];
+    await expect(first).toHaveAttribute('data-order-code', HISTORY_CODE);
+    await expect(first.locator('[data-slot="ticket-order-date"] > span')).toHaveText(['01', 'Th 6', '2026']);
+    await expect(first.locator('[data-slot="ticket-order-purchased"]')).toHaveText(
+      `Mua lúc 08:00 01/06/2026 · Mã Đơn ${HISTORY_CODE}`,
+    );
+    await expect(first.locator('[data-slot="ticket-row-tier"]')).toHaveText(['Đơn nam · Vé 1/2', 'Đơn nam · Vé 2/2']);
+    await expect(first.locator('[data-slot="ticket-row-attendance"]')).toHaveText(['Đã tham dự', 'Chưa check-in']);
+    // 13:45Z ngày 02/06 là 20:45 cùng ngày giờ Việt Nam.
+    await expect(second).toHaveAttribute('data-order-code', HISTORY_THIRD_CODE);
+    await expect(second.locator('[data-slot="ticket-order-date"] > span')).toHaveText(['02', 'Th 6', '2026']);
+    await expect(second.locator('[data-slot="ticket-order-purchased"]')).toHaveText(
+      `Mua lúc 20:45 02/06/2026 · Mã Đơn ${HISTORY_THIRD_CODE}`,
+    );
+    await expect(history.locator('[data-slot="status-badge"]')).toHaveCount(0);
+    await expect(history.locator('[data-slot="ticket-event-venue"]')).toHaveCount(0);
+    await expect(history.locator('[data-slot="ticket-event-live"]')).toHaveCount(0);
+    await expect(first.locator('[data-slot="ticket-row"]').first()).toHaveAttribute('href', `/tickets/${ticketId(4)}`);
+    await expect(first.locator('[data-slot="ticket-row"]').first()).toHaveAccessibleDescription('Giải Pickleball Mùa hè');
+
+    // Bấm tab: thay URL tại chỗ (không thêm mục lịch sử, không tải lại); tab mặc định không ghi ?tab.
+    const entries = await page.evaluate(() => window.history.length);
+    await tab(page, 'Sắp diễn ra').click();
+    await expect(page).toHaveURL(/\/tickets$/);
+    await expect(eventCards(page)).toHaveCount(1);
+    await tab(page, 'Đã kết thúc').click();
+    await expect(page).toHaveURL(/\/tickets\?tab=ended$/);
+    expect(await page.evaluate(() => window.history.length)).toBe(entries);
+    expect(api.lists.length).toBe(1);
+
+    // Mở Chi tiết Vé rồi Back → vẫn tab "Đã kết thúc".
+    await first.locator('[data-slot="ticket-row"]').first().click();
+    await page.waitForURL(`**/tickets/${ticketId(4)}`);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/tickets\?tab=ended$/);
+    await expect(tab(page, 'Đã kết thúc')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('[data-slot="my-tickets-history"] [data-slot="ticket-event-card"]')).toHaveCount(2);
+  });
+
+  test('chỉ có lịch sử → mặc định tab "Đã kết thúc" (URL không có ?tab); tab "Sắp diễn ra" rỗng → "Không có vé sắp diễn ra.", ghi ?tab=upcoming', async ({
+    page,
+  }) => {
+    const api = await mockMyTickets(page);
+    api.view = { ...emptyView(), history: [historyTicket(4)] };
+    await page.goto('/tickets');
+    await expect(tab(page, 'Đã kết thúc')).toHaveAttribute('aria-selected', 'true');
+    await expect(eventCards(page)).toHaveCount(1);
+    expect(new URL(page.url()).search).toBe('');
+
+    await tab(page, 'Sắp diễn ra').click();
+    await expect(page).toHaveURL(/\/tickets\?tab=upcoming$/);
+    const empty = page.locator('[data-slot="empty-state"]');
+    await expect(empty.getByText('Không có vé sắp diễn ra.', { exact: true })).toBeVisible();
+    await expect(empty.getByRole('button')).toHaveCount(0);
+    await expect(eventCards(page)).toHaveCount(0);
+  });
+
+  test('tab mặc định chốt lúc mở: chỉ có lịch sử, tải lại có thêm Đơn chờ → vẫn ở "Đã kết thúc"; bấm "Sắp diễn ra" thấy Đơn chờ', async ({
+    page,
+  }) => {
+    const api = await mockMyTickets(page);
+    api.view = { ...emptyView(), history: [historyTicket(4)] };
+    await page.goto('/tickets');
+    await expect(tab(page, 'Đã kết thúc')).toHaveAttribute('aria-selected', 'true');
+    const loads = api.lists.length;
+
+    api.view = { ...api.view, pending: [pendingOrder(PENDING_CODE)] };
+    await setVisibility(page, 'hidden');
+    await setVisibility(page, 'visible');
+    await expect.poll(() => api.lists.length).toBeGreaterThan(loads);
+    await page.waitForTimeout(300);
+    await expect(tab(page, 'Đã kết thúc')).toHaveAttribute('aria-selected', 'true');
+    await expect(eventCards(page)).toHaveCount(1);
+    expect(new URL(page.url()).search).toBe('');
+
+    await tab(page, 'Sắp diễn ra').click();
+    await expect(page).toHaveURL(/\/tickets\?tab=upcoming$/);
+    await expect(cards(page)).toHaveCount(1);
+  });
+
+  test('chỉ có Vé còn hiệu lực: ?tab lạ → tab mặc định, một khu (tiêu đề chỉ cho trình đọc màn hình); tab "Đã kết thúc" rỗng → "Chưa có Sự kiện nào kết thúc."', async ({
+    page,
+  }) => {
     const api = await mockMyTickets(page);
     api.view = { ...emptyView(), active: [activeTicket(1)] };
-    await page.goto('/tickets');
-    await expect(groupHeadings(page)).toHaveText(['Vé còn hiệu lực']);
+    await page.goto('/tickets?tab=lich-su');
+    await expect(tab(page, 'Sắp diễn ra')).toHaveAttribute('aria-selected', 'true');
+    expect(await sectionSlots(page)).toEqual(['my-tickets-active']);
+    await expect(sectionHeadings(page)).toHaveText(['Vé còn hiệu lực']);
+    await expect(sectionHeadings(page)).toHaveClass(/sr-only/);
     await expect(page.locator('[data-slot="my-tickets-pending"]')).toHaveCount(0);
+
+    await tab(page, 'Đã kết thúc').click();
+    await expect(page).toHaveURL(/\/tickets\?tab=ended$/);
+    await expect(page.locator('[data-slot="empty-state"]').getByText('Chưa có Sự kiện nào kết thúc.', { exact: true })).toBeVisible();
     await expect(page.locator('[data-slot="my-tickets-history"]')).toHaveCount(0);
   });
 
-  test('không có gì → empty-state "Bạn chưa có vé nào. Vé bạn mua sẽ hiện ở đây.", không nút', async ({ page }) => {
+  test('không có gì → empty-state "Bạn chưa có vé nào. Vé bạn mua sẽ hiện ở đây.", không tab, không nút', async ({ page }) => {
     await mockMyTickets(page);
     await page.goto('/tickets');
     const empty = page.locator('[data-slot="empty-state"]');
@@ -262,7 +581,104 @@ test.describe('Vé của tôi /tickets', () => {
     await expect(empty.getByText('Vé bạn mua sẽ hiện ở đây.', { exact: true })).toBeVisible();
     await expect(main(page).getByRole('button')).toHaveCount(0);
     await expect(main(page).getByRole('link')).toHaveCount(0);
-    await expect(groupHeadings(page)).toHaveCount(0);
+    await expect(page.getByRole('tablist')).toHaveCount(0);
+    await expect(sectionHeadings(page)).toHaveCount(0);
+  });
+
+  test('màn 320px: thẻ Sự kiện không cuộn ngang, không phần tử nào tràn khỏi thẻ (cả khối Đơn 0đ); tên Sự kiện dài xuống dòng, dòng giờ gọn vẫn một dòng', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    const api = await mockMyTickets(page);
+    const longEvent = {
+      ...EVENT,
+      name: 'Giải chạy bộ cộng đồng Hồ Gươm mùa thu 2026 vì trẻ em vùng cao',
+      startsAt: '2099-11-25T09:48:00+07:00',
+      endsAt: '2099-12-02T09:48:00+07:00',
+    };
+    api.view = {
+      ...emptyView(),
+      active: [
+        // Đơn 0đ: "Đăng ký lúc HH:mm · Mã Đơn" là dòng mua dài nhất.
+        activeTicket(3, {
+          event: longEvent,
+          orderCode: OTHER_CODE,
+          seq: 1,
+          count: 1,
+          free: true,
+          purchasedAt: '2026-11-29T17:30:00.000Z',
+        }),
+        activeTicket(1, { event: longEvent, status: 'checked_in', ticketTypeName: 'Vé đôi nam nữ hạng VIP khu A' }),
+        activeTicket(2, { event: longEvent }),
+      ],
+      pending: [pendingOrder(PENDING_CODE, { buyerStatus: 'under_review' })],
+    };
+    await page.goto('/tickets');
+    await expect(eventCards(page)).toHaveCount(1);
+    const card = eventCards(page).first();
+    await expect(orderBlocks(card)).toHaveCount(2);
+    await expect(card.locator('[data-slot="ticket-row"]')).toHaveCount(3);
+    await expect(card.locator('[data-slot="ticket-event-count"]')).toHaveText('3 Vé · 2 Đơn');
+    await expect(orderBlocks(card).first().locator('[data-slot="ticket-order-purchased"]')).toHaveText(
+      `Đăng ký lúc 00:30 30/11/2026 · Mã Đơn ${OTHER_CODE}`,
+    );
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBe(0);
+    const box = (await card.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(320);
+    const lines = (locator: Locator) =>
+      locator.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
+    expect(await lines(card.getByRole('heading', { level: 3 }))).toBeGreaterThanOrEqual(2);
+    await expect(card.locator('[data-slot="ticket-event-time"]')).toHaveText('09:48 25/11 → 09:48 02/12/2099');
+    expect(await lines(card.locator('[data-slot="ticket-event-time"]'))).toBe(1);
+    // Không phần tử nào tràn ra ngoài thẻ, cũng không tràn khỏi khối Đơn chứa nó.
+    const outside = await card.evaluate((el) => {
+      const escapes = (box: Element) => {
+        const right = box.getBoundingClientRect().right;
+        return [...box.querySelectorAll('*')].filter((child) => child.getBoundingClientRect().right > right + 0.5);
+      };
+      return [el, ...el.querySelectorAll('[data-slot="ticket-order"]')].flatMap(escapes).length;
+    });
+    expect(outside).toBe(0);
+  });
+
+  test('theme tối: khối Đơn có nền khác nền thẻ; chữ trên khối Đơn đủ tương phản (≥ 4.5:1)', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'dark' });
+    const api = await mockMyTickets(page);
+    api.view = { ...emptyView(), active: [activeTicket(1), activeTicket(2)] };
+    await page.goto('/tickets');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    const card = eventCards(page).first();
+    const block = orderBlocks(card).first();
+    await expect(block).toBeVisible();
+    const colors = await block.evaluate((el) => {
+      const rgb = (value: string) => (value.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
+      const luminance = (value: string) => {
+        const [r = 0, g = 0, b = 0] = rgb(value).map((c) => {
+          const s = c / 255;
+          return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const contrast = (a: string, b: string) => {
+        const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m) as [number, number];
+        return (x + 0.05) / (y + 0.05);
+      };
+      const background = getComputedStyle(el).backgroundColor;
+      const cardBackground = getComputedStyle(el.closest('[data-slot="ticket-event-card"]')!).backgroundColor;
+      const textOf = (selector: string) => getComputedStyle(el.querySelector(selector)!).color;
+      return {
+        background,
+        cardBackground,
+        purchased: contrast(textOf('[data-slot="ticket-order-purchased"]'), background),
+        code: contrast(textOf('[data-slot="ticket-order-code"]'), background),
+        tier: contrast(textOf('[data-slot="ticket-row-tier"]'), background),
+      };
+    });
+    expect(colors.background).not.toBe(colors.cardBackground);
+    expect(colors.background).not.toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
+    for (const ratio of [colors.purchased, colors.code, colors.tier]) expect(ratio).toBeGreaterThanOrEqual(4.5);
   });
 
   test('order-card chờ thanh toán: đếm theo serverNow (không theo đồng hồ máy), "Tiếp tục thanh toán" → Trang Đơn; về 0 → "Đang xác nhận thanh toán", vẫn ở nhóm', async ({
@@ -425,7 +841,7 @@ test.describe('Vé của tôi /tickets', () => {
     await expect(page.getByText('Chưa tải được Vé của bạn')).toHaveCount(0);
   });
 
-  test('tín hiệu SSE → tải lại: thẻ Đơn rời nhóm, Vé hiện mà không tải lại trang; tập mã Đơn đổi → mở lại stream', async ({
+  test('tín hiệu SSE → tải lại: thẻ Đơn chờ rời đi, thẻ Vé hiện ở tab "Sắp diễn ra" mà không tải lại trang; tập mã Đơn đổi → mở lại stream', async ({
     page,
   }) => {
     const sse = await fakeEventSource(page);
@@ -459,6 +875,13 @@ test.describe('Vé của tôi /tickets', () => {
     await expect(cards(page)).toHaveCount(0, { timeout: 1_500 });
     expect(Date.now() - sent).toBeLessThan(1_500);
     await expect(page.locator('[data-slot="my-tickets-pending"]')).toHaveCount(0);
+    // Vé của Đơn vừa trả hiện ở tab "Sắp diễn ra" (vẫn đang mở): cùng Sự kiện nên vào thẻ có sẵn, thêm một khối Đơn hai
+    // dòng Vé.
+    await expect(tab(page, 'Sắp diễn ra')).toHaveAttribute('aria-selected', 'true');
+    await expect(eventCards(page)).toHaveCount(1);
+    await expect(orderBlocks(page)).toHaveCount(2);
+    await expect(eventCards(page).locator('[data-slot="ticket-event-count"]')).toHaveText('3 Vé · 2 Đơn');
+    await expect(page.locator(`[data-slot="ticket-order"][data-order-code="${PENDING_CODE}"] [data-slot="ticket-row"]`)).toHaveCount(2);
     await expect(rows(page)).toHaveCount(3);
     // Mã Đơn chờ chuyển sang nhóm Vé: tập mã Đơn không đổi, không mở lại stream.
     await page.waitForTimeout(300);

@@ -1310,6 +1310,7 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   summary: Unit test web `apps/web/test/dependency-rules.test.ts` › "mã nguồn thật không vi phạm" chập chờn: chạy dependency-cruiser bằng process con trong hạn mặc định 5 giây của Vitest, nên quá hạn khi máy đang bận (vd. build web và e2e chạy cùng lúc). Sửa: đặt `testTimeout` riêng cho ca này (vd. 30 giây) như các test gọi process con khác.
   evidence: Kiểm chứng 5.6 (25/11/2026): chạy `pnpm --filter @tickee/web test` 3 lần trong lúc build web và e2e chạy nền, fail 1 lần với "Test timed out in 5000ms" ở `dependency-rules.test.ts:16`; hai lần còn lại 469/469. `pnpm lint:deps` (cùng luật) pass. Story 5.6 không chạm file này; test có từ 4.7-f (`60e42df`).
   story: E2-8
+- Gặp lại (30/11/2026, spec Vé của tôi: ngày mua và giao diện): `pnpm --filter @tickee/web test` lúc build web + e2e `my-tickets.spec.ts` chạy nền, fail 1 lần ở `dependency-rules.test.ts:16` (578/579; không giữ được câu lỗi); chạy lại riêng file và cả bộ, không sửa code: xanh cả hai lần (579/579). Commit chạm file test lần cuối vẫn là `60e42df`.
 
 ## Deferred from: code review of spec-5-7-theo-doi-check-in-realtime.md (2026-11-25)
 
@@ -1538,3 +1539,10 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   summary: Thẻ "Cấu hình trên Tingee" (`apps/web/app/(dashboard)/btc/[orgId]/tai-khoan-nhan-tien/linked-view.tsx:296-345`) không dặn BTC chỉ gắn URL IPN cho Payment Gateway, không gắn cho kênh "QR code" (biến động số dư). Api giờ ACK webhook `balance-change` và chỉ log info, nên BTC gắn nhầm sẽ không thấy gì, trong khi có thể bị trừ Token thêm cho mỗi giao dịch (medium nếu Tingee trừ Token cho webhook này, chưa kiểm). Nếu đúng: thêm câu dặn vào thẻ và cập nhật `apps/web/e2e/payout-account.spec.ts:643-656`.
   evidence: Review build balance-change (30/11/2026), Triage #1 (BH; maybe-false). UAT 30/11: mỗi thanh toán sinh hai webhook cùng mã giao dịch (`payment-link` và `balance-change`). Cách chốt: so số Token của merchant UAT trước và sau một thanh toán khi URL gắn cho cả hai kênh, rồi khi chỉ gắn cho Payment Gateway, hoặc hỏi Tingee.
   story: E3-3
+
+## Deferred from: code review of spec-ve-cua-toi-the-su-kien-ngay-mua.md (2026-11-30)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-ve-cua-toi-the-su-kien-ngay-mua.md`
+  summary: Thẻ lịch sử ở "Vé của tôi" (tab "Đã kết thúc", `apps/web/components/tickee/ticket-event-card.tsx`) không phân biệt Sự kiện đã hủy với Sự kiện đã diễn ra: in khoảng giờ dự kiến và mọi dòng "Chưa check-in". Cần trạng thái Sự kiện (hoặc Vé `cancelled`) trong `MyTicketHistoryItem` để thẻ ghi "Sự kiện đã hủy" hay badge "Đã hủy".
+  evidence: Review build thẻ theo Sự kiện (30/11/2026), Triage #14 (BH, medium). Có từ trước: `MyTicketHistoryItem` chưa bao giờ mang trạng thái; dòng lịch sử của spec 3.9 cũng chỉ ghi "ngày · Chưa check-in". Chi tiết Vé đã ghi "Sự kiện đã hủy" (`MyTicketDetail.eventCancelled`).
+  story: 7.5
