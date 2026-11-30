@@ -148,6 +148,7 @@ Bố cục thẻ (375px):
   `purchasedAt` tăng dần trước mã Đơn (cả `active` và `history`).
 - Kiểm thủ công: chưa mở được với dữ liệu local thật (cần đăng nhập Người mua); đã chụp màn bằng Playwright với API giả
   dựng lại cảnh "TESST" (5 Vé, 4 Đơn, Đơn chờ, lịch sử) ở 375px và 320px, sáng và tối.
+- Kiểm thủ công (30/11/2026): Mở `/tickets` với dữ liệu local (Sự kiện "TESST", 5 Vé ở 4 Đơn): 4 thẻ Đơn, ngày mua 30/11/2026, chip "Đang diễn ra"; sáng và tối; 375px — đạt. Agent kiểm trên dev server local (localhost:3000) bằng trình duyệt của app, đăng nhập OTP qua Mailpit, Mason nhập mã xác thực hai lớp: 4 thẻ TK2TFD2YYJ, TKGWBSS6PX (2 dòng Vé), TKJTMAEK6Y, TKNEZ82FBB theo giờ mua 12:23, 12:30, 12:43, 12:53 30/11/2026 (khớp `orders.paid_at`), dòng giờ "Thứ tư, 25/11/2026 · 09:48 – Thứ tư, 02/12/2026 · 09:48", chip "Đang diễn ra" cả 4 thẻ; giao diện tối 456px và sáng 375px không cuộn ngang; tab "Đã kết thúc" ghi `?tab=ended`, hiện "Chưa có Sự kiện nào kết thúc.".
 
 ## Spec Change Log
 
