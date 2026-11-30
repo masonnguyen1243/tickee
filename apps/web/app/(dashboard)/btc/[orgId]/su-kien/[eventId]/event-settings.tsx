@@ -30,6 +30,7 @@ import {
   unhideEvent,
   updateEvent,
 } from '@/lib/event/api';
+import { EventFreeze, eventFreezeOf, isLockError, lockReasonOf } from '@/lib/event/lock';
 import { useEventImage } from '@/lib/event/use-event-image';
 
 import {
@@ -43,6 +44,7 @@ import {
   type EventInfoValues,
 } from '../event-info-form';
 import { EVENT_STATUS_STALE_MESSAGE, isEventEnded } from '../event-status';
+import { ActionWithReason } from './action-with-reason';
 import { CancelEventSection } from './cancel-event-section';
 import { GoogleSheetsSection } from './google-sheets-section';
 import { useEventSaved } from './use-event-saved';
@@ -68,6 +70,11 @@ import { useEventSaved } from './use-event-saved';
  * Story 6.4: mục "Google Sheets" (`google-sheets-section.tsx`) dưới "Trạng thái bán".
  *
  * Story 7.1: khu "Hủy Sự kiện" (`cancel-event-section.tsx`) cuối tab, chỉ khi Sự kiện `published`/`hidden`.
+ *
+ * Story 7.4-b: Sự kiện bị Quản trị Tingee khóa hoặc thuộc BTC bị khóa (`eventFreezeOf`; đã hủy giữ giao diện của 7.1)
+ * → form thông tin chỉ đọc kèm banner nêu lý do; Ẩn, Hiện lại, Kết thúc và "Hủy Sự kiện" tắt, mỗi nút có dòng lý do nối
+ * bằng `aria-describedby`. Lệnh ghi nhận `409 EVENT_LOCKED`/`ORGANIZATION_LOCKED` (trang còn dữ liệu cũ) → toast câu
+ * của api và tải lại Sự kiện.
  */
 
 const NOT_STARTED_REASON = 'Sự kiện chưa bắt đầu — dùng Ẩn để dừng nhận Đơn.';
@@ -78,10 +85,14 @@ const NOT_STARTED_REASON_HIDDEN = 'Sự kiện chưa bắt đầu.';
 // Thông tin Sự kiện
 // ---------------------------------------------------------------------------------------------------------------
 
-/** Lỗi lưu có chỗ báo riêng: lỗi tại từng ô (`VALIDATION_FAILED`), toast + tải lại (`EVENT_CANCELLED`), nơi khác. */
+/**
+ * Lỗi lưu có chỗ báo riêng: lỗi tại từng ô (`VALIDATION_FAILED`), toast + tải lại (`EVENT_CANCELLED`, `EVENT_LOCKED`,
+ * `ORGANIZATION_LOCKED`), nơi khác.
+ */
 const saveErrorShownElsewhere = (error: unknown) =>
   hasErrorCode(error, ErrorCode.VALIDATION_FAILED) ||
   hasErrorCode(error, ErrorCode.EVENT_CANCELLED) ||
+  isLockError(error) ||
   handledElsewhere(error);
 
 /** Câu báo trong `Dialog` khi server từ chối dữ liệu: lỗi tại ô nằm sau `Dialog`. */
@@ -96,7 +107,10 @@ function InfoForm({ orgId, event }: { orgId: string; event: EventDetail }) {
   const [values, setValues] = useState<EventInfoValues>(() => valuesOf(event));
   const [errors, setErrors] = useState<EventInfoErrors>({});
   const [notice, setNotice] = useState<PendingNotice | null>(null);
-  const cancelled = event.status === 'cancelled';
+  const freeze = eventFreezeOf(event);
+  const cancelled = freeze === EventFreeze.CANCELLED;
+  const lockReason = lockReasonOf(freeze);
+  const readOnly = freeze !== null;
   const image = useEventImage({
     orgId,
     initialKey: event.imageKey,
@@ -118,6 +132,11 @@ function InfoForm({ orgId, event }: { orgId: string; event: EventDetail }) {
         setNotice(null);
         toast.info('Sự kiện đã hủy, không sửa được. Đã tải lại Sự kiện.');
         cache.reload(event.id);
+      } else if (isLockError(error)) {
+        // Sự kiện hay BTC vừa bị khóa: câu của api, form chuyển chỉ đọc khi Sự kiện tải lại.
+        setNotice(null);
+        toast.info(messageOf(error));
+        cache.reload(event.id);
       }
     },
   });
@@ -137,7 +156,7 @@ function InfoForm({ orgId, event }: { orgId: string; event: EventDetail }) {
 
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (busy || cancelled) return;
+    if (busy || readOnly) return;
     const parsed = EventDraftInput.safeParse(inputOf(values, image.key));
     save.reset();
     count.reset();
@@ -160,7 +179,11 @@ function InfoForm({ orgId, event }: { orgId: string; event: EventDetail }) {
   // Lỗi của lần lưu từ `Dialog` hiện trong `Dialog`; đóng `Dialog` thì xóa lỗi đó.
   const failure = notice ? null : (saveFailure ?? countFailure);
   const dialogFailure =
-    notice && save.error && !hasErrorCode(save.error, ErrorCode.EVENT_CANCELLED) && !handledElsewhere(save.error)
+    notice &&
+    save.error &&
+    !hasErrorCode(save.error, ErrorCode.EVENT_CANCELLED) &&
+    !isLockError(save.error) &&
+    !handledElsewhere(save.error)
       ? hasErrorCode(save.error, ErrorCode.VALIDATION_FAILED)
         ? INVALID_IN_DIALOG
         : messageOf(save.error)
@@ -173,12 +196,12 @@ function InfoForm({ orgId, event }: { orgId: string; event: EventDetail }) {
           values={values}
           errors={errors}
           onChange={update}
-          readOnly={cancelled}
+          readOnly={readOnly}
           image={
             <EventImagePicker
               {...image.controls}
               error={errors.imageKey ?? image.controls.error}
-              readOnly={cancelled}
+              readOnly={readOnly}
               // Đang đếm Người mua hoặc đang lưu: body đã chốt `imageKey`, đổi ảnh lúc này sẽ lệch với thứ được lưu.
               disabled={save.isPending || count.isPending}
             />
@@ -191,10 +214,12 @@ function InfoForm({ orgId, event }: { orgId: string; event: EventDetail }) {
                 title="Sự kiện đã hủy"
                 description="Thông tin chỉ để xem, không sửa được nữa."
               />
+            ) : lockReason ? (
+              <StatusBanner tone="neutral" title={lockReason} description="Thông tin chỉ để xem." />
             ) : null
           }
           footer={
-            cancelled ? null : (
+            readOnly ? null : (
               <div className="flex flex-col gap-stack">
                 {failure ? (
                   <StatusBanner
@@ -292,6 +317,11 @@ function StatusActions({ orgId, event, titleId }: { orgId: string; event: EventD
         setConfirmEnd(null);
         toast.info(EVENT_STATUS_STALE_MESSAGE);
         cache.reload(event.id);
+      } else if (isLockError(error)) {
+        // Sự kiện hay BTC vừa bị khóa: câu của api, các nút chuyển tắt khi Sự kiện tải lại.
+        setConfirmEnd(null);
+        toast.info(messageOf(error));
+        cache.reload(event.id);
       }
     },
   });
@@ -306,12 +336,17 @@ function StatusActions({ orgId, event, titleId }: { orgId: string; event: EventD
   });
   const busy = change.isPending || count.isPending;
 
-  const failure = change.error && !isStale(change.error) && !handledElsewhere(change.error) ? change.error : null;
+  const failure =
+    change.error && !isStale(change.error) && !isLockError(change.error) && !handledElsewhere(change.error)
+      ? change.error
+      : null;
   const countFailure = count.error && !handledElsewhere(count.error) ? count.error : null;
   const pending = change.isPending ? change.variables : null;
+  /** Sự kiện hay BTC bị khóa (Story 7.4-b): Ẩn, Hiện lại, Kết thúc tắt kèm lý do. Đã hủy không tới nhánh có nút. */
+  const lockReason = lockReasonOf(eventFreezeOf(event));
   /** Ẩn / Hiện lại: lỗi đếm của lần bấm "Kết thúc" trước đó không còn đúng chỗ. */
   const changeStatus = (action: 'hide' | 'unhide') => {
-    if (busy) return;
+    if (busy || lockReason) return;
     count.reset();
     change.mutate(action);
   };
@@ -320,9 +355,22 @@ function StatusActions({ orgId, event, titleId }: { orgId: string; event: EventD
   const ended = isEventEnded(event, now);
   const started = new Date(event.startsAt).getTime() <= now;
   const onSale = event.status === 'published' || event.status === 'hidden';
+  /** Lý do tắt "Kết thúc": bị khóa trước, rồi chưa bắt đầu. */
+  const endReason =
+    lockReason ?? (started ? null : event.status === 'hidden' ? NOT_STARTED_REASON_HIDDEN : NOT_STARTED_REASON);
 
   let body;
-  if (event.status === 'draft') {
+  if (event.status === 'draft' && lockReason) {
+    // BTC bị khóa (Story 7.4-b): không mời mở bán; wizard chỉ đọc.
+    body = (
+      <p className="text-body text-muted-foreground" data-slot="event-setup-locked">
+        {lockReason}{' '}
+        <Link href={eventPath(orgId, event.id, 'thiet-lap')} className="text-brand-text underline-offset-4 hover:underline">
+          Xem thiết lập
+        </Link>
+      </p>
+    );
+  } else if (event.status === 'draft') {
     body = (
       <p className="text-body text-muted-foreground">
         Sự kiện chưa mở bán.{' '}
@@ -348,49 +396,57 @@ function StatusActions({ orgId, event, titleId }: { orgId: string; event: EventD
             <p className="text-body">
               Sự kiện đang ẩn: link vẫn mở được, trang hiện “Sự kiện tạm dừng nhận Đơn”.
             </p>
-            <div>
-              <Button
-                type="button"
-                variant="secondary"
-                loading={pending === 'unhide'}
-                onClick={() => changeStatus('unhide')}
-              >
-                Hiện lại
-              </Button>
-            </div>
+            <ActionWithReason reason={lockReason}>
+              {(reasonId) => (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  loading={pending === 'unhide'}
+                  disabled={lockReason !== null}
+                  aria-describedby={reasonId}
+                  onClick={() => changeStatus('unhide')}
+                >
+                  Hiện lại
+                </Button>
+              )}
+            </ActionWithReason>
           </div>
         ) : (
           <div className="flex flex-col gap-stack">
             <p className="text-body">Ẩn để tạm dừng nhận Đơn mới. Link vẫn mở được; hiện lại lúc nào cũng được.</p>
-            <div>
-              <Button
-                type="button"
-                variant="secondary"
-                loading={pending === 'hide'}
-                onClick={() => changeStatus('hide')}
-              >
-                Ẩn Sự kiện
-              </Button>
-            </div>
+            <ActionWithReason reason={lockReason}>
+              {(reasonId) => (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  loading={pending === 'hide'}
+                  disabled={lockReason !== null}
+                  aria-describedby={reasonId}
+                  onClick={() => changeStatus('hide')}
+                >
+                  Ẩn Sự kiện
+                </Button>
+              )}
+            </ActionWithReason>
           </div>
         )}
 
         <div className="flex flex-col gap-stack">
           <p className="text-body">{END_HINT}</p>
-          {!started ? (
+          {endReason ? (
             <p id={reasonId} className="text-meta text-muted-foreground">
-              {event.status === 'hidden' ? NOT_STARTED_REASON_HIDDEN : NOT_STARTED_REASON}
+              {endReason}
             </p>
           ) : null}
           <div>
             <Button
               type="button"
               variant="destructive"
-              disabled={!started}
-              aria-describedby={!started ? reasonId : undefined}
+              disabled={endReason !== null}
+              aria-describedby={endReason ? reasonId : undefined}
               loading={count.isPending}
               onClick={() => {
-                if (busy) return;
+                if (busy || endReason) return;
                 // Lỗi của Ẩn/Hiện lại trước đó không hiện trong Dialog.
                 change.reset();
                 count.mutate();
@@ -456,13 +512,24 @@ function StatusActions({ orgId, event, titleId }: { orgId: string; event: EventD
 export function EventSettings({ orgId, event }: { orgId: string; event: EventDetail }) {
   const statusTitleId = useId();
   const cancellable = event.status === 'published' || event.status === 'hidden';
+  const freeze = eventFreezeOf(event);
   return (
     <div className="flex min-w-0 flex-col gap-section" data-slot="event-settings">
-      {/* `key` theo cờ đã hủy: Sự kiện thành đã hủy (tải lại sau 409) thì nạp lại giá trị server vào form chỉ đọc. */}
-      <InfoForm key={event.status === 'cancelled' ? 'cancelled' : 'editable'} orgId={orgId} event={event} />
+      {/*
+       * `key` theo lý do đóng băng: Sự kiện thành đã hủy hay bị khóa (tải lại sau 409 hoặc tín hiệu cấp BTC), hoặc được mở
+       * khóa, thì nạp lại giá trị server vào form (không giữ chỉnh sửa chưa lưu được).
+       */}
+      <InfoForm key={freeze ?? 'editable'} orgId={orgId} event={event} />
       <StatusActions orgId={orgId} event={event} titleId={statusTitleId} />
       <GoogleSheetsSection orgId={orgId} eventId={event.id} />
-      {cancellable ? <CancelEventSection orgId={orgId} event={event} focusTargetId={statusTitleId} /> : null}
+      {cancellable ? (
+        <CancelEventSection
+          orgId={orgId}
+          event={event}
+          focusTargetId={statusTitleId}
+          disabledReason={lockReasonOf(freeze)}
+        />
+      ) : null}
     </div>
   );
 }

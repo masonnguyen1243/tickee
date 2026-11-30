@@ -12,6 +12,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { handledElsewhere } from '@/lib/api/handled-elsewhere';
 import { messageOf } from '@/lib/api/message-of';
 import { fetchTicketTypes, ticketTypesQueryKey } from '@/lib/event/api';
+import { readOnlyReasonOf } from '@/lib/event/lock';
 
 import { OrderLimitField } from './order-limit-field';
 import { DeleteDialog, TicketTypeForm } from './ticket-type-dialogs';
@@ -37,7 +38,7 @@ function saleWindowText(t: TicketTypeDetail): string {
   return `Bán ${start} ${end}`;
 }
 
-/** Một hàng Hạng vé; `actions` = `false` (Sự kiện đã hủy) thì không có "Sửa", "Xóa". */
+/** Một hàng Hạng vé; `actions` = `false` (Sự kiện không sửa được) thì không có "Sửa", "Xóa". */
 function TicketTypeRow({
   ticketType: t,
   actions,
@@ -91,23 +92,15 @@ function ListSkeleton() {
 
 type Editing = { kind: 'new' } | { kind: 'edit'; ticketType: TicketTypeDetail } | null;
 
-/** Banner của tab "Hạng vé" khi Sự kiện đã hủy (Story 7.1). */
-const CANCELLED_READ_ONLY = 'Sự kiện đã hủy, không sửa được Hạng vé.';
-
 /**
- * Trình sửa Hạng vé của một Sự kiện, kèm ô "Giới hạn Vé/Đơn". `readOnly` (tab "Hạng vé" của Sự kiện đã hủy, Story 7.1):
- * banner `CANCELLED_READ_ONLY`, không có "Thêm Hạng vé", "Sửa", "Xóa"; ô giới hạn và nút "Lưu" của nó bị tắt. `Dialog`
- * đang mở lúc Sự kiện thành đã hủy (409 `EVENT_CANCELLED` trên trang cũ) vẫn mở, giữ banner lỗi câu của api.
+ * Trình sửa Hạng vé của một Sự kiện, kèm ô "Giới hạn Vé/Đơn". Sự kiện không sửa được (`readOnlyReasonOf`: đã hủy, Story
+ * 7.1; Sự kiện hoặc BTC bị khóa, Story 7.4-b), ở tab "Hạng vé" lẫn wizard bước 2: banner nêu lý do, không có "Thêm Hạng
+ * vé", "Sửa", "Xóa"; ô giới hạn và nút "Lưu" của nó bị tắt. `Dialog` đang mở lúc Sự kiện thành chỉ đọc (409
+ * `EVENT_CANCELLED`/`EVENT_LOCKED`/`ORGANIZATION_LOCKED` trên trang cũ) vẫn mở, giữ banner lỗi câu của api.
  */
-export function TicketTypesEditor({
-  orgId,
-  event,
-  readOnly = false,
-}: {
-  orgId: string;
-  event: EventDetail;
-  readOnly?: boolean;
-}) {
+export function TicketTypesEditor({ orgId, event }: { orgId: string; event: EventDetail }) {
+  const readOnlyReason = readOnlyReasonOf(event, 'ticket-types');
+  const readOnly = readOnlyReason !== null;
   const titleId = useId();
   const [editing, setEditing] = useState<Editing>(null);
   const [deleting, setDeleting] = useState<TicketTypeDetail | null>(null);
@@ -167,7 +160,7 @@ export function TicketTypesEditor({
       data-slot="ticket-types-editor"
       data-read-only={readOnly ? 'true' : undefined}
     >
-      {readOnly ? <StatusBanner tone="neutral" title={CANCELLED_READ_ONLY} className="lg:col-span-2" /> : null}
+      {readOnlyReason ? <StatusBanner tone="neutral" title={readOnlyReason} className="lg:col-span-2" /> : null}
       <section
         aria-labelledby={titleId}
         className="flex min-w-0 flex-col gap-stack rounded-lg bg-card p-card-padding shadow-card"
@@ -191,7 +184,7 @@ export function TicketTypesEditor({
         {body}
       </section>
 
-      <OrderLimitField orgId={orgId} event={event} readOnly={readOnly} />
+      <OrderLimitField orgId={orgId} event={event} />
 
       <Dialog open={editing !== null} onOpenChange={(open) => !open && closeForm()}>
         <DialogContent>

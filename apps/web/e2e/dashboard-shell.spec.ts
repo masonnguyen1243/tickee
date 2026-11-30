@@ -3,7 +3,7 @@ import type { Locator, Page } from '@playwright/test';
 import { checkinEvent, mockCheckinApi } from './checkin-mock';
 import { expect, test } from './fixtures';
 import { apiError, EMAIL, me, mockIdentityApi, unauthenticated, USER_ID, type Handler } from './identity-mock';
-import { mockOrganizerApi, organization, ORG_ID, OTHER_ORG_ID } from './organizer-mock';
+import { mockOrganizerApi, organization, ORG_ID, OTHER_ORG_ID, statusNotice } from './organizer-mock';
 
 /*
  * Khung dashboard `/btc/[orgId]` (Story 2.1 phần B, UX-DR34) với API giả. Project Playwright là điện thoại 375px;
@@ -28,10 +28,14 @@ const OWNER_SIDEBAR: [string, string][] = [
 
 type Role = 'owner' | 'admin';
 
-async function openDashboard(page: Page, { role = 'owner' as Role, path = base, orgOverrides = {} } = {}) {
+async function openDashboard(
+  page: Page,
+  { role = 'owner' as Role, path = base, orgOverrides = {}, notices = [] as unknown[] } = {},
+) {
   await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED) });
   const calls = await mockOrganizerApi(page, {
     [`GET /orgs/${ORG_ID}`]: () => organization({ role, ...orgOverrides }),
+    [`GET /orgs/${ORG_ID}/notices`]: () => ({ status: 200, body: notices }),
     [`GET /orgs/${OTHER_ORG_ID}`]: () => organization({ id: OTHER_ORG_ID, name: OTHER_NAME, role: 'admin' }),
     [`GET /orgs/${ORG_ID}/payout-account`]: () => ({
       status: 200,
@@ -697,4 +701,23 @@ test('320px không cuộn ngang: trang Sự kiện, Sheet "Thêm" + switcher, tr
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   }
+});
+
+test('BTC bị khóa (Story 7.4-b): "Tạo Sự kiện" ở empty state tắt kèm lý do, không sang wizard; 320px không cuộn ngang', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await openDashboard(page, {
+    notices: [statusNotice('ORGANIZATION_LOCKED', { data: { reason: 'Nhiều báo cáo lừa đảo' } })],
+  });
+  await expect(page.getByText('Chưa có Sự kiện nào.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Tạo Sự kiện' })).toHaveCount(0);
+  const create = page.getByRole('button', { name: 'Tạo Sự kiện' });
+  await expect(create).toBeDisabled();
+  const reason = page.getByText('BTC đang bị Tingee khóa nên không tạo hay thay đổi được Sự kiện.');
+  await expect(reason).toBeVisible();
+  await expect(create).toHaveAttribute('aria-describedby', (await reason.getAttribute('id'))!);
+  await create.click({ force: true });
+  expect(new URL(page.url()).pathname).toBe(base);
+  expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
 });

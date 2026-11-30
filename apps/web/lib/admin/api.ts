@@ -22,6 +22,12 @@ export const closedBetaQueueQueryKey = (status: ClosedBetaStatus) => [...CLOSED_
 export const SUSPENDED_PAYMENT_SERVICES_QUERY_KEY = [...ADMIN_QUERY_KEY, 'payment-service', 'suspended'] as const;
 /** Tab "Dead-letter": job pg-boss hết retry (Story 4.6-d). */
 export const DEAD_LETTER_JOBS_QUERY_KEY = [...ADMIN_QUERY_KEY, 'dead-letters'] as const;
+/**
+ * Gốc khóa của mục Báo cáo (Story 7.4-b): danh sách nhóm (tab "Báo cáo") và chi tiết một nhóm (`/admin/bao-cao/:eventId`)
+ * nằm dưới khóa này (khóa con ở `lib/admin/moderation.ts`), và dưới `ADMIN_QUERY_KEY`: một lệnh invalidate sau thao tác
+ * khóa, mở khóa hay đóng báo cáo tải lại cả chi tiết lẫn danh sách.
+ */
+export const EVENT_REPORTS_QUERY_KEY = [...ADMIN_QUERY_KEY, 'event-reports'] as const;
 
 /** `GET /v1/admin/organizations?closedBeta=…` (mỗi lần gọi api ghi một dòng audit `platform_admin.read`). */
 export const fetchClosedBetaQueue = (status: ClosedBetaStatus, signal?: AbortSignal) =>

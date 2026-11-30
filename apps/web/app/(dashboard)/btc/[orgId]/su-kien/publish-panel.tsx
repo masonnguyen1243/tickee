@@ -32,6 +32,7 @@ import {
   fetchPublishReadiness,
   publishEvent,
 } from '@/lib/event/api';
+import { isLockError } from '@/lib/event/lock';
 import { refreshEventSaleStatus } from '@/lib/event/sale-status';
 import { fetchStatusNotices, statusNoticesQueryKey } from '@/lib/reporting/api';
 import { statusNoticeContent } from '@/lib/reporting/status-notices';
@@ -45,6 +46,11 @@ import { PublicEventLink } from './public-event-link';
  * lại khi mở bán, nên 409 `EVENT_NOT_READY` thì báo lỗi và tải lại danh sách. Mở bán xong (hoặc Sự kiện đã `published`)
  * thì hiện link công khai `{origin}/e/{slug}` và "Sao chép link". Sau mở bán và sau 409, focus chuyển sang tiêu đề của
  * panel để bàn phím không rơi về đầu trang.
+ *
+ * Story 7.4-b: Sự kiện không sửa được (`frozenReason`: đã hủy, Sự kiện hoặc BTC bị khóa) → không có "Mở bán" và danh
+ * sách điều kiện, chỉ lý do (kèm link công khai khi Sự kiện đã rời nháp). Mở bán nhận `409 ORGANIZATION_LOCKED` (BTC
+ * vừa bị khóa, trang còn dữ liệu cũ) → toast câu của api, tải lại Sự kiện; panel chuyển sang lý do và focus tiêu đề "Mở
+ * bán" của nó (kể cả khi wizard mount lại theo lý do đóng băng: cờ `focusOnFrozen` của nơi gọi sống qua lần mount lại).
  */
 
 /** Lối sửa của một điều kiện: về một bước của wizard, sang một trang khác, hoặc không có (chỉ hướng dẫn). */
@@ -123,11 +129,18 @@ function useFocusOnMount(ref: RefObject<HTMLElement | null>, enabled: boolean) {
 type PublishPanelProps = {
   orgId: string;
   event: EventDetail;
+  /** Lý do Sự kiện không sửa được (Story 7.4-b); có thì panel chỉ nêu lý do, không mở bán. */
+  frozenReason?: string | null;
+  /**
+   * Cờ của nơi gọi (sống qua lần wizard mount lại): đặt `true` khi "Mở bán" nhận lỗi khóa; panel lý do mount sau đó focus
+   * tiêu đề rồi xóa cờ.
+   */
+  focusOnFrozen?: RefObject<boolean>;
   /** Chuyển wizard sang bước `step` (0 = Thông tin); dữ liệu đang nhập giữ nguyên. */
   onGoToStep: (step: number) => void;
 };
 
-export function PublishPanel({ orgId, event, onGoToStep }: PublishPanelProps) {
+export function PublishPanel({ orgId, event, frozenReason = null, focusOnFrozen, onGoToStep }: PublishPanelProps) {
   const titleId = useId();
   const reasonId = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -144,13 +157,13 @@ export function PublishPanel({ orgId, event, onGoToStep }: PublishPanelProps) {
     // Điều kiện đổi theo bước 1–2 và trang khác (Closed Beta, tài khoản nhận tiền): mỗi lần vào bước 4 đều tải lại.
     staleTime: 0,
     refetchOnMount: 'always',
-    enabled: isDraft,
+    enabled: isDraft && frozenReason === null,
   });
   // Cùng khóa với dải banner của dashboard (thường đã có sẵn trong cache): chỉ dùng để chọn câu Closed Beta.
   const notices = useQuery({
     queryKey: statusNoticesQueryKey(orgId),
     queryFn: ({ signal }) => fetchStatusNotices(orgId, signal),
-    enabled: isDraft,
+    enabled: isDraft && frozenReason === null,
   });
   const copyContext: CopyContext = {
     role: organization.role,
@@ -180,10 +193,28 @@ export function PublishPanel({ orgId, event, onGoToStep }: PublishPanelProps) {
         void queryClient.invalidateQueries({ queryKey: eventQueryKey(orgId, event.id) });
         void queryClient.invalidateQueries({ queryKey: eventsQueryKey(orgId) });
         void refreshEventSaleStatus(queryClient, orgId);
+      } else if (isLockError(error)) {
+        // BTC vừa bị khóa: câu của api; Sự kiện tải lại thì panel chỉ còn lý do (nút bị gỡ): focus về tiêu đề của panel đó.
+        toast.info(messageOf(error));
+        titleRef.current?.focus();
+        if (focusOnFrozen) focusOnFrozen.current = true;
+        void queryClient.invalidateQueries({ queryKey: eventQueryKey(orgId, event.id) });
+        void queryClient.invalidateQueries({ queryKey: eventsQueryKey(orgId) });
+        void refreshEventSaleStatus(queryClient, orgId);
       }
     },
   });
 
+  if (frozenReason !== null) {
+    return (
+      <FrozenPanel
+        titleId={titleId}
+        reason={frozenReason}
+        slug={isDraft ? null : event.slug}
+        focusOnFrozen={focusOnFrozen}
+      />
+    );
+  }
   if (published) return <PublishedLink titleId={titleId} slug={event.slug} focusTitle={focusPublished} />;
 
   // Không dùng dữ liệu cũ khi lần tải lại lỗi; đang tải lại thì vẫn hiện danh sách cũ nhưng chưa cho mở bán.
@@ -201,6 +232,7 @@ export function PublishPanel({ orgId, event, onGoToStep }: PublishPanelProps) {
     publish.error &&
     !hasErrorCode(publish.error, ErrorCode.EVENT_NOT_READY) &&
     !hasErrorCode(publish.error, ErrorCode.EVENT_NOT_DRAFT) &&
+    !isLockError(publish.error) &&
     !handledElsewhere(publish.error)
       ? publish.error
       : null;
@@ -329,6 +361,45 @@ function ConditionRow({
         </Button>
       ) : null}
     </li>
+  );
+}
+
+/**
+ * Panel của Sự kiện không sửa được: lý do (kèm link công khai khi đã rời nháp). Mount ngay sau lỗi khóa của "Mở bán"
+ * (`focusOnFrozen`) thì focus tiêu đề, để bàn phím không rơi về `body` khi nút "Mở bán" bị gỡ.
+ */
+function FrozenPanel({
+  titleId,
+  reason,
+  slug,
+  focusOnFrozen,
+}: {
+  titleId: string;
+  reason: string;
+  slug: string | null;
+  focusOnFrozen?: RefObject<boolean>;
+}) {
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (!focusOnFrozen?.current) return;
+    focusOnFrozen.current = false;
+    titleRef.current?.focus();
+    // Chỉ lúc mount.
+  }, []);
+  return (
+    <section
+      aria-labelledby={titleId}
+      data-slot="publish-panel"
+      className="flex min-w-0 flex-col gap-stack rounded-lg bg-card p-card-padding shadow-card"
+    >
+      <h2 id={titleId} ref={titleRef} tabIndex={-1} className="text-title outline-none">
+        Mở bán
+      </h2>
+      <p className="text-body text-muted-foreground" data-slot="publish-frozen">
+        {reason}
+      </p>
+      {slug ? <PublicEventLink slug={slug} /> : null}
+    </section>
   );
 }
 

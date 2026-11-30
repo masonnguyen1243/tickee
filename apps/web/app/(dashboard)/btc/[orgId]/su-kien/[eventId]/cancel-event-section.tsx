@@ -15,6 +15,7 @@ import { messageOf } from '@/lib/api/message-of';
 import { hasErrorCode } from '@/lib/auth/api';
 import { useGoToLogin } from '@/lib/auth/use-go-to-login';
 import { cancelEvent, fetchEventCancelPreview } from '@/lib/event/api';
+import { isLockError } from '@/lib/event/lock';
 
 import { EVENT_STATUS_STALE_MESSAGE } from '../event-status';
 import { useEventSaved } from './use-event-saved';
@@ -31,6 +32,10 @@ import { useEventSaved } from './use-event-saved';
  * → đăng nhập. Lỗi khác → banner trong `Dialog`. Lấy số liệu lỗi → banner tại khu, không mở `Dialog`. Sau thành công
  * hoặc 409, khu này (cùng `Dialog`) có thể bị gỡ: focus chuyển tới `focusTargetId` (tiêu đề "Trạng thái bán"), không
  * rơi về `body`.
+ *
+ * Story 7.4-b: Sự kiện hoặc BTC bị khóa (`disabledReason`) → "Hủy Sự kiện" tắt, lý do dưới nút (nối bằng
+ * `aria-describedby`). `409 EVENT_LOCKED`/`ORGANIZATION_LOCKED` (trang còn dữ liệu cũ) → đóng `Dialog`, toast câu của api,
+ * tải lại Sự kiện.
  */
 
 const CANCEL_HINT =
@@ -65,16 +70,20 @@ export function CancelEventSection({
   orgId,
   event,
   focusTargetId,
+  disabledReason = null,
 }: {
   orgId: string;
   event: EventDetail;
   /** Phần tử còn lại trong tab (focus được) nhận focus khi `Dialog` đóng vì hủy xong hoặc 409. */
   focusTargetId: string;
+  /** Lý do "Hủy Sự kiện" tắt (Sự kiện hoặc BTC bị khóa, Story 7.4-b); `null` khi bấm được. */
+  disabledReason?: string | null;
 }) {
   const ids = useId();
   const titleId = `${ids}-title`;
   const inputId = `${ids}-name`;
   const hintId = `${ids}-name-hint`;
+  const disabledId = `${ids}-disabled`;
   const goToLogin = useGoToLogin();
   const cache = useEventSaved(orgId);
   /** `Dialog` đang mở, kèm số liệu lấy ngay trước khi mở. */
@@ -112,13 +121,23 @@ export function CancelEventSection({
         setTyped('');
         toast.info(EVENT_STATUS_STALE_MESSAGE);
         cache.reload(event.id);
+      } else if (isLockError(error)) {
+        // Sự kiện hay BTC vừa bị khóa: câu của api, nút chuyển tắt khi Sự kiện tải lại.
+        leaving.current = true;
+        setPreview(null);
+        setTyped('');
+        toast.info(messageOf(error));
+        cache.reload(event.id);
       }
     },
   });
 
   const loadFailure = load.error && !handledElsewhere(load.error) ? load.error : null;
   const cancelFailure =
-    cancel.error && !handledElsewhere(cancel.error) && !hasErrorCode(cancel.error, ErrorCode.EVENT_STATUS_CONFLICT)
+    cancel.error &&
+    !handledElsewhere(cancel.error) &&
+    !hasErrorCode(cancel.error, ErrorCode.EVENT_STATUS_CONFLICT) &&
+    !isLockError(cancel.error)
       ? cancel.error
       : null;
   const matches = sameName(typed, event.name);
@@ -143,19 +162,26 @@ export function CancelEventSection({
       {loadFailure && !preview ? (
         <StatusBanner tone="danger" title={PREVIEW_FAILURE_TITLE} description={messageOf(loadFailure)} />
       ) : null}
-      <div>
+      <div className="flex min-w-0 flex-col items-start gap-1">
         <Button
           type="button"
           variant="destructive"
           loading={load.isPending}
+          disabled={disabledReason !== null}
+          aria-describedby={disabledReason ? disabledId : undefined}
           onClick={() => {
-            if (load.isPending || cancel.isPending) return;
+            if (load.isPending || cancel.isPending || disabledReason) return;
             cancel.reset();
             load.mutate();
           }}
         >
           Hủy Sự kiện
         </Button>
+        {disabledReason ? (
+          <p id={disabledId} data-slot="cancel-event-disabled" className="text-meta text-muted-foreground">
+            {disabledReason}
+          </p>
+        ) : null}
       </div>
 
       <ConfirmDialog

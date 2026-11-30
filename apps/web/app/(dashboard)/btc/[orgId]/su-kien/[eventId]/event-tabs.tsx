@@ -8,15 +8,16 @@ import type { ReactNode } from 'react';
 import { useCurrentOrganization } from '@/components/tickee/current-organization';
 import { PageHeading } from '@/components/tickee/page-heading';
 import { StatusBadge } from '@/components/tickee/status-badge';
-import { StatusBanner } from '@/components/tickee/status-banner';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { eventFreezeOf, lockReasonOf, readOnlyReasonOf } from '@/lib/event/lock';
 import { useEventSaleStatus } from '@/lib/event/sale-status';
 
 import { EventGate } from '../event-gate';
 import { eventSaleBadge } from '../event-status';
 import { PublicEventLink } from '../public-event-link';
-import { PurchaseFormEditor, PurchaseFormReview } from '../purchase-form-editor';
+import { PurchaseFormEditor } from '../purchase-form-editor';
+import { ReadOnlyPurchaseForm } from '../read-only-purchase-form';
 import { TicketTypesEditor } from '../ticket-types-editor';
 
 import { CheckinTab } from './checkin-tab';
@@ -37,8 +38,9 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 /**
  * Tab Tổng quan: Sự kiện đã rời nháp → các thẻ Doanh thu, Check-in, Cần xử lý, khối "Vé theo Hạng vé" (Story 6.2) và
  * "Đơn gần đây" (Story 3.11), tự cập nhật, nằm trên thẻ "Thông tin" (Sự kiện đã hủy: banner và danh sách hoàn tiền đứng
- * đầu, Story 7.2); nháp → chỉ thẻ "Thông tin" (không gọi API Tổng quan). Thẻ "Thông tin": nháp → "Tiếp tục thiết lập"; đã mở
- * bán (kể cả Ẩn, Đã hủy: link vẫn mở được) → link trang Sự kiện công khai kèm "Sao chép link".
+ * đầu, Story 7.2); nháp → chỉ thẻ "Thông tin" (không gọi API Tổng quan). Thẻ "Thông tin": nháp → "Tiếp tục thiết lập"
+ * (BTC bị khóa, Story 7.4-b: lý do khóa + "Xem thiết lập", wizard chỉ đọc); đã mở bán (kể cả Ẩn, Đã hủy: link vẫn mở
+ * được) → link trang Sự kiện công khai kèm "Sao chép link".
  */
 function Overview({ orgId, event }: { orgId: string; event: EventDetail }) {
   return (
@@ -58,6 +60,7 @@ function Overview({ orgId, event }: { orgId: string; event: EventDetail }) {
 function EventInfo({ orgId, event }: { orgId: string; event: EventDetail }) {
   const saleStatus = useEventSaleStatus(orgId, event.status !== 'draft');
   const badge = eventSaleBadge(event, saleStatus?.get(event.id));
+  const lockReason = lockReasonOf(eventFreezeOf(event));
   return (
     <section
       aria-label="Tóm tắt Sự kiện"
@@ -84,9 +87,16 @@ function EventInfo({ orgId, event }: { orgId: string; event: EventDetail }) {
         <Row label="Chính sách hoàn vé">{event.refundPolicy ?? 'Chưa có — cần có để mở bán.'}</Row>
       </dl>
       {event.status === 'draft' ? (
-        <div>
-          <Button asChild variant="primary-on-light">
-            <Link href={eventPath(orgId, event.id, 'thiet-lap')}>Tiếp tục thiết lập</Link>
+        <div className="flex min-w-0 flex-col items-start gap-stack">
+          {lockReason ? (
+            <p className="text-body text-muted-foreground" data-slot="event-setup-locked">
+              {lockReason}
+            </p>
+          ) : null}
+          <Button asChild variant={lockReason ? 'secondary' : 'primary-on-light'}>
+            <Link href={eventPath(orgId, event.id, 'thiet-lap')}>
+              {lockReason ? 'Xem thiết lập' : 'Tiếp tục thiết lập'}
+            </Link>
           </Button>
         </div>
       ) : null}
@@ -95,15 +105,15 @@ function EventInfo({ orgId, event }: { orgId: string; event: EventDetail }) {
 }
 
 /**
- * Tab "Form mua" của Sự kiện đã hủy (Story 7.1): banner và bản xem trước chỉ đọc `PurchaseFormReview` (cùng phần xem
- * trước của bước 4 wizard) thay cho trình sửa, nên không có nút nào phải tắt kèm lý do.
+ * Tab "Form mua": trình sửa, hoặc bản xem trước chỉ đọc kèm banner khi Sự kiện không sửa được (đã hủy, Story 7.1; Sự kiện
+ * hoặc BTC bị khóa, Story 7.4-b).
  */
-function CancelledPurchaseForm({ orgId, eventId }: { orgId: string; eventId: string }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-section" data-slot="purchase-form-read-only">
-      <StatusBanner tone="neutral" title="Sự kiện đã hủy, không sửa được Form mua." />
-      <PurchaseFormReview orgId={orgId} eventId={eventId} />
-    </div>
+function PurchaseFormTab({ orgId, event }: { orgId: string; event: EventDetail }) {
+  const reason = readOnlyReasonOf(event, 'purchase-form');
+  return reason ? (
+    <ReadOnlyPurchaseForm orgId={orgId} eventId={event.id} reason={reason} />
+  ) : (
+    <PurchaseFormEditor orgId={orgId} eventId={event.id} />
   );
 }
 
@@ -111,8 +121,8 @@ function CancelledPurchaseForm({ orgId, eventId }: { orgId: string; eventId: str
  * Khung tab của một Sự kiện. URL là nguồn của tab đang mở (`?tab=`, Tổng quan là mặc định, không ghi vào URL): link
  * trong trang đổi `?tab=` (vd. "Xem tất cả Đơn", `needs-action-card` của Story 6.1) thì khung không remount mà vẫn chuyển
  * tab, và bộ lọc tab Đơn (`trangThai`, `tim`) đọc cùng URL. Bấm tab → thay URL bằng `history.replaceState` (Next đồng bộ
- * `useSearchParams`, không tải lại trang, không gọi server), chỉ giữ `?tab=`. Sự kiện đã hủy (Story 7.1): tab "Hạng vé"
- * và "Form mua" chỉ đọc.
+ * `useSearchParams`, không tải lại trang, không gọi server), chỉ giữ `?tab=`. Sự kiện đã hủy (Story 7.1), bị khóa hoặc
+ * thuộc BTC bị khóa (Story 7.4-b): tab "Hạng vé", "Form mua" và "Cài đặt" chỉ đọc.
  */
 export function EventTabs({ eventId }: { eventId: string }) {
   const organization = useCurrentOrganization();
@@ -144,13 +154,9 @@ export function EventTabs({ eventId }: { eventId: string }) {
                 {t.key === 'don' ? (
                   <OrdersTab orgId={organization.id} event={event} />
                 ) : t.key === 'hang-ve' ? (
-                  <TicketTypesEditor orgId={organization.id} event={event} readOnly={event.status === 'cancelled'} />
+                  <TicketTypesEditor orgId={organization.id} event={event} />
                 ) : t.key === 'form-mua' ? (
-                  event.status === 'cancelled' ? (
-                    <CancelledPurchaseForm orgId={organization.id} eventId={event.id} />
-                  ) : (
-                    <PurchaseFormEditor orgId={organization.id} eventId={event.id} />
-                  )
+                  <PurchaseFormTab orgId={organization.id} event={event} />
                 ) : t.key === 'check-in' ? (
                   <CheckinTab orgId={organization.id} event={event} />
                 ) : t.key === 'cai-dat' ? (

@@ -2,13 +2,14 @@ import type { Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
 import { apiError, me, mockIdentityApi, type Call, type Handler, type Reply } from './identity-mock';
-import { mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
+import { EVENT_LOCKED_MESSAGE, mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
 
 /*
  * Form mua vé (Story 2.9): trình sửa dùng chung ở wizard bước 3 và tab "Form mua" — trường mặc định chỉ đọc, câu hỏi
  * riêng (Thêm/Sửa qua `Dialog`, Xóa qua `Dialog` nêu hậu quả, "Lên"/"Xuống"), phần xem trước; bước 4 hiện mục "Form
  * mua" bằng cùng phần xem trước. API giả có trạng thái như api thật (id câu hỏi và id phương án ổn định). Story 7.1-b:
- * Sự kiện đã hủy → tab "Form mua" là bản xem trước chỉ đọc; mọi lệnh ghi form trả 409 `EVENT_CANCELLED`.
+ * Sự kiện đã hủy → tab "Form mua" là bản xem trước chỉ đọc; mọi lệnh ghi form trả 409 `EVENT_CANCELLED`. Story 7.4-b:
+ * Sự kiện hoặc BTC bị khóa → tab "Form mua" và wizard bước 3 chỉ đọc kèm lý do; lệnh ghi form trả 409 `EVENT_LOCKED`.
  */
 
 const CONSENTED = '2026-10-29T01:02:03.000Z';
@@ -33,7 +34,10 @@ type Body = { label: string; kind: 'text' | 'choice'; required: boolean; options
 
 type EventStatus = 'draft' | 'published' | 'cancelled';
 
-const event = (status: EventStatus = 'draft') => ({
+/** Khóa của Sự kiện/BTC (Story 7.4-b) trên `EventDetail`. */
+type Lock = { lock: { lockedAt: string } | null; organizationLocked: boolean };
+
+const event = (status: EventStatus = 'draft', lock: Lock = { lock: null, organizationLocked: false }) => ({
   id: EVENT_ID,
   organizationId: ORG_ID,
   slug: 'giai-co-vua-mo-rong-a2b3',
@@ -51,6 +55,7 @@ const event = (status: EventStatus = 'draft') => ({
   maxTicketsPerOrder: 10,
   createdAt: '2026-11-03T03:00:00+07:00',
   updatedAt: '2026-11-03T03:00:00+07:00',
+  ...lock,
 });
 
 const level = (n: number, overrides: Partial<Question> = {}): Question => ({
@@ -93,10 +98,10 @@ async function openApi(
   seeded: Question[] = [],
   intercept: (key: string) => Reply | undefined = () => undefined,
   initialStatus: EventStatus = 'draft',
-): Promise<{ calls: Call[]; questions: Question[]; state: { status: EventStatus } }> {
+): Promise<{ calls: Call[]; questions: Question[]; state: { status: EventStatus } & Lock }> {
   await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED) });
   const questions = [...seeded];
-  const state = { status: initialStatus };
+  const state: { status: EventStatus } & Lock = { status: initialStatus, lock: null, organizationLocked: false };
   let nextQuestion = seeded.length;
   /** Phương án mới: id `0b50`…`0b99`, không trùng id phương án của câu hỏi dựng sẵn. */
   let nextOption = 50;
@@ -145,7 +150,7 @@ async function openApi(
   const handlers: Record<string, Handler> = {
     [`GET /orgs/${ORG_ID}`]: () => organization({ role: 'admin' }),
     'GET /me/memberships': () => ({ status: 200, body: [{ organizationId: ORG_ID, name: ORG_NAME, role: 'admin' }] }),
-    [`GET /orgs/${ORG_ID}/events/${EVENT_ID}`]: () => ({ status: 200, body: event(state.status) }),
+    [`GET /orgs/${ORG_ID}/events/${EVENT_ID}`]: () => ({ status: 200, body: event(state.status, state) }),
     [`PATCH /orgs/${ORG_ID}/events/${EVENT_ID}`]: () => ({ status: 200, body: event(state.status) }),
     [`GET ${formPath}`]: () => ({ status: 200, body: { questions } }),
     [`POST ${formPath}/questions`]: (request) => {
@@ -180,10 +185,15 @@ async function openApi(
     state.status === 'cancelled' && !key.startsWith('GET ') && key.includes('/form')
       ? { status: 409, body: { error: { code: 'EVENT_CANCELLED', message: EVENT_CANCELLED_MESSAGE, details: null } } }
       : undefined;
+  // Story 7.4-b: Sự kiện bị khóa → mọi lệnh ghi form trả 409 `EVENT_LOCKED` (sau "đã hủy", như api).
+  const lockedWrite = (key: string): Reply | undefined =>
+    state.lock && !key.startsWith('GET ') && key.includes('/form')
+      ? { status: 409, body: { error: { code: 'EVENT_LOCKED', message: EVENT_LOCKED_MESSAGE, details: null } } }
+      : undefined;
   const intercepted = Object.fromEntries(
     Object.entries(handlers).map(([key, handler]): [string, Handler] => [
       key,
-      (request) => intercept(key) ?? cancelledWrite(key) ?? handler(request),
+      (request) => intercept(key) ?? cancelledWrite(key) ?? lockedWrite(key) ?? handler(request),
     ]),
   );
   const calls = await mockOrganizerApi(page, intercepted);
@@ -708,4 +718,61 @@ test('320px: trình sửa, xem trước và Dialog không cuộn ngang', async (
   await expect(dialog(page)).toBeVisible();
   await expect(inDialog(page, 'Phương án 2')).toHaveValue('Ngắn');
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Story 7.4-b: Sự kiện hoặc BTC bị khóa → "Form mua" chỉ đọc
+// ---------------------------------------------------------------------------------------------------------------
+
+const EVENT_LOCKED_REASON = 'Sự kiện đang bị Tingee khóa nên không thay đổi được.';
+const ORGANIZATION_LOCKED_REASON = 'BTC đang bị Tingee khóa nên không tạo hay thay đổi được Sự kiện.';
+
+async function expectLockedReadOnly(page: Page, reason: string) {
+  const readOnly = page.locator('[data-slot="purchase-form-read-only"]');
+  await expect(readOnly.locator('[data-slot="status-banner"]')).toHaveText(reason);
+  await expect(readOnly.locator('[data-slot="purchase-form-review"]').getByRole('heading', { name: 'Form mua' })).toBeVisible();
+  await expect(rows(page)).toHaveCount(0);
+  await expect(readOnly.getByRole('button')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Thêm câu hỏi' })).toHaveCount(0);
+}
+
+test('Sự kiện bị khóa: tab "Form mua" là banner lý do khóa + bản xem trước chỉ đọc; không gọi lệnh ghi nào', async ({
+  page,
+}) => {
+  const { calls, state } = await openApi(page, [level(0), club(1)], undefined, 'published');
+  state.lock = { lockedAt: '2026-11-30T10:00:00+07:00' };
+  await page.goto(`${base}?tab=form-mua`);
+  await expectLockedReadOnly(page, EVENT_LOCKED_REASON);
+  expect(
+    await fieldNames(page.locator('[data-slot="purchase-form-review"] [data-slot="purchase-form-field"]')),
+  ).toEqual(['Tên', 'Số điện thoại', 'Email', 'Trình độ', 'Câu lạc bộ']);
+  expect(writes(calls)).toEqual([]);
+});
+
+test('BTC bị khóa: wizard bước 3 của Sự kiện nháp chỉ đọc kèm lý do BTC bị khóa, không "Lưu nháp"/"Tiếp"', async ({
+  page,
+}) => {
+  const { calls, state } = await openApi(page, [club(0)]);
+  state.organizationLocked = true;
+  await page.goto(`${base}/thiet-lap?buoc=3`);
+  await expect(page.getByText('Bước 3/4 · Form mua')).toBeVisible();
+  await expectLockedReadOnly(page, ORGANIZATION_LOCKED_REASON);
+  await expect(page.getByRole('button', { name: 'Lưu nháp' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Tiếp' })).toHaveCount(0);
+  expect(writes(calls)).toEqual([]);
+});
+
+test('thêm câu hỏi trên trang cũ (Sự kiện vừa bị khóa) → 409 EVENT_LOCKED: Sự kiện tải lại, tab chỉ đọc kèm lý do khóa', async ({
+  page,
+}) => {
+  const { calls, state } = await openApi(page, [club(0)], undefined, 'published');
+  await page.goto(`${base}?tab=form-mua`);
+  await expect(rows(page)).toHaveCount(1);
+  state.lock = { lockedAt: '2026-11-30T10:00:00+07:00' };
+  await page.getByRole('button', { name: 'Thêm câu hỏi' }).click();
+  await inDialog(page, 'Câu hỏi').fill('Size áo');
+  await dialog(page).getByRole('button', { name: 'Thêm', exact: true }).click();
+  await expectLockedReadOnly(page, EVENT_LOCKED_REASON);
+  await expect(dialog(page)).toHaveCount(0);
+  expect(formWrites(calls)).toHaveLength(1);
 });

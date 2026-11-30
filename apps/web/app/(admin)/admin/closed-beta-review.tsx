@@ -1,19 +1,19 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ADMIN_PATH,
   ClosedBetaAction,
   ClosedBetaStatus,
   ErrorCode,
+  EventReportGroupFilter,
   formatVnDate,
   type ClosedBetaOrganization,
   type SuspendedPaymentServiceOrganization,
 } from '@tickee/contracts';
-import { Building2, CircleCheck, ShieldAlert, ShieldCheck, ShieldX } from 'lucide-react';
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { Building2, CircleCheck } from 'lucide-react';
+import { usePathname, useSearchParams } from 'next/navigation';
+import { useState } from 'react';
 import { toast } from 'sonner';
 
 import { ConfirmDialog } from '@/components/tickee/confirm-dialog';
@@ -35,11 +35,12 @@ import {
   resumePaymentService,
   SUSPENDED_PAYMENT_SERVICES_QUERY_KEY,
 } from '@/lib/admin/api';
+import { EVENT_REPORTS_TAB, eventReportGroupsQueryKey, fetchEventReportGroups } from '@/lib/admin/moderation';
 import { messageOf } from '@/lib/api/message-of';
 import { hasErrorCode } from '@/lib/auth/api';
-import { LOGIN_PATH, TOTP_ENROLL_PATH, withReturnTo } from '@/lib/auth/return-to';
 import { isTotpRequired } from '@/lib/auth/totp';
 
+import { AdminLoading, isAdminGateError, useAdminGate } from './admin-gate';
 import {
   DEAD_LETTER_EMPTY,
   DEAD_LETTER_EMPTY_DESCRIPTION,
@@ -47,6 +48,7 @@ import {
   RequeueDialog,
   type RequeueableDeadLetterJob,
 } from './dead-letter-jobs';
+import { EventReportsPanel } from './event-reports';
 import { ResumeDialog, SUSPENDED_EMPTY, SUSPENDED_EMPTY_DESCRIPTION, SuspendedTable } from './suspended-payment-services';
 
 const TABS: readonly { status: ClosedBetaStatus; label: string; empty: string; emptyDescription: string }[] = [
@@ -74,22 +76,20 @@ const TABS: readonly { status: ClosedBetaStatus; label: string; empty: string; e
 const PAYMENT_SERVICE_TAB = 'payment-service';
 /** Tab thứ năm (Story 4.6-d): job pg-boss trong dead-letter. */
 const DEAD_LETTER_TAB = 'dead-letter';
-type AdminTab = ClosedBetaStatus | typeof PAYMENT_SERVICE_TAB | typeof DEAD_LETTER_TAB;
+/** Tab cuối (Story 7.4-b): mục Báo cáo, nhóm theo Sự kiện. */
+const REPORTS_TAB = EVENT_REPORTS_TAB;
+type AdminTab = ClosedBetaStatus | typeof PAYMENT_SERVICE_TAB | typeof DEAD_LETTER_TAB | typeof REPORTS_TAB;
+/** Tab mặc định (không ghi vào URL). */
+const DEFAULT_TAB: AdminTab = ClosedBetaStatus.PENDING;
 
-const isAdminTab = (value: string): value is AdminTab =>
+const isAdminTab = (value: string | null): value is AdminTab =>
   value === PAYMENT_SERVICE_TAB ||
   value === DEAD_LETTER_TAB ||
-  (Object.values(ClosedBetaStatus) as string[]).includes(value);
+  value === REPORTS_TAB ||
+  (Object.values(ClosedBetaStatus) as (string | null)[]).includes(value);
 
-/**
- * Lỗi làm cả trang đổi trạng thái (không phải lỗi của một thao tác): truy cập từ mạng ngoài dải IP được phép (Story
- * 4.7-a), mất cờ, chưa bật 2FA, hết phiên.
- */
-const isGateError = (error: unknown) =>
-  hasErrorCode(error, ErrorCode.ADMIN_IP_NOT_ALLOWED) ||
-  hasErrorCode(error, ErrorCode.FORBIDDEN_ROLE) ||
-  hasErrorCode(error, ErrorCode.TWO_FACTOR_NOT_ENABLED) ||
-  hasErrorCode(error, ErrorCode.UNAUTHENTICATED);
+/** Đường của `/admin` mở sẵn `tab` (tab mặc định không ghi vào URL). */
+const adminTabPath = (tab: AdminTab) => (tab === DEFAULT_TAB ? ADMIN_PATH : `${ADMIN_PATH}?tab=${tab}`);
 
 /**
  * Trạng thái của BTC đã đổi ở nơi khác (Quản trị Tingee khác, hay dịch vụ thanh toán đã về qua đường khác), BTC không
@@ -107,15 +107,6 @@ const staleMessage = (error: unknown) => {
   if (hasErrorCode(error, ErrorCode.DEAD_LETTER_JOB_GONE)) return 'Job không còn trong dead-letter.';
   return 'Trạng thái của BTC đã đổi. Đã tải lại danh sách.';
 };
-
-function Loading() {
-  return (
-    <div role="status" aria-busy="true" className="flex flex-col gap-stack">
-      <span className="sr-only">Đang tải</span>
-      <div aria-hidden="true" className="h-40 animate-pulse rounded-lg bg-muted" />
-    </div>
-  );
-}
 
 function Contact({ organization }: { organization: ClosedBetaOrganization }) {
   if (!organization.contactPhone && !organization.contactEmail) {
@@ -230,22 +221,33 @@ function RevokeDialog({
  * Màn "Duyệt Closed Beta" (FR-37, UX-DR44): tab Chờ duyệt / Đã duyệt / Đã thu hồi; "Duyệt" ở Chờ duyệt và Đã thu hồi
  * (duyệt lại), "Thu hồi" ở Đã duyệt qua `Dialog` nêu hậu quả. Tab "Tạm ngừng bán" (Story 4.2-b): BTC đang bị ngắt dịch vụ
  * thanh toán (ngắt lâu nhất trước), "Mở lại" qua `Dialog`. Tab "Dead-letter" (Story 4.6-d): job pg-boss hết retry (mới
- * nhất trước), "Requeue" từng job qua `Dialog`. Truy cập từ mạng ngoài dải IP được phép (api trả
- * `ADMIN_IP_NOT_ALLOWED`, Story 4.7-a) → `empty-state` mạng không được phép; chưa đăng nhập → đăng nhập rồi quay về
- * `/admin`; không có quyền → `empty-state`; có quyền mà chưa bật 2FA → `empty-state` + "Bật xác thực hai lớp" (xong
- * quay về `/admin`); chưa qua lớp hai → `Providers` mở dialog "Xác thực hai lớp", xong thì tự tải lại. Cổng quyền đọc
- * theo danh sách của tab đang mở; thao tác của mọi tab dùng chung cách xử lý lỗi. Mỗi thao tác đặt xử lý kết quả trên
- * `useMutation` để `Providers` gửi lại được sau khi qua lớp hai.
+ * nhất trước), "Requeue" từng job qua `Dialog`. Tab "Báo cáo" (Story 7.4-b, `event-reports.tsx`): nhóm báo cáo theo Sự
+ * kiện, lọc "Chờ xử lý"/"Tất cả", link tới trang chi tiết. Cổng quyền (`useAdminGate`, dùng chung với trang chi tiết)
+ * đọc theo danh sách của tab đang mở: mạng ngoài dải IP được phép, không quyền, chưa bật 2FA, chưa đăng nhập (quay về
+ * đúng tab đang mở); chưa qua lớp hai → `Providers` mở dialog "Xác thực hai lớp", xong thì tự tải lại. Thao tác của mọi
+ * tab dùng chung cách xử lý lỗi. Mỗi thao tác đặt xử lý kết quả trên `useMutation` để `Providers` gửi lại được sau khi
+ * qua lớp hai.
+ *
+ * URL là nguồn của tab đang mở (`?tab=`, "Chờ duyệt" là mặc định, không ghi vào URL; mẫu tab của trang Sự kiện): link
+ * "Quay lại" của trang chi tiết báo cáo về đúng tab "Báo cáo". Bấm tab → thay URL bằng `history.replaceState` (Next đồng
+ * bộ `useSearchParams`, không tải lại trang).
  */
 export function ClosedBetaReview() {
-  const router = useRouter();
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<AdminTab>(ClosedBetaStatus.PENDING);
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get('tab');
+  const tab: AdminTab = isAdminTab(tabParam) ? tabParam : DEFAULT_TAB;
+  const selectTab = (value: string) => {
+    if (!isAdminTab(value) || value === tab) return;
+    window.history.replaceState(null, '', value === DEFAULT_TAB ? pathname : `${pathname}?tab=${value}`);
+  };
+  const [reportFilter, setReportFilter] = useState<EventReportGroupFilter>(EventReportGroupFilter.PENDING);
   const [revoking, setRevoking] = useState<ClosedBetaOrganization | null>(null);
   const [resuming, setResuming] = useState<SuspendedPaymentServiceOrganization | null>(null);
   const [requeuing, setRequeuing] = useState<RequeueableDeadLetterJob | null>(null);
 
-  const closedBetaTab = tab === PAYMENT_SERVICE_TAB || tab === DEAD_LETTER_TAB ? null : tab;
+  const closedBetaTab = tab === PAYMENT_SERVICE_TAB || tab === DEAD_LETTER_TAB || tab === REPORTS_TAB ? null : tab;
   const queue = useQuery({
     queryKey: closedBetaQueueQueryKey(closedBetaTab ?? ClosedBetaStatus.PENDING),
     queryFn: ({ signal }) => fetchClosedBetaQueue(closedBetaTab ?? ClosedBetaStatus.PENDING, signal),
@@ -261,16 +263,23 @@ export function ClosedBetaReview() {
     queryFn: ({ signal }) => fetchDeadLetterJobs(signal),
     enabled: tab === DEAD_LETTER_TAB,
   });
+  const reports = useQuery({
+    queryKey: eventReportGroupsQueryKey(reportFilter),
+    queryFn: ({ signal }) => fetchEventReportGroups(reportFilter, signal),
+    enabled: tab === REPORTS_TAB,
+    // Đổi bộ lọc: giữ bảng cũ tới khi bảng mới về (không nhảy sang skeleton).
+    placeholderData: keepPreviousData,
+  });
   /** Danh sách của tab đang mở: quyết định cổng quyền (không quyền, chưa bật 2FA, hết phiên). */
-  const active = tab === PAYMENT_SERVICE_TAB ? suspended : tab === DEAD_LETTER_TAB ? deadLetters : queue;
-
-  const unauthenticated = hasErrorCode(active.error, ErrorCode.UNAUTHENTICATED);
-  useEffect(() => {
-    if (!unauthenticated) return;
-    // Bỏ cache để quay lại sau đăng nhập thì tải mới, không giữ lỗi 401 cũ.
-    queryClient.removeQueries({ queryKey: ADMIN_QUERY_KEY });
-    router.replace(withReturnTo(LOGIN_PATH, ADMIN_PATH));
-  }, [unauthenticated, queryClient, router]);
+  const active =
+    tab === PAYMENT_SERVICE_TAB
+      ? suspended
+      : tab === DEAD_LETTER_TAB
+        ? deadLetters
+        : tab === REPORTS_TAB
+          ? reports
+          : queue;
+  const gate = useAdminGate(active.error, adminTabPath(tab));
 
   /** Tải lại danh sách của tab đang mở (các tab khác đọc lại khi được mở). */
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ADMIN_QUERY_KEY });
@@ -278,7 +287,7 @@ export function ClosedBetaReview() {
   /** Lỗi chung của một thao tác; trả `true` nếu đã xử lý (không cần hiện lỗi tại chỗ). */
   const handleActionError = (error: unknown): boolean => {
     if (isTotpRequired(error) || hasErrorCode(error, ErrorCode.CONSENT_REQUIRED)) return true;
-    if (isGateError(error)) {
+    if (isAdminGateError(error)) {
       // Tải lại để trang chuyển sang đúng trạng thái (không quyền, chưa bật 2FA, hoặc sang đăng nhập).
       refresh();
       return true;
@@ -314,7 +323,7 @@ export function ClosedBetaReview() {
     },
   });
   const revokeFailure =
-    revoke.error && !isTotpRequired(revoke.error) && !isGateError(revoke.error) && !isStale(revoke.error)
+    revoke.error && !isTotpRequired(revoke.error) && !isAdminGateError(revoke.error) && !isStale(revoke.error)
       ? revoke.error
       : null;
 
@@ -330,7 +339,7 @@ export function ClosedBetaReview() {
     },
   });
   const resumeFailure =
-    resume.error && !isTotpRequired(resume.error) && !isGateError(resume.error) && !isStale(resume.error)
+    resume.error && !isTotpRequired(resume.error) && !isAdminGateError(resume.error) && !isStale(resume.error)
       ? resume.error
       : null;
 
@@ -346,48 +355,16 @@ export function ClosedBetaReview() {
     },
   });
   const requeueFailure =
-    requeue.error && !isTotpRequired(requeue.error) && !isGateError(requeue.error) && !isStale(requeue.error)
+    requeue.error && !isTotpRequired(requeue.error) && !isAdminGateError(requeue.error) && !isStale(requeue.error)
       ? requeue.error
       : null;
 
-  // Api chặn theo IP trước mọi kiểm tra quyền: mạng không được phép thì không có gì khác để làm trên trang.
-  if (hasErrorCode(active.error, ErrorCode.ADMIN_IP_NOT_ALLOWED)) {
-    return (
-      <EmptyState
-        icon={ShieldAlert}
-        title="Bạn đang truy cập từ mạng không được phép."
-        description="Kết nối mạng được cấp quyền của Tingee rồi tải lại trang."
-      />
-    );
-  }
-  if (hasErrorCode(active.error, ErrorCode.FORBIDDEN_ROLE)) {
-    return (
-      <EmptyState
-        icon={ShieldX}
-        title="Bạn không có quyền vào trang này."
-        description="Trang này chỉ dành cho Quản trị Tingee."
-      />
-    );
-  }
-  if (hasErrorCode(active.error, ErrorCode.TWO_FACTOR_NOT_ENABLED)) {
-    return (
-      <EmptyState
-        icon={ShieldCheck}
-        title="Bật xác thực hai lớp để vào trang quản trị."
-        description="Quản trị Tingee bắt buộc bật xác thực hai lớp. Bật xong bạn sẽ quay lại đây."
-        action={
-          <Button asChild>
-            <Link href={withReturnTo(TOTP_ENROLL_PATH, ADMIN_PATH)}>Bật xác thực hai lớp</Link>
-          </Button>
-        }
-      />
-    );
-  }
-  // 401 chuyển sang đăng nhập ở effect trên; CONSENT_REQUIRED do `Providers` chuyển sang màn đồng ý.
-  if (unauthenticated || hasErrorCode(active.error, ErrorCode.CONSENT_REQUIRED)) return <Loading />;
+  if (gate) return gate;
 
   let body;
-  if (tab === DEAD_LETTER_TAB) {
+  if (tab === REPORTS_TAB) {
+    body = <EventReportsPanel filter={reportFilter} onFilterChange={setReportFilter} groups={reports} />;
+  } else if (tab === DEAD_LETTER_TAB) {
     if (deadLetters.data) {
       body =
         deadLetters.data.items.length === 0 ? (
@@ -421,7 +398,7 @@ export function ClosedBetaReview() {
         />
       );
     } else {
-      body = <Loading />;
+      body = <AdminLoading />;
     }
   } else if (tab === PAYMENT_SERVICE_TAB) {
     if (suspended.data) {
@@ -456,7 +433,7 @@ export function ClosedBetaReview() {
         />
       );
     } else {
-      body = <Loading />;
+      body = <AdminLoading />;
     }
   } else if (queue.data) {
     const current = TABS.find((t) => t.status === tab)!;
@@ -493,13 +470,13 @@ export function ClosedBetaReview() {
       />
     );
   } else {
-    body = <Loading />;
+    body = <AdminLoading />;
   }
 
   return (
     <div className="flex flex-col gap-section pt-2">
       <PageHeading eyebrow="Quản trị Tingee" title="Duyệt Closed Beta" />
-      <Tabs value={tab} onValueChange={(value) => isAdminTab(value) && setTab(value)}>
+      <Tabs value={tab} onValueChange={selectTab}>
         <TabsList aria-label="Danh sách BTC">
           {TABS.map((t) => (
             <TabsTrigger key={t.status} value={t.status}>
@@ -508,6 +485,7 @@ export function ClosedBetaReview() {
           ))}
           <TabsTrigger value={PAYMENT_SERVICE_TAB}>Tạm ngừng bán</TabsTrigger>
           <TabsTrigger value={DEAD_LETTER_TAB}>Dead-letter</TabsTrigger>
+          <TabsTrigger value={REPORTS_TAB}>Báo cáo</TabsTrigger>
         </TabsList>
         {TABS.map((t) => (
           <TabsContent key={t.status} value={t.status}>
@@ -516,6 +494,7 @@ export function ClosedBetaReview() {
         ))}
         <TabsContent value={PAYMENT_SERVICE_TAB}>{tab === PAYMENT_SERVICE_TAB ? body : null}</TabsContent>
         <TabsContent value={DEAD_LETTER_TAB}>{tab === DEAD_LETTER_TAB ? body : null}</TabsContent>
+        <TabsContent value={REPORTS_TAB}>{tab === REPORTS_TAB ? body : null}</TabsContent>
       </Tabs>
       <RevokeDialog
         organization={revoking}

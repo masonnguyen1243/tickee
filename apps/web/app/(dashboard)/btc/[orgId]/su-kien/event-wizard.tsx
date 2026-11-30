@@ -3,7 +3,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { EventDraftInput, ErrorCode, eventPath, type EventDetail } from '@tickee/contracts';
 import { useRouter } from 'next/navigation';
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type RefObject } from 'react';
 import { toast } from 'sonner';
 
 import { EventImagePicker } from '@/components/tickee/event-image-picker';
@@ -15,6 +15,7 @@ import { messageOf } from '@/lib/api/message-of';
 import { hasErrorCode } from '@/lib/auth/api';
 import { useGoToLogin } from '@/lib/auth/use-go-to-login';
 import { createEvent, eventQueryKey, eventsQueryKey, updateEvent } from '@/lib/event/api';
+import { eventFreezeOf, freezeReason, isLockError } from '@/lib/event/lock';
 import { useEventImage } from '@/lib/event/use-event-image';
 
 import {
@@ -30,6 +31,7 @@ import {
 } from './event-info-form';
 import { PublishPanel } from './publish-panel';
 import { PurchaseFormEditor, PurchaseFormReview } from './purchase-form-editor';
+import { ReadOnlyPurchaseForm } from './read-only-purchase-form';
 import { TicketTypesEditor } from './ticket-types-editor';
 
 /*
@@ -43,6 +45,11 @@ import { TicketTypesEditor } from './ticket-types-editor';
  *
  * Ảnh bìa (Story 4.8-b) ở bước 1: chọn file là upload ngay (presign theo BTC, nên Sự kiện mới chưa có id vẫn upload
  * được); key vào Sự kiện khi lưu. Đang upload thì "Lưu nháp"/"Tiếp" bận, không lưu được.
+ *
+ * Story 7.4-b: Sự kiện không sửa được (`eventFreezeOf`: đã hủy, Sự kiện bị khóa, BTC bị khóa) → wizard chỉ đọc: mỗi bước
+ * nêu lý do (bước 1 ô chỉ đọc, bước 2 Hạng vé chỉ đọc, bước 3 bản xem trước Form mua, bước 4 lý do thay cho "Mở bán"),
+ * không có "Lưu nháp", "Tiếp", "Mở bán"; "Quay lại"/"Bước sau" chỉ chuyển bước, không lưu. Tạo Sự kiện mới khi BTC bị
+ * khóa → banner câu của api (`409 ORGANIZATION_LOCKED`), không "Thử lại".
  */
 
 export const WIZARD_STEPS = ['Thông tin', 'Hạng vé', 'Form mua', 'Xem trước & mở bán'] as const;
@@ -56,18 +63,36 @@ type EventWizardProps = {
   event?: EventDetail;
   /** Bước mở đầu (0–3), vd. sau "Tiếp" ở bước 1 của Sự kiện mới. */
   initialStep?: number;
+  /**
+   * Bước do nơi gọi giữ (trang `thiet-lap`, Story 7.4-b): wizard mount lại khi Sự kiện bị khóa/mở khóa mà vẫn ở đúng bước.
+   * Không truyền thì wizard tự giữ, bắt đầu từ `initialStep`.
+   */
+  step?: number;
+  onStepChange?: (step: number) => void;
+  /** Cờ của nơi gọi: "Mở bán" vừa nhận lỗi khóa, panel bước 4 mount lại nhận focus tiêu đề (`PublishPanel`). */
+  publishFocus?: RefObject<boolean>;
 };
 
-export function EventWizard({ orgId, event, initialStep = 0 }: EventWizardProps) {
+export function EventWizard({
+  orgId,
+  event,
+  initialStep = 0,
+  step: controlledStep,
+  onStepChange,
+  publishFocus,
+}: EventWizardProps) {
   const router = useRouter();
   const goToLogin = useGoToLogin();
   const queryClient = useQueryClient();
-  const [step, setStep] = useState(() => Math.min(Math.max(initialStep, 0), event ? LAST_STEP : 0));
+  const [ownStep, setOwnStep] = useState(() => Math.min(Math.max(initialStep, 0), event ? LAST_STEP : 0));
+  const step = controlledStep ?? ownStep;
+  const setStep = onStepChange ?? setOwnStep;
   const [values, setValues] = useState<EventInfoValues>(() => (event ? valuesOf(event) : EMPTY_EVENT_INFO));
   const [errors, setErrors] = useState<EventInfoErrors>({});
   /** Đã tạo Sự kiện và đang chuyển sang `thiet-lap`: giữ spinner, chặn bấm lặp (không POST lần hai). */
   const [leaving, setLeaving] = useState(false);
   const eventId = event?.id;
+  const freeze = event ? eventFreezeOf(event) : null;
   const image = useEventImage({
     orgId,
     initialKey: event?.imageKey ?? null,
@@ -102,9 +127,9 @@ export function EventWizard({ orgId, event, initialStep = 0 }: EventWizardProps)
 
   const busy = save.isPending || leaving || image.uploading;
 
-  /** Kiểm rồi lưu; thành công thì sang bước `next` (Lưu nháp: ở lại bước hiện tại). */
+  /** Kiểm rồi lưu; thành công thì sang bước `next` (Lưu nháp: ở lại bước hiện tại). Chỉ đọc thì không lưu gì. */
   const submit = (intent: SaveIntent) => {
-    if (busy) return;
+    if (busy || freeze) return;
     const parsed = EventDraftInput.safeParse(inputOf(values, image.key));
     if (!parsed.success) {
       setErrors(fieldErrorsOf(parsed.error.issues.map((i) => i.path[0]), values));
@@ -131,6 +156,11 @@ export function EventWizard({ orgId, event, initialStep = 0 }: EventWizardProps)
     save.error && !hasErrorCode(save.error, ErrorCode.VALIDATION_FAILED) && !handledElsewhere(save.error)
       ? save.error
       : null;
+  /** Gửi lại cũng bị chặn y vậy (Sự kiện hay BTC đang bị khóa): không "Thử lại". */
+  const retryable = failure !== null && !isLockError(failure);
+  const goToStep = (next: number) => {
+    if (!busy) setStep(Math.min(Math.max(next, 0), LAST_STEP));
+  };
 
   return (
     <form noValidate onSubmit={onSubmit} className="flex flex-col gap-section" data-slot="event-wizard">
@@ -141,10 +171,13 @@ export function EventWizard({ orgId, event, initialStep = 0 }: EventWizardProps)
           values={values}
           errors={errors}
           onChange={update}
+          readOnly={freeze !== null}
+          notice={freeze ? <StatusBanner tone="neutral" title={freezeReason(freeze, 'setup')} /> : null}
           image={
             <EventImagePicker
               {...image.controls}
               error={errors.imageKey ?? image.controls.error}
+              readOnly={freeze !== null}
               // Đang lưu hoặc đang chuyển sang `thiet-lap` (remount sẽ bỏ upload dở): không đổi ảnh.
               disabled={save.isPending || leaving}
             />
@@ -153,16 +186,20 @@ export function EventWizard({ orgId, event, initialStep = 0 }: EventWizardProps)
       ) : step === 1 && event ? (
         <TicketTypesEditor orgId={orgId} event={event} />
       ) : step === 2 && event ? (
-        <PurchaseFormEditor orgId={orgId} eventId={event.id} />
+        freeze ? (
+          <ReadOnlyPurchaseForm orgId={orgId} eventId={event.id} reason={freezeReason(freeze, 'purchase-form')} />
+        ) : (
+          <PurchaseFormEditor orgId={orgId} eventId={event.id} />
+        )
       ) : step === 3 && event ? (
         <div className="flex min-w-0 flex-col gap-section">
           <PurchaseFormReview orgId={orgId} eventId={event.id} />
           <PublishPanel
             orgId={orgId}
             event={event}
-            onGoToStep={(next) => {
-              if (!busy) setStep(next);
-            }}
+            frozenReason={freeze ? freezeReason(freeze, 'publish') : null}
+            focusOnFrozen={publishFocus}
+            onGoToStep={goToStep}
           />
         </div>
       ) : null}
@@ -173,48 +210,55 @@ export function EventWizard({ orgId, event, initialStep = 0 }: EventWizardProps)
           title="Chưa lưu được Sự kiện"
           description={messageOf(failure)}
           action={
-            <Button
-              type="button"
-              variant="link"
-              size="sm"
-              onClick={() => {
-                const intent = save.variables?.intent;
-                if (intent) submit(intent);
-              }}
-            >
-              Thử lại
-            </Button>
+            retryable ? (
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                onClick={() => {
+                  const intent = save.variables?.intent;
+                  if (intent) submit(intent);
+                }}
+              >
+                Thử lại
+              </Button>
+            ) : undefined
           }
         />
       ) : null}
 
       <div className="flex flex-wrap items-center gap-stack">
         {step > 0 ? (
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => {
-              if (!busy) setStep((s) => Math.max(s - 1, 0));
-            }}
-          >
+          <Button type="button" variant="ghost" onClick={() => goToStep(step - 1)}>
             Quay lại
           </Button>
         ) : null}
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-stack">
-          <Button
-            type="button"
-            variant="secondary"
-            loading={image.uploading || (busy && save.variables?.intent.kind === 'draft')}
-            onClick={() => submit({ next: step, kind: 'draft' })}
-          >
-            Lưu nháp
-          </Button>
-          {step < LAST_STEP ? (
-            <Button type="submit" loading={image.uploading || (busy && save.variables?.intent.kind === 'next')}>
-              Tiếp
+        {freeze ? (
+          // Chỉ đọc: chỉ chuyển bước, không lưu.
+          step < LAST_STEP ? (
+            <div className="ml-auto">
+              <Button type="button" variant="secondary" onClick={() => goToStep(step + 1)}>
+                Bước sau
+              </Button>
+            </div>
+          ) : null
+        ) : (
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-stack">
+            <Button
+              type="button"
+              variant="secondary"
+              loading={image.uploading || (busy && save.variables?.intent.kind === 'draft')}
+              onClick={() => submit({ next: step, kind: 'draft' })}
+            >
+              Lưu nháp
             </Button>
-          ) : null}
-        </div>
+            {step < LAST_STEP ? (
+              <Button type="submit" loading={image.uploading || (busy && save.variables?.intent.kind === 'next')}>
+                Tiếp
+              </Button>
+            ) : null}
+          </div>
+        )}
       </div>
     </form>
   );

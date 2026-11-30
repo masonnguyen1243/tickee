@@ -1086,6 +1086,7 @@ Phần code của 4.7 không cần chọn nhà cung cấp hạ tầng được t
   evidence: Kiểm chứng 4.7-d (19/11/2026): fail 1 lần trong lượt chạy toàn bộ e2e giả lập (1117/1118); chạy riêng `--repeat-each=3` 6/6 pass; lượt chạy toàn bộ của agent triển khai cùng nhánh 1118/1118. Diff 4.7-d không chạm trang Sự kiện công khai hay revalidate.
 - Gặp lại (29/11/2026, 7.3): ca này nay ở `apps/web/e2e/public-event-revalidate.spec.ts:17`; `pnpm test:e2e` của 7.3 (sau patch review) đỏ một lần (android-chromium, `:74` tiêu đề vẫn "Giải chạy tên cũ" sau 5 giây). Chạy lại riêng cùng `event-image.spec.ts:346`, `--repeat-each=3`, hai project: 12/12 xanh. 7.3 thêm link báo cáo vào trang Sự kiện nhưng không đổi cache/revalidate; file test chạm lần cuối ở `4625a18`.
 - Gặp lại (30/11/2026, 7.4-a): `pnpm test:e2e` sau patch review của 7.4-a 1.594 xanh, 2 đỏ, một ở ca này (android-chromium, 5,4 giây). Chạy lại riêng cùng ca kia `--repeat-each=3`: 12/12 xanh.
+- Gặp lại (30/11/2026, 7.4-b): `pnpm test:e2e` của 7.4-b 1.687 xanh, 1 đỏ ở ca này (android-chromium, 5,6 giây; nay ở dòng 15). Chạy lại riêng `--repeat-each=3`: 3/3 xanh. 7.4-b không chạm file này (commit chạm lần cuối `4625a18`).
 
 ## Deferred from: code review of spec-4-7-e-khoa-migrate-mot-lan.md (2026-11-19)
 
@@ -1500,4 +1501,20 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
 - source_spec: `_bmad-output/implementation-artifacts/spec-7-4-a-api-khoa-mo-khoa-va-bao-cao.md`
   summary: Vitest api `apps/api/test/event/event-cancel.test.ts:838` "tiền về sau khi hủy (markPaid, nhánh Sự kiện đã hủy) › Đơn refunded giữ nguyên, mục event_cancelled, không email hủy" (project api, Postgres của `scripts/dev-env.sh`) đỏ trong lần chạy cả bộ: `itemIdOf` (`:186`) thấy 2 mục Cần xử lý cho một mã giao dịch thay vì 1.
   evidence: Kiểm chứng sau patch review 7.4-a (30/11/2026): `pnpm test --force` đỏ 1/2.170 ở ca này; chạy lại riêng file 3 lần: 22/22 xanh cả ba, không sửa code. 7.4-a không chạm file test này (commit chạm lần cuối `f3854a1`) và không đổi nhánh tiền về sau khi hủy của `markPaid`. Nghi trùng mã giao dịch của hai lần `pay()` khi máy tải nặng (chưa kiểm).
+  story: E2-8
+- source_spec: `_bmad-output/implementation-artifacts/spec-7-4-b-web-khoa-mo-khoa-va-bao-cao.md`
+  summary: E2E `apps/web/e2e/publish.spec.ts:232` › "mở bán làm mới trạng thái bán (Story 4.2-c): điều hướng trong app sang Tổng quan đọc lại api, badge theo api" chập chờn trên `ios-webkit`: `eventsTab.click()` (dòng 241/250, tab "Sự kiện" của thanh tab dưới) hết hạn.
+  evidence: Build 7.4-b (30/11/2026, subagent): `pnpm test:e2e` cả bộ 1.686 xanh, 2 đỏ, một ở ca này; chạy `publish.spec.ts` 10 lần trên WebKit: đỏ 2/10 ở nhánh 7.4-b và 1/10 ở commit nền `d23a294` (worktree tạm), chạy riêng ca này 20 lần: 20/20 xanh. Có từ trước 7.4-b. Commit chạm file lần cuối trước 7.4-b: `9f1ef41`.
+  story: E2-8
+- source_spec: `_bmad-output/implementation-artifacts/spec-7-4-b-web-khoa-mo-khoa-va-bao-cao.md`
+  summary: Trang `/admin` vẫn mang tiêu đề "Duyệt Closed Beta" (`h1`, `metadata.title`) và tablist `aria-label="Danh sách BTC"` (`apps/web/app/(admin)/admin/closed-beta-review.tsx:476-478`, `page.tsx:7`), trong khi trang đã có các tab "Tạm ngừng bán", "Dead-letter", "Báo cáo": tên vùng tab sai cho người dùng trình đọc màn hình. Đổi thành tên chung (vd. "Quản trị Tingee"/"Mục quản trị") và sửa các e2e đang tìm tiêu đề cũ (`e2e/admin-closed-beta.spec.ts:90,223`).
+  evidence: Review 7.4-b lượt 1, Triage #19 (BH). Có từ khi thêm tab "Tạm ngừng bán" (4.2) và "Dead-letter" (4.6-d); 7.4-b chỉ thêm một tab.
+  story: E4-11
+- source_spec: `_bmad-output/implementation-artifacts/spec-7-4-b-web-khoa-mo-khoa-va-bao-cao.md`
+  summary: E2E `apps/web/e2e/event-orders.spec.ts:504` › "tab Đơn: Sheet chi tiết › từ md: Enter trên mã Đơn mở Sheet — Người mua, câu trả lời form, Vé, "300.000đ" kèm "đã nhận 250.000đ", lịch sử; không Mã QR; Esc đóng, focus về nút" chập chờn trên `ios-webkit`: hết hạn (39,6 giây).
+  evidence: Kiểm chứng sau patch review 7.4-b (30/11/2026): `pnpm test:e2e` 1.697 xanh, 1 đỏ ở ca này; chạy lại riêng `--repeat-each=3` 3/3 xanh. 7.4-b không chạm tab Đơn; commit chạm file lần cuối `8007a6a`.
+  story: E2-8
+- source_spec: `_bmad-output/implementation-artifacts/spec-7-4-b-web-khoa-mo-khoa-va-bao-cao.md`
+  summary: DB test `tickee_test` không bao giờ được dọn, nên dữ liệu tích lũy qua các lần `pnpm test`; tới 65.900 BTC `pending` thì `listOrganizationsByClosedBeta` (`apps/api/src/modules/organizer/closed-beta.ts:98`, không giới hạn số dòng) đưa hơn 65.535 id vào `userContacts` (`inArray`), Postgres vượt giới hạn tham số và `GET /v1/admin/organizations?closedBeta=pending` trả 500: 10 test của `test/admin/closed-beta.test.ts`, `test/admin/admin-ip.test.ts` đỏ ổn định dù api không đổi. Cần một trong: dọn hoặc dựng lại `tickee_test` theo định kỳ (vd. global setup tạo DB mới mỗi lượt), hoặc test danh sách không phụ thuộc toàn bộ dữ liệu cũ; cân nhắc phân trang danh sách Closed Beta.
+  evidence: Kiểm chứng 7.4-b (30/11/2026): `select closed_beta_status, count(*) from organizations` trên `tickee_test`: pending 65.900, approved 32.108, revoked 1.396. Dựng lại `tickee_test` (DROP/CREATE theo `docker/postgres/init.sql`, Mason duyệt) thì chạy lại xanh. Ở production không gặp (Closed Beta nhỏ).
   story: E2-8
