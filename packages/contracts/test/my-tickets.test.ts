@@ -16,7 +16,12 @@ import {
 const TICKET = '019a3b2c-0b00-7abc-8def-000000000001';
 const QR = `t1.${TICKET}.${'q'.repeat(43)}`;
 const TOKEN = 'Zx9_aB3-kLm0Qr7Tu1Vw2y';
-const EVENT = { name: 'Giải Pickleball mùa thu', startsAt: '2099-11-16T07:00:00+07:00', venue: 'Sân Phú Nhuận' };
+const EVENT = {
+  name: 'Giải Pickleball mùa thu',
+  startsAt: '2099-11-16T07:00:00+07:00',
+  endsAt: '2099-11-16T17:00:00+07:00',
+  venue: 'Sân Phú Nhuận',
+};
 const ORGANIZER = { name: 'CLB ABC', contactPhone: '0901234567', contactEmail: null };
 
 const item = {
@@ -27,6 +32,8 @@ const item = {
   count: 2,
   orderCode: 'TK8F3Q2AXM',
   status: 'valid',
+  purchasedAt: '2099-11-10T08:05:00.000Z',
+  free: false,
 };
 
 const pending = {
@@ -47,6 +54,9 @@ const history = {
   seq: 2,
   count: 2,
   attended: true,
+  orderCode: 'TK8F3Q2AXM',
+  purchasedAt: '2099-11-10T08:05:00.000Z',
+  free: true,
 };
 
 const detail = {
@@ -96,6 +106,29 @@ describe('MyTicketsView', () => {
       expect(Object.keys(shape)).not.toContain('qr');
       expect(Object.keys(shape)).not.toContain('shareToken');
     }
+  });
+
+  it('thời điểm mua và Đơn 0đ: purchasedAt, free bắt buộc ở Vé còn hiệu lực và lịch sử; lịch sử có mã Đơn', () => {
+    for (const [schema, value] of [
+      [MyTicketItem, item],
+      [MyTicketHistoryItem, history],
+    ] as const) {
+      const { purchasedAt: _purchasedAt, ...noPurchasedAt } = value;
+      expect(schema.safeParse(noPurchasedAt).success).toBe(false);
+      const { free: _free, ...noFree } = value;
+      expect(schema.safeParse(noFree).success).toBe(false);
+      expect(schema.safeParse({ ...value, purchasedAt: '30/11/2026' }).success).toBe(false);
+    }
+    const { orderCode: _orderCode, ...noOrderCode } = history;
+    expect(MyTicketHistoryItem.safeParse(noOrderCode).success).toBe(false);
+    expect(MyTicketHistoryItem.safeParse({ ...history, orderCode: 'TK123' }).success).toBe(false);
+  });
+
+  it('Sự kiện có giờ kết thúc (endsAt) ở Vé, Đơn chờ và Chi tiết Vé', () => {
+    const { endsAt: _endsAt, ...noEndsAt } = EVENT;
+    expect(MyTicketItem.safeParse({ ...item, event: noEndsAt }).success).toBe(false);
+    expect(MyPendingOrder.safeParse({ ...pending, event: { ...noEndsAt, ended: false } }).success).toBe(false);
+    expect(MyTicketDetail.safeParse({ ...detail, event: noEndsAt }).success).toBe(false);
   });
 
   it('trạng thái Vé: valid | checked_in | cancelled', () => {

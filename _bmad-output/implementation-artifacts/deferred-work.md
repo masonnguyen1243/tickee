@@ -1310,6 +1310,7 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   summary: Unit test web `apps/web/test/dependency-rules.test.ts` › "mã nguồn thật không vi phạm" chập chờn: chạy dependency-cruiser bằng process con trong hạn mặc định 5 giây của Vitest, nên quá hạn khi máy đang bận (vd. build web và e2e chạy cùng lúc). Sửa: đặt `testTimeout` riêng cho ca này (vd. 30 giây) như các test gọi process con khác.
   evidence: Kiểm chứng 5.6 (25/11/2026): chạy `pnpm --filter @tickee/web test` 3 lần trong lúc build web và e2e chạy nền, fail 1 lần với "Test timed out in 5000ms" ở `dependency-rules.test.ts:16`; hai lần còn lại 469/469. `pnpm lint:deps` (cùng luật) pass. Story 5.6 không chạm file này; test có từ 4.7-f (`60e42df`).
   story: E2-8
+- Gặp lại (30/11/2026, spec Vé của tôi: ngày mua và giao diện): `pnpm --filter @tickee/web test` lúc build web + e2e `my-tickets.spec.ts` chạy nền, fail 1 lần ở `dependency-rules.test.ts:16` (578/579; không giữ được câu lỗi); chạy lại riêng file và cả bộ, không sửa code: xanh cả hai lần (579/579). Commit chạm file test lần cuối vẫn là `60e42df`.
 
 ## Deferred from: code review of spec-5-7-theo-doi-check-in-realtime.md (2026-11-25)
 

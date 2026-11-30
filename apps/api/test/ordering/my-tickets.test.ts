@@ -13,6 +13,7 @@ import { TEST_TICKET_QR_KEYS, TEST_WEB_ORIGIN } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { listen, openSse, sleep, type SseClient } from '../platform/sse-client.js';
 import {
+  EVENT_DRAFT,
   eventOnSale,
   orderBody,
   orderRow,
@@ -37,6 +38,8 @@ import {
 const qrKeys = TicketQrKeys.parse(TEST_TICKET_QR_KEYS);
 const CONTACT = { phone: '0901234567', email: 'lienhe@clbcaulong.vn' };
 const PRICE = 200_000;
+/** Giờ kết thúc của mọi Sự kiện tạo từ `EVENT_DRAFT` (`2099-11-16T17:00:00+07:00`, đã đúng dạng `toEventIso`). */
+const EVENT_ENDS_AT = EVENT_DRAFT.endsAt;
 
 let h: Harness;
 let org: Org;
@@ -102,6 +105,15 @@ async function pay(placed: Placed): Promise<void> {
   expect(result).toEqual({ outcome: 'paid' });
 }
 
+/** `paid_at` của các Đơn (ISO, theo id Đơn): `purchasedAt` mong đợi của Vé. */
+async function paidAtOf(placed: readonly Placed[]): Promise<Map<string, string>> {
+  const { rows } = await h.db.pool.query<{ id: string; paid_at: Date }>(
+    'SELECT id, paid_at FROM orders WHERE id = ANY($1::uuid[])',
+    [placed.map((p) => p.orderId)],
+  );
+  return new Map(rows.map((row) => [row.id, row.paid_at.toISOString()]));
+}
+
 const endEvent = (eventId: string) =>
   h.db.pool.query("UPDATE events SET effective_end_at = now() - interval '1 second' WHERE id = $1", [eventId]);
 
@@ -150,31 +162,42 @@ describe('GET /v1/me/tickets', () => {
     await endEvent(pastB.eventId);
 
     const { res, view } = await list(buyer);
+    const paidAt = await paidAtOf([sooner, later, pastA, pastB]);
     expect(view.active).toEqual([
       {
         id: sooner.order.tickets[0]!.id,
-        event: { name: 'Giải mùa thu', startsAt: '2099-11-10T07:00:00+07:00', venue: null },
+        event: { name: 'Giải mùa thu', startsAt: '2099-11-10T07:00:00+07:00', endsAt: EVENT_ENDS_AT, venue: null },
         ticketTypeName: 'Vé tham dự',
         seq: 1,
         count: 1,
         orderCode: sooner.order.code,
         status: 'valid',
+        purchasedAt: paidAt.get(sooner.orderId),
+        free: true,
       },
       ...later.order.tickets.map((t) => ({
         id: t.id,
-        event: { name: 'Giải mùa đông', startsAt: '2099-11-15T07:00:00+07:00', venue: 'Sân A' },
+        event: { name: 'Giải mùa đông', startsAt: '2099-11-15T07:00:00+07:00', endsAt: EVENT_ENDS_AT, venue: 'Sân A' },
         ticketTypeName: 'Vé tham dự',
         seq: t.seq,
         count: 2,
         orderCode: later.order.code,
         status: 'valid',
+        purchasedAt: paidAt.get(later.orderId),
+        free: true,
       })),
     ]);
     expect(view.pending.map((o) => o.code)).toEqual([newerPending.order.code, olderPending.order.code]);
     expect(view.pending[1]).toEqual({
       code: olderPending.order.code,
       buyerStatus: 'awaiting_payment',
-      event: { name: 'Workshop cà phê', startsAt: olderPending.order.event.startsAt, venue: null, ended: false },
+      event: {
+        name: 'Workshop cà phê',
+        startsAt: olderPending.order.event.startsAt,
+        endsAt: EVENT_ENDS_AT,
+        venue: null,
+        ended: false,
+      },
       items: [{ name: 'Đơn nam', quantity: 2 }],
       totalAmount: 2 * PRICE,
       expiresAt: olderPending.order.expiresAt,
@@ -189,6 +212,9 @@ describe('GET /v1/me/tickets', () => {
         seq: 1,
         count: 1,
         attended: false,
+        orderCode: pastB.order.code,
+        purchasedAt: paidAt.get(pastB.orderId),
+        free: true,
       },
       {
         id: pastA.order.tickets[0]!.id,
@@ -198,6 +224,9 @@ describe('GET /v1/me/tickets', () => {
         seq: 1,
         count: 1,
         attended: false,
+        orderCode: pastA.order.code,
+        purchasedAt: paidAt.get(pastA.orderId),
+        free: true,
       },
     ]);
     // Danh sách không bao giờ có Mã QR vé hay token link chia sẻ.
@@ -315,6 +344,83 @@ describe('GET /v1/me/tickets', () => {
     ]);
   });
 
+  it('thời điểm mua của Đơn: Đơn có phí → purchasedAt = paid_at, free false; Đơn 0đ → free true; endsAt của Sự kiện; lịch sử có mã Đơn', async () => {
+    const buyer = await signUp(h);
+    const paid = await place(buyer, { price: PRICE, quantity: 2, startsAt: '2099-11-01T07:00:00+07:00' });
+    await pay(paid);
+    // Trả 2 giờ sau lúc tạo Đơn: `paid_at` khác hẳn `created_at`.
+    await h.db.pool.query("UPDATE orders SET paid_at = created_at + interval '2 hours' WHERE id = $1", [paid.orderId]);
+    const free = await place(buyer, { startsAt: '2099-11-02T07:00:00+07:00' });
+    await h.db.pool.query("UPDATE events SET ends_at = '2099-11-20T21:30:00+07:00' WHERE id = $1", [free.eventId]);
+    const past = await place(buyer, { price: PRICE, startsAt: '2026-01-01T07:00:00+07:00' });
+    await pay(past);
+    await endEvent(past.eventId);
+
+    const { rows } = await h.db.pool.query<{ id: string; paid_at: Date; created_at: Date }>(
+      'SELECT id, paid_at, created_at FROM orders WHERE id = ANY($1::uuid[])',
+      [[paid.orderId, free.orderId, past.orderId]],
+    );
+    const order = new Map(rows.map((row) => [row.id, row]));
+    expect(order.get(paid.orderId)!.paid_at.getTime() - order.get(paid.orderId)!.created_at.getTime()).toBe(2 * 3_600_000);
+
+    const { view } = await list(buyer);
+    expect(view.active.map((t) => [t.orderCode, t.seq, t.purchasedAt, t.free])).toEqual([
+      [paid.order.code, 1, order.get(paid.orderId)!.paid_at.toISOString(), false],
+      [paid.order.code, 2, order.get(paid.orderId)!.paid_at.toISOString(), false],
+      [free.order.code, 1, order.get(free.orderId)!.paid_at.toISOString(), true],
+    ]);
+    expect(view.active.map((t) => t.event.endsAt)).toEqual([EVENT_ENDS_AT, EVENT_ENDS_AT, '2099-11-20T21:30:00+07:00']);
+    expect(view.history).toEqual([
+      expect.objectContaining({
+        orderCode: past.order.code,
+        purchasedAt: order.get(past.orderId)!.paid_at.toISOString(),
+        free: false,
+      }),
+    ]);
+    // Chi tiết Vé cũng có giờ kết thúc.
+    expect((await detail(buyer, free.order.tickets[0]!.id)).view.event.endsAt).toBe('2099-11-20T21:30:00+07:00');
+  });
+
+  it('hai Đơn cùng Sự kiện (cùng giờ): Đơn mua trước đứng trước dù mã Đơn lớn hơn, ở cả active và history', async () => {
+    const buyer = await signUp(h);
+    const sale = await eventOnSale(org, [{ name: 'Vé tham dự', price: 0, capacity: 10 }]);
+    const buy = async () => {
+      const res = await postOrder(h, buyer, sale.event.slug, orderBody([{ ticketTypeId: sale.tiers[0]!.id, quantity: 1 }]));
+      expect(res.status, JSON.stringify(res.body)).toBe(201);
+      const order = parseOrder(res.body);
+      return { code: order.code, id: (await orderRow(h, order.code))!.id };
+    };
+    const [a, b] = [await buy(), await buy()];
+    const [larger, smaller] = a.code > b.code ? [a, b] : [b, a];
+    // Đơn mã lớn hơn mua trước 1 giờ.
+    await h.db.pool.query("UPDATE orders SET paid_at = paid_at - interval '1 hour' WHERE id = $1", [larger.id]);
+
+    expect((await list(buyer)).view.active.map((t) => t.orderCode)).toEqual([larger.code, smaller.code]);
+    await endEvent(sale.event.id);
+    expect((await list(buyer)).view.history.map((t) => t.orderCode)).toEqual([larger.code, smaller.code]);
+  });
+
+  it('dữ liệu cũ thiếu paid_at → purchasedAt = created_at', async () => {
+    const buyer = await signUp(h);
+    const placed = await place(buyer, { price: PRICE });
+    await pay(placed);
+    // Dữ liệu cũ: Đơn đã có Vé mà không có `paid_at` (ràng buộc `paid` ⇒ `paid_at` buộc đổi sang trạng thái khác; hạn đã
+    // qua hơn 30 phút nên Đơn không vào nhóm chờ).
+    await h.db.pool.query(
+      `UPDATE orders SET status = 'expired', expires_at = now() - interval '1 hour',
+         paid_at = NULL, paid_amount = NULL, paid_source = NULL WHERE id = $1`,
+      [placed.orderId],
+    );
+    const { rows } = await h.db.pool.query<{ created_at: Date }>('SELECT created_at FROM orders WHERE id = $1', [
+      placed.orderId,
+    ]);
+    const { view } = await list(buyer);
+    const tickets = view.active.filter((t) => t.orderCode === placed.order.code);
+    expect(tickets).toHaveLength(1);
+    expect(tickets[0]).toMatchObject({ purchasedAt: rows[0]!.created_at.toISOString(), free: false });
+    expect(view.pending).toEqual([]);
+  });
+
   it('không lộ loại Cần xử lý hay số tiền đã nhận', async () => {
     const buyer = await signUp(h);
     const placed = await place(buyer, { price: PRICE });
@@ -352,7 +458,12 @@ describe('GET /v1/me/tickets/:ticketId', () => {
     expect(res.headers['cache-control']).toBe('no-store');
     expect(view).toEqual({
       id: second.id,
-      event: { name: placed.order.event.name, startsAt: placed.order.event.startsAt, venue: 'Nhà thi đấu Phú Thọ' },
+      event: {
+        name: placed.order.event.name,
+        startsAt: placed.order.event.startsAt,
+        endsAt: EVENT_ENDS_AT,
+        venue: 'Nhà thi đấu Phú Thọ',
+      },
       ticketTypeName: 'Đơn nam',
       seq: 2,
       count: 2,

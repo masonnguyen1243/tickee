@@ -56,17 +56,20 @@ export const MyTicketStatus = {
 export type MyTicketStatus = (typeof MyTicketStatus)[keyof typeof MyTicketStatus];
 export const myTicketStatusSchema = z.enum(MyTicketStatus);
 
-/** Sự kiện in trên Vé: tên, giờ bắt đầu và địa điểm hiện tại. */
+/** Sự kiện in trên Vé: tên, giờ bắt đầu, giờ kết thúc (`ends_at` BTC nhập) và địa điểm hiện tại. */
 export const MyTicketEvent = z.object({
   name: z.string(),
   startsAt: EventDateTime,
+  endsAt: EventDateTime,
   venue: z.string().nullable(),
 });
 export type MyTicketEvent = z.infer<typeof MyTicketEvent>;
 
 /**
  * Một Vé còn hiệu lực (Sự kiện chưa quá `effective_end_at`): Sự kiện, tên Hạng vé đã chụp lúc phát, "Vé k/N", mã Đơn,
- * trạng thái. Không có Mã QR vé hay token link chia sẻ.
+ * trạng thái, và thời điểm mua của Đơn: `purchasedAt` = `orders.paid_at` (dữ liệu cũ thiếu thì `orders.created_at`),
+ * `free` = Đơn tổng 0đ (web ghi "Đăng ký lúc" thay cho "Mua lúc"). Mọi Vé cùng Đơn có cùng `purchasedAt`/`free`. Không
+ * có Mã QR vé hay token link chia sẻ.
  */
 export const MyTicketItem = z.object({
   id: z.uuid(),
@@ -76,6 +79,8 @@ export const MyTicketItem = z.object({
   count: z.number().int().min(1),
   orderCode: z.string().regex(ORDER_CODE_PATTERN),
   status: myTicketStatusSchema,
+  purchasedAt: EventDateTime,
+  free: z.boolean(),
 });
 export type MyTicketItem = z.infer<typeof MyTicketItem>;
 
@@ -106,8 +111,9 @@ export const MyPendingOrder = z.object({
 export type MyPendingOrder = z.infer<typeof MyPendingOrder>;
 
 /**
- * Một Vé đã sang lịch sử (Sự kiện đã quá `effective_end_at`): tên và giờ bắt đầu của Sự kiện, Hạng vé, "Vé k/N" và đã
- * check-in hay chưa (`attended`). Không có QR, không có link chia sẻ.
+ * Một Vé đã sang lịch sử (Sự kiện đã quá `effective_end_at`): tên và giờ bắt đầu của Sự kiện, Hạng vé, "Vé k/N", đã
+ * check-in hay chưa (`attended`), mã Đơn, và `purchasedAt`/`free` cùng nghĩa `MyTicketItem`. Không có QR, không có link
+ * chia sẻ.
  */
 export const MyTicketHistoryItem = z.object({
   id: z.uuid(),
@@ -117,15 +123,19 @@ export const MyTicketHistoryItem = z.object({
   seq: z.number().int().min(1),
   count: z.number().int().min(1),
   attended: z.boolean(),
+  orderCode: z.string().regex(ORDER_CODE_PATTERN),
+  purchasedAt: EventDateTime,
+  free: z.boolean(),
 });
 export type MyTicketHistoryItem = z.infer<typeof MyTicketHistoryItem>;
 
 /**
  * `200` của `GET /v1/me/tickets` (`buyerScope`, `cache-control: no-store`): chỉ Đơn và Vé có `user_id` = người gọi, không
  * phân trang. `serverNow`: giờ DB lúc trả lời (đếm ngược của Đơn chờ không theo đồng hồ máy).
- * - `active`: theo giờ Sự kiện tăng dần.
+ * - `active`: theo giờ Sự kiện tăng dần, rồi `purchasedAt` tăng dần (Đơn mua trước đứng trước), rồi mã Đơn, rồi "Vé k/N"
+ *   (Vé cùng Đơn đứng liền nhau).
  * - `pending`: Đơn mới nhất trước.
- * - `history`: theo giờ Sự kiện giảm dần.
+ * - `history`: theo giờ Sự kiện giảm dần, rồi `purchasedAt` tăng dần, rồi mã Đơn, rồi "Vé k/N".
  */
 export const MyTicketsView = z.object({
   serverNow: EventDateTime,
