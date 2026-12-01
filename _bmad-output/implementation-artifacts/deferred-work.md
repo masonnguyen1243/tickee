@@ -1546,3 +1546,33 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   summary: Thẻ lịch sử ở "Vé của tôi" (tab "Đã kết thúc", `apps/web/components/tickee/ticket-event-card.tsx`) không phân biệt Sự kiện đã hủy với Sự kiện đã diễn ra: in khoảng giờ dự kiến và mọi dòng "Chưa check-in". Cần trạng thái Sự kiện (hoặc Vé `cancelled`) trong `MyTicketHistoryItem` để thẻ ghi "Sự kiện đã hủy" hay badge "Đã hủy".
   evidence: Review build thẻ theo Sự kiện (30/11/2026), Triage #14 (BH, medium). Có từ trước: `MyTicketHistoryItem` chưa bao giờ mang trạng thái; dòng lịch sử của spec 3.9 cũng chỉ ghi "ngày · Chưa check-in". Chi tiết Vé đã ghi "Sự kiện đã hủy" (`MyTicketDetail.eventCancelled`).
   story: 7.5
+
+## Deferred from: build of spec-mua-ve-khong-dang-nhap-dashboard-btc-bo-closed-beta-2fa.md (2026-12-01)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-mua-ve-khong-dang-nhap-dashboard-btc-bo-closed-beta-2fa.md`
+  summary: Tài liệu kế hoạch chưa theo kịp thay đổi này: `epics.md`, PRD (`prds/prd-tickee-2026-10-27/prd.md`), `ARCHITECTURE-SPINE.md`, `EXPERIENCE.md`, `DESIGN.md` vẫn mô tả đăng nhập khi bấm mua (3.1), "Vé của tôi" (3.9), link chia sẻ trong email Vé (3.8), Closed Beta (2.5), 2FA (2.2, 2.13) và màn Token (4.5). Cần một lượt đối chiếu spec (sprint change proposal) để sửa AC và các luật liên quan.
+  evidence: Thay đổi làm trực tiếp theo yêu cầu của Mason (01/12/2026), không qua correct-course. `grep "Vé của tôi\|Closed Beta\|TOTP"` trong `_bmad-output/planning-artifacts/` còn khớp ở các file trên.
+- source_spec: `_bmad-output/implementation-artifacts/spec-mua-ve-khong-dang-nhap-dashboard-btc-bo-closed-beta-2fa.md`
+  summary: Story 7.7 (Quản trị Tingee đặt lại TOTP) không còn đối tượng vì TOTP đã gỡ. Các mục hoãn trong file này đang gán "Story nhận: 7.7" (đặt lại TOTP ở `/admin`, mã TOTP dùng lại trong 30 giây, đường khôi phục khi 2FA bị người khác bật) và mục E4-11 về câu chữ dialog tắt 2FA cũng hết đối tượng. Mason quyết định đóng 7.7 và các mục đó.
+  evidence: `apps/api/src/modules/identity/totp*.ts`, plugin `twoFactor` và web `bao-mat` đã xóa ở commit `711f8e9`; `sprint-status.yaml` còn `7-7-quản-trị-tingee-đặt-lại-totp: backlog`.
+- source_spec: `_bmad-output/implementation-artifacts/spec-mua-ve-khong-dang-nhap-dashboard-btc-bo-closed-beta-2fa.md`
+  summary: Các mục hoãn và action item có hạn "trước Closed Beta" (E3-4, E3-8, E4-4, E4-6, E4-11, E6-1 và các mục "Story nhận: action item E4-4") mất mốc vì không còn Closed Beta. Cần mốc mới (vd. trước Sự kiện thật đầu tiên có phí). Riêng nhóm giới hạn tốc độ E4-4 và chặn giữ chỗ hàng loạt E4-6 quan trọng hơn trước: tạo Đơn nay không cần đăng nhập.
+  evidence: `POST` tạo Đơn dùng `@OptionalAuth()` (`apps/api/src/modules/ordering/orders.controller.ts`); `paidSalesAllowed` chỉ còn `{ payoutLinked }` (`apps/api/src/modules/event/sale-rules.ts`), không còn bước Quản trị Tingee duyệt BTC trước khi bán Vé có phí.
+- source_spec: `_bmad-output/implementation-artifacts/spec-mua-ve-khong-dang-nhap-dashboard-btc-bo-closed-beta-2fa.md`
+  summary: Chưa có cách lấy lại mã QR khi Người mua mất hoặc không nhận được email Vé: web chỉ hiện QR một lần, "Vé của tôi" đã gỡ, chưa có chức năng gửi lại email Vé (phía Người mua hoặc phía BTC trong chi tiết Đơn).
+  evidence: `order-view.ts` trả `tickets: []` sau khi `tickets_shown_at` có giá trị; nhập sai email ở form thanh toán thì QR chỉ còn ở lần hiện đầu tiên trên Trang Đơn.
+- source_spec: `_bmad-output/implementation-artifacts/spec-mua-ve-khong-dang-nhap-dashboard-btc-bo-closed-beta-2fa.md`
+  summary: Tài khoản tạo từ Đơn của khách có `emailVerified: true` dù chủ email chưa xác minh gì. Người nhập email của người khác tạo được tài khoản cho email đó và gắn Đơn, thông tin cá nhân (tên, SĐT, giới tính, tuổi) vào đó. Cần xem lại: tạo user chưa xác minh và sửa đường đăng nhập OTP, Google cho user đó.
+  evidence: `findOrCreateUserByEmail` (`apps/api/src/modules/identity/user-directory.ts`). Chọn `true` vì user chưa xác minh làm đăng nhập OTP trả 500 và Google từ chối liên kết.
+- source_spec: `_bmad-output/implementation-artifacts/spec-mua-ve-khong-dang-nhap-dashboard-btc-bo-closed-beta-2fa.md`
+  summary: `access_token` của Đơn nằm trên URL (`/orders/:code?k=`), trong `returnUrl` gửi Tingee và trong `localStorage` (`tickee:order-access`), không hết hạn. Ai có URL đọc được Đơn (tên, SĐT, email Người mua) và là người đầu tiên mở thì lấy được QR. Cần xem lại hạn dùng của token và việc đưa token lên URL (Referer, lịch sử trình duyệt, log).
+  evidence: `ORDER_ACCESS_PARAM = 'k'` (`packages/contracts/src/order.ts`), `payment-link.ts`, `apps/web/lib/order/access.ts`.
+- source_spec: `_bmad-output/implementation-artifacts/spec-mua-ve-khong-dang-nhap-dashboard-btc-bo-closed-beta-2fa.md`
+  summary: Code còn lại không có giao diện dẫn tới: trang `/xem-ve` và API link chia sẻ (giữ cho link trong email cũ), API Token và job cảnh báo Token (email cảnh báo không còn link tới màn Token). Quyết định gỡ hẳn hay giữ; nếu giữ `/xem-ve` thì cần mốc gỡ.
+  evidence: `apps/web/app/(public)/xem-ve`, `apps/api` endpoint `shared-tickets`; `apps/web/app/(dashboard)/btc/[orgId]/token` và `lib/organizer/token.ts` đã xóa, endpoint Token còn.
+- source_spec: `_bmad-output/implementation-artifacts/spec-mua-ve-khong-dang-nhap-dashboard-btc-bo-closed-beta-2fa.md`
+  summary: Story 7.5 (vô hiệu Vé đã phát) có các mục hoãn gắn với "Vé của tôi" (Vé `voided` trên "Vé của tôi", thẻ lịch sử không phân biệt Sự kiện đã hủy). Phần "Vé của tôi" hết đối tượng; 7.5 cần xét lại cách báo Người mua khi Vé bị vô hiệu (email) vì web không còn nơi xem Vé.
+  evidence: `apps/web/app/(buyer)/tickets/**` và `ticket-event-card.tsx` đã xóa.
+- source_spec: `_bmad-output/implementation-artifacts/spec-mua-ve-khong-dang-nhap-dashboard-btc-bo-closed-beta-2fa.md`
+  summary: Thay đổi chưa qua vòng review của bmad-build (blind-hunter, edge-case-hunter) và chưa kiểm: e2e fullstack; Đơn có phí qua Tingee UAT sau thay đổi mã QR một lần; cả bộ e2e giả lập sau hai test chập chờn trên WebKit (`purchase.spec.ts`, `ticket-types.spec.ts`: lỗi trong lượt chạy chung, qua 3/3 lần khi chạy riêng).
+  evidence: Mason yêu cầu "cứ làm luôn" (01/12/2026). Kết quả kiểm ở mục Verification của spec.
