@@ -13,7 +13,7 @@ import { sendCsv } from './csv-response.js';
 import { EventOrdersService } from './event-orders.service.js';
 
 /**
- * Tab Đơn của Sự kiện (Story 6.1, FR-31): danh sách Đơn lọc ở server (`status`, `q`), phân trang `cursor` + `limit`, chi
+ * Tab Đơn của Sự kiện (Story 6.1, FR-31): danh sách Đơn lọc ở server (`status`, `q`), phân trang `page` + `limit`, chi
  * tiết một Đơn, và xuất CSV cùng bộ lọc (Story 6.3). Chỉ Owner và Admin (`orders.view`); không phải thành viên (kể cả CTV
  * được giao Sự kiện) → `403 NOT_A_MEMBER` (guard). Dữ liệu Người mua nên `no-store`. Giá trị `q` chỉ nằm trên query: log
  * và span của api đã che query (`redactUrlQuery`), lỗi `400` không lặp lại giá trị. Tự cập nhật theo stream Tổng quan
@@ -26,8 +26,8 @@ export class EventOrdersController {
   constructor(@Inject(EventOrdersService) private readonly orders: EventOrdersService) {}
 
   /**
-   * `GET /v1/orgs/:orgId/events/:eventId/orders[?status=&q=&cursor=&limit=]`: `EventOrderPage`. Query sai (status lạ,
-   * `q` không nhận ra, cursor hỏng, `limit` ngoài 1–100) → `400 VALIDATION_FAILED`.
+   * `GET /v1/orgs/:orgId/events/:eventId/orders[?status=&q=&page=&limit=]`: `EventOrderPage`. Query sai (status lạ,
+   * `q` không nhận ra, `page` ngoài 1–10.000, `limit` ngoài 1–100) → `400 VALIDATION_FAILED`.
    */
   @Get()
   @RequirePermission(Permission.ORDERS_VIEW)

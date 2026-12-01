@@ -1,8 +1,14 @@
 'use client';
 
 import { useMutation } from '@tanstack/react-query';
-import { ErrorCode, EVENT_ORDERS_SEARCH_MAX, parseOrderSearch, type EventOrderFilter } from '@tickee/contracts';
-import { Check, Download, X } from 'lucide-react';
+import {
+  ErrorCode,
+  EVENT_ORDERS_SEARCH_MAX,
+  parseOrderSearch,
+  type EventOrderCounts,
+  type EventOrderFilter,
+} from '@tickee/contracts';
+import { Check, Download, FilterX, Search, X } from 'lucide-react';
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 
@@ -24,22 +30,38 @@ import {
   ORDERS_SEARCH_PLACEHOLDER,
   type OrdersFilter,
 } from '@/lib/reporting/orders';
+import { formatCount } from '@/lib/reporting/pagination';
 import { cn } from '@/lib/utils';
 
-/* Thanh công cụ của tab Đơn (tách từ `orders-tab.tsx`, E6-5): chip trạng thái, ô tìm, "Xuất CSV". */
+/*
+ * Thanh công cụ của danh sách Đơn (tách từ `orders-tab.tsx`, E6-5), dùng chung tab Đơn của Sự kiện và mục "Đơn hàng"
+ * cấp BTC: chip trạng thái kèm số Đơn, ô tìm, "Bỏ lọc", "Xuất CSV".
+ */
 
-/** Chip trạng thái: nút bật/tắt (`aria-pressed`), chip đang bật có dấu tích (không chỉ dựa vào màu). */
+/**
+ * Chip trạng thái: nút bật/tắt (`aria-pressed`), chip đang bật nền đậm và có dấu tích (không chỉ dựa vào màu). Mỗi chip
+ * kèm số Đơn (`counts`, theo ô tìm, không theo chip đang chọn) khi đã tải; tên đọc được là "Đã thanh toán 8". Dưới `md`
+ * một hàng cuộn ngang (không xuống dòng lệch); từ `md` xuống dòng khi hẹp.
+ */
 export function FilterChips({
   status,
+  counts,
   onSelect,
 }: {
   status: EventOrderFilter | null;
+  counts?: EventOrderCounts;
   onSelect: (status: EventOrderFilter | null) => void;
 }) {
   return (
-    <div role="group" aria-label="Lọc theo trạng thái" data-slot="order-filter-chips" className="flex flex-wrap gap-2">
+    <div
+      role="group"
+      aria-label="Lọc theo trạng thái"
+      data-slot="order-filter-chips"
+      className="-mx-card-padding flex min-w-0 gap-1 overflow-x-auto px-card-padding [scrollbar-width:none] md:mx-0 md:flex-wrap md:overflow-visible md:px-0 [&::-webkit-scrollbar]:hidden"
+    >
       {ORDER_FILTER_CHIPS.map((chip) => {
         const active = chip.status === status;
+        const count = counts?.[chip.status ?? 'all'];
         return (
           <button
             key={chip.label}
@@ -48,14 +70,24 @@ export function FilterChips({
             data-slot="order-filter-chip"
             onClick={() => onSelect(chip.status)}
             className={cn(
-              'inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border px-4 text-label transition-colors',
-              active
-                ? 'border-transparent bg-secondary font-bold text-secondary-foreground'
-                : 'border-border bg-card text-foreground hover:bg-accent',
+              'inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-label md:min-h-10 whitespace-nowrap transition-colors',
+              active ? 'bg-foreground font-bold text-background' : 'bg-secondary text-secondary-foreground hover:brightness-95',
             )}
           >
             {active ? <Check aria-hidden="true" className="size-4" /> : null}
-            {chip.label}
+            <span data-slot="order-filter-chip-label">{chip.label}</span>{' '}
+            {count !== undefined ? (
+              <span
+                data-slot="order-filter-chip-count"
+                className={cn(
+                  'min-w-5 rounded-full px-1.5 text-center text-meta font-bold tabular-nums',
+                  active ? 'bg-background/20 text-background' : 'bg-card text-muted-foreground',
+                  count === 0 && !active && 'font-normal',
+                )}
+              >
+                {formatCount(count)}
+              </span>
+            ) : null}
           </button>
         );
       })}
@@ -63,11 +95,30 @@ export function FilterChips({
   );
 }
 
+/** "Bỏ lọc" ở hàng công cụ: chỉ hiện khi đang lọc; bỏ mọi bộ lọc (chip, ô tìm, Sự kiện) về trang đầu. */
+export function ClearFiltersButton({ onClear }: { onClear: () => void }) {
+  return (
+    <Button type="button" variant="ghost" data-slot="orders-clear-filters" className="h-11 px-3" onClick={onClear}>
+      <FilterX aria-hidden="true" />
+      Bỏ lọc
+    </Button>
+  );
+}
+
 /**
  * Ô tìm: chỉ gửi khi bấm Enter hoặc "Tìm"; chữ không nhận ra (mã Đơn, email, SĐT chưa đầy đủ) → báo ngay dưới ô, không
- * gọi API. Có chữ thì có nút xóa. Chữ trống mà gửi → bỏ tìm.
+ * gọi API. Có chữ thì có nút xóa. Chữ trống mà gửi → bỏ tìm. Nhãn "Tìm Đơn" chỉ cho trình đọc màn hình (kính lúp và chỗ
+ * gợi ý đã nói đủ), để ô nằm cùng hàng với các nút.
  */
-export function SearchForm({ search, onSearch }: { search: string | null; onSearch: (search: string | null) => void }) {
+export function SearchForm({
+  search,
+  onSearch,
+  className,
+}: {
+  search: string | null;
+  onSearch: (search: string | null) => void;
+  className?: string;
+}) {
   const ids = useId();
   const inputId = `${ids}-q`;
   const errorId = `${ids}-error`;
@@ -106,10 +157,22 @@ export function SearchForm({ search, onSearch }: { search: string | null; onSear
   };
 
   return (
-    <form role="search" onSubmit={submit} data-slot="order-search" className="flex min-w-0 flex-col gap-1.5" noValidate>
-      <Label htmlFor={inputId}>{ORDERS_SEARCH_LABEL}</Label>
+    <form
+      role="search"
+      onSubmit={submit}
+      data-slot="order-search"
+      className={cn('flex min-w-0 flex-col gap-1.5', className)}
+      noValidate
+    >
+      <Label htmlFor={inputId} className="sr-only">
+        {ORDERS_SEARCH_LABEL}
+      </Label>
       <div className="flex min-w-0 gap-2">
         <div className="relative min-w-0 flex-1">
+          <Search
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-muted-foreground"
+          />
           <Input
             ref={inputRef}
             id={inputId}
@@ -125,7 +188,7 @@ export function SearchForm({ search, onSearch }: { search: string | null; onSear
             }}
             aria-invalid={error ? true : undefined}
             aria-describedby={errorId}
-            className={text ? 'pr-11' : undefined}
+            className={cn('h-11 pl-10', text && 'pr-11')}
           />
           {text ? (
             <button
@@ -139,7 +202,7 @@ export function SearchForm({ search, onSearch }: { search: string | null; onSear
             </button>
           ) : null}
         </div>
-        <Button type="submit" variant="secondary">
+        <Button type="submit" variant="secondary" className="h-11 border border-border px-4 shadow-none">
           Tìm
         </Button>
       </div>
@@ -172,6 +235,7 @@ export function ExportCsvButton({ orgId, eventId, filter }: { orgId: string; eve
       type="button"
       variant="secondary"
       data-slot="orders-export-csv"
+      className="h-11 border border-border px-4 shadow-none"
       loading={exportCsv.isPending}
       onClick={() => exportCsv.mutate(filter)}
     >

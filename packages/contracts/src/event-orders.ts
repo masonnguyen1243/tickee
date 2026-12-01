@@ -14,33 +14,38 @@ import { reviewItemTypeSchema } from './payment.js';
 import { RecentOrderReview } from './reporting.js';
 
 // ---------------------------------------------------------------------------------------------------------------
-// Tab Đơn của Sự kiện (Story 6.1, FR-31, UX-DR37): danh sách lọc ở server, phân trang `cursor` + `limit`, chi tiết Đơn
+// Tab Đơn của Sự kiện (Story 6.1, FR-31, UX-DR37): danh sách lọc ở server, phân trang theo số trang, chi tiết Đơn
 // ---------------------------------------------------------------------------------------------------------------
 
 /*
- * Chỗ dùng đầu tiên của quy ước phân trang `cursor` + `limit` (spine): `cursor` là chuỗi mờ (base64url), người gọi chỉ
- * gửi lại nguyên văn `nextCursor` của trang trước; không đếm tổng, không cuộn vô hạn. Chỉ Owner và Admin (`orders.view`).
- * Response không bao giờ có id nội bộ, Mã QR vé, token chia sẻ hay id lần quét. CSV (Story 6.3) dùng lại bộ lọc
+ * Danh sách Đơn phân trang theo số trang (`page` + `limit`, 01/12/2026: BTC cần biết tổng và nhảy tới trang bất kỳ):
+ * response có tổng số Đơn khớp bộ lọc và số Đơn của từng chip (`counts`). Chỉ Owner và Admin (`orders.view`). Response
+ * không bao giờ có id nội bộ, Mã QR vé, token chia sẻ hay id lần quét. CSV (Story 6.3) dùng lại bộ lọc
  * (`EventOrderExportQuery`: `status`, `q`, cùng cách parse) và phân trang keyset ở server (api đọc theo lô, không có
- * `cursor`/`limit` trên query).
+ * `page`/`limit` trên query); cursor keyset bên dưới vẫn là quy ước của danh sách hoàn tiền.
  */
 
 /** Số Đơn mỗi trang mặc định và tối đa. */
-export const EVENT_ORDERS_PAGE_LIMIT = 50;
+export const EVENT_ORDERS_PAGE_LIMIT = 20;
 export const EVENT_ORDERS_PAGE_LIMIT_MAX = 100;
+/** Các lựa chọn "Mỗi trang" của web. */
+export const EVENT_ORDERS_PAGE_SIZES = [10, 20, 50] as const;
+/** Số trang lớn nhất nhận trên query (chặn OFFSET vô lý; 10.000 trang × 100 Đơn là quá xa mọi Sự kiện thật). */
+export const EVENT_ORDERS_PAGE_MAX = 10_000;
 
 /** Ô tìm của tab Đơn dài tối đa chừng này ký tự (như tra tay: email dài nhất 254 ký tự). */
 export const EVENT_ORDERS_SEARCH_MAX = CHECKIN_LOOKUP_QUERY_MAX;
 
 /**
- * Bộ lọc trạng thái của tab Đơn (chip): Đã thanh toán, Chờ thanh toán, Cần xử lý, Đã hủy, Đã hoàn tay. `needs_action`
- * không phải trạng thái Đơn: Đơn của Sự kiện có ít nhất một mục Cần xử lý `open`, ở mọi trạng thái Đơn (vd. Đơn `paid` bị
- * trả trùng), cùng cách `needs-action-card` đếm. Không có bộ lọc "Hết hạn": Đơn hết hạn chỉ hiện khi không lọc.
+ * Bộ lọc trạng thái của tab Đơn (chip): Đã thanh toán, Chờ thanh toán, Cần xử lý, Hết hạn, Đã hủy, Đã hoàn tay.
+ * `needs_action` không phải trạng thái Đơn: Đơn của Sự kiện có ít nhất một mục Cần xử lý `open`, ở mọi trạng thái Đơn
+ * (vd. Đơn `paid` bị trả trùng), cùng cách `needs-action-card` đếm. Đơn `review` (đang chờ xác nhận) chỉ hiện ở "Tất cả".
  */
 export const EventOrderFilter = {
   PAID: 'paid',
   PENDING: 'pending',
   NEEDS_ACTION: 'needs_action',
+  EXPIRED: 'expired',
   CANCELLED: 'cancelled',
   REFUNDED: 'refunded',
 } as const;
@@ -135,8 +140,8 @@ export const EventOrderCursor = z
 
 /**
  * Query của `GET /v1/orgs/:orgId/events/:eventId/orders`: `status` (chip), `q` (ô tìm, qua `parseOrderSearch`; không
- * nhận ra → `400 VALIDATION_FAILED`), `cursor` (`nextCursor` của trang trước), `limit` 1–100 (mặc định 50). Có cả
- * `status` lẫn `q` thì lấy giao.
+ * nhận ra → `400 VALIDATION_FAILED`), `page` 1–10.000 (mặc định 1), `limit` 1–100 (mặc định 20). Có cả `status` lẫn `q`
+ * thì lấy giao.
  */
 export const EventOrderListQuery = z.object({
   status: eventOrderFilterSchema.optional(),
@@ -150,7 +155,7 @@ export const EventOrderListQuery = z.object({
       return z.NEVER;
     })
     .optional(),
-  cursor: EventOrderCursor.optional(),
+  page: z.coerce.number().int().min(1).max(EVENT_ORDERS_PAGE_MAX).default(1),
   limit: z.coerce.number().int().min(1).max(EVENT_ORDERS_PAGE_LIMIT_MAX).default(EVENT_ORDERS_PAGE_LIMIT),
 });
 export type EventOrderListQuery = z.input<typeof EventOrderListQuery>;
@@ -158,7 +163,7 @@ export type EventOrderListValues = z.output<typeof EventOrderListQuery>;
 
 /**
  * Query của `GET /v1/orgs/:orgId/events/:eventId/orders/export` (Story 6.3): đúng bộ lọc của danh sách — `status` (chip),
- * `q` (ô tìm, qua `parseOrderSearch`) — cùng nghĩa và cùng cách parse; không có `cursor`, `limit` (api tự đọc theo lô).
+ * `q` (ô tìm, qua `parseOrderSearch`) — cùng nghĩa và cùng cách parse; không có `page`, `limit` (api tự đọc theo lô).
  * Sai → `400 VALIDATION_FAILED`.
  */
 export const EventOrderExportQuery = EventOrderListQuery.pick({ status: true, q: true });
@@ -202,13 +207,30 @@ export const EventOrderRow = z.object({
 export type EventOrderRow = z.infer<typeof EventOrderRow>;
 
 /**
- * `GET /v1/orgs/:orgId/events/:eventId/orders` (Owner, Admin: `orders.view`; `no-store`): Đơn của Sự kiện khớp bộ lọc,
- * mới nhất trước (lúc tạo rồi mã Đơn, giảm dần), tối đa `limit`. `nextCursor`: còn trang sau thì gửi lại ở `cursor`,
- * hết thì `null`.
+ * Số Đơn của từng chip theo ô tìm (và Sự kiện, ở mục "Đơn hàng" cấp BTC), không theo chip đang chọn: `all` là "Tất cả"
+ * (mọi trạng thái, kể cả `review`), các khóa còn lại theo `EventOrderFilter`.
+ */
+const orderCount = z.number().int().nonnegative();
+export const EventOrderCounts = z.object({
+  all: orderCount,
+  [EventOrderFilter.PAID]: orderCount,
+  [EventOrderFilter.PENDING]: orderCount,
+  [EventOrderFilter.NEEDS_ACTION]: orderCount,
+  [EventOrderFilter.EXPIRED]: orderCount,
+  [EventOrderFilter.CANCELLED]: orderCount,
+  [EventOrderFilter.REFUNDED]: orderCount,
+});
+export type EventOrderCounts = z.infer<typeof EventOrderCounts>;
+
+/**
+ * `GET /v1/orgs/:orgId/events/:eventId/orders` (Owner, Admin: `orders.view`; `no-store`): trang `page` (tối đa `limit`
+ * Đơn) của các Đơn khớp bộ lọc, mới nhất trước (lúc tạo rồi mã Đơn, giảm dần). `total`: số Đơn khớp bộ lọc (chip và ô
+ * tìm), để tính số trang; trang quá cuối → `orders` rỗng, `total` vẫn đúng. `counts`: số Đơn của từng chip.
  */
 export const EventOrderPage = z.object({
   orders: z.array(EventOrderRow).max(EVENT_ORDERS_PAGE_LIMIT_MAX),
-  nextCursor: z.string().min(1).nullable(),
+  total: z.number().int().nonnegative(),
+  counts: EventOrderCounts,
 });
 export type EventOrderPage = z.infer<typeof EventOrderPage>;
 
@@ -308,11 +330,11 @@ export type EventOrderDetail = z.infer<typeof EventOrderDetail>;
 // Đường API (sau `/v1`)
 // ---------------------------------------------------------------------------------------------------------------
 
-/** Tham số của `eventOrdersApiPath`: `q` là chữ người dùng gõ (api tự chuẩn hóa), `cursor` là `nextCursor` nguyên văn. */
+/** Tham số của `eventOrdersApiPath`: `q` là chữ người dùng gõ (api tự chuẩn hóa), `page` tính từ 1. */
 export interface EventOrdersPathQuery {
   status?: EventOrderFilter;
   q?: string;
-  cursor?: string;
+  page?: number;
   limit?: number;
 }
 
@@ -322,7 +344,7 @@ export function eventOrdersApiPath(organizationId: string, eventId: string, quer
   const params = new URLSearchParams();
   if (query.status !== undefined) params.set('status', query.status);
   if (query.q !== undefined) params.set('q', query.q);
-  if (query.cursor !== undefined) params.set('cursor', query.cursor);
+  if (query.page !== undefined) params.set('page', String(query.page));
   if (query.limit !== undefined) params.set('limit', String(query.limit));
   const search = params.toString();
   return search ? `${base}?${search}` : base;

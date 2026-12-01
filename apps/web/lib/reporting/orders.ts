@@ -24,6 +24,7 @@ import type { StatusTone } from '@/components/tickee/tone';
 import { apiDownload, apiRequest } from '@/lib/api/client';
 
 import { orderTimeLabel, REVIEW_TYPE_LABEL } from './overview';
+import { FIRST_PAGE, writePagingParams, type Paging } from './pagination';
 
 /*
  * Tab Đơn của Sự kiện (Story 6.1, FR-31, UX-DR37): bộ lọc trên URL, nhãn chip, nhãn lịch sử, chuỗi "Vé theo Hạng vé",
@@ -32,12 +33,12 @@ import { orderTimeLabel, REVIEW_TYPE_LABEL } from './overview';
  */
 
 // ---------------------------------------------------------------------------------------------------------------
-// Bộ lọc trên URL: `?tab=don&trangThai=<slug>&tim=<chuỗi>`
+// Bộ lọc trên URL: `?tab=don&trangThai=<slug>&tim=<chuỗi>&trang=<n>&moiTrang=<n>`
 // ---------------------------------------------------------------------------------------------------------------
 
 /** Khóa `?tab=` của tab Đơn (trùng `EVENT_TABS`). */
 export const ORDERS_TAB = 'don';
-/** Tham số URL của chip trạng thái và ô tìm. Cursor không bao giờ lên URL. */
+/** Tham số URL của chip trạng thái và ô tìm (trang và số Đơn mỗi trang: `./pagination`). */
 export const ORDERS_STATUS_PARAM = 'trangThai';
 export const ORDERS_SEARCH_PARAM = 'tim';
 
@@ -46,16 +47,21 @@ export const ORDER_FILTER_SLUG: Readonly<Record<EventOrderFilter, string>> = {
   [EventOrderFilter.PAID]: 'da-thanh-toan',
   [EventOrderFilter.PENDING]: 'cho-thanh-toan',
   [EventOrderFilter.NEEDS_ACTION]: 'can-xu-ly',
+  [EventOrderFilter.EXPIRED]: 'het-han',
   [EventOrderFilter.CANCELLED]: 'da-huy',
   [EventOrderFilter.REFUNDED]: 'da-hoan-tay',
 };
 
-/** Chip lọc theo thứ tự hiện: Tất cả · Đã thanh toán · Chờ thanh toán · Cần xử lý · Đã hủy · Đã hoàn tay. */
+/**
+ * Chip lọc theo thứ tự hiện, dùng chung tab Đơn của Sự kiện và mục "Đơn hàng" cấp BTC: Tất cả · Đã thanh toán · Chờ
+ * thanh toán · Cần xử lý · Hết hạn · Đã hủy · Đã hoàn tay.
+ */
 export const ORDER_FILTER_CHIPS: readonly { status: EventOrderFilter | null; label: string }[] = [
   { status: null, label: 'Tất cả' },
   { status: EventOrderFilter.PAID, label: 'Đã thanh toán' },
   { status: EventOrderFilter.PENDING, label: 'Chờ thanh toán' },
   { status: EventOrderFilter.NEEDS_ACTION, label: 'Cần xử lý' },
+  { status: EventOrderFilter.EXPIRED, label: 'Hết hạn' },
   { status: EventOrderFilter.CANCELLED, label: 'Đã hủy' },
   { status: EventOrderFilter.REFUNDED, label: 'Đã hoàn tay' },
 ];
@@ -71,29 +77,39 @@ export const NO_ORDERS_FILTER: OrdersFilter = { status: null, search: null };
 /** Có lọc (chip khác Tất cả hoặc có tìm). */
 export const isFiltered = (filter: OrdersFilter): boolean => filter.status !== null || filter.search !== null;
 
-/** Đọc bộ lọc từ URL; giá trị lạ (chip không có, chữ tìm không nhận ra) bị bỏ qua. */
-export function ordersFilterFromParams(params: { get(name: string): string | null }): OrdersFilter {
-  const slug = params.get(ORDERS_STATUS_PARAM);
-  const status = (Object.keys(ORDER_FILTER_SLUG) as EventOrderFilter[]).find((s) => ORDER_FILTER_SLUG[s] === slug) ?? null;
-  const raw = params.get(ORDERS_SEARCH_PARAM)?.trim() ?? '';
-  const search = raw !== '' && parseOrderSearch(raw) !== null ? raw : null;
-  return { status, search };
+/** Chip của slug `trangThai` trên URL (dùng chung với mục "Đơn hàng" cấp BTC); lạ → `null`. */
+export const orderFilterOfSlug = (slug: string | null): EventOrderFilter | null =>
+  (Object.keys(ORDER_FILTER_SLUG) as EventOrderFilter[]).find((s) => ORDER_FILTER_SLUG[s] === slug) ?? null;
+
+/** Chữ tìm trên URL nếu nhận ra (mã Đơn, email, SĐT đầy đủ); lạ hoặc trống → `null`. */
+export function orderSearchOfParam(value: string | null): string | null {
+  const raw = value?.trim() ?? '';
+  return raw !== '' && parseOrderSearch(raw) !== null ? raw : null;
 }
 
-/** Query của URL tab Đơn: `tab=don`, rồi `trangThai`, `tim` khi có. */
-export function ordersTabQuery(filter: OrdersFilter = NO_ORDERS_FILTER): string {
+/** Đọc bộ lọc từ URL; giá trị lạ (chip không có, chữ tìm không nhận ra) bị bỏ qua. */
+export function ordersFilterFromParams(params: { get(name: string): string | null }): OrdersFilter {
+  return {
+    status: orderFilterOfSlug(params.get(ORDERS_STATUS_PARAM)),
+    search: orderSearchOfParam(params.get(ORDERS_SEARCH_PARAM)),
+  };
+}
+
+/**
+ * Query của URL tab Đơn: `tab=don`, rồi `trangThai`, `tim` khi có, rồi `trang`, `moiTrang` khi khác mặc định (trang
+ * đầu, 20 Đơn).
+ */
+export function ordersTabQuery(filter: OrdersFilter = NO_ORDERS_FILTER, paging: Paging = FIRST_PAGE): string {
   const params = new URLSearchParams({ tab: ORDERS_TAB });
   if (filter.status !== null) params.set(ORDERS_STATUS_PARAM, ORDER_FILTER_SLUG[filter.status]);
   if (filter.search !== null) params.set(ORDERS_SEARCH_PARAM, filter.search);
+  writePagingParams(params, paging);
   return params.toString();
 }
 
 /** Trang Sự kiện ở tab Đơn kèm bộ lọc (link "Xem tất cả Đơn", `needs-action-card`). */
 export const eventOrdersTabPath = (orgId: string, eventId: string, filter?: OrdersFilter): string =>
   `${eventPath(orgId, eventId)}?${ordersTabQuery(filter)}`;
-
-/** Khóa ổn định của bộ lọc: đổi bộ lọc thì phân trang quay về trang đầu. */
-export const ordersFilterKey = (filter: OrdersFilter): string => ordersTabQuery(filter);
 
 // ---------------------------------------------------------------------------------------------------------------
 // Nhãn
@@ -183,9 +199,9 @@ export function ticketBadge(ticket: Pick<EventOrderTicket, 'status' | 'checkedIn
 export const eventOrdersQueryPrefix = (orgId: string, eventId: string) =>
   ['reporting', 'event-orders', orgId, eventId] as const;
 
-/** Một trang danh sách: bộ lọc và cursor (`null` = trang đầu). */
-export const eventOrdersQueryKey = (orgId: string, eventId: string, filter: OrdersFilter, cursor: string | null) =>
-  [...eventOrdersQueryPrefix(orgId, eventId), 'list', filter.status, filter.search, cursor] as const;
+/** Một trang danh sách: bộ lọc, trang và số Đơn mỗi trang. */
+export const eventOrdersQueryKey = (orgId: string, eventId: string, filter: OrdersFilter, paging: Paging) =>
+  [...eventOrdersQueryPrefix(orgId, eventId), 'list', filter.status, filter.search, paging.page, paging.pageSize] as const;
 
 /** Chi tiết một Đơn (`Sheet`). */
 export const eventOrderQueryKey = (orgId: string, eventId: string, code: string) =>
@@ -197,16 +213,16 @@ const filterQuery = (filter: OrdersFilter): EventOrdersExportPathQuery => ({
   ...(filter.search !== null ? { q: filter.search } : {}),
 });
 
-/** `GET /v1/orgs/:orgId/events/:eventId/orders`: một trang Đơn khớp bộ lọc, mới nhất trước. */
+/** `GET /v1/orgs/:orgId/events/:eventId/orders`: một trang Đơn khớp bộ lọc, mới nhất trước, kèm tổng và số của chip. */
 export const fetchEventOrders = (
   orgId: string,
   eventId: string,
   filter: OrdersFilter,
-  cursor: string | null,
+  paging: Paging,
   signal?: AbortSignal,
 ) =>
   apiRequest(
-    eventOrdersApiPath(orgId, eventId, { ...filterQuery(filter), ...(cursor !== null ? { cursor } : {}) }),
+    eventOrdersApiPath(orgId, eventId, { ...filterQuery(filter), page: paging.page, limit: paging.pageSize }),
     { schema: EventOrderPage, init: { signal } },
   );
 

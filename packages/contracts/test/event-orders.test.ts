@@ -7,6 +7,7 @@ import {
   EVENT_ORDERS_CSV_FALLBACK_FILENAME,
   EVENT_ORDERS_PAGE_LIMIT,
   EVENT_ORDERS_PAGE_LIMIT_MAX,
+  EVENT_ORDERS_PAGE_MAX,
   EVENT_ORDERS_SEARCH_MAX,
   EventOrderDetail,
   EventOrderExportQuery,
@@ -23,7 +24,7 @@ import {
 } from '../src/event-orders.js';
 
 /*
- * Story 6.1: tab Đơn — phân loại ô tìm, cursor keyset, query, schema response và đường API. Story 6.3: query và đường
+ * Story 6.1: tab Đơn — phân loại ô tìm, cursor keyset (CSV, hoàn tiền), query theo số trang, schema response và đường API. Story 6.3: query và đường
  * xuất CSV, tên file, SĐT và chuỗi Vé của CSV.
  */
 
@@ -96,25 +97,32 @@ describe('cursor', () => {
 });
 
 describe('EventOrderListQuery', () => {
-  it('mặc định limit 50; nhận status, q (đã chuẩn hóa), cursor (đã giải mã), limit dạng chuỗi', () => {
-    expect(EventOrderListQuery.parse({})).toEqual({ limit: EVENT_ORDERS_PAGE_LIMIT });
-    const cursor = encodeEventOrderCursor({ createdAt: '2026-11-26T03:04:05.000001Z', code: 'TK8F3Q2AXM' });
-    expect(EventOrderListQuery.parse({ status: 'needs_action', q: '0912 345 678', cursor, limit: '20' })).toEqual({
+  it('mặc định trang 1, limit 20; nhận status (kể cả expired), q (đã chuẩn hóa), page và limit dạng chuỗi', () => {
+    expect(EVENT_ORDERS_PAGE_LIMIT).toBe(20);
+    expect(EventOrderListQuery.parse({})).toEqual({ page: 1, limit: EVENT_ORDERS_PAGE_LIMIT });
+    expect(EventOrderListQuery.parse({ status: 'needs_action', q: '0912 345 678', page: '3', limit: '50' })).toEqual({
       status: 'needs_action',
       q: { kind: 'phone', phone: '+84912345678' },
-      cursor: { createdAt: '2026-11-26T03:04:05.000001Z', code: 'TK8F3Q2AXM' },
-      limit: 20,
+      page: 3,
+      limit: 50,
     });
+    expect(EventOrderListQuery.parse({ status: 'expired' }).status).toBe('expired');
+    // `cursor` không còn thuộc query danh sách: bị bỏ qua như khóa lạ.
+    expect(EventOrderListQuery.parse({ cursor: 'abc' })).toEqual({ page: 1, limit: EVENT_ORDERS_PAGE_LIMIT });
   });
 
-  it('từ chối: status lạ (kể cả expired), q không nhận ra, cursor hỏng, limit ngoài 1–100, tham số lặp', () => {
+  it('từ chối: status lạ, q không nhận ra, page ngoài 1–10.000, limit ngoài 1–100, tham số lặp', () => {
     for (const query of [
-      { status: 'expired' },
       { status: 'review' },
+      { status: 'abc' },
       { q: '0912' },
       { q: 'minh@' },
       { q: '' },
-      { cursor: 'abc' },
+      { page: '0' },
+      { page: '-1' },
+      { page: '1.5' },
+      { page: 'abc' },
+      { page: String(EVENT_ORDERS_PAGE_MAX + 1) },
       { limit: '0' },
       { limit: String(EVENT_ORDERS_PAGE_LIMIT_MAX + 1) },
       { limit: '1.5' },
@@ -124,6 +132,7 @@ describe('EventOrderListQuery', () => {
       expect(EventOrderListQuery.safeParse(query).success, JSON.stringify(query)).toBe(false);
     }
     expect(EventOrderListQuery.parse({ limit: String(EVENT_ORDERS_PAGE_LIMIT_MAX) }).limit).toBe(EVENT_ORDERS_PAGE_LIMIT_MAX);
+    expect(EventOrderListQuery.parse({ page: String(EVENT_ORDERS_PAGE_MAX) }).page).toBe(EVENT_ORDERS_PAGE_MAX);
   });
 });
 
@@ -162,7 +171,12 @@ describe('schema response', () => {
         'totalAmount',
       ].sort(),
     );
-    expect(EventOrderPage.parse({ orders: [row()], nextCursor: null }).orders).toHaveLength(1);
+    const counts = { all: 1, paid: 1, pending: 0, needs_action: 0, expired: 0, cancelled: 0, refunded: 0 };
+    expect(EventOrderPage.parse({ orders: [row()], total: 1, counts }).orders).toHaveLength(1);
+    // Thiếu tổng hay số của một chip → không nhận.
+    expect(EventOrderPage.safeParse({ orders: [row()], counts }).success).toBe(false);
+    const { expired: _expired, ...countsWithoutExpired } = counts;
+    expect(EventOrderPage.safeParse({ orders: [row()], total: 1, counts: countsWithoutExpired }).success).toBe(false);
     expect(EventOrderRow.safeParse(row({ code: 'TK123' })).success).toBe(false);
     expect(EventOrderRow.safeParse(row({ review: { type: 'duplicate_payment', receivedAmount: 300_000 } })).success).toBe(true);
   });
@@ -210,8 +224,8 @@ describe('đường API', () => {
   it('danh sách kèm query (bỏ tham số không có), chi tiết theo mã Đơn', () => {
     const base = `/orgs/${ORG}/events/${EVENT}/orders`;
     expect(eventOrdersApiPath(ORG, EVENT)).toBe(base);
-    expect(eventOrdersApiPath(ORG, EVENT, { status: 'paid', q: 'Minh@X.vn', cursor: 'abc_-', limit: 20 })).toBe(
-      `${base}?status=paid&q=Minh%40X.vn&cursor=abc_-&limit=20`,
+    expect(eventOrdersApiPath(ORG, EVENT, { status: 'paid', q: 'Minh@X.vn', page: 2, limit: 20 })).toBe(
+      `${base}?status=paid&q=Minh%40X.vn&page=2&limit=20`,
     );
     expect(eventOrdersApiPath(ORG, EVENT, { q: '0912 345 678' })).toBe(`${base}?q=0912+345+678`);
     expect(eventOrderApiPath(ORG, EVENT, 'TK8F3Q2AXM')).toBe(`${base}/TK8F3Q2AXM`);
@@ -219,7 +233,7 @@ describe('đường API', () => {
 });
 
 describe('xuất CSV (Story 6.3)', () => {
-  it('EventOrderExportQuery: cùng status và q của danh sách (q chuẩn hóa), không có cursor/limit', () => {
+  it('EventOrderExportQuery: cùng status và q của danh sách (q chuẩn hóa), không có page/limit', () => {
     expect(EventOrderExportQuery.parse({})).toEqual({});
     expect(EventOrderExportQuery.parse({ status: 'needs_action', q: '0912 345 678' })).toEqual({
       status: 'needs_action',
@@ -227,9 +241,10 @@ describe('xuất CSV (Story 6.3)', () => {
     });
     expect(EventOrderExportQuery.parse({ q: ' tk1234abcd ' })).toEqual({ q: { kind: 'code', code: 'TK1234ABCD' } });
     expect(EventOrderExportQuery.parse({ q: 'Minh@X.vn' })).toEqual({ q: { kind: 'email', email: 'minh@x.vn' } });
-    // `cursor`, `limit` không thuộc query xuất: bị bỏ qua (như khóa lạ của danh sách).
-    expect(EventOrderExportQuery.parse({ status: 'paid', cursor: 'abc', limit: '0' })).toEqual({ status: 'paid' });
-    for (const query of [{ status: 'abc' }, { status: 'expired' }, { q: '0912' }, { q: '' }, { q: ['0912345678', '0987654321'] }]) {
+    // `page`, `limit` không thuộc query xuất: bị bỏ qua (như khóa lạ của danh sách).
+    expect(EventOrderExportQuery.parse({ status: 'paid', page: '0', limit: '0' })).toEqual({ status: 'paid' });
+    expect(EventOrderExportQuery.parse({ status: 'expired' })).toEqual({ status: 'expired' });
+    for (const query of [{ status: 'abc' }, { status: 'review' }, { q: '0912' }, { q: '' }, { q: ['0912345678', '0987654321'] }]) {
       expect(EventOrderExportQuery.safeParse(query).success, JSON.stringify(query)).toBe(false);
     }
   });

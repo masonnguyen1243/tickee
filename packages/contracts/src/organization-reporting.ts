@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { EventDateTime } from './event.js';
 import {
   EVENT_ORDERS_PAGE_LIMIT_MAX,
+  EventOrderCounts,
   EventOrderListQuery,
   EventOrderRow,
   type EventOrdersPathQuery,
@@ -10,32 +11,16 @@ import {
 import { RecentOrder } from './reporting.js';
 
 // ---------------------------------------------------------------------------------------------------------------
-// Mục "Đơn hàng" cấp BTC: Đơn của mọi Sự kiện trong một danh sách, lọc ở server, phân trang `cursor` + `limit`
+// Mục "Đơn hàng" cấp BTC: Đơn của mọi Sự kiện trong một danh sách, lọc ở server, phân trang theo số trang
 // ---------------------------------------------------------------------------------------------------------------
 
 /**
- * Bộ lọc trạng thái của mục "Đơn hàng": các trạng thái Đơn. Không có "Cần xử lý" (mục riêng của sidebar) và không có
- * "Hết hạn" (như tab Đơn của Sự kiện: Đơn hết hạn chỉ hiện khi không lọc).
+ * Query của `GET /v1/orgs/:orgId/orders`: như tab Đơn của Sự kiện (`status` theo `EventOrderFilter`, `q` khớp đầy đủ mã
+ * Đơn, email hoặc SĐT; `page`, `limit`), thêm `eventId` để chỉ lấy Đơn của một Sự kiện. Các điều kiện có mặt lấy giao.
+ * Chip "Cần xử lý" là Đơn có mục Cần xử lý `open` ở mọi Sự kiện của BTC (01/12/2026: hai màn cùng bộ chip). Sai → `400
+ * VALIDATION_FAILED`.
  */
-export const OrganizationOrderFilter = {
-  PAID: 'paid',
-  PENDING: 'pending',
-  CANCELLED: 'cancelled',
-  REFUNDED: 'refunded',
-} as const;
-export type OrganizationOrderFilter = (typeof OrganizationOrderFilter)[keyof typeof OrganizationOrderFilter];
-export const ORGANIZATION_ORDER_FILTERS = Object.values(OrganizationOrderFilter) as [
-  OrganizationOrderFilter,
-  ...OrganizationOrderFilter[],
-];
-
-/**
- * Query của `GET /v1/orgs/:orgId/orders`: như tab Đơn của Sự kiện (`q` khớp đầy đủ mã Đơn, email hoặc SĐT; `cursor`,
- * `limit`), `status` theo `OrganizationOrderFilter`, thêm `eventId` để chỉ lấy Đơn của một Sự kiện. Các điều kiện có mặt
- * lấy giao. Sai → `400 VALIDATION_FAILED`.
- */
-export const OrganizationOrderListQuery = EventOrderListQuery.omit({ status: true }).extend({
-  status: z.enum(OrganizationOrderFilter).optional(),
+export const OrganizationOrderListQuery = EventOrderListQuery.extend({
   eventId: z.uuid().optional(),
 });
 export type OrganizationOrderListQuery = z.input<typeof OrganizationOrderListQuery>;
@@ -49,18 +34,18 @@ export const OrganizationOrderRow = EventOrderRow.extend({
 export type OrganizationOrderRow = z.infer<typeof OrganizationOrderRow>;
 
 /**
- * `GET /v1/orgs/:orgId/orders` (Owner, Admin: `orders.view`; `no-store`): Đơn của mọi Sự kiện của BTC khớp bộ lọc, mới
- * nhất trước. `nextCursor`: còn trang sau thì gửi lại ở `cursor`, hết thì `null`.
+ * `GET /v1/orgs/:orgId/orders` (Owner, Admin: `orders.view`; `no-store`): trang `page` các Đơn của mọi Sự kiện của BTC
+ * khớp bộ lọc, mới nhất trước. `total` và `counts` như `EventOrderPage` (`counts` theo ô tìm và Sự kiện đang chọn).
  */
 export const OrganizationOrderPage = z.object({
   orders: z.array(OrganizationOrderRow).max(EVENT_ORDERS_PAGE_LIMIT_MAX),
-  nextCursor: z.string().min(1).nullable(),
+  total: z.number().int().nonnegative(),
+  counts: EventOrderCounts,
 });
 export type OrganizationOrderPage = z.infer<typeof OrganizationOrderPage>;
 
 /** Tham số của `organizationOrdersApiPath`. */
-export interface OrganizationOrdersPathQuery extends Omit<EventOrdersPathQuery, 'status'> {
-  status?: OrganizationOrderFilter;
+export interface OrganizationOrdersPathQuery extends EventOrdersPathQuery {
   eventId?: string;
 }
 
@@ -71,7 +56,7 @@ export function organizationOrdersApiPath(organizationId: string, query: Organiz
   if (query.status !== undefined) params.set('status', query.status);
   if (query.eventId !== undefined) params.set('eventId', query.eventId);
   if (query.q !== undefined) params.set('q', query.q);
-  if (query.cursor !== undefined) params.set('cursor', query.cursor);
+  if (query.page !== undefined) params.set('page', String(query.page));
   if (query.limit !== undefined) params.set('limit', String(query.limit));
   const search = params.toString();
   return search ? `${base}?${search}` : base;

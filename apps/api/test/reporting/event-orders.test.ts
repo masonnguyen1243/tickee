@@ -1,6 +1,8 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import {
   ErrorResponse,
+  EVENT_ORDERS_PAGE_LIMIT,
+  EVENT_ORDERS_PAGE_MAX,
   EventOrderDetail,
   EventOrderPage,
   eventOrderApiPath,
@@ -9,6 +11,7 @@ import {
   IDEMPOTENCY_KEY_HEADER,
   ORDER_CODE_ALPHABET,
   Role,
+  type EventOrderCounts,
   type EventOrdersPathQuery,
 } from '@tickee/contracts';
 import { sql } from 'drizzle-orm';
@@ -41,7 +44,8 @@ import {
 } from '../tingee-fake/server.js';
 
 /*
- * Story 6.1: tab Đơn — `GET /v1/orgs/:orgId/events/:eventId/orders` (lọc ở server, phân trang keyset `cursor` + `limit`)
+ * Story 6.1: tab Đơn — `GET /v1/orgs/:orgId/events/:eventId/orders` (lọc ở server, phân trang `page` + `limit` kèm tổng
+ * và số Đơn của từng chip)
  * và `GET …/orders/:code` (chi tiết: câu trả lời form, Vé, lịch sử), `reporting` ghép read model của `ordering`,
  * `ticketing`, `payment` trên Postgres thật và Tingee fake. Đơn thật đi qua đặt Đơn + IPN + thao tác Cần xử lý; ca cần
  * nhiều Đơn hoặc giờ tạo cố định chèn thẳng bằng SQL.
@@ -99,20 +103,34 @@ async function detailOf(eventId: string, code: string, cookie = org.owner.cookie
   return EventOrderDetail.parse(res.body);
 }
 
-/** Mọi trang của danh sách (`limit` mỗi trang): mã Đơn theo thứ tự đọc, và số trang. */
-async function walk(eventId: string, query: Omit<EventOrdersPathQuery, 'cursor'>): Promise<{ codes: string[]; pages: number }> {
+/** Mọi trang của danh sách (`limit` mỗi trang) tới hết `total`: mã Đơn theo thứ tự đọc, và số trang. */
+async function walk(eventId: string, query: Omit<EventOrdersPathQuery, 'page'>): Promise<{ codes: string[]; pages: number }> {
+  const limit = query.limit ?? EVENT_ORDERS_PAGE_LIMIT;
   const codes: string[] = [];
-  let cursor: string | undefined;
   let pages = 0;
+  let total: number;
   do {
-    const page = await listOf(eventId, { ...query, cursor });
-    codes.push(...page.orders.map((o) => o.code));
-    cursor = page.nextCursor ?? undefined;
     pages += 1;
+    const page = await listOf(eventId, { ...query, page: pages });
+    codes.push(...page.orders.map((o) => o.code));
+    total = page.total;
     expect(pages).toBeLessThan(50);
-  } while (cursor !== undefined);
+  } while (pages * limit < total);
+  expect(codes).toHaveLength(total);
   return { codes, pages };
 }
+
+/** Số Đơn của từng chip: 0 trừ các chip ghi trong `patch`. */
+const countsOf = (patch: Partial<EventOrderCounts> = {}): EventOrderCounts => ({
+  all: 0,
+  paid: 0,
+  pending: 0,
+  needs_action: 0,
+  expired: 0,
+  cancelled: 0,
+  refunded: 0,
+  ...patch,
+});
 
 /** Sự kiện mới đã mở bán: Hạng vé VIP 300.000đ và Thường 100.000đ (tạo theo thứ tự này), kèm câu hỏi nếu có. */
 const saleEvent = (questions: Parameters<typeof eventOnSale>[2] = {}) =>
@@ -232,8 +250,8 @@ async function addAdmin(): Promise<User> {
   return admin;
 }
 
-describe('danh sách: phân trang keyset', () => {
-  it('120 Đơn, limit mặc định 50 → 50 Đơn mới nhất kèm nextCursor; đi hết 3 trang, không mất, không lặp; cursor mờ, không chứa id nội bộ', async () => {
+describe('danh sách: phân trang theo số trang', () => {
+  it('120 Đơn, mặc định trang 1 và 20 Đơn → 20 Đơn mới nhất, tổng 120; trang 2, trang cuối; quá cuối → rỗng, tổng vẫn đúng; đi hết theo limit 50, 100', async () => {
     const sale = await saleEvent();
     const codes = await seed(
       sale,
@@ -242,17 +260,17 @@ describe('danh sách: phân trang keyset', () => {
     const newestFirst = [...codes].reverse();
 
     const first = await listOf(sale.event.id);
-    expect(first.orders.map((o) => o.code)).toEqual(newestFirst.slice(0, 50));
-    expect(first.nextCursor).toMatch(/^[A-Za-z0-9_-]+$/);
-    const { rows } = await h.db.pool.query<{ id: string }>('SELECT id FROM orders WHERE code = $1', [newestFirst[49]]);
-    expect(Buffer.from(first.nextCursor!, 'base64url').toString()).not.toContain(rows[0]!.id);
+    expect(first.orders.map((o) => o.code)).toEqual(newestFirst.slice(0, 20));
+    expect(first.total).toBe(120);
+    expect(first.counts).toEqual(countsOf({ all: 120, expired: 120 }));
 
-    const second = await listOf(sale.event.id, { cursor: first.nextCursor! });
-    expect(second.orders.map((o) => o.code)).toEqual(newestFirst.slice(50, 100));
-    const third = await listOf(sale.event.id, { cursor: second.nextCursor! });
-    expect(third.orders.map((o) => o.code)).toEqual(newestFirst.slice(100));
-    expect(third.nextCursor).toBeNull();
+    expect(await codesOf(sale.event.id, { page: 2 })).toEqual(newestFirst.slice(20, 40));
+    expect(await codesOf(sale.event.id, { page: 6 })).toEqual(newestFirst.slice(100));
+    expect(await codesOf(sale.event.id, { page: 3, limit: 50 })).toEqual(newestFirst.slice(100));
+    const beyond = await listOf(sale.event.id, { page: 7 });
+    expect(beyond).toEqual({ orders: [], total: 120, counts: countsOf({ all: 120, expired: 120 }) });
 
+    expect(await walk(sale.event.id, { limit: 50 })).toEqual({ codes: newestFirst, pages: 3 });
     expect(await walk(sale.event.id, { limit: 100 })).toEqual({ codes: newestFirst, pages: 2 });
   });
 
@@ -276,9 +294,9 @@ describe('danh sách: phân trang keyset', () => {
     }
   });
 
-  it('Sự kiện chưa có Đơn → trang rỗng, nextCursor null', async () => {
+  it('Sự kiện chưa có Đơn → trang rỗng, tổng 0, mọi chip 0', async () => {
     const sale = await saleEvent();
-    expect(await listOf(sale.event.id)).toEqual({ orders: [], nextCursor: null });
+    expect(await listOf(sale.event.id)).toEqual({ orders: [], total: 0, counts: countsOf() });
   });
 });
 
@@ -346,8 +364,16 @@ describe('danh sách: lọc theo trạng thái', () => {
     expect(await codesOf(sale.event.id)).toEqual(newest);
     expect(await codesOf(sale.event.id, { status: 'paid' })).toEqual([duplicate.code, paid.code]);
     expect(await codesOf(sale.event.id, { status: 'pending' })).toEqual([pending.code]);
+    expect(await codesOf(sale.event.id, { status: 'expired' })).toEqual([expired.code]);
     expect(await codesOf(sale.event.id, { status: 'cancelled' })).toEqual([rejected.code]);
     expect(await codesOf(sale.event.id, { status: 'refunded' })).toEqual([refunded.code]);
+    // Số của từng chip không theo chip đang chọn; Đơn `review` (Lệch tiền) chỉ tính ở "Tất cả".
+    const counts = countsOf({ all: 7, paid: 2, pending: 1, needs_action: 3, expired: 1, cancelled: 1, refunded: 1 });
+    for (const status of [undefined, 'paid', 'needs_action', 'expired'] as const) {
+      const page = await listOf(sale.event.id, status === undefined ? {} : { status });
+      expect(page.counts, status).toEqual(counts);
+      expect(page.total, status).toBe(counts[status ?? 'all']);
+    }
     const needsAction = await listOf(sale.event.id, { status: 'needs_action' });
     expect(needsAction.orders.map((o) => [o.code, o.status, o.review])).toEqual([
       [rejected.code, 'cancelled', { type: 'amount_mismatch', receivedAmount: 100_000 }],
@@ -377,7 +403,11 @@ describe('danh sách: lọc theo trạng thái', () => {
     await place(x);
     const other = await place(y);
     await ipn(other.code, 1_000);
-    expect(await listOf(x.event.id, { status: 'needs_action' })).toEqual({ orders: [], nextCursor: null });
+    expect(await listOf(x.event.id, { status: 'needs_action' })).toEqual({
+      orders: [],
+      total: 0,
+      counts: countsOf({ all: 1, pending: 1 }),
+    });
     expect(await codesOf(y.event.id, { status: 'needs_action' })).toEqual([other.code]);
   });
 });
@@ -408,6 +438,11 @@ describe('danh sách: tìm theo mã Đơn, email, SĐT', () => {
     expect(await codesOf(sale.event.id, { q: '0912 345 678', status: 'paid' })).toEqual([phoneA]);
     expect(await codesOf(sale.event.id, { q: 'minh@x.vn', status: 'paid' })).toEqual([]);
     expect((await walk(sale.event.id, { q: PHONE, limit: 1 })).codes).toEqual([phoneB, phoneA]);
+    // Số của từng chip theo ô tìm: tổng là số của chip đang chọn.
+    const byPhone = await listOf(sale.event.id, { q: PHONE, status: 'paid' });
+    expect(byPhone.total).toBe(1);
+    expect(byPhone.counts).toEqual(countsOf({ all: 2, paid: 1, expired: 1 }));
+    expect((await listOf(sale.event.id)).counts).toEqual(countsOf({ all: 7, paid: 1, expired: 6 }));
   });
 
   it('giá trị tìm không vào log của api', async () => {
@@ -422,15 +457,17 @@ describe('danh sách: tìm theo mã Đơn, email, SĐT', () => {
 });
 
 describe('danh sách: query sai → 400 VALIDATION_FAILED', () => {
-  it('q sai dạng, cursor hỏng, status lạ (kể cả expired), limit ngoài 1–100; lỗi không lặp lại giá trị', async () => {
+  it('q sai dạng, status lạ, page ngoài 1–10.000, limit ngoài 1–100; lỗi không lặp lại giá trị', async () => {
     const sale = await saleEvent();
     for (const query of [
       'q=0912',
       'q=minh%40',
       'q=',
-      'cursor=abc',
-      'status=expired',
       'status=review',
+      'status=abc',
+      'page=0',
+      'page=abc',
+      `page=${EVENT_ORDERS_PAGE_MAX + 1}`,
       'limit=0',
       'limit=101',
       'q=0912345678&q=0987654321',
@@ -440,7 +477,7 @@ describe('danh sách: query sai → 400 VALIDATION_FAILED', () => {
       expect(ErrorResponse.parse(res.body).error.code, query).toBe('VALIDATION_FAILED');
       expect(res.text, query).not.toContain('0912');
     }
-    expect((await listOf(sale.event.id, { limit: 100 })).orders).toEqual([]);
+    expect((await listOf(sale.event.id, { limit: 100, page: EVENT_ORDERS_PAGE_MAX })).orders).toEqual([]);
   });
 });
 

@@ -1,15 +1,15 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, type UseQueryResult } from '@tanstack/react-query';
 import {
   displayBuyerPhone,
   formatVnd,
   OrganizationSection,
   organizationSectionPath,
-  type OrganizationOrderFilter,
+  type OrganizationOrderPage,
   type OrganizationOrderRow,
 } from '@tickee/contracts';
-import { Check, ReceiptText, SearchX } from 'lucide-react';
+import { ReceiptText, SearchX } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
@@ -17,6 +17,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useCurrentOrganization } from '@/components/tickee/current-organization';
 import { EmptyState } from '@/components/tickee/empty-state';
 import { PageHeading } from '@/components/tickee/page-heading';
+import { Pagination } from '@/components/tickee/pagination';
 import { StatusBadge } from '@/components/tickee/status-badge';
 import { StatusBanner } from '@/components/tickee/status-banner';
 import { Button } from '@/components/ui/button';
@@ -30,7 +31,6 @@ import {
   fetchOrganizationOrders,
   isOrgOrdersFiltered,
   NO_ORG_ORDERS_FILTER,
-  ORG_ORDER_FILTER_CHIPS,
   ORG_ORDERS_REFRESH_MS,
   organizationOrdersQueryKey,
   orgOrdersFilterFromParams,
@@ -39,49 +39,18 @@ import {
 } from '@/lib/reporting/dashboard';
 import { orderItemsLabel, orderTimeLines } from '@/lib/reporting/orders';
 import { orderStatusBadge, reviewItemLine } from '@/lib/reporting/overview';
+import { pageCountOf, pagingFromParams, type Paging } from '@/lib/reporting/pagination';
 import { cn } from '@/lib/utils';
 
 import { OrderSheet } from '../su-kien/[eventId]/order-sheet';
-import { SearchForm } from '../su-kien/[eventId]/orders-toolbar';
+import { ClearFiltersButton, FilterChips, SearchForm } from '../su-kien/[eventId]/orders-toolbar';
 
 type OpenOrder = (order: OrganizationOrderRow, opener: HTMLElement | null) => void;
 
-/** Chip trạng thái: nút bật/tắt (`aria-pressed`), chip đang bật có dấu tích. */
-function StatusChips({
-  status,
-  onSelect,
-}: {
-  status: OrganizationOrderFilter | null;
-  onSelect: (status: OrganizationOrderFilter | null) => void;
-}) {
-  return (
-    <div role="group" aria-label="Lọc theo trạng thái" data-slot="order-filter-chips" className="flex flex-wrap gap-2">
-      {ORG_ORDER_FILTER_CHIPS.map((chip) => {
-        const active = chip.status === status;
-        return (
-          <button
-            key={chip.label}
-            type="button"
-            aria-pressed={active}
-            data-slot="order-filter-chip"
-            onClick={() => onSelect(chip.status)}
-            className={cn(
-              'inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border px-4 text-label transition-colors',
-              active
-                ? 'border-transparent bg-secondary font-bold text-secondary-foreground'
-                : 'border-border bg-card text-foreground hover:bg-accent',
-            )}
-          >
-            {active ? <Check aria-hidden="true" className="size-4" /> : null}
-            {chip.label}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-/** Ô chọn Sự kiện: "Tất cả Sự kiện" hoặc một Sự kiện của BTC (danh sách dùng chung cache với trang Sự kiện). */
+/**
+ * Ô chọn Sự kiện: "Tất cả Sự kiện" hoặc một Sự kiện của BTC (danh sách dùng chung cache với trang Sự kiện). Nhãn "Sự
+ * kiện" chỉ cho trình đọc màn hình: lựa chọn đầu "Tất cả Sự kiện" đã nói đủ, để ô nằm cùng hàng với ô tìm.
+ */
 function EventSelect({
   orgId,
   eventId,
@@ -94,13 +63,15 @@ function EventSelect({
   const id = useId();
   const events = useQuery({ queryKey: eventsQueryKey(orgId), queryFn: ({ signal }) => fetchEvents(orgId, signal) });
   return (
-    <div data-slot="order-event-filter" className="flex min-w-0 flex-col gap-1.5">
-      <Label htmlFor={id}>Sự kiện</Label>
+    <div data-slot="order-event-filter" className="flex min-w-0 flex-col md:w-64">
+      <Label htmlFor={id} className="sr-only">
+        Sự kiện
+      </Label>
       <select
         id={id}
         value={eventId ?? ''}
         onChange={(event) => onSelect(event.target.value === '' ? null : event.target.value)}
-        className="h-11 w-full min-w-0 cursor-pointer rounded-md border border-input bg-card px-3 text-body text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="h-11 w-full min-w-0 cursor-pointer truncate rounded-md border border-input bg-card px-3 text-body text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <option value="">Tất cả Sự kiện</option>
         {(events.data ?? []).map((event) => (
@@ -228,26 +199,25 @@ function OrdersCards({ orders, now, onOpen }: { orders: OrganizationOrderRow[]; 
 }
 
 /**
- * Kết quả của một bộ lọc: phân trang bằng ngăn xếp cursor ("Trang trước"/"Trang sau", không đếm tổng). Nơi gọi đặt
- * `key` theo bộ lọc nên đổi bộ lọc là về trang đầu. Tự tải lại mỗi 30 giây và khi quay lại tab. `Sheet` chi tiết là
- * `Sheet` của tab Đơn (đọc route chi tiết của Sự kiện của Đơn).
+ * Thân của khung "Đơn hàng": một trang Đơn (`query` do trang giữ, để chip có số Đơn), chân phân trang theo số trang và
+ * `Sheet` chi tiết (`Sheet` của tab Đơn, đọc route chi tiết của Sự kiện của Đơn). Đổi trang: trang cũ mờ đi tới khi trang
+ * mới về, rồi focus về đầu danh sách. Trang trên URL quá trang cuối → về trang cuối.
  */
 function Results({
   orgId,
   filter,
+  paging,
+  query,
+  onPagingChange,
   onClearFilter,
 }: {
   orgId: string;
   filter: OrganizationOrdersFilter;
+  paging: Paging;
+  query: UseQueryResult<OrganizationOrderPage>;
+  onPagingChange: (paging: Paging) => void;
   onClearFilter: () => void;
 }) {
-  const [cursors, setCursors] = useState<string[]>([]);
-  const cursor = cursors.at(-1) ?? null;
-  const query = useQuery({
-    queryKey: organizationOrdersQueryKey(orgId, filter, cursor),
-    queryFn: ({ signal }) => fetchOrganizationOrders(orgId, filter, cursor, signal),
-    refetchInterval: ORG_ORDERS_REFRESH_MS,
-  });
   const [selected, setSelected] = useState<OrganizationOrderRow | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const opener = useRef<HTMLElement | null>(null);
@@ -265,39 +235,56 @@ function Results({
   };
 
   const data = query.data;
+  const stale = query.isPlaceholderData;
   useEffect(() => {
-    if (!data || !pageChanged.current) return;
+    if (!data || stale || !pageChanged.current) return;
     pageChanged.current = false;
     regionRef.current?.focus();
     regionRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [data]);
-  const goTo = (next: string[]) => {
+  }, [data, stale]);
+
+  const lastPage = data ? pageCountOf(data.total, paging.pageSize) : 1;
+  const beyondEnd = !!data && !stale && data.orders.length === 0 && data.total > 0 && paging.page > lastPage;
+  const pagingRef = useRef(onPagingChange);
+  pagingRef.current = onPagingChange;
+  useEffect(() => {
+    if (beyondEnd) pagingRef.current({ page: lastPage, pageSize: paging.pageSize });
+  }, [beyondEnd, lastPage, paging.pageSize]);
+
+  const goTo = (next: Paging) => {
     pageChanged.current = true;
-    setCursors(next);
+    onPagingChange(next);
   };
 
+  const skeleton = (
+    <div
+      role="status"
+      aria-busy="true"
+      data-slot="organization-orders-skeleton"
+      className="flex flex-col gap-stack p-card-padding md:p-5"
+    >
+      <span className="sr-only">Đang tải danh sách Đơn</span>
+      <Skeleton className="h-20" />
+      <Skeleton className="h-20" />
+      <Skeleton className="h-20" />
+    </div>
+  );
+
   if (!data) {
-    if (!query.isError || handledElsewhere(query.error)) {
-      return (
-        <div role="status" aria-busy="true" data-slot="organization-orders-skeleton" className="flex flex-col gap-stack">
-          <span className="sr-only">Đang tải danh sách Đơn</span>
-          <Skeleton className="h-20" />
-          <Skeleton className="h-20" />
-          <Skeleton className="h-20" />
-        </div>
-      );
-    }
+    if (!query.isError || handledElsewhere(query.error)) return skeleton;
     return (
-      <StatusBanner
-        tone="danger"
-        title="Chưa tải được danh sách Đơn"
-        description={messageOf(query.error)}
-        action={
-          <Button type="button" variant="link" size="sm" loading={query.isFetching} onClick={() => void query.refetch()}>
-            Thử lại
-          </Button>
-        }
-      />
+      <div className="p-card-padding md:p-5">
+        <StatusBanner
+          tone="danger"
+          title="Chưa tải được danh sách Đơn"
+          description={messageOf(query.error)}
+          action={
+            <Button type="button" variant="link" size="sm" loading={query.isFetching} onClick={() => void query.refetch()}>
+              Thử lại
+            </Button>
+          }
+        />
+      </div>
     );
   }
 
@@ -309,20 +296,21 @@ function Results({
         ref={regionRef}
         tabIndex={-1}
         aria-label="Danh sách Đơn"
+        aria-busy={stale || undefined}
         data-slot="organization-orders"
-        className="flex min-w-0 flex-col rounded-lg bg-card px-card-padding py-2 shadow-card"
+        className={cn('flex min-w-0 flex-col px-card-padding py-2 transition-opacity md:px-5', stale && 'opacity-60')}
       >
         <OrdersTable orders={data.orders} now={now} onOpen={openOrder} />
         <OrdersCards orders={data.orders} now={now} onOpen={openOrder} />
       </section>
     );
-  } else if (cursors.length === 0 && !isOrgOrdersFiltered(filter)) {
+  } else if (data.total === 0 && !isOrgOrdersFiltered(filter)) {
     content = (
       <EmptyState
         icon={ReceiptText}
         title="Chưa có Đơn nào."
         description="Đơn mua vé của khách ở mọi Sự kiện sẽ hiện ở đây."
-        className="rounded-lg bg-card px-card-padding shadow-card"
+        className="px-card-padding"
         action={
           <Button asChild variant="secondary">
             <Link href={organizationSectionPath(orgId, OrganizationSection.EVENTS)}>Xem Sự kiện</Link>
@@ -330,12 +318,14 @@ function Results({
         }
       />
     );
+  } else if (beyondEnd) {
+    content = skeleton;
   } else {
     content = (
       <EmptyState
         icon={SearchX}
         title="Không có Đơn nào khớp bộ lọc."
-        className="rounded-lg bg-card px-card-padding shadow-card"
+        className="px-card-padding"
         action={
           isOrgOrdersFiltered(filter) ? (
             <Button type="button" variant="secondary" onClick={onClearFilter}>
@@ -348,22 +338,19 @@ function Results({
   }
 
   return (
-    <div className="flex min-w-0 flex-col gap-stack">
+    <>
       {content}
-      {cursors.length > 0 || data.nextCursor !== null ? (
-        <nav aria-label="Phân trang Đơn" data-slot="organization-orders-pager" className="flex flex-wrap items-center gap-2">
-          {cursors.length > 0 ? (
-            <Button type="button" variant="secondary" onClick={() => goTo(cursors.slice(0, -1))}>
-              Trang trước
-            </Button>
-          ) : null}
-          <span className="text-meta text-muted-foreground tabular-nums">Trang {cursors.length + 1}</span>
-          {data.nextCursor !== null ? (
-            <Button type="button" variant="secondary" onClick={() => goTo([...cursors, data.nextCursor!])}>
-              Trang sau
-            </Button>
-          ) : null}
-        </nav>
+      {data.total > 0 ? (
+        <Pagination
+          data-slot="organization-orders-pager"
+          label="Phân trang Đơn"
+          page={paging.page}
+          pageSize={paging.pageSize}
+          total={data.total}
+          onPageChange={(page) => goTo({ page, pageSize: paging.pageSize })}
+          onPageSizeChange={(pageSize) => goTo({ page: 1, pageSize })}
+          className="border-t border-border px-card-padding py-3 md:px-5"
+        />
       ) : null}
       {selected ? (
         <OrderSheet
@@ -375,44 +362,77 @@ function Results({
           returnFocus={returnFocus}
         />
       ) : null}
-    </div>
+    </>
   );
 }
 
 /**
- * Mục "Đơn hàng" của BTC: Đơn mua vé của khách ở mọi Sự kiện. Chip trạng thái, ô chọn Sự kiện, ô tìm (mã Đơn, email,
- * SĐT đầy đủ); bộ lọc nằm trên URL (`?trangThai=…&suKien=…&tim=…`, F5 vẫn giữ), đổi bằng `history.replaceState`. Xuất
- * CSV và thao tác Cần xử lý vẫn ở trang của từng Sự kiện và trang Cần xử lý.
+ * Mục "Đơn hàng" của BTC: Đơn mua vé của khách ở mọi Sự kiện, trong một khung `card` như tab Đơn của Sự kiện (01/12/2026):
+ * hàng công cụ (chip trạng thái kèm số Đơn, ô tìm theo mã Đơn/email/SĐT đầy đủ, ô chọn Sự kiện, "Bỏ lọc"), danh sách và
+ * chân phân trang theo số trang. Bộ lọc và trang nằm trên URL (`?trangThai=…&suKien=…&tim=…&trang=…&moiTrang=…`, F5 vẫn
+ * giữ), đổi bằng `history.replaceState`; đổi bộ lọc hay số Đơn mỗi trang thì về trang đầu. Tự tải lại mỗi 30 giây và khi
+ * quay lại tab. Xuất CSV và thao tác Cần xử lý vẫn ở trang của từng Sự kiện và trang Cần xử lý.
  */
 export function OrganizationOrders() {
   const organization = useCurrentOrganization();
   const pathname = usePathname();
-  const filter = orgOrdersFilterFromParams(useSearchParams());
-  const setFilter = (next: OrganizationOrdersFilter) => {
-    const query = orgOrdersQuery(next);
+  const searchParams = useSearchParams();
+  const filter = orgOrdersFilterFromParams(searchParams);
+  const paging = pagingFromParams(searchParams);
+  const show = (nextFilter: OrganizationOrdersFilter, nextPaging: Paging) => {
+    const query = orgOrdersQuery(nextFilter, nextPaging);
     window.history.replaceState(null, '', query === '' ? pathname : `${pathname}?${query}`);
   };
+  /** Đổi bộ lọc: về trang đầu, giữ số Đơn mỗi trang. */
+  const setFilter = (next: OrganizationOrdersFilter) => show(next, { page: 1, pageSize: paging.pageSize });
+
+  const query = useQuery({
+    queryKey: organizationOrdersQueryKey(organization.id, filter, paging),
+    queryFn: ({ signal }) => fetchOrganizationOrders(organization.id, filter, paging, signal),
+    refetchInterval: ORG_ORDERS_REFRESH_MS,
+    placeholderData: keepPreviousData,
+  });
 
   return (
     <div data-slot="organization-orders-page" className="flex min-w-0 flex-col gap-section pt-2">
       <PageHeading eyebrow={organization.name} title="Đơn hàng" />
-      <div className="flex min-w-0 flex-col gap-stack">
-        <StatusChips status={filter.status} onSelect={(status) => setFilter({ ...filter, status })} />
-        <div className="grid min-w-0 grid-cols-1 gap-stack md:grid-cols-[minmax(0,16rem)_minmax(0,1fr)]">
-          <EventSelect
-            orgId={organization.id}
-            eventId={filter.eventId}
-            onSelect={(eventId) => setFilter({ ...filter, eventId })}
+      <section aria-label="Đơn của BTC" className="flex min-w-0 flex-col rounded-lg bg-card shadow-card">
+        <div
+          data-slot="organization-orders-toolbar"
+          className="flex min-w-0 flex-col gap-3 border-b border-border p-card-padding md:p-5"
+        >
+          <FilterChips
+            status={filter.status}
+            counts={query.data?.counts}
+            onSelect={(status) => setFilter({ ...filter, status })}
           />
-          <SearchForm search={filter.search} onSearch={(search) => setFilter({ ...filter, search })} />
+          <div className="flex min-w-0 flex-col gap-2 md:flex-row md:items-start">
+            <SearchForm
+              className="md:max-w-md md:flex-1"
+              search={filter.search}
+              onSearch={(search) => setFilter({ ...filter, search })}
+            />
+            <EventSelect
+              orgId={organization.id}
+              eventId={filter.eventId}
+              onSelect={(eventId) => setFilter({ ...filter, eventId })}
+            />
+            {isOrgOrdersFiltered(filter) ? (
+              <div className="md:ml-auto">
+                <ClearFiltersButton onClear={() => setFilter(NO_ORG_ORDERS_FILTER)} />
+              </div>
+            ) : null}
+          </div>
         </div>
-      </div>
-      <Results
-        key={orgOrdersQuery(filter)}
-        orgId={organization.id}
-        filter={filter}
-        onClearFilter={() => setFilter(NO_ORG_ORDERS_FILTER)}
-      />
+        <Results
+          orgId={organization.id}
+          filter={filter}
+          paging={paging}
+          query={query}
+          onPagingChange={(next) => show(filter, next)}
+          onClearFilter={() => setFilter(NO_ORG_ORDERS_FILTER)}
+        />
+      </section>
     </div>
   );
 }

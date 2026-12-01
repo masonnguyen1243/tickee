@@ -2,14 +2,14 @@ import type { Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
 import { apiError, me, mockIdentityApi, type Call, type Reply } from './identity-mock';
-import { mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
+import { filterParamsOf, mockOrganizerApi, orderPageOf, organization, ORG_ID } from './organizer-mock';
 
 /*
- * Mục "Đơn hàng" cấp BTC `/btc/:id/don-hang` với API giả (`GET /orgs/:id/orders?status=&eventId=&q=&cursor=`): bảng (từ
- * md) / thẻ (dưới md), chip trạng thái, ô chọn Sự kiện và ô tìm ghi bộ lọc lên URL (`?trangThai=…&suKien=…&tim=…`) và
- * vào query của api, "Bỏ lọc", phân trang bằng cursor, `Sheet` chi tiết đọc route chi tiết của đúng Sự kiện của Đơn,
- * empty-state, lỗi tải. API giả lọc như api thật (trạng thái, Sự kiện, mã Đơn/email/SĐT khớp đầy đủ, cursor). Giờ theo
- * giờ Việt Nam: trình duyệt chạy múi giờ New York.
+ * Mục "Đơn hàng" cấp BTC `/btc/:id/don-hang` với API giả (`GET /orgs/:id/orders?status=&eventId=&q=&page=&limit=`): bảng
+ * (từ md) / thẻ (dưới md), chip trạng thái kèm số Đơn, ô chọn Sự kiện và ô tìm ghi bộ lọc lên URL
+ * (`?trangThai=…&suKien=…&tim=…`) và vào query của api, "Bỏ lọc", phân trang theo số trang (`?trang=…&moiTrang=…`),
+ * `Sheet` chi tiết đọc route chi tiết của đúng Sự kiện của Đơn, empty-state, lỗi tải. API giả lọc như api thật (chip,
+ * Sự kiện, mã Đơn/email/SĐT khớp đầy đủ, trang). Giờ theo giờ Việt Nam: trình duyệt chạy múi giờ New York.
  */
 
 test.use({ timezoneId: 'America/New_York' });
@@ -157,8 +157,6 @@ function matches(r: Row, q: string): boolean {
 
 type State = {
   orders: Row[];
-  /** Số Đơn mỗi trang của API giả (cursor `c<vị trí>`). */
-  pageSize: number;
   /** Query của từng lần tải danh sách, theo thứ tự. */
   listQueries: URLSearchParams[];
   /** Số lần tải danh sách kế tiếp trả `failReply`. */
@@ -172,7 +170,6 @@ async function openApi(
 ): Promise<{ state: State; calls: Call[] }> {
   const state: State = {
     orders: ORDERS,
-    pageSize: 50,
     listQueries: [],
     fail: 0,
     failReply: apiError(500, 'INTERNAL_ERROR'),
@@ -193,15 +190,10 @@ async function openApi(
         state.fail -= 1;
         return state.failReply;
       }
-      const status = params.get('status');
       const eventId = params.get('eventId');
       const q = params.get('q');
-      const rows = state.orders.filter(
-        (r) => (!status || r.status === status) && (!eventId || r.eventId === eventId) && (!q || matches(r, q)),
-      );
-      const start = Number(params.get('cursor')?.slice(1) ?? 0);
-      const end = start + state.pageSize;
-      return { status: 200, body: { orders: rows.slice(start, end), nextCursor: end < rows.length ? `c${end}` : null } };
+      const scoped = state.orders.filter((r) => (!eventId || r.eventId === eventId) && (!q || matches(r, q)));
+      return { status: 200, body: orderPageOf(params, scoped) };
     },
     // Chi tiết chỉ có ở route của đúng Sự kiện của Đơn; Sự kiện khác → mặc định 404 `ORDER_NOT_FOUND`.
     ...Object.fromEntries(
@@ -214,18 +206,26 @@ async function openApi(
   return { state, calls };
 }
 
-const lastQuery = (state: State) => state.listQueries.at(-1)!;
+/** Bộ lọc của lần tải danh sách gần nhất (bỏ `page`/`limit`); `lastPaging` là `page`/`limit` của lần đó. */
+const lastQuery = (state: State) => filterParamsOf(state.listQueries.at(-1)!);
+const lastPaging = (state: State) => {
+  const params = state.listQueries.at(-1)!;
+  return { page: params.get('page'), limit: params.get('limit') };
+};
 const search = (page: Page) => new URL(page.url()).searchParams;
 const table = (page: Page) => page.locator('[data-slot="organization-orders-table"]');
 const rows = (page: Page) => page.locator('[data-slot="organization-order-row"]');
 const list = (page: Page) => page.locator('[data-slot="organization-orders-list"]');
 const cards = (page: Page) => page.locator('[data-slot="organization-order-card"]');
 const chips = (page: Page) => page.getByRole('group', { name: 'Lọc theo trạng thái' });
-const chip = (page: Page, name: string) => chips(page).getByRole('button', { name, exact: true });
+/** Chip theo nhãn; tên đọc được kèm số Đơn ("Đã thanh toán 3"). */
+const chip = (page: Page, name: string) => chips(page).getByRole('button', { name: new RegExp(`^${name}(?: [\\d.]+)?$`) });
+const chipCounts = (page: Page) => page.locator('[data-slot="order-filter-chip-count"]');
 const eventSelect = (page: Page) => page.locator('[data-slot="order-event-filter"] select');
 const searchBox = (page: Page) => page.getByLabel('Tìm Đơn');
 const searchError = (page: Page) => page.locator('[data-slot="order-search"] [role="alert"]');
 const pager = (page: Page) => page.locator('[data-slot="organization-orders-pager"]');
+const pageButtons = (page: Page) => pager(page).getByRole('button', { name: /^Trang \d+$/ });
 const codes = (page: Page) =>
   page.locator('[data-slot="organization-order-open"]').evaluateAll((els) => els.map((el) => el.getAttribute('data-order-code')));
 const detailCalls = (calls: Call[]) => calls.filter((c) => /\/events\/[^/]+\/orders\/[^/]+$/.test(c.path)).map((c) => c.path);
@@ -233,7 +233,7 @@ const horizontalOverflow = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
 test.describe('bảng và thẻ', () => {
-  test('từ md: bảng Mã Đơn · Người mua · Sự kiện · Vé · Số tiền · Trạng thái · Thời gian; chip "Tất cả" bật; không thẻ, không phân trang', async ({
+  test('từ md: bảng Mã Đơn · Người mua · Sự kiện · Vé · Số tiền · Trạng thái · Thời gian; chip kèm số Đơn, "Tất cả" bật; không thẻ; một trang', async ({
     page,
   }) => {
     await page.setViewportSize(DESKTOP);
@@ -276,18 +276,31 @@ test.describe('bảng và thẻ', () => {
     await expect(rows(page).nth(4).locator('[data-slot="status-badge"]')).toHaveText('Đã hủy');
     await expect(rows(page).nth(4).getByRole('cell').nth(5)).toHaveText('Tạo 11/11 · 22:10');
 
-    await expect(page.locator('[data-slot="order-filter-chip"]')).toHaveText([
+    // Cùng bộ chip với tab Đơn của Sự kiện; số Đơn của từng chip (Đơn còn mục trả trùng tính vào "Cần xử lý").
+    await expect(page.locator('[data-slot="order-filter-chip-label"]')).toHaveText([
       'Tất cả',
       'Đã thanh toán',
       'Chờ thanh toán',
+      'Cần xử lý',
+      'Hết hạn',
       'Đã hủy',
       'Đã hoàn tay',
     ]);
+    await expect(chipCounts(page)).toHaveText(['5', '3', '1', '1', '0', '1', '0']);
     await expect(chip(page, 'Tất cả')).toHaveAttribute('aria-pressed', 'true');
+    await expect(chips(page).getByRole('button', { name: 'Đã thanh toán 3', exact: true })).toBeVisible();
     await expect(eventSelect(page).locator('option')).toHaveText(['Tất cả Sự kiện', EVENT_A_NAME, EVENT_B_NAME]);
     await expect(eventSelect(page)).toHaveValue('');
     expect(lastQuery(state).toString()).toBe('');
-    await expect(pager(page)).toHaveCount(0);
+    expect(lastPaging(state)).toEqual({ page: '1', limit: '20' });
+    // Không lọc: không có "Bỏ lọc".
+    await expect(page.getByRole('button', { name: 'Bỏ lọc' })).toHaveCount(0);
+    // Một trang: chân phân trang vẫn hiện tổng, nút trước/sau tắt.
+    await expect(pager(page).locator('[data-slot="pagination-range"]')).toHaveText('Hiển thị 1–5 trong 5 Đơn');
+    await expect(pageButtons(page)).toHaveText(['1']);
+    await expect(pager(page).getByRole('button', { name: 'Trang 1' })).toHaveAttribute('aria-current', 'page');
+    await expect(pager(page).getByRole('button', { name: 'Trang trước' })).toBeDisabled();
+    await expect(pager(page).getByRole('button', { name: 'Trang sau' })).toBeDisabled();
   });
 
   test('dưới md: thẻ (Người mua, Sự kiện, mã Đơn · Vé, email, SĐT · giờ, tiền, trạng thái), không bảng', async ({ page }) => {
@@ -335,6 +348,8 @@ test.describe('bộ lọc trên URL và trong query của api', () => {
 
     for (const [name, slug, status, expected] of [
       ['Chờ thanh toán', 'cho-thanh-toan', 'pending', ['TK5R8W1CAB']],
+      ['Cần xử lý', 'can-xu-ly', 'needs_action', ['TK9B2X7EAB']],
+      ['Hết hạn', 'het-han', 'expired', []],
       ['Đã hủy', 'da-huy', 'cancelled', ['TK1Q4Z8HAB']],
     ] as const) {
       await chip(page, name).click();
@@ -349,7 +364,7 @@ test.describe('bộ lọc trên URL và trong query của api', () => {
     await expect(rows(page)).toHaveCount(5);
     expect(page.url().endsWith(ordersPage)).toBe(true);
     // Danh sách không lọc vừa tải còn trong cache: không có lời gọi nào mang bộ lọc cũ sang.
-    expect(state.listQueries.filter((q) => q.toString() === '').length).toBeGreaterThanOrEqual(1);
+    expect(state.listQueries.filter((q) => filterParamsOf(q).toString() === '').length).toBeGreaterThanOrEqual(1);
     expect(await page.evaluate(() => (window as unknown as { __mark?: boolean }).__mark)).toBe(true);
   });
 
@@ -363,6 +378,9 @@ test.describe('bộ lọc trên URL và trong query của api', () => {
     expect(await codes(page)).toEqual(['TK5R8W1CAB', 'TK7M2P9XAB']);
     expect(search(page).toString()).toBe(`suKien=${EVENT_B}`);
     expect(lastQuery(state).toString()).toBe(`eventId=${EVENT_B}`);
+
+    // Số của chip theo Sự kiện đang chọn.
+    await expect(chipCounts(page)).toHaveText(['2', '1', '1', '0', '0', '0', '0']);
 
     await chip(page, 'Đã thanh toán').click();
     await expect(rows(page)).toHaveCount(1);
@@ -441,6 +459,23 @@ test.describe('bộ lọc trên URL và trong query của api', () => {
     expect(lastQuery(state).toString()).toBe('');
   });
 
+  test('"Bỏ lọc" ở hàng công cụ (chỉ khi đang lọc) xóa cả chip, Sự kiện và ô tìm, về trang đầu', async ({ page }) => {
+    const { state } = await openApi(page);
+    await page.setViewportSize(DESKTOP);
+    await page.goto(`${ordersPage}?trangThai=da-thanh-toan&suKien=${EVENT_B}&tim=${encodeURIComponent('lan.do@vidu.vn')}`);
+    await expect(rows(page)).toHaveCount(1);
+    const clear = page.locator('[data-slot="orders-clear-filters"]');
+    await expect(clear).toHaveText('Bỏ lọc');
+    await clear.click();
+    await expect(rows(page)).toHaveCount(5);
+    await expect(chip(page, 'Tất cả')).toHaveAttribute('aria-pressed', 'true');
+    await expect(eventSelect(page)).toHaveValue('');
+    await expect(searchBox(page)).toHaveValue('');
+    expect(page.url().endsWith(ordersPage)).toBe(true);
+    expect(lastQuery(state).toString()).toBe('');
+    await expect(clear).toHaveCount(0);
+  });
+
   test('không Đơn nào khớp: "Không có Đơn nào khớp bộ lọc." + "Bỏ lọc" xóa cả chip, Sự kiện và ô tìm', async ({ page }) => {
     const { state } = await openApi(page);
     await page.goto(`${ordersPage}?trangThai=cho-thanh-toan&suKien=${EVENT_A}&tim=${encodeURIComponent('ha.pham@vidu.vn')}`);
@@ -448,6 +483,7 @@ test.describe('bộ lọc trên URL và trong query của api', () => {
     await expect(empty).toContainText('Không có Đơn nào khớp bộ lọc.');
     await expect(empty).not.toContainText('Chưa có Đơn nào.');
     await expect(rows(page)).toHaveCount(0);
+    await expect(pager(page)).toHaveCount(0);
     expect(Object.fromEntries(lastQuery(state))).toEqual({ status: 'pending', eventId: EVENT_A, q: 'ha.pham@vidu.vn' });
 
     await empty.getByRole('button', { name: 'Bỏ lọc' }).click();
@@ -460,41 +496,106 @@ test.describe('bộ lọc trên URL và trong query của api', () => {
   });
 });
 
-test.describe('phân trang bằng cursor', () => {
-  test('"Trang sau" gửi cursor của trang trước, "Trang trước" quay lại; đổi bộ lọc về trang đầu', async ({ page }) => {
+/** 45 Đơn của Sự kiện A, mới nhất trước: Đơn thứ 1, 4, 7… đã thanh toán (15 Đơn), còn lại chờ thanh toán. */
+const MANY: Row[] = Array.from({ length: 45 }, (_, i) =>
+  row({
+    code: `TK${String(i + 1).padStart(8, '0')}`,
+    buyerName: `Người mua ${i + 1}`,
+    status: i % 3 === 0 ? 'paid' : 'pending',
+    createdAt: new Date(Date.parse('2026-11-12T08:00:00+07:00') - i * 60_000).toISOString(),
+  }),
+);
+const manyCode = (n: number) => `TK${String(n).padStart(8, '0')}`;
+
+test.describe('phân trang theo số trang', () => {
+  test('"Hiển thị 1–20 trong 45 Đơn", nút số trang; trang và "Mỗi trang" lên URL (F5 giữ); đổi bộ lọc về trang đầu, giữ cỡ trang', async ({
+    page,
+  }) => {
     await page.setViewportSize(DESKTOP);
-    const { state } = await openApi(page, { pageSize: 2 });
+    const { state } = await openApi(page, { orders: MANY });
     await page.goto(ordersPage);
-    expect(await codes(page)).toEqual(['TK8F3Q2AXM', 'TK5R8W1CAB']);
-    await expect(pager(page)).toContainText('Trang 1');
-    await expect(pager(page).getByRole('button', { name: 'Trang trước' })).toHaveCount(0);
+    await expect(rows(page)).toHaveCount(20);
+    const range = pager(page).locator('[data-slot="pagination-range"]');
+    await expect(range).toHaveText('Hiển thị 1–20 trong 45 Đơn');
+    await expect(pageButtons(page)).toHaveText(['1', '2', '3']);
+    await expect(pager(page).getByRole('button', { name: 'Trang trước' })).toBeDisabled();
+    expect(lastPaging(state)).toEqual({ page: '1', limit: '20' });
 
-    await pager(page).getByRole('button', { name: 'Trang sau' }).click();
-    await expect.poll(() => codes(page)).toEqual(['TK7M2P9XAB', 'TK9B2X7EAB']);
-    await expect(pager(page)).toContainText('Trang 2');
-    expect(lastQuery(state).toString()).toBe('cursor=c2');
-    // Sang trang: focus về vùng danh sách; bộ lọc trên URL không đổi (cursor không nằm trên URL).
+    await pager(page).getByRole('button', { name: 'Trang 2' }).click();
+    await expect.poll(() => codes(page).then((c) => c[0])).toBe(manyCode(21));
+    await expect(range).toHaveText('Hiển thị 21–40 trong 45 Đơn');
+    await expect(pager(page).getByRole('button', { name: 'Trang 2' })).toHaveAttribute('aria-current', 'page');
+    expect(search(page).toString()).toBe('trang=2');
+    expect(lastPaging(state)).toEqual({ page: '2', limit: '20' });
+    // Sang trang: focus về vùng danh sách.
     await expect(page.locator('[data-slot="organization-orders"]')).toBeFocused();
-    expect(page.url().endsWith(ordersPage)).toBe(true);
 
     await pager(page).getByRole('button', { name: 'Trang sau' }).click();
-    await expect.poll(() => codes(page)).toEqual(['TK1Q4Z8HAB']);
-    await expect(pager(page)).toContainText('Trang 3');
-    expect(lastQuery(state).toString()).toBe('cursor=c4');
-    await expect(pager(page).getByRole('button', { name: 'Trang sau' })).toHaveCount(0);
+    await expect(rows(page)).toHaveCount(5);
+    await expect(range).toHaveText('Hiển thị 41–45 trong 45 Đơn');
+    await expect(pager(page).getByRole('button', { name: 'Trang sau' })).toBeDisabled();
+    expect(search(page).toString()).toBe('trang=3');
+
+    await page.reload();
+    await expect(rows(page)).toHaveCount(5);
+    await expect(pager(page).getByRole('button', { name: 'Trang 3' })).toHaveAttribute('aria-current', 'page');
 
     await pager(page).getByRole('button', { name: 'Trang trước' }).click();
-    await expect.poll(() => codes(page)).toEqual(['TK7M2P9XAB', 'TK9B2X7EAB']);
-    await expect(pager(page)).toContainText('Trang 2');
+    await expect(rows(page)).toHaveCount(20);
+    expect(search(page).toString()).toBe('trang=2');
 
-    // Đổi bộ lọc: về trang đầu của bộ lọc mới, cursor cũ không được gửi kèm.
+    // "Mỗi trang": về trang đầu với cỡ mới.
+    await pager(page).getByLabel('Mỗi trang').selectOption('10');
+    await expect(rows(page)).toHaveCount(10);
+    await expect(range).toHaveText('Hiển thị 1–10 trong 45 Đơn');
+    await expect(pageButtons(page)).toHaveText(['1', '2', '3', '4', '5']);
+    expect(search(page).toString()).toBe('moiTrang=10');
+    expect(lastPaging(state)).toEqual({ page: '1', limit: '10' });
+
+    await pager(page).getByRole('button', { name: 'Trang 5' }).click();
+    await expect(rows(page)).toHaveCount(5);
+    expect(search(page).toString()).toBe('trang=5&moiTrang=10');
+
+    // Đổi bộ lọc: về trang đầu, giữ cỡ trang; tổng theo chip.
     await chip(page, 'Đã thanh toán').click();
-    await expect.poll(() => codes(page)).toEqual(['TK8F3Q2AXM', 'TK7M2P9XAB']);
-    await expect(pager(page)).toContainText('Trang 1');
-    expect(lastQuery(state).toString()).toBe('status=paid');
+    await expect(range).toHaveText('Hiển thị 1–10 trong 15 Đơn');
+    expect(search(page).toString()).toBe('trangThai=da-thanh-toan&moiTrang=10');
+    expect(Object.fromEntries(state.listQueries.at(-1)!)).toEqual({ status: 'paid', page: '1', limit: '10' });
+  });
+
+  test('nhiều trang: dãy nút có "…"; trang trên URL quá trang cuối → về trang cuối', async ({ page }) => {
+    await page.setViewportSize(DESKTOP);
+    const more = Array.from({ length: 95 }, (_, i) => ({ ...MANY[i % MANY.length]!, code: manyCode(i + 1) }));
+    await openApi(page, { orders: more });
+    await page.goto(`${ordersPage}?moiTrang=10&trang=5`);
+    await expect(rows(page)).toHaveCount(10);
+    await expect(pager(page).locator('li')).toHaveText(['', '1', '…', '4', '5', '6', '…', '10', 'Trang 5/10', '']);
+    await pager(page).getByRole('button', { name: 'Trang 10' }).click();
+    await expect(rows(page)).toHaveCount(5);
+    await expect(pager(page).locator('li')).toHaveText(['', '1', '…', '6', '7', '8', '9', '10', 'Trang 10/10', '']);
+  });
+
+  test('trang trên URL quá trang cuối → về trang cuối', async ({ page }) => {
+    await page.setViewportSize(DESKTOP);
+    await openApi(page, { orders: MANY });
+    await page.goto(`${ordersPage}?trang=9`);
+    await expect.poll(() => search(page).toString()).toBe('trang=3');
+    await expect(rows(page)).toHaveCount(5);
+    await expect(pager(page).locator('[data-slot="pagination-range"]')).toHaveText('Hiển thị 41–45 trong 45 Đơn');
+  });
+
+  test('dưới md: "Trang 2/3" thay dãy số, nút trước/sau đủ dùng; không cuộn ngang ở 320px', async ({ page }) => {
+    await openApi(page, { orders: MANY });
+    await page.goto(`${ordersPage}?trang=2`);
+    await expect(cards(page)).toHaveCount(20);
+    // Nút số trang ẩn dưới `sm` (không có trong cây truy cập); chỉ còn trước/sau.
+    await expect(pageButtons(page)).toHaveCount(0);
+    await expect(pager(page)).toContainText('Trang 2/3');
     await pager(page).getByRole('button', { name: 'Trang sau' }).click();
-    await expect.poll(() => codes(page)).toEqual(['TK9B2X7EAB']);
-    expect(Object.fromEntries(lastQuery(state))).toEqual({ status: 'paid', cursor: 'c2' });
+    await expect(cards(page)).toHaveCount(5);
+    await expect(pager(page)).toContainText('Trang 3/3');
+    await page.setViewportSize({ width: 320, height: 640 });
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 });
 

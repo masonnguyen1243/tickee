@@ -82,8 +82,48 @@ export const emptyOverview = () => ({
   ticketTypes: [],
 });
 
-/** `EventOrderPage` của Sự kiện chưa có Đơn nào (tab Đơn, Story 6.1). */
-export const emptyOrderPage = () => ({ orders: [], nextCursor: null });
+/** Số Đơn của từng chip khi chưa có Đơn nào. */
+export const emptyOrderCounts = () => ({
+  all: 0,
+  paid: 0,
+  pending: 0,
+  needs_action: 0,
+  expired: 0,
+  cancelled: 0,
+  refunded: 0,
+});
+
+/** `EventOrderPage` (và `OrganizationOrderPage`) khi chưa có Đơn nào (tab Đơn, Story 6.1; mục "Đơn hàng"). */
+export const emptyOrderPage = () => ({ orders: [], total: 0, counts: emptyOrderCounts() });
+
+/** Chip của danh sách Đơn (trừ "Tất cả"), cùng thứ tự với `EventOrderCounts`. */
+const ORDER_CHIPS = ['paid', 'pending', 'needs_action', 'expired', 'cancelled', 'refunded'] as const;
+
+/**
+ * Một trang danh sách Đơn giả như api thật (tab Đơn của Sự kiện và mục "Đơn hàng"): `scoped` là các Đơn đã khớp ô tìm (và
+ * Sự kiện), mới nhất trước; chip `status` của query lọc tiếp ("Cần xử lý" = Đơn có `review`); cắt theo `page`/`limit`
+ * (mặc định 1/20). `counts` theo `scoped`, không theo chip; `total` là số Đơn khớp chip.
+ */
+export function orderPageOf<R extends { status: string; review: unknown }>(params: URLSearchParams, scoped: readonly R[]) {
+  const inChip = (r: R, chip: string) => (chip === 'needs_action' ? r.review !== null : r.status === chip);
+  const status = params.get('status');
+  const rows = status ? scoped.filter((r) => inChip(r, status)) : scoped;
+  const page = Number(params.get('page') ?? 1);
+  const limit = Number(params.get('limit') ?? 20);
+  const counts = {
+    all: scoped.length,
+    ...Object.fromEntries(ORDER_CHIPS.map((chip) => [chip, scoped.filter((r) => inChip(r, chip)).length])),
+  };
+  return { orders: rows.slice((page - 1) * limit, page * limit), total: rows.length, counts };
+}
+
+/** Query của một lần tải danh sách Đơn, bỏ `page`/`limit` (chỉ còn bộ lọc). */
+export function filterParamsOf(params: URLSearchParams): URLSearchParams {
+  const filter = new URLSearchParams(params);
+  filter.delete('page');
+  filter.delete('limit');
+  return filter;
+}
 
 /** `EventRefundList` của Sự kiện đã hủy không còn khoản nào cần hoàn, chưa hoàn Đơn nào (Story 7.2). */
 export const emptyRefundList = () => ({ summary: { orders: 0, amount: 0, refundedOrders: 0 }, orders: [], nextCursor: null });

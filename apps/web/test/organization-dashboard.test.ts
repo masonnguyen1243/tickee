@@ -82,7 +82,10 @@ describe('bộ lọc của mục "Đơn hàng" trên URL', () => {
     expect(
       orgOrdersFilterFromParams(params(`trangThai=da-thanh-toan&suKien=${EVENT.toUpperCase()}&tim=0912345678`)),
     ).toEqual({ status: 'paid', eventId: EVENT, search: '0912345678' });
-    expect(orgOrdersFilterFromParams(params('trangThai=can-xu-ly&suKien=abc&tim=nguyen'))).toEqual(NO_ORG_ORDERS_FILTER);
+    expect(orgOrdersFilterFromParams(params('trangThai=khong-co&suKien=abc&tim=nguyen'))).toEqual(NO_ORG_ORDERS_FILTER);
+    // Cùng bộ chip với tab Đơn của Sự kiện (01/12/2026): có "Cần xử lý" và "Hết hạn".
+    expect(orgOrdersFilterFromParams(params('trangThai=can-xu-ly')).status).toBe('needs_action');
+    expect(orgOrdersFilterFromParams(params('trangThai=het-han')).status).toBe('expired');
   });
 
   it('ghi lại lên URL đúng thứ tự, bỏ phần không lọc', () => {
@@ -91,5 +94,9 @@ describe('bộ lọc của mục "Đơn hàng" trên URL', () => {
     expect(orgOrdersQuery({ status: 'refunded', eventId: EVENT, search: 'a@b.vn' })).toBe(
       `trangThai=da-hoan-tay&suKien=${EVENT}&tim=a%40b.vn`,
     );
+    expect(orgOrdersQuery({ status: null, eventId: EVENT, search: null }, { page: 2, pageSize: 10 })).toBe(
+      `suKien=${EVENT}&trang=2&moiTrang=10`,
+    );
+    expect(orgOrdersQuery(NO_ORG_ORDERS_FILTER, { page: 1, pageSize: 20 })).toBe('');
   });
 });

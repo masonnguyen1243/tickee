@@ -39,12 +39,12 @@ import {
   dashboardRangeFromParams,
   dashboardRangeLabel,
   fetchOrganizationDashboard,
-  ORG_ORDER_FILTER_SLUG,
   ORG_ORDERS_EVENT_PARAM,
   ORG_ORDERS_STATUS_PARAM,
   organizationDashboardQueryKey,
   type DashboardChange,
 } from '@/lib/reporting/dashboard';
+import { ORDER_FILTER_SLUG } from '@/lib/reporting/orders';
 import { orderStatusBadge, orderTimeLabel, ticketCountLabel } from '@/lib/reporting/overview';
 import { cn } from '@/lib/utils';
 
@@ -281,7 +281,7 @@ function DashboardBody({ orgId, data }: { orgId: string; data: OrganizationDashb
           label="Đơn chờ thanh toán"
           value={data.pendingOrders.toLocaleString('vi-VN')}
           caption={
-            <Link href={`${ordersPath}?${ORG_ORDERS_STATUS_PARAM}=${ORG_ORDER_FILTER_SLUG.pending}`} className="underline underline-offset-4">
+            <Link href={`${ordersPath}?${ORG_ORDERS_STATUS_PARAM}=${ORDER_FILTER_SLUG.pending}`} className="underline underline-offset-4">
               Xem các Đơn này
             </Link>
           }

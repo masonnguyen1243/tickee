@@ -30,7 +30,7 @@ export class OrganizationSalesController {
   }
 
   /**
-   * `GET /v1/orgs/:orgId/orders[?status=&eventId=&q=&cursor=&limit=]`: `OrganizationOrderPage`. Query sai → `400
+   * `GET /v1/orgs/:orgId/orders[?status=&eventId=&q=&page=&limit=]`: `OrganizationOrderPage`. Query sai → `400
    * VALIDATION_FAILED`; `eventId` không phải Sự kiện của BTC → `404 EVENT_NOT_FOUND`.
    */
   @Get('orders')

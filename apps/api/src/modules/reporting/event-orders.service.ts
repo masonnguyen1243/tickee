@@ -1,6 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
-  encodeEventOrderCursor,
   ErrorCode,
   EventOrderFilter,
   EventOrderHistoryKind,
@@ -35,18 +34,11 @@ import { openReviewsOf, reviewItemsOfOrder, type OpenReview, type OrderReviewIte
 import { checkinCountsOfOrders, orderTicketsOf } from '../ticketing/index.js';
 import { eventOpenReviewItemsOf } from './event-open-reviews.js';
 import { eventOrderCsvLine, eventOrdersCsvHead } from './event-orders-csv.js';
+import { chipFilterOf, orderListPageOf } from './order-list.js';
 
 const orderNotFound = () => new AppError(ErrorCode.ORDER_NOT_FOUND, 'Không tìm thấy Đơn này.');
 
 const iso = (value: Date): string => value.toISOString();
-
-/** Chip trạng thái → trạng thái Đơn (chip "Cần xử lý" lọc theo mục `open`, không theo trạng thái). */
-const FILTER_STATUSES: Readonly<Record<Exclude<EventOrderFilter, 'needs_action'>, readonly OrderStatus[]>> = {
-  [EventOrderFilter.PAID]: [OrderStatus.PAID],
-  [EventOrderFilter.PENDING]: [OrderStatus.PENDING],
-  [EventOrderFilter.CANCELLED]: [OrderStatus.CANCELLED],
-  [EventOrderFilter.REFUNDED]: [OrderStatus.REFUNDED],
-};
 
 /** Số Đơn mỗi lô khi xuất CSV (Story 6.3): mỗi lô một số câu truy vấn cố định, không nạp mọi Đơn vào bộ nhớ. */
 export const EVENT_ORDERS_EXPORT_BATCH = 500;
@@ -54,10 +46,16 @@ export const EVENT_ORDERS_EXPORT_BATCH = 500;
 /** Bộ lọc của danh sách và CSV, trừ vị trí và số Đơn mỗi trang. */
 type OrdersFilter = Pick<EventOrdersPageFilter, 'statuses' | 'orderIds' | 'search'>;
 
+/** Id các Đơn của Sự kiện có mục Cần xử lý `open` (cùng cách `needs-action-card` đếm). */
+async function reviewOrderIdsOf(db: DbExecutor, ctx: AccessContext, eventId: string): Promise<string[]> {
+  const items = await eventOpenReviewItemsOf(db, ctx, eventId);
+  return items.flatMap((item) => (item.orderId ? [item.orderId] : []));
+}
+
 /**
- * Bộ lọc dùng chung của danh sách (Story 6.1) và CSV (Story 6.3), cùng nghĩa: `q` khớp đầy đủ; chip trạng thái → trạng
- * thái Đơn; chip "Cần xử lý" → id các Đơn có mục `open` của Sự kiện ở mọi trạng thái (cùng cách `needs-action-card`
- * đếm). Có cả hai thì lấy giao. Người gọi đã kiểm Sự kiện thuộc BTC.
+ * Bộ lọc của CSV (Story 6.3), cùng nghĩa với danh sách (Story 6.1): `q` khớp đầy đủ; chip trạng thái → trạng thái Đơn;
+ * chip "Cần xử lý" → id các Đơn có mục `open` của Sự kiện ở mọi trạng thái. Có cả hai thì lấy giao. Người gọi đã kiểm Sự
+ * kiện thuộc BTC.
  */
 async function ordersFilterOf(
   db: DbExecutor,
@@ -65,14 +63,8 @@ async function ordersFilterOf(
   eventId: string,
   query: EventOrderExportValues,
 ): Promise<OrdersFilter> {
-  const filter: OrdersFilter = { search: query.q };
-  if (query.status === EventOrderFilter.NEEDS_ACTION) {
-    const items = await eventOpenReviewItemsOf(db, ctx, eventId);
-    filter.orderIds = items.flatMap((item) => (item.orderId ? [item.orderId] : []));
-  } else if (query.status !== undefined) {
-    filter.statuses = FILTER_STATUSES[query.status];
-  }
-  return filter;
+  const reviewOrderIds = query.status === EventOrderFilter.NEEDS_ACTION ? await reviewOrderIdsOf(db, ctx, eventId) : [];
+  return { search: query.q, ...chipFilterOf(query.status, reviewOrderIds) };
 }
 
 /** Bộ lọc của một lần xuất trong audit: tên chip và loại giá trị tìm, không bao giờ giá trị tìm. */
@@ -164,7 +156,7 @@ function historyOf(
 }
 
 /**
- * Tab Đơn của Sự kiện (Story 6.1, FR-31, AD-33): danh sách lọc ở server với phân trang keyset, chi tiết một Đơn, và xuất
+ * Tab Đơn của Sự kiện (Story 6.1, FR-31, AD-33): danh sách lọc ở server theo số trang, chi tiết một Đơn, và xuất
  * CSV cùng bộ lọc (Story 6.3). Chỉ đọc qua read model của mô-đun sở hữu — `ordering` (Đơn, dòng, câu trả lời form),
  * `ticketing` (Vé của Đơn, đếm check-in), `payment` (mục Cần xử lý; ghép ở đây vì `ordering` không được gọi `payment`) —
  * và audit của Đơn (lịch sử "Đã hủy"/"Đã hoàn tay"). Mọi hàm đọc trong `orgScope` và `event_id`; số câu truy vấn cố định
@@ -175,25 +167,27 @@ export class EventOrdersService {
   constructor(@Inject(DATABASE) private readonly db: Database) {}
 
   /**
-   * Một trang Đơn khớp bộ lọc, mới nhất trước. Sự kiện lạ, sai dạng hoặc của BTC khác → `404 EVENT_NOT_FOUND`. Chip "Cần
-   * xử lý" lọc theo id các Đơn có mục `open` (cùng cách `needs-action-card` đếm); `review` của mỗi dòng là mục `open` cũ
-   * nhất ở mọi trạng thái Đơn.
+   * Trang `page` các Đơn khớp bộ lọc, mới nhất trước, kèm tổng và số Đơn của từng chip (theo ô tìm). Sự kiện lạ, sai dạng
+   * hoặc của BTC khác → `404 EVENT_NOT_FOUND`. Chip "Cần xử lý" lọc theo id các Đơn có mục `open` (cùng cách
+   * `needs-action-card` đếm); `review` của mỗi dòng là mục `open` cũ nhất ở mọi trạng thái Đơn.
    */
   async list(ctx: AccessContext, eventId: string, query: EventOrderListValues): Promise<EventOrderPage> {
     await assertEventOfOrganization(this.db.orm, ctx, eventId);
-    const filter = await ordersFilterOf(this.db.orm, ctx, eventId, query);
-    const page = await eventOrdersPageOf(this.db.orm, ctx, eventId, {
-      ...filter,
-      cursor: query.cursor,
-      limit: query.limit,
-    });
+    const reviewOrderIds = await reviewOrderIdsOf(this.db.orm, ctx, eventId);
+    const page = await orderListPageOf(
+      this.db.orm,
+      ctx,
+      { eventId: eventId.toLowerCase(), status: query.status, search: query.q, page: query.page, limit: query.limit },
+      reviewOrderIds,
+    );
     const reviews = await openReviewsOf(
       this.db.orm,
       page.orders.map((o) => o.id),
     );
     return {
       orders: page.orders.map((order) => rowOf(order, reviews.get(order.id))),
-      nextCursor: page.next ? encodeEventOrderCursor(page.next) : null,
+      total: page.total,
+      counts: page.counts,
     };
   }
 

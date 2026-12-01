@@ -5,7 +5,14 @@ import { startOfVnDay, vnDateOf } from '../../src/modules/reporting/organization
 import type { TingeeCredential } from '../../src/modules/tingee/index.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { orderState, postIpn } from '../payment/ipn-fixtures.js';
-import { fakeAccount, fakeIpnPayload, signIpn, startTingeeFake, type TingeeFake } from '../tingee-fake/server.js';
+import {
+  fakeAccount,
+  fakeIpnPayload,
+  fakeStatusIpnPayload,
+  signIpn,
+  startTingeeFake,
+  type TingeeFake,
+} from '../tingee-fake/server.js';
 import {
   eventOnSale,
   ipnKeyOf,
@@ -57,16 +64,26 @@ const saleEvent = (org: Org) =>
     { name: 'Vé mời', price: 0, capacity: 50 },
   ]);
 
-/** Người mua mới đặt `quantity` Vé của Hạng vé `tier` (0 có phí, 1 0đ); `pay` → IPN thành công cho Đơn có phí. */
-async function place(org: Org, sale: SaleEvent, options: { tier?: number; quantity?: number; name?: string; pay?: boolean } = {}) {
+/**
+ * Người mua mới đặt `quantity` Vé của Hạng vé `tier` (0 có phí, 1 0đ). `pay`: `true` → IPN thành công cho Đơn có phí;
+ * một số tiền → IPN với số tiền đó (khác tổng → Đơn `review`, mục Cần xử lý "Lệch số tiền"); `'expired'` → IPN hết hạn.
+ */
+async function place(
+  org: Org,
+  sale: SaleEvent,
+  options: { tier?: number; quantity?: number; name?: string; pay?: boolean | number | 'expired' } = {},
+) {
   const buyer = await signUp(h);
   const items = [{ ticketTypeId: sale.tiers[options.tier ?? 0]!.id, quantity: options.quantity ?? 1 }];
   const res = await postOrder(h, buyer, sale.event.slug, orderBody(items));
   expect(res.status, JSON.stringify(res.body)).toBe(201);
   const order = parseOrder(res.body);
-  if (options.pay) {
-    const ipn = signIpn(MAIN.secretToken, fakeIpnPayload(order.code, order.totalAmount));
-    await postIpn(h, await ipnKeyOf(h, org.orgId), ipn).expect(200);
+  if (options.pay !== undefined && options.pay !== false) {
+    const payload =
+      options.pay === 'expired'
+        ? fakeStatusIpnPayload(order.code, order.totalAmount, 'expired')
+        : fakeIpnPayload(order.code, options.pay === true ? order.totalAmount : options.pay);
+    await postIpn(h, await ipnKeyOf(h, org.orgId), signIpn(MAIN.secretToken, payload)).expect(200);
   }
   return { code: order.code, id: (await orderState(h, order.code)).id, buyer };
 }
@@ -174,7 +191,8 @@ describe('GET /v1/orgs/:orgId/orders', () => {
 
     const all = await ordersOf(org);
     expect(all.orders.map((order) => order.code)).toEqual([c.code, b.code, a.code]);
-    expect(all.nextCursor).toBeNull();
+    expect(all.total).toBe(3);
+    expect(all.counts).toEqual({ all: 3, paid: 2, pending: 1, needs_action: 0, expired: 0, cancelled: 0, refunded: 0 });
     expect(all.orders[0]).toMatchObject({
       eventId: second.event.id,
       eventName: second.event.name,
@@ -196,10 +214,40 @@ describe('GET /v1/orgs/:orgId/orders', () => {
 
     const page1 = await ordersOf(org, '?limit=2');
     expect(page1.orders.map((order) => order.code)).toEqual([c.code, b.code]);
-    expect(page1.nextCursor).not.toBeNull();
-    const page2 = await ordersOf(org, `?limit=2&cursor=${page1.nextCursor!}`);
+    expect(page1.total).toBe(3);
+    const page2 = await ordersOf(org, '?limit=2&page=2');
     expect(page2.orders.map((order) => order.code)).toEqual([a.code]);
-    expect(page2.nextCursor).toBeNull();
+    expect(page2.total).toBe(3);
+    expect((await ordersOf(org, '?limit=2&page=3')).orders).toEqual([]);
+    // Tổng theo bộ lọc; số của từng chip theo Sự kiện và ô tìm, không theo chip.
+    const secondPaid = await ordersOf(org, `?eventId=${second.event.id}&status=paid`);
+    expect(secondPaid.total).toBe(1);
+    expect(secondPaid.counts).toMatchObject({ all: 2, paid: 1, pending: 1 });
+  });
+
+  it('chip "Cần xử lý" (mục open ở mọi Sự kiện của BTC) và "Hết hạn"; số của từng chip theo Sự kiện', async () => {
+    const org = await newOrg('CLB Chip');
+    const first = await saleEvent(org);
+    const second = await saleEvent(org);
+    const mismatch = await place(org, first, { pay: PRICE - 50_000 });
+    const expired = await place(org, second, { pay: 'expired' });
+    const free = await place(org, second, { tier: 1 });
+    expect((await orderState(h, mismatch.code)).status).toBe('review');
+    expect((await orderState(h, expired.code)).status).toBe('expired');
+
+    const all = await ordersOf(org);
+    expect(all.counts).toEqual({ all: 3, paid: 1, pending: 0, needs_action: 1, expired: 1, cancelled: 0, refunded: 0 });
+    const needsAction = await ordersOf(org, '?status=needs_action');
+    expect(needsAction.orders.map((order) => [order.code, order.status, order.review?.type])).toEqual([
+      [mismatch.code, 'review', 'amount_mismatch'],
+    ]);
+    expect(needsAction.total).toBe(1);
+    expect((await ordersOf(org, '?status=expired')).orders.map((order) => order.code)).toEqual([expired.code]);
+    expect((await ordersOf(org, '?status=paid')).orders.map((order) => order.code)).toEqual([free.code]);
+
+    const secondOnly = await ordersOf(org, `?eventId=${second.event.id}&status=needs_action`);
+    expect(secondOnly).toMatchObject({ orders: [], total: 0 });
+    expect(secondOnly.counts).toEqual({ all: 2, paid: 1, pending: 0, needs_action: 0, expired: 1, cancelled: 0, refunded: 0 });
   });
 
   it('eventId của BTC khác → 404 EVENT_NOT_FOUND; query sai → 400; người ngoài → 403', async () => {
@@ -211,7 +259,7 @@ describe('GET /v1/orgs/:orgId/orders', () => {
       .set('cookie', org.owner.cookie)
       .expect(404);
     expect(ErrorResponse.parse(notFound.body).error.code).toBe('EVENT_NOT_FOUND');
-    for (const query of ['?status=needs_action', '?q=nguyen', '?eventId=abc', '?cursor=%%%']) {
+    for (const query of ['?status=review', '?q=nguyen', '?eventId=abc', '?page=0', '?limit=101']) {
       const res = await h.http.get(`/v1/orgs/${org.orgId}/orders${query}`).set('cookie', org.owner.cookie);
       expect(res.status, query).toBe(400);
     }

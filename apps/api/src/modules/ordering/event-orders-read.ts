@@ -9,7 +9,8 @@ import { orderAnswers, orderItems, orders, type PaidSource } from './schema.js';
  * Read model của tab Đơn (Story 6.1, FR-31, AD-33) và CSV (Story 6.3): `reporting` đọc qua các hàm này (xuất từ
  * `index.ts`), không join `orders`/`order_items`/`order_answers`. Mọi hàm lọc `organization_id` (`orgScope`) và `event_id`
  * (người gọi đã kiểm Sự kiện thuộc BTC), trừ hàm theo lô id Đơn (id đã lọc ở câu trước). Số câu truy vấn cố định: danh
- * sách hai câu (Đơn, rồi dòng của đúng các Đơn đó), chi tiết ba câu, cột form một câu, câu trả lời của một lô một câu.
+ * sách hai câu (Đơn, rồi dòng của đúng các Đơn đó), đếm theo trạng thái một câu, chi tiết ba câu, cột form một câu, câu
+ * trả lời của một lô một câu.
  * Trả bản chụp Người mua (tên, email, SĐT) vì màn này là của Owner/Admin; `id` nội bộ chỉ để `reporting` ghép, không bao
  * giờ ra response hay file.
  */
@@ -51,10 +52,15 @@ export interface EventOrdersPageFilter {
   orderIds?: readonly string[];
   /** Khớp đầy đủ mã Đơn, SĐT E.164 hoặc `lower(buyer_email)`. */
   search?: OrderSearch;
-  /** Vị trí của Đơn cuối trang trước: chỉ Đơn đứng sau nó. */
+  /** Vị trí của Đơn cuối trang trước: chỉ Đơn đứng sau nó (CSV đọc theo lô). */
   cursor?: EventOrderCursorValue;
+  /** Bỏ qua chừng này Đơn đầu (danh sách theo số trang); không dùng cùng `cursor`. */
+  offset?: number;
   limit: number;
 }
+
+/** Bộ lọc của phép đếm: như một trang, trừ vị trí và số Đơn mỗi trang. */
+export type EventOrdersCountFilter = Pick<EventOrdersPageFilter, 'eventId' | 'statuses' | 'orderIds' | 'search'>;
 
 /** Một trang: Đơn khớp, và vị trí của Đơn cuối khi còn trang sau (`null` khi hết). */
 export interface EventOrdersPageRows {
@@ -99,9 +105,20 @@ export interface OrganizationOrdersPageRows {
   next: EventOrderCursorValue | null;
 }
 
+/** Điều kiện của bộ lọc (trừ vị trí): BTC, rồi Sự kiện, trạng thái, id Đơn, ô tìm khi có. */
+function filterConditions(scope: EventOrdersScope, filter: EventOrdersCountFilter): SQL[] {
+  const conditions: SQL[] = [orgScope(scope)(orders)];
+  if (filter.eventId !== undefined) conditions.push(eq(orders.eventId, filter.eventId));
+  if (filter.statuses !== undefined) conditions.push(inArray(orders.status, [...filter.statuses]));
+  if (filter.orderIds !== undefined) conditions.push(inArray(orders.id, [...new Set(filter.orderIds)]));
+  if (filter.search !== undefined) conditions.push(searchCondition(filter.search));
+  return conditions;
+}
+
 /**
  * Một trang Đơn của BTC `scope` (mọi Sự kiện, hoặc một Sự kiện khi có `filter.eventId`), cùng thứ tự, keyset và số câu
- * truy vấn với `eventOrdersPageOf`. Không lọc Sự kiện thì quét theo `organization_id`.
+ * truy vấn với `eventOrdersPageOf`. Không lọc Sự kiện thì quét theo `organization_id`. Có `offset` thì bỏ qua chừng ấy
+ * Đơn đầu theo cùng thứ tự (danh sách theo số trang).
  */
 export async function organizationOrdersPageOf(
   db: DbExecutor,
@@ -109,11 +126,7 @@ export async function organizationOrdersPageOf(
   filter: EventOrdersPageFilter,
 ): Promise<OrganizationOrdersPageRows> {
   if (filter.orderIds !== undefined && filter.orderIds.length === 0) return { orders: [], next: null };
-  const conditions: SQL[] = [orgScope(scope)(orders)];
-  if (filter.eventId !== undefined) conditions.push(eq(orders.eventId, filter.eventId));
-  if (filter.statuses !== undefined) conditions.push(inArray(orders.status, [...filter.statuses]));
-  if (filter.orderIds !== undefined) conditions.push(inArray(orders.id, [...new Set(filter.orderIds)]));
-  if (filter.search !== undefined) conditions.push(searchCondition(filter.search));
+  const conditions = filterConditions(scope, filter);
   if (filter.cursor !== undefined) {
     conditions.push(
       sql`(${orders.createdAt}, ${orders.code}) < (${filter.cursor.createdAt}::timestamptz, ${filter.cursor.code})`,
@@ -136,7 +149,8 @@ export async function organizationOrdersPageOf(
     .from(orders)
     .where(and(...conditions))
     .orderBy(desc(orders.createdAt), desc(orders.code))
-    .limit(filter.limit + 1);
+    .limit(filter.limit + 1)
+    .offset(filter.offset ?? 0);
   const page = rows.slice(0, filter.limit);
   const last = page.at(-1);
   const next = rows.length > filter.limit && last ? { createdAt: last.createdAt, code: last.code } : null;
@@ -146,6 +160,24 @@ export async function organizationOrdersPageOf(
     page.map((r) => r.id),
   );
   return { orders: page.map((r) => ({ ...r, items: itemsOf.get(r.id) ?? [] })), next };
+}
+
+/**
+ * Số Đơn khớp bộ lọc theo từng trạng thái Đơn (một câu, `GROUP BY status`); trạng thái không có Đơn nào không có trong
+ * kết quả. `orderIds` rỗng → không truy vấn.
+ */
+export async function orderStatusCountsOf(
+  db: DbExecutor,
+  scope: EventOrdersScope,
+  filter: EventOrdersCountFilter,
+): Promise<Map<OrderStatus, number>> {
+  if (filter.orderIds !== undefined && filter.orderIds.length === 0) return new Map();
+  const rows = await db
+    .select({ status: orders.status, count: sql<number>`count(*)::int`.mapWith(Number) })
+    .from(orders)
+    .where(and(...filterConditions(scope, filter)))
+    .groupBy(orders.status);
+  return new Map(rows.map((row) => [row.status, row.count]));
 }
 
 /** Câu trả lời form của Đơn (bản chụp lúc đặt). */

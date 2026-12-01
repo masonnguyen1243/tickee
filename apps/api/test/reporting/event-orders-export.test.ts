@@ -445,6 +445,8 @@ describe('cột theo trạng thái Đơn', () => {
     ]);
     expect(byCode.get(clean.code)!.slice(COL['Trạng thái'], COL['Cần xử lý'] + 1)).toEqual(['Đã thanh toán', '']);
     expect(codesOf(await exportOf(sale.event.id, { status: 'needs_action' }))).toEqual([duplicate.code, mismatch.code]);
+    // Chip "Hết hạn" (01/12/2026): chưa có Đơn hết hạn → chỉ hàng tiêu đề.
+    expect((await exportOf(sale.event.id, { status: 'expired' })).rows).toEqual([]);
   });
 });
 
@@ -802,7 +804,7 @@ describe('audit và riêng tư', () => {
 describe('quyền, phạm vi và lỗi', () => {
   it('query sai (status lạ, q không nhận ra, q lặp) → 400 VALIDATION_FAILED dạng JSON, không lặp lại giá trị, không audit', async () => {
     const sale = await saleEvent();
-    for (const query of ['status=abc', 'status=expired', 'q=0912', 'q=', 'q=0912345678&q=0987654321']) {
+    for (const query of ['status=abc', 'status=review', 'q=0912', 'q=', 'q=0912345678&q=0987654321']) {
       const res = await h.http.get(`${exportPath(sale.event.id)}?${query}`).set('cookie', org.owner.cookie);
       expect(res.status, query).toBe(400);
       expect(res.headers['content-type'], query).toMatch(/^application\/json/);
