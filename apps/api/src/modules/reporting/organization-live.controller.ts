@@ -6,8 +6,8 @@ import { RealtimeHub } from '../../platform/realtime/index.js';
 
 /**
  * Stream SSE cấp BTC (Story 4.2-b, AD-17): báo dải `status-banner` của dashboard (và tổng quan Tài khoản nhận tiền) tải
- * lại khi cờ dịch vụ thanh toán của BTC bật, đổi lý do hoặc tắt. Hiện chỉ cờ này phát `org_status_changed`: duyệt/thu
- * hồi Closed Beta và liên kết/hủy liên kết tài khoản nhận tiền chưa phát (xem `deferred-work.md`), nên các banner đó chỉ
+ * lại khi cờ dịch vụ thanh toán của BTC bật, đổi lý do hoặc tắt. Hiện chỉ cờ này phát `org_status_changed`: liên kết/hủy
+ * liên kết tài khoản nhận tiền chưa phát (xem `deferred-work.md`), nên các banner đó chỉ
  * cập nhật khi mở trang hay quay lại tab. Story 4.3: cùng stream đẩy `org_review_items_changed` (mục Cần xử lý mới) để
  * badge, hàng Cần xử lý tải lại — web giữ đúng một EventSource cấp BTC. Owner và Admin (`org.read`, như `GET …/notices`);
  * không phải thành viên → `403 NOT_A_MEMBER` (guard, JSON, không mở stream).

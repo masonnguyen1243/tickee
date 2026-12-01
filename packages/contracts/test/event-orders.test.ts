@@ -170,6 +170,8 @@ describe('schema response', () => {
   it('chi tiết: Vé không có QR, token hay id; lịch sử theo loại', () => {
     const detail = EventOrderDetail.parse({
       ...row(),
+      buyerGender: 'female',
+      buyerAge: 27,
       paidSource: 'manual',
       cancelReason: null,
       answers: [{ label: 'Size áo', answer: 'L' }],
@@ -193,6 +195,12 @@ describe('schema response', () => {
     expect(Object.keys(detail.tickets[0]!).sort()).toEqual(
       ['cancelReason', 'checkedInAt', 'holderName', 'orderTicketCount', 'seq', 'status', 'ticketTypeName'].sort(),
     );
+    expect(detail).toMatchObject({ buyerGender: 'female', buyerAge: 27 });
+    // Đơn cũ chưa có giới tính, tuổi: `null`; thiếu hẳn → không nhận. Dòng danh sách không mang hai trường này.
+    const { buyerGender: _gender, buyerAge: _age, ...rest } = detail;
+    expect(EventOrderDetail.parse({ ...rest, buyerGender: null, buyerAge: null })).toMatchObject({ buyerGender: null, buyerAge: null });
+    expect(EventOrderDetail.safeParse(rest).success).toBe(false);
+    expect(Object.keys(EventOrderRow.shape)).not.toContain('buyerGender');
     expect(EventOrderHistoryEntry.safeParse({ kind: 'paid', at: '2026-11-26T03:10:00.000Z' }).success).toBe(false);
     expect(EventOrderHistoryEntry.safeParse({ kind: 'review_opened', at: '2026-11-26T03:10:00.000Z' }).success).toBe(false);
   });

@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: 'Báo cáo Sự kiện · Tickee', ro
 
 /**
  * Chi tiết nhóm báo cáo của một Sự kiện (Story 7.4-b): báo cáo, trạng thái khóa, nhật ký, khóa/mở khóa và "Đánh dấu đã
- * xử lý". Quyền do api quyết (cờ `platform_admin`, 2FA, step-up, giới hạn IP).
+ * xử lý". Quyền do api quyết (cờ `platform_admin`, giới hạn IP).
  */
 export default async function EventReportPage({ params }: { params: Promise<{ eventId: string }> }) {
   const { eventId } = await params;

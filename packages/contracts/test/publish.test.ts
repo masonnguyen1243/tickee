@@ -8,13 +8,12 @@ import {
 } from '../src/publish.js';
 
 describe('điều kiện mở bán', () => {
-  it('thứ tự mã: bốn mã luôn có rồi ba mã của Sự kiện có phí', () => {
+  it('thứ tự mã: bốn mã luôn có rồi hai mã của Sự kiện có phí', () => {
     expect(PUBLISH_CONDITION_ORDER).toEqual([
       'REFUND_POLICY',
       'HAS_TICKET_TYPE',
       'EVENT_NOT_ENDED',
       'ORGANIZATION_NOT_LOCKED',
-      'CLOSED_BETA_APPROVED',
       'PAYOUT_ACCOUNT_LINKED',
       'PAID_PRICE_MINIMUM',
     ]);

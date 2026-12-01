@@ -142,7 +142,7 @@ function useRemovedMidSession(orgId: string, loaded: boolean): boolean {
  * Số mục Cần xử lý `open` của BTC cho badge ở sidebar và tab bar (Story 4.3). Chỉ tải khi vai có `review_queue.handle`.
  * Tải lại theo tín hiệu `org_review_items_changed` của stream cấp BTC (`StatusBannerStack` invalidate khóa này); stream
  * chưa kết nối (`live` `false`) thì polling 10 giây. Tải lần đầu lỗi → không badge; lần tải lại lỗi giữ số đã tải được
- * gần nhất (401, 2FA, bị xóa khỏi BTC do khung xử lý).
+ * gần nhất (401, bị xóa khỏi BTC do khung xử lý).
  */
 function useReviewBadgeCount(
   orgId: string,
@@ -249,11 +249,8 @@ export function DashboardShell({
     );
   }, [unauthenticated, pathname, router, queryClient, orgId]);
 
-  // 401 chuyển sang đăng nhập ở effect trên; CONSENT_REQUIRED do `Providers` chuyển sang màn đồng ý. TOTP_REQUIRED
-  // thì `Providers` mở dialog "Xác thực hai lớp" tại chỗ (dưới dialog là banner lỗi + "Thử lại"); qua lớp hai thì
-  // query BTC tự tải lại. Không ai bị buộc bật 2FA nên không có nhánh chuyển sang màn đăng ký.
-  const redirecting =
-    unauthenticated || hasErrorCode(org.error, ErrorCode.CONSENT_REQUIRED);
+  // 401 chuyển sang đăng nhập ở effect trên; CONSENT_REQUIRED do `Providers` chuyển sang màn đồng ý.
+  const redirecting = unauthenticated || hasErrorCode(org.error, ErrorCode.CONSENT_REQUIRED);
   if (org.isPending || redirecting) {
     return (
       <div className="flex min-h-dvh">

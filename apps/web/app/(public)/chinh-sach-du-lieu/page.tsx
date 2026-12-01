@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 };
 
 /*
- * NỘI DUNG TẠM — chờ pháp chế xác nhận; phải thay bằng bản đã duyệt trước Closed Beta.
+ * NỘI DUNG TẠM — chờ pháp chế xác nhận; phải thay bằng bản đã duyệt trước khi mở rộng.
  */
 export default function DataPolicyPage() {
   return (

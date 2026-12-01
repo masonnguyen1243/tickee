@@ -17,6 +17,7 @@ import { BOSS } from '../../src/platform/jobs/index.js';
 import { TEST_WEB_ORIGIN } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import {
+  buyerInput,
   eventOnSale,
   eventsPath,
   inventory,
@@ -121,7 +122,7 @@ describe('POST /v1/events/:slug/orders — đặt thành công', () => {
         { ticketTypeId: s.b.id, name: 'Vé cổ vũ', unitPrice: 0, quantity: 1, amount: 0 },
       ],
       totalAmount: 600_000,
-      buyer: { name: 'Nguyễn Văn An', phone: '+84912345678', email: buyer.email },
+      buyer: { name: 'Nguyễn Văn An', phone: '+84912345678', email: buyer.email, gender: 'male', age: 30 },
       answers: [
         { questionId: s.size.id, label: 'Size áo', answer: 'M' },
         { questionId: s.level.id, label: 'Trình độ', answer: 'Khá' },
@@ -197,14 +198,15 @@ describe('POST /v1/events/:slug/orders — đặt thành công', () => {
     expect(String(res.headers['access-control-allow-headers']).toLowerCase()).toContain('idempotency-key');
   });
 
-  it('chưa đăng nhập → 401, không tạo Đơn', async () => {
+  it('chưa đăng nhập, không gửi email → 400 VALIDATION_FAILED tại buyer.email, không tạo Đơn (mua không đăng nhập: guest-orders.test.ts)', async () => {
     const s = await standardEvent();
     const res = await h.http
       .post(`/v1/events/${s.event.slug}/orders`)
       .set('idempotency-key', randomUUID())
       .send(orderBody([{ ticketTypeId: s.a.id, quantity: 1 }], { answers: s.answers }))
-      .expect(401);
-    expect(errorOf(res.body).code).toBe('UNAUTHENTICATED');
+      .expect(400);
+    expect(errorOf(res.body).code).toBe('VALIDATION_FAILED');
+    expect((errorOf(res.body).details as { issues: { path: string }[] }).issues.map((i) => i.path)).toEqual(['buyer.email']);
     expect(await ordersOfEvent(h, s.event.id)).toEqual([]);
   });
 
@@ -307,7 +309,7 @@ describe('POST /v1/events/:slug/orders — Hạng vé hoặc Sự kiện không 
     expect(await inventory(h, open.id)).toMatchObject({ held: 0 });
   });
 
-  it('Hạng vé có phí tạm ngừng bán (Closed Beta bị thu hồi) → paused; Hạng vé 0đ vẫn mua được', async () => {
+  it('Hạng vé có phí tạm ngừng bán (BTC không còn tài khoản nhận tiền) → paused; Hạng vé 0đ vẫn mua được', async () => {
     const own = await paidReadyOrg(h);
     const sale = await eventOnSale(own, [
       { name: 'Có phí', price: 100_000, capacity: 5 },
@@ -402,9 +404,16 @@ describe('POST /v1/events/:slug/orders — payload sai', () => {
     ],
     ['thiếu câu bắt buộc', () => ({ ...valid(), answers: { [s.level.id]: s.level.options[0]!.id } }), 'answers.<size>'],
     ['phương án lạ', () => ({ ...valid(), answers: { ...s.answers, [s.level.id]: randomUUID() } }), 'answers.<level>'],
-    ['SĐT sai', () => ({ ...valid(), buyer: { name: 'An', phone: '12345' } }), 'buyer.phone'],
-    ['tên rỗng', () => ({ ...valid(), buyer: { name: '  ', phone: '0912345678' } }), 'buyer.name'],
-    ['có email (lấy từ tài khoản, không nhận)', () => ({ ...valid(), email: 'khac@vidu.vn' }), ''],
+    ['SĐT sai', () => ({ ...valid(), buyer: { name: 'An', phone: '12345', gender: 'male', age: 30 } }), 'buyer.phone'],
+    ['tên rỗng', () => ({ ...valid(), buyer: { name: '  ', phone: '0912345678', gender: 'male', age: 30 } }), 'buyer.name'],
+    ['email đặt ở gốc body (phải nằm trong buyer)', () => ({ ...valid(), email: 'khac@vidu.vn' }), ''],
+    ['email sai dạng', () => ({ ...valid(), buyer: { ...buyerInput, email: 'khong-phai-email' } }), 'buyer.email'],
+    ['thiếu giới tính', () => ({ ...valid(), buyer: { name: 'An', phone: '0912345678', age: 30 } }), 'buyer.gender'],
+    ['giới tính lạ', () => ({ ...valid(), buyer: { ...buyerInput, gender: 'nam' } }), 'buyer.gender'],
+    ['thiếu tuổi', () => ({ ...valid(), buyer: { name: 'An', phone: '0912345678', gender: 'male' } }), 'buyer.age'],
+    ['tuổi 0', () => ({ ...valid(), buyer: { ...buyerInput, age: 0 } }), 'buyer.age'],
+    ['tuổi 121', () => ({ ...valid(), buyer: { ...buyerInput, age: 121 } }), 'buyer.age'],
+    ['tuổi lẻ', () => ({ ...valid(), buyer: { ...buyerInput, age: 20.5 } }), 'buyer.age'],
   ])('%s → 400 VALIDATION_FAILED tại đúng trường, không tạo Đơn, không tính lần thử', async (_label, make, path) => {
     const res = await postOrder(h, buyer, s.event.slug, make()).expect(400);
     const error = errorOf(res.body);
@@ -654,17 +663,17 @@ describe('GET /v1/me/orders/:code', () => {
 });
 
 describe('GET /v1/events/:slug/checkout', () => {
-  it('câu hỏi theo thứ tự; chưa có Đơn: tên của tài khoản (rỗng với OTP), SĐT null, email tài khoản', async () => {
+  it('câu hỏi theo thứ tự; chưa có Đơn: tên của tài khoản (rỗng với OTP), SĐT, giới tính, tuổi null, email tài khoản', async () => {
     const buyer = await signUp(h);
     const s = await standardEvent();
     const res = await h.http.get(`/v1/events/${s.event.slug}/checkout`).set('cookie', buyer.cookie).expect(200);
     expect(res.headers['cache-control']).toBe('no-store');
     const form = CheckoutForm.parse(res.body);
     expect(form.questions.map((q) => q.label)).toEqual(['Size áo', 'Trình độ', 'Ghi chú']);
-    expect(form.buyer).toEqual({ name: '', phone: null, email: buyer.email });
+    expect(form.buyer).toEqual({ name: '', phone: null, email: buyer.email, gender: null, age: null });
   });
 
-  it('đã có Đơn (ở Sự kiện bất kỳ): tên và SĐT của Đơn gần nhất', async () => {
+  it('đã có Đơn (ở Sự kiện bất kỳ): tên, SĐT, giới tính và tuổi của Đơn gần nhất', async () => {
     const buyer = await signUp(h);
     const first = await standardEvent();
     await postOrder(
@@ -673,7 +682,7 @@ describe('GET /v1/events/:slug/checkout', () => {
       first.event.slug,
       orderBody([{ ticketTypeId: first.a.id, quantity: 1 }], {
         answers: first.answers,
-        buyer: { name: 'Trần Thị Bình', phone: '0987.654.321' },
+        buyer: { name: 'Trần Thị Bình', phone: '0987.654.321', gender: 'male', age: 30 },
       }),
     ).expect(201);
     const second = await standardEvent();
@@ -683,7 +692,7 @@ describe('GET /v1/events/:slug/checkout', () => {
       second.event.slug,
       orderBody([{ ticketTypeId: second.a.id, quantity: 1 }], {
         answers: second.answers,
-        buyer: { name: 'Lê Văn Cường', phone: '0901 222 333' },
+        buyer: { name: 'Lê Văn Cường', phone: '0901 222 333', gender: 'female', age: 45 },
       }),
     ).expect(201);
     const other = await standardEvent();
@@ -692,13 +701,22 @@ describe('GET /v1/events/:slug/checkout', () => {
       name: 'Lê Văn Cường',
       phone: '+84901222333',
       email: buyer.email,
+      gender: 'female',
+      age: 45,
     });
   });
 
-  it('chưa đăng nhập → 401; slug lạ → 404 EVENT_NOT_FOUND', async () => {
+  it('chưa đăng nhập → 200, câu hỏi như thường, không tự điền gì; slug lạ → 404 EVENT_NOT_FOUND (cả khi ẩn danh)', async () => {
     const buyer = await signUp(h);
     const s = await standardEvent();
-    await h.http.get(`/v1/events/${s.event.slug}/checkout`).expect(401);
+    const anonymous = await h.http.get(`/v1/events/${s.event.slug}/checkout`).expect(200);
+    expect(anonymous.headers['cache-control']).toBe('no-store');
+    const form = CheckoutForm.parse(anonymous.body);
+    expect(form.questions.map((q) => q.label)).toEqual(['Size áo', 'Trình độ', 'Ghi chú']);
+    expect(form.buyer).toEqual({ name: '', phone: null, email: '', gender: null, age: null });
+    expect(errorOf((await h.http.get('/v1/events/khong-co-su-kien-nay/checkout').expect(404)).body).code).toBe(
+      'EVENT_NOT_FOUND',
+    );
     const res = await h.http.get('/v1/events/khong-co-su-kien-nay/checkout').set('cookie', buyer.cookie).expect(404);
     expect(errorOf(res.body).code).toBe('EVENT_NOT_FOUND');
   });

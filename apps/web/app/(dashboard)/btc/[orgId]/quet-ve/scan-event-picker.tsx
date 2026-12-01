@@ -94,7 +94,7 @@ export function ScanEventPicker({ title }: { title: string }) {
       />
     );
   } else if (events.isError && !handledElsewhere(events.error)) {
-    // Lỗi do nơi khác xử lý (2FA, đồng ý, 401, bị xóa khỏi BTC) giữ khung chờ, không báo lại ở đây.
+    // Lỗi do nơi khác xử lý (đồng ý, 401, bị xóa khỏi BTC) giữ khung chờ, không báo lại ở đây.
     body = (
       <StatusBanner
         tone="danger"

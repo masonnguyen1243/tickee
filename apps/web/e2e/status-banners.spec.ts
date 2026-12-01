@@ -28,9 +28,11 @@ import {
 const CONSENTED = '2026-10-29T01:02:03.000Z';
 const ORG_NAME = 'CLB Cờ Vua Quận 3';
 const base = `/btc/${ORG_ID}`;
-const PENDING_TITLE = 'Chờ duyệt Closed Beta';
-const PENDING_TEXT = 'Tingee sẽ liên hệ qua SĐT hoặc email liên hệ của BTC để xác minh.';
-const REVOKED_TITLE = 'Closed Beta đã bị thu hồi';
+const NOT_LINKED_TITLE = 'Chưa liên kết tài khoản nhận tiền';
+const TINGEE_DISABLED = 'PAYMENT_SERVICE_SUSPENDED_TINGEE_DISABLED';
+const TINGEE_DISABLED_TITLE = 'Tingee đang tạm ngừng dịch vụ thanh toán của BTC';
+const TOKEN_LOW = 'token_below_threshold';
+const TOKEN_LOW_TITLE = 'Token khả dụng dưới ngưỡng cảnh báo.';
 
 type Notice = ReturnType<typeof statusNotice>;
 
@@ -60,15 +62,18 @@ const banners = (page: Page) => stack(page).locator('[data-slot="status-banner"]
 const closeButtons = (page: Page) => page.getByRole('button', { name: 'Đóng thông báo' });
 const moreButton = (page: Page) => page.getByRole('button', { name: /^\+\d+ thông báo$/ });
 
-test('BTC chờ duyệt: banner warning đầu <main>, có câu hướng dẫn, không nút đóng, không nút hành động', async ({ page }) => {
-  const calls = await openDashboard(page, () => [statusNotice('CLOSED_BETA_PENDING')]);
+test('banner không đóng được, không hành động (Admin, chưa liên kết tài khoản nhận tiền): đầu <main>, có câu hướng dẫn, không nút', async ({
+  page,
+}) => {
+  const calls = await openDashboard(page, () => [statusNotice('PAYOUT_ACCOUNT_NOT_LINKED')], { role: 'admin' });
   await expect(banners(page)).toHaveCount(1);
   const banner = banners(page).first();
-  await expect(banner).toHaveAttribute('data-tone', 'warning');
-  await expect(banner).toContainText(PENDING_TITLE);
-  await expect(banner).toContainText(PENDING_TEXT);
+  await expect(banner).toHaveAttribute('data-tone', 'danger');
+  await expect(banner).toContainText(NOT_LINKED_TITLE);
+  await expect(banner).toContainText('Nhờ Owner liên kết tài khoản nhận tiền.');
   await expect(banner.getByRole('button')).toHaveCount(0);
   await expect(banner.getByRole('link')).toHaveCount(0);
+  await expect(closeButtons(page)).toHaveCount(0);
 
   // Vùng aria-live là phần tử đầu của <main>, trên tiêu đề trang.
   await expect(stack(page)).toHaveAttribute('aria-live', 'polite');
@@ -76,11 +81,9 @@ test('BTC chờ duyệt: banner warning đầu <main>, có câu hướng dẫn, 
   expect(calls.filter((c) => c.method === 'GET' && c.path === `/orgs/${ORG_ID}/notices`).length).toBeGreaterThan(0);
 });
 
-test('Admin cũng thấy banner (api đã lọc theo vai); đã duyệt → không có banner, vùng aria-live vẫn có', async ({
-  page,
-}) => {
-  let notices: Notice[] = [statusNotice('CLOSED_BETA_PENDING')];
-  await openDashboard(page, () => notices, { role: 'admin' });
+test('hết thông báo → không có banner, vùng aria-live vẫn có', async ({ page }) => {
+  let notices: Notice[] = [statusNotice('PAYOUT_ACCOUNT_NOT_LINKED')];
+  await openDashboard(page, () => notices);
   await expect(banners(page)).toHaveCount(1);
 
   notices = [];
@@ -91,30 +94,22 @@ test('Admin cũng thấy banner (api đã lọc theo vai); đã duyệt → khô
   await expect(moreButton(page)).toHaveCount(0);
 });
 
-test('bị thu hồi: banner danger, không đóng được', async ({ page }) => {
-  await openDashboard(page, () => [statusNotice('CLOSED_BETA_REVOKED')]);
-  await expect(banners(page)).toHaveCount(1);
-  await expect(banners(page).first()).toHaveAttribute('data-tone', 'danger');
-  await expect(banners(page).first()).toContainText(REVOKED_TITLE);
-  await expect(closeButtons(page)).toHaveCount(0);
-});
-
 test('3 thông báo: hiện 2 theo thứ tự api, "+1 thông báo" mở Sheet chứa thông báo còn lại', async ({ page }) => {
   await openDashboard(page, () => [
-    statusNotice('CLOSED_BETA_REVOKED'),
-    statusNotice('CLOSED_BETA_PENDING'),
-    statusNotice('CLOSED_BETA_PENDING', { scope: 'event', version: 'su-kien-1' }),
+    statusNotice(TINGEE_DISABLED),
+    statusNotice('PAYOUT_ACCOUNT_NOT_LINKED'),
+    statusNotice(TOKEN_LOW),
   ]);
   await expect(banners(page)).toHaveCount(2);
-  await expect(banners(page).nth(0)).toContainText(REVOKED_TITLE);
-  await expect(banners(page).nth(1)).toContainText(PENDING_TITLE);
+  await expect(banners(page).nth(0)).toContainText(TINGEE_DISABLED_TITLE);
+  await expect(banners(page).nth(1)).toContainText(NOT_LINKED_TITLE);
   await expect(moreButton(page)).toHaveText('+1 thông báo');
 
   await moreButton(page).click();
   const sheet = page.getByRole('dialog', { name: 'Thông báo khác' });
   await expect(sheet).toBeVisible();
   await expect(sheet.locator('[data-slot="status-banner"]')).toHaveCount(1);
-  await expect(sheet.locator('[data-slot="status-banner"]')).toContainText(PENDING_TITLE);
+  await expect(sheet.locator('[data-slot="status-banner"]')).toContainText(TOKEN_LOW_TITLE);
   await page.keyboard.press('Escape');
   await expect(sheet).toBeHidden();
 });
@@ -124,11 +119,12 @@ test('banner đóng được: ẩn theo code + version tới hết phiên; versi
 }) => {
   let version = 'v1';
   await openDashboard(page, () => [
-    statusNotice('CLOSED_BETA_REVOKED'),
-    statusNotice('CLOSED_BETA_PENDING', { dismissible: true, version }),
-    statusNotice('CLOSED_BETA_PENDING', { scope: 'event', version: 'su-kien-1' }),
+    statusNotice(TINGEE_DISABLED),
+    statusNotice(TOKEN_LOW, { dismissible: true, version }),
+    statusNotice('PAYOUT_ACCOUNT_NOT_LINKED'),
   ]);
   await expect(banners(page)).toHaveCount(2);
+  await expect(banners(page).nth(1)).toContainText(TOKEN_LOW_TITLE);
   // Chỉ banner `dismissible` có nút đóng (banner danger thì không).
   await expect(closeButtons(page)).toHaveCount(1);
   await expect(banners(page).nth(0).getByRole('button', { name: 'Đóng thông báo' })).toHaveCount(0);
@@ -136,6 +132,7 @@ test('banner đóng được: ẩn theo code + version tới hết phiên; versi
   await closeButtons(page).click();
   // Thông báo thứ ba lên thay, hết "+N".
   await expect(banners(page)).toHaveCount(2);
+  await expect(banners(page).nth(1)).toContainText(NOT_LINKED_TITLE);
   await expect(moreButton(page)).toHaveCount(0);
   await expect(closeButtons(page)).toHaveCount(0);
 
@@ -154,7 +151,7 @@ test('banner đóng được: ẩn theo code + version tới hết phiên; versi
 
 test('desktop: dải banner nằm trên tiêu đề trong vùng nội dung, cạnh sidebar', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await openDashboard(page, () => [statusNotice('CLOSED_BETA_PENDING')]);
+  await openDashboard(page, () => [statusNotice('PAYOUT_ACCOUNT_NOT_LINKED')]);
   const banner = banners(page).first();
   await expect(banner).toBeVisible();
   const bannerBox = await banner.boundingBox();
@@ -164,12 +161,10 @@ test('desktop: dải banner nằm trên tiêu đề trong vùng nội dung, cạ
   expect(bannerBox!.x).toBeGreaterThanOrEqual(sidebarBox!.x + sidebarBox!.width);
 });
 
-const NOT_LINKED_TITLE = 'Chưa liên kết tài khoản nhận tiền';
-
 test('chưa liên kết tài khoản nhận tiền: Owner thấy câu kêu gọi + "Liên kết ngay" mở trang Tài khoản nhận tiền', async ({
   page,
 }) => {
-  await openDashboard(page, () => [statusNotice('PAYOUT_ACCOUNT_NOT_LINKED'), statusNotice('CLOSED_BETA_PENDING')]);
+  await openDashboard(page, () => [statusNotice('PAYOUT_ACCOUNT_NOT_LINKED'), statusNotice(TOKEN_LOW)]);
   await expect(banners(page)).toHaveCount(2);
   const banner = banners(page).first();
   await expect(banner).toHaveAttribute('data-tone', 'danger');
@@ -515,7 +510,7 @@ test('stream cấp BTC: org_status_changed → thẻ Sự kiện có phí đổi
 
 for (const [label, notice, title] of [
   ['hết Token', tokenNotice, TOKEN_TITLE],
-  ['Closed Beta bị thu hồi', () => statusNotice('CLOSED_BETA_REVOKED'), REVOKED_TITLE],
+  ['Tingee tạm ngừng dịch vụ', () => statusNotice(TINGEE_DISABLED), TINGEE_DISABLED_TITLE],
   ['chưa liên kết tài khoản nhận tiền', () => statusNotice('PAYOUT_ACCOUNT_NOT_LINKED'), NOT_LINKED_TITLE],
 ] as const) {
   test(`không có SSE (503): banner "${label}" xuất hiện ở lần polling → thẻ Sự kiện tải lại nhãn "Tạm ngừng bán"`, async ({
@@ -672,7 +667,7 @@ test('mất quyền Google Sheets: thiếu id Sự kiện (hay sai dạng) → b
   page,
 }) => {
   await openDashboard(page, () => [
-    statusNotice('CLOSED_BETA_REVOKED'),
+    statusNotice('PAYOUT_ACCOUNT_NOT_LINKED'),
     sheetsNotice({ eventId: 'khong-phai-uuid', eventName: 'Giải bơi mùa đông' }),
   ]);
   await expect(banners(page)).toHaveCount(2);

@@ -2,13 +2,12 @@
 
 import {
   BuyerOrderStatus,
-  buyerOrderLiveApiPath,
   ErrorCode,
   eventPagePath,
-  MY_TICKETS_PATH,
   orderPath,
   PaymentLinkError,
   type BuyerOrderView,
+  type BuyerTicket,
 } from '@tickee/contracts';
 import { SearchX } from 'lucide-react';
 import Link from 'next/link';
@@ -24,7 +23,7 @@ import { messageOf } from '@/lib/api/message-of';
 import { hasErrorCode } from '@/lib/auth/api';
 import { LOGIN_PATH, withReturnTo } from '@/lib/auth/return-to';
 import { priceLabel } from '@/lib/event/selection';
-import { buyerOrderQueryKey, fetchBuyerOrder } from '@/lib/order/api';
+import { buyerOrderQueryKey, fetchBuyerOrder, orderLivePath } from '@/lib/order/api';
 import {
   clearOrderMoment,
   hasOrderMoment,
@@ -104,11 +103,7 @@ function StatusBlock({ order }: { order: BuyerOrderView }) {
             <Link href={eventPagePath(order.event.slug)}>Mua lại</Link>
           </Button>
           <p className="text-meta text-muted-foreground">
-            Nếu bạn đã chuyển tiền, đừng chuyển lại — kiểm tra{' '}
-            <Link href={MY_TICKETS_PATH} className="text-foreground underline underline-offset-4">
-              Vé của tôi
-            </Link>{' '}
-            hoặc email.
+            Nếu bạn đã chuyển tiền, đừng chuyển lại — kiểm tra email của bạn.
           </p>
         </div>
       );
@@ -276,7 +271,8 @@ function useLongWait(waiting: boolean): boolean {
 }
 
 /**
- * Trang Đơn (Story 3.2–3.4, 3.7): Đơn lấy từ máy chủ (`GET /v1/me/orders/:code`) và tự cập nhật qua `useLiveResource`
+ * Trang Đơn (Story 3.2–3.4, 3.7): Đơn lấy từ máy chủ (`GET /v1/orders/:code?k=…` khi có mã truy cập, không thì `GET
+ * /v1/me/orders/:code`) và tự cập nhật qua `useLiveResource`
  * (SSE `…/live` + tải lại khi visible, có mạng lại; polling 2 giây khi chưa có SSE mà Đơn đang chờ tiền). Hiển thị theo
  * `buyerStatus`, không bao giờ theo tham số trên URL: chờ tiền → màn thanh toán (Story 3.4) rồi tóm tắt Đơn; `paid` →
  * Thành công với từng Vé (Sự kiện đã kết thúc: màn "Sự kiện đã kết thúc", không Vé); trạng thái khác → khối trạng
@@ -289,10 +285,15 @@ export function OrderView({ code }: { code: string }) {
   const { query: order, offline } = useLiveResource({
     queryKey: buyerOrderQueryKey(code),
     queryFn: (signal) => fetchBuyerOrder(code, signal),
-    livePath: buyerOrderLiveApiPath(code),
+    livePath: orderLivePath(code),
     pollInterval: orderPollInterval,
   });
   const buyerStatus = order.data?.buyerStatus;
+  // Máy chủ chỉ trả Vé (kèm Mã QR vé) một lần cho mỗi Đơn: giữ Vé của lần nhận đó tới khi rời trang, vì các lần tải lại
+  // (SSE, quay lại tab) sau đó trả `tickets` rỗng. Tải lại trang hay mở lại link thì không còn Vé.
+  const [tickets, setTickets] = useState<readonly BuyerTicket[]>([]);
+  const received = order.data?.tickets;
+  if (received && received.length > 0 && received !== tickets && tickets.length === 0) setTickets(received);
   const celebrate = useSuccessMoment(code, buyerStatus);
   const waiting = buyerStatus !== undefined && isWaiting(buyerStatus);
   const longWait = useLongWait(waiting);
@@ -331,7 +332,7 @@ export function OrderView({ code }: { code: string }) {
       <RefreshError code={code} error={order.error} onRetry={() => order.refetch()} />
     ) : null;
   if (data.buyerStatus === BuyerOrderStatus.PAID) {
-    return <OrderSuccess order={data} celebrate={celebrate} notice={refreshError} />;
+    return <OrderSuccess order={data} tickets={tickets} celebrate={celebrate} notice={refreshError} />;
   }
   const payment = waiting && !unpaidAfterEnd(data) ? data.payment : null;
   // Cùng một gốc và cùng vùng `aria-live` (con đầu, `sr-only` nên không chiếm chỗ trong flex) cho mọi trạng thái chưa

@@ -17,11 +17,6 @@ import { ReauthController } from './reauth.controller.js';
 import { ReauthService } from './reauth.service.js';
 import { SessionGuard } from './session.guard.js';
 import { SignInOtpStore } from './sign-in-otp-store.js';
-import { TotpAttemptLimiter } from './totp-attempts.js';
-import { TotpController } from './totp.controller.js';
-import { TotpGuard } from './totp.guard.js';
-import { TotpService } from './totp.service.js';
-import { TotpStore } from './totp-store.js';
 
 /**
  * Đường dẫn của request (Express giữ `originalUrl` khi middleware mount theo path), bỏ query, chữ thường. Lấy `pathname`
@@ -53,7 +48,7 @@ export function parsesAsJson(req: IncomingMessage): boolean {
 
 /**
  * Tài khoản Tickee (AD-19): Better Auth mount ở `/v1/auth/*`, endpoint của web ở `/v1/identity/*`,
- * và bốn guard toàn cục — `SessionGuard`, `TotpGuard`, `ConsentGuard` rồi `PlatformAdminGuard` (chỉ ở route
+ * và ba guard toàn cục — `SessionGuard`, `ConsentGuard` rồi `PlatformAdminGuard` (chỉ ở route
  * `@RequirePlatformAdmin()`); Nest chạy theo đúng thứ tự khai báo ở đây.
  * Cần `DbModule` và `EmailModule` (toàn cục) có mặt ở gốc DI.
  */
@@ -82,18 +77,14 @@ export class IdentityModule {
           }),
         }),
       ],
-      controllers: [IdentityController, TotpController, ReauthController],
+      controllers: [IdentityController, ReauthController],
       providers: [
         { provide: IDENTITY_CONFIG, useValue: config },
         OtpRateLimiter,
         SignInOtpStore,
         IdentityService,
-        TotpStore,
-        TotpAttemptLimiter,
-        TotpService,
         ReauthService,
         { provide: APP_GUARD, useClass: SessionGuard },
-        { provide: APP_GUARD, useClass: TotpGuard },
         { provide: APP_GUARD, useClass: ConsentGuard },
         { provide: APP_GUARD, useClass: PlatformAdminGuard },
       ],

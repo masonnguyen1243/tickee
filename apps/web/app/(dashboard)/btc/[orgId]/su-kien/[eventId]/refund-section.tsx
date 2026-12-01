@@ -87,7 +87,7 @@ type Attempt = { key: string; target: RefundTarget };
 
 /**
  * Nút "Xuất danh sách hoàn tiền" trên banner (như "Xuất CSV" của tab Đơn): đang tải → spinner, chặn bấm lặp, tới khi
- * nhận trọn file; rồi lưu với tên file của api. 401 → đăng nhập; 2FA, đồng ý, bị xóa khỏi BTC do khung xử lý; lỗi khác
+ * nhận trọn file; rồi lưu với tên file của api. 401 → đăng nhập; đồng ý, bị xóa khỏi BTC do khung xử lý; lỗi khác
  * hoặc đứt giữa chừng → toast, bấm lại được.
  */
 function ExportRefundsButton({ orgId, eventId }: { orgId: string; eventId: string }) {
@@ -211,7 +211,6 @@ export function RefundSection({ orgId, eventId, connected }: { orgId: string; ev
     setFailure(null);
   };
 
-  // Xử lý kết quả trên `useMutation` (không trong `mutate(…, {})`): lần gửi lại sau 2FA cũng chạy các callback này.
   const run = useMutation({
     mutationFn: async ({ key, target: t }: Attempt): Promise<void> => {
       if (t.kind === EventRefundLineKind.ORDER) await postOrderRefund(orgId, eventId, t.order.code, key);

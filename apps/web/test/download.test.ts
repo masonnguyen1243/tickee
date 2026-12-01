@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OBJECT_URL_TTL_MS, saveBlob } from '@/lib/download';
 
 /*
- * `saveBlob` (E6-4, D3 của retro Epic 6): một helper chung cho CSV Đơn và file mã khôi phục 2FA, giữ object URL 40 giây
+ * `saveBlob` (E6-4, D3 của retro Epic 6): một helper chung cho các file xuất (CSV Đơn…), giữ object URL 40 giây
  * như FileSaver.js (thu hồi ở `setTimeout(0)` có thể hủy tải file lớn ở Safari/Firefox).
  */
 

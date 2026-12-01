@@ -18,8 +18,6 @@ export const users = pgTable('users', {
   image: text('image'),
   /** Thời điểm đồng ý xử lý dữ liệu cá nhân (NĐ 13/2023); `null` = chưa đồng ý. */
   consentedAt: timestamptz('consented_at'),
-  /** Plugin `twoFactor` bật khi xác nhận đăng ký TOTP; `TotpStore` tắt khi user dùng mã khôi phục. */
-  twoFactorEnabled: boolean('two_factor_enabled').notNull().default(false),
   /**
    * Cờ Quản trị Tingee (AD-26). Chỉ CLI `admin:grant`/`admin:revoke` (role `tickee_migrator`) đổi. DB chặn UPDATE cột
    * này từ `tickee_app` (`UPDATE_PROTECTED_COLUMNS`); INSERT thì DB không chặn, chỉ dựa vào việc Better Auth không khai
@@ -41,8 +39,6 @@ export const sessions = pgTable(
     expiresAt: timestamptz('expires_at').notNull(),
     ipAddress: text('ip_address'),
     userAgent: text('user_agent'),
-    /** Mốc step-up TOTP gần nhất của session (Story 2.2); hiệu lực tới hết session. `null` = chưa step-up. */
-    stepUpAt: timestamptz('step_up_at'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -134,56 +130,7 @@ export const googleStartEvents = pgTable(
 );
 
 /**
- * Bảng của plugin `twoFactor` (Better Auth 1.7, model `twoFactor`). Chỉ `TotpStore` đọc/ghi trực tiếp.
- * `secret` và `backupCodes` do plugin mã hóa đối xứng bằng `BETTER_AUTH_SECRET`; mã dự phòng của plugin không dùng
- * (mã khôi phục của Tickee ở `totp_recovery_codes`). Lockout của plugin chỉ chạy khi chưa có session nên hai cột
- * đếm/khóa không dùng; bộ đếm của Tickee ở `totp_verify_failures`.
- */
-export const twoFactors = pgTable('two_factors', {
-  id: id(),
-  secret: text('secret').notNull(),
-  backupCodes: text('backup_codes').notNull(),
-  userId: uuid('user_id')
-    .notNull()
-    .unique()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  /** `false` khi mới bắt đầu đăng ký, `true` sau khi xác nhận mã đầu tiên. */
-  verified: boolean('verified').notNull().default(true),
-  failedVerificationCount: integer('failed_verification_count').notNull().default(0),
-  lockedUntil: timestamptz('locked_until'),
-});
-
-/** Mã khôi phục TOTP: 10 mã mỗi lần đăng ký, dùng một lần. Chỉ lưu HMAC của mã đã chuẩn hóa. */
-export const totpRecoveryCodes = pgTable(
-  'totp_recovery_codes',
-  {
-    id: id(),
-    userId: uuid('user_id')
-      .notNull()
-      .references(() => users.id, { onDelete: 'cascade' }),
-    codeHmac: text('code_hmac').notNull(),
-    usedAt: timestamptz('used_at'),
-    createdAt: createdAt(),
-  },
-  (t) => [uniqueIndex('totp_recovery_codes_user_id_code_hmac_key').on(t.userId, t.codeHmac)],
-);
-
-/**
- * Bộ đếm xác minh TOTP sai liên tiếp theo user (cả TOTP lẫn mã khôi phục): đủ `TOTP_MAX_FAILURES` lần thì khóa tới
- * `locked_until`. Đúng thì đặt lại về 0.
- */
-export const totpVerifyFailures = pgTable('totp_verify_failures', {
-  userId: uuid('user_id')
-    .primaryKey()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  failedCount: integer('failed_count').notNull().default(0),
-  lockedUntil: timestamptz('locked_until'),
-  updatedAt: updatedAt(),
-});
-
-/**
- * Mã xác nhận lại qua email (Story 2.13) của user chưa bật 2FA: mỗi user tối đa một mã đang chờ (gửi mã mới thì thay mã
- * cũ), hết hạn sau `REAUTH_TTL_SECONDS`, tối đa `OTP_MAX_ATTEMPTS` lần nhập sai. Chỉ lưu HMAC của mã (gắn với user);
+ * Mã xác nhận lại qua email (Story 2.13): mỗi user tối đa một mã đang chờ (gửi mã mới thì thay mã cũ), hết hạn sau `REAUTH_TTL_SECONDS`, tối đa `OTP_MAX_ATTEMPTS` lần nhập sai. Chỉ lưu HMAC của mã (gắn với user);
  * dùng đúng thì xóa dòng.
  */
 export const reauthCodes = pgTable('reauth_codes', {
@@ -198,7 +145,7 @@ export const reauthCodes = pgTable('reauth_codes', {
 /**
  * Lần xác nhận lại đã cấp (Story 2.13): gắn user và session, hết hạn sau `REAUTH_TTL_SECONDS`, dùng một lần
  * (`used_at`). Chỉ lưu SHA-256 của token (token 256 bit ngẫu nhiên chỉ nằm trong response và header của request thao
- * tác). Session bị xóa (đăng xuất, xoay session) thì lần xác nhận đi theo.
+ * tác). Session bị xóa (đăng xuất) thì lần xác nhận đi theo.
  */
 export const reauthGrants = pgTable(
   'reauth_grants',
@@ -219,4 +166,4 @@ export const reauthGrants = pgTable(
 );
 
 /** Schema truyền cho adapter Drizzle của Better Auth. */
-export const authSchema = { users, sessions, accounts, verifications, twoFactors };
+export const authSchema = { users, sessions, accounts, verifications };

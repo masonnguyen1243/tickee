@@ -32,7 +32,7 @@ import { DATABASE, type Database } from '../../src/platform/db/index.js';
 import { BOSS } from '../../src/platform/jobs/index.js';
 import { REALTIME_CHANNEL } from '../../src/platform/realtime/index.js';
 import { databaseUrl } from '../helpers.js';
-import { createHarness, signIn, signUp, type Harness } from '../identity/harness.js';
+import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import {
   eventOnSale,
   eventsPath,
@@ -116,19 +116,8 @@ afterAll(async () => {
   await fake.close();
 });
 
-/**
- * BTC mới, đã duyệt Closed Beta, có tài khoản nhận tiền khớp merchant của Tingee fake. Chờ tín hiệu `org_status_changed`
- * của lần duyệt Closed Beta tới (NOTIFY không đồng bộ) để test đếm tín hiệu từ một mốc ổn định.
- */
-async function newOrg(name: string): Promise<Org> {
-  const created = await paidReadyOrg(h, { name, credential: MAIN, payout: PAYOUT });
-  // Vòng chờ tay: `expect.poll` không dùng được trong `beforeAll`.
-  for (let waited = 0; statusSignalsOf(created.orgId).length < 1; waited += 50) {
-    if (waited > 2_000) throw new Error('Không nhận được org_status_changed của lần duyệt Closed Beta');
-    await sleep(50);
-  }
-  return created;
-}
+/** BTC mới, có tài khoản nhận tiền khớp merchant của Tingee fake (dựng BTC không phát `org_status_changed` nào). */
+const newOrg = (name: string): Promise<Org> => paidReadyOrg(h, { name, credential: MAIN, payout: PAYOUT });
 
 const errorOf = (res: Response) => ErrorResponse.parse(res.body).error;
 
@@ -300,7 +289,7 @@ async function report(slug: string, description = `Báo cáo ${randomUUID()}`) {
 // ---------------------------------------------------------------------------------------------------------------
 
 describe('quyền, body và đối tượng', () => {
-  it('chưa đăng nhập → 401; tài khoản thường (kể cả Owner, đã bật 2FA) → 403 FORBIDDEN_ROLE; không đổi gì', async () => {
+  it('chưa đăng nhập → 401; tài khoản thường (kể cả Owner) → 403 FORBIDDEN_ROLE; không đổi gì', async () => {
     const sale = await saleEvent();
     for (const [kind, id] of [['event', sale.event.id], ['organization', org.orgId]] as const) {
       for (const direction of ['lock', 'unlock'] as const) {
@@ -315,14 +304,6 @@ describe('quyền, body và đối tượng', () => {
     expect(await lockColumnsOf('events', sale.event.id)).toMatchObject({ locked_at: null, locked_by: null, lock_reason: null });
     expect(await lockColumnsOf('organizations', org.orgId)).toMatchObject({ locked_at: null });
     expect(await logRowsOf({ eventId: sale.event.id, target: 'event' })).toEqual([]);
-  });
-
-  it('Quản trị Tingee chưa step-up trong phiên → 403 TOTP_REQUIRED, không đổi gì', async () => {
-    const sale = await saleEvent();
-    const fresh = await signIn(h, admin.email);
-    const res = await moderate('event', 'lock', sale.event.id, undefined, { cookie: fresh });
-    expectError(res, 403, 'TOTP_REQUIRED');
-    expect(await lockColumnsOf('events', sale.event.id)).toMatchObject({ locked_at: null });
   });
 
   it('thiếu/sai Idempotency-Key, lý do thiếu, rỗng, ngoài 5–500 ký tự sau trim → 400 VALIDATION_FAILED, không đổi gì', async () => {
@@ -947,7 +928,7 @@ describe('ràng buộc DB', () => {
 // Helper dùng chung
 // ---------------------------------------------------------------------------------------------------------------
 
-const adminCtx = (): PlatformAdminContext => ({ userId: admin.userId, stepUpAt: new Date() });
+const adminCtx = (): PlatformAdminContext => ({ userId: admin.userId });
 
 /** pg-boss ném lỗi ở lần enqueue revalidate trang công khai (bước cuối của flow, sau mọi lệnh ghi khác). */
 function failingBoss(): PgBoss {

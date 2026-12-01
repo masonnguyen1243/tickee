@@ -6,8 +6,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { EXPIRE_ORDER_QUEUE } from '../../src/modules/ordering/order-jobs.js';
 import { audit } from '../../src/platform/audit/index.js';
 import { BOSS, DEAD_LETTER_SUFFIX } from '../../src/platform/jobs/index.js';
-import { createHarness, signIn, signUp, signUpWithTotp, type Harness } from '../identity/harness.js';
-import { setPlatformAdminFlag, signUpPlatformAdmin } from './platform-admin.js';
+import { createHarness, signUp, type Harness } from '../identity/harness.js';
+import { signUpPlatformAdmin } from './platform-admin.js';
 
 /*
  * Story 4.6-d: dead-letter của pg-boss ở `/v1/admin/*` trên Postgres thật. Mỗi dòng của I/O Matrix (trừ danh sách rỗng:
@@ -128,28 +128,18 @@ describe('ai được vào (như mọi route /v1/admin/*)', () => {
     expectError(await h.http.post(`/v1/admin/dead-letters/${randomUUID()}/requeue`), 401, 'UNAUTHENTICATED');
   });
 
-  it('tài khoản thường, Owner, tài khoản đã bật 2FA không có cờ → 403 FORBIDDEN_ROLE; có cờ chưa bật 2FA → TWO_FACTOR_NOT_ENABLED; chưa qua lớp hai → TOTP_REQUIRED; job không đổi, không audit', async () => {
+  it('tài khoản thường, Owner (không có cờ) → 403 FORBIDDEN_ROLE; job không đổi, không audit', async () => {
     const { source, deadLetter } = await queuePair();
     const job = await deadLetterJob(deadLetter, { n: 1 }, { sourceName: source });
 
     const plain = await signUp(h);
     const owner = await signUp(h);
     await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'CLB Dead-letter' }).expect(201);
-    const withTotp = await signUpWithTotp(h);
-    for (const user of [plain, owner, withTotp]) {
+    for (const user of [plain, owner]) {
       expectError(await list(user.cookie), 403, 'FORBIDDEN_ROLE');
       expectError(await requeue(job.id, user.cookie), 403, 'FORBIDDEN_ROLE');
       expect(await auditRows('platform_admin.read', { actor: user.userId })).toEqual([]);
     }
-
-    const flagged = await signUp(h);
-    await setPlatformAdminFlag(flagged.userId, true);
-    expectError(await list(flagged.cookie), 403, 'TWO_FACTOR_NOT_ENABLED');
-    expectError(await requeue(job.id, flagged.cookie), 403, 'TWO_FACTOR_NOT_ENABLED');
-
-    const fresh = await signIn(h, admin.email);
-    expectError(await list(fresh), 403, 'TOTP_REQUIRED');
-    expectError(await requeue(job.id, fresh), 403, 'TOTP_REQUIRED');
 
     expect((await jobsIn(deadLetter)).map((j) => j.id)).toEqual([job.id]);
     expect(await jobsIn(source)).toEqual([]);

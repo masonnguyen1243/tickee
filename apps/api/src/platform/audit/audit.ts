@@ -5,14 +5,6 @@ import { auditEvents } from './schema.js';
 /** Hành động audit: `<đối tượng>.<động từ>`. Story sau thêm vào union này. */
 export type AuditAction =
   | 'organization.created'
-  /** Bật 2FA: xác nhận đăng ký TOTP (lần đầu hoặc bật lại). */
-  | 'totp.enrolled'
-  /** Sai TOTP/mã khôi phục đủ ngưỡng: khóa xác minh. */
-  | 'totp.locked'
-  /** Step-up bằng mã khôi phục: mã hết hiệu lực, TOTP bị gỡ và mọi session khác của user bị đăng xuất. */
-  | 'totp.recovery_code_used'
-  /** Người dùng tự tắt 2FA (bằng TOTP hoặc mã khôi phục): secret và mã khôi phục bị xóa, mọi session khác bị đăng xuất. */
-  | 'totp.disabled'
   /** Owner mời một email làm Admin (đối tượng: lời mời; không ghi email). */
   | 'member.invited'
   /** Lời mời còn treo bị thu hồi: Owner bấm "Thu hồi" hoặc mời lại cùng email. */
@@ -32,10 +24,6 @@ export type AuditAction =
   | 'platform_admin.revoked'
   /** Quản trị Tingee đọc dữ liệu nhiều BTC qua `platformAdminScope` (một dòng mỗi request đọc). */
   | 'platform_admin.read'
-  /** Quản trị Tingee duyệt BTC vào Closed Beta (kể cả duyệt lại BTC đã bị thu hồi). */
-  | 'organization.closed_beta_approved'
-  /** Quản trị Tingee thu hồi Closed Beta của BTC. */
-  | 'organization.closed_beta_revoked'
   /**
    * Quản trị Tingee requeue một job dead-letter của pg-boss về queue gốc (Story 4.6-d, AD-12; không thuộc BTC nào):
    * pg-boss tạo job mới cùng payload ở queue gốc (lượt thử tính lại từ 0) và xóa dòng dead-letter, cùng transaction với

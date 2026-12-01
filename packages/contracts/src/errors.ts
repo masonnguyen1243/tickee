@@ -30,15 +30,6 @@ export const ErrorCode = {
    * ngoài `CHECKER_PERMISSIONS`.
    */
   FORBIDDEN_ROLE: 'FORBIDDEN_ROLE',
-  /**
-   * Tài khoản đã bật 2FA mà session chưa qua lớp hai (chưa nhập TOTP hay mã khôi phục), gọi route ngoài
-   * `TOTP_EXEMPT_ROUTES`; `details.reason` luôn `step_up` (`TotpRequiredDetails`).
-   */
-  TOTP_REQUIRED: 'TOTP_REQUIRED',
-  /** Mã TOTP hoặc mã khôi phục sai (kể cả mã khôi phục đã dùng); `details.remainingAttempts`. */
-  TOTP_INVALID: 'TOTP_INVALID',
-  /** Sai `TOTP_MAX_FAILURES` lần liên tiếp: khóa xác minh theo user; `details.retryAfterSeconds`. */
-  TOTP_LOCKED: 'TOTP_LOCKED',
   /** Mời Admin bằng email đã là thành viên của BTC (kể cả Owner); `details.field` là `email`. */
   ALREADY_A_MEMBER: 'ALREADY_A_MEMBER',
   /** Link mời sai, không tồn tại hoặc đã bị thu hồi. */
@@ -52,22 +43,12 @@ export const ErrorCode = {
   /** BTC đã tạo đủ `ORGANIZATION_INVITATION_DAILY_LIMIT` lời mời trong 24 giờ qua. */
   INVITATION_LIMIT_REACHED: 'INVITATION_LIMIT_REACHED',
   /**
-   * Tài khoản có cờ Quản trị Tingee (`platform_admin`) nhưng chưa bật 2FA: khu `/v1/admin/*` bắt buộc đã bật 2FA và đã
-   * qua lớp hai trong session (chưa qua lớp hai thì là `TOTP_REQUIRED`).
-   */
-  TWO_FACTOR_NOT_ENABLED: 'TWO_FACTOR_NOT_ENABLED',
-  /**
    * Request tới khu `/v1/admin/*` (Story 4.7-a, FR-4, AD-26) từ IP client nằm ngoài `ADMIN_ALLOWED_CIDRS` của api, kể cả
    * route không tồn tại và request chưa đăng nhập, mọi method trừ preflight CORS `OPTIONS` (lớp CORS trả trước khi kiểm
    * IP, không dữ liệu). Chặn trước mọi guard, không chạm DB, không đổi gì. Response vẫn mang header CORS của web origin.
    * Web `/admin` coi là lỗi chặn cả trang.
    */
   ADMIN_IP_NOT_ALLOWED: 'ADMIN_IP_NOT_ALLOWED',
-  /**
-   * Chuyển trạng thái Closed Beta không hợp lệ (vd. thu hồi BTC đang chờ duyệt); `details.closedBetaStatus` là trạng
-   * thái hiện tại (`ClosedBetaTransitionInvalidDetails`).
-   */
-  CLOSED_BETA_TRANSITION_INVALID: 'CLOSED_BETA_TRANSITION_INVALID',
   /**
    * Quản trị Tingee mở lại dịch vụ thanh toán của một BTC đang `active` (không bị ngắt; kể cả khi một đường mở lại khác
    * vừa thắng). Không đổi gì.
@@ -131,7 +112,7 @@ export const ErrorCode = {
   TICKET_TYPE_IN_USE: 'TICKET_TYPE_IN_USE',
   /**
    * Sự kiện không còn nháp: tạo Hạng vé giá > 0, hoặc sửa Hạng vé mà giá sau khi sửa > 0, khi BTC chưa đủ điều kiện bán
-   * Vé có phí (chưa được duyệt Closed Beta hoặc không còn tài khoản nhận tiền). `details.unmet`: mã điều kiện chưa đạt
+   * Vé có phí (không còn tài khoản nhận tiền). `details.unmet`: mã điều kiện chưa đạt
    * (`PaidTicketTypeNotAllowedDetails`). Sự kiện nháp không bị chặn (điều kiện kiểm lúc mở bán). Không lưu gì.
    */
   PAID_TICKET_TYPE_NOT_ALLOWED: 'PAID_TICKET_TYPE_NOT_ALLOWED',
@@ -184,12 +165,6 @@ export const ErrorCode = {
    * Không đổi gì.
    */
   REAUTH_REQUIRED: 'REAUTH_REQUIRED',
-  /**
-   * Cách xác nhận lại không còn đúng với tài khoản: xin mã email khi đã bật 2FA (`details.method` `totp`), hoặc nhập mã
-   * TOTP khi 2FA vừa bị tắt (`details.method` `email_otp`). `details.method` là cách đúng (`ReauthRequiredDetails`).
-   * Không gửi, không cấp gì.
-   */
-  REAUTH_METHOD_MISMATCH: 'REAUTH_METHOD_MISMATCH',
   /**
    * Gửi Đơn: một Hạng vé không còn đủ chỗ (giữ chỗ có điều kiện trả 0 dòng). Không tạo Đơn, không giữ chỗ Hạng vé nào.
    * `details`: `TicketTypeSoldOutDetails` (`ticketTypeId`, `ticketTypeName`).

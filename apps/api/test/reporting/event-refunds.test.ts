@@ -12,7 +12,6 @@ import {
   formatVnTimestamp,
   IDEMPOTENCY_KEY_HEADER,
   JobQueue,
-  MyTicketDetail,
   ORDER_CODE_ALPHABET,
   Role,
   type BuyerOrderView,
@@ -139,7 +138,7 @@ async function place(sale: SaleEvent, tier: 0 | 1 = 0, name?: string): Promise<P
     h,
     buyer,
     sale.event.slug,
-    orderBody([{ ticketTypeId: sale.tiers[tier]!.id, quantity: 1 }], name ? { buyer: { name, phone: '0912 345 678' } } : {}),
+    orderBody([{ ticketTypeId: sale.tiers[tier]!.id, quantity: 1 }], name ? { buyer: { name, phone: '0912 345 678', gender: 'male', age: 30 } } : {}),
   );
   expect(res.status, JSON.stringify(res.body)).toBe(201);
   const order = parseOrder(res.body);
@@ -269,20 +268,10 @@ const ownerCtx = (target: Org = org): AccessContext => ({
   organizationId: target.orgId,
   role: Role.OWNER,
   assignedEventIds: [],
-  stepUpAt: null,
 });
 
 const view = async (placed: Pick<Placed, 'code' | 'buyer'>): Promise<BuyerOrderView> =>
   parseOrder((await h.http.get(`/v1/me/orders/${placed.code}`).set('cookie', placed.buyer.cookie).expect(200)).body);
-
-async function ticketDetailOf(placed: Placed): Promise<MyTicketDetail> {
-  const { rows } = await h.db.pool.query<{ id: string }>('SELECT id FROM tickets WHERE order_id = $1 ORDER BY seq', [
-    placed.orderId,
-  ]);
-  expect(rows.length).toBeGreaterThan(0);
-  const res = await h.http.get(`/v1/me/tickets/${rows[0]!.id}`).set('cookie', placed.buyer.cookie).expect(200);
-  return MyTicketDetail.parse(res.body);
-}
 
 /** Dòng của Đơn `code` trong danh sách (dạng gọn để so). */
 const linesOf = (list: EventRefundList, code: string) =>
@@ -840,13 +829,12 @@ describe('Người mua: refundPending, email hủy, order_changed', () => {
     webOrigin: TEST_WEB_ORIGIN,
   });
 
-  it('Trang Đơn và Chi tiết Vé: refundPending true tới khi Đơn hết dòng; đóng mục phát order_changed; email hủy dựng sau khi hoàn ghi đã ghi nhận hoàn tiền', async () => {
+  it('Trang Đơn: refundPending true tới khi Đơn hết dòng; đóng mục phát order_changed; email hủy dựng sau khi hoàn ghi đã ghi nhận hoàn tiền', async () => {
     const { sale, a, aDuplicate, b, bItem } = await mixedEvent();
     const email = new FakeEmailTransport();
     const send = (orderId: string) => sendBuyerEmail(sender(email), { kind: BuyerEmailKind.EVENT_CANCELLED, orderId });
 
     expect(await view(a)).toMatchObject({ buyerStatus: 'event_cancelled', moneyReceived: true, refundPending: true });
-    expect(await ticketDetailOf(a)).toMatchObject({ eventCancelled: true, refundPending: true });
     expect(await view(b)).toMatchObject({ moneyReceived: true, refundPending: true });
     expect(await send(a.orderId)).toBe('sent');
     expect(email.sent.at(-1)!.text).toContain(EVENT_CANCELLED_REFUND);
@@ -854,7 +842,6 @@ describe('Người mua: refundPending, email hủy, order_changed', () => {
     // Phần 1 hoàn, mục trùng tiền còn mở: vẫn còn dòng.
     await refundOk(sale.event.id, a.code);
     expect(await view(a)).toMatchObject({ refundPending: true });
-    expect(await ticketDetailOf(a)).toMatchObject({ refundPending: true });
 
     // Đóng mục của Đơn thuộc Sự kiện đã hủy: order_changed + event_orders_changed trong cùng tx.
     await sleep(200);
@@ -870,7 +857,6 @@ describe('Người mua: refundPending, email hủy, order_changed', () => {
         ]),
       );
     expect(await view(a)).toMatchObject({ buyerStatus: 'event_cancelled', moneyReceived: true, refundPending: false });
-    expect(await ticketDetailOf(a)).toMatchObject({ refundPending: false });
     // Email hủy dựng lúc gửi (gửi muộn, retry SMTP): câu đã ghi nhận hoàn tiền.
     expect(await send(a.orderId)).toBe('sent');
     const refunded = email.sent.at(-1)!;
@@ -879,7 +865,6 @@ describe('Người mua: refundPending, email hủy, order_changed', () => {
     expect(refunded.html).toContain('BTC đã ghi nhận hoàn tiền cho Đơn này.');
 
     expect(await view(a)).toMatchObject({ refundRecorded: true });
-    expect(await ticketDetailOf(a)).toMatchObject({ refundRecorded: true });
 
     // B chỉ có mục: "Bỏ qua" đóng dòng cuối mà không hoàn gì → không câu "đã ghi nhận hoàn tiền" (quyết định sau review).
     signalsBefore = signalsOf().length;
@@ -919,17 +904,21 @@ describe('Người mua: refundPending, email hủy, order_changed', () => {
     expect((await listOf(sale.event.id)).summary).toEqual({ orders: 0, amount: 0, refundedOrders: 0 });
   });
 
-  it('Đơn 0đ có tiền về sau khi hủy: Chi tiết Vé refundPending true khi mục còn mở; "Đã hoàn tay" mục → refundPending false, refundRecorded true', async () => {
+  it('Đơn 0đ có tiền về sau khi hủy: Trang Đơn refundPending true khi mục còn mở; "Đã hoàn tay" mục → refundPending false, refundRecorded true', async () => {
     const sale = await saleEvent();
     const free = await place(sale, 1);
     await cancelOk(sale.event.id);
     const item = await itemIdOf(await pay(free, 40_000));
-    expect(await ticketDetailOf(free)).toMatchObject({ eventCancelled: true, refundPending: true, refundRecorded: false });
+    expect(await view(free)).toMatchObject({
+      buyerStatus: 'event_cancelled',
+      moneyReceived: true,
+      refundPending: true,
+      refundRecorded: false,
+    });
     expect(linesOf(await listOf(sale.event.id), free.code)).toEqual([
       { kind: 'review_item', reviewType: 'event_cancelled', amount: 40_000, itemId: item },
     ]);
     await act(item, 'refund');
-    expect(await ticketDetailOf(free)).toMatchObject({ refundPending: false, refundRecorded: true });
     expect(await view(free)).toMatchObject({ moneyReceived: true, refundPending: false, refundRecorded: true });
   });
 
@@ -939,11 +928,6 @@ describe('Người mua: refundPending, email hủy, order_changed', () => {
     await pay(placed);
     const duplicate = await itemIdOf(await pay(placed));
     expect(await view(placed)).toMatchObject({ buyerStatus: 'paid', refundPending: false, refundRecorded: false });
-    expect(await ticketDetailOf(placed)).toMatchObject({
-      eventCancelled: false,
-      refundPending: false,
-      refundRecorded: false,
-    });
     await sleep(200);
     const signalsBefore = signalsOf().length;
     await act(duplicate, 'refund');

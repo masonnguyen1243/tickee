@@ -45,7 +45,7 @@ type PaymentServiceBlockProps = {
  * `status-badge` danger, lý do và hậu quả, "Từ {lúc ngắt}", lần kiểm tra gần nhất (giờ Việt Nam), hướng dẫn theo lý do
  * (kèm liên kết portal Tingee, hoặc "Đổi key Tingee" khi key không còn dùng được) và "Kiểm tra lại" (spinner, chặn bấm
  * lặp, toast theo `outcome`). Kết quả kiểm tra ghi thẳng vào tổng quan đã cache (dịch vụ về thì khối biến mất), rồi
- * tổng quan và dải banner tải lại. Xử lý kết quả đặt trên `useMutation` để `Providers` gửi lại được sau khi qua lớp hai.
+ * tổng quan và dải banner tải lại.
  */
 export function PaymentServiceBlock({ orgId, state, portalUrl, onChangeKey, changeKeyPending }: PaymentServiceBlockProps) {
   const titleId = useId();

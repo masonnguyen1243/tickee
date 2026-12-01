@@ -11,7 +11,6 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ApiError } from '@/lib/api/errors';
 import { fetchMe, hasErrorCode, ME_QUERY_KEY } from '@/lib/auth/api';
 import { CONSENT_PATH, LOGIN_PATH, withReturnTo } from '@/lib/auth/return-to';
-import { isTotpRequired } from '@/lib/auth/totp';
 
 /** Khung chờ chung của bề mặt Người mua (đang tải tài khoản). */
 export function BuyerSkeleton() {
@@ -27,7 +26,7 @@ export function BuyerSkeleton() {
 /**
  * Chặn chưa đăng nhập ở trình duyệt cho bề mặt Người mua (phiên ở origin API, server web không đọc được): 401 → màn
  * đăng nhập với `returnTo` là URL hiện tại kèm query; đăng nhập rồi mà chưa đồng ý NĐ 13 → màn đồng ý. Đã đồng ý →
- * `children`. `TOTP_REQUIRED`: dialog "Xác thực hai lớp" toàn cục đang mở, qua lớp hai thì `me` tự tải lại.
+ * `children`.
  */
 export function BuyerGate({ children }: { children: ReactNode }) {
   const router = useRouter();
@@ -42,7 +41,7 @@ export function BuyerGate({ children }: { children: ReactNode }) {
 
   if (me.data?.consentedAt) return children;
 
-  if (me.isError && !unauthenticated && !isTotpRequired(me.error)) {
+  if (me.isError && !unauthenticated) {
     return (
       <div className="flex flex-col gap-section pt-2">
         <StatusBanner

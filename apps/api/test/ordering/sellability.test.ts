@@ -3,7 +3,6 @@ import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { AVAILABILITY_CLOCK, sellability } from '../../src/modules/ordering/index.js';
 import { linkBlockOf } from '../../src/modules/ordering/sellability.js';
-import { signUpPlatformAdmin } from '../admin/platform-admin.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 
 /*
@@ -14,7 +13,6 @@ import { createHarness, signUp, type Harness } from '../identity/harness.js';
 
 let h: Harness;
 let owner: Awaited<ReturnType<typeof signUp>>;
-let platformAdmin: Awaited<ReturnType<typeof signUpPlatformAdmin>>;
 let orgId: string;
 /** Độ lệch (ms) của đồng hồ API so với giờ thật. */
 let clockOffset = 0;
@@ -29,7 +27,6 @@ const draft = {
 beforeAll(async () => {
   h = await createHarness({}, { overrides: [{ provide: AVAILABILITY_CLOCK, useValue: () => Date.now() + clockOffset }] });
   owner = await signUp(h);
-  platformAdmin = await signUpPlatformAdmin(h);
 });
 beforeEach(async () => {
   clockOffset = 0;
@@ -72,9 +69,6 @@ async function insertPayoutAccount(): Promise<void> {
       'NGUYEN VAN A', ${owner.userId})`);
 }
 
-const closedBeta = (action: 'approve' | 'revoke') =>
-  h.http.post(`/v1/admin/organizations/${orgId}/closed-beta/${action}`).set('cookie', platformAdmin.cookie).expect(204);
-
 /** Sự kiện đã mở bán, Hạng vé 0đ (capacity 50). */
 async function freeEventOnSale(): Promise<{ event: EventDetail; free: string }> {
   const event = await newEvent();
@@ -83,9 +77,8 @@ async function freeEventOnSale(): Promise<{ event: EventDetail; free: string }> 
   return { event, free };
 }
 
-/** Sự kiện đã mở bán có Hạng vé 100.000đ rồi 0đ; BTC đã duyệt Closed Beta và có tài khoản nhận tiền. */
+/** Sự kiện đã mở bán có Hạng vé 100.000đ rồi 0đ; BTC có tài khoản nhận tiền. */
 async function paidEventOnSale(): Promise<{ event: EventDetail; paid: string; free: string }> {
-  await closedBeta('approve');
   await insertPayoutAccount();
   const event = await newEvent();
   const paid = await addTicketType(event.id, 100_000);
@@ -159,20 +152,12 @@ describe('GET /v1/events/:slug/availability', () => {
     expect(statuses(result)).toEqual({ [later]: 'paused', [ended]: 'paused', [soldOut]: 'paused' });
   });
 
-  it('Closed Beta bị thu hồi: Hạng vé có phí paused, 0đ vẫn on_sale, eventReason paused', async () => {
+  it('hủy hết tài khoản nhận tiền: Hạng vé có phí paused, 0đ vẫn on_sale, eventReason paused', async () => {
     const { event, paid, free } = await paidEventOnSale();
     expect(await availability(event.slug)).toMatchObject({ eventReason: null });
     expect(statuses(await availability(event.slug))).toEqual({ [paid]: 'on_sale', [free]: 'on_sale' });
-    await closedBeta('revoke');
-    clockOffset += 2_001;
-    const result = await availability(event.slug);
-    expect(result.eventReason).toBe('paused');
-    expect(statuses(result)).toEqual({ [paid]: 'paused', [free]: 'on_sale' });
-  });
-
-  it('hủy hết tài khoản nhận tiền: Hạng vé có phí paused', async () => {
-    const { event, paid, free } = await paidEventOnSale();
     await h.db.orm.execute(sql`UPDATE payout_accounts SET retired_at = now() WHERE organization_id = ${orgId}`);
+    clockOffset += 2_001;
     const result = await availability(event.slug);
     expect(result.eventReason).toBe('paused');
     expect(statuses(result)).toEqual({ [paid]: 'paused', [free]: 'on_sale' });

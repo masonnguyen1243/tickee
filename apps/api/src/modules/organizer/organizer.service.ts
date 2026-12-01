@@ -28,6 +28,18 @@ export async function organizationNameOf(
   return row?.name ?? null;
 }
 
+/** Read model cho `reporting` (mốc `version` của banner): lúc tạo BTC trong `scope`; `null` nếu BTC không còn. */
+export async function organizationCreatedAtOf(
+  db: DbExecutor,
+  scope: Pick<AccessContext, 'organizationId'>,
+): Promise<Date | null> {
+  const [row] = await db
+    .select({ createdAt: organizations.createdAt })
+    .from(organizations)
+    .where(orgScope(scope)({ organizationId: organizations.id }));
+  return row?.createdAt ?? null;
+}
+
 /**
  * Read model cho Trang Đơn của Người mua (Story 3.7): tên và kênh liên hệ BTC (SĐT, email đã nhập khi tạo BTC; `null`
  * khi không nhập) trong `scope`; BTC không còn → `null`. Kênh liên hệ là PII của BTC: chỉ trả cho Người mua của Đơn,

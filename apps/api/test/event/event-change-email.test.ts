@@ -34,7 +34,7 @@ import { EMAIL_TRANSPORT } from '../../src/platform/email/index.js';
 import { BOSS, childJobId } from '../../src/platform/jobs/index.js';
 import { OBJECT_STORAGE, type ObjectStorage } from '../../src/platform/storage/index.js';
 import { WorkerModule } from '../../src/worker.module.js';
-import { migrationDatabaseUrl, TEST_WEB_ORIGIN, workerConfig } from '../helpers.js';
+import { migrationDatabaseUrl, workerConfig } from '../helpers.js';
 import { createHarness, FakeEmailTransport, signUp, type Harness } from '../identity/harness.js';
 import {
   eventOnSale,
@@ -322,7 +322,6 @@ describe('PATCH …/events/:eventId (flows): khi nào enqueue', () => {
       organizationId: org.orgId,
       role: Role.ADMIN,
       assignedEventIds: [],
-      stepUpAt: null,
     };
     const input = EventDraftInput.parse(bodyOf(sale.event, { startsAt: NEW_START }));
     const storage = h.app.get<ObjectStorage>(OBJECT_STORAGE);
@@ -345,7 +344,7 @@ describe('PATCH …/events/:eventId (flows): khi nào enqueue', () => {
 
 describe('job gốc và job con (gọi thẳng)', () => {
   let email: FakeEmailTransport;
-  const sender = (): EventChangeEmailSender => ({ db: h.db, email, webOrigin: TEST_WEB_ORIGIN });
+  const sender = (): EventChangeEmailSender => ({ db: h.db, email });
   beforeEach(() => {
     email = new FakeEmailTransport();
   });
@@ -442,7 +441,7 @@ describe('job gốc và job con (gọi thẳng)', () => {
 });
 
 describe('mẫu email', () => {
-  it('thứ tự: BTC cập nhật → thời gian (khoảng giờ, giờ VN) → địa điểm → Vé vẫn dùng được → Vé của tôi → liên hệ BTC; HTML escape', () => {
+  it('thứ tự: BTC cập nhật → thời gian (khoảng giờ, giờ VN) → địa điểm → Vé vẫn dùng được → liên hệ BTC; không có link nào; HTML escape', () => {
     const startsAt = new Date('2099-11-16T00:00:00.000Z');
     const endsAt = new Date('2099-11-16T10:00:00.000Z');
     const message = buildEventChangeEmail({
@@ -450,7 +449,6 @@ describe('mẫu email', () => {
       startsAt,
       endsAt,
       venue: 'Sân A & B',
-      myTicketsLink: `${TEST_WEB_ORIGIN}/tickets`,
       organizer: { name: 'CLB <X>', contactPhone: '0912345678', contactEmail: 'btc@vidu.vn' },
     });
     expect(message.subject).toBe('Sự kiện đổi giờ hoặc địa điểm · Giải <Mùa thu>');
@@ -459,7 +457,6 @@ describe('mẫu email', () => {
       'Thời gian: Thứ hai, 16/11/2099 · 07:00 – 17:00 (giờ Việt Nam)',
       'Địa điểm: Sân A & B',
       'Vé của bạn vẫn dùng được, không cần làm gì thêm.',
-      `Vé của tôi: ${TEST_WEB_ORIGIN}/tickets`,
       'Liên hệ BTC: CLB <X>',
       'SĐT: 0912345678',
       'Email: btc@vidu.vn',
@@ -470,7 +467,8 @@ describe('mẫu email', () => {
     expect(message.html).toContain('CLB &lt;X&gt;');
     expect(message.html).toContain('Giải &lt;Mùa thu&gt;');
     expect(message.html).toContain('Sân A &amp; B');
-    expect(message.html).toContain(`href="${TEST_WEB_ORIGIN}/tickets"`);
+    // Không còn "Vé của tôi": email không mang link nào, ở cả hai bản.
+    expect(`${message.text}${message.html}`).not.toMatch(/https?:\/\/|href=|Vé của tôi|\/tickets/);
     expect(message.html).not.toMatch(/<X>|<Mùa thu>/);
 
     const noVenue = buildEventChangeEmail({
@@ -478,7 +476,6 @@ describe('mẫu email', () => {
       startsAt,
       endsAt: new Date('2099-11-17T10:00:00.000Z'),
       venue: null,
-      myTicketsLink: `${TEST_WEB_ORIGIN}/tickets`,
       organizer: { name: 'CLB', contactPhone: null, contactEmail: null },
     });
     expect(noVenue.text).toContain('Địa điểm: BTC chưa công bố địa điểm');
@@ -536,7 +533,7 @@ describe('worker', () => {
     expect(message.text).toContain(`BTC ${ORG_NAME} vừa cập nhật thời gian hoặc địa điểm của ${EVENT_NAME}.`);
     expect(message.text).toContain(formatEventTimeRange(updated.startsAt, updated.endsAt));
     expect(message.text).toContain('Địa điểm: Sân A');
-    expect(message.text).toContain(`${TEST_WEB_ORIGIN}/tickets`);
+    expect(`${message.text}${message.html}`).not.toMatch(/Vé của tôi|\/tickets/);
     expect(message.text).toContain('SĐT: 0912345678');
 
     const rootId = eventChangeEmailJobId(sale.event.id, 1);

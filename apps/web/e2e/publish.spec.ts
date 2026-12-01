@@ -32,7 +32,7 @@ const SLUG = 'giai-chay-ha-noi-2026-a2b3';
 const base = `/btc/${ORG_ID}/su-kien/${EVENT_ID}`;
 const eventPath = `/orgs/${ORG_ID}/events/${EVENT_ID}`;
 const SALE_STATUS_PATH = `/orgs/${ORG_ID}/event-sale-status`;
-const PAID_CONDITIONS = [...ALWAYS_CONDITIONS, 'CLOSED_BETA_APPROVED', 'PAYOUT_ACCOUNT_LINKED', 'PAID_PRICE_MINIMUM'];
+const PAID_CONDITIONS = [...ALWAYS_CONDITIONS, 'PAYOUT_ACCOUNT_LINKED', 'PAID_PRICE_MINIMUM'];
 
 type State = {
   status: 'draft' | 'published' | 'cancelled';
@@ -254,7 +254,7 @@ test('mở bán làm mới trạng thái bán (Story 4.2-c): điều hướng tr
   expect(saleGets(calls).length).toBeGreaterThan(before);
 });
 
-test('web thấy đủ nhưng server đã đổi (Closed Beta bị thu hồi) → 409 EVENT_NOT_READY: báo lỗi, tải lại danh sách điều kiện', async ({
+test('web thấy đủ nhưng server đã đổi (tài khoản nhận tiền vừa bị hủy liên kết) → 409 EVENT_NOT_READY: báo lỗi, tải lại danh sách điều kiện', async ({
   page,
 }) => {
   const { calls } = await openApi(page, {
@@ -262,8 +262,8 @@ test('web thấy đủ nhưng server đã đổi (Closed Beta bị thu hồi) �
     publishError: {
       status: 409,
       code: 'EVENT_NOT_READY',
-      details: { unmet: ['CLOSED_BETA_APPROVED'] },
-      then: (state) => state.forcedUnmet.push('CLOSED_BETA_APPROVED'),
+      details: { unmet: ['PAYOUT_ACCOUNT_LINKED'] },
+      then: (state) => state.forcedUnmet.push('PAYOUT_ACCOUNT_LINKED'),
     },
   });
   await page.goto(`${base}/thiet-lap?buoc=4`);
@@ -273,10 +273,10 @@ test('web thấy đủ nhưng server đã đổi (Closed Beta bị thu hồi) �
   await publishButton(page).click();
   await expect(page.getByText('Sự kiện chưa đủ điều kiện mở bán. Đang tải lại danh sách điều kiện.')).toBeVisible();
   await expect(unmetRows(page)).toHaveCount(1);
-  // Cùng câu với banner `CLOSED_BETA_PENDING`; chưa có kênh liên hệ Tingee nên không có link.
-  await expect(unmetRows(page).first()).toContainText('Chờ duyệt Closed Beta');
-  await expect(unmetRows(page).first()).toContainText('Tingee sẽ liên hệ qua SĐT hoặc email liên hệ của BTC để xác minh.');
-  await expect(unmetRows(page).first()).not.toContainText('Liên hệ Tingee');
+  // Người xem là Admin: cùng câu nhờ Owner với banner `PAYOUT_ACCOUNT_NOT_LINKED`, không có link.
+  await expect(unmetRows(page).first()).toHaveAttribute('data-code', 'PAYOUT_ACCOUNT_LINKED');
+  await expect(unmetRows(page).first()).toContainText('Chưa có tài khoản nhận tiền.');
+  await expect(unmetRows(page).first()).toContainText('Nhờ Owner liên kết tài khoản nhận tiền.');
   await expect(unmetRows(page).first().getByRole('link')).toHaveCount(0);
   await expectDisabledWithReason(page, 'Chưa mở bán được: còn 1 điều kiện chưa đạt.');
   // Nút bị tắt: focus ở tiêu đề "Mở bán", ngay trên danh sách điều kiện.
@@ -291,24 +291,23 @@ test('Sự kiện có phí còn thiếu (Admin): mỗi mã một dòng theo th�
   await openApi(page, {
     refundPolicy: null,
     codes: PAID_CONDITIONS,
-    forcedUnmet: ['HAS_TICKET_TYPE', 'EVENT_NOT_ENDED', 'CLOSED_BETA_APPROVED', 'PAYOUT_ACCOUNT_LINKED'],
+    forcedUnmet: ['HAS_TICKET_TYPE', 'EVENT_NOT_ENDED', 'PAYOUT_ACCOUNT_LINKED'],
   });
   await page.goto(`${base}/thiet-lap?buoc=4`);
-  await expect(unmetRows(page)).toHaveCount(5);
+  await expect(unmetRows(page)).toHaveCount(4);
   expect(await unmetRows(page).evaluateAll((rows) => rows.map((r) => r.getAttribute('data-code')))).toEqual([
     'REFUND_POLICY',
     'HAS_TICKET_TYPE',
     'EVENT_NOT_ENDED',
-    'CLOSED_BETA_APPROVED',
     'PAYOUT_ACCOUNT_LINKED',
   ]);
   await expect(unmetRows(page).nth(1)).toContainText('Chưa có Hạng vé nào.');
   await expect(unmetRows(page).nth(2)).toContainText('Sự kiện đã kết thúc.');
   // Admin không mở được trang tài khoản nhận tiền (chỉ Owner): không có link, chỉ nhắc nhờ Owner như banner.
-  await expect(unmetRows(page).nth(4)).toContainText('Chưa có tài khoản nhận tiền.');
-  await expect(unmetRows(page).nth(4)).toContainText('Nhờ Owner liên kết tài khoản nhận tiền.');
-  await expect(unmetRows(page).nth(4).getByRole('link')).toHaveCount(0);
-  await expectDisabledWithReason(page, 'Chưa mở bán được: còn 5 điều kiện chưa đạt.');
+  await expect(unmetRows(page).nth(3)).toContainText('Chưa có tài khoản nhận tiền.');
+  await expect(unmetRows(page).nth(3)).toContainText('Nhờ Owner liên kết tài khoản nhận tiền.');
+  await expect(unmetRows(page).nth(3).getByRole('link')).toHaveCount(0);
+  await expectDisabledWithReason(page, 'Chưa mở bán được: còn 4 điều kiện chưa đạt.');
 
   await unmetRows(page).nth(2).getByRole('button', { name: 'Sửa thời gian' }).click();
   await expect(page.getByText('Bước 1/4 · Thông tin')).toBeVisible();
@@ -318,19 +317,18 @@ test('Sự kiện có phí còn thiếu (Admin): mỗi mã một dòng theo th�
   await expect(page.getByText('Bước 2/4 · Hạng vé')).toBeVisible();
 });
 
-test('Owner: tài khoản nhận tiền có link sửa; BTC bị thu hồi Closed Beta thấy đúng câu của banner', async ({ page }) => {
+test('Owner: tài khoản nhận tiền có link sửa, không có câu nhờ Owner', async ({ page }) => {
   await openApi(page, {
     role: 'owner',
     codes: PAID_CONDITIONS,
-    forcedUnmet: ['CLOSED_BETA_APPROVED', 'PAYOUT_ACCOUNT_LINKED'],
-    notices: [statusNotice('CLOSED_BETA_REVOKED')],
+    forcedUnmet: ['PAYOUT_ACCOUNT_LINKED'],
+    notices: [statusNotice('PAYOUT_ACCOUNT_NOT_LINKED')],
   });
   await page.goto(`${base}/thiet-lap?buoc=4`);
-  await expect(unmetRows(page)).toHaveCount(2);
-  await expect(unmetRows(page).first()).toContainText('Closed Beta đã bị thu hồi');
-  await expect(unmetRows(page).first()).not.toContainText('Chờ duyệt');
-  await expect(unmetRows(page).first().getByRole('link')).toHaveCount(0);
-  await expect(unmetRows(page).nth(1).getByRole('link', { name: 'Liên kết tài khoản nhận tiền' })).toHaveAttribute(
+  await expect(unmetRows(page)).toHaveCount(1);
+  await expect(unmetRows(page).first()).toContainText('Chưa có tài khoản nhận tiền.');
+  await expect(unmetRows(page).first()).not.toContainText('Nhờ Owner');
+  await expect(unmetRows(page).first().getByRole('link', { name: 'Liên kết tài khoản nhận tiền' })).toHaveAttribute(
     'href',
     `/btc/${ORG_ID}/tai-khoan-nhan-tien`,
   );
@@ -405,7 +403,7 @@ test('320px: danh sách điều kiện và phần link không cuộn ngang', asy
   const { state } = await openApi(page, {
     refundPolicy: null,
     codes: PAID_CONDITIONS,
-    forcedUnmet: ['CLOSED_BETA_APPROVED', 'PAYOUT_ACCOUNT_LINKED'],
+    forcedUnmet: ['PAYOUT_ACCOUNT_LINKED', 'PAID_PRICE_MINIMUM'],
   });
   await page.goto(`${base}/thiet-lap?buoc=4`);
   await expect(unmetRows(page)).toHaveCount(3);

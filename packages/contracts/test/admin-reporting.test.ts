@@ -1,13 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   ADMIN_PATH,
-  CLOSED_BETA_TRANSITIONS,
-  ClosedBetaOrganizationList,
-  ClosedBetaQueueQuery,
-  ClosedBetaStatus,
   ADMIN_SUSPENDED_PAYMENT_SERVICES_API_PATH,
   adminPaymentServiceResumeApiPath,
-  ClosedBetaTransitionInvalidDetails,
   SuspendedPaymentServiceOrganization,
   SuspendedPaymentServiceOrganizationList,
   ADMIN_DEAD_LETTERS_API_PATH,
@@ -41,41 +36,7 @@ import {
 
 const ID = '019a3b2c-5678-7abc-8def-0123456789ab';
 
-describe('Closed Beta (Story 2.5)', () => {
-  it('mã lỗi mới', () => {
-    expect(ErrorCode.TWO_FACTOR_NOT_ENABLED).toBe('TWO_FACTOR_NOT_ENABLED');
-    expect(ErrorCode.CLOSED_BETA_TRANSITION_INVALID).toBe('CLOSED_BETA_TRANSITION_INVALID');
-    expect(ClosedBetaTransitionInvalidDetails.safeParse({ closedBetaStatus: 'pending' }).success).toBe(true);
-  });
-
-  it('máy trạng thái: duyệt từ chờ duyệt hoặc đã thu hồi, thu hồi chỉ từ đã duyệt', () => {
-    expect(CLOSED_BETA_TRANSITIONS.approve).toEqual({ from: ['pending', 'revoked'], to: 'approved' });
-    expect(CLOSED_BETA_TRANSITIONS.revoke).toEqual({ from: ['approved'], to: 'revoked' });
-    // Trạng thái đích không bao giờ là trạng thái nguồn (bấm lại = no-op, không phải chuyển).
-    for (const { from, to } of Object.values(CLOSED_BETA_TRANSITIONS)) expect(from).not.toContain(to);
-  });
-
-  it('query tab bắt buộc và chỉ nhận ba trạng thái', () => {
-    for (const status of Object.values(ClosedBetaStatus)) {
-      expect(ClosedBetaQueueQuery.parse({ closedBeta: status })).toEqual({ closedBeta: status });
-    }
-    expect(ClosedBetaQueueQuery.safeParse({}).success).toBe(false);
-    expect(ClosedBetaQueueQuery.safeParse({ closedBeta: 'all' }).success).toBe(false);
-  });
-
-  it('hàng duyệt: email Owner và kênh liên hệ có thể rỗng', () => {
-    const row = {
-      id: ID,
-      name: 'CLB Cờ Vua',
-      ownerEmail: null,
-      contactPhone: null,
-      contactEmail: 'lh@vidu.vn',
-      closedBetaStatus: 'pending',
-      createdAt: '2026-11-02T01:02:03.000Z',
-    };
-    expect(ClosedBetaOrganizationList.parse([row])).toHaveLength(1);
-  });
-
+describe('khu Quản trị Tingee', () => {
   it('/admin là đích quay về hợp lệ sau đăng nhập', () => {
     expect(ADMIN_PATH).toBe('/admin');
     expect(safeReturnTo(ADMIN_PATH)).toBe('/admin');
@@ -94,25 +55,25 @@ describe('thông báo trạng thái (AD-34)', () => {
     version: '2026-11-02T01:02:03.000Z',
   });
 
-  it('mọi mã đều có đúng một hạng ưu tiên; thu hồi trên chờ duyệt', () => {
+  it('mọi mã đều có đúng một hạng ưu tiên; BTC bị khóa trên chưa liên kết tài khoản nhận tiền', () => {
     expect([...STATUS_NOTICE_PRIORITY].sort()).toEqual(Object.values(StatusNoticeCode).sort());
     expect(new Set(STATUS_NOTICE_PRIORITY).size).toBe(STATUS_NOTICE_PRIORITY.length);
-    expect(STATUS_NOTICE_PRIORITY.indexOf('CLOSED_BETA_REVOKED')).toBeLessThan(
-      STATUS_NOTICE_PRIORITY.indexOf('CLOSED_BETA_PENDING'),
+    expect(STATUS_NOTICE_PRIORITY.indexOf('ORGANIZATION_LOCKED')).toBeLessThan(
+      STATUS_NOTICE_PRIORITY.indexOf('PAYOUT_ACCOUNT_NOT_LINKED'),
     );
   });
 
   it('sắp theo ưu tiên, không đổi mảng gốc', () => {
-    const input = [notice('CLOSED_BETA_PENDING'), notice('CLOSED_BETA_REVOKED')];
-    expect(sortStatusNotices(input).map((n) => n.code)).toEqual(['CLOSED_BETA_REVOKED', 'CLOSED_BETA_PENDING']);
-    expect(input[0]?.code).toBe('CLOSED_BETA_PENDING');
+    const input = [notice('PAYOUT_ACCOUNT_NOT_LINKED'), notice('ORGANIZATION_LOCKED')];
+    expect(sortStatusNotices(input).map((n) => n.code)).toEqual(['ORGANIZATION_LOCKED', 'PAYOUT_ACCOUNT_NOT_LINKED']);
+    expect(input[0]?.code).toBe('PAYOUT_ACCOUNT_NOT_LINKED');
   });
 
   it('schema: mã lạ, audience rỗng hoặc version rỗng bị từ chối', () => {
-    expect(StatusNoticeList.safeParse([notice('CLOSED_BETA_PENDING')]).success).toBe(true);
-    expect(StatusNoticeList.safeParse([{ ...notice('CLOSED_BETA_PENDING'), code: 'KHONG_CO' }]).success).toBe(false);
-    expect(StatusNoticeList.safeParse([{ ...notice('CLOSED_BETA_PENDING'), audience: [] }]).success).toBe(false);
-    expect(StatusNoticeList.safeParse([{ ...notice('CLOSED_BETA_PENDING'), version: '' }]).success).toBe(false);
+    expect(StatusNoticeList.safeParse([notice('PAYOUT_ACCOUNT_NOT_LINKED')]).success).toBe(true);
+    expect(StatusNoticeList.safeParse([{ ...notice('PAYOUT_ACCOUNT_NOT_LINKED'), code: 'KHONG_CO' }]).success).toBe(false);
+    expect(StatusNoticeList.safeParse([{ ...notice('PAYOUT_ACCOUNT_NOT_LINKED'), audience: [] }]).success).toBe(false);
+    expect(StatusNoticeList.safeParse([{ ...notice('PAYOUT_ACCOUNT_NOT_LINKED'), version: '' }]).success).toBe(false);
   });
 
   it('dashboard hiện tối đa 2 banner', () => {
@@ -121,12 +82,12 @@ describe('thông báo trạng thái (AD-34)', () => {
 });
 
 describe('dịch vụ thanh toán của BTC (Story 4.2)', () => {
-  it('năm mã notice ở bậc 4: sau Closed Beta bị thu hồi, trước chưa liên kết tài khoản nhận tiền; mỗi lý do một mã', () => {
+  it('năm mã notice ở bậc 4: sau Sự kiện bị khóa, trước chưa liên kết tài khoản nhận tiền; mỗi lý do một mã', () => {
     const rank = (code: StatusNoticeCode) => STATUS_NOTICE_PRIORITY.indexOf(code);
     const codes = Object.values(PaymentServiceReason).map((reason) => PAYMENT_SERVICE_NOTICE_CODES[reason]);
     expect(new Set(codes).size).toBe(5);
     for (const code of codes) {
-      expect(rank(code)).toBeGreaterThan(rank('CLOSED_BETA_REVOKED'));
+      expect(rank(code)).toBeGreaterThan(rank('EVENT_LOCKED'));
       expect(rank(code)).toBeLessThan(rank('PAYOUT_ACCOUNT_NOT_LINKED'));
     }
     expect(PAYMENT_SERVICE_NOTICE_CODES).toEqual({

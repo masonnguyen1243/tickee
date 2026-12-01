@@ -65,4 +65,34 @@ describe('SmtpEmailTransport', () => {
     expect(mail!.raw).toMatch(/Content-Type: text\/plain[\s\S]*Ma cua ban: 123456/);
     expect(mail!.raw).toMatch(/Content-Type: text\/html[\s\S]*<p>Ma cua ban: <b>123456<\/b><\/p>/);
   });
+
+  it('inlineImages: mỗi ảnh là một phần MIME inline có Content-ID, HTML tham chiếu bằng cid; không có ảnh thì không có phần đính kèm', async () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    const transport = new SmtpEmailTransport({ url: `smtp://127.0.0.1:${port}`, from: 'Tickee <no-reply@tickee.test>' });
+    const before = received.length;
+    try {
+      await transport.send({
+        to: 'nguoi-nhan@vidu.vn',
+        subject: 'Ve cua ban',
+        text: 'Ve 1/1',
+        html: '<p>Ve 1/1</p><img src="cid:ve-1@tickee">',
+        inlineImages: [{ cid: 've-1@tickee', filename: 've-1.png', contentType: 'image/png', content: png }],
+      });
+      await transport.send({ to: 'nguoi-nhan@vidu.vn', subject: 'Khong anh', text: 'a', html: '<p>a</p>', inlineImages: [] });
+    } finally {
+      transport.close();
+    }
+
+    expect(received).toHaveLength(before + 2);
+    const withImage = received[before]!.raw;
+    expect(withImage).toMatch(/^Content-Type: multipart\/related;/m);
+    expect(withImage).toMatch(/^Content-Type: image\/png; name=ve-1\.png\r?$/m);
+    expect(withImage).toMatch(/^Content-ID: <ve-1@tickee>\r?$/m);
+    expect(withImage).toMatch(/^Content-Disposition: inline; filename=ve-1\.png\r?$/m);
+    expect(withImage).toContain('src="cid:ve-1@tickee"');
+    // Nội dung ảnh đi nguyên vẹn (base64).
+    expect(withImage.replace(/\r?\n/g, '')).toContain(png.toString('base64'));
+    const plain = received[before + 1]!.raw;
+    expect(plain).not.toMatch(/Content-ID|image\/png|multipart\/related/);
+  });
 });

@@ -157,16 +157,13 @@ afterAll(async () => {
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
- * BTC mới (đã duyệt Closed Beta: dải banner chỉ còn thông báo của story này) của một Owner mới, có một Admin;
+ * BTC mới của một Owner mới, có một Admin;
  * `credential` khác `null` thì có tài khoản nhận tiền mặc định ký bằng key đó.
  */
 async function newOrg(credential: TingeeCredential | null = MAIN, name = 'CLB Bơi lội'): Promise<TestOrg> {
   const owner = await signUp(h);
   const orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name }).expect(201)).body.id as string;
   created.push(orgId);
-  await h.db.orm.execute(
-    sql`UPDATE organizations SET closed_beta_status = 'approved', closed_beta_changed_at = now() WHERE id = ${orgId}`,
-  );
   const org = { h, owner, orgId };
   if (credential) await linkPayoutAccount(org, credential, payout);
   const admin = await signUp(h);
@@ -656,12 +653,12 @@ describe('email cảnh báo Token', () => {
     const message = email.sent[0]!;
     expect(message.to).toBe(org.owner.email);
     expect(message.subject).toBe('Token của CLB <Bơi> & "Lặn" dưới ngưỡng cảnh báo');
-    const tokenPage = `${TEST_WEB_ORIGIN}/btc/${org.orgId}/token`;
-    for (const part of ['CLB <Bơi> & "Lặn"', '9.000.000 Token', tokenPage, PORTAL, 'Tạm ngừng bán']) {
+    for (const part of ['CLB <Bơi> & "Lặn"', '9.000.000 Token', PORTAL, 'Tạm ngừng bán']) {
       expect(message.text, part).toContain(part);
     }
     expect(message.html).toContain('CLB &lt;Bơi&gt; &amp; &quot;Lặn&quot;');
-    expect(message.html).toContain(`href="${tokenPage}"`);
+    // Trang Token của Tickee đã bỏ: email chỉ dẫn tới portal Tingee.
+    expect(`${message.text}${message.html}`).not.toContain(`/btc/${org.orgId}`);
     expect(message.html).toContain(`href="${PORTAL}"`);
     for (const value of ['7350291', '7.350.291', '1234567', '1.234.567', '8584858', '8.584.858']) {
       expect(`${message.subject}${message.text}${message.html}`, value).not.toContain(value);
@@ -833,9 +830,8 @@ describe('worker thật (pg-boss)', () => {
     await expect.poll(() => toOwner().length, { timeout: 20_000, interval: 200 }).toBe(1);
     const delivered = toOwner()[0]!;
     expect(delivered.subject).toBe('Token của CLB Lướt sóng dưới ngưỡng cảnh báo');
-    // Cấu hình email của vai worker (`TOKEN_ALERT_EMAIL_SETTINGS`): link trang Token theo `WEB_ORIGIN`, portal Tingee.
-    const tokenPage = `${TEST_WEB_ORIGIN}/btc/${org.orgId}/token`;
-    for (const part of [tokenPage, PORTAL]) {
+    // Cấu hình email của vai worker (`TOKEN_ALERT_EMAIL_SETTINGS`): portal Tingee.
+    for (const part of [PORTAL]) {
       expect(delivered.text, part).toContain(part);
       expect(delivered.html, part).toContain(`href="${part}"`);
     }

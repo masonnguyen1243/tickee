@@ -1,9 +1,22 @@
+/**
+ * Ảnh nhúng trong thân HTML của email: HTML tham chiếu bằng `<img src="cid:<cid>">`. `cid` chỉ gồm chữ, số, `.`, `-`,
+ * `_`, `@` (người dựng email tự bảo đảm duy nhất trong một email).
+ */
+export interface EmailInlineImage {
+  cid: string;
+  filename: string;
+  contentType: 'image/png';
+  content: Buffer;
+}
+
 /** Một email đã dựng sẵn nội dung. */
 export interface EmailMessage {
   to: string;
   subject: string;
   text: string;
   html: string;
+  /** Ảnh nhúng (vd. Mã QR vé trong email Vé); không có thì bỏ. */
+  inlineImages?: readonly EmailInlineImage[];
 }
 
 /**

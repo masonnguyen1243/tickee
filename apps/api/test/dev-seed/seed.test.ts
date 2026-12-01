@@ -67,15 +67,15 @@ function captureIo(): DevSeedIo & { lines: string[]; errors: string[] } {
 }
 
 async function demoOrganizationsOf(userId: string) {
-  const result = await db.orm.execute<{ id: string; closed_beta_status: string; tingee_ipn_key: string | null }>(sql`
-    SELECT o.id, o.closed_beta_status, o.tingee_ipn_key
+  const result = await db.orm.execute<{ id: string; tingee_ipn_key: string | null }>(sql`
+    SELECT o.id, o.tingee_ipn_key
     FROM organizations o JOIN members m ON m.organization_id = o.id
     WHERE m.user_id = ${userId} AND m.role = 'owner' AND o.name = ${DEMO_ORGANIZATION_NAME}`);
   return result.rows;
 }
 
 describe('seedDevData', () => {
-  it('lần đầu: tài khoản đã đồng ý NĐ 13, BTC đã duyệt, key demo, một tài khoản nhận tiền mặc định; không audit', async () => {
+  it('lần đầu: tài khoản đã đồng ý NĐ 13, BTC demo, key demo, một tài khoản nhận tiền mặc định; không audit', async () => {
     const email = newEmail();
     const before = await rowCounts();
 
@@ -104,7 +104,6 @@ describe('seedDevData', () => {
 
     const [org] = await demoOrganizationsOf(result.userId);
     expect(org?.id).toBe(result.organizationId);
-    expect(org?.closed_beta_status).toBe('approved');
     expect(org?.tingee_ipn_key).toMatch(/^[A-Za-z0-9_-]{22}$/);
 
     const credential = (
@@ -139,10 +138,7 @@ describe('seedDevData', () => {
     ]);
 
     // Cùng luật với mở bán: BTC demo bán được Vé có phí.
-    expect(await paidSalesAllowed(db.orm, { organizationId: result.organizationId })).toEqual({
-      closedBetaApproved: true,
-      payoutLinked: true,
-    });
+    expect(await paidSalesAllowed(db.orm, { organizationId: result.organizationId })).toEqual({ payoutLinked: true });
   });
 
   it('lần hai: không thêm hay đổi dòng nào, báo không đổi', async () => {
@@ -156,23 +152,19 @@ describe('seedDevData', () => {
     expect(await rowCounts()).toEqual(before);
   });
 
-  it('chỉ thêm phần thiếu: tài khoản nhận tiền đã hủy liên kết, Closed Beta bị thu hồi → khôi phục, không tạo BTC mới', async () => {
+  it('chỉ thêm phần thiếu: tài khoản nhận tiền đã hủy liên kết → liên kết lại, không tạo BTC mới', async () => {
     const email = newEmail();
     const first = await seedDevData(db, { secretBox, email });
     const orgId = first.organizationId;
     await db.orm.execute(sql`
       UPDATE payout_accounts SET retired_at = now(), is_default = false WHERE organization_id = ${orgId}`);
-    await db.orm.execute(sql`UPDATE organizations SET closed_beta_status = 'revoked' WHERE id = ${orgId}`);
 
     const second = await seedDevData(db, { secretBox, email });
 
     expect(second.organizationId).toBe(first.organizationId);
-    expect(second.changes).toHaveLength(2);
+    expect(second.changes).toHaveLength(1);
     expect(await demoOrganizationsOf(first.userId)).toHaveLength(1);
-    expect(await paidSalesAllowed(db.orm, { organizationId: first.organizationId })).toEqual({
-      closedBetaApproved: true,
-      payoutLinked: true,
-    });
+    expect(await paidSalesAllowed(db.orm, { organizationId: first.organizationId })).toEqual({ payoutLinked: true });
   });
 });
 
@@ -240,10 +232,7 @@ describe('seedDevData: khóa IPN cố định của merchant demo (SEED_IPN_KEY)
     expect(randomLines[0]).toContain(`${SEED_IPN_KEY} thuộc BTC khác`);
     expect(randomLines[0]).toContain('Đường dẫn IPN');
     expect(randomLines[0]).toContain('trang thanh toán giả');
-    expect(await paidSalesAllowed(db.orm, { organizationId: fresh.organizationId })).toEqual({
-      closedBetaApproved: true,
-      payoutLinked: true,
-    });
+    expect(await paidSalesAllowed(db.orm, { organizationId: fresh.organizationId })).toEqual({ payoutLinked: true });
 
     const again = await seedDevData(db, { secretBox, email });
 
@@ -345,7 +334,7 @@ describe('seedDevData: Secret Token của key hiện hành không giải mã đ�
       expect(secretBox.open(after.secret_token_ciphertext)).toBe(SEED_MERCHANT.secretToken);
       expect(await payoutCredentialIdsOf(organizationId)).toEqual([before.id]);
       expect(await rowCounts()).toEqual(rows);
-      expect(await paidSalesAllowed(db.orm, { organizationId })).toEqual({ closedBetaApproved: true, payoutLinked: true });
+      expect(await paidSalesAllowed(db.orm, { organizationId })).toEqual({ payoutLinked: true });
 
       const changeLines = io.lines.filter((line) => line.startsWith('  + '));
       expect(changeLines).toHaveLength(1);
@@ -419,7 +408,7 @@ describe('seedDevData: Secret Token của key hiện hành không giải mã đ�
     }
   });
 
-  it('key hiện hành của merchant khác không giải mã được → mã 1, rollback mọi thay đổi, hướng dẫn sửa, không lộ bí mật', async () => {
+  it('key hiện hành của merchant khác không giải mã được → mã 1, không đổi gì, hướng dẫn sửa, không lộ bí mật', async () => {
     const email = newEmail();
     const { organizationId } = await seedDevData(db, { secretBox, email });
     // BTC đã nhập key riêng ở trang Tài khoản nhận tiền (mã hóa bằng giá trị khóa cũ), rồi `.env` đổi giá trị `v1`.
@@ -431,8 +420,6 @@ describe('seedDevData: Secret Token của key hiện hành không giải mã đ�
       UPDATE tingee_credentials
          SET client_id = ${otherClientId}, secret_token_ciphertext = ${oldBox.seal(otherSecretToken)}
        WHERE id = ${credentialId}`);
-    // Seed sẽ duyệt lại Closed Beta trước khi tới credential: phải được rollback.
-    await db.orm.execute(sql`UPDATE organizations SET closed_beta_status = 'revoked' WHERE id = ${organizationId}`);
     const before = await currentCredentialOf(organizationId);
     const rows = await rowCounts();
 
@@ -444,10 +431,6 @@ describe('seedDevData: Secret Token của key hiện hành không giải mã đ�
 
       expect(await currentCredentialOf(organizationId)).toEqual(before);
       expect(await rowCounts()).toEqual(rows);
-      const status = await db.orm.execute<{ closed_beta_status: string }>(
-        sql`SELECT closed_beta_status FROM organizations WHERE id = ${organizationId}`,
-      );
-      expect(status.rows[0]!.closed_beta_status).toBe('revoked');
 
       expect(io.lines).toEqual([]);
       const message = io.errors.join('\n');
@@ -550,10 +533,7 @@ describe('runDevSeed (CLI)', () => {
     expect((await rowCounts()).users).toBe(before.users);
     const orgs = await demoOrganizationsOf(existing.id);
     expect(orgs).toHaveLength(1);
-    expect(await paidSalesAllowed(db.orm, { organizationId: orgs[0]!.id })).toEqual({
-      closedBetaApproved: true,
-      payoutLinked: true,
-    });
+    expect(await paidSalesAllowed(db.orm, { organizationId: orgs[0]!.id })).toEqual({ payoutLinked: true });
     // Tài khoản có sẵn giữ nguyên: chưa đồng ý NĐ 13 thì vẫn qua màn đồng ý như bình thường.
     const user = (
       await db.orm.execute<{ consented_at: Date | null }>(sql`SELECT consented_at FROM users WHERE id = ${existing.id}`)

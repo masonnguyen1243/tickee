@@ -31,8 +31,6 @@ import {
   reauthToken,
   signIn,
   signUp,
-  signUpWithTotp,
-  totpCode,
   type Harness,
 } from '../identity/harness.js';
 
@@ -212,26 +210,6 @@ describe('mời Admin', () => {
     await invited(newEmail(), org);
     // BTC khác không bị ảnh hưởng.
     await invited(newEmail());
-  });
-
-  it('Owner đã bật 2FA, session chưa qua lớp hai: POST mời → 403 TOTP_REQUIRED; step-up xong gửi lại → 201', async () => {
-    const totpOwner = await signUpWithTotp(h);
-    const org = await createOrg(totpOwner.cookie);
-    const fresh = await signIn(h, totpOwner.email);
-    const email = newEmail();
-
-    const blocked = await invite(fresh, email, org);
-    expectError(blocked, 403, 'TOTP_REQUIRED');
-    expect(errorOf(blocked).details).toEqual({ reason: 'step_up' });
-
-    await h.http
-      .post('/v1/identity/totp/step-up')
-      .set('cookie', fresh)
-      .send({ code: totpCode(totpOwner.manualKey) })
-      .expect(200);
-    const res = await invite(fresh, email, org);
-    expect(res.status, JSON.stringify(res.body)).toBe(201);
-    expect(OrganizationInvitation.parse(res.body).email).toBe(email);
   });
 
   it('tx rollback (lỗi ngay sau khi enqueue) → không có lời mời lẫn job', async () => {

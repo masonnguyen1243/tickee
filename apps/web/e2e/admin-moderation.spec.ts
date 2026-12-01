@@ -13,12 +13,12 @@ import {
   type ModerationState,
 } from './admin-mock';
 import { expect, test } from './fixtures';
-import { apiError, EMAIL, me, mockIdentityApi, type Handler, type Reply } from './identity-mock';
+import { apiError, EMAIL, me, mockIdentityApi, type Handler } from './identity-mock';
 
 /*
  * Mục Báo cáo của `/admin` (Story 7.4-b) với API giả có trạng thái: tab "Báo cáo" (bảng nhóm theo Sự kiện, lọc "Chờ xử
  * lý"/"Tất cả"), trang chi tiết `/admin/bao-cao/:eventId` (báo cáo, khóa, nhật ký) và ba `Dialog` (khóa, mở khóa, "Đánh
- * dấu đã xử lý") với `Idempotency-Key`, step-up phát lại, lỗi mạng/5xx "Thử lại", lỗi đã chốt, cổng quyền. Bề mặt
+ * dấu đã xử lý") với `Idempotency-Key`, lỗi mạng/5xx "Thử lại", lỗi đã chốt, cổng quyền. Bề mặt
  * desktop (viewport 1280×800); giờ luôn theo giờ Việt Nam, kể cả khi trình duyệt ở múi giờ khác.
  */
 
@@ -129,8 +129,6 @@ function seed(): ModerationState {
   };
 }
 
-const totpRequired = (): Reply => apiError(403, 'TOTP_REQUIRED', { reason: 'step_up' });
-
 async function openAdmin(
   page: Page,
   {
@@ -138,23 +136,18 @@ async function openAdmin(
     moderation = seed(),
     gate,
     handlers,
-    twoFactorEnabled = true,
   }: {
     path?: string;
     moderation?: ModerationState;
     gate?: Gate;
     handlers?: Record<string, Handler>;
-    twoFactorEnabled?: boolean;
   } = {},
 ) {
   await page.setViewportSize(DESKTOP);
-  const identityCalls = await mockIdentityApi(page, {
-    'GET /identity/me': () => me(CONSENTED, twoFactorEnabled),
-    'POST /identity/totp/step-up': () => ({ status: 200, body: { stepUpAt: '2026-11-30T03:00:00.000Z' } }),
-  });
-  const calls = await mockAdminApi(page, [], { moderation, gate, handlers });
+  await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED) });
+  const calls = await mockAdminApi(page, { moderation, gate, handlers });
   await page.goto(path);
-  return { calls, identityCalls, moderation };
+  return { calls, moderation };
 }
 
 const detailPath = (eventId: string) => `/admin/bao-cao/${eventId}`;
@@ -302,13 +295,10 @@ test('chi tiết: Sự kiện (link trang công khai, trạng thái), BTC bị k
   }
 });
 
-test('AC: mở chi tiết từ tab, khóa Sự kiện bị step-up giữa chừng → một khóa idempotency cho cả hai lần gửi, badge "Bị khóa" và dòng nhật ký mới; "Quay lại" về tab Báo cáo', async ({
+test('AC: mở chi tiết từ tab, khóa Sự kiện → một lần gửi kèm khóa idempotency, badge "Bị khóa" và dòng nhật ký mới; "Quay lại" về tab Báo cáo', async ({
   page,
 }) => {
-  let steppedUp = false;
-  const { calls, identityCalls } = await openAdmin(page, {
-    gate: (request) => (!steppedUp && request.method() === 'POST' ? totpRequired() : undefined),
-  });
+  const { calls } = await openAdmin(page);
   await page.getByRole('link', { name: `Xem chi tiết ${EVENT_A_NAME}` }).click();
   await page.waitForURL(`**${detailPath(EVENT_A)}`);
   await expect(page.getByRole('heading', { level: 1, name: EVENT_A_NAME })).toBeVisible();
@@ -322,26 +312,15 @@ test('AC: mở chi tiết từ tab, khóa Sự kiện bị step-up giữa chừn
   await reasonInput(page).fill('  Thu tiền nhưng không tổ chức  ');
   await confirmLock(page).click();
 
-  const stepUp = page.getByRole('dialog', { name: 'Xác thực hai lớp' });
-  await expect(stepUp).toBeVisible();
-  steppedUp = true;
-  await stepUp.getByRole('group', { name: /Mã 6 số/ }).locator('input').first().fill('123456');
-  await expect(stepUp).toBeHidden();
   await expect(page.getByText('Đã khóa Sự kiện.')).toBeVisible();
   await expect(dialog).toBeHidden();
   // Xong thì focus về tiêu đề trang.
   await expect(page.getByRole('heading', { level: 1, name: EVENT_A_NAME })).toBeFocused();
 
   const locks = posts(calls);
-  expect(locks.map((c) => c.path)).toEqual([`/admin/events/${EVENT_A}/lock`, `/admin/events/${EVENT_A}/lock`]);
-  const key = locks[0]!.headers['idempotency-key'];
-  expect(key).toMatch(UUID);
-  expect(locks[1]!.headers['idempotency-key']).toBe(key);
-  expect(locks.map((c) => c.body)).toEqual([
-    { reason: 'Thu tiền nhưng không tổ chức' },
-    { reason: 'Thu tiền nhưng không tổ chức' },
-  ]);
-  expect(identityCalls.filter((c) => c.path === '/identity/totp/step-up')).toHaveLength(1);
+  expect(locks.map((c) => c.path)).toEqual([`/admin/events/${EVENT_A}/lock`]);
+  expect(locks[0]!.headers['idempotency-key']).toMatch(UUID);
+  expect(locks.map((c) => c.body)).toEqual([{ reason: 'Thu tiền nhưng không tổ chức' }]);
 
   const lockState = eventCard(page).locator('[data-slot="lock-state"]');
   await expect(lockState.locator('[data-slot="status-badge"]')).toHaveText('Bị khóa');
@@ -607,7 +586,7 @@ test('chi tiết của Sự kiện không có (id sai, nháp → 404): "Không t
   await expect(tab(page, 'Báo cáo')).toHaveAttribute('aria-selected', 'true');
 });
 
-test.describe('trạng thái chặn ở trang chi tiết (như tab Closed Beta)', () => {
+test.describe('trạng thái chặn ở trang chi tiết (như `/admin`)', () => {
   test('mạng không được phép → empty-state mạng, không có nội dung', async ({ page }) => {
     await openAdmin(page, { path: detailPath(EVENT_A), gate: adminIpNotAllowed });
     await expect(page.getByText('Bạn đang truy cập từ mạng không được phép.')).toBeVisible();
@@ -619,18 +598,6 @@ test.describe('trạng thái chặn ở trang chi tiết (như tab Closed Beta)'
     await openAdmin(page, { path: detailPath(EVENT_A), gate: () => apiError(403, 'FORBIDDEN_ROLE') });
     await expect(page.getByText('Bạn không có quyền vào trang này.')).toBeVisible();
     await expect(reportRows(page)).toHaveCount(0);
-  });
-
-  test('chưa bật 2FA → "Bật xác thực hai lớp" quay về đúng trang chi tiết', async ({ page }) => {
-    await openAdmin(page, {
-      path: detailPath(EVENT_A),
-      gate: () => apiError(403, 'TWO_FACTOR_NOT_ENABLED'),
-      twoFactorEnabled: false,
-    });
-    await expect(page.getByRole('link', { name: 'Bật xác thực hai lớp' })).toHaveAttribute(
-      'href',
-      `/bao-mat/totp?returnTo=${encodeURIComponent(detailPath(EVENT_A))}`,
-    );
   });
 
   test('chưa đăng nhập → đăng nhập với returnTo là trang chi tiết', async ({ page }) => {

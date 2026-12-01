@@ -116,6 +116,19 @@ export const orders = pgTable(
     buyerName: text('buyer_name').notNull(),
     buyerPhone: text('buyer_phone').notNull(),
     buyerEmail: text('buyer_email').notNull(),
+    /** Giới tính và tuổi Người mua khai ở Checkout (PII); `NULL` với Đơn tạo trước khi Checkout hỏi hai ô này. */
+    buyerGender: text('buyer_gender', { enum: ['male', 'female', 'other'] }),
+    buyerAge: integer('buyer_age'),
+    /**
+     * Mã truy cập Đơn (128 bit ngẫu nhiên, base64url): ai có mã là xem được Trang Đơn và Vé mà không cần đăng nhập (link
+     * sau khi đặt, `returnUrl` của Tingee, link trong email Vé). `NULL` với Đơn tạo trước khi có mã. Không bao giờ log.
+     */
+    accessToken: text('access_token'),
+    /**
+     * Lúc Vé (kèm Mã QR vé) của Đơn được trả cho Người mua trên Trang Đơn. Chỉ trả một lần: đã có mốc này thì Trang Đơn
+     * không trả Vé nữa (Người mua lấy Mã QR vé trong email Vé). `NULL` = chưa trả lần nào.
+     */
+    ticketsShownAt: timestamptz('tickets_shown_at'),
     refundPolicy: text('refund_policy'),
     idempotencyKey: uuid('idempotency_key').notNull(),
     funnelId: uuid('funnel_id'),
@@ -143,6 +156,8 @@ export const orders = pgTable(
     uniqueIndex('orders_one_pending_per_buyer_event_key').on(t.userId, t.eventId).where(sql`${t.status} = 'pending'`),
     index('orders_user_id_created_at_idx').on(t.userId, t.createdAt),
     index('orders_event_id_created_at_idx').on(t.eventId, t.createdAt),
+    // Mục "Đơn hàng" và dashboard cấp BTC: Đơn của BTC mới nhất trước.
+    index('orders_organization_id_created_at_idx').on(t.organizationId, t.createdAt),
     // Đơn ứng viên của "Ghép với Đơn" (Story 4.4-b): Đơn `expired`/`review` của BTC theo số tiền.
     index('orders_match_candidates_idx')
       .on(t.organizationId, t.totalAmount)
@@ -157,6 +172,8 @@ export const orders = pgTable(
       'orders_status_check',
       sql`${t.status} IN ('pending', 'paid', 'expired', 'review', 'cancelled', 'refunded')`,
     ),
+    check('orders_buyer_gender_check', sql`${t.buyerGender} IS NULL OR ${t.buyerGender} IN ('male', 'female', 'other')`),
+    check('orders_buyer_age_check', sql`${t.buyerAge} IS NULL OR ${t.buyerAge} BETWEEN 1 AND 120`),
     check('orders_code_check', sql`${t.code} ~ '^TK[0-9A-HJKMNP-TV-Z]{8}$'`),
     check('orders_total_amount_check', sql`${t.totalAmount} >= 0`),
     check(

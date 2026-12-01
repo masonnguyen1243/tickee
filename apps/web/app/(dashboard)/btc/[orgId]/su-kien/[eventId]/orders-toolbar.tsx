@@ -151,7 +151,7 @@ export function SearchForm({ search, onSearch }: { search: string | null; onSear
 /**
  * "Xuất CSV" (Story 6.3): tải mọi Đơn khớp bộ lọc đang áp dụng (`filter` đọc từ URL: chip và chữ tìm đã gửi, không phải
  * chữ đang gõ dở). Đang tải → spinner, chặn bấm lặp, tới khi nhận trọn file; rồi lưu bằng `<a download>` với tên file của
- * api. 401 → đăng nhập; 2FA, đồng ý NĐ 13, bị xóa khỏi BTC do khung xử lý (2FA xong thì tự xuất lại); lỗi khác hoặc
+ * api. 401 → đăng nhập; đồng ý NĐ 13, bị xóa khỏi BTC do khung xử lý; lỗi khác hoặc
  * đứt giữa chừng → toast, bấm lại được. Luôn hiện, kể cả khi danh sách trống (file chỉ có hàng tiêu đề).
  */
 export function ExportCsvButton({ orgId, eventId, filter }: { orgId: string; eventId: string; filter: OrdersFilter }) {

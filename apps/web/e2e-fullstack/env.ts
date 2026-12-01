@@ -33,7 +33,7 @@ export const WEB_SERVER_ENV = {
   REVALIDATE_SECRET: required('REVALIDATE_SECRET'),
 };
 
-/** BTC demo mà `db:seed` của stack tạo (đã duyệt Closed Beta, có tài khoản nhận tiền trỏ vào Tingee fake). */
+/** BTC demo mà `db:seed` của stack tạo (có tài khoản nhận tiền trỏ vào Tingee fake). */
 export const ORGANIZER_EMAIL = 'btc.demo@tickee.local';
 
 /** Sự kiện có phí mà `global-setup.ts` tạo và mở bán qua API thật; chuyển sang worker bằng biến môi trường. */

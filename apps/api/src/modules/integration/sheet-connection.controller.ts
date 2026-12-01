@@ -23,7 +23,7 @@ export class SheetConnectionController {
 
   /**
    * `POST …/google-sheets/connect` (không body): `{ authorizationUrl }` để web chuyển cả trang tới Google. Lỗi đi qua luồng
-   * mutation thường (2FA, 401, toast). Đã có kết nối → `409 SHEETS_ALREADY_CONNECTED`.
+   * mutation thường (401, toast). Đã có kết nối → `409 SHEETS_ALREADY_CONNECTED`.
    */
   @Post('connect')
   @HttpCode(200)

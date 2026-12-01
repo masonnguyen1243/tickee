@@ -11,12 +11,10 @@ export const PLATFORM_ADMIN_ROUTE_PREFIX = '/v1/admin/';
 
 /**
  * Ngữ cảnh Quản trị Tingee do guard của `identity` dựng: người gọi có cờ `platform_admin` (đọc mới từ DB ở mỗi
- * request), đã bật 2FA và session đã qua lớp hai.
+ * request).
  */
 export interface PlatformAdminContext {
   userId: string;
-  /** Mốc session qua lớp hai; route admin luôn có (guard từ chối khi chưa step-up). */
-  stepUpAt: Date;
 }
 
 /** Request sau guard Quản trị Tingee ở route `@RequirePlatformAdmin()`. */
@@ -26,7 +24,7 @@ export interface RequestWithPlatformAdmin {
 
 /**
  * Route chỉ cho Quản trị Tingee (khu `/v1/admin/*`, AD-26). `platform` chỉ khai báo metadata; guard toàn cục của
- * `identity` (chạy sau `ConsentGuard`) kiểm cờ, 2FA và step-up rồi gắn `PlatformAdminContext`. Không dùng cùng
+ * `identity` (chạy sau `ConsentGuard`) kiểm cờ rồi gắn `PlatformAdminContext`. Không dùng cùng
  * `@RequirePermission` (route admin không thuộc một BTC) hay `@Public()`.
  */
 export const RequirePlatformAdmin = () => SetMetadata(REQUIRE_PLATFORM_ADMIN_KEY, true);

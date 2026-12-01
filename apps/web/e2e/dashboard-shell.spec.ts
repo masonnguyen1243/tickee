@@ -18,9 +18,10 @@ const TABLET = { width: 900, height: 800 };
 
 const base = `/btc/${ORG_ID}`;
 const OWNER_SIDEBAR: [string, string][] = [
+  ['Tổng quan', `${base}/tong-quan`],
   ['Sự kiện', base],
+  ['Đơn hàng', `${base}/don-hang`],
   ['Cần xử lý', `${base}/can-xu-ly`],
-  ['Token', `${base}/token`],
   ['Thành viên', `${base}/thanh-vien`],
   ['Tài khoản nhận tiền', `${base}/tai-khoan-nhan-tien`],
   ['Cài đặt', `${base}/cai-dat`],
@@ -94,17 +95,18 @@ test.describe('desktop ≥ lg', () => {
     await page.setViewportSize(DESKTOP);
   });
 
-  test('Owner: sidebar đủ 6 mục theo thứ tự và đúng URL, mục đang chọn có aria-current, không có tab bar', async ({
+  test('Owner: sidebar đủ 7 mục theo thứ tự và đúng URL, mục đang chọn có aria-current, không có tab bar', async ({
     page,
   }) => {
     await openDashboard(page);
     await expect(sidebar(page)).toBeVisible();
-    await expect(sidebarLinks(page)).toHaveCount(6);
+    await expect(sidebarLinks(page)).toHaveCount(7);
     expect(await names(sidebarLinks(page))).toEqual(OWNER_SIDEBAR);
     // Từ lg nhãn hiện cạnh icon.
     await expect(sidebar(page).getByText('Tài khoản nhận tiền', { exact: true })).toBeVisible();
 
-    const events = sidebarLinks(page).first();
+    // Trang đích `/btc/{id}` là danh sách Sự kiện (mục thứ hai), không phải "Tổng quan".
+    const events = sidebar(page).getByRole('link', { name: 'Sự kiện', exact: true });
     await expect(events).toHaveAttribute('aria-current', 'page');
     await expect(sidebar(page).locator('[aria-current="page"]')).toHaveCount(1);
     await expect(tabBar(page)).toBeHidden();
@@ -119,15 +121,21 @@ test.describe('desktop ≥ lg', () => {
 
   test('Admin: ẩn Thành viên và Tài khoản nhận tiền (không render)', async ({ page }) => {
     await openDashboard(page, { role: 'admin' });
-    await expect(sidebarLinks(page)).toHaveCount(4);
-    expect((await names(sidebarLinks(page))).map(([name]) => name)).toEqual(['Sự kiện', 'Cần xử lý', 'Token', 'Cài đặt']);
+    await expect(sidebarLinks(page)).toHaveCount(5);
+    expect((await names(sidebarLinks(page))).map(([name]) => name)).toEqual([
+      'Tổng quan',
+      'Sự kiện',
+      'Đơn hàng',
+      'Cần xử lý',
+      'Cài đặt',
+    ]);
     await expect(page.getByRole('link', { name: 'Thành viên' })).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Tài khoản nhận tiền' })).toHaveCount(0);
     await expect(switcher(sidebar(page))).toContainText('Admin');
   });
 
   test('đổi BTC: liệt kê memberships (tên, vai), đánh dấu BTC hiện tại; chọn BTC khác → /btc/{B}', async ({ page }) => {
-    await openDashboard(page, { path: `${base}/token` });
+    await openDashboard(page, { path: `${base}/don-hang` });
     await switcher(sidebar(page)).click();
     const items = page.getByRole('menu').getByRole('menuitem');
     await expect(items).toHaveCount(3);
@@ -144,7 +152,7 @@ test.describe('desktop ≥ lg', () => {
     await expect(sidebar(page).locator('[data-slot="organization-switcher-name"]')).toHaveText(OTHER_NAME);
     await expect(switcher(sidebar(page))).toContainText('Admin');
     await expect(page.getByRole('heading', { name: OTHER_NAME })).toBeVisible();
-    await expect(sidebarLinks(page).first()).toHaveAttribute('aria-current', 'page');
+    await expect(sidebar(page).getByRole('link', { name: 'Sự kiện', exact: true })).toHaveAttribute('aria-current', 'page');
   });
 
   test('"Tạo BTC mới" ở cuối switcher → /tao-btc', async ({ page }) => {
@@ -218,8 +226,8 @@ test.describe('desktop ≥ lg', () => {
       await expect(sidebar(page).getByRole('link', { name, exact: true })).toBeFocused();
     }
     await page.keyboard.press('Enter');
-    await page.waitForURL(`**${base}/token`);
-    await expect(sidebar(page).getByRole('link', { name: 'Token' })).toHaveAttribute('aria-current', 'page');
+    await page.waitForURL(`**${base}/don-hang`);
+    await expect(sidebar(page).getByRole('link', { name: 'Đơn hàng' })).toHaveAttribute('aria-current', 'page');
   });
 
   test('bàn phím: Tab đầu tiên tới "Bỏ qua đến nội dung", Enter đưa focus vào nội dung', async ({ page, browserName }) => {
@@ -243,7 +251,7 @@ test('tablet 900px: sidebar chỉ icon, mỗi mục có tên truy cập và tool
   expect((await sidebar(page).boundingBox())!.width).toBeLessThanOrEqual(64);
   await expect(tabBar(page)).toBeHidden();
 
-  await expect(sidebarLinks(page)).toHaveCount(6);
+  await expect(sidebarLinks(page)).toHaveCount(7);
   for (const [name] of OWNER_SIDEBAR) {
     const link = sidebar(page).getByRole('link', { name, exact: true });
     await expect(link).toBeVisible();
@@ -254,9 +262,9 @@ test('tablet 900px: sidebar chỉ icon, mỗi mục có tên truy cập và tool
   await expect(sidebar(page).locator('[data-slot="organization-switcher-name"]')).toBeHidden();
   await expect(switcher(sidebar(page))).toHaveAccessibleName(new RegExp(ORG_NAME));
 
-  await sidebar(page).getByRole('link', { name: 'Token', exact: true }).hover();
+  await sidebar(page).getByRole('link', { name: 'Đơn hàng', exact: true }).hover();
   await expect(page.locator('[data-slot="tooltip-content"]')).toBeVisible();
-  await expect(page.locator('[data-slot="tooltip-content"]')).toContainText('Token');
+  await expect(page.locator('[data-slot="tooltip-content"]')).toContainText('Đơn hàng');
 });
 
 test.describe('điện thoại < md', () => {
@@ -283,12 +291,19 @@ test.describe('điện thoại < md', () => {
     const sheet = moreSheet(page);
     await expect(sheet).toBeVisible();
     expect(await names(sheet.getByRole('link'))).toEqual([
-      [null, `${base}/token`],
+      [null, `${base}/tong-quan`],
+      [null, `${base}/don-hang`],
       [null, `${base}/thanh-vien`],
       [null, `${base}/tai-khoan-nhan-tien`],
       [null, `${base}/cai-dat`],
     ]);
-    await expect(sheet.getByRole('link')).toHaveText(['Token', 'Thành viên', 'Tài khoản nhận tiền', 'Cài đặt']);
+    await expect(sheet.getByRole('link')).toHaveText([
+      'Tổng quan',
+      'Đơn hàng',
+      'Thành viên',
+      'Tài khoản nhận tiền',
+      'Cài đặt',
+    ]);
     await expect(switcher(sheet)).toContainText(ORG_NAME);
 
     await page.keyboard.press('Escape');
@@ -312,8 +327,8 @@ test.describe('điện thoại < md', () => {
     const more = tabBar(page).getByRole('button', { name: 'Thêm' });
     await expect(more).not.toHaveAttribute('aria-current', /.*/);
     await more.click();
-    await moreSheet(page).getByRole('link', { name: 'Token' }).click();
-    await page.waitForURL(`**${base}/token`);
+    await moreSheet(page).getByRole('link', { name: 'Đơn hàng' }).click();
+    await page.waitForURL(`**${base}/don-hang`);
     await expect(more).toHaveAttribute('aria-current', 'page');
 
     await more.click();
@@ -327,7 +342,7 @@ test.describe('điện thoại < md', () => {
   test('Admin: Sheet "Thêm" ẩn Thành viên và Tài khoản nhận tiền', async ({ page }) => {
     await openDashboard(page, { role: 'admin' });
     await tabBar(page).getByRole('button', { name: 'Thêm' }).click();
-    await expect(moreSheet(page).getByRole('link')).toHaveText(['Token', 'Cài đặt']);
+    await expect(moreSheet(page).getByRole('link')).toHaveText(['Tổng quan', 'Đơn hàng', 'Cài đặt']);
     await expect(switcher(moreSheet(page))).toContainText('Admin');
   });
 
@@ -407,7 +422,7 @@ test('danh sách Sự kiện trống: "Tạo Sự kiện" → wizard bước 1, 
   await expect(tabBar(page).getByRole('link', { name: 'Sự kiện' })).toHaveAttribute('aria-current', 'page');
 });
 
-test('mục chưa có trang: trang tạm "Sắp có" trong khung, mục đang chọn có aria-current; Cần xử lý và Token là trang thật', async ({
+test('mục chưa có trang: trang tạm "Sắp có" trong khung, mục đang chọn có aria-current; Tổng quan, Đơn hàng và Cần xử lý là trang thật', async ({
   page,
 }) => {
   await page.setViewportSize(DESKTOP);
@@ -416,13 +431,22 @@ test('mục chưa có trang: trang tạm "Sắp có" trong khung, mục đang ch
   await expect(page.getByText('Sắp có', { exact: true })).toBeVisible();
   await expect(sidebar(page).getByRole('link', { name: 'Cài đặt', exact: true })).toHaveAttribute('aria-current', 'page');
 
-  // Story 4.5-a: "Token" là trang thật (API giả mặc định: BTC chưa có tài khoản nhận tiền mặc định), không còn "Sắp có".
-  await sidebar(page).getByRole('link', { name: 'Token', exact: true }).click();
-  await page.waitForURL(`**${base}/token`);
-  await expect(page.getByRole('heading', { name: 'Token', exact: true, level: 1 })).toBeVisible();
-  await expect(page.getByText('Chưa có tài khoản nhận tiền mặc định')).toBeVisible();
+  // "Tổng quan" là trang thật (API giả mặc định: chưa có số liệu), không phải "Sắp có".
+  await sidebar(page).getByRole('link', { name: 'Tổng quan', exact: true }).click();
+  await page.waitForURL(`**${base}/tong-quan`);
+  await expect(page.getByRole('heading', { name: 'Tổng quan', exact: true, level: 1 })).toBeVisible();
+  await expect(page.getByText('Chưa có số liệu bán vé.')).toBeVisible();
   await expect(page.getByText('Sắp có', { exact: true })).toHaveCount(0);
-  await expect(sidebar(page).getByRole('link', { name: 'Token' })).toHaveAttribute('aria-current', 'page');
+  await expect(sidebar(page).getByRole('link', { name: 'Tổng quan' })).toHaveAttribute('aria-current', 'page');
+  await expect(sidebar(page).locator('[aria-current="page"]')).toHaveCount(1);
+
+  // "Đơn hàng" là trang thật (API giả mặc định: chưa có Đơn), không phải "Sắp có".
+  await sidebar(page).getByRole('link', { name: 'Đơn hàng', exact: true }).click();
+  await page.waitForURL(`**${base}/don-hang`);
+  await expect(page.getByRole('heading', { name: 'Đơn hàng', exact: true, level: 1 })).toBeVisible();
+  await expect(page.getByText('Chưa có Đơn nào.')).toBeVisible();
+  await expect(page.getByText('Sắp có', { exact: true })).toHaveCount(0);
+  await expect(sidebar(page).getByRole('link', { name: 'Đơn hàng' })).toHaveAttribute('aria-current', 'page');
 
   // Story 4.3: "Cần xử lý" là trang thật (hàng trống), không còn "Sắp có".
   await sidebar(page).getByRole('link', { name: 'Cần xử lý', exact: true }).click();
@@ -661,7 +685,7 @@ test('không phải thành viên (NOT_A_MEMBER): empty-state hiện có, không 
   await mockOrganizerApi(page, { [`GET /orgs/${OTHER_ORG_ID}`]: () => apiError(403, 'NOT_A_MEMBER') });
   for (const size of [DESKTOP, { width: 375, height: 667 }]) {
     await page.setViewportSize(size);
-    await page.goto(`/btc/${OTHER_ORG_ID}/token`);
+    await page.goto(`/btc/${OTHER_ORG_ID}/don-hang`);
     await expect(page.getByText('Bạn không có quyền xem BTC này.')).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Điều hướng BTC' })).toHaveCount(0);
     await expect(sidebar(page)).toHaveCount(0);
@@ -677,7 +701,7 @@ test('401 ở trang con → đăng nhập kèm returnTo là trang đang mở (gi
   await page.waitForURL(`**/dang-nhap?returnTo=${encodeURIComponent(`${base}/cai-dat?muc=lien-he#sdt`)}`);
 });
 
-test('320px không cuộn ngang: trang Sự kiện, Sheet "Thêm" + switcher, trang tạm, Token và trang chặn Admin', async ({ page }) => {
+test('320px không cuộn ngang: trang Sự kiện, Sheet "Thêm" + switcher, trang tạm, Tổng quan, Đơn hàng và trang chặn Admin', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await openDashboard(page, {
     role: 'admin',
@@ -696,7 +720,7 @@ test('320px không cuộn ngang: trang Sự kiện, Sheet "Thêm" + switcher, tr
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
 
-  for (const path of [`${base}/cai-dat`, `${base}/token`, `${base}/thanh-vien`]) {
+  for (const path of [`${base}/cai-dat`, `${base}/tong-quan`, `${base}/don-hang`, `${base}/thanh-vien`]) {
     await page.goto(path);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);

@@ -1,6 +1,6 @@
 import { Database } from '../../src/platform/db/index.js';
 import { migrationDatabaseUrl } from '../helpers.js';
-import { signUpWithTotp, type Harness } from '../identity/harness.js';
+import { signUp, type Harness } from '../identity/harness.js';
 
 /**
  * Bật/tắt cờ `platform_admin` như CLI: bằng role `tickee_migrator` (`tickee_app` không có UPDATE trên cột này).
@@ -15,9 +15,9 @@ export async function setPlatformAdminFlag(userId: string, value: boolean): Prom
   }
 }
 
-/** Quản trị Tingee sẵn sàng: tài khoản mới, đã bật 2FA (session đã qua lớp hai), có cờ `platform_admin`. */
+/** Quản trị Tingee sẵn sàng: tài khoản mới đã đăng nhập và đồng ý NĐ 13, có cờ `platform_admin`. */
 export async function signUpPlatformAdmin(h: Harness) {
-  const user = await signUpWithTotp(h);
+  const user = await signUp(h);
   await setPlatformAdminFlag(user.userId, true);
   return user;
 }

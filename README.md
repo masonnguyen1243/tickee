@@ -31,7 +31,7 @@ pnpm install
 pnpm dev
 # Bộ giao diện "Rạp tối": http://localhost:3000/ui-kit
 
-# Terminal khác, sau khi `pnpm dev` đã migrate: BTC demo đã duyệt Closed Beta, có tài khoản nhận tiền (xem mục dưới)
+# Terminal khác, sau khi `pnpm dev` đã migrate: BTC demo có tài khoản nhận tiền (xem mục dưới)
 pnpm db:seed
 ```
 
@@ -183,7 +183,7 @@ pnpm db:seed --email ban@vidu.vn      # BTC demo cho tài khoản này (có sẵ
 Chạy sau khi `pnpm dev` đã migrate DB: seed không tự migrate (DB chưa migrate thì báo lỗi `42P01` và không đổi gì).
 Trong một transaction, seed tạo phần còn thiếu:
 - Tài khoản Tickee (đã đồng ý NĐ 13; tài khoản có sẵn thì giữ nguyên);
-- BTC "BTC Demo" do tài khoản đó làm Owner, đã duyệt Closed Beta;
+- BTC "BTC Demo" do tài khoản đó làm Owner;
 - key Tingee của merchant demo `demo-btc-co-tai-khoan` (Secret Token mã hóa bằng `TINGEE_CREDENTIAL_KEYS` như api) và tài
   khoản nhận tiền mặc định MB Bank ••••4567, khớp VA mà Tingee fake trả về;
 - khóa định tuyến IPN cố định `SEED_IPN_KEY` (`demo-merchants.ts`), nếu chưa BTC nào giữ: Tingee fake biết sẵn URL IPN
@@ -206,7 +206,7 @@ credential đã thay (`retired_at`). Thông báo của seed không in ciphertext
 
 Xong thì in email đăng nhập: đăng nhập OTP ở `http://localhost:3000/dang-nhap` (mã ở Mailpit), tạo Sự kiện có Hạng vé có
 phí rồi bấm "Mở bán" được ngay. Chạy lại không tạo trùng (báo "Không đổi" khi mọi thứ đã đủ và key còn giải mã được);
-tài khoản nhận tiền đã hủy liên kết hay Closed Beta đã thu hồi thì seed thêm lại. Seed chạy bằng `tickee_migrator`
+tài khoản nhận tiền đã hủy liên kết thì seed thêm lại. Seed chạy bằng `tickee_migrator`
 (`MIGRATION_DATABASE_URL` trong `.env`), không gọi Tingee, không ghi audit, và từ chối chạy khi `NODE_ENV=production`. Key
 demo là key giả, chỉ có nghĩa với Tingee fake.
 
@@ -306,7 +306,6 @@ docker compose exec postgres psql -U postgres -d tickee -c "DELETE FROM otp_send
 | Gửi mã OTP: 1 lần mỗi 60 giây và 5 lần mỗi giờ cho mỗi email, 20 lần mỗi giờ cho mỗi IP | `otp_send_events` | `DELETE FROM otp_send_events` |
 | Nhập sai mã OTP quá 15 lần trong 24 giờ: email bị khóa cả gửi lẫn xác minh (`OTP_LOCKED`) | `otp_verify_failures` | `DELETE FROM otp_verify_failures` |
 | Bắt đầu đăng nhập Google: 60 lần mỗi giờ cho mỗi IP | `google_start_events` | `DELETE FROM google_start_events` |
-| Sai TOTP (hoặc mã khôi phục) 5 lần liên tiếp: khóa xác minh 15 phút | `totp_verify_failures` | `DELETE FROM totp_verify_failures` |
 | Tạo Đơn: 10 lần mỗi tài khoản và 600 lần mỗi IP trong 10 phút (`ORDER_RATE_LIMITED`) | `order_create_attempts` | `DELETE FROM order_create_attempts` |
 | Tra check-in: 60 lần mỗi tài khoản và 600 lần mỗi IP trong 10 phút | `checkin_lookup_attempts` | `DELETE FROM checkin_lookup_attempts` |
 | Presign ảnh Sự kiện: 50 lần mỗi BTC và 100 lần mỗi tài khoản trong 24 giờ (`EVENT_IMAGE_RATE_LIMITED`) | `event_image_presigns` | `DELETE FROM event_image_presigns` |
@@ -543,9 +542,8 @@ pnpm --filter @tickee/api admin:grant an.nguyen@vidu.vn --by an.nguyen@vidu.vn  
 pnpm --filter @tickee/api admin:revoke binh.tran@vidu.vn --by an.nguyen@vidu.vn
 ```
 
-Email không tồn tại hoặc thiếu `--by` thì thoát mã ≠ 0 và không đổi gì. Vào `http://localhost:3000/admin` (màn "Duyệt
-Closed Beta") còn cần đã bật xác thực hai lớp (Bảo mật tài khoản) và nhập mã TOTP trong phiên đăng nhập; thu cờ có hiệu
-lực ngay ở request kế tiếp.
+Email không tồn tại hoặc thiếu `--by` thì thoát mã ≠ 0 và không đổi gì. Vào `http://localhost:3000/admin` chỉ cần
+đăng nhập bằng tài khoản có cờ (và IP trong dải cho phép, xem dưới); thu cờ có hiệu lực ngay ở request kế tiếp.
 
 Giới hạn IP (Story 4.7-a): api chỉ nhận request `/v1/admin` và `/v1/admin/*` (kể cả route không tồn tại và request
 chưa đăng nhập) từ IP nằm trong `ADMIN_ALLOWED_CIDRS`. Mọi method đều bị chặn, trừ preflight CORS `OPTIONS`: lớp CORS
@@ -787,7 +785,7 @@ Biến môi trường được kiểm bằng Zod theo vai khi khởi động; th
 | `WEB_ORIGIN`             | api, worker, web | api: origin duy nhất được CORS kèm cookie; worker: gốc link trong email (lời mời Admin `<WEB_ORIGIN>/loi-moi-btc#…`) và nơi gọi `<WEB_ORIGIN>/api/revalidate`; web: server-only, `metadataBase` cho `og:image` của `/e/{slug}`, bắt buộc và phải `https` khi web chạy thật (xem "Web chạy thật") |
 | `REVALIDATE_SECRET`      | worker, web | worker: bắt buộc, ≥ 32 ký tự; gửi `Authorization: Bearer …` tới `<WEB_ORIGIN>/api/revalidate`. web: server-only, cùng giá trị; thiếu thì route trả 503 (trang chỉ tự làm mới sau 30 giây). Web chạy thật thì bắt buộc, ≥ 32 ký tự, khác giá trị mẫu: sai thì server không khởi động và route trả 503. Sinh bằng `openssl rand -base64 32` |
 | `AUTH_COOKIE_DOMAIN`     | api         | tùy chọn; tên miền cha cho cookie session (vd. `tickee.vn`). Đặt thì phải là miền cha của host `API_PUBLIC_URL` và `WEB_ORIGIN` (mọi môi trường); bắt buộc ở production khi hai host khác nhau |
-| `SMTP_URL`, `EMAIL_FROM` | api, worker | api gửi email OTP/2FA; worker gửi email từ job (lời mời Admin); local là Mailpit `smtp://localhost:1025` |
+| `SMTP_URL`, `EMAIL_FROM` | api, worker | api gửi email OTP và mã xác nhận lại; worker gửi email từ job (lời mời Admin); local là Mailpit `smtp://localhost:1025` |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | api | bắt buộc; OAuth client Google, redirect URI `<API_PUBLIC_URL>/v1/auth/callback/google` |
 | `GOOGLE_SHEETS_CLIENT_ID`, `GOOGLE_SHEETS_CLIENT_SECRET` | api, worker | bắt buộc (Story 6.4); OAuth client Google của Google Sheets (scope `drive.file`), redirect URI `<API_PUBLIC_URL>/v1/integrations/google-sheets/callback`. Có thể cùng client với đăng nhập Google. Secret: không log, không commit (xem "Google Sheets") |
 | `GOOGLE_SHEETS_TOKEN_KEYS` | api, worker | bắt buộc (Story 6.4); khóa AES-256-GCM mã hóa refresh token Google (và `code_verifier` PKCE đang chờ), cùng dạng `TINGEE_CREDENTIAL_KEYS` nhưng là khóa khác (dùng chung với `TINGEE_CREDENTIAL_KEYS` hay `TICKET_QR_KEYS` thì api/worker dừng, ở mọi môi trường). **Không bao giờ đổi giá trị của phiên bản đã dùng**: muốn đổi thì thêm `v<k+1>`. Sinh khóa: `openssl rand -base64 32` |

@@ -22,7 +22,6 @@ import { isNetworkError } from '@/lib/api/errors';
 import { messageOf } from '@/lib/api/message-of';
 import { hasErrorCode } from '@/lib/auth/api';
 import { LOGIN_PATH, withReturnTo } from '@/lib/auth/return-to';
-import { isTotpRequired } from '@/lib/auth/totp';
 import { checkinEventQueryKey, checkinLookupQueryPrefix, fetchCheckinEvent, submitScan } from '@/lib/checkin/api';
 import { createScanSound, type ScanSound } from '@/lib/checkin/scan-sound';
 import { isNoAccessError, noAccessView } from '@/lib/checkin/checker-view';
@@ -55,13 +54,11 @@ const onlineOnServer = () => true;
  */
 const noAccess = isNoAccessError;
 
-/** Lỗi do nơi khác xử lý: 401 (sang đăng nhập ngay dưới), 2FA và đồng ý NĐ 13 (`Providers`). */
+/** Lỗi do nơi khác xử lý: 401 (sang đăng nhập ngay dưới) và đồng ý NĐ 13 (`Providers`). */
 const handledByGateOrProviders = (error: unknown): boolean =>
-  hasErrorCode(error, ErrorCode.UNAUTHENTICATED) ||
-  isTotpRequired(error) ||
-  hasErrorCode(error, ErrorCode.CONSENT_REQUIRED);
+  hasErrorCode(error, ErrorCode.UNAUTHENTICATED) || hasErrorCode(error, ErrorCode.CONSENT_REQUIRED);
 
-/** Lỗi khi tra hay check-in tay mà `manual-lookup` không tự báo: Màn quét (401, 403) hoặc `Providers` (2FA, NĐ 13). */
+/** Lỗi khi tra hay check-in tay mà `manual-lookup` không tự báo: Màn quét (401, 403) hoặc `Providers` (NĐ 13). */
 const isScreenHandledError = (error: unknown): boolean => noAccess(error) || handledByGateOrProviders(error);
 
 /** Trang hiện tại làm `returnTo` của màn đăng nhập. */
@@ -374,8 +371,8 @@ export function CheckinEventScreen({ eventId }: { eventId: string }) {
     onError: (error) => {
       if (hasLeft()) return;
       if (handleAccessError(error)) return;
-      // 2FA và đồng ý NĐ 13 do `Providers` xử lý; 5xx và lỗi khác có phản hồi: không đỏ, báo rồi quét tiếp.
-      if (!isTotpRequired(error) && !hasErrorCode(error, ErrorCode.CONSENT_REQUIRED)) setSendFailed(true);
+      // Đồng ý NĐ 13 do `Providers` xử lý; 5xx và lỗi khác có phản hồi: không đỏ, báo rồi quét tiếp.
+      if (!hasErrorCode(error, ErrorCode.CONSENT_REQUIRED)) setSendFailed(true);
       scanner.release();
     },
   });

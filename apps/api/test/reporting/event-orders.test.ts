@@ -147,7 +147,7 @@ async function place(
     buyer,
     sale.event.slug,
     orderBody(items, {
-      buyer: { name: options.name ?? 'Nguyễn Văn Minh', phone: options.phone ?? PHONE },
+      buyer: { name: options.name ?? 'Nguyễn Văn Minh', phone: options.phone ?? PHONE, gender: 'male', age: 30 },
       answers: options.answers ?? {},
     }),
   );

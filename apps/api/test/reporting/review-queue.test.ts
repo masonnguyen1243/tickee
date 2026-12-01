@@ -104,7 +104,7 @@ async function place(sale: SaleEvent, name: string): Promise<Placed> {
     h,
     buyer,
     sale.event.slug,
-    orderBody([{ ticketTypeId: sale.tiers[0]!.id, quantity: 1 }], { buyer: { name, phone: BUYER_PHONE } }),
+    orderBody([{ ticketTypeId: sale.tiers[0]!.id, quantity: 1 }], { buyer: { name, phone: BUYER_PHONE, gender: 'male', age: 30 } }),
   );
   expect(res.status, JSON.stringify(res.body)).toBe(201);
   const order = parseOrder(res.body);
@@ -533,7 +533,7 @@ describe('GET …/review-items/:itemId/match-candidates: Đơn ứng viên của
       h,
       await signUp(h),
       a.event.slug,
-      orderBody([{ ticketTypeId: a.tiers[0]!.id, quantity: 2 }], { buyer: { name: 'Hai Vé', phone: BUYER_PHONE } }),
+      orderBody([{ ticketTypeId: a.tiers[0]!.id, quantity: 2 }], { buyer: { name: 'Hai Vé', phone: BUYER_PHONE, gender: 'male', age: 30 } }),
     );
     expect(twoTickets.status).toBe(201);
     const other = await freshOrg('CLB khác');

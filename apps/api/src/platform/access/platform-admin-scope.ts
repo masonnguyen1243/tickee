@@ -13,7 +13,7 @@ export type PlatformAdminReader = Tx & { readonly [PLATFORM_ADMIN_READ]: true };
 /**
  * Cửa đọc có tên của Quản trị Tingee (AD-13, AD-26). Không phải mệnh đề `where` như `orgScope` — Quản trị Tingee thấy
  * mọi BTC — mà ghi audit `platform_admin.read` trước rồi trả quyền đọc trên chính `tx` đó: truy vấn rollback thì audit
- * cũng rollback, và mỗi request đọc gọi đúng một lần. `target` là thứ được đọc (vd. `{ type: 'closed_beta_queue',
+ * cũng rollback, và mỗi request đọc gọi đúng một lần. `target` là thứ được đọc (vd. `{ type: 'suspended_payment_services',
  * id: 'pending' }`); `organizationId` chỉ đặt khi đọc một BTC cụ thể.
  */
 export async function platformAdminScope(

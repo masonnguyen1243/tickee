@@ -9,6 +9,7 @@ import {
   isRetryableSubmitError,
   notOnSaleMessage,
   orderRequest,
+  parseAge,
   rateLimitedMessage,
   serverFieldErrors,
   type CheckoutValues,
@@ -34,17 +35,59 @@ const questions: FormQuestion[] = [
   { id: Q_NOTE, position: 2, label: 'Ghi chú', kind: 'text', required: false, options: [] },
 ];
 
-const valid: CheckoutValues = { name: 'An', phone: '0912 345 678', answers: { [Q_SIZE]: 'M', [Q_LEVEL]: OPT_1 } };
+const valid: CheckoutValues = {
+  name: 'An',
+  phone: '0912 345 678',
+  email: 'an@vidu.vn',
+  gender: 'female',
+  age: '28',
+  answers: { [Q_SIZE]: 'M', [Q_LEVEL]: OPT_1 },
+};
 
 describe('initialValues', () => {
-  it('tự điền tên; SĐT E.164 hiện dạng 0…; chưa có SĐT → rỗng', () => {
-    const form = { questions, buyer: { name: 'An', phone: '+84912345678', email: 'an@vidu.vn' } };
-    expect(initialValues(form)).toEqual({ name: 'An', phone: '0912345678', answers: {} });
-    expect(initialValues({ ...form, buyer: { ...form.buyer, name: '', phone: null } })).toEqual({
-      name: '',
-      phone: '',
+  it('đang đăng nhập: tự điền tên, email, giới tính, tuổi; SĐT E.164 hiện dạng 0…', () => {
+    const form = { questions, buyer: { name: 'An', phone: '+84912345678', email: 'an@vidu.vn', gender: 'female', age: 28 } } as const;
+    expect(initialValues({ ...form, questions })).toEqual({
+      name: 'An',
+      phone: '0912345678',
+      email: 'an@vidu.vn',
+      gender: 'female',
+      age: '28',
       answers: {},
     });
+  });
+
+  it('không đăng nhập (hoặc tài khoản chưa có Đơn nào): ô chưa có dữ liệu để trống, giới tính chưa chọn', () => {
+    const empty = { name: '', phone: null, email: '', gender: null, age: null };
+    expect(initialValues({ questions, buyer: empty })).toEqual({
+      name: '',
+      phone: '',
+      email: '',
+      gender: '',
+      age: '',
+      answers: {},
+    });
+    // Tài khoản mới: chỉ có email.
+    expect(initialValues({ questions, buyer: { ...empty, email: 'an@vidu.vn' } })).toMatchObject({
+      email: 'an@vidu.vn',
+      gender: '',
+      age: '',
+    });
+  });
+});
+
+describe('parseAge', () => {
+  it.each([
+    ['1', 1],
+    ['28', 28],
+    [' 120 ', 120],
+    ['007', 7],
+  ])('"%s" → %d', (raw, age) => {
+    expect(parseAge(raw)).toBe(age);
+  });
+
+  it.each(['', ' ', '0', '121', '999', '1000', '-5', '2.5', '2,5', 'hai mươi', '18t', '1e2'])('"%s" → null', (raw) => {
+    expect(parseAge(raw)).toBeNull();
   });
 });
 
@@ -54,18 +97,47 @@ describe('fieldErrors', () => {
   });
 
   it('mọi trường sai cùng lúc, câu báo theo loại câu hỏi; trường đầu tiên theo thứ tự màn hình', () => {
-    const errors = fieldErrors({ name: '  ', phone: '123', answers: { [Q_NOTE]: 'x'.repeat(1001) } }, questions);
+    const errors = fieldErrors(
+      { name: '  ', phone: '123', email: 'an@', gender: '', age: '0', answers: { [Q_NOTE]: 'x'.repeat(1001) } },
+      questions,
+    );
     expect(errors).toEqual({
-      name: 'Nhập tên của bạn.',
+      name: 'Nhập họ tên của bạn.',
       phone: 'Số điện thoại chưa đúng (vd. 0912 345 678).',
+      email: 'Email chưa đúng (vd. ten@example.com).',
+      gender: 'Chọn giới tính.',
+      age: 'Tuổi là số từ 1 đến 120.',
       [Q_SIZE]: 'Câu này bắt buộc.',
       [Q_LEVEL]: 'Chọn một phương án.',
       [Q_NOTE]: 'Tối đa 1.000 ký tự.',
     });
     expect(firstErrorField(errors, questions)).toBe('name');
     expect(firstErrorField({ [Q_LEVEL]: 'x', phone: 'y' }, questions)).toBe('phone');
+    // Thứ tự màn hình: Họ tên, SĐT, Email, Giới tính, Tuổi, rồi câu hỏi của BTC.
+    expect(firstErrorField({ [Q_SIZE]: 'x', age: 'y', gender: 'z', email: 'e' }, questions)).toBe('email');
+    expect(firstErrorField({ [Q_SIZE]: 'x', age: 'y', gender: 'z' }, questions)).toBe('gender');
+    expect(firstErrorField({ [Q_SIZE]: 'x', age: 'y' }, questions)).toBe('age');
     expect(firstErrorField({}, questions)).toBeNull();
+  });
+
+  it('từng ô Người mua: bỏ trống và sai dạng có câu riêng', () => {
+    expect(fieldErrors({ ...valid, name: '' }, questions)).toEqual({ name: 'Nhập họ tên của bạn.' });
+    expect(fieldErrors({ ...valid, name: 'x'.repeat(101) }, questions)).toEqual({ name: 'Họ tên tối đa 100 ký tự.' });
     expect(fieldErrors({ ...valid, phone: '' }, questions)).toEqual({ phone: 'Nhập số điện thoại.' });
+    expect(fieldErrors({ ...valid, email: '  ' }, questions)).toEqual({ email: 'Nhập email để nhận Vé.' });
+    expect(fieldErrors({ ...valid, email: 'an.vidu.vn' }, questions)).toEqual({
+      email: 'Email chưa đúng (vd. ten@example.com).',
+    });
+    // Email có khoảng trắng hai đầu, chữ hoa: hợp lệ (api chuẩn hóa).
+    expect(fieldErrors({ ...valid, email: '  An@Vidu.VN ' }, questions)).toEqual({});
+    expect(fieldErrors({ ...valid, gender: '' }, questions)).toEqual({ gender: 'Chọn giới tính.' });
+    for (const gender of ['male', 'female', 'other'] as const) {
+      expect(fieldErrors({ ...valid, gender }, questions)).toEqual({});
+    }
+    expect(fieldErrors({ ...valid, age: '' }, questions)).toEqual({ age: 'Nhập tuổi của bạn.' });
+    expect(fieldErrors({ ...valid, age: '121' }, questions)).toEqual({ age: 'Tuổi là số từ 1 đến 120.' });
+    expect(fieldErrors({ ...valid, age: '1' }, questions)).toEqual({});
+    expect(fieldErrors({ ...valid, age: '120' }, questions)).toEqual({});
   });
 
   it('khớp schema của API: form hợp lệ ở web thì body hợp lệ với orderRequestFor', () => {
@@ -77,11 +149,11 @@ describe('fieldErrors', () => {
 });
 
 describe('orderRequest', () => {
-  it('bỏ câu trả lời trống; funnelId đi kèm; không có email', () => {
+  it('bỏ câu trả lời trống; funnelId đi kèm; buyer có email, giới tính và tuổi dạng số', () => {
     const body = orderRequest({ ...valid, answers: { ...valid.answers, [Q_NOTE]: '  ' } }, [{ ticketTypeId: A, quantity: 1 }], FUNNEL);
     expect(body).toEqual({
       items: [{ ticketTypeId: A, quantity: 1 }],
-      buyer: { name: 'An', phone: '0912 345 678' },
+      buyer: { name: 'An', phone: '0912 345 678', email: 'an@vidu.vn', gender: 'female', age: 28 },
       answers: { [Q_SIZE]: 'M', [Q_LEVEL]: OPT_1 },
       funnelId: FUNNEL,
     });
@@ -106,10 +178,36 @@ describe('serverFieldErrors', () => {
     expect(result.unmatched).toEqual(['items', `answers.${A}`]);
   });
 
-  it('API báo lỗi mà web thấy hợp lệ → câu chung tại trường', () => {
-    expect(serverFieldErrors(error(['buyer.name']), valid, questions).errors).toEqual({
-      name: 'Kiểm tra lại câu trả lời này.',
+  it('buyer.email, buyer.gender, buyer.age → lỗi tại đúng ô, câu theo giá trị hiện tại', () => {
+    const result = serverFieldErrors(
+      error(['buyer.email', 'buyer.gender', 'buyer.age']),
+      { ...valid, email: 'an@', gender: '', age: '500' },
+      questions,
+    );
+    expect(result.errors).toEqual({
+      email: 'Email chưa đúng (vd. ten@example.com).',
+      gender: 'Chọn giới tính.',
+      age: 'Tuổi là số từ 1 đến 120.',
     });
+    expect(result.unmatched).toEqual([]);
+    expect(firstErrorField(result.errors, questions)).toBe('email');
+  });
+
+  it('API báo lỗi mà web thấy hợp lệ → câu chung tại trường (ô Người mua khác câu hỏi của BTC)', () => {
+    expect(
+      serverFieldErrors(error(['buyer.name', 'buyer.email', 'buyer.age', `answers.${Q_SIZE}`]), valid, questions).errors,
+    ).toEqual({
+      name: 'Kiểm tra lại ô này.',
+      email: 'Kiểm tra lại ô này.',
+      age: 'Kiểm tra lại ô này.',
+      [Q_SIZE]: 'Kiểm tra lại câu trả lời này.',
+    });
+  });
+
+  it('trường lạ dưới buyer (api mới hơn web) → unmatched, không gắn bừa vào ô nào', () => {
+    const result = serverFieldErrors(error(['buyer.address', 'buyer']), valid, questions);
+    expect(result.errors).toEqual({});
+    expect(result.unmatched).toEqual(['buyer.address', 'buyer']);
   });
 });
 

@@ -144,7 +144,7 @@ async function place(
   const buyer = options.buyer ?? (await signUp(h));
   if (options.link === false) fake.merchant(MAIN.clientId).linkReplies = [{ code: '1006' }];
   const items = [{ ticketTypeId: sale.tiers[options.tier ?? 0]!.id, quantity: options.quantity ?? 1 }];
-  const extra = options.name ? { buyer: { name: options.name, phone: '0912 345 678' } } : {};
+  const extra = options.name ? { buyer: { name: options.name, phone: '0912 345 678', gender: 'male', age: 30 } } : {};
   const res = await postOrder(h, buyer, sale.event.slug, orderBody(items, extra));
   expect(res.status, JSON.stringify(res.body)).toBe(201);
   const order = parseOrder(res.body);

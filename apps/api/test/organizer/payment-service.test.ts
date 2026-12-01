@@ -180,10 +180,6 @@ const errorOf = (res: Response) => ErrorResponse.parse(res.body).error;
 async function newOrg(name: string, credential: TingeeCredential = MAIN, account: FakeAccount = mainAccount): Promise<Org> {
   const org = await paidReadyOrg(h, { name, credential, payout: payoutOf(account) });
   created.push(org.orgId);
-  // Duyệt Closed Beta (trong `paidReadyOrg`) phát `org_status_changed` (Story 7.4): bỏ tín hiệu lúc dựng để mỗi test chỉ
-  // đếm tín hiệu của chính nó.
-  await expect.poll(() => statusSignalsOf(org.orgId).length).toBe(1);
-  for (let i = notified.length - 1; i >= 0; i--) if (notified[i]!.organizationId === org.orgId) notified.splice(i, 1);
   return org;
 }
 
@@ -1338,14 +1334,10 @@ describe('cấu hình', () => {
 });
 
 describe('notices', () => {
-  it('BTC suspended: Owner và Admin thấy đúng một mã theo lý do, sau CLOSED_BETA_REVOKED, trước PAYOUT_ACCOUNT_NOT_LINKED; mã Token kèm tingeePortalUrl', async () => {
+  it('BTC suspended: Owner và Admin thấy đúng một mã theo lý do, trước PAYOUT_ACCOUNT_NOT_LINKED; mã Token kèm tingeePortalUrl', async () => {
     const org = await newOrg('CLB Cờ tướng');
     const admin = await addAdmin(org);
     await suspendVia(org, '1033');
-    await h.http
-      .post(`/v1/admin/organizations/${org.orgId}/closed-beta/revoke`)
-      .set('cookie', platformAdmin.cookie)
-      .expect(204);
     await h.db.orm.execute(
       sql`UPDATE payout_accounts SET is_default = false, retired_at = now() WHERE organization_id = ${org.orgId}`,
     );
@@ -1364,8 +1356,8 @@ describe('notices', () => {
       for (const cookie of [org.owner.cookie, admin.cookie]) {
         const res = await h.http.get(`/v1/orgs/${org.orgId}/notices`).set('cookie', cookie).expect(200);
         const notices = StatusNoticeList.parse(res.body);
-        expect(notices.map((n) => n.code), reason).toEqual(['CLOSED_BETA_REVOKED', code, 'PAYOUT_ACCOUNT_NOT_LINKED']);
-        const notice = notices[1]!;
+        expect(notices.map((n) => n.code), reason).toEqual([code, 'PAYOUT_ACCOUNT_NOT_LINKED']);
+        const notice = notices[0]!;
         expect(notice).toMatchObject({
           severity: 'danger',
           blocking: true,

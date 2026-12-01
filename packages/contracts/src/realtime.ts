@@ -25,7 +25,7 @@ import { z } from 'zod';
  * - `org_status_changed`: thành viên BTC → `notices`, vai trò. Tín hiệu cấp BTC: `id` = `organizationId`, không có
  *   `eventId`. Phát trong cùng `tx` với: cờ dịch vụ thanh toán (Story 4.2: bật, đổi lý do hoặc tắt), cảnh báo Token
  *   (Story 4.5-b: vượt ngưỡng, về trên ngưỡng, Owner tắt cảnh báo), kết nối Google Sheets (Story 6.6: chuyển
- *   `auth_revoked`, kết nối lại), duyệt/thu hồi Closed Beta, liên kết/hủy liên kết/đặt mặc định tài khoản nhận tiền, đổi
+ *   `auth_revoked`, kết nối lại), liên kết/hủy liên kết/đặt mặc định tài khoản nhận tiền, đổi
  *   key Tingee và khóa/mở khóa Sự kiện hoặc BTC (Story 7.4).
  */
 export const RealtimeTopic = {

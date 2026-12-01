@@ -47,7 +47,6 @@ import {
 } from '@/lib/admin/moderation';
 import { messageOf } from '@/lib/api/message-of';
 import { hasErrorCode } from '@/lib/auth/api';
-import { isTotpRequired } from '@/lib/auth/totp';
 import { newFunnelId } from '@/lib/event/funnel';
 
 import { AdminLoading, isAdminGateError, useAdminGate } from '../../admin-gate';
@@ -193,12 +192,12 @@ function BackLink() {
  * bị khóa), "Mở khóa Sự kiện"/"Mở khóa BTC" (chỉ khi đối tượng đang bị khóa), "Đánh dấu đã xử lý" (chỉ khi còn báo cáo
  * mở). "Quay lại" về tab "Báo cáo" của `/admin`.
  *
- * Cổng quyền như tab Closed Beta (`useAdminGate`; `401` → đăng nhập rồi quay về trang này). Sự kiện nháp hay id sai
+ * Cổng quyền như trang `/admin` (`useAdminGate`; `401` → đăng nhập rồi quay về trang này). Sự kiện nháp hay id sai
  * (`404 EVENT_NOT_FOUND`) → `empty-state` "Không tìm thấy Sự kiện này." + link về tab "Báo cáo".
  *
- * Mỗi lần mở `Dialog` sinh một `Idempotency-Key` mang trong biến của mutation: `Providers` phát lại sau step-up với cùng
- * biến, "Thử lại" sau lỗi mạng/5xx dùng lại khóa đó; thành công hoặc lỗi đã chốt (`404`, `400`: toast + tải lại chi tiết
- * và danh sách) thì bỏ khóa. Lỗi chặn trang (mạng không được phép, mất cờ, chưa bật 2FA, hết phiên) → đóng `Dialog`, tải
+ * Mỗi lần mở `Dialog` sinh một `Idempotency-Key` mang trong biến của mutation: "Thử lại" sau lỗi mạng/5xx dùng lại
+ * khóa đó; thành công hoặc lỗi đã chốt (`404`, `400`: toast + tải lại chi tiết
+ * và danh sách) thì bỏ khóa. Lỗi chặn trang (mạng không được phép, mất cờ, hết phiên) → đóng `Dialog`, tải
  * lại để trang chuyển sang trạng thái chặn. Xong một thao tác thì focus về tiêu đề trang (nút vừa bấm có thể biến mất).
  */
 export function EventReportDetail({ eventId }: { eventId: string }) {
@@ -232,8 +231,8 @@ export function EventReportDetail({ eventId }: { eventId: string }) {
   };
 
   const handleError = (error: unknown) => {
-    // Step-up / đồng ý: `Providers` xử lý (step-up phát lại đúng mutation, cùng khóa); `Dialog` giữ mở.
-    if (isTotpRequired(error) || hasErrorCode(error, ErrorCode.CONSENT_REQUIRED)) return;
+    // Đồng ý NĐ 13: `Providers` chuyển sang màn đồng ý.
+    if (hasErrorCode(error, ErrorCode.CONSENT_REQUIRED)) return;
     if (isAdminGateError(error)) {
       settle();
       refresh();
@@ -249,7 +248,6 @@ export function EventReportDetail({ eventId }: { eventId: string }) {
     setFailure(messageOf(error));
   };
 
-  // Xử lý kết quả trên `useMutation` (không trong `mutate(…, {})`): lần phát lại sau step-up cũng chạy các callback này.
   const moderate = useMutation({
     mutationFn: ({ key, request }: { key: string; request: ModerationRequest }) => postModeration(request, key),
     onSuccess: (_status, { request }) => {

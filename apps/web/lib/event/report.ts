@@ -108,7 +108,7 @@ export interface ReportSubmitError {
   retry: boolean;
 }
 
-/** Lỗi gửi còn lại sau khi trang đã xử lý 401, 2FA, đồng ý, Sự kiện không có và lỗi tại trường. */
+/** Lỗi gửi còn lại sau khi trang đã xử lý 401, đồng ý, Sự kiện không có và lỗi tại trường. */
 export function reportSubmitError(error: unknown): ReportSubmitError {
   if (hasErrorCode(error, ErrorCode.EVENT_REPORT_RATE_LIMITED)) {
     return { message: reportRateLimitedMessage(error), retry: false };

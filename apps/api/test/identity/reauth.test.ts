@@ -7,31 +7,18 @@ import {
   REAUTH_TTL_SECONDS,
   ReauthEmailCodeResponse,
   ReauthGrant,
-  TOTP_MAX_FAILURES,
 } from '@tickee/contracts';
 import { sql } from 'drizzle-orm';
 import type { Response } from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { consumeReauth } from '../../src/modules/identity/index.js';
 import { OtpRateLimiter } from '../../src/modules/identity/otp-rate-limit.js';
-import { TotpStore } from '../../src/modules/identity/totp-store.js';
 import { AppError } from '../../src/platform/http/index.js';
-import {
-  createHarness,
-  enrollTotp,
-  reauthToken,
-  signIn,
-  signUp,
-  signUpWithTotp,
-  totpCode,
-  wrongTotpCode,
-  type Harness,
-} from './harness.js';
+import { createHarness, reauthToken, signIn, signUp, type Harness } from './harness.js';
 
 /*
- * Xác nhận lại trước thao tác nhạy cảm (Story 2.13-a), phần `identity`: TOTP (đã bật 2FA) hoặc mã qua email (chưa bật)
- * → một lần xác nhận gắn user + session, hết hạn sau 5 phút, dùng một lần (`consumeReauth` trong transaction của thao
- * tác). Phần thao tác (đặt mặc định, hủy liên kết) ở `test/organizer/payout-account.test.ts`.
+ * Xác nhận lại trước thao tác nhạy cảm (Story 2.13-a), phần `identity`: mã 6 số gửi qua email → một lần xác nhận gắn
+ * user + session, hết hạn sau 5 phút, dùng một lần (`consumeReauth` trong transaction của thao tác). Phần thao tác (đặt mặc định, hủy liên kết) ở `test/organizer/payout-account.test.ts`.
  */
 
 let h: Harness;
@@ -114,86 +101,8 @@ async function verifyFailures(email: string): Promise<number> {
   return rows.length;
 }
 
-describe('xác nhận bằng TOTP (đã bật 2FA)', () => {
-  it('mã đúng → 200 {reauthToken, expiresAt +5 phút}, no-store; DB chỉ giữ hash, gắn user + session hiện tại', async () => {
-    const user = await signUpWithTotp(h);
-    const before = Date.now();
-    const res = await confirm(user.cookie, totpCode(user.manualKey));
-    expect(res.status, res.text).toBe(200);
-    expect(res.headers['cache-control']).toBe('no-store');
-    const grant = ReauthGrant.parse(res.body);
-    expect(grant.reauthToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    const expiresIn = new Date(grant.expiresAt).getTime() - before;
-    expect(expiresIn).toBeGreaterThan((REAUTH_TTL_SECONDS - 10) * 1000);
-    expect(expiresIn).toBeLessThanOrEqual((REAUTH_TTL_SECONDS + 10) * 1000);
-
-    const row = await grantRow(grant.reauthToken);
-    expect(row).toMatchObject({ user_id: user.userId, session_id: await sessionIdOf(user.cookie), used_at: null });
-    expect(row!.expires_at.toISOString()).toBe(grant.expiresAt);
-    const dump = JSON.stringify((await h.db.pool.query('SELECT * FROM reauth_grants WHERE user_id = $1', [user.userId])).rows);
-    expect(dump).not.toContain(grant.reauthToken);
-    // Không động tới `step_up_at` hay bảng mã email.
-    expect(await codeRow(user.userId)).toBeUndefined();
-  });
-
-  it('mã sai → TOTP_INVALID; dùng chung bộ đếm với step-up: đủ ngưỡng → TOTP_LOCKED, kể cả mã đúng', async () => {
-    const user = await signUpWithTotp(h);
-    const wrong = wrongTotpCode(user.manualKey);
-    for (let i = 1; i < TOTP_MAX_FAILURES; i++) {
-      const error = expectError(await confirm(user.cookie, wrong), 400, 'TOTP_INVALID');
-      expect(error.details).toEqual({ remainingAttempts: TOTP_MAX_FAILURES - i });
-    }
-    // Lần sai cuối qua step-up: cùng một bộ đếm.
-    expectError(
-      await h.http.post('/v1/identity/totp/step-up').set('cookie', user.cookie).send({ code: wrong }),
-      429,
-      'TOTP_LOCKED',
-    );
-    expectError(await confirm(user.cookie, totpCode(user.manualKey)), 429, 'TOTP_LOCKED');
-    expect((await h.db.pool.query('SELECT 1 FROM reauth_grants WHERE user_id = $1', [user.userId])).rows).toEqual([]);
-  });
-
-  it('không nhận mã khôi phục; xin mã email → 409 REAUTH_METHOD_MISMATCH {method: totp}, không gửi email', async () => {
-    const user = await signUp(h);
-    const { recoveryCodes } = await enrollTotp(h, user);
-    expectError(await confirm(user.cookie, recoveryCodes[0]), 400, 'VALIDATION_FAILED');
-
-    const sent = h.email.sent.length;
-    const error = expectError(await sendCode(user.cookie), 409, 'REAUTH_METHOD_MISMATCH');
-    expect(error.details).toEqual({ method: 'totp' });
-    expect(h.email.sent).toHaveLength(sent);
-    expect(await codeRow(user.userId)).toBeUndefined();
-  });
-
-  it('2FA bị tắt giữa lúc kiểm và lúc xác minh (plugin báo chưa đăng ký) → 409 REAUTH_METHOD_MISMATCH {method: email_otp}, không tính lần sai', async () => {
-    const user = await signUpWithTotp(h);
-    const verify = vi.spyOn(h.app.get(TotpStore), 'verify').mockResolvedValueOnce({ status: 'not_started' });
-    try {
-      const error = expectError(await confirm(user.cookie, totpCode(user.manualKey)), 409, 'REAUTH_METHOD_MISMATCH');
-      expect(error.details).toEqual({ method: 'email_otp' });
-    } finally {
-      verify.mockRestore();
-    }
-    const { rows } = await h.db.pool.query<{ failed_count: number }>(
-      'SELECT failed_count FROM totp_verify_failures WHERE user_id = $1',
-      [user.userId],
-    );
-    expect(rows[0]?.failed_count ?? 0).toBe(0);
-    expect((await h.db.pool.query('SELECT 1 FROM reauth_grants WHERE user_id = $1', [user.userId])).rows).toEqual([]);
-  });
-
-  it('session chưa qua lớp hai → TOTP_REQUIRED (guard), không cấp gì; chưa đăng nhập → 401', async () => {
-    const user = await signUpWithTotp(h);
-    const fresh = await signIn(h, user.email);
-    expectError(await confirm(fresh, totpCode(user.manualKey)), 403, 'TOTP_REQUIRED');
-    expectError(await sendCode(fresh), 403, 'TOTP_REQUIRED');
-    expectError(await h.http.post('/v1/identity/reauth').send({ code: '123456' }), 401, 'UNAUTHENTICATED');
-    expectError(await h.http.post('/v1/identity/reauth/email-code'), 401, 'UNAUTHENTICATED');
-  });
-});
-
-describe('xác nhận bằng mã email (chưa bật 2FA)', () => {
-  it('gửi mã → email "Mã xác nhận" 6 số, hết hạn 5 phút, DB chỉ giữ hash; nhập đúng → token, mã bị xóa (không dùng lại được)', async () => {
+describe('xác nhận bằng mã email', () => {
+  it('gửi mã → email "Mã xác nhận" 6 số, hết hạn 5 phút, DB chỉ giữ hash; nhập đúng → 200 {reauthToken, expiresAt +5 phút}, no-store, gắn user + session hiện tại, mã bị xóa (không dùng lại được)', async () => {
     const user = await signUp(h);
     const before = Date.now();
     const sent = await sendCodeOk(user.cookie);
@@ -204,6 +113,7 @@ describe('xác nhận bằng mã email (chưa bật 2FA)', () => {
     expect(message.subject).toBe('Mã xác nhận Tickee của bạn');
     expect(message.text).toContain('Mã xác nhận của bạn là:');
     expect(message.text).toContain('5 phút');
+    expect(message.text).not.toMatch(/hai lớp/i);
     const code = h.email.lastCodeFor(user.email);
     expect(message.html).toContain(code);
 
@@ -214,14 +124,26 @@ describe('xác nhận bằng mã email (chưa bật 2FA)', () => {
     expect(expiresIn).toBeGreaterThan((REAUTH_TTL_SECONDS - 10) * 1000);
     expect(expiresIn).toBeLessThanOrEqual((REAUTH_TTL_SECONDS + 10) * 1000);
 
+    const confirmedAt = Date.now();
     const res = await confirm(user.cookie, code);
     expect(res.status, res.text).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    // Xác nhận lại không xoay session: không đặt cookie mới.
+    expect(res.headers['set-cookie']).toBeUndefined();
     const grant = ReauthGrant.parse(res.body);
-    expect(await grantRow(grant.reauthToken)).toMatchObject({
+    expect(grant.reauthToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const grantExpiresIn = new Date(grant.expiresAt).getTime() - confirmedAt;
+    expect(grantExpiresIn).toBeGreaterThan((REAUTH_TTL_SECONDS - 10) * 1000);
+    expect(grantExpiresIn).toBeLessThanOrEqual((REAUTH_TTL_SECONDS + 10) * 1000);
+    const granted = await grantRow(grant.reauthToken);
+    expect(granted).toMatchObject({
       user_id: user.userId,
       session_id: await sessionIdOf(user.cookie),
       used_at: null,
     });
+    expect(granted!.expires_at.toISOString()).toBe(grant.expiresAt);
+    const dump = JSON.stringify((await h.db.pool.query('SELECT * FROM reauth_grants WHERE user_id = $1', [user.userId])).rows);
+    expect(dump).not.toContain(grant.reauthToken);
     expect(await codeRow(user.userId)).toBeUndefined();
     expectError(await confirm(user.cookie, code), 400, 'OTP_ATTEMPTS_EXCEEDED');
   });
@@ -309,12 +231,11 @@ describe('xác nhận bằng mã email (chưa bật 2FA)', () => {
     expect((await codeRow(user.userId))?.attempts).toBe(0);
   });
 
-  it('bật 2FA sau khi xin mã email → nhập mã email bị coi là TOTP sai', async () => {
-    const user = await signUp(h);
-    await sendCodeOk(user.cookie);
-    const code = h.email.lastCodeFor(user.email);
-    const { manualKey } = await enrollTotp(h, user);
-    if (code !== totpCode(manualKey)) expectError(await confirm(user.cookie, code), 400, 'TOTP_INVALID');
+  it('chưa đăng nhập → 401, không gửi email', async () => {
+    const sent = h.email.sent.length;
+    expectError(await h.http.post('/v1/identity/reauth').send({ code: '123456' }), 401, 'UNAUTHENTICATED');
+    expectError(await h.http.post('/v1/identity/reauth/email-code'), 401, 'UNAUTHENTICATED');
+    expect(h.email.sent).toHaveLength(sent);
   });
 });
 
@@ -342,18 +263,18 @@ describe('tiêu lần xác nhận (consumeReauth)', () => {
     expect(await consume(user.userId, sessionId, token)).toBe('ok');
   });
 
-  it('thiếu token, token lạ, hết hạn, session khác, user khác → REAUTH_REQUIRED; method theo tài khoản', async () => {
-    const user = await signUpWithTotp(h);
+  it('thiếu token, token lạ, hết hạn, session khác, user khác → REAUTH_REQUIRED {method: email_otp}', async () => {
+    const user = await signUp(h);
     const token = await reauthToken(h, user);
     const sessionId = await sessionIdOf(user.cookie);
     const other = await signUp(h);
 
-    expect(await consume(user.userId, sessionId, undefined)).toBe('REAUTH_REQUIRED:totp');
-    expect(await consume(user.userId, sessionId, '')).toBe('REAUTH_REQUIRED:totp');
-    expect(await consume(user.userId, sessionId, 'khong-phai-token')).toBe('REAUTH_REQUIRED:totp');
+    expect(await consume(user.userId, sessionId, undefined)).toBe('REAUTH_REQUIRED:email_otp');
+    expect(await consume(user.userId, sessionId, '')).toBe('REAUTH_REQUIRED:email_otp');
+    expect(await consume(user.userId, sessionId, 'khong-phai-token')).toBe('REAUTH_REQUIRED:email_otp');
     // Session khác của cùng tài khoản (đăng nhập ở máy khác) không dùng được token của session này.
     const secondSession = await sessionIdOf(await signIn(h, user.email));
-    expect(await consume(user.userId, secondSession, token)).toBe('REAUTH_REQUIRED:totp');
+    expect(await consume(user.userId, secondSession, token)).toBe('REAUTH_REQUIRED:email_otp');
     // Tài khoản khác (kể cả cùng session id) không dùng được.
     expect(await consume(other.userId, sessionId, token)).toBe('REAUTH_REQUIRED:email_otp');
     expect((await grantRow(token))?.used_at).toBeNull();
@@ -362,7 +283,7 @@ describe('tiêu lần xác nhận (consumeReauth)', () => {
     await h.db.pool.query(`UPDATE reauth_grants SET expires_at = now() - interval '1 second' WHERE token_hash = $1`, [
       sha256(token),
     ]);
-    expect(await consume(user.userId, sessionId, token)).toBe('REAUTH_REQUIRED:totp');
+    expect(await consume(user.userId, sessionId, token)).toBe('REAUTH_REQUIRED:email_otp');
   });
 
   it('hai thao tác song song cùng token: đúng một lần tiêu được', async () => {

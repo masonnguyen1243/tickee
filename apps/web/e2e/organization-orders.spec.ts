@@ -1,0 +1,607 @@
+import type { Page } from '@playwright/test';
+
+import { expect, test } from './fixtures';
+import { apiError, me, mockIdentityApi, type Call, type Reply } from './identity-mock';
+import { mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
+
+/*
+ * Mục "Đơn hàng" cấp BTC `/btc/:id/don-hang` với API giả (`GET /orgs/:id/orders?status=&eventId=&q=&cursor=`): bảng (từ
+ * md) / thẻ (dưới md), chip trạng thái, ô chọn Sự kiện và ô tìm ghi bộ lọc lên URL (`?trangThai=…&suKien=…&tim=…`) và
+ * vào query của api, "Bỏ lọc", phân trang bằng cursor, `Sheet` chi tiết đọc route chi tiết của đúng Sự kiện của Đơn,
+ * empty-state, lỗi tải. API giả lọc như api thật (trạng thái, Sự kiện, mã Đơn/email/SĐT khớp đầy đủ, cursor). Giờ theo
+ * giờ Việt Nam: trình duyệt chạy múi giờ New York.
+ */
+
+test.use({ timezoneId: 'America/New_York' });
+
+const CONSENTED = '2026-10-29T01:02:03.000Z';
+const ORG_NAME = 'CLB Cầu lông Ba Đình';
+const base = `/btc/${ORG_ID}`;
+const ordersPage = `${base}/don-hang`;
+const ordersApi = `/orgs/${ORG_ID}/orders`;
+const DESKTOP = { width: 1280, height: 900 };
+/** "Bây giờ" của các ca cần nhãn giờ cố định: 12/11/2026 10:04 giờ Việt Nam. */
+const NOW = new Date('2026-11-12T10:04:00+07:00');
+
+const EVENT_A = '019a3b2c-0901-7abc-8def-0123456789ab';
+const EVENT_B = '019a3b2c-0902-7abc-8def-0123456789ab';
+const EVENT_A_NAME = 'Giải cầu lông Ba Đình 2026';
+const EVENT_B_NAME = 'Giao lưu cầu lông mùa đông';
+
+const eventSummary = (id: string, name: string) => ({
+  id,
+  slug: `su-kien-${id.slice(4, 8)}`,
+  name,
+  status: 'published',
+  startsAt: '2099-11-16T07:00:00+07:00',
+  endsAt: '2099-11-16T17:00:00+07:00',
+  effectiveEndAt: '2099-11-16T23:59:59+07:00',
+  imageUrl: null,
+});
+
+type Row = {
+  code: string;
+  buyerName: string;
+  buyerEmail: string;
+  buyerPhone: string;
+  items: { ticketTypeName: string; quantity: number }[];
+  totalAmount: number;
+  paidAmount: number | null;
+  status: string;
+  createdAt: string;
+  paidAt: string | null;
+  review: { type: string; receivedAmount: number | null } | null;
+  eventId: string;
+  eventName: string;
+};
+
+const row = (patch: Partial<Row> & Pick<Row, 'code' | 'buyerName'>): Row => ({
+  buyerEmail: 'nguoi-mua@vidu.vn',
+  buyerPhone: '+84900000001',
+  items: [{ ticketTypeName: 'VIP', quantity: 1 }],
+  totalAmount: 300_000,
+  paidAmount: null,
+  status: 'pending',
+  createdAt: '2026-11-12T07:00:00+07:00',
+  paidAt: null,
+  review: null,
+  eventId: EVENT_A,
+  eventName: EVENT_A_NAME,
+  ...patch,
+});
+
+/** Đơn của hai Sự kiện, mọi trạng thái, mới nhất trước (như api trả). */
+const ORDERS: Row[] = [
+  row({
+    code: 'TK8F3Q2AXM',
+    buyerName: 'Nguyễn Văn Minh',
+    buyerEmail: 'minh.nguyen@vidu.vn',
+    buyerPhone: '+84912345678',
+    items: [
+      { ticketTypeName: 'VIP', quantity: 2 },
+      { ticketTypeName: 'Thường', quantity: 1 },
+    ],
+    totalAmount: 700_000,
+    paidAmount: 700_000,
+    status: 'paid',
+    createdAt: '2026-11-12T08:12:00+07:00',
+    paidAt: '2026-11-12T08:13:00+07:00',
+  }),
+  row({
+    code: 'TK5R8W1CAB',
+    buyerName: 'Phạm Thu Hà',
+    buyerEmail: 'ha.pham@vidu.vn',
+    createdAt: '2026-11-12T07:58:00+07:00',
+    eventId: EVENT_B,
+    eventName: EVENT_B_NAME,
+  }),
+  row({
+    code: 'TK7M2P9XAB',
+    buyerName: 'Đỗ Thị Lan',
+    buyerEmail: 'lan.do@vidu.vn',
+    buyerPhone: '+84987654321',
+    items: [{ ticketTypeName: 'Thường', quantity: 2 }],
+    totalAmount: 200_000,
+    paidAmount: 200_000,
+    status: 'paid',
+    createdAt: '2026-11-12T07:40:00+07:00',
+    paidAt: '2026-11-12T07:41:00+07:00',
+    eventId: EVENT_B,
+    eventName: EVENT_B_NAME,
+  }),
+  row({
+    code: 'TK9B2X7EAB',
+    buyerName: 'Trần Quốc Bảo',
+    paidAmount: 300_000,
+    status: 'paid',
+    createdAt: '2026-11-12T07:31:00+07:00',
+    paidAt: '2026-11-12T07:32:00+07:00',
+    review: { type: 'duplicate_payment', receivedAmount: 300_000 },
+  }),
+  row({ code: 'TK1Q4Z8HAB', buyerName: 'Võ Minh Thư', status: 'cancelled', createdAt: '2026-11-11T22:10:00+07:00' }),
+];
+
+/** Chi tiết của một Đơn (route chi tiết của Sự kiện): bỏ hai trường chỉ có ở danh sách cấp BTC. */
+const detailOf = ({ eventId: _eventId, eventName: _eventName, ...order }: Row) => ({
+  ...order,
+  // Đơn tạo trước khi Checkout hỏi giới tính và tuổi.
+  buyerGender: null,
+  buyerAge: null,
+  paidSource: order.status === 'paid' ? 'ipn' : null,
+  cancelReason: null,
+  answers: [],
+  tickets:
+    order.status === 'paid'
+      ? [
+          {
+            seq: 1,
+            orderTicketCount: 1,
+            ticketTypeName: order.items[0]!.ticketTypeName,
+            holderName: order.buyerName,
+            status: 'valid',
+            cancelReason: null,
+            checkedInAt: null,
+          },
+        ]
+      : [],
+  history: [{ kind: 'created', at: order.createdAt }],
+});
+
+/** Như `parseOrderSearch` của api, đủ cho dữ liệu giả: mã Đơn viết hoa, email chữ thường, SĐT E.164. */
+function matches(r: Row, q: string): boolean {
+  const s = q.trim();
+  const digits = s.replace(/[\s.()-]+/g, '');
+  const phone = digits.startsWith('0') ? `+84${digits.slice(1)}` : digits;
+  return r.code === s.toUpperCase() || r.buyerEmail === s.toLowerCase() || r.buyerPhone === phone;
+}
+
+type State = {
+  orders: Row[];
+  /** Số Đơn mỗi trang của API giả (cursor `c<vị trí>`). */
+  pageSize: number;
+  /** Query của từng lần tải danh sách, theo thứ tự. */
+  listQueries: URLSearchParams[];
+  /** Số lần tải danh sách kế tiếp trả `failReply`. */
+  fail: number;
+  failReply: Reply;
+};
+
+async function openApi(
+  page: Page,
+  { role = 'owner', ...initial }: Partial<State> & { role?: 'owner' | 'admin' } = {},
+): Promise<{ state: State; calls: Call[] }> {
+  const state: State = {
+    orders: ORDERS,
+    pageSize: 50,
+    listQueries: [],
+    fail: 0,
+    failReply: apiError(500, 'INTERNAL_ERROR'),
+    ...initial,
+  };
+  await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED) });
+  const calls = await mockOrganizerApi(page, {
+    [`GET /orgs/${ORG_ID}`]: () => organization({ role, name: ORG_NAME }),
+    'GET /me/memberships': () => ({ status: 200, body: [{ organizationId: ORG_ID, name: ORG_NAME, role }] }),
+    [`GET /orgs/${ORG_ID}/events`]: () => ({
+      status: 200,
+      body: [eventSummary(EVENT_A, EVENT_A_NAME), eventSummary(EVENT_B, EVENT_B_NAME)],
+    }),
+    [`GET ${ordersApi}`]: (request) => {
+      const params = new URL(request.url()).searchParams;
+      state.listQueries.push(params);
+      if (state.fail > 0) {
+        state.fail -= 1;
+        return state.failReply;
+      }
+      const status = params.get('status');
+      const eventId = params.get('eventId');
+      const q = params.get('q');
+      const rows = state.orders.filter(
+        (r) => (!status || r.status === status) && (!eventId || r.eventId === eventId) && (!q || matches(r, q)),
+      );
+      const start = Number(params.get('cursor')?.slice(1) ?? 0);
+      const end = start + state.pageSize;
+      return { status: 200, body: { orders: rows.slice(start, end), nextCursor: end < rows.length ? `c${end}` : null } };
+    },
+    // Chi tiết chỉ có ở route của đúng Sự kiện của Đơn; Sự kiện khác → mặc định 404 `ORDER_NOT_FOUND`.
+    ...Object.fromEntries(
+      ORDERS.map((o) => [
+        `GET /orgs/${ORG_ID}/events/${o.eventId}/orders/${o.code}`,
+        () => ({ status: 200, body: detailOf(o) }),
+      ]),
+    ),
+  });
+  return { state, calls };
+}
+
+const lastQuery = (state: State) => state.listQueries.at(-1)!;
+const search = (page: Page) => new URL(page.url()).searchParams;
+const table = (page: Page) => page.locator('[data-slot="organization-orders-table"]');
+const rows = (page: Page) => page.locator('[data-slot="organization-order-row"]');
+const list = (page: Page) => page.locator('[data-slot="organization-orders-list"]');
+const cards = (page: Page) => page.locator('[data-slot="organization-order-card"]');
+const chips = (page: Page) => page.getByRole('group', { name: 'Lọc theo trạng thái' });
+const chip = (page: Page, name: string) => chips(page).getByRole('button', { name, exact: true });
+const eventSelect = (page: Page) => page.locator('[data-slot="order-event-filter"] select');
+const searchBox = (page: Page) => page.getByLabel('Tìm Đơn');
+const searchError = (page: Page) => page.locator('[data-slot="order-search"] [role="alert"]');
+const pager = (page: Page) => page.locator('[data-slot="organization-orders-pager"]');
+const codes = (page: Page) =>
+  page.locator('[data-slot="organization-order-open"]').evaluateAll((els) => els.map((el) => el.getAttribute('data-order-code')));
+const detailCalls = (calls: Call[]) => calls.filter((c) => /\/events\/[^/]+\/orders\/[^/]+$/.test(c.path)).map((c) => c.path);
+const horizontalOverflow = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+test.describe('bảng và thẻ', () => {
+  test('từ md: bảng Mã Đơn · Người mua · Sự kiện · Vé · Số tiền · Trạng thái · Thời gian; chip "Tất cả" bật; không thẻ, không phân trang', async ({
+    page,
+  }) => {
+    await page.setViewportSize(DESKTOP);
+    await page.clock.install({ time: NOW });
+    const { state } = await openApi(page);
+    await page.goto(ordersPage);
+
+    await expect(page.getByRole('heading', { level: 1, name: 'Đơn hàng', exact: true })).toBeVisible();
+    await expect(page.locator('[data-slot="dashboard-sidebar"]').getByRole('link', { name: 'Đơn hàng' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    await expect(table(page)).toBeVisible();
+    await expect(list(page)).toBeHidden();
+    await expect(table(page).getByRole('columnheader')).toHaveText([
+      'Mã Đơn',
+      'Người mua',
+      'Sự kiện · Vé',
+      'Số tiền',
+      'Trạng thái',
+      'Thời gian',
+    ]);
+    await expect(rows(page)).toHaveCount(5);
+    expect(await codes(page)).toEqual(ORDERS.map((o) => o.code));
+
+    const first = rows(page).nth(0).getByRole('cell');
+    await expect(first.nth(0)).toHaveText('TK8F3Q2AXM');
+    await expect(first.nth(0).getByRole('button')).toHaveClass(/font-mono/);
+    await expect(first.nth(1)).toHaveText('Nguyễn Văn Minhminh.nguyen@vidu.vn0912 345 678');
+    await expect(first.nth(2)).toHaveText(`${EVENT_A_NAME}2 × VIP, 1 × Thường`);
+    await expect(first.nth(3)).toHaveText('700.000đ');
+    await expect(first.nth(3)).toHaveClass(/text-right/);
+    await expect(first.nth(4).locator('[data-slot="status-badge"]')).toHaveText('Đã thanh toán');
+    await expect(first.nth(5)).toHaveText('Tạo 08:12Thanh toán 08:13');
+    // Đơn của Sự kiện khác nằm chung danh sách, nêu tên Sự kiện của nó.
+    await expect(rows(page).nth(1).getByRole('cell').nth(2)).toHaveText(`${EVENT_B_NAME}1 × VIP`);
+    await expect(rows(page).nth(1).locator('[data-slot="status-badge"]')).toHaveText('Chờ thanh toán');
+    // Đơn đã thanh toán còn mục trả trùng: badge "Đã thanh toán" kèm dòng loại.
+    await expect(rows(page).nth(3).getByRole('cell').nth(4)).toHaveText('Đã thanh toánThanh toán trùng');
+    await expect(rows(page).nth(4).locator('[data-slot="status-badge"]')).toHaveText('Đã hủy');
+    await expect(rows(page).nth(4).getByRole('cell').nth(5)).toHaveText('Tạo 11/11 · 22:10');
+
+    await expect(page.locator('[data-slot="order-filter-chip"]')).toHaveText([
+      'Tất cả',
+      'Đã thanh toán',
+      'Chờ thanh toán',
+      'Đã hủy',
+      'Đã hoàn tay',
+    ]);
+    await expect(chip(page, 'Tất cả')).toHaveAttribute('aria-pressed', 'true');
+    await expect(eventSelect(page).locator('option')).toHaveText(['Tất cả Sự kiện', EVENT_A_NAME, EVENT_B_NAME]);
+    await expect(eventSelect(page)).toHaveValue('');
+    expect(lastQuery(state).toString()).toBe('');
+    await expect(pager(page)).toHaveCount(0);
+  });
+
+  test('dưới md: thẻ (Người mua, Sự kiện, mã Đơn · Vé, email, SĐT · giờ, tiền, trạng thái), không bảng', async ({ page }) => {
+    await page.clock.install({ time: NOW });
+    await openApi(page);
+    await page.goto(ordersPage);
+
+    await expect(list(page)).toBeVisible();
+    await expect(table(page)).toBeHidden();
+    await expect(cards(page)).toHaveCount(5);
+    const card = cards(page).nth(0);
+    await expect(card).toHaveAttribute('data-order-code', 'TK8F3Q2AXM');
+    await expect(card).toContainText('Nguyễn Văn Minh');
+    await expect(card).toContainText(EVENT_A_NAME);
+    await expect(card).toContainText('TK8F3Q2AXM · 2 × VIP, 1 × Thường');
+    await expect(card).toContainText('minh.nguyen@vidu.vn');
+    await expect(card).toContainText('0912 345 678 · Tạo 08:12 · Thanh toán 08:13');
+    await expect(card).toContainText('700.000đ');
+    await expect(card.locator('[data-slot="status-badge"]')).toHaveText('Đã thanh toán');
+    await expect(cards(page).nth(1)).toContainText(EVENT_B_NAME);
+    await expect(cards(page).nth(3)).toContainText('Thanh toán trùng');
+  });
+});
+
+test.describe('bộ lọc trên URL và trong query của api', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize(DESKTOP);
+  });
+
+  test('chip trạng thái: ?trangThai=<slug> và status=<mã>; "Tất cả" bỏ tham số; không tải lại trang', async ({ page }) => {
+    const { state } = await openApi(page);
+    await page.goto(ordersPage);
+    await expect(rows(page)).toHaveCount(5);
+    await page.evaluate(() => {
+      (window as unknown as { __mark?: boolean }).__mark = true;
+    });
+
+    await chip(page, 'Đã thanh toán').click();
+    await expect(chip(page, 'Đã thanh toán')).toHaveAttribute('aria-pressed', 'true');
+    await expect(chip(page, 'Tất cả')).toHaveAttribute('aria-pressed', 'false');
+    await expect(rows(page)).toHaveCount(3);
+    expect(await codes(page)).toEqual(['TK8F3Q2AXM', 'TK7M2P9XAB', 'TK9B2X7EAB']);
+    expect(search(page).toString()).toBe('trangThai=da-thanh-toan');
+    expect(lastQuery(state).toString()).toBe('status=paid');
+
+    for (const [name, slug, status, expected] of [
+      ['Chờ thanh toán', 'cho-thanh-toan', 'pending', ['TK5R8W1CAB']],
+      ['Đã hủy', 'da-huy', 'cancelled', ['TK1Q4Z8HAB']],
+    ] as const) {
+      await chip(page, name).click();
+      await expect(chip(page, name)).toHaveAttribute('aria-pressed', 'true');
+      await expect.poll(() => codes(page)).toEqual(expected);
+      expect(search(page).toString()).toBe(`trangThai=${slug}`);
+      expect(lastQuery(state).toString()).toBe(`status=${status}`);
+    }
+
+    await chip(page, 'Tất cả').click();
+    await expect(chip(page, 'Tất cả')).toHaveAttribute('aria-pressed', 'true');
+    await expect(rows(page)).toHaveCount(5);
+    expect(page.url().endsWith(ordersPage)).toBe(true);
+    // Danh sách không lọc vừa tải còn trong cache: không có lời gọi nào mang bộ lọc cũ sang.
+    expect(state.listQueries.filter((q) => q.toString() === '').length).toBeGreaterThanOrEqual(1);
+    expect(await page.evaluate(() => (window as unknown as { __mark?: boolean }).__mark)).toBe(true);
+  });
+
+  test('ô chọn Sự kiện: ?suKien=<id> và eventId=<id>; kết hợp với chip lấy giao; F5 vẫn giữ bộ lọc', async ({ page }) => {
+    const { state } = await openApi(page);
+    await page.goto(ordersPage);
+    await expect(rows(page)).toHaveCount(5);
+
+    await eventSelect(page).selectOption({ label: EVENT_B_NAME });
+    await expect(rows(page)).toHaveCount(2);
+    expect(await codes(page)).toEqual(['TK5R8W1CAB', 'TK7M2P9XAB']);
+    expect(search(page).toString()).toBe(`suKien=${EVENT_B}`);
+    expect(lastQuery(state).toString()).toBe(`eventId=${EVENT_B}`);
+
+    await chip(page, 'Đã thanh toán').click();
+    await expect(rows(page)).toHaveCount(1);
+    expect(await codes(page)).toEqual(['TK7M2P9XAB']);
+    expect(search(page).toString()).toBe(`trangThai=da-thanh-toan&suKien=${EVENT_B}`);
+    expect(Object.fromEntries(lastQuery(state))).toEqual({ status: 'paid', eventId: EVENT_B });
+
+    await page.reload();
+    await expect(rows(page)).toHaveCount(1);
+    await expect(chip(page, 'Đã thanh toán')).toHaveAttribute('aria-pressed', 'true');
+    await expect(eventSelect(page)).toHaveValue(EVENT_B);
+    expect(Object.fromEntries(lastQuery(state))).toEqual({ status: 'paid', eventId: EVENT_B });
+
+    await eventSelect(page).selectOption({ label: 'Tất cả Sự kiện' });
+    await expect(rows(page)).toHaveCount(3);
+    expect(search(page).toString()).toBe('trangThai=da-thanh-toan');
+    expect(lastQuery(state).toString()).toBe('status=paid');
+  });
+
+  test('ô tìm: email, SĐT, mã Đơn → ?tim=<chữ> và q=<chữ>; chữ không nhận ra báo dưới ô, không gọi api; xóa ô bỏ tìm', async ({
+    page,
+  }) => {
+    const { state } = await openApi(page);
+    await page.goto(ordersPage);
+    await expect(rows(page)).toHaveCount(5);
+
+    await searchBox(page).fill('minh.nguyen@vidu.vn');
+    await searchBox(page).press('Enter');
+    await expect(rows(page)).toHaveCount(1);
+    expect(await codes(page)).toEqual(['TK8F3Q2AXM']);
+    expect(search(page).get('tim')).toBe('minh.nguyen@vidu.vn');
+    expect(lastQuery(state).get('q')).toBe('minh.nguyen@vidu.vn');
+
+    await searchBox(page).fill('0987 654 321');
+    await page.getByRole('search').getByRole('button', { name: 'Tìm', exact: true }).click();
+    await expect.poll(() => codes(page)).toEqual(['TK7M2P9XAB']);
+    expect(search(page).get('tim')).toBe('0987 654 321');
+    expect(lastQuery(state).get('q')).toBe('0987 654 321');
+
+    await searchBox(page).fill('tk9b2x7eab');
+    await searchBox(page).press('Enter');
+    await expect.poll(() => codes(page)).toEqual(['TK9B2X7EAB']);
+    expect(lastQuery(state).get('q')).toBe('tk9b2x7eab');
+
+    // Chữ không nhận ra: báo dưới ô, URL và danh sách giữ nguyên, không gọi api.
+    const before = state.listQueries.length;
+    await searchBox(page).fill('minh');
+    await searchBox(page).press('Enter');
+    await expect(searchError(page)).toHaveText('Nhập mã Đơn, email hoặc SĐT đầy đủ');
+    expect(search(page).get('tim')).toBe('tk9b2x7eab');
+    expect(await codes(page)).toEqual(['TK9B2X7EAB']);
+    expect(state.listQueries.length).toBe(before);
+
+    await page.getByRole('button', { name: 'Xóa ô tìm' }).click();
+    await expect(rows(page)).toHaveCount(5);
+    await expect(searchBox(page)).toHaveValue('');
+    await expect(searchBox(page)).toBeFocused();
+    expect(page.url().endsWith(ordersPage)).toBe(true);
+    expect(await codes(page)).toEqual(ORDERS.map((o) => o.code));
+  });
+
+  test('mở thẳng URL có đủ ba bộ lọc: chip, Sự kiện và ô tìm theo URL; giá trị lạ trên URL bị bỏ qua', async ({ page }) => {
+    const { state } = await openApi(page);
+    await page.goto(`${ordersPage}?trangThai=da-thanh-toan&suKien=${EVENT_B}&tim=${encodeURIComponent('lan.do@vidu.vn')}`);
+    await expect(rows(page)).toHaveCount(1);
+    await expect(chip(page, 'Đã thanh toán')).toHaveAttribute('aria-pressed', 'true');
+    await expect(eventSelect(page)).toHaveValue(EVENT_B);
+    await expect(searchBox(page)).toHaveValue('lan.do@vidu.vn');
+    expect(Object.fromEntries(lastQuery(state))).toEqual({ status: 'paid', eventId: EVENT_B, q: 'lan.do@vidu.vn' });
+
+    await page.goto(`${ordersPage}?trangThai=khong-co&suKien=khong-phai-uuid&tim=abc`);
+    await expect(rows(page)).toHaveCount(5);
+    await expect(chip(page, 'Tất cả')).toHaveAttribute('aria-pressed', 'true');
+    await expect(eventSelect(page)).toHaveValue('');
+    await expect(searchBox(page)).toHaveValue('');
+    expect(lastQuery(state).toString()).toBe('');
+  });
+
+  test('không Đơn nào khớp: "Không có Đơn nào khớp bộ lọc." + "Bỏ lọc" xóa cả chip, Sự kiện và ô tìm', async ({ page }) => {
+    const { state } = await openApi(page);
+    await page.goto(`${ordersPage}?trangThai=cho-thanh-toan&suKien=${EVENT_A}&tim=${encodeURIComponent('ha.pham@vidu.vn')}`);
+    const empty = page.locator('[data-slot="empty-state"]');
+    await expect(empty).toContainText('Không có Đơn nào khớp bộ lọc.');
+    await expect(empty).not.toContainText('Chưa có Đơn nào.');
+    await expect(rows(page)).toHaveCount(0);
+    expect(Object.fromEntries(lastQuery(state))).toEqual({ status: 'pending', eventId: EVENT_A, q: 'ha.pham@vidu.vn' });
+
+    await empty.getByRole('button', { name: 'Bỏ lọc' }).click();
+    await expect(rows(page)).toHaveCount(5);
+    await expect(chip(page, 'Tất cả')).toHaveAttribute('aria-pressed', 'true');
+    await expect(eventSelect(page)).toHaveValue('');
+    await expect(searchBox(page)).toHaveValue('');
+    expect(page.url().endsWith(ordersPage)).toBe(true);
+    expect(lastQuery(state).toString()).toBe('');
+  });
+});
+
+test.describe('phân trang bằng cursor', () => {
+  test('"Trang sau" gửi cursor của trang trước, "Trang trước" quay lại; đổi bộ lọc về trang đầu', async ({ page }) => {
+    await page.setViewportSize(DESKTOP);
+    const { state } = await openApi(page, { pageSize: 2 });
+    await page.goto(ordersPage);
+    expect(await codes(page)).toEqual(['TK8F3Q2AXM', 'TK5R8W1CAB']);
+    await expect(pager(page)).toContainText('Trang 1');
+    await expect(pager(page).getByRole('button', { name: 'Trang trước' })).toHaveCount(0);
+
+    await pager(page).getByRole('button', { name: 'Trang sau' }).click();
+    await expect.poll(() => codes(page)).toEqual(['TK7M2P9XAB', 'TK9B2X7EAB']);
+    await expect(pager(page)).toContainText('Trang 2');
+    expect(lastQuery(state).toString()).toBe('cursor=c2');
+    // Sang trang: focus về vùng danh sách; bộ lọc trên URL không đổi (cursor không nằm trên URL).
+    await expect(page.locator('[data-slot="organization-orders"]')).toBeFocused();
+    expect(page.url().endsWith(ordersPage)).toBe(true);
+
+    await pager(page).getByRole('button', { name: 'Trang sau' }).click();
+    await expect.poll(() => codes(page)).toEqual(['TK1Q4Z8HAB']);
+    await expect(pager(page)).toContainText('Trang 3');
+    expect(lastQuery(state).toString()).toBe('cursor=c4');
+    await expect(pager(page).getByRole('button', { name: 'Trang sau' })).toHaveCount(0);
+
+    await pager(page).getByRole('button', { name: 'Trang trước' }).click();
+    await expect.poll(() => codes(page)).toEqual(['TK7M2P9XAB', 'TK9B2X7EAB']);
+    await expect(pager(page)).toContainText('Trang 2');
+
+    // Đổi bộ lọc: về trang đầu của bộ lọc mới, cursor cũ không được gửi kèm.
+    await chip(page, 'Đã thanh toán').click();
+    await expect.poll(() => codes(page)).toEqual(['TK8F3Q2AXM', 'TK7M2P9XAB']);
+    await expect(pager(page)).toContainText('Trang 1');
+    expect(lastQuery(state).toString()).toBe('status=paid');
+    await pager(page).getByRole('button', { name: 'Trang sau' }).click();
+    await expect.poll(() => codes(page)).toEqual(['TK9B2X7EAB']);
+    expect(Object.fromEntries(lastQuery(state))).toEqual({ status: 'paid', cursor: 'c2' });
+  });
+});
+
+test.describe('Sheet chi tiết', () => {
+  test('từ md: bấm mã Đơn → gọi route chi tiết của đúng Sự kiện của Đơn đó; Esc đóng, focus về nút', async ({ page }) => {
+    await page.setViewportSize(DESKTOP);
+    const { calls } = await openApi(page);
+    await page.goto(ordersPage);
+
+    // Đơn của Sự kiện B.
+    const openB = rows(page).nth(2).getByRole('button', { name: 'TK7M2P9XAB' });
+    await openB.click();
+    const dialogB = page.getByRole('dialog', { name: 'Đơn TK7M2P9XAB' });
+    await expect(dialogB).toBeVisible();
+    const buyer = dialogB.locator('[data-slot="order-buyer"]');
+    await expect(buyer).toContainText('TênĐỗ Thị Lan');
+    await expect(buyer).toContainText('Emaillan.do@vidu.vn');
+    await expect(buyer).toContainText('SĐT0987 654 321');
+    await expect(dialogB.locator('[data-slot="order-ticket-line"]')).toHaveText(['Vé 1/1 · Thường · Đỗ Thị Lan']);
+    await expect(dialogB.locator('[data-slot="order-amount-total"]')).toHaveText('200.000đ');
+    expect(detailCalls(calls)).toEqual([`/orgs/${ORG_ID}/events/${EVENT_B}/orders/TK7M2P9XAB`]);
+    await page.keyboard.press('Escape');
+    await expect(dialogB).toBeHidden();
+    await expect(openB).toBeFocused();
+
+    // Đơn của Sự kiện A.
+    await rows(page).nth(0).getByRole('button', { name: 'TK8F3Q2AXM' }).click();
+    const dialogA = page.getByRole('dialog', { name: 'Đơn TK8F3Q2AXM' });
+    await expect(dialogA.locator('[data-slot="order-buyer"]')).toContainText('TênNguyễn Văn Minh');
+    expect(detailCalls(calls)).toEqual([
+      `/orgs/${ORG_ID}/events/${EVENT_B}/orders/TK7M2P9XAB`,
+      `/orgs/${ORG_ID}/events/${EVENT_A}/orders/TK8F3Q2AXM`,
+    ]);
+  });
+
+  test('dưới md: chạm thẻ mở Sheet của Đơn đó (route của Sự kiện của Đơn)', async ({ page }) => {
+    const { calls } = await openApi(page);
+    await page.goto(ordersPage);
+    await cards(page).nth(1).tap();
+    const dialog = page.getByRole('dialog', { name: 'Đơn TK5R8W1CAB' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('[data-slot="order-buyer"]')).toContainText('TênPhạm Thu Hà');
+    await expect(dialog.locator('[data-slot="order-buyer"] [data-slot="status-badge"]')).toHaveText('Chờ thanh toán');
+    expect(detailCalls(calls)).toEqual([`/orgs/${ORG_ID}/events/${EVENT_B}/orders/TK5R8W1CAB`]);
+  });
+});
+
+test.describe('empty-state và lỗi', () => {
+  test('BTC chưa có Đơn nào: "Chưa có Đơn nào." + "Xem Sự kiện", không có "Bỏ lọc"; bộ lọc vẫn hiện', async ({ page }) => {
+    await openApi(page, { orders: [] });
+    await page.goto(ordersPage);
+    const empty = page.locator('[data-slot="empty-state"]');
+    await expect(empty).toContainText('Chưa có Đơn nào.');
+    await expect(empty).toContainText('Đơn mua vé của khách ở mọi Sự kiện sẽ hiện ở đây.');
+    await expect(empty.getByRole('link', { name: 'Xem Sự kiện' })).toHaveAttribute('href', base);
+    await expect(page.getByRole('button', { name: 'Bỏ lọc' })).toHaveCount(0);
+    await expect(chips(page)).toBeVisible();
+    await expect(pager(page)).toHaveCount(0);
+  });
+
+  test('Admin cũng xem được danh sách', async ({ page }) => {
+    await openApi(page, { role: 'admin' });
+    await page.goto(ordersPage);
+    await expect(cards(page)).toHaveCount(5);
+  });
+
+  test('lỗi tải (500): banner "Chưa tải được danh sách Đơn" + "Thử lại" → tải lại được', async ({ page }) => {
+    // 5xx được thử lại 2 lần trước khi báo lỗi.
+    const { state } = await openApi(page, { fail: 3 });
+    await page.goto(ordersPage);
+    await expect(page.locator('[data-slot="organization-orders-skeleton"]')).toBeVisible();
+    const banner = page.locator('[data-slot="organization-orders-page"] [data-slot="status-banner"]');
+    await expect(banner).toContainText('Chưa tải được danh sách Đơn', { timeout: 10_000 });
+    await expect(chips(page)).toBeVisible();
+    expect(state.listQueries).toHaveLength(3);
+
+    await banner.getByRole('button', { name: 'Thử lại' }).click();
+    await expect(cards(page)).toHaveCount(5);
+    await expect(banner).toHaveCount(0);
+    expect(state.listQueries).toHaveLength(4);
+  });
+
+  test('320px không cuộn ngang: danh sách thẻ, bộ lọc, Sheet chi tiết và empty-state', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await openApi(page, {
+      orders: [
+        row({
+          code: 'TK8F3Q2AXM',
+          buyerName: 'Một tên Người mua rất dài để thử xuống dòng trên màn hình hẹp',
+          buyerEmail: 'mot.dia.chi.email.rat.dai.de.thu.xuong.dong@ten-mien-rat-dai-cua-toi.vn',
+          eventName: 'Một tên Sự kiện rất dài để thử xuống dòng trên màn hình hẹp của điện thoại',
+          totalAmount: 123_456_000,
+        }),
+        ...ORDERS.slice(1),
+      ],
+    });
+    await page.goto(ordersPage);
+    await expect(cards(page)).toHaveCount(5);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+
+    await cards(page).nth(0).tap();
+    await expect(page.getByRole('dialog', { name: 'Đơn TK8F3Q2AXM' })).toBeVisible();
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    await page.keyboard.press('Escape');
+
+    await chip(page, 'Đã hoàn tay').click();
+    await expect(page.getByText('Không có Đơn nào khớp bộ lọc.')).toBeVisible();
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+  });
+});

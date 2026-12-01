@@ -122,11 +122,11 @@ describe('Cảnh báo Token (Story 4.5-b)', () => {
     expect(TokenAlertEmailPayload.safeParse({ ...payload, belowThresholdSince: 'hôm qua' }).success).toBe(false);
   });
 
-  it('banner warning ở bậc 9: sau chờ duyệt Closed Beta (cuối danh sách hiện có); mã trùng loại thông báo', () => {
+  it('banner warning ở bậc 9: sau mất quyền Google Sheets (cuối danh sách hiện có); mã trùng loại thông báo', () => {
     expect(StatusNoticeCode.TOKEN_BELOW_THRESHOLD).toBe('token_below_threshold');
     expect(STATUS_NOTICE_PRIORITY.at(-1)).toBe(StatusNoticeCode.TOKEN_BELOW_THRESHOLD);
     expect(STATUS_NOTICE_PRIORITY.indexOf(StatusNoticeCode.TOKEN_BELOW_THRESHOLD)).toBeGreaterThan(
-      STATUS_NOTICE_PRIORITY.indexOf(StatusNoticeCode.CLOSED_BETA_PENDING),
+      STATUS_NOTICE_PRIORITY.indexOf(StatusNoticeCode.SHEETS_AUTH_REVOKED),
     );
     expect(StatusNoticeCode.TOKEN_BELOW_THRESHOLD).toBe(NotificationKind.TOKEN_BELOW_THRESHOLD);
   });

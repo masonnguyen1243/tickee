@@ -32,8 +32,8 @@ import { AdminLoading } from './admin-gate';
 /*
  * Tab "Báo cáo" của `/admin` (Story 7.4-b, FR-35): bảng nhóm báo cáo theo Sự kiện (Sự kiện kèm badge "Bị khóa" khi Sự
  * kiện hoặc BTC đang bị khóa, BTC, số báo cáo mở/tổng, lý do kèm số, báo cáo mới nhất, trạng thái xử lý, link chi tiết)
- * và bộ lọc "Chờ xử lý" (mặc định) / "Tất cả". Truy vấn, cổng quyền và trạng thái chặn ở `ClosedBetaReview` (dùng chung
- * với các tab khác). Không phân trang (Closed Beta nhỏ). Giờ theo giờ Việt Nam.
+ * và bộ lọc "Chờ xử lý" (mặc định) / "Tất cả". Truy vấn, cổng quyền và trạng thái chặn ở `AdminConsole` (dùng chung
+ * với các tab khác). Không phân trang. Giờ theo giờ Việt Nam.
  */
 
 export const EVENT_REPORTS_EMPTY = 'Chưa có báo cáo nào.';

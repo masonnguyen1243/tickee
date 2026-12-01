@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import {
   answerSnapshot,
   ErrorCode,
@@ -37,7 +38,10 @@ import { saleFactsOf, saleStatusOf } from './sellability.js';
  * `markPaid`, không job). TX1 không gọi Tingee, không gửi email, không `NOTIFY`.
  */
 
-/** Người mua của request, đọc từ `req.user` của session (không import `identity`). */
+/**
+ * Người mua của request: tài khoản của session nếu đang đăng nhập, không thì tài khoản của email nhập ở Checkout
+ * (`OrdersService` tra hoặc tạo qua `identity`). `email` là email của tài khoản đó.
+ */
 export interface Buyer {
   id: string;
   email: string;
@@ -46,6 +50,9 @@ export interface Buyer {
 
 /** Đơn vừa tạo trong TX1: id, BTC và Sự kiện (payload tín hiệu `event_orders_changed` sau commit). */
 export type PlacedOrder = { id: string; organizationId: string; eventId: string };
+
+/** Mã truy cập Đơn mới: 128 bit ngẫu nhiên, base64url (22 ký tự, `ORDER_ACCESS_TOKEN_PATTERN`). */
+export const newOrderAccessToken = (): string => randomBytes(16).toString('base64url');
 
 /** Phụ thuộc của TX1, do `OrdersService` truyền vào (DI giữ ở service: test override `ORDER_HOLD`, mã Đơn qua đó). */
 export interface PlaceOrderDeps {
@@ -146,7 +153,11 @@ export async function placeOrder(
       totalAmount,
       buyerName: input.buyer.name,
       buyerPhone: input.buyer.phone,
-      buyerEmail: buyer.email,
+      // Email nhập ở Checkout là nơi nhận Vé; không nhập (đang đăng nhập) thì email tài khoản.
+      buyerEmail: input.buyer.email ?? buyer.email,
+      buyerGender: input.buyer.gender,
+      buyerAge: input.buyer.age,
+      accessToken: newOrderAccessToken(),
       refundPolicy: event.refundPolicy,
       idempotencyKey: key,
       funnelId: input.funnelId?.toLowerCase() ?? null,

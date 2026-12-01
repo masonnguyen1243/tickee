@@ -20,7 +20,7 @@ export class InvitationsController {
     return this.members.preview(token);
   }
 
-  /** Cần đăng nhập (OTP hoặc Google), đã qua lớp hai nếu bật 2FA, và đã đồng ý NĐ 13 (guard toàn cục). */
+  /** Cần đăng nhập (OTP hoặc Google) và đã đồng ý NĐ 13 (guard toàn cục). */
   @Post('accept')
   @HttpCode(200)
   accept(@Body() body: unknown, @Req() req: { user: SessionUser }): Promise<AcceptedInvitation> {

@@ -57,7 +57,6 @@ export async function publishReadiness(
   if (paidPrices.length > 0) {
     const paid = await paidSalesAllowed(db, ctx);
     conditions.push(
-      { code: PublishConditionCode.CLOSED_BETA_APPROVED, satisfied: paid.closedBetaApproved },
       { code: PublishConditionCode.PAYOUT_ACCOUNT_LINKED, satisfied: paid.payoutLinked },
       { code: PublishConditionCode.PAID_PRICE_MINIMUM, satisfied: paidPrices.every((p) => p >= MIN_PAID_PRICE) },
     );

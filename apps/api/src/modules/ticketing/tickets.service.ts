@@ -14,7 +14,6 @@ import { audit } from '../../platform/audit/index.js';
 import type { Database, DbExecutor, Tx } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
 import { eventOpenForTickets, ticketEventById } from '../event/index.js';
-import { ownTicket, ticketNotFound, ticketsOfUser, type OwnTicket, type OwnTicketDetail } from './my-tickets.js';
 import { signTicketQr, TICKET_QR_KEYS, TicketQrKeys } from './qr.js';
 import { tickets } from './schema.js';
 import { hashShareToken, shareTokenOf } from './share-token.js';
@@ -63,6 +62,9 @@ export interface IssuedTicket {
  * của chính nó (AD-1): Đơn `paid`, Vé (kèm hash link chia sẻ), audit và phễu cùng commit hoặc cùng rollback. `ticketing`
  * không import `ordering`.
  */
+/** Một câu cho mọi lý do không trả Vé của chính Người mua (không lộ Vé nào có thật). */
+const ticketNotFound = () => new AppError(ErrorCode.TICKET_NOT_FOUND, 'Không tìm thấy Vé này.');
+
 @Injectable()
 export class TicketsService {
   private readonly logger = new Logger('TicketsService');
@@ -144,22 +146,6 @@ export class TicketsService {
       qr: signTicketQr(this.keys, ticket.id, qrKeyVersion),
       shareToken: shareTokenOf(this.keys, ticket.id, qrKeyVersion, shareVersion),
     }));
-  }
-
-  /**
-   * Mọi Vé của chính Người mua (`buyerScope`, Story 3.9 "Vé của tôi"): không ký Mã QR vé, không tính token chia sẻ; trạng
-   * thái phía Người mua và `event.ended` theo đồng hồ DB (`my-tickets.ts`). Không theo thứ tự nào.
-   */
-  ticketsOfUser(db: DbExecutor, userId: string): Promise<OwnTicket[]> {
-    return ticketsOfUser(db, userId);
-  }
-
-  /**
-   * Một Vé của chính Người mua (`buyerScope`, Story 3.9 Chi tiết Vé): Mã QR vé và token chia sẻ chỉ khi Vé chưa hủy, Sự
-   * kiện chưa hủy và chưa quá `effective_end_at`. Id sai dạng, không có, của người khác → `404 TICKET_NOT_FOUND`.
-   */
-  ownTicket(db: DbExecutor, userId: string, ticketId: string): Promise<OwnTicketDetail> {
-    return ownTicket(db, this.keys, userId, ticketId);
   }
 
   /**

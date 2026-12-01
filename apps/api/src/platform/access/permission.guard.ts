@@ -17,19 +17,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Kiểu request tối thiểu guard cần (`platform` không import kiểu của `identity`). */
 type GuardRequest = RequestWithAccess & {
   user?: { id: string } | null;
-  /** Session Better Auth do `SessionGuard` gắn; `stepUpAt` là cột `sessions.step_up_at` (Story 2.2). */
-  session?: { session?: { stepUpAt?: Date | string | null } } | null;
   params?: Record<string, string | undefined>;
 };
 
-const toDate = (value: Date | string | null | undefined): Date | null => {
-  if (value === null || value === undefined) return null;
-  const date = value instanceof Date ? value : new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
-};
-
 /**
- * Guard toàn cục số 5 (sau bốn guard của `identity`: `SessionGuard`, `TotpGuard`, `ConsentGuard`, `PlatformAdminGuard`):
+ * Guard toàn cục số 4 (sau ba guard của `identity`: `SessionGuard`, `ConsentGuard`, `PlatformAdminGuard`):
  * chỉ chạy ở route `@RequirePermission`. Chọn nhánh theo tham số đường dẫn:
  * - Có `:orgId` (route BTC): không là thành viên (kể cả BTC không tồn tại hay `orgId` sai dạng) → 403 `NOT_A_MEMBER`;
  *   vai thiếu quyền → 403 `FORBIDDEN_ROLE`. Qua thì gắn `req.accessContext`.
@@ -41,8 +33,7 @@ const toDate = (value: Date | string | null | undefined): Date | null => {
  *   403 `FORBIDDEN_ROLE`); còn lại (kể cả Sự kiện không tồn tại, `eventId` sai dạng) → 403 `NOT_A_MEMBER`. Qua thì gắn
  *   `req.eventAccessContext`.
  * - Không có tham số nào: lỗi cấu hình (500).
- * Quyền đọc lại ở mỗi request, không cache. Ctx mang `stepUpAt` của session để story sau dùng; `organizationId` gắn vào
- * mọi log còn lại của request. Luật 2FA không nằm ở đây mà ở `TotpGuard` của `identity` (AD-26).
+ * Quyền đọc lại ở mỗi request, không cache. `organizationId` gắn vào mọi log còn lại của request.
  */
 @Injectable()
 export class PermissionGuard implements CanActivate {
@@ -90,13 +81,7 @@ export class PermissionGuard implements CanActivate {
     if (!access) throw notAMember();
     if (!roleHasPermission(access.role, permission)) throw forbiddenRole(permission);
 
-    req.accessContext = {
-      userId,
-      organizationId,
-      role: access.role,
-      assignedEventIds: [],
-      stepUpAt: toDate(req.session?.session?.stepUpAt),
-    };
+    req.accessContext = { userId, organizationId, role: access.role, assignedEventIds: [] };
     // Mọi log còn lại của request (kể cả dòng kết thúc request) mang BTC (Story 4.6-a).
     assignLogContext({ organizationId });
   }
@@ -121,19 +106,18 @@ export class PermissionGuard implements CanActivate {
     const event = await this.checkers.resolveEvent(userId, eventId);
     if (!event) throw notAChecker();
     const { organizationId } = event;
-    const stepUpAt = toDate(req.session?.session?.stepUpAt);
 
     const member = await this.resolver.resolve(userId, organizationId);
     if (member) {
       if (!roleHasPermission(member.role, permission)) throw forbiddenRole(permission);
-      req.eventAccessContext = { userId, organizationId, eventId, role: member.role, assignedEventIds: [], stepUpAt };
+      req.eventAccessContext = { userId, organizationId, eventId, role: member.role, assignedEventIds: [] };
     } else if (event.checker === 'revoked') {
       throw new AppError(ErrorCode.CHECKER_REVOKED, 'Bạn không còn quyền soát vé cho Sự kiện này.');
     } else if (event.checker === 'active') {
       if (event.cancelled) throw new AppError(ErrorCode.CHECKIN_EVENT_CANCELLED, CHECKIN_EVENT_CANCELLED_MESSAGE);
       if (event.ended) throw new AppError(ErrorCode.EVENT_ENDED, 'Bạn không còn quyền soát vé cho Sự kiện này.');
       if (!checkerHasPermission(permission)) throw forbiddenRole(permission);
-      req.eventAccessContext = { userId, organizationId, eventId, role: null, assignedEventIds: [eventId], stepUpAt };
+      req.eventAccessContext = { userId, organizationId, eventId, role: null, assignedEventIds: [eventId] };
     } else {
       throw notAChecker();
     }

@@ -171,16 +171,7 @@ export const STATUS_NOTICE_CONTENT: Readonly<
 > = {
   ORGANIZATION_LOCKED: organizationLockedContent,
   EVENT_LOCKED: eventLockedContent,
-  CLOSED_BETA_REVOKED: {
-    title: 'Closed Beta đã bị thu hồi',
-    description: 'Hạng vé có phí của BTC đang Tạm ngừng bán. Hạng vé 0đ vẫn bán bình thường.',
-  },
   ...PAYMENT_SERVICE_CONTENT,
-  // Chưa có kênh liên hệ Tingee nên không có nút (quyết định 02/11/2026).
-  CLOSED_BETA_PENDING: {
-    title: 'Chờ duyệt Closed Beta',
-    description: 'Tingee sẽ liên hệ qua SĐT hoặc email liên hệ của BTC để xác minh.',
-  },
   PAYOUT_ACCOUNT_NOT_LINKED: {
     owner: {
       title: NOT_LINKED_TITLE,

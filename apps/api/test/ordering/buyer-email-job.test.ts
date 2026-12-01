@@ -6,7 +6,6 @@ import {
   BuyerEmailKind,
   formatVnDateTime,
   JobQueue,
-  SharedTicketView,
   type SendBuyerEmailPayload,
 } from '@tickee/contracts';
 import { Logger as PinoNestLogger } from 'nestjs-pino';
@@ -17,6 +16,7 @@ import {
   buyerEmailJobId,
   enqueueBuyerEmail,
   sendBuyerEmail,
+  ticketQrPng,
   type BuyerEmailSender,
 } from '../../src/modules/ordering/buyer-email-jobs.js';
 import {
@@ -24,6 +24,9 @@ import {
   buildOrphanSoldOutEmail,
   buildTicketsEmail,
   ORDER_REJECTED_MESSAGE,
+  ticketQrCid,
+  TICKETS_EMAIL_HOW_TO,
+  TICKETS_EMAIL_KEEP,
 } from '../../src/modules/ordering/buyer-email.js';
 import { markExpired, ORDER_REVIEW_ITEMS, OrderPayments } from '../../src/modules/ordering/index.js';
 import { TicketsService } from '../../src/modules/ticketing/index.js';
@@ -49,13 +52,12 @@ import {
 /*
  * Story 3.8, FR-23: hàng đợi email Người mua `ordering.send-buyer-email`. `markPaid` enqueue đúng một job `tickets` trong
  * `tx` (rollback thì không có); nhánh `orphan` `sold_out` của IPN enqueue `orphan_sold_out`; id job cố định nên enqueue
- * lặp vẫn một job. Worker gửi một email có N link mở được; Đơn không còn `paid` / Sự kiện hủy → không gửi; SMTP lỗi →
+ * lặp vẫn một job. Worker gửi một email có N ảnh Mã QR vé, không có link; Đơn không còn `paid` / Sự kiện hủy → không gửi; SMTP lỗi →
  * retry rồi dead-letter, lỗi lưu không có email, Vé vẫn hợp lệ.
  */
 
 const QUEUE = JobQueue.ORDERING_SEND_BUYER_EMAIL;
 const DEAD_LETTER = JobQueue.ORDERING_SEND_BUYER_EMAIL_DEAD_LETTER;
-const LINK = new RegExp(`${TEST_WEB_ORIGIN.replace(/[.]/g, '\\.')}/xem-ve#([A-Za-z0-9_-]{22})`, 'g');
 
 let h: Harness;
 let org: Org;
@@ -179,55 +181,76 @@ describe('enqueue trong markPaid', () => {
   });
 });
 
+/** 8 byte đầu của mọi file PNG. */
+const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
 describe('mẫu email', () => {
-  it('email Vé: text + HTML (escape), giờ formatVnDateTime, địa điểm, mã Đơn, mỗi Vé một dòng "Vé k/N · Hạng" kèm link, link Trang Đơn và Vé của tôi', () => {
+  it('email Vé: text + HTML (escape), giờ formatVnDateTime, địa điểm, Người mua, mã Đơn, mỗi Vé một thẻ "Vé k/N" + Hạng vé + ảnh Mã QR nhúng (cid); không có link nào', () => {
+    const png1 = Buffer.from('png-ve-1');
+    const png2 = Buffer.from('png-ve-2');
     const startsAt = new Date('2099-11-16T00:00:00.000Z');
     const message = buildTicketsEmail({
       eventName: 'Giải <Mùa thu>',
       startsAt,
       venue: 'Sân A & B',
       orderCode: 'TK8F3Q2AXM',
+      buyerName: 'Trần <Bình> & An',
       tickets: [
-        { seq: 1, count: 2, ticketTypeName: 'Hạng <A>', link: `${TEST_WEB_ORIGIN}/xem-ve#tok1` },
-        { seq: 2, count: 2, ticketTypeName: 'Hạng <A>', link: `${TEST_WEB_ORIGIN}/xem-ve#tok2` },
+        { seq: 1, count: 2, ticketTypeName: 'Hạng <A>', qrPng: png1 },
+        { seq: 2, count: 2, ticketTypeName: 'Hạng <A>', qrPng: png2 },
       ],
-      orderLink: `${TEST_WEB_ORIGIN}/orders/TK8F3Q2AXM`,
-      myTicketsLink: `${TEST_WEB_ORIGIN}/tickets`,
     });
     expect(message.subject).toBe('Vé của bạn · Giải <Mùa thu>');
     for (const part of [
       'Giải <Mùa thu>',
       `Thời gian: ${formatVnDateTime(startsAt)} (giờ Việt Nam)`,
       'Địa điểm: Sân A & B',
+      'Người mua: Trần <Bình> & An',
       'Mã Đơn: TK8F3Q2AXM',
-      `Vé 1/2 · Hạng <A>\n${TEST_WEB_ORIGIN}/xem-ve#tok1`,
-      `Vé 2/2 · Hạng <A>\n${TEST_WEB_ORIGIN}/xem-ve#tok2`,
-      `${TEST_WEB_ORIGIN}/orders/TK8F3Q2AXM`,
-      `Mọi Vé của bạn ở Vé của tôi: ${TEST_WEB_ORIGIN}/tickets`,
+      'Vé 1/2 · Hạng <A>',
+      'Vé 2/2 · Hạng <A>',
+      TICKETS_EMAIL_HOW_TO,
+      TICKETS_EMAIL_KEEP,
     ]) {
       expect(message.text).toContain(part);
     }
-    // Story 3.9: một dòng link tới /tickets (cả HTML).
-    expect(message.html).toContain(`href="${TEST_WEB_ORIGIN}/tickets"`);
     expect(message.text).toContain('07:00 16/11/2099 (giờ Việt Nam)');
     expect(message.html).toContain('Giải &lt;Mùa thu&gt;');
     expect(message.html).toContain('Sân A &amp; B');
-    expect(message.html).toContain('Vé 1/2 · Hạng &lt;A&gt;');
-    expect(message.html).toContain(`href="${TEST_WEB_ORIGIN}/xem-ve#tok2"`);
-    expect(message.html).not.toMatch(/<Mùa thu>|<A>/);
-    // Không đính QR.
-    expect(message.html).not.toMatch(/<img|data:image/);
+    expect(message.html).toContain('Trần &lt;Bình&gt; &amp; An');
+    expect(message.html).toContain('Hạng &lt;A&gt;');
+    expect(message.html).toContain('Vé 1/2');
+    expect(message.html).toContain('Vé 2/2');
+    expect(message.html).toContain('TK8F3Q2AXM');
+    expect(message.html).toContain('đây là 2 Vé của bạn');
+    expect(message.html).not.toMatch(/<Mùa thu>|<A>|<Bình>/);
+    // Người mua chỉ xem Mã QR vé trong email: không có link nào (link chia sẻ Vé, Trang Đơn, "Vé của tôi"), ở cả hai bản.
+    expect(message.html).not.toMatch(/<a[\s>]|href=/);
+    expect(`${message.text}${message.html}`).not.toMatch(/https?:\/\/|xem-ve|\/orders\/|\/tickets/);
+    // Mỗi Vé một ảnh Mã QR nhúng trong thư (cid), không dùng data URI; bản text không có ảnh.
+    expect(message.inlineImages).toEqual([
+      { cid: ticketQrCid(1), filename: 've-1.png', contentType: 'image/png', content: png1 },
+      { cid: ticketQrCid(2), filename: 've-2.png', contentType: 'image/png', content: png2 },
+    ]);
+    expect(ticketQrCid(1)).toBe('ve-1@tickee');
+    expect(message.html.match(/<img /g)).toHaveLength(2);
+    expect(message.html).toContain('src="cid:ve-1@tickee"');
+    expect(message.html).toContain('src="cid:ve-2@tickee"');
+    expect(message.html).not.toContain('data:image');
+    expect(message.text).not.toContain('cid:');
 
-    const noVenue = buildTicketsEmail({
+    const single = buildTicketsEmail({
       eventName: 'X',
       startsAt,
       venue: null,
       orderCode: 'TK8F3Q2AXM',
-      tickets: [],
-      orderLink: `${TEST_WEB_ORIGIN}/orders/TK8F3Q2AXM`,
-      myTicketsLink: `${TEST_WEB_ORIGIN}/tickets`,
+      buyerName: 'An',
+      tickets: [{ seq: 1, count: 1, ticketTypeName: 'Thường', qrPng: png1 }],
     });
-    expect(noVenue.text).not.toContain('Địa điểm');
+    expect(single.text).not.toContain('Địa điểm');
+    expect(single.html).not.toContain('Địa điểm');
+    expect(single.html).toContain('đây là Vé của bạn');
+    expect(single.inlineImages).toHaveLength(1);
   });
 
   it('email orphan_sold_out: câu báo hoàn tiền, mã Đơn, Sự kiện, kênh liên hệ BTC (escape trong HTML)', () => {
@@ -406,22 +429,27 @@ describe('worker', () => {
     expect((await workerBoss.getQueue(DEAD_LETTER))?.name).toBe(DEAD_LETTER);
   });
 
-  it('Đơn 0đ 2 Vé → đúng một email tới buyer_email có 2 link; mỗi link GET ra đúng Vé đó; job completed', async () => {
+  it('Đơn 0đ 2 Vé → đúng một email tới buyer_email có 2 ảnh Mã QR nhúng (PNG, đúng chuỗi QR của Vé), không có link nào; job completed', async () => {
     const { buyer, order, orderId } = await freeOrder(2);
     await expect.poll(() => sentTo(buyer.email).length, { timeout: 15_000, interval: 100 }).toBe(1);
     const message = sentTo(buyer.email)[0]!;
     expect(message.subject).toBe('Vé của bạn · Giải <Mùa thu> & "Bạn"');
     expect(message.text).toContain(order.code);
     expect(message.text).toContain('Địa điểm: Sân A & B');
-    expect(message.text).toContain(`${TEST_WEB_ORIGIN}/orders/${order.code}`);
-    expect(message.text).toContain(`Mọi Vé của bạn ở Vé của tôi: ${TEST_WEB_ORIGIN}/tickets`);
-    expect(message.text).toContain(`Vé 1/2 · Hạng <A>`);
-    const tokens = [...message.text.matchAll(LINK)].map((m) => m[1]!);
-    expect(tokens).toEqual(order.tickets.map((t) => t.shareToken));
-    for (const [i, token] of tokens.entries()) {
-      const view = SharedTicketView.parse((await h.http.get(`/v1/shared-tickets/${token}`).expect(200)).body);
-      expect(view).toMatchObject({ seq: i + 1, count: 2, qr: order.tickets[i]!.qr });
+    // Không có link nào trong email (kể cả link chia sẻ Vé và Trang Đơn): Người mua chỉ xem Mã QR vé trong email.
+    expect(`${message.text}${message.html}`).not.toMatch(/https?:\/\/|xem-ve|\/orders\/|\/tickets/);
+    for (const ticket of order.tickets) expect(`${message.text}${message.html}`).not.toContain(ticket.shareToken);
+    expect(`${message.text}${message.html}`).not.toContain(order.accessToken!);
+    // Mỗi Vé một ảnh PNG nhúng trong thư, HTML tham chiếu bằng cid; ảnh là QR của đúng chuỗi mà Trang Đơn hiện.
+    expect(message.inlineImages?.map((i) => i.cid)).toEqual(order.tickets.map((t) => ticketQrCid(t.seq)));
+    for (const [i, image] of (message.inlineImages ?? []).entries()) {
+      expect(image).toMatchObject({ contentType: 'image/png', filename: `ve-${i + 1}.png` });
+      expect(image.content.subarray(0, 8)).toEqual(PNG_MAGIC);
+      expect(image.content.equals(await ticketQrPng(order.tickets[i]!.qr))).toBe(true);
+      expect(message.html).toContain(`src="cid:${image.cid}"`);
     }
+    expect(message.inlineImages![0]!.content.equals(message.inlineImages![1]!.content)).toBe(false);
+    expect(message.text).toContain(`Vé 1/2 · Hạng <A>`);
     const jobId = buyerEmailJobId(BuyerEmailKind.TICKETS, orderId);
     await expect.poll(async () => (await workerBoss.getJobById(QUEUE, jobId))?.state, { timeout: 10_000 }).toBe('completed');
     // Log của worker có dòng xử lý job (chỉ loại, id) nhưng không có email hay token nào, ở mọi dòng log.
@@ -429,10 +457,11 @@ describe('worker', () => {
       .poll(() => workerLines().some((l) => l.orderId === orderId && l.kind === 'tickets' && l.result === 'sent'))
       .toBe(true);
     expect(h.logs.text).not.toContain(buyer.email);
-    for (const token of tokens) expect(h.logs.text).not.toContain(token);
+    for (const ticket of order.tickets) expect(h.logs.text).not.toContain(ticket.shareToken);
+    expect(h.logs.text).not.toContain(order.accessToken!);
   });
 
-  it('SMTP lỗi hết lượt → job vào dead-letter, lỗi lưu không có email; GET /v1/me/orders/:code vẫn trả Vé', async () => {
+  it('SMTP lỗi hết lượt → job vào dead-letter, lỗi lưu không có email; Đơn vẫn paid và Vé vẫn hợp lệ (Vé đã trả một lần ở response tạo Đơn)', async () => {
     // Đặt lỗi trước khi có Đơn: worker đang poll, job `tickets` có ngay khi TX1 commit.
     const buyer = await signUp(h);
     workerEmail.failFor.set(buyer.email, new Error(`SMTP từ chối ${buyer.email}`));
@@ -455,7 +484,7 @@ describe('worker', () => {
 
       const view = parseOrder((await h.http.get(`/v1/me/orders/${order.code}`).set('cookie', buyer.cookie).expect(200)).body);
       expect(view.buyerStatus).toBe('paid');
-      expect(view.tickets.map((t) => t.id)).toEqual(order.tickets.map((t) => t.id));
+      expect(view).toMatchObject({ tickets: [], ticketsShown: true });
       await h.http.get(`/v1/shared-tickets/${order.tickets[0]!.shareToken}`).expect(200);
       // Worker log warn mỗi lần gửi lỗi (kèm lỗi đã lọc), không bao giờ có email trong lỗi SMTP.
       expect(workerLines().filter((l) => l.orderId === orderId).length).toBeGreaterThan(0);

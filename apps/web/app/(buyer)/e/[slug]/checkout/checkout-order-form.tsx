@@ -2,7 +2,11 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  BUYER_AGE_MAX,
+  BUYER_AGE_MIN,
+  BUYER_GENDER_LABEL,
   BUYER_NAME_MAX,
+  BuyerGender,
   BuyerOrderStatus,
   ErrorCode,
   eventPagePath,
@@ -17,6 +21,7 @@ import {
   type PublicTicketType,
   type TicketSelectionItem,
 } from '@tickee/contracts';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useId, useRef, useState, type ComponentProps, type FocusEvent, type FormEvent } from 'react';
 import { toast } from 'sonner';
@@ -32,10 +37,10 @@ import type { ApiError } from '@/lib/api/errors';
 import { handledElsewhere } from '@/lib/api/handled-elsewhere';
 import { messageOf } from '@/lib/api/message-of';
 import { hasErrorCode } from '@/lib/auth/api';
-import { LOGIN_PATH, withReturnTo } from '@/lib/auth/return-to';
 import { newFunnelId } from '@/lib/event/funnel';
 import { availabilityQueryKey } from '@/lib/event/public-api';
 import { priceLabel, withSelection } from '@/lib/event/selection';
+import { orderAccessOf, rememberOrderAccess } from '@/lib/order/access';
 import { buyerOrderQueryKey, checkoutFormQueryKey, createOrder, fetchCheckoutForm } from '@/lib/order/api';
 import { markOrderMoment } from '@/lib/order/live';
 import {
@@ -43,6 +48,7 @@ import {
   firstErrorField,
   hasFieldErrors,
   initialValues,
+  isBuyerField,
   isRetryableSubmitError,
   notOnSaleMessage,
   orderRequest,
@@ -69,7 +75,9 @@ type CheckoutOrderFormProps = {
 
 type SubmitError = { message: string; retry: boolean };
 
-const fieldDomId = (prefix: string, key: FieldKey) => `${prefix}-${key === 'name' || key === 'phone' ? key : `q-${key}`}`;
+const fieldDomId = (prefix: string, key: FieldKey) => `${prefix}-${isBuyerField(key) ? key : `q-${key}`}`;
+
+const GENDER_OPTIONS: readonly BuyerGender[] = [BuyerGender.MALE, BuyerGender.FEMALE, BuyerGender.OTHER];
 
 /** Cuộn trường vào giữa màn hình (không bị `purchase-bar` che) rồi focus; câu chọn: phương án đã chọn hoặc đầu tiên. */
 function focusField(prefix: string, key: FieldKey): void {
@@ -85,7 +93,8 @@ function focusField(prefix: string, key: FieldKey): void {
 }
 
 /**
- * Form mua một lần cho cả Đơn (Story 3.2): Tên, SĐT (tự điền từ Đơn gần nhất), Email (chỉ đọc), câu hỏi riêng của BTC;
+ * Form mua một lần cho cả Đơn (Story 3.2), không cần đăng nhập: Họ tên, SĐT, Email (nơi nhận Vé và Mã QR vé), Giới
+ * tính, Tuổi (đang đăng nhập thì tự điền từ tài khoản và Đơn gần nhất), câu hỏi riêng của BTC;
  * `purchase-bar` với tổng và "Gửi Đơn" ("Đăng ký" khi tổng 0đ: Đơn thành `paid` ngay, Trang Đơn hiện Vé — Story 3.3).
  * Vượt trần Vé miễn phí → toast rồi về trang Sự kiện giữ lựa chọn. Lỗi tại trường khi rời trường và khi gửi; gửi lỗi thì cuộn rồi focus trường lỗi
  * đầu tiên. Một `Idempotency-Key` cho mỗi lần mở Checkout: "Thử lại" sau lỗi mạng dùng lại khóa đó. Dữ liệu form chỉ ở
@@ -137,12 +146,7 @@ export function CheckoutOrderForm({ slug, organizationName, ticketTypes, items, 
   };
 
   const onError = (error: unknown) => {
-    if (hasErrorCode(error, ErrorCode.UNAUTHENTICATED)) {
-      setLeaving(true);
-      router.replace(withReturnTo(LOGIN_PATH, `${window.location.pathname}${window.location.search}`));
-      return;
-    }
-    // 2FA (gửi lại sau khi qua lớp hai) và đồng ý NĐ 13 do `Providers` xử lý.
+    // Đồng ý NĐ 13 do `Providers` xử lý.
     if (handledElsewhere(error)) return;
     const details = (error as ApiError | null)?.details;
     if (hasErrorCode(error, ErrorCode.TICKET_TYPE_SOLD_OUT)) {
@@ -165,8 +169,20 @@ export function CheckoutOrderForm({ slug, organizationName, ticketTypes, items, 
     }
     if (hasErrorCode(error, ErrorCode.PENDING_ORDER_EXISTS)) {
       const parsed = PendingOrderExistsDetails.safeParse(details);
-      toast.info('Bạn đang có một Đơn chờ thanh toán cho Sự kiện này.');
-      if (parsed.success) leave(orderPath(parsed.data.code));
+      // Đơn chờ đó đặt từ máy này (còn nhớ mã truy cập) hoặc của tài khoản đang đăng nhập → mở lại; không thì chỉ báo,
+      // vì không có mã truy cập thì không mở được Đơn của email đó.
+      const code = parsed.success ? parsed.data.code : null;
+      const token = code ? orderAccessOf(code) : null;
+      if (code && (token || form.data?.buyer.email)) {
+        toast.info('Bạn đang có một Đơn chờ thanh toán cho Sự kiện này.');
+        leave(orderPath(code, token));
+        return;
+      }
+      setSubmitError({
+        message:
+          'Email này đang có một Đơn chờ thanh toán cho Sự kiện này. Mở lại trang Đơn đó để thanh toán, hoặc chờ Đơn hết hạn rồi đặt lại.',
+        retry: false,
+      });
       return;
     }
     if (hasErrorCode(error, ErrorCode.EVENT_NOT_FOUND)) {
@@ -198,14 +214,15 @@ export function CheckoutOrderForm({ slug, organizationName, ticketTypes, items, 
     );
   };
 
-  // Xử lý kết quả trên `useMutation` (không trong `mutate(…, {})`): lần gửi lại sau 2FA cũng chạy các callback này.
   const submit = useMutation({
     mutationFn: (body: CreateOrderRequest) => createOrder(slug, idempotencyKey, body),
     onSuccess: (order) => {
+      // Mã truy cập của Đơn: Trang Đơn và các lần gọi api sau đó không cần đăng nhập.
+      rememberOrderAccess(order.code, order.accessToken);
       queryClient.setQueryData(buyerOrderQueryKey(order.code), order);
       // Đơn 0đ đã `paid` ngay: Trang Đơn chạy "khoảnh khắc" Thành công ở lần vào đầu tiên (Story 3.7).
       if (order.buyerStatus === BuyerOrderStatus.PAID) markOrderMoment(order.code);
-      leave(orderPath(order.code));
+      leave(orderPath(order.code, order.accessToken));
     },
     onError,
   });
@@ -235,9 +252,8 @@ export function CheckoutOrderForm({ slug, organizationName, ticketTypes, items, 
 
   const change = (key: FieldKey, value: string) => {
     if (!values) return;
-    const next =
-      key === 'name' || key === 'phone'
-        ? { ...values, [key]: value }
+    const next = isBuyerField(key)
+        ? ({ ...values, [key]: value } as CheckoutValues)
         : { ...values, answers: { ...values.answers, [key]: value } };
     setValues(next);
     if (errors[key]) check(key, next);
@@ -271,7 +287,7 @@ export function CheckoutOrderForm({ slug, organizationName, ticketTypes, items, 
     const id = fieldDomId(ids, key);
     const errorId = `${id}-error`;
     const noteId = `${id}-note`;
-    const note = key === 'phone' ? 'vd. 0912 345 678' : null;
+    const note = key === 'phone' ? 'vd. 0912 345 678' : key === 'email' ? 'Vé và Mã QR vé sẽ gửi về email này.' : null;
     return (
       <div key={key} className="flex min-w-0 flex-col gap-stack" data-slot="checkout-field">
         <Label htmlFor={id} className="items-start gap-1">
@@ -356,7 +372,43 @@ export function CheckoutOrderForm({ slug, organizationName, ticketTypes, items, 
     );
   };
 
-  const emailId = `${ids}-email`;
+  const genderField = () => {
+    const id = fieldDomId(ids, 'gender');
+    const errorId = `${id}-error`;
+    const onGroupBlur = (event: FocusEvent<HTMLFieldSetElement>) => {
+      if (!event.currentTarget.contains(event.relatedTarget)) check('gender', values);
+    };
+    return (
+      <fieldset id={id} className="flex min-w-0 flex-col gap-stack" data-slot="checkout-field" onBlur={onGroupBlur}>
+        <legend className="mb-stack flex items-start gap-1 text-label">
+          <span>Giới tính</span>
+          <RequiredMark />
+        </legend>
+        <div className="flex min-w-0 flex-wrap gap-x-6 gap-y-1">
+          {GENDER_OPTIONS.map((option) => (
+            <label key={option} className="flex min-h-11 cursor-pointer items-center gap-3 text-body">
+              <input
+                type="radio"
+                name={id}
+                value={option}
+                checked={values.gender === option}
+                onChange={() => {
+                  change('gender', option);
+                  check('gender', { ...values, gender: option });
+                }}
+                aria-invalid={errors.gender ? true : undefined}
+                aria-describedby={errorId}
+                className="size-5 shrink-0"
+              />
+              <span>{BUYER_GENDER_LABEL[option]}</span>
+            </label>
+          ))}
+        </div>
+        <FieldError id={errorId} message={errors.gender} />
+      </fieldset>
+    );
+  };
+
   return (
     <form noValidate onSubmit={onSubmit} aria-labelledby={`${ids}-heading`} data-slot="checkout-form">
       <section className="flex flex-col gap-section rounded-lg bg-card p-card-padding text-card-foreground shadow-card">
@@ -368,10 +420,10 @@ export function CheckoutOrderForm({ slug, organizationName, ticketTypes, items, 
             Thông tin trong form sẽ được chia sẻ cho {organizationName}.
           </p>
           <p className="text-meta text-muted-foreground">
-            Dấu <span className="text-danger-text">*</span> là câu bắt buộc.
+            Dấu <span className="text-danger-text">*</span> là câu bắt buộc. Không cần đăng nhập để mua vé.
           </p>
         </div>
-        {textField('name', 'Tên', true, {
+        {textField('name', 'Họ tên', true, {
           name: 'name',
           autoComplete: 'name',
           value: values.name,
@@ -387,20 +439,30 @@ export function CheckoutOrderForm({ slug, organizationName, ticketTypes, items, 
           maxLength: 30,
           onChange: (e) => change('phone', e.target.value),
         })}
-        <div className="flex min-w-0 flex-col gap-stack" data-slot="checkout-field">
-          <Label htmlFor={emailId}>Email</Label>
-          <Input
-            id={emailId}
-            type="email"
-            readOnly
-            value={form.data.buyer.email}
-            aria-describedby={`${emailId}-note`}
-            className="text-muted-foreground"
-          />
-          <p id={`${emailId}-note`} className="text-meta text-muted-foreground">
-            Tự điền từ tài khoản, không sửa được. Vé gửi về email này.
-          </p>
-        </div>
+        {textField('email', 'Email', true, {
+          name: 'email',
+          type: 'email',
+          inputMode: 'email',
+          autoComplete: 'email',
+          autoCapitalize: 'none',
+          spellCheck: false,
+          value: values.email,
+          maxLength: 254,
+          onChange: (e) => change('email', e.target.value),
+        })}
+        {genderField()}
+        {textField('age', 'Tuổi', true, {
+          name: 'age',
+          type: 'text',
+          inputMode: 'numeric',
+          pattern: '[0-9]*',
+          autoComplete: 'off',
+          value: values.age,
+          maxLength: 3,
+          placeholder: `${BUYER_AGE_MIN}–${BUYER_AGE_MAX}`,
+          className: 'max-w-32',
+          onChange: (e) => change('age', e.target.value.replace(/\D/g, '')),
+        })}
         {questions.map((question) =>
           question.kind === FormQuestionKind.CHOICE
             ? choiceField(question)
@@ -412,6 +474,13 @@ export function CheckoutOrderForm({ slug, organizationName, ticketTypes, items, 
               }),
         )}
       </section>
+      <p data-slot="checkout-data-note" className="mt-stack text-meta text-muted-foreground">
+        Khi gửi Đơn, bạn đồng ý để Tickee và {organizationName} xử lý thông tin trên theo{' '}
+        <Link href="/chinh-sach-du-lieu" className="text-foreground underline underline-offset-4">
+          Chính sách dữ liệu
+        </Link>
+        .
+      </p>
       {submitError ? (
         <div
           ref={submitErrorRef}

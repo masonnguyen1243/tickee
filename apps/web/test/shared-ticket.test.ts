@@ -2,10 +2,10 @@ import { SharedTicketView } from '@tickee/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '@/lib/api/errors';
-import { fetchSharedTicket, regenerateShareLink } from '@/lib/order/api';
+import { fetchSharedTicket } from '@/lib/order/api';
 import { sharedTicketTokenFromHash } from '@/lib/order/shared-ticket';
 
-/* Story 3.8: token của link `/xem-ve#<token>` và lời gọi API của trang Vé được chia sẻ / "Tạo lại link". */
+/* Story 3.8: token của link `/xem-ve#<token>` và lời gọi API của trang Vé được chia sẻ. */
 
 const TOKEN = 'Zx9_aB3-kLm0Qr7Tu1Vw2y';
 const TICKET = '019a3b2c-0b00-7abc-8def-000000000001';
@@ -63,13 +63,5 @@ describe('API Vé được chia sẻ', () => {
     );
     await expect(fetchSharedTicket(TOKEN)).rejects.toMatchObject({ code: 'SHARED_TICKET_NOT_FOUND', status: 404 });
     await expect(fetchSharedTicket(TOKEN)).rejects.toBeInstanceOf(ApiError);
-  });
-
-  it('regenerateShareLink: POST /v1/me/tickets/:id/share-link kèm cookie, trả token mới', async () => {
-    fetchMock.mockResolvedValue(json(200, { shareToken: TOKEN }));
-    await expect(regenerateShareLink(TICKET)).resolves.toEqual({ shareToken: TOKEN });
-    const [url, init] = fetchMock.mock.calls[0]!;
-    expect(url).toBe(`http://api.test/v1/me/tickets/${TICKET}/share-link`);
-    expect(init).toMatchObject({ method: 'POST', credentials: 'include' });
   });
 });

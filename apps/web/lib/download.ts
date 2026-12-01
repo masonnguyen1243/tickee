@@ -6,7 +6,7 @@ export const OBJECT_URL_TTL_MS = 40_000;
 
 /**
  * Lưu `blob` thành file `filename` trên máy: thẻ `<a download>` tạm, bấm rồi gỡ; thu hồi object URL sau
- * `OBJECT_URL_TTL_MS`. Chỉ chạy trên trình duyệt. Dùng cho CSV Đơn và file mã khôi phục 2FA.
+ * `OBJECT_URL_TTL_MS`. Chỉ chạy trên trình duyệt. Dùng cho các file xuất (CSV Đơn…).
  */
 export function saveBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);

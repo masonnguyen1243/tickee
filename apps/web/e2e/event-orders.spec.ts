@@ -130,6 +130,8 @@ const ORDERS: Row[] = [
 /** Chi tiết: Đơn duyệt tay khi lệch tiền (Đơn 300.000đ, nhận 250.000đ), 2 Vé (một đã check-in), câu trả lời form. */
 const MANUAL_DETAIL = {
   ...ORDERS[2]!,
+  buyerGender: 'female',
+  buyerAge: 27,
   paidSource: 'manual',
   cancelReason: null,
   answers: [
@@ -166,6 +168,9 @@ const MANUAL_DETAIL = {
 /** Chi tiết: Đơn đã thanh toán, còn mục "Thanh toán trùng" `open`. */
 const DUPLICATE_DETAIL = {
   ...ORDERS[3]!,
+  // Đơn tạo trước khi Checkout hỏi giới tính và tuổi.
+  buyerGender: null,
+  buyerAge: null,
   paidSource: 'ipn',
   cancelReason: null,
   answers: [],
@@ -518,6 +523,10 @@ test.describe('tab Đơn: Sheet chi tiết', () => {
     await expect(buyer).toContainText('TênĐỗ Thị Lan');
     await expect(buyer).toContainText('Emaillan.do@vidu.vn');
     await expect(buyer).toContainText('SĐT0912 345 678');
+    // Giới tính và tuổi Người mua khai ở Checkout, ngay sau SĐT.
+    await expect(buyer).toContainText('Giới tínhNữ');
+    await expect(buyer).toContainText('Tuổi27');
+    await expect(buyer.locator('dt')).toHaveText(['Tên', 'Email', 'SĐT', 'Giới tính', 'Tuổi', 'Trạng thái']);
     await expect(buyer.locator('[data-slot="status-badge"]')).toHaveText('Đã thanh toán');
     await expect(dialog.locator('[data-slot="order-answer"]')).toHaveText(['Size áoL', 'Câu lạc bộ (câu đã xóa)CLB Hồ Tây']);
     const tickets = dialog.locator('[data-slot="order-ticket"]');

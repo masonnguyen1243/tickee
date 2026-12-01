@@ -16,8 +16,8 @@ type MaybeSignedIn = { user?: { id: string } | null };
 /**
  * Link mời CTV (`/loi-moi-ctv#token` của web, Story 5.2), ngoài `/v1/orgs` và `/v1/checkin/events` vì người mở link chưa
  * có quyền gì. Token chỉ đi trong body. `cache-control: no-store` đặt ở đầu handler nên có ở mọi response mà handler
- * hoặc flow tạo ra, kể cả lỗi chúng ném; lỗi của guard toàn cục (`UNAUTHENTICATED`, `CONSENT_REQUIRED`,
- * `TOTP_REQUIRED`) trả trước khi tới handler nên không mang header này.
+ * hoặc flow tạo ra, kể cả lỗi chúng ném; lỗi của guard toàn cục (`UNAUTHENTICATED`, `CONSENT_REQUIRED`)
+ * trả trước khi tới handler nên không mang header này.
  */
 @Controller('checkin/invites')
 export class CheckerInviteAcceptanceController {
@@ -37,7 +37,7 @@ export class CheckerInviteAcceptanceController {
     return previewCheckerInvite(this.db, req.user?.id ?? null, token);
   }
 
-  /** Cần đăng nhập (OTP hoặc Google), đã qua lớp hai nếu bật 2FA, và đã đồng ý NĐ 13 (guard toàn cục). */
+  /** Cần đăng nhập (OTP hoặc Google) và đã đồng ý NĐ 13 (guard toàn cục). */
   @Post('accept')
   @HttpCode(200)
   accept(

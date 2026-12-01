@@ -27,7 +27,7 @@ const CHECKOUT_URL = `https://pay.tingee.test/checkout/${CODE}?r=1`;
 const WAITING = 'Đang chờ thanh toán — vé sẽ tự hiện khi BTC nhận được tiền.';
 const CONFIRMING = 'Đang xác nhận thanh toán. Nếu bạn đã trả, vé sẽ tự hiện — đừng trả lại.';
 const REASSURANCE = 'Nếu bạn đã chuyển, vé sẽ về trong vài phút — đừng chuyển lại.';
-const OFFLINE = 'Mất kết nối — vé vẫn được gửi qua email và Vé của tôi.';
+const OFFLINE = 'Mất kết nối — vé vẫn được gửi qua email.';
 const SUCCESS = 'Vé của bạn đã sẵn sàng!';
 const EVENT_ENDED_UNPAID = 'Sự kiện đã kết thúc. Đơn này không thanh toán được nữa.';
 
@@ -51,7 +51,10 @@ function order(patch: Record<string, unknown> = {}) {
     event: { slug: SLUG_BUY, name: 'Giải chạy Hồ Gươm mùa thu 2026', startsAt: '2099-11-15T07:00:00+07:00', ended: false },
     items: [{ ticketTypeId: TIER_PAID_ID, name: 'Vé VIP', unitPrice: 300_000, quantity: 2, amount: 600_000 }],
     totalAmount: 600_000,
-    buyer: { name: 'Nguyễn Văn An', phone: '+84912345678', email: EMAIL },
+    buyer: { name: 'Nguyễn Văn An', phone: '+84912345678', email: EMAIL, gender: 'male', age: 30 },
+    // Đơn của tài khoản: Trang Đơn đọc bằng phiên đăng nhập (`/me/orders/:code`).
+    accessToken: null,
+    ticketsShown: false,
     answers: [],
     refundPolicy: null,
     createdAt: new Date(now - 60_000).toISOString(),
@@ -340,6 +343,83 @@ test.describe('Trang Đơn tự cập nhật (Story 3.7)', () => {
   });
 });
 
+test.describe('Mã QR vé chỉ hiện một lần trên Trang Đơn', () => {
+  /** Đơn đã trả mà máy chủ đã trả Vé ở một lần đọc trước: không còn Vé, `ticketsShown` bật. */
+  const shownOrder = () => order({ buyerStatus: 'paid', payment: { ...order().payment, checkoutUrl: null }, tickets: [], ticketsShown: true });
+
+  test('lần đọc đầu có Vé → thẻ Vé + QR + lời nhắc "một lần", không nút chia sẻ, không "Vé của tôi"; lần tải lại sau (máy chủ không trả Vé nữa) vẫn giữ thẻ trên trang đang mở', async ({
+    page,
+  }) => {
+    const sse = await fakeEventSource(page);
+    const api = await mockOrderApi(page);
+    api.state.order = paidOrder();
+    await page.goto(ORDER_PATH);
+    await expect(heading(page)).toBeVisible();
+    await expect(success(page)).toHaveAttribute('data-tickets', 'shown');
+    await expect(qrImages(page)).toHaveCount(2);
+    const once = success(page).locator('[data-slot="order-success-once"]');
+    await expect(once).toContainText('Mã QR vé chỉ hiện trên trang này một lần');
+    await expect(once).toContainText(EMAIL);
+    await expect(page.getByRole('button', { name: /Chia sẻ Vé|Tạo lại link/ })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: /Vé của tôi/ })).toHaveCount(0);
+
+    // Máy chủ chỉ trả Vé một lần: mọi lần tải lại sau đó (ở đây do tín hiệu SSE) không còn Vé.
+    api.state.order = shownOrder();
+    await expect.poll(sse.count).toBe(1);
+    const before = api.gets.length;
+    await sse.open();
+    await expect.poll(() => api.gets.length).toBeGreaterThan(before);
+    await page.waitForTimeout(1_200);
+    await sse.message('order_changed');
+    await expect.poll(() => api.gets.length).toBeGreaterThan(before + 1);
+    await expect(success(page)).toHaveAttribute('data-tickets', 'shown');
+    await expect(qrImages(page)).toHaveCount(2);
+    await expect(heading(page)).toBeVisible();
+  });
+
+  test('mở lại hoặc tải lại sau khi Vé đã hiện → "Mã QR vé đã gửi tới email của bạn" kèm email, không thẻ Vé, không QR, không khoảnh khắc', async ({
+    page,
+  }) => {
+    const vibrations = await recordVibrations(page);
+    const api = await mockOrderApi(page);
+    api.state.order = paidOrder();
+    await page.goto(ORDER_PATH);
+    await expect(qrImages(page)).toHaveCount(2);
+
+    api.state.order = shownOrder();
+    await page.reload();
+    const inEmail = page.getByRole('heading', { level: 1, name: 'Mã QR vé đã gửi tới email của bạn' });
+    await expect(inEmail).toBeVisible();
+    await expect(inEmail).toBeFocused();
+    await expect(success(page)).toHaveAttribute('data-tickets', 'email');
+    await expect(success(page)).toHaveAttribute('data-celebrate', 'false');
+    await expect(success(page).locator('[data-slot="order-success-email"]')).toHaveText(
+      `Mở email gửi tới ${EMAIL} để lấy Mã QR vé khi vào cổng.`,
+    );
+    await expect(success(page).locator('[data-slot="order-success-email-only"]')).toContainText('chỉ hiện trên trang này một lần');
+    await expect(qrImages(page)).toHaveCount(0);
+    await expect(page.locator('[data-slot="ticket-card"]')).toHaveCount(0);
+    await expect(success(page).locator('[data-slot="order-success-once"]')).toHaveCount(0);
+    await expect(page.getByText(/Vé của bạn đang được chuẩn bị/)).toHaveCount(0);
+    await expect(heading(page)).toHaveCount(0);
+    await expect(success(page).locator('[data-slot="order-code"]')).toHaveText(CODE);
+    expect(await vibrations()).toEqual([]);
+
+    await page.setViewportSize({ width: 320, height: 640 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+
+  test('đã trả mà chưa đọc được Vé (chưa hiện lần nào) → banner "đang được chuẩn bị", không phải màn email', async ({ page }) => {
+    const api = await mockOrderApi(page);
+    api.state.order = order({ buyerStatus: 'paid', payment: { ...order().payment, checkoutUrl: null }, tickets: [] });
+    await page.goto(ORDER_PATH);
+    await expect(heading(page)).toBeVisible();
+    await expect(success(page)).toHaveAttribute('data-tickets', 'pending');
+    await expect(page.getByText(/Vé của bạn đang được chuẩn bị/)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Mã QR vé đã gửi tới email của bạn' })).toHaveCount(0);
+  });
+});
+
 test.describe('Màn theo buyerStatus', () => {
   test('confirming từ máy chủ (đồng hồ máy còn giờ) → "Đang xác nhận thanh toán", ẩn nút', async ({ page }) => {
     const api = await mockOrderApi(page);
@@ -455,7 +535,7 @@ test.describe('Màn theo buyerStatus', () => {
     await expect(page.locator('[data-slot="countdown-chip"]')).toHaveCount(0);
   });
 
-  test('paid mà Sự kiện đã kết thúc → "Sự kiện đã kết thúc" (focus), không QR, không "Chia sẻ Vé", không "Đã gửi Vé tới"; có Mã Đơn, "Xem Vé của tôi"', async ({
+  test('paid mà Sự kiện đã kết thúc → "Sự kiện đã kết thúc" (focus), không QR, không "Chia sẻ Vé", không "Đã gửi Vé tới"; có Mã Đơn, không link nào', async ({
     page,
   }) => {
     const sse = await fakeEventSource(page);
@@ -493,9 +573,7 @@ test.describe('Màn theo buyerStatus', () => {
       }
       const ended = page.locator('[data-slot="order-ended"]');
       await expect(ended.locator('[data-slot="stage-block"]')).toContainText('Giải chạy Hồ Gươm mùa thu 2026');
-      await expect(ended.locator('[data-slot="order-ended-note"]')).toHaveText(
-        'Vé của Đơn này đã chuyển vào lịch sử ở Vé của tôi.',
-      );
+      await expect(ended.locator('[data-slot="order-ended-note"]')).toHaveCount(0);
       await expect(qrImages(page)).toHaveCount(0);
       await expect(page.locator('[data-slot="ticket-card"]')).toHaveCount(0);
       await expect(page.getByRole('button', { name: /Chia sẻ Vé/ })).toHaveCount(0);
@@ -504,7 +582,8 @@ test.describe('Màn theo buyerStatus', () => {
       await expect(heading(page)).toHaveCount(0);
       await expect(success(page)).toHaveCount(0);
       await expect(ended.locator('[data-slot="order-code"]')).toHaveText(CODE);
-      await expect(ended.getByRole('link', { name: 'Xem Vé của tôi' })).toHaveAttribute('href', '/tickets');
+      // Không còn "Vé của tôi": màn này không có link nào.
+      await expect(ended.getByRole('link')).toHaveCount(0);
       expect(await vibrations()).toEqual([]);
     }
   });

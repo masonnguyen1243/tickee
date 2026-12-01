@@ -3,12 +3,11 @@ import { BuyerOrderView, EventDetail, FormQuestion, IDEMPOTENCY_KEY_HEADER, Tick
 import { sql } from 'drizzle-orm';
 import { CreateLinkError, TINGEE_CLIENT, type TingeeClient, type TingeeCredential } from '../../src/modules/tingee/index.js';
 import { parseCredentialKeys, SecretBox } from '../../src/platform/crypto/index.js';
-import { signUpPlatformAdmin } from '../admin/platform-admin.js';
 import { TEST_CREDENTIAL_KEYS } from '../helpers.js';
 import { signUp, type Harness } from '../identity/harness.js';
 
 /*
- * Dựng dữ liệu cho test tạo Đơn (Story 3.2): một Owner, BTC đã duyệt Closed Beta và có tài khoản nhận tiền mặc định
+ * Dựng dữ liệu cho test tạo Đơn (Story 3.2): một Owner, BTC có tài khoản nhận tiền mặc định
  * (bán được Vé có phí), Sự kiện đã mở bán với Hạng vé theo yêu cầu, và Người mua mới (đã đồng ý NĐ 13). Mỗi test dùng
  * Sự kiện mới nên không lẫn tồn kho của nhau.
  *
@@ -91,15 +90,13 @@ export async function ipnKeyOf(h: Harness, orgId: string): Promise<string> {
 export const TEST_CREDENTIAL: TingeeCredential = { clientId: 'tg-client-test', secretToken: 'tg-secret-test-0123456789' };
 
 /**
- * BTC mới của một Owner mới, đã duyệt Closed Beta và có tài khoản nhận tiền mặc định (bán được Vé có phí) ký bằng
- * `credential`.
+ * BTC mới của một Owner mới, có tài khoản nhận tiền mặc định (bán được Vé có phí) ký bằng `credential`.
  */
 export async function paidReadyOrg(
   h: Harness,
   options: { name?: string; credential?: TingeeCredential; payout?: PayoutSpec } = {},
 ): Promise<Org> {
   const owner = await signUp(h);
-  const platformAdmin = await signUpPlatformAdmin(h);
   const orgId = (
     await h.http
       .post('/v1/orgs')
@@ -107,10 +104,6 @@ export async function paidReadyOrg(
       .send({ name: options.name ?? 'CLB ABC' })
       .expect(201)
   ).body.id as string;
-  await h.http
-    .post(`/v1/admin/organizations/${orgId}/closed-beta/approve`)
-    .set('cookie', platformAdmin.cookie)
-    .expect(204);
   const org = { h, owner, orgId };
   await linkPayoutAccount(org, options.credential ?? TEST_CREDENTIAL, options.payout);
   return org;
@@ -204,7 +197,7 @@ export function postOrder(h: Harness, buyer: User, slug: string, body: unknown, 
   return req.send(body as object);
 }
 
-export const buyerInput = { name: 'Nguyễn Văn An', phone: '0912 345 678' };
+export const buyerInput = { name: 'Nguyễn Văn An', phone: '0912 345 678', gender: 'male', age: 30 } as const;
 
 export const orderBody = (items: { ticketTypeId: string; quantity: number }[], extra: Record<string, unknown> = {}) => ({
   items,

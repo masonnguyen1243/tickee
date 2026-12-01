@@ -8,7 +8,6 @@ const apiError = (code: ConstructorParameters<typeof ApiError>[0], status: numbe
 
 describe('handledElsewhere', () => {
   it.each([
-    ['TOTP_REQUIRED', 403],
     ['CONSENT_REQUIRED', 403],
     ['UNAUTHENTICATED', 401],
     ['NOT_A_MEMBER', 403],

@@ -92,7 +92,7 @@ export function moderationApiPath({ kind, target, id }: Pick<ModerationRequest, 
 
 /**
  * `POST /v1/admin/events/:eventId/lock|unlock` hoặc `/v1/admin/organizations/:orgId/lock|unlock`, body `{ reason }` (đã
- * `trim`), header `Idempotency-Key`: nơi gọi sinh một khóa mỗi lần mở `Dialog` và giữ nguyên khi gửi lại (step-up, "Thử
+ * `trim`), header `Idempotency-Key`: nơi gọi sinh một khóa mỗi lần mở `Dialog` và giữ nguyên khi gửi lại ("Thử
  * lại"). Đối tượng đã ở kết quả đó → `200` trạng thái hiện tại.
  */
 export const postModeration = (request: ModerationRequest, idempotencyKey: string) =>

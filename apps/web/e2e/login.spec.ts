@@ -356,7 +356,6 @@ test('đăng nhập OTP bằng tài khoản khác trong cùng tab (không đăng
               id: '019a3b2c-4321-7abc-8def-0123456789ab',
               email: OTHER_EMAIL,
               consentedAt: '2026-10-29T01:02:03.000Z',
-              twoFactorEnabled: false,
             },
           },
     'POST /identity/otp': otpSent,

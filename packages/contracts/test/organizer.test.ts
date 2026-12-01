@@ -119,7 +119,8 @@ describe('organizationSectionPath', () => {
     expect(organizationSectionPath(id, OrganizationSection.EVENTS)).toBe(`/btc/${id}`);
     expect(organizationSectionPath(id, OrganizationSection.CREATE_EVENT)).toBe(`/btc/${id}/su-kien/tao`);
     expect(organizationSectionPath(id, OrganizationSection.REVIEW_QUEUE)).toBe(`/btc/${id}/can-xu-ly`);
-    expect(organizationSectionPath(id, OrganizationSection.TOKEN)).toBe(`/btc/${id}/token`);
+    expect(organizationSectionPath(id, OrganizationSection.DASHBOARD)).toBe(`/btc/${id}/tong-quan`);
+    expect(organizationSectionPath(id, OrganizationSection.ORDERS)).toBe(`/btc/${id}/don-hang`);
     expect(organizationSectionPath(id, OrganizationSection.MEMBERS)).toBe(`/btc/${id}/thanh-vien`);
     expect(organizationSectionPath(id, OrganizationSection.PAYOUT_ACCOUNT)).toBe(`/btc/${id}/tai-khoan-nhan-tien`);
     expect(organizationSectionPath(id, OrganizationSection.SETTINGS)).toBe(`/btc/${id}/cai-dat`);

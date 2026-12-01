@@ -8,7 +8,7 @@ module.exports = {
   identity: [],
   organizer: ['identity', 'tingee'],
   event: ['organizer'],
-  ordering: ['ticketing', 'event', 'organizer', 'tingee'],
+  ordering: ['ticketing', 'event', 'organizer', 'tingee', 'identity'],
   payment: ['ordering', 'organizer', 'tingee'],
   ticketing: ['event'],
   checkin: ['ticketing', 'event'],

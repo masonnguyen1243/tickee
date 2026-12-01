@@ -29,7 +29,7 @@ async function newEvent(): Promise<EventDetail> {
   return EventDetail.parse((await h.http.post(eventsPath()).set('cookie', owner.cookie).send(draft).expect(201)).body);
 }
 
-/** Sự kiện đã mở bán, một Hạng vé 0đ (không cần Closed Beta hay tài khoản nhận tiền). */
+/** Sự kiện đã mở bán, một Hạng vé 0đ (không cần tài khoản nhận tiền). */
 async function publishedEvent(): Promise<EventDetail> {
   const event = await newEvent();
   await h.http

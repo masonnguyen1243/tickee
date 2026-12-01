@@ -15,15 +15,16 @@ import {
 } from '@/lib/reporting/status-notices';
 
 describe('nội dung status-banner theo mã (AD-34)', () => {
-  it('mọi mã có tiêu đề; Chờ duyệt Closed Beta đúng copy, không có nút', () => {
+  it('mọi mã có tiêu đề; Token dưới ngưỡng đúng copy, nút mở portal Tingee', () => {
     for (const code of Object.values(StatusNoticeCode)) {
       for (const role of ['owner', 'admin'] as const) {
         expect(statusNoticeContent(code, role).title.length, `${code} ${role}`).toBeGreaterThan(0);
       }
     }
-    expect(STATUS_NOTICE_CONTENT.CLOSED_BETA_PENDING).toEqual({
-      title: 'Chờ duyệt Closed Beta',
-      description: 'Tingee sẽ liên hệ qua SĐT hoặc email liên hệ của BTC để xác minh.',
+    expect(STATUS_NOTICE_CONTENT.token_below_threshold).toEqual({
+      title: 'Token khả dụng dưới ngưỡng cảnh báo.',
+      description: 'Mua thêm Token trước khi Sự kiện có phí bị Tạm ngừng bán.',
+      action: { label: 'Mua thêm Token', urlKey: 'tingeePortalUrl' },
     });
   });
 });
@@ -119,7 +120,9 @@ describe('chưa liên kết tài khoản nhận tiền: câu theo vai (Story 2.6
     expect(admin.description).toBe('Nhờ Owner liên kết tài khoản nhận tiền.');
     expect(admin.action).toBeUndefined();
     // Mã không theo vai: cùng nội dung cho mọi vai.
-    expect(statusNoticeContent('CLOSED_BETA_PENDING', 'admin')).toBe(statusNoticeContent('CLOSED_BETA_PENDING', 'owner'));
+    expect(statusNoticeContent('token_below_threshold', 'admin')).toBe(
+      statusNoticeContent('token_below_threshold', 'owner'),
+    );
   });
 });
 
@@ -132,11 +135,11 @@ describe('đóng banner theo BTC + code + version (Story 4.5-b thêm orgId)', ()
   });
 
   it('khóa đổi khi version, code hay BTC đổi', () => {
-    const a = statusNoticeDismissKey(ORG, { code: 'CLOSED_BETA_PENDING', version: 'v1' });
-    expect(a).toBe(`tickee:thong-bao-da-dong:${ORG}:CLOSED_BETA_PENDING:v1`);
-    expect(a).not.toBe(statusNoticeDismissKey(ORG, { code: 'CLOSED_BETA_PENDING', version: 'v2' }));
-    expect(a).not.toBe(statusNoticeDismissKey(ORG, { code: 'CLOSED_BETA_REVOKED', version: 'v1' }));
-    expect(a).not.toBe(statusNoticeDismissKey(OTHER_ORG, { code: 'CLOSED_BETA_PENDING', version: 'v1' }));
+    const a = statusNoticeDismissKey(ORG, { code: 'SHEETS_AUTH_REVOKED', version: 'v1' });
+    expect(a).toBe(`tickee:thong-bao-da-dong:${ORG}:SHEETS_AUTH_REVOKED:v1`);
+    expect(a).not.toBe(statusNoticeDismissKey(ORG, { code: 'SHEETS_AUTH_REVOKED', version: 'v2' }));
+    expect(a).not.toBe(statusNoticeDismissKey(ORG, { code: 'token_below_threshold', version: 'v1' }));
+    expect(a).not.toBe(statusNoticeDismissKey(OTHER_ORG, { code: 'SHEETS_AUTH_REVOKED', version: 'v1' }));
   });
 
   it('lưu vào sessionStorage theo BTC; storage bị chặn thì coi như chưa đóng, không ném lỗi', () => {
@@ -217,10 +220,10 @@ describe('đọc danh sách thông báo dễ dãi', () => {
   it('mã lạ (api mới hơn web) bị bỏ, các thông báo biết mã vẫn giữ đúng thứ tự', () => {
     const parsed = StatusNoticesResponse.parse([
       notice('MA_MOI_CHUA_BIET'),
-      notice('CLOSED_BETA_REVOKED'),
-      { ...notice('CLOSED_BETA_PENDING'), severity: 'warning', blocking: false },
+      notice('ORGANIZATION_LOCKED'),
+      { ...notice('PAYOUT_ACCOUNT_NOT_LINKED'), severity: 'warning', blocking: false },
     ]);
-    expect(parsed.map((n) => n.code)).toEqual(['CLOSED_BETA_REVOKED', 'CLOSED_BETA_PENDING']);
+    expect(parsed.map((n) => n.code)).toEqual(['ORGANIZATION_LOCKED', 'PAYOUT_ACCOUNT_NOT_LINKED']);
   });
 
   it('response không phải mảng vẫn bị từ chối', () => {

@@ -1,6 +1,10 @@
 import {
   answerIssues,
+  BUYER_AGE_MAX,
+  BUYER_AGE_MIN,
   BUYER_NAME_MAX,
+  BuyerEmail,
+  buyerGenderSchema,
   BuyerPhone,
   ErrorCode,
   FormQuestionKind,
@@ -9,6 +13,7 @@ import {
   ORDER_ANSWER_TEXT_MAX,
   OrderRateLimitedDetails,
   type AnswerIssueReason,
+  type BuyerGender,
   type CheckoutForm,
   type CreateOrderRequest,
   type FormQuestion,
@@ -24,35 +29,81 @@ import { ApiError } from '@/lib/api/errors';
  * không bao giờ trong localStorage hay cookie.
  */
 
-/** Giá trị các ô: tên, SĐT (như Người mua gõ), câu trả lời theo id câu hỏi (câu chọn: id phương án). */
-export type CheckoutValues = { name: string; phone: string; answers: Record<string, string> };
+/**
+ * Giá trị các ô: họ tên, SĐT, email, tuổi (như Người mua gõ), giới tính (`''` = chưa chọn), câu trả lời theo id câu hỏi
+ * (câu chọn: id phương án).
+ */
+export type CheckoutValues = {
+  name: string;
+  phone: string;
+  email: string;
+  gender: BuyerGender | '';
+  age: string;
+  answers: Record<string, string>;
+};
 
-/** Khóa trường: `name`, `phone`, hoặc id câu hỏi. */
+/** Các ô thông tin Người mua, theo thứ tự trên màn hình. */
+export const BUYER_FIELDS = ['name', 'phone', 'email', 'gender', 'age'] as const;
+export type BuyerField = (typeof BUYER_FIELDS)[number];
+export const isBuyerField = (key: string): key is BuyerField => (BUYER_FIELDS as readonly string[]).includes(key);
+
+/** Khóa trường: một ô của `BUYER_FIELDS`, hoặc id câu hỏi. */
 export type FieldKey = string;
 export type FieldErrors = Partial<Record<FieldKey, string>>;
 
-/** Tự điền: tên và SĐT của Đơn gần nhất (SĐT hiện dạng `0912345678`), chưa trả lời câu nào. */
+/**
+ * Tự điền từ api: không đăng nhập thì mọi ô trống; đang đăng nhập thì email tài khoản và họ tên, SĐT (hiện dạng
+ * `0912345678`), giới tính, tuổi của Đơn gần nhất. Chưa trả lời câu nào.
+ */
 export function initialValues(form: CheckoutForm): CheckoutValues {
-  return { name: form.buyer.name, phone: form.buyer.phone ? localBuyerPhone(form.buyer.phone) : '', answers: {} };
+  return {
+    name: form.buyer.name,
+    phone: form.buyer.phone ? localBuyerPhone(form.buyer.phone) : '',
+    email: form.buyer.email,
+    gender: form.buyer.gender ?? '',
+    age: form.buyer.age === null ? '' : String(form.buyer.age),
+    answers: {},
+  };
 }
 
-/** Thứ tự trường trên màn hình: Tên, SĐT, rồi câu hỏi theo thứ tự (Email chỉ đọc, không có lỗi). */
+/** Thứ tự trường trên màn hình: Họ tên, SĐT, Email, Giới tính, Tuổi, rồi câu hỏi theo thứ tự. */
 export const fieldOrder = (questions: readonly Pick<FormQuestion, 'id'>[]): FieldKey[] => [
-  'name',
-  'phone',
+  ...BUYER_FIELDS,
   ...questions.map((q) => q.id),
 ];
 
 function nameError(name: string): string | undefined {
   const trimmed = name.trim();
-  if (trimmed === '') return 'Nhập tên của bạn.';
-  if (trimmed.length > BUYER_NAME_MAX) return `Tên tối đa ${BUYER_NAME_MAX} ký tự.`;
+  if (trimmed === '') return 'Nhập họ tên của bạn.';
+  if (trimmed.length > BUYER_NAME_MAX) return `Họ tên tối đa ${BUYER_NAME_MAX} ký tự.`;
   return undefined;
 }
 
 function phoneError(phone: string): string | undefined {
   if (phone.trim() === '') return 'Nhập số điện thoại.';
   return BuyerPhone.safeParse(phone).success ? undefined : 'Số điện thoại chưa đúng (vd. 0912 345 678).';
+}
+
+function emailError(email: string): string | undefined {
+  if (email.trim() === '') return 'Nhập email để nhận Vé.';
+  return BuyerEmail.safeParse(email).success ? undefined : 'Email chưa đúng (vd. ten@example.com).';
+}
+
+function genderError(gender: string): string | undefined {
+  return buyerGenderSchema.safeParse(gender).success ? undefined : 'Chọn giới tính.';
+}
+
+/** Tuổi Người mua gõ → số nguyên trong khoảng cho phép, không hợp lệ → `null`. */
+export function parseAge(age: string): number | null {
+  const trimmed = age.trim();
+  if (!/^\d{1,3}$/.test(trimmed)) return null;
+  const value = Number(trimmed);
+  return value >= BUYER_AGE_MIN && value <= BUYER_AGE_MAX ? value : null;
+}
+
+function ageError(age: string): string | undefined {
+  if (age.trim() === '') return 'Nhập tuổi của bạn.';
+  return parseAge(age) === null ? `Tuổi là số từ ${BUYER_AGE_MIN} đến ${BUYER_AGE_MAX}.` : undefined;
 }
 
 function answerError(kind: FormQuestion['kind'], reason: AnswerIssueReason): string {
@@ -67,6 +118,12 @@ export function fieldErrors(values: CheckoutValues, questions: readonly FormQues
   if (name) errors.name = name;
   const phone = phoneError(values.phone);
   if (phone) errors.phone = phone;
+  const email = emailError(values.email);
+  if (email) errors.email = email;
+  const gender = genderError(values.gender);
+  if (gender) errors.gender = gender;
+  const age = ageError(values.age);
+  if (age) errors.age = age;
   const kindOf = new Map(questions.map((q) => [q.id, q.kind]));
   for (const issue of answerIssues(questions, values.answers)) {
     errors[issue.questionId] = answerError(kindOf.get(issue.questionId) ?? FormQuestionKind.TEXT, issue.reason);
@@ -81,14 +138,28 @@ export function firstErrorField(errors: FieldErrors, questions: readonly Pick<Fo
 
 export const hasFieldErrors = (errors: FieldErrors): boolean => Object.values(errors).some(Boolean);
 
-/** Body của `POST /v1/events/:slug/orders`. Câu trả lời bỏ trống không gửi. */
+/**
+ * Body của `POST /v1/events/:slug/orders`. Câu trả lời bỏ trống không gửi. Người gọi đã kiểm bằng `fieldErrors` (giới
+ * tính đã chọn, tuổi hợp lệ).
+ */
 export function orderRequest(
   values: CheckoutValues,
   items: readonly TicketSelectionItem[],
   funnelId: string | null,
 ): CreateOrderRequest {
   const answers = Object.fromEntries(Object.entries(values.answers).filter(([, value]) => value.trim() !== ''));
-  return { items: [...items], buyer: { name: values.name, phone: values.phone }, answers, funnelId };
+  return {
+    items: [...items],
+    buyer: {
+      name: values.name,
+      phone: values.phone,
+      email: values.email,
+      gender: buyerGenderSchema.parse(values.gender),
+      age: parseAge(values.age) ?? 0,
+    },
+    answers,
+    funnelId,
+  };
 }
 
 /**
@@ -109,14 +180,13 @@ export function serverFieldErrors(
     const path = String(issue.path ?? '');
     const [head, rest] = [path.split('.')[0], path.split('.').slice(1).join('.')];
     let key: FieldKey | null = null;
-    if (path === 'buyer.name') key = 'name';
-    else if (path === 'buyer.phone') key = 'phone';
+    if (head === 'buyer' && isBuyerField(rest)) key = rest;
     else if (head === 'answers' && known.has(rest)) key = rest;
     if (key === null) {
       unmatched.push(path);
       continue;
     }
-    errors[key] = local[key] ?? 'Kiểm tra lại câu trả lời này.';
+    errors[key] = local[key] ?? (isBuyerField(key) ? 'Kiểm tra lại ô này.' : 'Kiểm tra lại câu trả lời này.');
   }
   return { errors, unmatched };
 }

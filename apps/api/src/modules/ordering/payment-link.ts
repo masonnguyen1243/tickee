@@ -84,7 +84,15 @@ const SALES_PAUSED_CODES: ReadonlySet<string> = new Set([
 /** Phần của Đơn mà hàm bảo đảm link cần (dòng `orders` vừa đọc). */
 export type LinkCandidate = Pick<
   typeof orders.$inferSelect,
-  'id' | 'code' | 'organizationId' | 'eventId' | 'totalAmount' | 'status' | 'paymentLink' | 'paymentLinkAttemptAt'
+    | 'id'
+  | 'code'
+  | 'organizationId'
+  | 'eventId'
+  | 'totalAmount'
+  | 'status'
+  | 'paymentLink'
+  | 'paymentLinkAttemptAt'
+  | 'accessToken'
 >;
 
 @Injectable()
@@ -197,7 +205,7 @@ export class PaymentLinks {
         amount: order.totalAmount,
         vaAccountNumber: target.vaAccountNumber,
         expireInMinute: PAYMENT_LINK_MINUTES,
-        returnUrl: new URL(orderPath(order.code), this.settings.webOrigin).toString(),
+        returnUrl: new URL(orderPath(order.code, order.accessToken), this.settings.webOrigin).toString(),
         description: `Thanh toán Đơn ${order.code}`,
       });
     } catch (err) {

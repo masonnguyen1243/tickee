@@ -112,7 +112,6 @@ export function ReviewActions({
     setReasonTouched(false);
   };
 
-  // Xử lý kết quả trên `useMutation` (không trong `mutate(…, {})`): lần gửi lại sau 2FA cũng chạy các callback này.
   const run = useMutation({
     mutationFn: ({ key, input }: Attempt) => postReviewAction(orgId, detail.id, key, input),
     onSuccess: (result) => {

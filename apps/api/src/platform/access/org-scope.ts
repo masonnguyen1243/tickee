@@ -9,8 +9,6 @@ export interface AccessContext {
   role: Role;
   /** Sự kiện được giao (CTV, Epic 5); thành viên BTC luôn `[]`. */
   assignedEventIds: string[];
-  /** Mốc session qua lớp hai (TOTP/mã khôi phục, Story 2.2), hiệu lực hết session; chưa có thì `null`. */
-  stepUpAt: Date | null;
 }
 
 /**
@@ -25,8 +23,6 @@ export interface EventAccessContext {
   eventId: string;
   role: Role | null;
   assignedEventIds: string[];
-  /** Mốc session qua lớp hai (như `AccessContext.stepUpAt`). */
-  stepUpAt: Date | null;
 }
 
 /** Request sau `PermissionGuard` ở route `@RequirePermission`. */

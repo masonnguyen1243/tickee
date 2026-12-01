@@ -161,7 +161,6 @@ export class IdentityService {
         id: users.id,
         email: users.email,
         consentedAt: users.consentedAt,
-        twoFactorEnabled: users.twoFactorEnabled,
       })
       .from(users)
       .where(eq(users.id, session.user.id));
@@ -170,7 +169,6 @@ export class IdentityService {
       id: user.id,
       email: user.email,
       consentedAt: user.consentedAt?.toISOString() ?? null,
-      twoFactorEnabled: user.twoFactorEnabled,
     };
   }
 
@@ -180,7 +178,6 @@ export class IdentityService {
       id: session.user.id,
       email: session.user.email,
       consentedAt: consentedAt ? new Date(consentedAt).toISOString() : null,
-      twoFactorEnabled: session.user.twoFactorEnabled === true,
     };
   }
 

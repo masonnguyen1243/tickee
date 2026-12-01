@@ -1,4 +1,8 @@
-import { formatEventDateTime, MyTicketStatus } from '@tickee/contracts';
+import { formatEventDateTime } from '@tickee/contracts';
+
+/** Trạng thái Vé trên `ticket-card`: Hợp lệ, Đã check-in, Đã hủy (Vé đã hủy không bao giờ có Mã QR vé). */
+export const TicketCardStatus = { VALID: 'valid', CHECKED_IN: 'checked_in', CANCELLED: 'cancelled' } as const;
+export type TicketCardStatus = (typeof TicketCardStatus)[keyof typeof TicketCardStatus];
 import type * as React from 'react';
 
 import { cn } from '@/lib/utils';
@@ -20,9 +24,9 @@ type TicketCardProps = {
   venue?: string | null;
   /**
    * Trạng thái Vé (trang Vé được chia sẻ, Chi tiết Vé): badge "Hợp lệ" / "Đã check-in" / "Đã hủy"; đã check-in thì QR mờ
-   * .25. `SharedTicketStatus` là tập con của `MyTicketStatus`.
+   * .25. `SharedTicketStatus` là tập con của `TicketCardStatus`.
    */
-  status?: MyTicketStatus;
+  status?: TicketCardStatus;
   /**
    * Mã QR vé (`t<k>.<ticketId>.<sig>`). Vắng hoặc `null` (Vé đã hủy: máy chủ không ký) → thẻ không có phần QR, không có
    * đường xé.
@@ -35,10 +39,10 @@ type TicketCardProps = {
 };
 
 /** Tone badge của Vé (DESIGN.md › status-badge): Hợp lệ → success · Đã check-in → neutral · Đã hủy → danger. */
-export const TICKET_STATUS_BADGE: Record<MyTicketStatus, { tone: 'success' | 'neutral' | 'danger'; label: string }> = {
-  [MyTicketStatus.VALID]: { tone: 'success', label: 'Hợp lệ' },
-  [MyTicketStatus.CHECKED_IN]: { tone: 'neutral', label: 'Đã check-in' },
-  [MyTicketStatus.CANCELLED]: { tone: 'danger', label: 'Đã hủy' },
+export const TICKET_STATUS_BADGE: Record<TicketCardStatus, { tone: 'success' | 'neutral' | 'danger'; label: string }> = {
+  [TicketCardStatus.VALID]: { tone: 'success', label: 'Hợp lệ' },
+  [TicketCardStatus.CHECKED_IN]: { tone: 'neutral', label: 'Đã check-in' },
+  [TicketCardStatus.CANCELLED]: { tone: 'danger', label: 'Đã hủy' },
 };
 
 function Row({ label, slot, children }: { label: string; slot?: string; children: React.ReactNode }) {
@@ -75,7 +79,7 @@ export function TicketCard({
 }: TicketCardProps) {
   const position = `Vé ${seq}/${count}`;
   const badge = status ? TICKET_STATUS_BADGE[status] : null;
-  const checkedIn = status === MyTicketStatus.CHECKED_IN;
+  const checkedIn = status === TicketCardStatus.CHECKED_IN;
   return (
     <article
       data-slot="ticket-card"

@@ -119,31 +119,6 @@ test('đã đăng nhập: "Nhận lời mời" → dashboard BTC với vai Admin
   await expect.poll(() => callsTo(calls, '/me/memberships').length).toBeGreaterThan(membershipsBefore);
 });
 
-test('nhận khi session chưa qua lớp hai: dialog "Xác thực hai lớp" → nhập mã → tự gửi lại → dashboard', async ({
-  page,
-}) => {
-  let steppedUp = false;
-  await mockIdentityApi(page, {
-    'GET /identity/me': () => me(CONSENTED, true),
-    'POST /identity/totp/step-up': () => {
-      steppedUp = true;
-      return { status: 200, body: { stepUpAt: '2026-11-02T03:00:00.000Z' } };
-    },
-  });
-  const calls = await mockOrganizerApi(page, {
-    'POST /org-invitations/preview': previewOk,
-    'POST /org-invitations/accept': () => (steppedUp ? accepted() : apiError(403, 'TOTP_REQUIRED', { reason: 'step_up' })),
-    [`GET /orgs/${ORG_ID}`]: () => organization({ role: 'admin' }),
-  });
-  await page.goto(INVITE_URL);
-  await page.getByRole('button', { name: 'Nhận lời mời' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Xác thực hai lớp' });
-  await expect(dialog).toBeVisible();
-  await dialog.getByRole('group', { name: /Mã 6 số/ }).locator('input').first().fill('123456');
-  await page.waitForURL(`**/btc/${ORG_ID}`);
-  expect(callsTo(calls, '/org-invitations/accept')).toHaveLength(2);
-});
-
 test('sai email: email lời mời đã che + "Đăng xuất" → màn đăng nhập (quay lại link), không vào BTC', async ({ page }) => {
   let signedIn = true;
   const identityCalls = await mockIdentityApi(page, {

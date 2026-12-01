@@ -2,7 +2,6 @@
 
 import {
   checkoutPath,
-  ErrorCode,
   FUNNEL_ID_PARAM,
   FunnelEventType,
   serializeSelection,
@@ -11,7 +10,7 @@ import {
   type EventAvailability,
   type PublicTicketType,
 } from '@tickee/contracts';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useId, useState, useTransition } from 'react';
 
@@ -19,8 +18,6 @@ import { PurchaseBar } from '@/components/tickee/purchase-bar';
 import { QuantityStepper } from '@/components/tickee/quantity-stepper';
 import { StatusBanner } from '@/components/tickee/status-banner';
 import { Button } from '@/components/ui/button';
-import { fetchMe, hasErrorCode, ME_QUERY_KEY } from '@/lib/auth/api';
-import { LOGIN_PATH, withReturnTo } from '@/lib/auth/return-to';
 import { newFunnelId, sendFunnelEvent } from '@/lib/event/funnel';
 import { availabilityQueryKey, fetchAvailability } from '@/lib/event/public-api';
 import { REFUND_POLICY_ANCHOR, saleBanner, tierStatusText } from '@/lib/event/public-sale';
@@ -82,51 +79,28 @@ function TierStatus({ tierId, availability }: { tierId: string; availability: Ev
 
 /**
  * "Mua"/"Đăng ký": ghi `buy_clicked` (không chờ), rồi tới URL Checkout kèm lựa chọn và luôn kèm `f=<funnelId>` (Checkout
- * giữ `funnelId` để gửi kèm Đơn, ghi `order_created`; Story 3.2): đã đăng nhập → thẳng Checkout; chưa → màn đăng nhập
- * với `returnTo` là URL đó. Chưa có `me` mới (đang tải hoặc lần tải gần nhất lỗi) thì hỏi lại `me`. Chỉ `401
- * UNAUTHENTICATED` là chưa đăng nhập; lỗi khác (`TOTP_REQUIRED`, 5xx, mạng) coi như đã đăng nhập: Checkout tự hiện lỗi
- * kèm "Thử lại". Spinner trong nút từ lúc bấm tới khi điều hướng xong (`useTransition`), kể cả khi Checkout redirect về
+ * giữ `funnelId` để gửi kèm Đơn, ghi `order_created`; Story 3.2): luôn đi thẳng Checkout, không cần đăng nhập. Spinner trong nút từ lúc bấm tới khi điều hướng xong (`useTransition`), kể cả khi Checkout redirect về
  * lại trang Sự kiện (lựa chọn hết hợp lệ): nút không bao giờ kẹt.
  */
 function useBuy(slug: string) {
   const router = useRouter();
-  const queryClient = useQueryClient();
-  const me = useQuery({ queryKey: ME_QUERY_KEY, queryFn: ({ signal }) => fetchMe(signal) });
-  /** Đang hỏi lại `me` trước khi điều hướng. */
-  const [checking, setChecking] = useState(false);
   const [navigating, startNavigation] = useTransition();
-  const pending = checking || navigating;
+  const pending = navigating;
 
-  const needsLogin = async (): Promise<boolean> => {
-    // TanStack giữ `data` cũ khi lần tải lại lỗi (vd. 401 vì phiên hết hạn): chỉ tin `data` khi không có lỗi.
-    if (me.data && !me.isError) return false;
-    try {
-      // `staleTime: 0`: không trả lại `data` cũ còn trong cache mà luôn hỏi lại.
-      await queryClient.fetchQuery({ queryKey: ME_QUERY_KEY, queryFn: ({ signal }) => fetchMe(signal), staleTime: 0 });
-      return false;
-    } catch (error) {
-      return hasErrorCode(error, ErrorCode.UNAUTHENTICATED);
-    }
-  };
-
-  const buy = async (items: string) => {
+  const buy = (items: string) => {
     if (pending) return;
-    setChecking(true);
-    // Không bao giờ ném: lỗi khác 401 coi như đã đăng nhập.
-    const loginRequired = await needsLogin();
     const funnelId = newFunnelId();
-    sendFunnelEvent(slug, { type: FunnelEventType.BUY_CLICKED, funnelId, loginRequired });
+    // Mua vé không cần đăng nhập: lần "Mua" nào cũng đi thẳng Checkout.
+    sendFunnelEvent(slug, { type: FunnelEventType.BUY_CLICKED, funnelId, loginRequired: false });
     // Back từ màn đăng nhập hay Checkout về lại đúng lựa chọn: URL là nguồn duy nhất của lựa chọn (AD-19). Chỉ đặt
     // `items`, giữ tham số khác (utm_*) và hash.
     const here = new URL(window.location.href);
     here.searchParams.set(SELECTION_PARAM, items);
     window.history.replaceState(window.history.state, '', `${here.pathname}${here.search}${here.hash}`);
     const checkout = `${checkoutPath(slug)}?${SELECTION_PARAM}=${items}&${FUNNEL_ID_PARAM}=${funnelId}`;
-    // `checking` về false cùng lúc điều hướng commit; `navigating` giữ spinner tới khi trang đích (hoặc trang redirect
-    // về) render xong.
+    // `navigating` giữ spinner tới khi trang đích (hoặc trang redirect về) render xong.
     startNavigation(() => {
-      setChecking(false);
-      router.push(loginRequired ? withReturnTo(LOGIN_PATH, checkout) : checkout);
+      router.push(checkout);
     });
   };
 

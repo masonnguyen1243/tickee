@@ -24,7 +24,6 @@ import {
 } from '../../src/modules/tingee/index.js';
 import { BOSS } from '../../src/platform/jobs/index.js';
 import { WorkerModule } from '../../src/worker.module.js';
-import { signUpPlatformAdmin } from '../admin/platform-admin.js';
 import { TEST_WEB_ORIGIN, workerConfig } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { expectInvariants, postIpn } from '../payment/ipn-fixtures.js';
@@ -272,9 +271,11 @@ describe('tạo link khi gửi Đơn', () => {
       amount: 600_000,
       vaAccountNumber: MAIN_PAYOUT.vaAccountNumber,
       expireInMinute: 15,
-      returnUrl: `${TEST_WEB_ORIGIN}/orders/${order.code}`,
+      // Trang Đơn kèm mã truy cập: Người mua không đăng nhập quay về từ Tingee vẫn mở được Đơn.
+      returnUrl: `${TEST_WEB_ORIGIN}/orders/${order.code}?k=${order.accessToken!}`,
       description: `Thanh toán Đơn ${order.code}`,
     });
+    expect(order.accessToken).toMatch(/^[A-Za-z0-9_-]{22}$/);
 
     const row = await linkRow(order.code);
     expect(row).toMatchObject({ status: 'pending', payment_link: order.payment!.checkoutUrl, payment_link_error: null });
@@ -711,18 +712,6 @@ describe('chốt link theo sellability (E3-2)', () => {
         );
       }
     }
-  });
-
-  it('"Thử lại" sau khi Closed Beta bị thu hồi (mất điều kiện bán Vé có phí) → 200 expired, sales_paused; không gọi Tingee', async () => {
-    const own = await paidReadyOrg(h, { name: 'CLB Quần vợt', credential: MAIN, payout: MAIN_PAYOUT });
-    const placed = await placeWithoutLink(own);
-    const platformAdmin = await signUpPlatformAdmin(h);
-    await h.http
-      .post(`/v1/admin/organizations/${own.orgId}/closed-beta/revoke`)
-      .set('cookie', platformAdmin.cookie)
-      .expect(204);
-    const res = await retry(placed.buyer, placed.order.code).expect(200);
-    await expectBlocked(placed, res.body, 'paused', own);
   });
 
   it('chốt link lỗi (DB) khi "Thử lại" → 200 Đơn vẫn chờ, provider_error, trả lượt, không gọi Tingee; thử lại sau tạo được link', async () => {

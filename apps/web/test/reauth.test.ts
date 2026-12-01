@@ -6,7 +6,6 @@ import {
   forgetEmailCode,
   isReauthRequired,
   lastEmailCode,
-  reauthMethodOf,
   rememberEmailCodeSent,
   settleReauthPrompt,
   subscribeReauthPrompt,
@@ -14,8 +13,8 @@ import {
   withReauthHeader,
 } from '@/lib/auth/reauth';
 
-const reauthRequired = (method: unknown = 'email_otp') =>
-  new ApiError('REAUTH_REQUIRED', 'Bạn cần xác nhận lại để tiếp tục.', { method }, 403);
+const reauthRequired = () =>
+  new ApiError('REAUTH_REQUIRED', 'Bạn cần xác nhận lại để tiếp tục.', { method: 'email_otp' }, 403);
 
 /** Chờ `withReauth` mở dialog (yêu cầu mới) rồi trả yêu cầu đó. */
 async function nextPrompt() {
@@ -43,13 +42,10 @@ describe('withReauthHeader', () => {
 });
 
 describe('phân loại REAUTH_REQUIRED', () => {
-  it('isReauthRequired và method trong details', () => {
+  it('isReauthRequired: chỉ ApiError mã REAUTH_REQUIRED', () => {
     expect(isReauthRequired(reauthRequired())).toBe(true);
     expect(isReauthRequired(new ApiError('FORBIDDEN_ROLE', 'x', null, 403))).toBe(false);
-    expect(reauthMethodOf(reauthRequired('totp'))).toBe('totp');
-    expect(reauthMethodOf(reauthRequired('email_otp'))).toBe('email_otp');
-    expect(reauthMethodOf(reauthRequired('khac'))).toBeNull();
-    expect(reauthMethodOf(new Error('x'))).toBeNull();
+    expect(isReauthRequired(new Error('REAUTH_REQUIRED'))).toBe(false);
   });
 });
 
@@ -62,15 +58,14 @@ describe('withReauth', () => {
     expect(currentReauthPrompt()).toBeNull();
   });
 
-  it('REAUTH_REQUIRED → onPrompt, mở dialog với method; xác nhận xong gọi lại với token, dialog đóng', async () => {
-    const call = vi.fn().mockRejectedValueOnce(reauthRequired('totp')).mockResolvedValueOnce('xong');
+  it('REAUTH_REQUIRED → onPrompt, mở dialog; xác nhận xong gọi lại với token, dialog đóng', async () => {
+    const call = vi.fn().mockRejectedValueOnce(reauthRequired()).mockResolvedValueOnce('xong');
     const onPrompt = vi.fn();
     const listener = vi.fn();
     const unsubscribe = subscribeReauthPrompt(listener);
     const result = withReauth(call, { onPrompt });
 
     const prompt = await nextPrompt();
-    expect(prompt.method).toBe('totp');
     expect(onPrompt).toHaveBeenCalledTimes(1);
     settleReauthPrompt(prompt.id, 'tok-1');
     await expect(result).resolves.toBe('xong');

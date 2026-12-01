@@ -19,7 +19,7 @@ import { closeEventReports, eventReportGroupDetail, listEventReportGroups } from
 
 /**
  * Mục Báo cáo của Quản trị Tingee (Story 7.4, FR-35): danh sách nhóm theo Sự kiện, chi tiết nhóm, "Đánh dấu đã xử lý".
- * Cả controller mang `@RequirePlatformAdmin()` (cờ `platform_admin`, 2FA đã bật, session đã qua lớp hai) và nằm dưới
+ * Cả controller mang `@RequirePlatformAdmin()` (cờ `platform_admin`) và nằm dưới
  * `/v1/admin` (giới hạn IP của `AdminModule`). Mỗi request (kể cả "Đánh dấu đã xử lý", vì đọc Sự kiện của một BTC) ghi
  * đúng một dòng audit `platform_admin.read` qua `platformAdminScope`, cùng `tx` với truy vấn; `GET` trả
  * `cache-control: no-store`. Khóa/mở khóa ở

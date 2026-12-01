@@ -98,8 +98,7 @@ function CheckerRow({
 }
 
 /**
- * Hộp xác nhận "Thu hồi" / "Khôi phục" (mẫu `RemoveDialog`): xử lý kết quả đặt trên `useMutation` (session chưa qua lớp
- * hai thì `Providers` gửi lại đúng mutation này). Xong → đóng, toast, tải lại danh sách. `404` (CTV hay Sự kiện không còn)
+ * Hộp xác nhận "Thu hồi" / "Khôi phục" (mẫu `RemoveDialog`). Xong → đóng, toast, tải lại danh sách. `404` (CTV hay Sự kiện không còn)
  * → đóng, toast, tải lại danh sách; `409 EVENT_ALREADY_ENDED` hoặc `EVENT_CANCELLED` (Story 7.1) khi khôi phục → đóng,
  * toast, tải lại Sự kiện và danh sách; `401` → đăng nhập; lỗi khác hiện trong `Dialog`. `target` giữ lần mở gần nhất
  * để nội dung không đổi khi đang đóng.

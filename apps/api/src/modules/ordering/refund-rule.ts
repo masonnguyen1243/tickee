@@ -4,7 +4,7 @@ import type { OrderReviewItemReader } from './review-items-port.js';
 
 /*
  * Luật "Đơn còn dòng trong danh sách hoàn tiền" và "BTC đã ghi nhận hoàn" (Story 7.2, AD-28), tách khỏi
- * `event-refunds.ts` để Trang Đơn, "Vé của tôi" và handler email hủy dùng mà không kéo theo `OrderReviewDecisions`
+ * `event-refunds.ts` để Trang Đơn và handler email hủy dùng mà không kéo theo `OrderReviewDecisions`
  * (tránh vòng import với `buyer-email-jobs.ts`).
  */
 
@@ -25,7 +25,7 @@ export interface RefundOrderFacts {
   paidAmount: number | null;
 }
 
-/** Trạng thái hoàn tiền phía Người mua của một Đơn thuộc Sự kiện đã hủy (`BuyerOrderView`, `MyTicketDetail`, email hủy). */
+/** Trạng thái hoàn tiền phía Người mua của một Đơn thuộc Sự kiện đã hủy (`BuyerOrderView`, email hủy). */
 export interface RefundState {
   /** Đơn còn ít nhất một dòng trong danh sách hoàn tiền của BTC. */
   refundPending: boolean;

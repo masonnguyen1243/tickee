@@ -122,16 +122,6 @@ export default function LandingPage() {
         </ol>
       </section>
 
-      <section aria-labelledby="beta-title" className="flex max-w-3xl flex-col gap-2">
-        <h2 id="beta-title" className="text-headline">
-          Đang trong giai đoạn Closed Beta
-        </h2>
-        <p className="text-body text-muted-foreground">
-          Sau khi bạn tạo Ban tổ chức trên Tickee, Quản trị Tingee sẽ duyệt trước khi bạn bán được Vé có phí. Trong lúc
-          chờ, bạn vẫn chuẩn bị Sự kiện được, và Sự kiện miễn phí dùng được ngay.
-        </p>
-      </section>
-
       <StageBlock
         aria-labelledby="final-cta-title"
         className="mx-auto flex w-full max-w-3xl flex-col items-start gap-5 md:items-center md:p-10 md:text-center"

@@ -5,8 +5,6 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 
 import { sendFunnelEvent } from '@/lib/event/funnel';
 
-import { BuyerGate } from '../../../buyer-gate';
-
 /** `funnelId` của lần bấm "Mua" dẫn tới Checkout này (gửi kèm Đơn để API ghi `order_created`); không có → `null`. */
 const CheckoutFunnelContext = createContext<string | null>(null);
 
@@ -24,17 +22,13 @@ type CheckoutGateProps = {
 };
 
 /**
- * Checkout cần đăng nhập (`BuyerGate`). Đã vào được và URL có `f` ("Mua" luôn đưa `f` sang, Story 3.2) → ghi
- * `login_completed` (không chờ; API chỉ ghi khi lần "Mua" đó phải đăng nhập) đúng một lần, rồi bỏ `f` khỏi URL bằng
+ * Checkout không cần đăng nhập. URL có `f` ("Mua" luôn đưa `f` sang, Story 3.2) → ghi `login_completed` (không chờ; API
+ * chỉ ghi khi lần "Mua" đó phải đăng nhập, nên với luồng không đăng nhập là không ghi gì) đúng một lần, rồi bỏ `f` khỏi URL bằng
  * History API (không tải lại trang, tải lại hay Back không ghi lần nữa). `funnelId` giữ trong state từ lần render đầu,
  * không đọc lại từ URL, để Checkout gửi kèm Đơn.
  */
 export function CheckoutGate(props: CheckoutGateProps) {
-  return (
-    <BuyerGate>
-      <FunnelRecorder {...props} />
-    </BuyerGate>
-  );
+  return <FunnelRecorder {...props} />;
 }
 
 function FunnelRecorder({ slug, funnelId: initialFunnelId, hasFunnelParam, checkoutHref, children }: CheckoutGateProps) {

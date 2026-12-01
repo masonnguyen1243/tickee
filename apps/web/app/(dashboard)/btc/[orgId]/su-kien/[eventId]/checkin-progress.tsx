@@ -93,7 +93,7 @@ export function CheckinProgress({ eventId }: { eventId: string }) {
 
   const data = query.data;
   // Số liệu đang hiện có thể đã cũ: mất mạng, hoặc lần tải lại gần nhất lỗi (vd. 5xx sau khi đã thử lại) mà vẫn còn dữ
-  // liệu cũ. Lỗi do nơi khác xử lý (401, 2FA…) không tính.
+  // liệu cũ. Lỗi do nơi khác xử lý (401…) không tính.
   const stale = offline || (query.isError && data !== undefined && !handledElsewhere(query.error));
 
   let body;

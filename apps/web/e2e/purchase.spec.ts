@@ -24,9 +24,11 @@ import {
 import { expectQrImageEncodes } from './qr-image';
 
 /*
- * Story 3.1: chọn Vé trên trang Sự kiện (`quantity-stepper`, `purchase-bar`), bấm "Mua" → đăng nhập → Checkout đúng
- * lựa chọn, phễu `buy_clicked`/`login_completed`. Story 3.2: form mua ở Checkout, "Gửi Đơn" (lỗi tại trường, hết chỗ,
- * Đơn chờ, lỗi mạng rồi "Thử lại" cùng khóa) và trang Đơn `/orders/:code`. Phần tĩnh (trang Sự kiện và Checkout) SSR
+ * Story 3.1: chọn Vé trên trang Sự kiện (`quantity-stepper`, `purchase-bar`), bấm "Mua" → thẳng Checkout đúng lựa chọn
+ * (mua vé không cần đăng nhập), phễu `buy_clicked`/`login_completed`. Story 3.2: form mua ở Checkout (Họ tên, SĐT,
+ * Email, Giới tính, Tuổi, câu hỏi của BTC), "Gửi Đơn" (lỗi tại trường, hết chỗ, Đơn chờ, lỗi mạng rồi "Thử lại" cùng
+ * khóa) và trang Đơn `/orders/:code` (mở bằng mã truy cập `?k=…` qua `/v1/orders/:code…`, hoặc bằng phiên đăng nhập qua
+ * `/v1/me/orders/:code…`). Phần tĩnh (trang Sự kiện và Checkout) SSR
  * từ API giả `e2e/public-event-api.ts`; `/availability`, `/funnel-events`, `/identity/*`, `/checkout`, `/orders` và
  * `/me/orders` gọi từ trình duyệt nên giả bằng `page.route`. Sự kiện `SLUG_BUY`: "Vé phổ thông" 0đ rồi "Vé VIP"
  * 300.000đ, giới hạn 4 Vé/Đơn. Story 3.4: màn thanh toán của Trang Đơn (`payment-summary`, `recipient-trust-block`,
@@ -126,7 +128,16 @@ const QUESTIONS = [
     ],
   },
 ];
-const PREFILL = { name: 'Nguyễn Văn An', phone: '+84912345678', email: EMAIL };
+type Prefill = { name: string; phone: string | null; email: string; gender: string | null; age: number | null };
+/** Tự điền của tài khoản đang đăng nhập đã từng đặt Đơn. */
+const PREFILL: Prefill = { name: 'Nguyễn Văn An', phone: '+84912345678', email: EMAIL, gender: 'male', age: 30 };
+/** Không đăng nhập: api không tự điền gì. */
+const NO_PREFILL: Prefill = { name: '', phone: null, email: '', gender: null, age: null };
+/** Mã truy cập Đơn giả: 22 ký tự base64url. */
+const ACCESS_TOKEN = 'Zx9_aB3-kLm0Qr7Tu1Vw2y';
+const WRONG_TOKEN = 'aB3-kLm0Qr7Tu1Vw2yZx9_';
+/** Khóa `localStorage` của mã truy cập Đơn đã nhớ (`lib/order/access.ts`). */
+const ACCESS_STORAGE_KEY = 'tickee:order-access';
 
 /** Trang thanh toán của Tingee (giả): "Thanh toán" redirect toàn trang tới đây. */
 const CHECKOUT_URL = `https://pay.tingee.test/checkout/${ORDER_CODE}?r=1`;
@@ -147,7 +158,10 @@ const buyerOrder = (patch: Record<string, unknown> = {}) => ({
   event: { slug: SLUG_BUY, name: 'Giải chạy Hồ Gươm mùa thu 2026', startsAt: '2099-11-15T07:00:00+07:00', ended: false },
   items: [{ ticketTypeId: TIER_PAID_ID, name: VIP, unitPrice: 300_000, quantity: 2, amount: 600_000 }],
   totalAmount: 600_000,
-  buyer: { name: 'Nguyễn Văn An', phone: '+84912345678', email: EMAIL },
+  buyer: { name: 'Nguyễn Văn An', phone: '+84912345678', email: EMAIL, gender: 'male', age: 30 },
+  // Đơn của tài khoản (không có mã truy cập trên link): Trang Đơn đọc bằng phiên đăng nhập.
+  accessToken: null,
+  ticketsShown: false,
   answers: [{ questionId: Q_SIZE, label: 'Size áo', answer: 'M' }],
   refundPolicy: 'Hoàn 100% nếu hủy trước 7 ngày.',
   createdAt: '2026-11-10T01:00:00.000Z',
@@ -192,44 +206,66 @@ const freeOrder = (count = 2) =>
   });
 
 type OrderCall = { key: string | null; body: Record<string, unknown> };
+/** Đơn mở được bằng mã truy cập: `token` đúng mới trả `reply`, sai → 404 `ORDER_NOT_FOUND` như api. */
+type GuestOrder = { token: string; reply: Reply | (() => Reply) };
 type OrdersMockOptions = {
   /** Phần tự điền của `GET …/checkout`. */
-  buyer?: { name: string; phone: string | null; email: string };
+  buyer?: Prefill;
+  /** Thay phản hồi của `GET …/checkout` (vd. `CONSENT_REQUIRED`); trả `null` để dùng phản hồi mặc định. */
+  checkout?: () => Reply | null;
   /** Phản hồi của lần gửi Đơn thứ `n` (từ 0); `'abort'` = lỗi mạng. Mặc định 201 `buyerOrder()`. */
   submit?: (call: OrderCall, n: number) => Reply | 'abort';
   /** `GET /me/orders/:code` theo mã; mã khác → 404 `ORDER_NOT_FOUND`. */
   orders?: Record<string, Reply>;
-  /** Phản hồi của lần thử lại link thứ `n` (`POST /me/orders/:code/payment-link`); mặc định 404. */
+  /** `GET /orders/:code?k=<mã>` theo mã Đơn (mua vé không đăng nhập); mặc định không có Đơn nào. */
+  guest?: Record<string, GuestOrder>;
+  /** Phản hồi của lần thử lại link thứ `n` (`POST …/orders/:code/payment-link`, cả hai đường); mặc định 404. */
   retryLink?: (code: string, n: number) => Reply | Promise<Reply>;
 };
 
-/** SSE `GET /me/orders/:code/live` giả của spec này: luôn 503 (không có realtime), Trang Đơn rơi về polling. */
+/** SSE `GET …/orders/:code/live` giả của spec này: luôn 503 (không có realtime), Trang Đơn rơi về polling. */
 const NO_LIVE: Reply = apiError(503, 'SERVICE_UNAVAILABLE');
 
+/** Đường không cần đăng nhập của Đơn: `/v1/orders/:code`, `…/live`, `…/payment-link` (không khớp `/v1/me/orders/…`). */
+const GUEST_ORDER_URL = /\/v1\/orders\/([^/?]+)(\/live|\/payment-link)?(\?.*)?$/;
+
 /**
- * Giả `GET /events/:slug/checkout`, `POST /events/:slug/orders`, `GET /me/orders/:code`, `POST
- * /me/orders/:code/payment-link` và SSE `GET /me/orders/:code/live` (503: realtime ở `order-live.spec.ts`); trả về các
- * lần gửi Đơn, số lần tải form mua và mã Đơn của các lần thử lại link.
+ * Giả `GET /events/:slug/checkout`, `POST /events/:slug/orders`, hai đường của Đơn — phiên đăng nhập (`GET
+ * /me/orders/:code`, `POST …/payment-link`, SSE `…/live`) và mã truy cập (`GET /orders/:code?k=`, `POST
+ * …/payment-link?k=`, SSE `…/live?k=`) — SSE luôn 503 (realtime ở `order-live.spec.ts`). Trả về các lần gửi Đơn, số lần
+ * tải form mua, mã Đơn của các lần thử lại link, và mọi lời gọi tới từng đường (`"GET /orders/TK…?k=…"`).
  */
 async function mockOrders(
   page: Page,
   options: OrdersMockOptions = {},
-): Promise<{ calls: OrderCall[]; checkoutLoads: () => number; retries: string[] }> {
+): Promise<{ calls: OrderCall[]; checkoutLoads: () => number; retries: string[]; guestCalls: string[]; sessionCalls: string[] }> {
   const cors = corsHeaders(ORIGIN);
   const calls: OrderCall[] = [];
+  const guestCalls: string[] = [];
+  const sessionCalls: string[] = [];
   let checkoutLoads = 0;
   const submit = options.submit ?? ((): Reply => ({ status: 201, body: buyerOrder() }));
   const orders = options.orders ?? { [ORDER_CODE]: { status: 200, body: buyerOrder() } };
+  const guest = options.guest ?? {};
   const reply = (route: Route, r: Reply) =>
     route.fulfill({
       status: r.status,
       headers: { ...cors, 'content-type': 'application/json' },
       body: r.body === undefined ? '' : JSON.stringify(r.body),
     });
+  const record = (list: string[], route: Route) => {
+    const url = new URL(route.request().url());
+    list.push(`${route.request().method()} ${url.pathname.replace(/^.*\/v1/, '')}${url.search}`);
+  };
+  const retries: string[] = [];
+  const retry = async (code: string): Promise<Reply> => {
+    retries.push(code);
+    return options.retryLink ? await options.retryLink(code, retries.length - 1) : apiError(404, 'ORDER_NOT_FOUND');
+  };
   await page.route('**/v1/events/*/checkout', (route) => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
     checkoutLoads += 1;
-    return reply(route, { status: 200, body: { questions: QUESTIONS, buyer: options.buyer ?? PREFILL } });
+    return reply(route, options.checkout?.() ?? { status: 200, body: { questions: QUESTIONS, buyer: options.buyer ?? PREFILL } });
   });
   await page.route('**/v1/events/*/orders', (route) => {
     const request = route.request();
@@ -240,20 +276,36 @@ async function mockOrders(
     return result === 'abort' ? route.abort('failed') : reply(route, result);
   });
   await page.route('**/v1/me/orders/*', (route) => {
+    record(sessionCalls, route);
     const code = decodeURIComponent(new URL(route.request().url()).pathname.split('/').pop()!);
     return reply(route, orders[code] ?? apiError(404, 'ORDER_NOT_FOUND'));
   });
-  await page.route('**/v1/me/orders/*/live', (route) => reply(route, NO_LIVE));
-  const retries: string[] = [];
+  await page.route('**/v1/me/orders/*/live', (route) => {
+    record(sessionCalls, route);
+    return reply(route, NO_LIVE);
+  });
   await page.route('**/v1/me/orders/*/payment-link', async (route) => {
     const request = route.request();
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    record(sessionCalls, route);
     const code = decodeURIComponent(new URL(request.url()).pathname.split('/').at(-2)!);
-    retries.push(code);
-    const result = options.retryLink ? await options.retryLink(code, retries.length - 1) : apiError(404, 'ORDER_NOT_FOUND');
-    return reply(route, result);
+    return reply(route, await retry(code));
   });
-  return { calls, checkoutLoads: () => checkoutLoads, retries };
+  await page.route(GUEST_ORDER_URL, async (route) => {
+    const request = route.request();
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    record(guestCalls, route);
+    const url = new URL(request.url());
+    const [, rawCode, sub] = GUEST_ORDER_URL.exec(url.pathname)!;
+    const code = decodeURIComponent(rawCode!);
+    const order = guest[code];
+    // Như api: không có Đơn hay sai mã truy cập đều là "không tìm thấy" (không lộ Đơn có tồn tại hay không).
+    if (!order || url.searchParams.get('k') !== order.token) return reply(route, apiError(404, 'ORDER_NOT_FOUND'));
+    if (sub === '/live') return reply(route, NO_LIVE);
+    if (sub === '/payment-link') return reply(route, await retry(code));
+    return reply(route, typeof order.reply === 'function' ? order.reply() : order.reply);
+  });
+  return { calls, checkoutLoads: () => checkoutLoads, retries, guestCalls, sessionCalls };
 }
 
 /** `/identity/*` giả với `me` đổi theo trạng thái đăng nhập; OTP gửi/nhận luôn thành công. Kèm Checkout/Đơn giả mặc định. */
@@ -280,6 +332,9 @@ async function mockAccount(page: Page, initial: { signedIn: boolean; consentRequ
   return { state, calls };
 }
 
+const genderRadio = (page: Page, label: string) =>
+  page.getByRole('group', { name: /^Giới tính/ }).getByRole('radio', { name: label, exact: true });
+const sendButton = (page: Page) => bar(page).getByRole('button', { name: 'Gửi Đơn' });
 const stepperValue = (page: Page, name: string) =>
   page.getByRole('group', { name: `Số vé ${name}` }).locator('[data-slot="quantity-stepper-value"]');
 const plus = (page: Page, name: string) => page.getByRole('button', { name: `Tăng số vé ${name}` });
@@ -448,74 +503,42 @@ test.describe('chọn Vé', () => {
 });
 
 test.describe('bấm Mua', () => {
-  test('chưa đăng nhập → đăng nhập OTP → Checkout đúng lựa chọn; buy_clicked rồi login_completed, bỏ f', async ({
+  test('chưa đăng nhập → thẳng Checkout đúng lựa chọn, không qua màn đăng nhập; buy_clicked loginRequired false, bỏ f', async ({
     page,
   }) => {
     await mockAccount(page, { signedIn: false });
+    await mockOrders(page, { buyer: NO_PREFILL });
     const funnel = await mockFunnel(page);
     await mockAvailability(page, ON_SALE);
+    const visited: string[] = [];
+    page.on('framenavigated', (frame) => {
+      if (frame === page.mainFrame()) visited.push(new URL(frame.url()).pathname);
+    });
     await page.goto(`/e/${SLUG_BUY}`);
     await pick(page, VIP, 2);
     await bar(page).getByRole('button', { name: 'Mua' }).click();
 
-    await page.waitForURL('**/dang-nhap?returnTo=*');
-    const returnTo = returnToOf(page);
-    expect(returnTo.pathname).toBe(CHECKOUT);
-    expect(returnTo.searchParams.get('items')).toBe(`${TIER_PAID_ID}:2`);
-    const funnelId = returnTo.searchParams.get('f')!;
-    expect(funnelId).toMatch(UUID);
-    await expect.poll(() => funnel.map((c) => c.body)).toEqual([{ type: 'buy_clicked', funnelId, loginRequired: true }]);
-    expect(funnel[0]!.slug).toBe(SLUG_BUY);
-
-    await signInWithOtp(page);
     await page.waitForURL((url) => url.pathname === CHECKOUT && !url.searchParams.has('f'));
-    expect(new URL(page.url()).searchParams.get('items')).toBe(`${TIER_PAID_ID}:2`);
+    expect(new URL(page.url()).search).toBe(`?items=${TIER_PAID_ID}:2`);
     await expectSummary(page, [`${VIP}2 × 300.000đ600.000đ`], 2, '600.000đ');
+    // Form mua hiện ngay, mọi ô trống (không có tài khoản để tự điền).
+    await expect(page.locator('[data-slot="checkout-form"]')).toBeVisible();
+    await expect(page.getByLabel('Họ tên')).toHaveValue('');
+    await expect(page.getByLabel('Email')).toHaveValue('');
+    expect(visited).not.toContain('/dang-nhap');
+    expect(visited).not.toContain('/dong-y');
+
+    await expect.poll(() => funnel.length).toBeGreaterThanOrEqual(1);
+    const funnelId = funnel[0]!.body.funnelId;
+    expect(funnelId).toMatch(UUID);
+    expect(funnel[0]!.slug).toBe(SLUG_BUY);
+    // Checkout luôn báo `login_completed` khi có `f`; api không ghi gì vì lần "Mua" đó không phải đăng nhập.
     await expect
       .poll(() => funnel.map((c) => c.body))
       .toEqual([
-        { type: 'buy_clicked', funnelId, loginRequired: true },
+        { type: 'buy_clicked', funnelId, loginRequired: false },
         { type: 'login_completed', funnelId },
       ]);
-  });
-
-  test('đăng nhập lần đầu qua /dong-y → Checkout đúng lựa chọn', async ({ page }) => {
-    await mockAccount(page, { signedIn: false, consentRequired: true });
-    const funnel = await mockFunnel(page);
-    await mockAvailability(page, ON_SALE);
-    await page.goto(`/e/${SLUG_BUY}`);
-    await pick(page, BASIC, 1);
-    await pick(page, VIP, 1);
-    await bar(page).getByRole('button', { name: 'Mua' }).click();
-    await page.waitForURL('**/dang-nhap?returnTo=*');
-    const funnelId = returnToOf(page).searchParams.get('f')!;
-
-    await signInWithOtp(page);
-    await page.waitForURL('**/dong-y?returnTo=*');
-    await page.getByRole('button', { name: 'Đồng ý', exact: true }).click();
-    await page.waitForURL((url) => url.pathname === CHECKOUT && !url.searchParams.has('f'));
-    expect(new URL(page.url()).searchParams.get('items')).toBe(`${TIER_FREE_ID}:1,${TIER_PAID_ID}:1`);
-    await expectSummary(page, [`${BASIC}1 × Miễn phíMiễn phí`, `${VIP}1 × 300.000đ300.000đ`], 2, '300.000đ');
-    await expect.poll(() => funnel.map((c) => c.body.type)).toEqual(['buy_clicked', 'login_completed']);
-    expect(funnel[1]!.body.funnelId).toBe(funnelId);
-  });
-
-  test('đăng nhập Google từ "Mua" (trang trung gian /dang-nhap/google) → Checkout đúng lựa chọn', async ({ page }) => {
-    const account = await mockAccount(page, { signedIn: false });
-    const funnel = await mockFunnel(page);
-    await mockAvailability(page, ON_SALE);
-    await page.goto(`/e/${SLUG_BUY}`);
-    await pick(page, VIP, 3);
-    await bar(page).getByRole('button', { name: 'Mua' }).click();
-    await page.waitForURL('**/dang-nhap?returnTo=*');
-    const returnTo = returnToOf(page);
-
-    // Google xong thì api 302 về `/dang-nhap/google?returnTo=…` (cùng `returnTo`, giữ query) với cookie session mới.
-    account.state.signedIn = true;
-    await page.goto(`/dang-nhap/google?returnTo=${encodeURIComponent(`${returnTo.pathname}${returnTo.search}`)}`);
-    await page.waitForURL((url) => url.pathname === CHECKOUT && !url.searchParams.has('f'));
-    await expectSummary(page, [`${VIP}3 × 300.000đ900.000đ`], 3, '900.000đ');
-    await expect.poll(() => funnel.map((c) => c.body.type)).toEqual(['buy_clicked', 'login_completed']);
   });
 
   test('đã đăng nhập → thẳng Checkout kèm f (rồi bỏ khỏi URL), buy_clicked loginRequired false', async ({ page }) => {
@@ -540,7 +563,7 @@ test.describe('bấm Mua', () => {
     ]);
   });
 
-  test('`me` lỗi 500 lúc bấm Mua → vẫn vào Checkout (không về đăng nhập), loginRequired false; "Thử lại" khi `me` hồi lại', async ({
+  test('`me` lỗi 500 lúc bấm Mua → vẫn vào Checkout với đủ tóm tắt và form mua (không phụ thuộc `me`), loginRequired false', async ({
     page,
   }) => {
     const account = await mockAccount(page, { signedIn: true });
@@ -552,21 +575,15 @@ test.describe('bấm Mua', () => {
     await bar(page).getByRole('button', { name: 'Mua' }).click();
 
     await page.waitForURL((url) => url.pathname === CHECKOUT);
-    const url = new URL(page.url());
-    expect(url.searchParams.get('items')).toBe(`${TIER_PAID_ID}:1`);
-    expect(url.searchParams.get('f')).toMatch(UUID);
-    await expect.poll(() => funnel.map((c) => c.body.loginRequired)).toEqual([false]);
-    // Query `me` tự thử lại 5xx 2 lần trước khi báo lỗi.
-    await expect(page.getByText('Chưa tải được tài khoản')).toBeVisible({ timeout: 15_000 });
-    await expect(page.locator('[data-slot="order-summary"]')).toHaveCount(0);
-    expect(new URL(page.url()).pathname).toBe(CHECKOUT);
-
-    account.state.meFails = false;
-    await page.getByRole('button', { name: 'Thử lại' }).click();
+    expect(new URL(page.url()).searchParams.get('items')).toBe(`${TIER_PAID_ID}:1`);
+    await expect.poll(() => funnel.map((c) => c.body.loginRequired)).toContain(false);
     await expectSummary(page, [`${VIP}1 × 300.000đ300.000đ`], 1, '300.000đ');
+    await expect(page.locator('[data-slot="checkout-form"]')).toBeVisible();
+    await expect(page.getByText('Chưa tải được tài khoản')).toHaveCount(0);
+    expect(new URL(page.url()).pathname).toBe(CHECKOUT);
   });
 
-  test('gửi phễu lỗi → vẫn điều hướng; Back từ màn đăng nhập → lựa chọn còn nguyên', async ({ page }) => {
+  test('gửi phễu lỗi → vẫn điều hướng tới Checkout; Back → lựa chọn còn nguyên', async ({ page }) => {
     await mockAccount(page, { signedIn: false });
     const funnel = await mockFunnel(page, { fail: true });
     await mockAvailability(page, ON_SALE);
@@ -574,7 +591,8 @@ test.describe('bấm Mua', () => {
     await pick(page, VIP, 2);
     await bar(page).getByRole('button', { name: 'Mua' }).click();
 
-    await page.waitForURL('**/dang-nhap?returnTo=*');
+    await page.waitForURL((url) => url.pathname === CHECKOUT);
+    await expectSummary(page, [`${VIP}2 × 300.000đ600.000đ`], 2, '600.000đ');
     await expect.poll(() => funnel.length).toBeGreaterThanOrEqual(1);
 
     await page.goBack();
@@ -585,21 +603,44 @@ test.describe('bấm Mua', () => {
 });
 
 test.describe('Checkout', () => {
-  test('chưa đăng nhập mở thẳng Checkout → màn đăng nhập, returnTo là URL hiện tại kèm query', async ({ page }) => {
-    await mockAccount(page, { signedIn: false });
-    await mockFunnel(page);
-    const target = `${CHECKOUT}?items=${TIER_PAID_ID}:1`;
-    await page.goto(target);
-    await page.waitForURL('**/dang-nhap?returnTo=*');
-    const returnTo = returnToOf(page);
-    expect(`${returnTo.pathname}${returnTo.search}`).toBe(target);
-    await expect(page.locator('[data-slot="order-summary"]')).toHaveCount(0);
-  });
-
-  test('đã đăng nhập mà chưa đồng ý mở Checkout → /dong-y với returnTo là Checkout, đồng ý xong về đúng Checkout', async ({
+  test('chưa đăng nhập mở thẳng Checkout → ở lại Checkout: tóm tắt, form trống, "Không cần đăng nhập để mua vé." và link Chính sách dữ liệu', async ({
     page,
   }) => {
-    await mockAccount(page, { signedIn: true, consentRequired: true });
+    await mockAccount(page, { signedIn: false });
+    await mockOrders(page, { buyer: NO_PREFILL });
+    await mockFunnel(page);
+    await mockAvailability(page, ON_SALE);
+    const target = `${CHECKOUT}?items=${TIER_PAID_ID}:1`;
+    await page.goto(target);
+    await expectSummary(page, [`${VIP}1 × 300.000đ300.000đ`], 1, '300.000đ');
+    expect(`${new URL(page.url()).pathname}${new URL(page.url()).search}`).toBe(target);
+
+    const form = page.locator('[data-slot="checkout-form"]');
+    await expect(form.getByRole('heading', { level: 2, name: 'Thông tin người mua' })).toBeVisible();
+    await expect(form).toContainText('Không cần đăng nhập để mua vé.');
+    await expect(page.getByLabel('Họ tên')).toHaveValue('');
+    await expect(page.getByLabel('Số điện thoại')).toHaveValue('');
+    await expect(page.getByLabel('Email')).toHaveValue('');
+    await expect(page.getByLabel('Tuổi')).toHaveValue('');
+    for (const gender of ['Nam', 'Nữ', 'Khác']) {
+      await expect(genderRadio(page, gender)).not.toBeChecked();
+    }
+    const note = page.locator('[data-slot="checkout-data-note"]');
+    await expect(note).toHaveText(
+      'Khi gửi Đơn, bạn đồng ý để Tickee và CLB Chạy Bộ Phố Cổ xử lý thông tin trên theo Chính sách dữ liệu.',
+    );
+    await expect(note.getByRole('link', { name: 'Chính sách dữ liệu' })).toHaveAttribute('href', '/chinh-sach-du-lieu');
+    // Header vẫn mời đăng nhập, nhưng không bắt buộc.
+    await expect(sendButton(page)).toBeEnabled();
+  });
+
+  test('tài khoản chưa đồng ý NĐ 13: api trả CONSENT_REQUIRED cho form mua → /dong-y với returnTo là Checkout, đồng ý xong về đúng Checkout', async ({
+    page,
+  }) => {
+    const account = await mockAccount(page, { signedIn: true, consentRequired: true });
+    await mockOrders(page, {
+      checkout: () => (account.state.consentedAt === null ? apiError(403, 'CONSENT_REQUIRED') : null),
+    });
     await mockFunnel(page);
     await mockAvailability(page, ON_SALE);
     const target = `${CHECKOUT}?items=${TIER_FREE_ID}:1,${TIER_PAID_ID}:2`;
@@ -612,6 +653,7 @@ test.describe('Checkout', () => {
     await page.waitForURL((url) => url.pathname === CHECKOUT);
     expect(new URL(page.url()).search).toBe(`?items=${TIER_FREE_ID}:1,${TIER_PAID_ID}:2`);
     await expectSummary(page, [`${BASIC}1 × Miễn phíMiễn phí`, `${VIP}2 × 300.000đ600.000đ`], 3, '600.000đ');
+    await expect(page.getByLabel('Họ tên')).toHaveValue('Nguyễn Văn An');
   });
 
   for (const [label, url, expected] of [
@@ -647,13 +689,30 @@ test.describe('Checkout', () => {
   });
 });
 
+/** Phương án "Khá" của câu "Trình độ" (khớp đúng tên: ô Giới tính có "Khác"). */
+const levelGood = (page: Page) => page.getByRole('radio', { name: 'Khá', exact: true });
+
 /** Trả lời hai câu hỏi bắt buộc của form giả. */
 async function answerQuestions(page: Page): Promise<void> {
   await page.getByLabel('Size áo').fill('M');
-  await page.getByRole('radio', { name: 'Khá' }).check();
+  await levelGood(page).check();
 }
 
-const sendButton = (page: Page) => bar(page).getByRole('button', { name: 'Gửi Đơn' });
+/** Người mua không đăng nhập điền đủ năm ô thông tin (form không tự điền gì). */
+const GUEST = { name: 'Trần Thị Bình', phone: '0987 654 321', email: 'binh.tran@vidu.vn', gender: 'Nữ', age: '27' };
+async function fillBuyer(page: Page, buyer: typeof GUEST = GUEST): Promise<void> {
+  await page.getByLabel('Họ tên').fill(buyer.name);
+  await page.getByLabel('Số điện thoại').fill(buyer.phone);
+  await page.getByLabel('Email').fill(buyer.email);
+  await genderRadio(page, buyer.gender).check();
+  await page.getByLabel('Tuổi').fill(buyer.age);
+}
+
+/** Lỗi tại trường của một ô: phần tử cuối trong `aria-describedby`. */
+async function fieldErrorOf(page: Page, field: Locator): Promise<Locator> {
+  const describedBy = (await field.getAttribute('aria-describedby'))!.split(' ');
+  return page.locator(`[id="${describedBy.at(-1)}"]`);
+}
 
 test.describe('Gửi Đơn', () => {
   test.beforeEach(async ({ page }) => {
@@ -662,7 +721,7 @@ test.describe('Gửi Đơn', () => {
     await mockAvailability(page, ON_SALE);
   });
 
-  test('form tự điền, Email chỉ đọc, dòng chia sẻ BTC; Gửi Đơn → body đúng, Idempotency-Key, funnelId, sang Trang Đơn', async ({
+  test('đang đăng nhập: form tự điền cả Giới tính và Tuổi, Email sửa được, dòng chia sẻ BTC; Gửi Đơn → body đúng, Idempotency-Key, funnelId, sang Trang Đơn', async ({
     page,
   }) => {
     const orders = await mockOrders(page);
@@ -670,11 +729,18 @@ test.describe('Gửi Đơn', () => {
     await page.goto(`${CHECKOUT}?items=${TIER_PAID_ID}:2&f=${funnelId}`);
     await page.waitForURL((url) => url.pathname === CHECKOUT && !url.searchParams.has('f'));
 
-    await expect(page.getByLabel('Tên')).toHaveValue('Nguyễn Văn An');
+    await expect(page.getByLabel('Họ tên')).toHaveValue('Nguyễn Văn An');
     await expect(page.getByLabel('Số điện thoại')).toHaveValue('0912345678');
     const email = page.getByLabel('Email');
     await expect(email).toHaveValue(EMAIL);
-    await expect(email).toHaveAttribute('readonly', '');
+    // Email là nơi nhận Vé: sửa được (không còn chỉ đọc), có ghi chú.
+    await expect(email).toBeEditable();
+    await expect(email).toHaveAttribute('aria-required', 'true');
+    await expect(page.getByText('Vé và Mã QR vé sẽ gửi về email này.')).toBeVisible();
+    await expect(genderRadio(page, 'Nam')).toBeChecked();
+    await expect(genderRadio(page, 'Nữ')).not.toBeChecked();
+    await expect(page.getByLabel('Tuổi')).toHaveValue('30');
+    await expect(page.getByLabel('Tuổi')).toHaveAttribute('inputmode', 'numeric');
     await expect(page.locator('[data-slot="checkout-share-note"]')).toHaveText(
       'Thông tin trong form sẽ được chia sẻ cho CLB Chạy Bộ Phố Cổ.',
     );
@@ -698,32 +764,55 @@ test.describe('Gửi Đơn', () => {
     expect(orders.calls[0]!.key).toMatch(UUID);
     expect(orders.calls[0]!.body).toEqual({
       items: [{ ticketTypeId: TIER_PAID_ID, quantity: 2 }],
-      buyer: { name: 'Nguyễn Văn An', phone: '0912345678' },
+      buyer: { name: 'Nguyễn Văn An', phone: '0912345678', email: EMAIL, gender: 'male', age: 30 },
       answers: { [Q_SIZE]: 'M', [Q_LEVEL]: OPT_GOOD },
       funnelId,
     });
+    // Đơn của tài khoản không có mã truy cập: Trang Đơn đọc bằng phiên đăng nhập, không có `?k=`.
+    expect(new URL(page.url()).search).toBe('');
+    expect(orders.guestCalls).toEqual([]);
     // Đơn có phí (Story 3.4): sang màn thanh toán của chính Đơn đó.
     await expect(page.locator('[data-slot="payment-amount"]')).toHaveText('600.000đ');
     await expect(page.locator('[data-slot="order-code"]')).toHaveText(ORDER_CODE);
     await expect(page.locator('[data-slot="order-summary-total"]')).toHaveText('600.000đ');
   });
 
-  test('lỗi tại trường khi rời trường và khi gửi; 375×667: focus trường lỗi đầu tiên, không bị thanh che; không gửi', async ({
+  test('đang đăng nhập sửa Email, Giới tính, Tuổi trước khi gửi → body mang giá trị đã sửa', async ({ page }) => {
+    const orders = await mockOrders(page);
+    await page.goto(`${CHECKOUT}?items=${TIER_PAID_ID}:1`);
+    // Chữ hoa giữ nguyên như Người mua gõ (api chuẩn hóa về chữ thường).
+    await page.getByLabel('Email').fill('Nhan.Ve@Vidu.VN');
+    await genderRadio(page, 'Khác').check();
+    await expect(genderRadio(page, 'Nam')).not.toBeChecked();
+    await page.getByLabel('Tuổi').fill('45');
+    await answerQuestions(page);
+    await sendButton(page).click();
+    await page.waitForURL(`**/orders/${ORDER_CODE}`);
+    expect(orders.calls[0]!.body.buyer).toEqual({
+      name: 'Nguyễn Văn An',
+      phone: '0912345678',
+      email: 'Nhan.Ve@Vidu.VN',
+      gender: 'other',
+      age: 45,
+    });
+  });
+
+  test('lỗi tại trường khi rời trường và khi gửi (Họ tên, SĐT, Email, Giới tính, Tuổi, câu hỏi); 375×667: focus trường lỗi đầu tiên, không bị thanh che; không gửi', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 375, height: 667 });
-    const orders = await mockOrders(page, { buyer: { name: '', phone: null, email: EMAIL } });
+    const orders = await mockOrders(page, { buyer: NO_PREFILL });
     await page.goto(`${CHECKOUT}?items=${TIER_PAID_ID}:1`);
 
-    const name = page.getByLabel('Tên');
+    const name = page.getByLabel('Họ tên');
     await expect(name).toHaveValue('');
     await name.focus();
     await name.blur();
     await expect(name).toHaveAttribute('aria-invalid', 'true');
-    const nameError = await name.getAttribute('aria-describedby');
-    await expect(page.locator(`[id="${nameError}"]`)).toHaveText('Nhập tên của bạn.');
+    const nameError = await fieldErrorOf(page, name);
+    await expect(nameError).toHaveText('Nhập họ tên của bạn.');
     await name.fill('An');
-    await expect(page.locator(`[id="${nameError}"]`)).toHaveText('');
+    await expect(nameError).toHaveText('');
 
     const phone = page.getByLabel('Số điện thoại');
     await phone.fill('12345');
@@ -732,17 +821,81 @@ test.describe('Gửi Đơn', () => {
     await phone.fill('0912 345 678');
     await expect(page.getByText('Số điện thoại chưa đúng (vd. 0912 345 678).')).toHaveCount(0);
 
+    // Email: bỏ trống và sai dạng có câu riêng; sửa đúng thì lỗi mất ngay.
+    const email = page.getByLabel('Email');
+    const emailError = await fieldErrorOf(page, email);
+    await email.focus();
+    await email.blur();
+    await expect(emailError).toHaveText('Nhập email để nhận Vé.');
+    await expect(email).toHaveAttribute('aria-invalid', 'true');
+    await email.fill('an@vidu');
+    await email.blur();
+    await expect(emailError).toHaveText('Email chưa đúng (vd. ten@example.com).');
+    await email.fill('an@vidu.vn');
+    await expect(emailError).toHaveText('');
+    await expect(email).not.toHaveAttribute('aria-invalid', 'true');
+
+    // Tuổi: chỉ nhận chữ số, tối đa 3 ký tự; ngoài 1–120 báo lỗi khi rời ô.
+    const age = page.getByLabel('Tuổi');
+    const ageError = await fieldErrorOf(page, age);
+    await age.pressSequentially('a2b.5-');
+    await expect(age).toHaveValue('25');
+    await age.fill('');
+    await age.blur();
+    await expect(ageError).toHaveText('Nhập tuổi của bạn.');
+    await age.fill('0');
+    await age.blur();
+    await expect(ageError).toHaveText('Tuổi là số từ 1 đến 120.');
+    await age.fill('121');
+    await expect(ageError).toHaveText('Tuổi là số từ 1 đến 120.');
+    await age.fill('120');
+    await expect(ageError).toHaveText('');
+
+    // Gửi khi chưa chọn Giới tính: đó là trường lỗi đầu tiên (trên Tuổi và câu hỏi) → focus phương án đầu, cuộn vào giữa.
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await sendButton(page).click();
+    await expect(page.getByText('Chọn giới tính.')).toBeVisible();
+    const male = genderRadio(page, 'Nam');
+    await expect(male).toBeFocused();
+    await expect(male).toHaveAttribute('aria-invalid', 'true');
+    const maleBox = (await male.boundingBox())!;
+    expect(maleBox.y).toBeGreaterThanOrEqual(0);
+    expect(maleBox.y + maleBox.height).toBeLessThanOrEqual((await bar(page).boundingBox())!.y);
+    await expect(page.getByText('Câu này bắt buộc.')).toBeVisible();
+    await expect(page.getByText('Chọn một phương án.')).toBeVisible();
+    expect(orders.calls).toHaveLength(0);
+
+    // Chọn Giới tính: lỗi của ô đó mất ngay; gửi lại → trường lỗi đầu tiên là câu hỏi của BTC.
+    await genderRadio(page, 'Nữ').check();
+    await expect(page.getByText('Chọn giới tính.')).toHaveCount(0);
     await page.evaluate(() => window.scrollTo(0, 0));
     await sendButton(page).click();
     const size = page.getByLabel('Size áo');
     await expect(size).toBeFocused();
     await expect(size).toHaveAttribute('aria-invalid', 'true');
-    await expect(page.getByText('Câu này bắt buộc.')).toBeVisible();
-    await expect(page.getByText('Chọn một phương án.')).toBeVisible();
     const box = (await size.boundingBox())!;
     const barBox = (await bar(page).boundingBox())!;
     expect(box.y).toBeGreaterThanOrEqual(0);
     expect(box.y + box.height).toBeLessThanOrEqual(barBox.y);
+    expect(orders.calls).toHaveLength(0);
+  });
+
+  test('gửi form trống hoàn toàn: năm ô Người mua và câu hỏi bắt buộc đều báo lỗi, focus ô Họ tên', async ({ page }) => {
+    const orders = await mockOrders(page, { buyer: NO_PREFILL });
+    await page.goto(`${CHECKOUT}?items=${TIER_PAID_ID}:1`);
+    await sendButton(page).click();
+    await expect(page.getByLabel('Họ tên')).toBeFocused();
+    for (const message of [
+      'Nhập họ tên của bạn.',
+      'Nhập số điện thoại.',
+      'Nhập email để nhận Vé.',
+      'Chọn giới tính.',
+      'Nhập tuổi của bạn.',
+      'Câu này bắt buộc.',
+      'Chọn một phương án.',
+    ]) {
+      await expect(page.getByText(message, { exact: true })).toBeVisible();
+    }
     expect(orders.calls).toHaveLength(0);
   });
 
@@ -772,7 +925,7 @@ test.describe('Gửi Đơn', () => {
     await expect(page.getByText(`Hạng vé ${VIP} đã đóng bán. Bạn chọn lại nhé.`)).toBeVisible();
   });
 
-  test('đã có Đơn chờ → sang Trang Đơn đó + toast', async ({ page }) => {
+  test('đã có Đơn chờ, đang đăng nhập → sang Trang Đơn đó (đường của tài khoản, không có ?k=) + toast', async ({ page }) => {
     const pendingCode = 'TKPENDNG23';
     await mockOrders(page, {
       submit: () => apiError(409, 'PENDING_ORDER_EXISTS', { code: pendingCode }),
@@ -784,6 +937,7 @@ test.describe('Gửi Đơn', () => {
     await page.waitForURL(`**/orders/${pendingCode}`);
     await expect(page.getByText('Bạn đang có một Đơn chờ thanh toán cho Sự kiện này.')).toBeVisible();
     await expect(page.locator('[data-slot="order-code"]')).toHaveText(pendingCode);
+    expect(new URL(page.url()).search).toBe('');
   });
 
   test('lỗi mạng → "Chưa gửi được Đơn…" + "Thử lại" cùng khóa, form giữ nguyên dữ liệu', async ({ page }) => {
@@ -798,8 +952,8 @@ test.describe('Gửi Đơn', () => {
     );
     expect(new URL(page.url()).pathname).toBe(CHECKOUT);
     await expect(page.getByLabel('Size áo')).toHaveValue('M');
-    await expect(page.getByRole('radio', { name: 'Khá' })).toBeChecked();
-    await expect(page.getByLabel('Tên')).toHaveValue('Nguyễn Văn An');
+    await expect(levelGood(page)).toBeChecked();
+    await expect(page.getByLabel('Họ tên')).toHaveValue('Nguyễn Văn An');
 
     await page.getByRole('button', { name: 'Thử lại' }).click();
     await page.waitForURL(`**/orders/${ORDER_CODE}`);
@@ -852,6 +1006,32 @@ test.describe('Gửi Đơn', () => {
     expect(new URL(page.url()).pathname).toBe(CHECKOUT);
   });
 
+  test('400 tại buyer.email và buyer.age (web thấy hợp lệ) → lỗi chung tại hai ô, focus ô Email (trường đầu tiên)', async ({
+    page,
+  }) => {
+    await mockOrders(page, {
+      submit: () =>
+        apiError(400, 'VALIDATION_FAILED', {
+          issues: [
+            { path: 'buyer.age', code: 'too_big' },
+            { path: 'buyer.email', code: 'invalid_format' },
+          ],
+        }),
+    });
+    await page.goto(`${CHECKOUT}?items=${TIER_PAID_ID}:1`);
+    await answerQuestions(page);
+    await sendButton(page).click();
+    const email = page.getByLabel('Email');
+    await expect(email).toBeFocused();
+    await expect(email).toHaveAttribute('aria-invalid', 'true');
+    await expect(await fieldErrorOf(page, email)).toHaveText('Kiểm tra lại ô này.');
+    const age = page.getByLabel('Tuổi');
+    await expect(age).toHaveAttribute('aria-invalid', 'true');
+    await expect(await fieldErrorOf(page, age)).toHaveText('Kiểm tra lại ô này.');
+    await expect(page.locator('[data-slot="checkout-submit-error"]')).toHaveCount(0);
+    expect(new URL(page.url()).pathname).toBe(CHECKOUT);
+  });
+
   test('400 tại buyer.phone → lỗi tại ô SĐT, ô đó được focus', async ({ page }) => {
     await mockOrders(page, {
       submit: () => apiError(400, 'VALIDATION_FAILED', { issues: [{ path: 'buyer.phone', code: 'invalid_format' }] }),
@@ -862,8 +1042,7 @@ test.describe('Gửi Đơn', () => {
     const phone = page.getByLabel('Số điện thoại');
     await expect(phone).toBeFocused();
     await expect(phone).toHaveAttribute('aria-invalid', 'true');
-    const describedBy = (await phone.getAttribute('aria-describedby'))!.split(' ');
-    await expect(page.locator(`[id="${describedBy.at(-1)}"]`)).toHaveText('Kiểm tra lại câu trả lời này.');
+    await expect(await fieldErrorOf(page, phone)).toHaveText('Kiểm tra lại ô này.');
   });
 
   test('429 → "Thử lại sau 2 phút." (retryAfterSeconds 61), không có nút "Thử lại"', async ({ page }) => {
@@ -989,12 +1168,13 @@ test.describe('Đăng ký Sự kiện miễn phí (Story 3.3)', () => {
     await expect(stage).toContainText(FREE_EVENT_NAME);
     // Focus chuyển vào tiêu đề để trình đọc màn hình đọc "Vé của bạn đã sẵn sàng!" ngay sau "Đăng ký".
     await expect(page.getByRole('heading', { level: 1, name: 'Vé của bạn đã sẵn sàng!' })).toBeFocused();
-    // Story 3.8: email Vé + "Chia sẻ Vé" trên từng thẻ (chi tiết ở `shared-ticket.spec.ts`); Story 3.9: cuối màn một nút
-    // chính "Xem Vé của tôi" → /tickets (chi tiết ở `my-tickets.spec.ts`).
+    // Mã QR vé chỉ hiện ở đây một lần; không còn "Chia sẻ Vé", "Tạo lại link" hay "Xem Vé của tôi".
     await expect(stage.locator('[data-slot="order-success-email"]')).toHaveText(`Đã gửi Vé tới ${EMAIL}`);
-    await expect(page.getByRole('button', { name: 'Chia sẻ Vé' })).toHaveCount(2);
-    await expect(page.getByRole('link', { name: 'Xem Vé của tôi' })).toHaveCount(1);
-    await expect(page.getByRole('link', { name: 'Xem Vé của tôi' })).toHaveAttribute('href', '/tickets');
+    await expect(success).toHaveAttribute('data-tickets', 'shown');
+    await expect(success.locator('[data-slot="order-success-once"]')).toContainText('chỉ hiện trên trang này một lần');
+    await expect(success.locator('[data-slot="order-success-once"]')).toContainText(EMAIL);
+    await expect(page.getByRole('button', { name: /Chia sẻ Vé|Tạo lại link/ })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: /Vé của tôi/ })).toHaveCount(0);
 
     await expect(ticketCards(page)).toHaveCount(2);
     await expect(page.locator('[data-slot="ticket-card-position"]')).toHaveText(['· Vé 1/2', '· Vé 2/2']);
@@ -1313,8 +1493,9 @@ test.describe('Màn thanh toán (Story 3.4)', () => {
     await page.goto(`/orders/${ORDER_CODE}`);
     await expect(orderBanner(page)).toHaveText(HOLD_EXPIRED);
     await expect(page.getByRole('link', { name: 'Mua lại' })).toHaveAttribute('href', `/e/${SLUG_BUY}`);
-    // Story 3.9: "Vé của tôi" trong dòng phụ là link tới /tickets.
-    await expect(page.getByRole('link', { name: 'Vé của tôi' })).toHaveAttribute('href', '/tickets');
+    // Dòng phụ nhắc kiểm tra email; không còn link "Vé của tôi".
+    await expect(page.getByText('Nếu bạn đã chuyển tiền, đừng chuyển lại — kiểm tra email của bạn.')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Vé của tôi' })).toHaveCount(0);
     await expect(page.getByText(SALES_PAUSED)).toHaveCount(0);
     await expect(paymentScreen(page)).toHaveCount(0);
   });
@@ -1383,6 +1564,271 @@ test.describe('Màn thanh toán (Story 3.4)', () => {
   });
 });
 
+/** Người mua của Đơn đặt không đăng nhập (đúng dữ liệu `GUEST` đã chuẩn hóa như api). */
+const GUEST_BUYER = { name: GUEST.name, phone: '+84987654321', email: GUEST.email, gender: 'female', age: 27 };
+/** Đơn có phí đặt không đăng nhập: có mã truy cập. */
+const guestOrder = (patch: Record<string, unknown> = {}) =>
+  buyerOrder({ buyer: GUEST_BUYER, accessToken: ACCESS_TOKEN, ...patch });
+/** Đơn 0đ đặt không đăng nhập: đã `paid`, 2 Vé, có mã truy cập. */
+const guestFreeOrder = () => ({
+  ...freeOrder(2),
+  buyer: GUEST_BUYER,
+  accessToken: ACCESS_TOKEN,
+  tickets: (freeOrder(2).tickets as Record<string, unknown>[]).map((t) => ({ ...t, holderName: GUEST.name })),
+});
+const rememberedAccess = (page: Page) =>
+  page.evaluate((key) => JSON.parse(window.localStorage.getItem(key) ?? 'null') as unknown, ACCESS_STORAGE_KEY);
+
+test.describe('mua vé không đăng nhập', () => {
+  test.beforeEach(async ({ page }) => {
+    await mockAccount(page, { signedIn: false });
+    await mockFunnel(page);
+  });
+
+  test('Sự kiện miễn phí từ đầu tới cuối: chọn Vé → Checkout → điền form → "Đăng ký" → /orders/CODE?k=… hiện Vé và Mã QR vé; tải lại vẫn đọc bằng mã truy cập, không qua đăng nhập', async ({
+    page,
+  }) => {
+    await mockAvailability(page, ok([tier(TIER_FREE_ONLY_ID)]));
+    const orders = await mockOrders(page, {
+      buyer: NO_PREFILL,
+      submit: () => ({ status: 201, body: guestFreeOrder() }),
+      guest: { [FREE_CODE]: { token: ACCESS_TOKEN, reply: { status: 200, body: guestFreeOrder() } } },
+    });
+    const visited: string[] = [];
+    page.on('framenavigated', (frame) => {
+      if (frame === page.mainFrame()) visited.push(new URL(frame.url()).pathname);
+    });
+
+    await page.goto(`/e/${SLUG_FREE}`);
+    await pick(page, FREE_TIER, 2);
+    await registerButton(page).click();
+    await page.waitForURL((url) => url.pathname === FREE_CHECKOUT && !url.searchParams.has('f'));
+    await expect(bar(page).locator('[data-slot="purchase-bar-total"]')).toHaveText('Miễn phí');
+
+    await fillBuyer(page);
+    await answerQuestions(page);
+    await registerButton(page).click();
+    await page.waitForURL(`**/orders/${FREE_CODE}?k=${ACCESS_TOKEN}`);
+    expect(orders.calls).toHaveLength(1);
+    expect(orders.calls[0]!.body).toMatchObject({
+      items: [{ ticketTypeId: TIER_FREE_ONLY_ID, quantity: 2 }],
+      buyer: { name: GUEST.name, phone: GUEST.phone, email: GUEST.email, gender: 'female', age: 27 },
+      answers: { [Q_SIZE]: 'M', [Q_LEVEL]: OPT_GOOD },
+    });
+
+    await expect(page.getByRole('heading', { level: 1, name: 'Vé của bạn đã sẵn sàng!' })).toBeVisible();
+    await expect(page.locator('[data-slot="order-success-email"]')).toHaveText(`Đã gửi Vé tới ${GUEST.email}`);
+    await expect(ticketCards(page)).toHaveCount(2);
+    await expect(page.locator('[data-slot="ticket-card-position"]')).toHaveText(['· Vé 1/2', '· Vé 2/2']);
+    await expect(ticketCards(page).first().locator('[data-slot="ticket-card-holder"]')).toHaveText(GUEST.name);
+    await settleTickets(page);
+    await expectQrPlates(page, [ticketQr(1), ticketQr(2)]);
+    // Mã truy cập được nhớ trên máy này.
+    expect(await rememberedAccess(page)).toEqual([[FREE_CODE, ACCESS_TOKEN]]);
+
+    // Tải lại (không còn dữ liệu trong bộ nhớ): Đơn đọc qua `GET /orders/CODE?k=…`, không gọi đường của tài khoản.
+    const before = orders.guestCalls.length;
+    await page.reload();
+    await expect(ticketCards(page)).toHaveCount(2);
+    await settleTickets(page);
+    await expectQrPlates(page, [ticketQr(1), ticketQr(2)]);
+    expect(orders.guestCalls.slice(before)).toContain(`GET /orders/${FREE_CODE}?k=${ACCESS_TOKEN}`);
+    expect(orders.sessionCalls).toEqual([]);
+    expect(visited).not.toContain('/dang-nhap');
+    expect(visited).not.toContain('/dong-y');
+  });
+
+  test('Đơn có phí: "Gửi Đơn" → /orders/CODE?k=… hiện màn thanh toán; "Thử lại" link và SSE đều đi đường ?k=; mở lại /orders/CODE không có k vẫn được nhờ mã đã nhớ', async ({
+    page,
+  }) => {
+    await mockAvailability(page, ON_SALE);
+    const missing = guestOrder({
+      expiresAt: '2026-11-10T01:01:00.000Z',
+      payment: payment({ checkoutUrl: null, linkError: 'provider_error' }),
+    });
+    const fresh = () =>
+      guestOrder({ serverNow: new Date().toISOString(), expiresAt: new Date(Date.now() + 15 * 60_000).toISOString() });
+    let linked = false;
+    const orders = await mockOrders(page, {
+      buyer: NO_PREFILL,
+      submit: () => ({ status: 201, body: missing }),
+      guest: { [ORDER_CODE]: { token: ACCESS_TOKEN, reply: () => ({ status: 200, body: linked ? fresh() : missing }) } },
+      retryLink: () => {
+        linked = true;
+        return { status: 200, body: fresh() };
+      },
+    });
+    await page.goto(`${CHECKOUT}?items=${TIER_PAID_ID}:2`);
+    await fillBuyer(page);
+    await answerQuestions(page);
+    await sendButton(page).click();
+    await page.waitForURL(`**/orders/${ORDER_CODE}?k=${ACCESS_TOKEN}`);
+    expect(orders.calls[0]!.body.buyer).toEqual({
+      name: GUEST.name,
+      phone: GUEST.phone,
+      email: GUEST.email,
+      gender: 'female',
+      age: 27,
+    });
+
+    await expect(paymentScreen(page)).toBeVisible();
+    await expect(page.locator('[data-slot="payment-amount"]')).toHaveText('600.000đ');
+    await expect(page.locator('[data-slot="order-code"]')).toHaveText(ORDER_CODE);
+    await expect(page.locator('[data-slot="payment-link-error"]')).toHaveText('Chưa tạo được link thanh toán');
+    // SSE của Đơn mở trên đường có mã truy cập.
+    await expect.poll(() => orders.guestCalls).toContain(`GET /orders/${ORDER_CODE}/live?k=${ACCESS_TOKEN}`);
+
+    await retryButton(page).click();
+    await expect(payButton(page)).toBeVisible();
+    await expect(page.locator('[data-slot="payment-link-error"]')).toHaveCount(0);
+    expect(orders.retries).toEqual([ORDER_CODE]);
+    expect(orders.guestCalls).toContain(`POST /orders/${ORDER_CODE}/payment-link?k=${ACCESS_TOKEN}`);
+    expect(orders.sessionCalls).toEqual([]);
+
+    // Quay lại bằng link không có `k` (vd. gõ lại mã Đơn) trên cùng trình duyệt: mã đã nhớ mở được Đơn.
+    const before = orders.guestCalls.length;
+    await page.goto(`/orders/${ORDER_CODE}`);
+    await expect(paymentScreen(page)).toBeVisible();
+    await expect(payButton(page)).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe(`/orders/${ORDER_CODE}`);
+    expect(orders.guestCalls.slice(before)).toContain(`GET /orders/${ORDER_CODE}?k=${ACCESS_TOKEN}`);
+    expect(orders.sessionCalls).toEqual([]);
+  });
+
+  test('mở link Đơn có ?k= trên máy khác (chưa nhớ gì, không đăng nhập): hiện Đơn, không sang đăng nhập, nhớ mã cho lần sau', async ({
+    page,
+  }) => {
+    const orders = await mockOrders(page, {
+      guest: { [ORDER_CODE]: { token: ACCESS_TOKEN, reply: { status: 200, body: guestOrder() } } },
+    });
+    await page.goto(`/orders/${ORDER_CODE}?k=${ACCESS_TOKEN}`);
+    await expect(paymentScreen(page)).toBeVisible();
+    await expect(payButton(page)).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe(`/orders/${ORDER_CODE}`);
+    expect(orders.guestCalls[0]).toBe(`GET /orders/${ORDER_CODE}?k=${ACCESS_TOKEN}`);
+    expect(orders.sessionCalls).toEqual([]);
+    expect(await rememberedAccess(page)).toEqual([[ORDER_CODE, ACCESS_TOKEN]]);
+  });
+
+  test('mã truy cập sai → "Không tìm thấy Đơn này." (không sang đăng nhập); mở lại bằng link đúng thì xem được', async ({
+    page,
+  }) => {
+    const orders = await mockOrders(page, {
+      guest: { [ORDER_CODE]: { token: ACCESS_TOKEN, reply: { status: 200, body: guestOrder() } } },
+    });
+    await page.goto(`/orders/${ORDER_CODE}?k=${WRONG_TOKEN}`);
+    await expect(page.getByText('Không tìm thấy Đơn này.')).toBeVisible();
+    await expect(paymentScreen(page)).toHaveCount(0);
+    expect(new URL(page.url()).pathname).toBe(`/orders/${ORDER_CODE}`);
+    expect(orders.guestCalls).toContain(`GET /orders/${ORDER_CODE}?k=${WRONG_TOKEN}`);
+    expect(orders.sessionCalls).toEqual([]);
+
+    // Link đúng thay mã sai đã nhớ.
+    await page.goto(`/orders/${ORDER_CODE}?k=${ACCESS_TOKEN}`);
+    await expect(paymentScreen(page)).toBeVisible();
+    expect(await rememberedAccess(page)).toEqual([[ORDER_CODE, ACCESS_TOKEN]]);
+  });
+
+  test('không có mã truy cập (hoặc ?k= sai dạng) và không đăng nhập → màn đăng nhập, returnTo là Trang Đơn; không gọi đường ?k=', async ({
+    page,
+  }) => {
+    const orders = await mockOrders(page, {
+      guest: { [ORDER_CODE]: { token: ACCESS_TOKEN, reply: { status: 200, body: guestOrder() } } },
+    });
+    await page.goto(`/orders/${ORDER_CODE}`);
+    await page.waitForURL('**/dang-nhap?returnTo=*');
+    expect(returnToOf(page).pathname).toBe(`/orders/${ORDER_CODE}`);
+
+    // `k` không đúng dạng mã truy cập: không được nhớ, coi như không có.
+    await page.goto(`/orders/${ORDER_CODE}?k=khong-phai-ma`);
+    await page.waitForURL('**/dang-nhap?returnTo=*');
+    expect(returnToOf(page).pathname).toBe(`/orders/${ORDER_CODE}`);
+    expect(orders.guestCalls).toEqual([]);
+  });
+
+  test('email đang có Đơn chờ mà máy này không nhớ mã của Đơn đó → báo tại chỗ, ở lại Checkout, không có "Thử lại"', async ({
+    page,
+  }) => {
+    await mockAvailability(page, ON_SALE);
+    const pendingCode = 'TKPENDNG23';
+    const orders = await mockOrders(page, {
+      buyer: NO_PREFILL,
+      submit: () => apiError(409, 'PENDING_ORDER_EXISTS', { code: pendingCode }),
+      guest: { [pendingCode]: { token: ACCESS_TOKEN, reply: { status: 200, body: guestOrder({ code: pendingCode }) } } },
+    });
+    await page.goto(`${CHECKOUT}?items=${TIER_PAID_ID}:1`);
+    await fillBuyer(page);
+    await answerQuestions(page);
+    await sendButton(page).click();
+    const error = page.locator('[data-slot="checkout-submit-error"]');
+    await expect(error).toHaveText(
+      'Email này đang có một Đơn chờ thanh toán cho Sự kiện này. Mở lại trang Đơn đó để thanh toán, hoặc chờ Đơn hết hạn rồi đặt lại.',
+    );
+    await expect(error.getByRole('button')).toHaveCount(0);
+    expect(new URL(page.url()).pathname).toBe(CHECKOUT);
+    // Không lộ Đơn của email đó: không điều hướng, không gọi api của Đơn; form giữ nguyên để sửa email.
+    expect(orders.guestCalls).toEqual([]);
+    expect(orders.sessionCalls).toEqual([]);
+    await expect(page.getByLabel('Email')).toHaveValue(GUEST.email);
+    await expect(sendButton(page)).toBeEnabled();
+    expect(orders.calls).toHaveLength(1);
+  });
+
+  test('email đang có Đơn chờ và máy này còn nhớ mã của Đơn đó → sang /orders/CODE?k=… + toast', async ({ page }) => {
+    await mockAvailability(page, ON_SALE);
+    const pendingCode = 'TKPENDNG23';
+    await page.addInitScript(
+      ([key, value]) => window.localStorage.setItem(key!, value!),
+      [ACCESS_STORAGE_KEY, JSON.stringify([[pendingCode, ACCESS_TOKEN]])],
+    );
+    const orders = await mockOrders(page, {
+      buyer: NO_PREFILL,
+      submit: () => apiError(409, 'PENDING_ORDER_EXISTS', { code: pendingCode }),
+      guest: { [pendingCode]: { token: ACCESS_TOKEN, reply: { status: 200, body: guestOrder({ code: pendingCode }) } } },
+    });
+    await page.goto(`${CHECKOUT}?items=${TIER_PAID_ID}:1`);
+    await fillBuyer(page);
+    await answerQuestions(page);
+    await sendButton(page).click();
+    await page.waitForURL(`**/orders/${pendingCode}?k=${ACCESS_TOKEN}`);
+    await expect(page.getByText('Bạn đang có một Đơn chờ thanh toán cho Sự kiện này.')).toBeVisible();
+    await expect(page.locator('[data-slot="order-code"]')).toHaveText(pendingCode);
+    await expect(paymentScreen(page)).toBeVisible();
+    expect(orders.guestCalls).toContain(`GET /orders/${pendingCode}?k=${ACCESS_TOKEN}`);
+    expect(orders.sessionCalls).toEqual([]);
+  });
+
+  test('320px: form mua mới (năm ô Người mua, câu hỏi, ghi chú dữ liệu) không cuộn ngang, kể cả khi mọi ô báo lỗi và khi có lỗi gửi', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await mockAvailability(page, ON_SALE);
+    await mockOrders(page, {
+      buyer: NO_PREFILL,
+      submit: () => apiError(409, 'PENDING_ORDER_EXISTS', { code: 'TKPENDNG23' }),
+    });
+    await page.goto(`${CHECKOUT}?items=${TIER_FREE_ID}:1,${TIER_PAID_ID}:2`);
+    await expect(page.locator('[data-slot="checkout-form"]')).toBeVisible();
+    await expect(genderRadio(page, 'Khác')).toBeVisible();
+    await expectNoHorizontalScroll(page);
+
+    await sendButton(page).click();
+    await expect(page.getByText('Chọn giới tính.')).toBeVisible();
+    await expect(page.getByText('Nhập email để nhận Vé.')).toBeVisible();
+    await expectNoHorizontalScroll(page);
+
+    await fillBuyer(page, {
+      ...GUEST,
+      name: 'Một họ tên rất dài để thử xuống dòng trên màn hình hẹp của điện thoại',
+      email: 'mot.dia.chi.email.rat.dai.de.thu.xuong.dong@ten-mien-rat-dai-cua-toi.vn',
+    });
+    await answerQuestions(page);
+    await sendButton(page).click();
+    await expect(page.locator('[data-slot="checkout-submit-error"]')).toBeVisible();
+    await expectNoHorizontalScroll(page);
+  });
+});
+
 test.describe('Trang Đơn', () => {
   test('Hết hạn → câu báo + "Mua lại" về trang Sự kiện; mã lạ → "Không tìm thấy Đơn này."', async ({ page }) => {
     await mockAccount(page, { signedIn: true });
@@ -1390,8 +1836,9 @@ test.describe('Trang Đơn', () => {
     await page.goto(`/orders/${ORDER_CODE}`);
     await expect(orderBanner(page)).toHaveText(HOLD_EXPIRED);
     await expect(page.getByRole('link', { name: 'Mua lại' })).toHaveAttribute('href', `/e/${SLUG_BUY}`);
-    // Story 3.9: "Vé của tôi" trong dòng phụ là link tới /tickets.
-    await expect(page.getByRole('link', { name: 'Vé của tôi' })).toHaveAttribute('href', '/tickets');
+    // Dòng phụ nhắc kiểm tra email; không còn link "Vé của tôi".
+    await expect(page.getByText('Nếu bạn đã chuyển tiền, đừng chuyển lại — kiểm tra email của bạn.')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Vé của tôi' })).toHaveCount(0);
     await expect(page.locator('[data-slot="order-code"]')).toHaveText(ORDER_CODE);
     await expect(page.locator('[data-slot="order-summary-line"]')).toHaveText([`${VIP}2 × 300.000đ600.000đ`]);
 
@@ -1399,11 +1846,17 @@ test.describe('Trang Đơn', () => {
     await expect(page.getByText('Không tìm thấy Đơn này.')).toBeVisible();
   });
 
-  test('chưa đăng nhập → màn đăng nhập, returnTo là Trang Đơn', async ({ page }) => {
-    await mockAccount(page, { signedIn: false });
-    await page.goto(`/orders/${ORDER_CODE}`);
-    await page.waitForURL('**/dang-nhap?returnTo=*');
-    expect(returnToOf(page).pathname).toBe(`/orders/${ORDER_CODE}`);
+  test('đang đăng nhập mở link có ?k= của chính Đơn mình → đọc bằng mã truy cập trên link', async ({ page }) => {
+    await mockAccount(page, { signedIn: true });
+    const order = buyerOrder({ accessToken: ACCESS_TOKEN });
+    const orders = await mockOrders(page, {
+      orders: { [ORDER_CODE]: { status: 200, body: order } },
+      guest: { [ORDER_CODE]: { token: ACCESS_TOKEN, reply: { status: 200, body: order } } },
+    });
+    await page.goto(`/orders/${ORDER_CODE}?k=${ACCESS_TOKEN}`);
+    await expect(page.locator('[data-slot="order-code"]')).toHaveText(ORDER_CODE);
+    expect(orders.guestCalls[0]).toBe(`GET /orders/${ORDER_CODE}?k=${ACCESS_TOKEN}`);
+    expect(orders.sessionCalls).toEqual([]);
   });
 });
 

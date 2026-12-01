@@ -19,8 +19,20 @@ export const ORDER_CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 export const ORDER_CODE_RANDOM_LENGTH = 8;
 export const ORDER_CODE_PATTERN = /^TK[0-9A-HJKMNP-TV-Z]{8}$/;
 
-/** Trang Đơn của web (bề mặt Người mua, cần đăng nhập). */
-export const orderPath = (code: string): string => `/orders/${encodeURIComponent(code)}`;
+/** Tham số URL mang mã truy cập Đơn trên Trang Đơn của web và trên các route `/v1/orders/:code…` của api. */
+export const ORDER_ACCESS_PARAM = 'k';
+
+/** Mã truy cập Đơn: chuỗi base64url ngẫu nhiên 128 bit (22 ký tự) sinh lúc tạo Đơn. */
+export const ORDER_ACCESS_TOKEN_PATTERN = /^[A-Za-z0-9_-]{22}$/;
+
+/**
+ * Trang Đơn của web. Có `accessToken` (mã truy cập của Đơn, trong link email và link sau khi đặt): ai có link là xem
+ * được Đơn, không cần đăng nhập. Không có: Trang Đơn của tài khoản đang đăng nhập.
+ */
+export const orderPath = (code: string, accessToken?: string | null): string => {
+  const base = `/orders/${encodeURIComponent(code)}`;
+  return accessToken ? `${base}?${ORDER_ACCESS_PARAM}=${encodeURIComponent(accessToken)}` : base;
+};
 
 /**
  * Giữ chỗ của Đơn vừa tạo (TX1) sống chừng này giây (AD-4): chưa có link thanh toán khi hết hạn thì job
@@ -72,6 +84,18 @@ export const paymentLinkApiPath = (code: string): string => `${buyerOrderApiPath
 export const buyerOrderLiveApiPath = (code: string): string => `${buyerOrderApiPath(code)}/live`;
 
 /**
+ * Đường API (sau `/v1`) của Đơn theo mã truy cập, không cần đăng nhập: `GET /v1/orders/:code?k=…` (cùng `BuyerOrderView`
+ * với `buyerOrderApiPath`), `GET …/live` (SSE) và `POST …/payment-link`. Mã truy cập sai hoặc thiếu → `404
+ * ORDER_NOT_FOUND` (không phân biệt với Đơn không có).
+ */
+export const guestOrderApiPath = (code: string, accessToken: string): string =>
+  `/orders/${encodeURIComponent(code)}?${ORDER_ACCESS_PARAM}=${encodeURIComponent(accessToken)}`;
+export const guestOrderLiveApiPath = (code: string, accessToken: string): string =>
+  `/orders/${encodeURIComponent(code)}/live?${ORDER_ACCESS_PARAM}=${encodeURIComponent(accessToken)}`;
+export const guestPaymentLinkApiPath = (code: string, accessToken: string): string =>
+  `/orders/${encodeURIComponent(code)}/payment-link?${ORDER_ACCESS_PARAM}=${encodeURIComponent(accessToken)}`;
+
+/**
  * Header chống trùng của `POST /v1/events/:slug/orders` (AD-31): một uuid cho mỗi lần mở Checkout. Gửi lại cùng khóa
  * (kể cả hai request song song) trả về Đơn đã tạo, không giữ thêm chỗ.
  */
@@ -81,6 +105,30 @@ export const IdempotencyKey = z.uuid();
 /** Tên Người mua: bỏ khoảng trắng hai đầu, 1–100 ký tự. */
 export const BUYER_NAME_MAX = 100;
 export const BuyerName = z.string().trim().min(1).max(BUYER_NAME_MAX);
+
+/** Email Người mua nhập ở Checkout (chữ thường, bỏ khoảng trắng hai đầu): nơi nhận Vé và Mã QR vé. */
+export const BuyerEmail = z.string().trim().toLowerCase().pipe(z.email().max(254));
+
+/** Giới tính Người mua khai ở Checkout. */
+export const BuyerGender = {
+  MALE: 'male',
+  FEMALE: 'female',
+  OTHER: 'other',
+} as const;
+export type BuyerGender = (typeof BuyerGender)[keyof typeof BuyerGender];
+export const buyerGenderSchema = z.enum(BuyerGender);
+
+/** Nhãn giới tính (Checkout, `Sheet` chi tiết Đơn của BTC). */
+export const BUYER_GENDER_LABEL: Readonly<Record<BuyerGender, string>> = {
+  male: 'Nam',
+  female: 'Nữ',
+  other: 'Khác',
+};
+
+/** Tuổi Người mua khai ở Checkout: số nguyên trong khoảng này. */
+export const BUYER_AGE_MIN = 1;
+export const BUYER_AGE_MAX = 120;
+export const BuyerAge = z.number().int().min(BUYER_AGE_MIN).max(BUYER_AGE_MAX);
 
 /** SĐT Người mua dạng lưu duy nhất E.164 của Việt Nam: `+84` + 9 số, số đầu khác 0. */
 export const BUYER_PHONE_PATTERN = /^\+84[1-9]\d{8}$/;
@@ -113,12 +161,20 @@ export const OrderAnswers = z
 export type OrderAnswers = z.infer<typeof OrderAnswers>;
 
 /**
- * `POST /v1/events/:slug/orders` (cần đăng nhập, header `Idempotency-Key`). Email lấy từ tài khoản, không gửi lên.
+ * `POST /v1/events/:slug/orders` (không cần đăng nhập, header `Idempotency-Key`). `buyer`: họ tên, SĐT, email (nơi nhận
+ * Vé), giới tính, tuổi. `email` bắt buộc khi không đăng nhập (thiếu → `400 VALIDATION_FAILED` tại `buyer.email`); đang
+ * đăng nhập mà không gửi thì dùng email tài khoản.
  * `funnelId`: `f` của lần bấm "Mua" dẫn tới Checkout này (ghi `order_created` của phễu SM-C2).
  */
 export const CreateOrderRequest = z.strictObject({
   items: TicketSelection,
-  buyer: z.strictObject({ name: BuyerName, phone: BuyerPhone }),
+  buyer: z.strictObject({
+    name: BuyerName,
+    phone: BuyerPhone,
+    email: BuyerEmail.optional(),
+    gender: buyerGenderSchema,
+    age: BuyerAge,
+  }),
   answers: OrderAnswers.default({}),
   funnelId: z
     .uuid()
@@ -223,9 +279,9 @@ export function answerSnapshot(
 }
 
 /**
- * `GET /v1/events/:slug/checkout` (cần đăng nhập): câu hỏi riêng của form mua theo thứ tự, và phần tự điền. `buyer.name`
- * và `buyer.phone` lấy từ Đơn gần nhất của chính Người mua (không có Đơn: tên của tài khoản nếu có, SĐT `null`);
- * `buyer.email` là email tài khoản, chỉ hiện, không sửa được.
+ * `GET /v1/events/:slug/checkout` (không cần đăng nhập): câu hỏi riêng của form mua theo thứ tự, và phần tự điền. Không
+ * đăng nhập: mọi ô trống (`name` và `email` rỗng, còn lại `null`). Đang đăng nhập: họ tên, SĐT, giới tính, tuổi lấy từ
+ * Đơn gần nhất của tài khoản (không có Đơn: tên của tài khoản nếu có), `email` là email tài khoản (sửa được).
  */
 export const CheckoutForm = z.object({
   questions: z.array(FormQuestion),
@@ -233,6 +289,8 @@ export const CheckoutForm = z.object({
     name: z.string(),
     phone: z.string().regex(BUYER_PHONE_PATTERN).nullable(),
     email: z.string(),
+    gender: buyerGenderSchema.nullable(),
+    age: BuyerAge.nullable(),
   }),
 });
 export type CheckoutForm = z.infer<typeof CheckoutForm>;
@@ -419,7 +477,19 @@ export const BuyerOrderView = z.object({
   event: z.object({ slug: z.string(), name: z.string(), startsAt: EventDateTime, ended: z.boolean() }),
   items: z.array(BuyerOrderItem).min(1),
   totalAmount: z.number().int().min(0),
-  buyer: z.object({ name: z.string(), phone: z.string(), email: z.string() }),
+  /** `gender`, `age`: `null` với Đơn tạo trước khi Checkout hỏi hai ô này. */
+  buyer: z.object({
+    name: z.string(),
+    phone: z.string(),
+    email: z.string(),
+    gender: buyerGenderSchema.nullable(),
+    age: BuyerAge.nullable(),
+  }),
+  /**
+   * Mã truy cập của Đơn (`orderPath(code, accessToken)` mở Trang Đơn không cần đăng nhập); `null` với Đơn tạo trước khi
+   * có mã truy cập.
+   */
+  accessToken: z.string().regex(ORDER_ACCESS_TOKEN_PATTERN).nullable(),
   answers: z.array(z.object({ questionId: z.uuid(), label: z.string(), answer: z.string() })),
   refundPolicy: z.string().nullable(),
   createdAt: EventDateTime,
@@ -427,6 +497,11 @@ export const BuyerOrderView = z.object({
   serverNow: EventDateTime,
   payment: BuyerOrderPayment.nullable(),
   tickets: z.array(BuyerTicket),
+  /**
+   * Vé (kèm Mã QR vé) của Đơn `paid` chỉ được trả đúng một lần: ở response đầu tiên sau khi Đơn thành `paid`. Từ lần đọc
+   * sau `tickets` rỗng và `ticketsShown` là `true`: Người mua lấy Mã QR vé trong email Vé.
+   */
+  ticketsShown: z.boolean(),
   organizer: BuyerOrderOrganizer,
   moneyReceived: z.boolean(),
   refundPending: z.boolean(),

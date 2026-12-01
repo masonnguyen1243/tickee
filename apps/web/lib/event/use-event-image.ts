@@ -50,7 +50,7 @@ export type EventImageControls = {
   /** Form đang có ảnh (`key` khác `null`): nút "Đổi ảnh" và "Gỡ ảnh". */
   hasImage: boolean;
   error: string | null;
-  /** Upload vừa lỗi (kể cả lỗi do nơi khác báo, vd. đóng dialog 2FA): hiện "Thử lại" (PUT lại cùng file). */
+  /** Upload vừa lỗi (kể cả lỗi do nơi khác báo): hiện "Thử lại" (PUT lại cùng file). */
   canRetry: boolean;
   onSelect: (file: File) => void;
   onRemove: () => void;
@@ -90,7 +90,7 @@ export function useEventImage({ orgId, initialKey, initialUrl, onEdit }: UseEven
       setState((s) => ({
         ...s,
         pending: { file, previewUrl, upload: error instanceof EventImagePutError ? error.upload : null },
-        // 2FA, đồng ý, 401, bị xóa khỏi BTC: nơi khác báo (2FA xong thì tự gửi lại đúng lần upload này). Bị giới hạn
+        // Đồng ý, 401, bị xóa khỏi BTC: nơi khác báo. Bị giới hạn
         // presign (Story 4.7-d): báo thời gian chờ, vẫn giữ "Thử lại".
         error: handledElsewhere(error) ? null : eventImageUploadErrorMessage(error),
       }));

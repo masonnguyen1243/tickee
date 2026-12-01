@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 
 /*
- * Giả lập realtime dùng chung cho các spec tự cập nhật (Trang Đơn — Story 3.7, Vé của tôi — Story 3.9): `EventSource`
+ * Giả lập realtime dùng chung cho các spec tự cập nhật (Trang Đơn — Story 3.7): `EventSource`
  * điều khiển được từ test và tab ẩn/hiện.
  */
 
