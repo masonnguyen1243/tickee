@@ -16,7 +16,8 @@ import { buyerEmail } from './sign-in';
  *   phiên): 200 `text/event-stream`, CORS cho đúng origin web kèm credentials (`EventSource` luôn mở `withCredentials`);
  * - từ lúc stream mở tới ngay trước khi trả tiền, tab A không gửi GET Đơn nào trong hơn 2 giây (polling 2 giây khi SSE
  *   chưa kết nối hay đã rớt sẽ gửi), tức SSE còn kết nối khi tiền về;
- * - tab A sang Thành công trong ≤ 3 giây sau khi api ACK IPN, thấy Đơn chuyển `paid` ngay trên trang, không tải lại.
+ * - tab A sang Thành công trong ≤ 3 giây sau khi api ACK IPN, thấy Đơn chuyển `paid` ngay trên trang, không tải lại;
+ * - Mã QR vé chỉ hiện ở đúng một trong hai tab (tab đọc Đơn `paid` trước), tab kia nhắc xem email.
  */
 
 const SIGNAL_BUDGET_MS = 3_000;
@@ -107,16 +108,25 @@ test('Mua (không đăng nhập) → Gửi Đơn; tab B trả qua Tingee fake; t
   ]);
 
   await expect(success(tabA)).toBeVisible({ timeout: SIGNAL_BUDGET_MS });
-  await expect(success(tabA).getByRole('heading', { name: 'Vé của bạn đã sẵn sàng!' })).toBeVisible();
   // Trang đang mở thấy Đơn chuyển `paid` (không phải lần tải mới), và chưa hề tải lại.
-  await expect(success(tabA)).toHaveAttribute('data-celebrate', 'true');
   expect(await tabA.evaluate(() => (window as Window & { e2eNoReload?: boolean }).e2eNoReload)).toBe(true);
   expect(tabA.url()).toBe(orderUrl);
   expect(sessionCalls).toEqual([]);
 
   await waitForHydration(tabB);
-  await expect(success(tabB).getByRole('heading', { name: 'Vé của bạn đã sẵn sàng!' })).toBeVisible();
-  await expect(success(tabB)).toContainText(`Đã gửi Vé tới ${email}`);
+  await expect(success(tabB)).toBeVisible();
+  // Mã QR vé chỉ hiện một lần cho mỗi Đơn: tab nào đọc Đơn `paid` trước thì nhận Vé, tab kia chỉ thấy lời nhắc xem email.
+  await expect(success(tabA)).not.toHaveAttribute('data-tickets', 'pending');
+  await expect(success(tabB)).not.toHaveAttribute('data-tickets', 'pending');
+  const states = [await success(tabA).getAttribute('data-tickets'), await success(tabB).getAttribute('data-tickets')];
+  expect([...states].sort()).toEqual(['email', 'shown']);
+  const [shown, emailOnly] = states[0] === 'shown' ? [tabA, tabB] : [tabB, tabA];
+  await expect(success(shown).getByRole('heading', { name: 'Vé của bạn đã sẵn sàng!' })).toBeVisible();
+  await expect(success(shown)).toContainText(`Đã gửi Vé tới ${email}`);
+  await expect(success(emailOnly).getByRole('heading', { name: 'Mã QR vé đã gửi tới email của bạn' })).toBeVisible();
+  await expect(success(emailOnly)).toContainText(email);
+  // Tab A nhận Vé thì ăn mừng (Đơn chuyển `paid` ngay trên trang); chỉ thấy lời nhắc thì không.
+  await expect(success(tabA)).toHaveAttribute('data-celebrate', shown === tabA ? 'true' : 'false');
 
   const ticketMail = await mailbox.next(`Vé của bạn · ${event.name}`, 30_000);
   expect(ticketMail.text).toContain(`Mã Đơn: ${code}`);
