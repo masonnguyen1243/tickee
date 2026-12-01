@@ -2,7 +2,6 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
   DASHBOARD_RECENT_ORDERS_LIMIT,
   DASHBOARD_TOP_EVENTS_LIMIT,
-  encodeEventOrderCursor,
   ErrorCode,
   type DashboardDay,
   type DashboardRange,
@@ -16,14 +15,14 @@ import { AppError } from '../../platform/http/index.js';
 import { assertEventOfOrganization, ticketEventsByIds } from '../event/index.js';
 import {
   organizationDailySalesOf,
-  organizationOrdersPageOf,
   organizationPendingOrderCountOf,
   organizationRecentOrdersOf,
   organizationSalesOf,
   organizationTopEventsOf,
 } from '../ordering/index.js';
-import { openReviewsOf } from '../payment/index.js';
+import { openReviewItemsOf, openReviewsOf } from '../payment/index.js';
 import { organizationCheckinCountsOf } from '../ticketing/index.js';
+import { orderListPageOf } from './order-list.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Giờ Việt Nam là UTC+7 quanh năm (không đổi giờ mùa hè). */
@@ -109,19 +108,26 @@ export class OrganizationSalesService {
   }
 
   /**
-   * Một trang Đơn của BTC khớp bộ lọc, mới nhất trước. Có `eventId` thì Sự kiện phải thuộc BTC (lạ → `404
-   * EVENT_NOT_FOUND`). `review` của mỗi dòng là mục Cần xử lý `open` cũ nhất của Đơn.
+   * Trang `page` các Đơn của BTC khớp bộ lọc, mới nhất trước, kèm tổng và số Đơn của từng chip (theo Sự kiện và ô tìm).
+   * Có `eventId` thì Sự kiện phải thuộc BTC (lạ → `404 EVENT_NOT_FOUND`). Chip "Cần xử lý": Đơn có mục Cần xử lý `open`
+   * (hàng Cần xử lý của BTC, cùng cách trang Cần xử lý đếm). `review` của mỗi dòng là mục `open` cũ nhất của Đơn.
    */
   async orders(ctx: AccessContext, query: OrganizationOrderListValues): Promise<OrganizationOrderPage> {
     const db = this.db.orm;
     if (query.eventId !== undefined) await assertEventOfOrganization(db, ctx, query.eventId);
-    const page = await organizationOrdersPageOf(db, ctx, {
-      eventId: query.eventId?.toLowerCase(),
-      statuses: query.status === undefined ? undefined : [query.status],
-      search: query.q,
-      cursor: query.cursor,
-      limit: query.limit,
-    });
+    const reviewItems = await openReviewItemsOf(db, ctx);
+    const page = await orderListPageOf(
+      db,
+      ctx,
+      {
+        eventId: query.eventId?.toLowerCase(),
+        status: query.status,
+        search: query.q,
+        page: query.page,
+        limit: query.limit,
+      },
+      reviewItems.flatMap((item) => (item.orderId ? [item.orderId] : [])),
+    );
     const [reviews, events] = await Promise.all([
       openReviewsOf(
         db,
@@ -154,7 +160,8 @@ export class OrganizationSalesService {
           review: review ? { type: review.type, receivedAmount: review.receivedAmount } : null,
         };
       }),
-      nextCursor: page.next ? encodeEventOrderCursor(page.next) : null,
+      total: page.total,
+      counts: page.counts,
     };
   }
 }

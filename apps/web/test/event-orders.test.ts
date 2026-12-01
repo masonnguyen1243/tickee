@@ -19,7 +19,6 @@ import {
   orderHistoryLabel,
   orderItemsLabel,
   ordersFilterFromParams,
-  ordersFilterKey,
   ordersTabQuery,
   orderTimeLines,
   ticketBadge,
@@ -44,6 +43,7 @@ describe('bộ lọc ↔ URL', () => {
       'Đã thanh toán',
       'Chờ thanh toán',
       'Cần xử lý',
+      'Hết hạn',
       'Đã hủy',
       'Đã hoàn tay',
     ]);
@@ -51,6 +51,7 @@ describe('bộ lọc ↔ URL', () => {
       paid: 'da-thanh-toan',
       pending: 'cho-thanh-toan',
       needs_action: 'can-xu-ly',
+      expired: 'het-han',
       cancelled: 'da-huy',
       refunded: 'da-hoan-tay',
     });
@@ -62,17 +63,21 @@ describe('bộ lọc ↔ URL', () => {
       search: '0912345678',
     });
     expect(ordersFilterFromParams(params('tab=don&tim=%20Minh%40X.vn%20'))).toEqual({ status: null, search: 'Minh@X.vn' });
-    expect(ordersFilterFromParams(params('tab=don&trangThai=het-han&tim=0912'))).toEqual(NO_ORDERS_FILTER);
+    expect(ordersFilterFromParams(params('tab=don&trangThai=het-han&tim=0912'))).toEqual({ status: 'expired', search: null });
+    expect(ordersFilterFromParams(params('tab=don&trangThai=expired&tim=0912'))).toEqual(NO_ORDERS_FILTER);
     expect(ordersFilterFromParams(params('trangThai=needs_action&tim='))).toEqual(NO_ORDERS_FILTER);
     expect(ordersFilterFromParams(params(''))).toEqual(NO_ORDERS_FILTER);
   });
 
-  it('ghi URL: tab=don, rồi trangThai, tim khi có; đọc lại ra cùng bộ lọc', () => {
+  it('ghi URL: tab=don, rồi trangThai, tim khi có, rồi trang, moiTrang khi khác mặc định; đọc lại ra cùng bộ lọc', () => {
     expect(ordersTabQuery()).toBe('tab=don');
     const filter = { status: 'paid', search: 'tk1234abcd' } as const;
     expect(ordersTabQuery(filter)).toBe('tab=don&trangThai=da-thanh-toan&tim=tk1234abcd');
-    expect(ordersFilterFromParams(params(ordersTabQuery(filter)))).toEqual(filter);
-    expect(ordersFilterKey(filter)).not.toBe(ordersFilterKey(NO_ORDERS_FILTER));
+    expect(ordersTabQuery(filter, { page: 1, pageSize: 20 })).toBe('tab=don&trangThai=da-thanh-toan&tim=tk1234abcd');
+    expect(ordersTabQuery(filter, { page: 3, pageSize: 50 })).toBe(
+      'tab=don&trangThai=da-thanh-toan&tim=tk1234abcd&trang=3&moiTrang=50',
+    );
+    expect(ordersFilterFromParams(params(ordersTabQuery(filter, { page: 3, pageSize: 50 })))).toEqual(filter);
     expect(isFiltered(NO_ORDERS_FILTER)).toBe(false);
     expect(isFiltered({ status: null, search: 'minh@x.vn' })).toBe(true);
   });
@@ -154,13 +159,15 @@ describe('nhãn', () => {
 });
 
 describe('khóa query', () => {
-  it('danh sách theo bộ lọc và cursor, chi tiết theo mã; cùng gốc của Sự kiện', () => {
+  it('danh sách theo bộ lọc, trang và số Đơn mỗi trang, chi tiết theo mã; cùng gốc của Sự kiện', () => {
     const prefix = eventOrdersQueryPrefix(ORG, EVENT);
-    const first = eventOrdersQueryKey(ORG, EVENT, NO_ORDERS_FILTER, null);
-    const next = eventOrdersQueryKey(ORG, EVENT, NO_ORDERS_FILTER, 'abc');
-    const filtered = eventOrdersQueryKey(ORG, EVENT, { status: 'paid', search: null }, null);
+    const first = eventOrdersQueryKey(ORG, EVENT, NO_ORDERS_FILTER, { page: 1, pageSize: 20 });
+    const next = eventOrdersQueryKey(ORG, EVENT, NO_ORDERS_FILTER, { page: 2, pageSize: 20 });
+    const bigger = eventOrdersQueryKey(ORG, EVENT, NO_ORDERS_FILTER, { page: 1, pageSize: 50 });
+    const filtered = eventOrdersQueryKey(ORG, EVENT, { status: 'paid', search: null }, { page: 1, pageSize: 20 });
     expect(first.slice(0, prefix.length)).toEqual([...prefix]);
     expect(first).not.toEqual(next);
+    expect(first).not.toEqual(bigger);
     expect(first).not.toEqual(filtered);
     expect(eventOrderQueryKey(ORG, EVENT, 'TK8F3Q2AXM').slice(0, prefix.length)).toEqual([...prefix]);
   });

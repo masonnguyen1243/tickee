@@ -1,6 +1,6 @@
 'use client';
 
-import { useQuery, type QueryKey, type UseQueryResult } from '@tanstack/react-query';
+import { keepPreviousData as keepPrevious, useQuery, type QueryKey, type UseQueryResult } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 
 import { apiBaseUrl } from '@/lib/api/client';
@@ -44,6 +44,11 @@ export type LiveResourceOptions<T> = {
    * `refetch()` gọi tay và lần tải khi mount (TanStack) vẫn chạy. Bật lại → mở lại SSE và polling như lúc đầu.
    */
   enabled?: boolean;
+  /**
+   * Đổi `queryKey` (vd. sang trang khác của danh sách) thì giữ dữ liệu của khóa cũ tới khi khóa mới tải xong
+   * (`keepPreviousData` của TanStack; `query.isPlaceholderData` cho biết đang hiện dữ liệu cũ). Mặc định `false`.
+   */
+  keepPreviousData?: boolean;
 };
 
 export type LiveResource<T> = {
@@ -72,6 +77,7 @@ export function useLiveResource<T>({
   pollInterval,
   onSignal,
   enabled = true,
+  keepPreviousData = false,
 }: LiveResourceOptions<T>): LiveResource<T> {
   const [connected, setConnected] = useState(false);
   const [browserOnline, setBrowserOnline] = useState(true);
@@ -82,6 +88,7 @@ export function useLiveResource<T>({
     // Hook tự tải lại khi visible và khi có mạng lại (qua bộ gom), không để TanStack tải thêm lần nữa.
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
+    placeholderData: keepPreviousData ? keepPrevious : undefined,
   });
 
   const refetch = useRef(query.refetch);

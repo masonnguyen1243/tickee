@@ -5,15 +5,23 @@ import {
   formatVnd,
   OrganizationDashboard,
   organizationDashboardApiPath,
-  OrganizationOrderFilter,
   OrganizationOrderPage,
   organizationOrdersApiPath,
-  parseOrderSearch,
   type DashboardDay,
   type DashboardRange,
+  type EventOrderFilter,
 } from '@tickee/contracts';
 
 import { apiRequest } from '@/lib/api/client';
+
+import {
+  ORDER_FILTER_SLUG,
+  orderFilterOfSlug,
+  orderSearchOfParam,
+  ORDERS_SEARCH_PARAM,
+  ORDERS_STATUS_PARAM,
+} from './orders';
+import { FIRST_PAGE, writePagingParams, type Paging } from './pagination';
 
 /*
  * Dashboard thống kê ("Tổng quan") và mục "Đơn hàng" cấp BTC: khoảng thời gian và bộ lọc trên URL, nhãn, phép tính của
@@ -95,35 +103,19 @@ export function dayTickIndexes(count: number, maxTicks = 6): number[] {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Mục "Đơn hàng": bộ lọc trên URL `?trangThai=<slug>&suKien=<id>&tim=<chuỗi>`
+// Mục "Đơn hàng": bộ lọc trên URL `?trangThai=<slug>&suKien=<id>&tim=<chuỗi>&trang=<n>&moiTrang=<n>`
 // ---------------------------------------------------------------------------------------------------------------
 
-export const ORG_ORDERS_STATUS_PARAM = 'trangThai';
+/** Cùng tham số và slug chip với tab Đơn của Sự kiện; thêm `suKien`. */
+export const ORG_ORDERS_STATUS_PARAM = ORDERS_STATUS_PARAM;
 export const ORG_ORDERS_EVENT_PARAM = 'suKien';
-export const ORG_ORDERS_SEARCH_PARAM = 'tim';
+export const ORG_ORDERS_SEARCH_PARAM = ORDERS_SEARCH_PARAM;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Giá trị `trangThai` trên URL của từng chip (cùng slug với tab Đơn của Sự kiện). */
-export const ORG_ORDER_FILTER_SLUG: Readonly<Record<OrganizationOrderFilter, string>> = {
-  [OrganizationOrderFilter.PAID]: 'da-thanh-toan',
-  [OrganizationOrderFilter.PENDING]: 'cho-thanh-toan',
-  [OrganizationOrderFilter.CANCELLED]: 'da-huy',
-  [OrganizationOrderFilter.REFUNDED]: 'da-hoan-tay',
-};
-
-/** Chip lọc theo thứ tự hiện. */
-export const ORG_ORDER_FILTER_CHIPS: readonly { status: OrganizationOrderFilter | null; label: string }[] = [
-  { status: null, label: 'Tất cả' },
-  { status: OrganizationOrderFilter.PAID, label: 'Đã thanh toán' },
-  { status: OrganizationOrderFilter.PENDING, label: 'Chờ thanh toán' },
-  { status: OrganizationOrderFilter.CANCELLED, label: 'Đã hủy' },
-  { status: OrganizationOrderFilter.REFUNDED, label: 'Đã hoàn tay' },
-];
-
 /** Bộ lọc của mục "Đơn hàng": chip, Sự kiện và chữ tìm (`null` = không lọc). */
 export interface OrganizationOrdersFilter {
-  status: OrganizationOrderFilter | null;
+  status: EventOrderFilter | null;
   eventId: string | null;
   search: string | null;
 }
@@ -135,38 +127,44 @@ export const isOrgOrdersFiltered = (filter: OrganizationOrdersFilter): boolean =
 
 /** Đọc bộ lọc từ URL; giá trị lạ bị bỏ qua. */
 export function orgOrdersFilterFromParams(params: { get(name: string): string | null }): OrganizationOrdersFilter {
-  const slug = params.get(ORG_ORDERS_STATUS_PARAM);
-  const status =
-    (Object.keys(ORG_ORDER_FILTER_SLUG) as OrganizationOrderFilter[]).find((s) => ORG_ORDER_FILTER_SLUG[s] === slug) ??
-    null;
   const event = params.get(ORG_ORDERS_EVENT_PARAM);
-  const raw = params.get(ORG_ORDERS_SEARCH_PARAM)?.trim() ?? '';
   return {
-    status,
+    status: orderFilterOfSlug(params.get(ORG_ORDERS_STATUS_PARAM)),
     eventId: event !== null && UUID.test(event) ? event.toLowerCase() : null,
-    search: raw !== '' && parseOrderSearch(raw) !== null ? raw : null,
+    search: orderSearchOfParam(params.get(ORG_ORDERS_SEARCH_PARAM)),
   };
 }
 
-/** Query của URL mục "Đơn hàng" (rỗng khi không lọc). */
-export function orgOrdersQuery(filter: OrganizationOrdersFilter = NO_ORG_ORDERS_FILTER): string {
+/** Query của URL mục "Đơn hàng" (rỗng khi không lọc, trang đầu, 20 Đơn). */
+export function orgOrdersQuery(
+  filter: OrganizationOrdersFilter = NO_ORG_ORDERS_FILTER,
+  paging: Paging = FIRST_PAGE,
+): string {
   const params = new URLSearchParams();
-  if (filter.status !== null) params.set(ORG_ORDERS_STATUS_PARAM, ORG_ORDER_FILTER_SLUG[filter.status]);
+  if (filter.status !== null) params.set(ORG_ORDERS_STATUS_PARAM, ORDER_FILTER_SLUG[filter.status]);
   if (filter.eventId !== null) params.set(ORG_ORDERS_EVENT_PARAM, filter.eventId);
   if (filter.search !== null) params.set(ORG_ORDERS_SEARCH_PARAM, filter.search);
+  writePagingParams(params, paging);
   return params.toString();
 }
 
 export const organizationOrdersQueryPrefix = (orgId: string) => ['reporting', 'organization-orders', orgId] as const;
 
-export const organizationOrdersQueryKey = (orgId: string, filter: OrganizationOrdersFilter, cursor: string | null) =>
-  [...organizationOrdersQueryPrefix(orgId), filter.status, filter.eventId, filter.search, cursor] as const;
+export const organizationOrdersQueryKey = (orgId: string, filter: OrganizationOrdersFilter, paging: Paging) =>
+  [
+    ...organizationOrdersQueryPrefix(orgId),
+    filter.status,
+    filter.eventId,
+    filter.search,
+    paging.page,
+    paging.pageSize,
+  ] as const;
 
-/** `GET /v1/orgs/:orgId/orders`: một trang Đơn khớp bộ lọc, mới nhất trước. */
+/** `GET /v1/orgs/:orgId/orders`: một trang Đơn khớp bộ lọc, mới nhất trước, kèm tổng và số của chip. */
 export const fetchOrganizationOrders = (
   orgId: string,
   filter: OrganizationOrdersFilter,
-  cursor: string | null,
+  paging: Paging,
   signal?: AbortSignal,
 ) =>
   apiRequest(
@@ -174,7 +172,8 @@ export const fetchOrganizationOrders = (
       ...(filter.status !== null ? { status: filter.status } : {}),
       ...(filter.eventId !== null ? { eventId: filter.eventId } : {}),
       ...(filter.search !== null ? { q: filter.search } : {}),
-      ...(cursor !== null ? { cursor } : {}),
+      page: paging.page,
+      limit: paging.pageSize,
     }),
     { schema: OrganizationOrderPage, init: { signal } },
   );
