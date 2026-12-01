@@ -171,6 +171,7 @@ Các mục dưới đây bị reject trong triage của Epic 1 với lý do "ch�
   summary: Story 2.5 phần sau — thao tác "Đặt lại TOTP" cho một user ở `/admin` (Quản trị Tingee đã step-up, lý do bắt buộc; xóa TOTP + mã khôi phục, hủy mọi phiên, 2FA về chưa bật; audit; email báo user và Owner/Admin của các BTC liên quan), chuyển từ Story 2.2 theo Sprint Change Proposal 30/10/2026.
   evidence: Tách khỏi Story 2.5 theo quyết định của Mason (02/11): chỉ cần khi đã có người dùng thật mất thiết bị; là mục tiêu độc lập (luồng hỗ trợ tài khoản), không story nào phụ thuộc. Phải xong trước Closed Beta.
 - Story nhận (21/11/2026, E4-8): 7.7. Quản trị Tingee đặt lại TOTP.
+- Hết đối tượng (01/12/2026, Mason đóng 7.7): TOTP đã gỡ ở `_bmad-output/implementation-artifacts/spec-mua-ve-khong-dang-nhap-dashboard-btc-bo-closed-beta-2fa.md`; mục ngay trên không còn việc.
 
 ## Deferred from: code review of spec-2-5-duyet-btc-vao-closed-beta.md (2026-11-02)
 
@@ -374,6 +375,7 @@ Các mục dưới đây bị reject trong triage của Epic 1 với lý do "ch�
   summary: Mã TOTP dùng lại được trong cửa sổ 30 giây (Better Auth `verifyTOTP` không lưu bước thời gian đã dùng), nên một mã bị lộ cấp được nhiều lần xác nhận lại (và step-up nhiều lần); cần lưu bước TOTP đã nhận theo user và từ chối bước ≤ bước cũ.
   evidence: Review 2.13-a #3 (BH, EC). Có từ step-up (2.2); `payout-account.test.ts` đang dựa vào việc dùng lại mã (`ownerTokens(6)`), sửa thì phải đổi test.
 - Story nhận (21/11/2026, E4-8): 7.7. Cùng nhóm TOTP của Quản trị Tingee; sửa phải đổi `payout-account.test.ts` (`ownerTokens(6)`).
+- Hết đối tượng (01/12/2026, Mason đóng 7.7): TOTP đã gỡ ở `_bmad-output/implementation-artifacts/spec-mua-ve-khong-dang-nhap-dashboard-btc-bo-closed-beta-2fa.md`; mục ngay trên không còn việc.
 - source_spec: `_bmad-output/implementation-artifacts/spec-2-13-a-xac-nhan-lai-doi-noi-nhan-tien.md`
   summary: Xóa Admin (`DELETE /orgs/:orgId/members/:memberId`) không đòi xác nhận lại, nên phiên Owner bị lộ có thể xóa hết Admin trước khi đổi tài khoản mặc định, và email cảnh báo chỉ tới hộp thư của Owner; cân nhắc thêm xóa Admin vào danh sách thao tác nhạy cảm (AD xác nhận lại) hoặc báo Admin bị xóa.
   evidence: Review 2.13-a #6 (BH). Kiến trúc hiện chỉ liệt kê đổi key, đặt mặc định, hủy liên kết, chuyển Owner; xóa Admin có từ 2.4.
@@ -400,6 +402,7 @@ Các mục dưới đây bị reject trong triage của Epic 1 với lý do "ch�
   summary: Chưa có đường khôi phục khi 2FA bị người khác bật trên tài khoản (chủ thật kẹt ở bước step-up, không có "Đặt lại TOTP" hay quy trình hỗ trợ).
   evidence: Retro Epic 2 ghi "Đặt lại TOTP" chưa có; email "2FA vừa được bật" chỉ dặn liên hệ hỗ trợ. Cần trước Closed Beta (quy trình hỗ trợ) hoặc Epic 7.
 - Story nhận (21/11/2026, E4-8): 7.7. Đặt lại TOTP ở `/admin` là đường khôi phục.
+- Hết đối tượng (01/12/2026, Mason đóng 7.7): TOTP đã gỡ ở `_bmad-output/implementation-artifacts/spec-mua-ve-khong-dang-nhap-dashboard-btc-bo-closed-beta-2fa.md`; mục ngay trên không còn việc.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-epic-2-e2-2-huy-session-khi-doi-2fa.md`
   summary: Dialog tắt 2FA và gợi ý dùng mã khôi phục trên web chưa báo trước rằng các thiết bị khác sẽ bị đăng xuất; EXPERIENCE.md (dòng tắt 2FA) cũng chưa ghi.
@@ -1555,6 +1558,7 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
 - source_spec: `_bmad-output/implementation-artifacts/spec-mua-ve-khong-dang-nhap-dashboard-btc-bo-closed-beta-2fa.md`
   summary: Story 7.7 (Quản trị Tingee đặt lại TOTP) không còn đối tượng vì TOTP đã gỡ. Các mục hoãn trong file này đang gán "Story nhận: 7.7" (đặt lại TOTP ở `/admin`, mã TOTP dùng lại trong 30 giây, đường khôi phục khi 2FA bị người khác bật) và mục E4-11 về câu chữ dialog tắt 2FA cũng hết đối tượng. Mason quyết định đóng 7.7 và các mục đó.
   evidence: `apps/api/src/modules/identity/totp*.ts`, plugin `twoFactor` và web `bao-mat` đã xóa ở commit `711f8e9`; `sprint-status.yaml` còn `7-7-quản-trị-tingee-đặt-lại-totp: backlog`.
+- Đã xử lý một phần (01/12/2026): Mason đóng 7.7 (`sprint-status.yaml`: `done`, không làm) và ba mục hoãn gán 7.7. Còn mở: mục E4-11 về câu chữ dialog tắt 2FA.
 - source_spec: `_bmad-output/implementation-artifacts/spec-mua-ve-khong-dang-nhap-dashboard-btc-bo-closed-beta-2fa.md`
   summary: Các mục hoãn và action item có hạn "trước Closed Beta" (E3-4, E3-8, E4-4, E4-6, E4-11, E6-1 và các mục "Story nhận: action item E4-4") mất mốc vì không còn Closed Beta. Cần mốc mới (vd. trước Sự kiện thật đầu tiên có phí). Riêng nhóm giới hạn tốc độ E4-4 và chặn giữ chỗ hàng loạt E4-6 quan trọng hơn trước: tạo Đơn nay không cần đăng nhập.
   evidence: `POST` tạo Đơn dùng `@OptionalAuth()` (`apps/api/src/modules/ordering/orders.controller.ts`); `paidSalesAllowed` chỉ còn `{ payoutLinked }` (`apps/api/src/modules/event/sale-rules.ts`), không còn bước Quản trị Tingee duyệt BTC trước khi bán Vé có phí.
