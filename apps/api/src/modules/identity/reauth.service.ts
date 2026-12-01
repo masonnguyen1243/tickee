@@ -20,18 +20,15 @@ import type { AuthSession } from './auth.js';
 import { IDENTITY_CONFIG, type IdentityConfig } from './identity.config.js';
 import { OtpRateLimiter } from './otp-rate-limit.js';
 import { buildReauthCodeEmail } from './reauth-email.js';
-import { reauthCodes, reauthGrants, sessions, users } from './schema.js';
-import { TotpAttemptLimiter } from './totp-attempts.js';
-import { TotpStore } from './totp-store.js';
+import { reauthCodes, reauthGrants, sessions } from './schema.js';
 
 /*
  * Xác nhận lại trước thao tác nhạy cảm (Story 2.13): đổi tài khoản nhận tiền mặc định, hủy liên kết tài khoản nhận
- * tiền, đổi key Tingee (2.13-b), chuyển quyền Owner (2.14). Tài khoản đã bật 2FA nhập mã TOTP (không nhận mã khôi
- * phục, cùng bộ đếm sai `TotpAttemptLimiter`); chưa bật thì nhập mã 6 số gửi qua email (cùng giới hạn gửi và khóa
- * sai theo ngày `OtpRateLimiter` của đăng nhập). Đúng → một lần xác nhận gắn user + session, hết hạn sau
+ * tiền, đổi key Tingee (2.13-b), chuyển quyền Owner (2.14). Người dùng nhập mã 6 số gửi qua email (cùng giới hạn gửi
+ * và khóa sai theo ngày `OtpRateLimiter` của đăng nhập). Đúng → một lần xác nhận gắn user + session, hết hạn sau
  * `REAUTH_TTL_SECONDS`, dùng một lần. Thao tác nhạy cảm tiêu lần xác nhận bằng `consumeReauth` trong chính transaction
  * của nó (thao tác lỗi thì rollback, lần xác nhận còn dùng được); bước đầu của thao tác nhiều bước chỉ kiểm bằng
- * `assertReauth` (không tiêu). Không dùng `sessions.step_up_at`.
+ * `assertReauth` (không tiêu).
  */
 
 /** Token: 256 bit ngẫu nhiên; DB chỉ giữ SHA-256 (đủ entropy nên không cần khóa bí mật). */
@@ -39,25 +36,10 @@ const TOKEN_BYTES = 32;
 
 const hashReauthToken = (token: string): string => createHash('sha256').update(token, 'utf8').digest('hex');
 
-/** Cách xác nhận lại của user: đọc `users.two_factor_enabled` (không qua session). */
-async function reauthMethodOf(db: DbExecutor, userId: string): Promise<ReauthMethod> {
-  const [row] = await db.select({ enabled: users.twoFactorEnabled }).from(users).where(eq(users.id, userId));
-  return row?.enabled ? ReauthMethod.TOTP : ReauthMethod.EMAIL_OTP;
-}
-
-function reauthRequired(method: ReauthMethod): AppError {
-  const details: ReauthRequiredDetails = { method };
+/** 403 `REAUTH_REQUIRED`; cách xác nhận lại luôn là mã gửi qua email. */
+function reauthRequired(): AppError {
+  const details: ReauthRequiredDetails = { method: ReauthMethod.EMAIL_OTP };
   return new AppError(ErrorCode.REAUTH_REQUIRED, 'Bạn cần xác nhận lại để tiếp tục.', { details });
-}
-
-/** Cách xác nhận đã gửi không còn đúng với tài khoản; `details.method` là cách đúng. */
-function methodMismatch(method: ReauthMethod): AppError {
-  const details: ReauthRequiredDetails = { method };
-  const message =
-    method === ReauthMethod.TOTP
-      ? 'Tài khoản đã bật xác thực hai lớp: xác nhận bằng mã trong ứng dụng xác thực.'
-      : 'Tài khoản không còn bật xác thực hai lớp: xác nhận bằng mã gửi qua email.';
-  return new AppError(ErrorCode.REAUTH_METHOD_MISMATCH, message, { details });
 }
 
 const sessionGone = () => new AppError(ErrorCode.UNAUTHENTICATED, 'Bạn cần đăng nhập để tiếp tục.');
@@ -98,7 +80,7 @@ const usableGrant = (token: string, input: { userId: string } & ReauthProof) =>
 /**
  * Tiêu một lần xác nhận lại trong `tx` của thao tác nhạy cảm (gọi sau khi đã kiểm quyền và khóa dòng cần khóa): token
  * phải của đúng user và session, chưa dùng, chưa hết hạn. Đúng → đánh dấu đã dùng (rollback `tx` thì lần xác nhận còn
- * dùng được); không có lần xác nhận nào như vậy → 403 `REAUTH_REQUIRED` kèm `method` theo `users.two_factor_enabled`.
+ * dùng được); không có lần xác nhận nào như vậy → 403 `REAUTH_REQUIRED` kèm `method`.
  * Hai request cùng token: request sau chờ khóa dòng của request trước rồi thấy `used_at` đã có → `REAUTH_REQUIRED`.
  */
 export async function consumeReauth(tx: Tx, input: { userId: string } & ReauthProof): Promise<void> {
@@ -111,7 +93,7 @@ export async function consumeReauth(tx: Tx, input: { userId: string } & ReauthPr
       .returning({ id: reauthGrants.id });
     if (used) return;
   }
-  throw reauthRequired(await reauthMethodOf(tx, input.userId));
+  throw reauthRequired();
 }
 
 /**
@@ -125,7 +107,7 @@ export async function assertReauth(db: DbExecutor, input: { userId: string } & R
     const [grant] = await db.select({ id: reauthGrants.id }).from(reauthGrants).where(usableGrant(token, input));
     if (grant) return;
   }
-  throw reauthRequired(await reauthMethodOf(db, input.userId));
+  throw reauthRequired();
 }
 
 /** Kết quả kiểm mã email trong transaction: lần xác nhận vừa cấp, hoặc lỗi (`countFailure`: tính vào khóa theo ngày). */
@@ -140,8 +122,6 @@ export class ReauthService {
   private readonly codeKey: Buffer;
 
   constructor(
-    @Inject(TotpStore) private readonly totp: TotpStore,
-    @Inject(TotpAttemptLimiter) private readonly totpLimiter: TotpAttemptLimiter,
     @Inject(OtpRateLimiter) private readonly otpLimiter: OtpRateLimiter,
     @Inject(DATABASE) private readonly db: Database,
     @Inject(EMAIL_TRANSPORT) private readonly email: EmailTransport,
@@ -151,14 +131,12 @@ export class ReauthService {
   }
 
   /**
-   * Gửi mã xác nhận qua email (tài khoản chưa bật 2FA; đã bật → 409 `REAUTH_METHOD_MISMATCH` `{method: totp}`, không
-   * gửi). Đếm giới hạn
-   * gửi của đăng nhập trước (`OTP_RATE_LIMITED`, email đang khóa → `OTP_LOCKED`), rồi lưu mã mới (thay mã cũ, 0 lần sai)
-   * và gửi đồng bộ. Gửi lỗi → 503, lần gửi không tính và mã vừa lưu bị xóa.
+   * Gửi mã xác nhận qua email. Đếm giới hạn gửi của đăng nhập trước (`OTP_RATE_LIMITED`, email đang khóa →
+   * `OTP_LOCKED`), rồi lưu mã mới (thay mã cũ, 0 lần sai) và gửi đồng bộ. Gửi lỗi → 503, lần gửi không tính và mã vừa
+   * lưu bị xóa.
    */
   async sendEmailCode(session: AuthSession, ip: string): Promise<ReauthEmailCodeResponse> {
     const userId = session.user.id;
-    if (await this.totp.isEnabled(userId)) throw methodMismatch(ReauthMethod.TOTP);
     const email = session.user.email;
     const eventId = await this.otpLimiter.consume({ email, ip });
     const code = String(randomInt(10 ** OTP_LENGTH)).padStart(OTP_LENGTH, '0');
@@ -190,61 +168,13 @@ export class ReauthService {
   }
 
   /**
-   * Xác nhận lại bằng `code`: tài khoản đã bật 2FA → mã TOTP; chưa bật → mã vừa gửi qua email. Đúng → lần xác nhận mới
-   * cho session hiện tại (`headers`: `set-cookie` nếu plugin xoay session, controller chuyển tiếp).
-   */
-  async confirm(
-    session: AuthSession,
-    code: string,
-    requestHeaders: Headers,
-  ): Promise<ReauthGrant & { headers: Headers }> {
-    if (await this.totp.isEnabled(session.user.id)) return this.confirmTotp(session, code, requestHeaders);
-    return { ...(await this.confirmEmailCode(session, code)), headers: new Headers() };
-  }
-
-  /**
-   * Mã TOTP, cùng bộ đếm sai liên tiếp với step-up (`TOTP_INVALID` / `TOTP_LOCKED`). 2FA vừa bị tắt (plugin báo chưa
-   * đăng ký) → 409 `REAUTH_METHOD_MISMATCH` `{method: email_otp}`.
-   */
-  private async confirmTotp(
-    session: AuthSession,
-    code: string,
-    requestHeaders: Headers,
-  ): Promise<ReauthGrant & { headers: Headers }> {
-    const userId = session.user.id;
-    await this.totpLimiter.begin(userId);
-    let verified: Awaited<ReturnType<TotpStore['verify']>>;
-    try {
-      verified = await this.totp.verify(requestHeaders, code);
-    } catch (err) {
-      await this.totpLimiter.restore(userId);
-      throw err;
-    }
-    if (verified.status === 'not_started') {
-      // 2FA vừa tắt giữa lúc kiểm và lúc xác minh: phải xác nhận bằng mã email.
-      await this.totpLimiter.restore(userId);
-      throw methodMismatch(ReauthMethod.EMAIL_OTP);
-    }
-    if (verified.status === 'invalid') throw await this.totpLimiter.fail(userId);
-    const sessionToken = verified.rotatedSessionToken ?? session.session.token;
-    try {
-      const grant = await this.db.transaction(async (tx) => {
-        await this.totpLimiter.succeed(tx, userId);
-        return this.issueGrant(tx, userId, sessionToken);
-      });
-      return { ...grant, headers: verified.headers };
-    } catch (err) {
-      await this.totpLimiter.restore(userId).catch(() => undefined);
-      throw err;
-    }
-  }
-
-  /**
-   * Mã email: email đang khóa theo ngày → `OTP_LOCKED`. Không có mã → `OTP_ATTEMPTS_EXCEEDED`; mã hết hạn →
+   * Xác nhận lại bằng mã vừa gửi qua email. Đúng → lần xác nhận mới cho session hiện tại (xóa mã).
+   *
+   * Email đang khóa theo ngày → `OTP_LOCKED`. Không có mã → `OTP_ATTEMPTS_EXCEEDED`; mã hết hạn →
    * `OTP_EXPIRED`; sai → `OTP_INVALID` (còn N lần), lần sai thứ `OTP_MAX_ATTEMPTS` xóa mã → `OTP_ATTEMPTS_EXCEEDED`. Mỗi
-   * lần sai một mã còn hạn được tính vào khóa theo ngày của đăng nhập (vượt ngưỡng → `OTP_LOCKED`). Đúng → xóa mã.
+   * lần sai một mã còn hạn được tính vào khóa theo ngày của đăng nhập (vượt ngưỡng → `OTP_LOCKED`).
    */
-  private async confirmEmailCode(session: AuthSession, code: string): Promise<ReauthGrant> {
+  async confirm(session: AuthSession, code: string): Promise<ReauthGrant> {
     const userId = session.user.id;
     const email = session.user.email;
     await this.otpLimiter.assertVerifyAllowed(email);

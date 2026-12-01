@@ -298,6 +298,8 @@ export class EventOrdersService {
     ]);
     return {
       ...rowOf(order, reviews.get(order.id)),
+      buyerGender: order.buyerGender,
+      buyerAge: order.buyerAge,
       paidSource: order.paidSource,
       cancelReason: order.cancelReason,
       answers: order.answers.map((a) => ({ label: a.label, answer: a.answer })),

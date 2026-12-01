@@ -782,10 +782,10 @@ describe('banner mất quyền (reporting.notices)', () => {
       expect(owner.slice(0, 2).map((n) => n.version)).toEqual(versions.map((v) => v.authRevokedAt.toISOString()));
       expect((await noticesOf(otherAdmin, other)).map((n) => n.code)).toEqual(['SHEETS_AUTH_REVOKED', 'SHEETS_AUTH_REVOKED']);
 
-      // Chặn bán (chưa liên kết tài khoản nhận tiền giả bằng Closed Beta chờ duyệt) đứng trước.
-      await h.db.orm.execute(sql`UPDATE organizations SET closed_beta_status = 'pending' WHERE id = ${other.orgId}`);
+      // Chặn bán (BTC không còn tài khoản nhận tiền hiện hành) đứng trước.
+      await h.db.orm.execute(sql`UPDATE payout_accounts SET retired_at = now() WHERE organization_id = ${other.orgId}`);
       expect((await noticesOf(other.owner, other)).map((n) => n.code)).toEqual([
-        'CLOSED_BETA_PENDING',
+        'PAYOUT_ACCOUNT_NOT_LINKED',
         'SHEETS_AUTH_REVOKED',
         'SHEETS_AUTH_REVOKED',
         'token_below_threshold',
@@ -794,9 +794,10 @@ describe('banner mất quyền (reporting.notices)', () => {
       expect((await sheetsNoticesOf(org.owner)).some((n) => n.data.eventId === a.eventId)).toBe(false);
     } finally {
       await h.db.orm.execute(
-        sql`UPDATE organizations SET token_alert_threshold = NULL, token_below_threshold_since = NULL,
-              closed_beta_status = 'approved' WHERE id = ${other.orgId}`,
+        sql`UPDATE organizations SET token_alert_threshold = NULL, token_below_threshold_since = NULL
+             WHERE id = ${other.orgId}`,
       );
+      await h.db.orm.execute(sql`UPDATE payout_accounts SET retired_at = NULL WHERE organization_id = ${other.orgId}`);
     }
   });
 });

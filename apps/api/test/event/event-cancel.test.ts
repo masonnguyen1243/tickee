@@ -10,8 +10,6 @@ import {
   EventDetail,
   IDEMPOTENCY_KEY_HEADER,
   JobQueue,
-  MyTicketDetail,
-  MyTicketsView,
   RealtimeTopic,
   Role,
   type BuyerOrderView,
@@ -45,6 +43,8 @@ import { BOSS, childJobId } from '../../src/platform/jobs/index.js';
 import { REALTIME_CHANNEL } from '../../src/platform/realtime/index.js';
 import { OBJECT_STORAGE, type ObjectStorage } from '../../src/platform/storage/index.js';
 import { WorkerModule } from '../../src/worker.module.js';
+import { TICKET_QR_KEYS, type TicketQrKeys } from '../../src/modules/ticketing/qr.js';
+import { shareTokenOf } from '../../src/modules/ticketing/share-token.js';
 import { databaseUrl, TEST_WEB_ORIGIN, workerConfig } from '../helpers.js';
 import { createHarness, FakeEmailTransport, signUp, type Harness } from '../identity/harness.js';
 import {
@@ -79,10 +79,10 @@ import {
  * thật và Tingee fake. Mọi dòng của I/O Matrix: hủy Sự kiện đang bán (Đơn mọi trạng thái, Vé đã check-in), Sự kiện ẩn
  * hoặc đã quá giờ kết thúc, trạng thái không hợp lệ, hai lệnh hủy cùng lúc, IPN chen lúc đang hủy, tiền về sau khi hủy
  * (Đơn `expired`, `refunded`), chặn sửa, route CTV, Owner quét Vé, job gốc chạy lại, rollback. Thêm: `held` sau khi hủy,
- * cách ly BTC (Sự kiện thật của BTC khác), "Vé của tôi" của Người mua đã trả tiền, tín hiệu realtime (LISTEN và stream SSE
+ * cách ly BTC (Sự kiện thật của BTC khác), Vé của Người mua đã trả tiền, tín hiệu realtime (LISTEN và stream SSE
  * thật, kể cả nhánh Sự kiện đã hủy của `markPaid`), job gốc `ordering.event-cancelled` (người nhận email, id cố định, mỗi
  * Đơn một job Sheet, nhiều lô), nội dung email hủy, worker thật (cấu hình queue, hủy qua HTTP tới email), `GET
- * …/cancel-preview`, `moneyReceived`, `MyPendingOrder.event.ended`. Đối soát bù sau khi hủy ở
+ * …/cancel-preview`, `moneyReceived`. Đối soát bù sau khi hủy ở
  * `test/payment/reconciliation.test.ts`.
  */
 
@@ -387,7 +387,6 @@ const ownerCtx = (): AccessContext => ({
   organizationId: org.orgId,
   role: Role.OWNER,
   assignedEventIds: [],
-  stepUpAt: null,
 });
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -400,7 +399,6 @@ describe('POST …/events/:eventId/cancel', () => {
     const { sale } = rich;
     const ac = [rich.paid, rich.free, rich.paidAgain, rich.pending, rich.review];
     const orderStream = await live(`/v1/me/orders/${rich.paid.code}/live`, rich.paid.buyer.cookie);
-    const ticketsStream = await live('/v1/me/tickets/live', rich.paid.buyer.cookie);
     const checkinStream = await live(`/v1/checkin/events/${sale.event.id}/live`, org.owner.cookie);
     const overviewStream = await live(`/v1/orgs/${org.orgId}/events/${sale.event.id}/overview/live`, org.owner.cookie);
     const revalidatesBefore = (await revalidateJobsOf(sale.event.slug)).length;
@@ -475,9 +473,8 @@ describe('POST …/events/:eventId/cancel', () => {
     ]);
     expect(after).toHaveLength(allOrders.length + 3);
 
-    // Stream Trang Đơn, "Vé của tôi", Check-in và Tổng quan đang mở nhận tín hiệu.
+    // Stream Trang Đơn, Check-in và Tổng quan đang mở nhận tín hiệu.
     expect((await orderStream.waitForMessages(1, 2_000))[0]!.data).toEqual({ type: 'order_changed' });
-    expect((await ticketsStream.waitForMessages(1, 2_000))[0]!.data).toEqual({ type: 'order_changed' });
     // Stream check-in của Owner nhận cả `event_orders_changed` (Story 6.2).
     await expect
       .poll(() => checkinStream.messages.map((m) => m.data), { timeout: 2_000 })
@@ -496,42 +493,20 @@ describe('POST …/events/:eventId/cancel', () => {
     expect((await view(rich.pending)).moneyReceived).toBe(false);
     expect((await view(rich.expired)).moneyReceived).toBe(false);
 
-    // AC thứ nhất, "Vé của tôi" của Người mua có Đơn paid (`paid` và `paidAgain`): mọi Vé của Sự kiện đã hủy ở trạng thái
-    // cancelled (kể cả Vé đã check-in; danh sách không bao giờ có Mã QR vé); Chi tiết Vé không có Mã QR vé hay token chia
-    // sẻ; hai Đơn đã hủy nằm ở nhóm Đơn đang chờ với event_cancelled.
-    const paidOrders = [rich.paid.code, rich.paidAgain.code];
-    const paidBuyer = MyTicketsView.parse(
-      (await h.http.get('/v1/me/tickets').set('cookie', rich.paid.buyer.cookie).expect(200)).body,
-    );
-    const voided = paidBuyer.active.filter((t) => paidOrders.includes(t.orderCode));
+    // AC thứ nhất, Vé của hai Đơn đã trả tiền (`paid` và `paidAgain`): mọi Vé (kể cả Vé đã check-in) không còn mở được
+    // bằng link chia sẻ (không Mã QR vé nào của Sự kiện đã hủy còn tới tay ai).
+    const voided = (
+      await h.db.pool.query<{ id: string; qr_key_version: number; share_version: number }>(
+        'SELECT id, qr_key_version, share_version FROM tickets WHERE order_id = ANY($1::uuid[])',
+        [[rich.paid.orderId, rich.paidAgain.orderId]],
+      )
+    ).rows;
     expect(voided).toHaveLength(3);
     for (const ticket of voided) {
-      expect(ticket.status, ticket.id).toBe('cancelled');
-      expect(ticket).not.toHaveProperty('qr');
-      const detail = MyTicketDetail.parse(
-        (await h.http.get(`/v1/me/tickets/${ticket.id}`).set('cookie', rich.paid.buyer.cookie).expect(200)).body,
-      );
-      expect(detail).toMatchObject({ status: 'cancelled', eventCancelled: true, qr: null, shareToken: null });
+      const token = shareTokenOf(h.app.get<TicketQrKeys>(TICKET_QR_KEYS, { strict: false }), ticket.id, ticket.qr_key_version, ticket.share_version);
+      const shared = await h.http.get(`/v1/shared-tickets/${token}`).expect(404);
+      expect(ErrorResponse.parse(shared.body).error.code, ticket.id).toBe('SHARED_TICKET_NOT_FOUND');
     }
-    expect(
-      paidBuyer.pending
-        .filter((o) => paidOrders.includes(o.code))
-        .map((o) => o.buyerStatus)
-        .sort(),
-    ).toEqual(['event_cancelled', 'event_cancelled']);
-
-    // "Vé của tôi" của Người mua có Đơn chờ: Đơn chờ thành event_cancelled, `event.ended` có mặt; không có Vé.
-    const mine = MyTicketsView.parse(
-      (await h.http.get('/v1/me/tickets').set('cookie', rich.pending.buyer.cookie).expect(200)).body,
-    );
-    expect(mine.active).toEqual([]);
-    expect(mine.pending).toEqual([
-      expect.objectContaining({
-        code: rich.pending.code,
-        buyerStatus: 'event_cancelled',
-        event: expect.objectContaining({ ended: false }),
-      }),
-    ]);
 
     // Owner quét Vé (kể cả Vé đã check-in) → đỏ CANCELLED.
     for (const ticket of rich.paidTickets) {

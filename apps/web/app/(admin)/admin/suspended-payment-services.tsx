@@ -10,7 +10,7 @@ import { PAYMENT_SERVICE_REASON_LABEL } from '@/lib/organizer/payment-service';
 
 /*
  * Tab "Tạm ngừng bán" của `/admin` (Story 4.2-b, AD-32): bảng BTC đang bị ngắt dịch vụ thanh toán và `Dialog` "Mở lại".
- * Gọi api, cổng quyền và toast ở `ClosedBetaReview` (dùng chung cách xử lý với ba tab Closed Beta).
+ * Gọi api, cổng quyền và toast ở `AdminConsole` (dùng chung cách xử lý với các tab khác).
  */
 
 export const SUSPENDED_EMPTY = 'Không có BTC nào đang Tạm ngừng bán.';

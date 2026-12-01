@@ -17,7 +17,7 @@ import type { NoticeCode } from '@/lib/notices';
 const DECLINED: NoticeCode = 'consent-declined';
 
 /*
- * VĂN BẢN TẠM — phải thay bằng bản pháp chế duyệt trước Closed Beta (Quyết định 28/10/2026, Story 1.3).
+ * VĂN BẢN TẠM — phải thay bằng bản pháp chế duyệt trước khi mở rộng (Quyết định 28/10/2026, Story 1.3).
  * Giữ cấu trúc: tóm tắt dữ liệu thu thập, mục đích xử lý, quyền rút đồng ý, link chính sách, hai nút.
  */
 export function ConsentForm({ returnTo }: { returnTo: string }) {

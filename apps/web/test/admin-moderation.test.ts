@@ -155,13 +155,12 @@ describe('gọi api', () => {
 });
 
 describe('lỗi đã chốt của thao tác', () => {
-  it('404 và 400 đã chốt (bỏ khóa, toast, tải lại); mạng, 5xx, step-up thì không', () => {
+  it('404 và 400 đã chốt (bỏ khóa, toast, tải lại); mạng, 5xx thì không', () => {
     expect(isSettledModerationError(new ApiError(ErrorCode.EVENT_NOT_FOUND, 'x', null, 404))).toBe(true);
     expect(isSettledModerationError(new ApiError(ErrorCode.NOT_FOUND, 'x', null, 404))).toBe(true);
     expect(isSettledModerationError(new ApiError(ErrorCode.VALIDATION_FAILED, 'x', null, 400))).toBe(true);
     expect(isSettledModerationError(serviceUnavailableError(new Error('offline')))).toBe(false);
     expect(isSettledModerationError(new ApiError(ErrorCode.INTERNAL_ERROR, 'x', null, 500))).toBe(false);
-    expect(isSettledModerationError(new ApiError(ErrorCode.TOTP_REQUIRED, 'x', null, 403))).toBe(false);
     expect(isSettledModerationError(new Error('x'))).toBe(false);
   });
 });

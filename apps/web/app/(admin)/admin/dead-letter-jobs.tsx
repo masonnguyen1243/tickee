@@ -9,7 +9,7 @@ import { messageOf } from '@/lib/api/message-of';
 
 /*
  * Tab "Dead-letter" của `/admin` (Story 4.6-d, AD-12): bảng job pg-boss hết retry đang nằm trong dead-letter và `Dialog`
- * "Requeue" từng job về queue gốc. Gọi api, cổng quyền và toast ở `ClosedBetaReview` (dùng chung cách xử lý với các tab
+ * "Requeue" từng job về queue gốc. Gọi api, cổng quyền và toast ở `AdminConsole` (dùng chung cách xử lý với các tab
  * khác). Không có xóa hay requeue hàng loạt: job không muốn chạy lại thì để đó, pg-boss tự xóa sau 14 ngày.
  */
 

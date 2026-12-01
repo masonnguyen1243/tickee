@@ -13,31 +13,8 @@ export const adminIpNotAllowed = (): Reply => apiError(403, 'ADMIN_IP_NOT_ALLOWE
 
 /*
  * API Quản trị Tingee giả bằng `page.route` cho `/v1/admin/**`. Khóa handler gồm cả query (vd.
- * `GET /admin/organizations?closedBeta=pending`) vì mỗi tab là một query khác nhau; lời gọi không có handler → 500.
+ * `GET /admin/event-reports?status=pending`) vì mỗi bộ lọc là một query khác nhau; lời gọi không có handler → 500.
  */
-
-export type ClosedBetaStatus = 'pending' | 'approved' | 'revoked';
-
-export type AdminOrganization = {
-  id: string;
-  name: string;
-  ownerEmail: string | null;
-  contactPhone: string | null;
-  contactEmail: string | null;
-  closedBetaStatus: ClosedBetaStatus;
-  createdAt: string;
-};
-
-export const adminOrganization = (overrides: Partial<AdminOrganization> & Pick<AdminOrganization, 'id' | 'name'>) => ({
-  ownerEmail: 'owner@vidu.vn',
-  contactPhone: null,
-  contactEmail: null,
-  closedBetaStatus: 'pending' as ClosedBetaStatus,
-  createdAt: '2026-11-01T03:00:00.000Z',
-  ...overrides,
-});
-
-export const queueKey = (status: ClosedBetaStatus) => `GET /admin/organizations?closedBeta=${status}`;
 
 /** Một BTC đang bị ngắt dịch vụ thanh toán (tab "Tạm ngừng bán", Story 4.2-b). */
 export type SuspendedOrganization = {
@@ -257,20 +234,17 @@ export const requeueKey = (id: string) => `POST /admin/dead-letters/${id}/requeu
 export type AdminCall = Call & { headers: Record<string, string> };
 
 /**
- * API admin có trạng thái: danh sách theo tab đọc từ `organizations`, Duyệt/Thu hồi đổi trạng thái theo đúng máy
- * trạng thái của api (bấm lại → 204; chuyển sai → 409). Tab "Tạm ngừng bán" đọc `suspended` (theo thứ tự truyền vào,
- * như api: ngắt lâu nhất trước); "Mở lại" gỡ BTC khỏi danh sách (204), BTC không còn trong danh sách → 409
+ * API admin có trạng thái. Tab "Tạm ngừng bán" đọc `suspended` (theo thứ tự truyền vào, như api: ngắt lâu nhất trước); "Mở lại" gỡ BTC khỏi danh sách (204), BTC không còn trong danh sách → 409
  * `PAYMENT_SERVICE_NOT_SUSPENDED`. Tab "Dead-letter" đọc `deadLetters` (theo thứ tự truyền vào, như api: mới nhất trước;
  * tối đa 200 job kèm `total`); "Requeue" gỡ job khỏi danh sách (204), job không còn → 409 `DEAD_LETTER_JOB_GONE`.
  * Mục Báo cáo (Story 7.4-b) đọc `moderation`: danh sách nhóm theo bộ lọc, chi tiết (Sự kiện nháp/id sai → 404
  * `EVENT_NOT_FOUND`), khóa/mở khóa Sự kiện hay BTC (đã ở kết quả → 200 trạng thái hiện tại, không ghi nhật ký; lý do
  * ngoài 5–500 ký tự → 400) và "Đánh dấu đã xử lý", như api. Mỗi lời gọi ghi cả header của request.
- * `gate` (nếu trả `Reply`) thay mọi phản hồi, để giả lập mạng không được phép (`adminIpNotAllowed`), mất cờ, chưa bật
- * 2FA, chưa qua lớp hai…
+ * `gate` (nếu trả `Reply`) thay mọi phản hồi, để giả lập mạng không được phép (`adminIpNotAllowed`), mất cờ,
+ * hết phiên…
  */
 export async function mockAdminApi(
   page: Page,
-  organizations: AdminOrganization[],
   {
     gate,
     handlers = {},
@@ -294,19 +268,6 @@ export async function mockAdminApi(
     'access-control-allow-headers': 'accept, content-type, idempotency-key',
   };
   const moderationReply = moderationApi(moderation);
-  const transition = (id: string, action: 'approve' | 'revoke') => {
-    const org = organizations.find((o) => o.id === id);
-    if (!org) return apiError(404, 'NOT_FOUND');
-    const to: ClosedBetaStatus = action === 'approve' ? 'approved' : 'revoked';
-    const from: ClosedBetaStatus[] = action === 'approve' ? ['pending', 'revoked'] : ['approved'];
-    if (org.closedBetaStatus === to) return { status: 204 };
-    if (!from.includes(org.closedBetaStatus)) {
-      return apiError(409, 'CLOSED_BETA_TRANSITION_INVALID', { closedBetaStatus: org.closedBetaStatus });
-    }
-    org.closedBetaStatus = to;
-    return { status: 204 };
-  };
-
   await page.route('**/v1/admin/**', async (route) => {
     const request = route.request();
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
@@ -324,13 +285,9 @@ export async function mockAdminApi(
     if (!reply && handlers[key]) reply = await handlers[key](request);
     if (!reply) reply = moderationReply(key, request);
     if (!reply) {
-      const list = /^GET \/admin\/organizations\?closedBeta=(pending|approved|revoked)$/.exec(key);
-      const change = /^POST \/admin\/organizations\/([^/]+)\/closed-beta\/(approve|revoke)$/.exec(key);
       const resume = /^POST \/admin\/organizations\/([^/]+)\/payment-service\/resume$/.exec(key);
       const requeue = /^POST \/admin\/dead-letters\/([^/]+)\/requeue$/.exec(key);
-      if (list) reply = { status: 200, body: organizations.filter((o) => o.closedBetaStatus === list[1]) };
-      else if (change) reply = transition(decodeURIComponent(change[1]!), change[2] as 'approve' | 'revoke');
-      else if (key === SUSPENDED_KEY) reply = { status: 200, body: suspended };
+      if (key === SUSPENDED_KEY) reply = { status: 200, body: suspended };
       else if (resume) {
         const index = suspended.findIndex((o) => o.id === decodeURIComponent(resume[1]!));
         if (index < 0) reply = apiError(409, 'PAYMENT_SERVICE_NOT_SUSPENDED');

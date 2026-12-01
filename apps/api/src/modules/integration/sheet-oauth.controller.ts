@@ -30,7 +30,7 @@ function redirectToWeb(res: Response, webOrigin: string, path: string): void {
 }
 
 /**
- * Callback không bao giờ trả JSON: lỗi trước handler (guard 2FA hay đồng ý NĐ 13 của session đang có, lỗi bất kỳ) → 302
+ * Callback không bao giờ trả JSON: lỗi trước handler (guard đồng ý NĐ 13 của session đang có, lỗi bất kỳ) → 302
  * về trang gốc web với `notice=sheets-failed`. Chỉ log mã lỗi hoặc tên lớp lỗi.
  */
 @Catch()

@@ -12,7 +12,7 @@ import { eventReportReasonSchema } from './event-reports.js';
  * `status`. Khóa chỉ chặn bán (`ordering.sellability` trả `locked`, tạo Đơn → `409 NOT_ON_SALE {reason: 'locked'}`) và
  * "đóng băng" mọi lệnh ghi của BTC lên Sự kiện (`409 EVENT_LOCKED` / `409 ORGANIZATION_LOCKED`). Đơn `pending` vẫn được
  * trả tiền và phát Vé; Vé đã phát vẫn hợp lệ. Khóa BTC và khóa Sự kiện độc lập: mở khóa BTC không xóa khóa Sự kiện nào.
- * Mọi route dưới đây chỉ cho Quản trị Tingee (`/v1/admin/*`: cờ `platform_admin`, 2FA, step-up, giới hạn IP).
+ * Mọi route dưới đây chỉ cho Quản trị Tingee (`/v1/admin/*`: cờ `platform_admin`, giới hạn IP).
  */
 
 /** Lý do khóa và mở khóa (sau `trim`) dài ít nhất chừng này ký tự. */
@@ -146,7 +146,7 @@ export type EventReportGroup = z.infer<typeof EventReportGroup>;
 
 /**
  * `GET /v1/admin/event-reports?status=pending|all`: nhóm có báo cáo mới nhất trước (rồi id Sự kiện); `[]` khi chưa có.
- * Không phân trang (Closed Beta nhỏ). `cache-control: no-store`.
+ * Không phân trang. `cache-control: no-store`.
  */
 export const EventReportGroupList = z.array(EventReportGroup);
 export type EventReportGroupList = z.infer<typeof EventReportGroupList>;

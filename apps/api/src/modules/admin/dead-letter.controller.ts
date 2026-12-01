@@ -20,8 +20,8 @@ import { BOSS, listDeadLetterJobs, requeueDeadLetterJob } from '../../platform/j
 
 /**
  * Dead-letter của pg-boss cho Quản trị Tingee (Story 4.6-d, AD-12): xem job đang nằm trong mọi queue `*.dead-letter` và
- * requeue từng job về queue gốc. Cả controller mang `@RequirePlatformAdmin()` (cờ `platform_admin`, 2FA đã bật, session
- * đã qua lớp hai). Đọc qua `platformAdminScope` (một dòng audit `platform_admin.read` mỗi request đọc); requeue và audit
+ * requeue từng job về queue gốc. Cả controller mang `@RequirePlatformAdmin()` (cờ `platform_admin`).
+ * Đọc qua `platformAdminScope` (một dòng audit `platform_admin.read` mỗi request đọc); requeue và audit
  * `dead_letter_job.requeued` chạy trong cùng một transaction. Không có xóa, bỏ qua hay requeue hàng loạt.
  */
 @Controller('admin/dead-letters')

@@ -1,12 +1,11 @@
 'use client';
 
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { ErrorCode, OTP_LENGTH, REAUTH_TTL_SECONDS, ReauthMethod, TOTP_DIGITS } from '@tickee/contracts';
+import { ErrorCode, OTP_LENGTH, REAUTH_TTL_SECONDS } from '@tickee/contracts';
 import { useEffect, useId, useState, useSyncExternalStore } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { ApiError } from '@/lib/api/errors';
 import { messageOf } from '@/lib/api/message-of';
 import {
   fetchMe,
@@ -21,22 +20,15 @@ import {
   currentReauthPrompt,
   forgetEmailCode,
   lastEmailCode,
-  reauthMethodOf,
   rememberEmailCodeSent,
   sendReauthEmailCode,
   settleReauthPrompt,
   subscribeReauthPrompt,
 } from '@/lib/auth/reauth';
-import { totpErrorMessage } from '@/lib/auth/totp';
 
 import { FieldError } from './field-error';
 import { OtpInput } from './otp-input';
 
-/** Lời báo khi api cho biết cách xác nhận đã đổi (2FA vừa bật/tắt ở nơi khác). */
-const SWITCHED_TO: Readonly<Record<ReauthMethod, string>> = {
-  [ReauthMethod.TOTP]: 'Tài khoản đã bật xác thực hai lớp. Nhập mã trong ứng dụng xác thực.',
-  [ReauthMethod.EMAIL_OTP]: 'Tài khoản không còn bật xác thực hai lớp. Gửi mã qua email để xác nhận.',
-};
 const TTL_MINUTES = Math.ceil(REAUTH_TTL_SECONDS / 60);
 
 /** Mã email gửi trước đó (lần mở dialog trước) còn dùng được không. */
@@ -47,15 +39,6 @@ const hasUsableEmailCode = () => {
 
 /** Lỗi tại chỗ; `newCode` = kèm nút "Gửi mã mới" (mã email hết hạn/hết lượt). */
 type FieldFailure = { message: string; newCode?: boolean };
-
-const isOtpError = (error: unknown) =>
-  error instanceof ApiError &&
-  (error.code === ErrorCode.OTP_INVALID ||
-    error.code === ErrorCode.OTP_EXPIRED ||
-    error.code === ErrorCode.OTP_ATTEMPTS_EXCEEDED);
-
-const isTotpError = (error: unknown) =>
-  error instanceof ApiError && (error.code === ErrorCode.TOTP_INVALID || error.code === ErrorCode.TOTP_LOCKED);
 
 function sendErrorOf(error: unknown): FieldFailure {
   if (hasErrorCode(error, ErrorCode.OTP_LOCKED)) {
@@ -92,18 +75,12 @@ function useSecondsUntil(deadline: number | null): number {
   return deadline === null ? 0 : Math.max(0, Math.ceil((deadline - now) / 1000));
 }
 
-/**
- * Form của một yêu cầu xác nhận (dựng lại mỗi yêu cầu). Cách xác nhận theo `REAUTH_REQUIRED` của api (không rõ thì
- * theo `me.twoFactorEnabled`); api báo cách khác (2FA vừa bật/tắt ở nơi khác) thì đổi theo.
- */
-function ReauthForm({ promptId, method: requested }: { promptId: number; method: ReauthMethod | null }) {
+/** Form của một yêu cầu xác nhận (dựng lại mỗi yêu cầu): gửi mã tới email của tài khoản rồi nhập mã. */
+function ReauthForm({ promptId }: { promptId: number }) {
   const ids = useId();
   const labelId = `${ids}-label`;
   const errorId = `${ids}-error`;
   const me = useQuery({ queryKey: ME_QUERY_KEY, queryFn: ({ signal }) => fetchMe(signal) });
-  const [override, setOverride] = useState<ReauthMethod | null>(null);
-  const method =
-    override ?? requested ?? (me.data ? (me.data.twoFactorEnabled ? ReauthMethod.TOTP : ReauthMethod.EMAIL_OTP) : null);
   /**
    * Đã có mã email để nhập (vừa gửi ở form này, hoặc gửi ở lần mở trước mà chưa dùng). Mốc được gửi lại lấy từ lần gửi
    * gần nhất của tab (giữ qua các lần mở dialog), nên thao tác thứ hai ngay sau đó thấy đếm ngược thay vì gửi lỗi.
@@ -119,15 +96,6 @@ function ReauthForm({ promptId, method: requested }: { promptId: number; method:
     setPartial('');
     setOtpKey((k) => k + 1);
   };
-  const switchTo = (next: ReauthMethod) => {
-    setOverride(next);
-    setCodeSent(next === ReauthMethod.EMAIL_OTP && hasUsableEmailCode());
-    clearCode();
-    setError({ message: SWITCHED_TO[next] });
-  };
-  /** `REAUTH_METHOD_MISMATCH`: đổi sang cách api báo trong `details` (không đọc được thì cách còn lại). */
-  const switchFromMismatch = (err: unknown) =>
-    switchTo(reauthMethodOf(err) ?? (method === ReauthMethod.TOTP ? ReauthMethod.EMAIL_OTP : ReauthMethod.TOTP));
 
   const send = useMutation({
     mutationFn: sendReauthEmailCode,
@@ -137,38 +105,28 @@ function ReauthForm({ promptId, method: requested }: { promptId: number; method:
       setError(null);
       clearCode();
     },
-    onError: (err) => {
-      if (hasErrorCode(err, ErrorCode.REAUTH_METHOD_MISMATCH)) switchFromMismatch(err);
-      else setError(sendErrorOf(err));
-    },
+    onError: (err) => setError(sendErrorOf(err)),
   });
 
   const confirm = useMutation({
     mutationFn: confirmReauth,
     onSuccess: ({ reauthToken }) => {
       // Mã email đã bị tiêu: lần mở sau phải gửi mã mới.
-      if (method === ReauthMethod.EMAIL_OTP) forgetEmailCode();
+      forgetEmailCode();
       settleReauthPrompt(promptId, reauthToken);
     },
     onError: (err) => {
       clearCode();
-      if (hasErrorCode(err, ErrorCode.REAUTH_METHOD_MISMATCH)) switchFromMismatch(err);
-      else if (method === ReauthMethod.TOTP && isOtpError(err)) switchTo(ReauthMethod.EMAIL_OTP);
-      else if (method === ReauthMethod.EMAIL_OTP && isTotpError(err)) switchTo(ReauthMethod.TOTP);
-      else if (method === ReauthMethod.TOTP) setError({ message: totpErrorMessage(err) });
-      else {
-        const fieldError = emailCodeErrorOf(err);
-        if (fieldError.newCode) forgetEmailCode();
-        setError(fieldError);
-      }
+      const fieldError = emailCodeErrorOf(err);
+      if (fieldError.newCode) forgetEmailCode();
+      setError(fieldError);
     },
   });
 
-  const length = method === ReauthMethod.TOTP ? TOTP_DIGITS : OTP_LENGTH;
   const submit = (code: string) => {
     if (confirm.isPending || confirm.isSuccess) return;
-    if (code.length !== length) {
-      setError({ message: `Nhập đủ ${length} số.` });
+    if (code.length !== OTP_LENGTH) {
+      setError({ message: `Nhập đủ ${OTP_LENGTH} số.` });
       return;
     }
     setError(null);
@@ -181,17 +139,8 @@ function ReauthForm({ promptId, method: requested }: { promptId: number; method:
   };
   const cancel = () => settleReauthPrompt(promptId, null);
 
-  if (method === null) {
-    return (
-      <div role="status" aria-busy="true" className="flex flex-col gap-stack">
-        <span className="sr-only">Đang tải</span>
-        <div aria-hidden="true" className="h-14 animate-pulse rounded-md bg-muted" />
-      </div>
-    );
-  }
-
   const email = me.data?.email;
-  if (method === ReauthMethod.EMAIL_OTP && !codeSent) {
+  if (!codeSent) {
     return (
       <div className="flex flex-col gap-stack" data-slot="reauth-send">
         <p className="text-body">
@@ -236,17 +185,15 @@ function ReauthForm({ promptId, method: requested }: { promptId: number; method:
       }}
       className="flex flex-col gap-stack"
     >
-      {method === ReauthMethod.EMAIL_OTP ? (
-        <p role="status" className="text-body">
-          Mã đã gửi tới <span className="font-bold break-all">{email ?? 'email của bạn'}</span>
-        </p>
-      ) : null}
+      <p role="status" className="text-body">
+        Mã đã gửi tới <span className="font-bold break-all">{email ?? 'email của bạn'}</span>
+      </p>
       <p id={labelId} className="text-label">
-        {method === ReauthMethod.TOTP ? `Mã ${TOTP_DIGITS} số trong ứng dụng xác thực` : `Mã xác nhận ${OTP_LENGTH} số`}
+        Mã xác nhận {OTP_LENGTH} số
       </p>
       <OtpInput
-        key={`${method}-${otpKey}`}
-        length={length}
+        key={otpKey}
+        length={OTP_LENGTH}
         idPrefix={`${ids}-otp`}
         labelledBy={labelId}
         describedBy={errorId}
@@ -257,19 +204,17 @@ function ReauthForm({ promptId, method: requested }: { promptId: number; method:
         onComplete={submit}
       />
       <FieldError id={errorId} message={error?.message} />
-      {method === ReauthMethod.EMAIL_OTP ? (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          {secondsLeft > 0 ? (
-            <p className="text-meta text-muted-foreground tabular-nums" aria-live="off">
-              Gửi lại mã sau {secondsLeft} giây
-            </p>
-          ) : (
-            <Button type="button" variant="link" size="sm" onClick={sendCode} loading={send.isPending}>
-              {error?.newCode ? 'Gửi mã mới' : 'Gửi lại mã'}
-            </Button>
-          )}
-        </div>
-      ) : null}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        {secondsLeft > 0 ? (
+          <p className="text-meta text-muted-foreground tabular-nums" aria-live="off">
+            Gửi lại mã sau {secondsLeft} giây
+          </p>
+        ) : (
+          <Button type="button" variant="link" size="sm" onClick={sendCode} loading={send.isPending}>
+            {error?.newCode ? 'Gửi mã mới' : 'Gửi lại mã'}
+          </Button>
+        )}
+      </div>
       <DialogFooter>
         <Button type="submit" className="w-full" loading={confirm.isPending || confirm.isSuccess}>
           Xác nhận
@@ -284,7 +229,7 @@ function ReauthForm({ promptId, method: requested }: { promptId: number; method:
 
 /**
  * Dialog "Xác nhận để tiếp tục" (Story 2.13), gắn một lần trong `Providers`: mở khi `withReauth` gặp `REAUTH_REQUIRED`.
- * Đã bật 2FA → nhập mã TOTP; chưa bật → "Gửi mã tới {email}" rồi nhập mã. Lỗi báo tại ô, dialog vẫn mở. Đúng → thao tác
+ * "Gửi mã tới {email}" rồi nhập mã. Lỗi báo tại ô, dialog vẫn mở. Đúng → thao tác
  * dở tự chạy lại; đóng (Hủy, Esc, nút đóng) → thao tác không chạy.
  */
 export function ReauthDialog() {
@@ -302,7 +247,7 @@ export function ReauthDialog() {
           <DialogDescription>Đây là thao tác quan trọng nên bạn cần xác nhận lại danh tính.</DialogDescription>
         </DialogHeader>
         {/* Dựng lại form mỗi yêu cầu để không giữ mã/lỗi của lần trước. */}
-        {prompt ? <ReauthForm key={prompt.id} promptId={prompt.id} method={prompt.method} /> : null}
+        {prompt ? <ReauthForm key={prompt.id} promptId={prompt.id} /> : null}
       </DialogContent>
     </Dialog>
   );

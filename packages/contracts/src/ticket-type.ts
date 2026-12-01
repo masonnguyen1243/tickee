@@ -116,8 +116,8 @@ export const FreeEventCapacityExceededDetails = z.object({ limit: z.number().int
 export type FreeEventCapacityExceededDetails = z.infer<typeof FreeEventCapacityExceededDetails>;
 
 /**
- * `details` của `409 PAID_TICKET_TYPE_NOT_ALLOWED`: mã điều kiện bán Vé có phí chưa đạt (`CLOSED_BETA_APPROVED`,
- * `PAYOUT_ACCOUNT_LINKED`), theo thứ tự của `PublishConditionCode`.
+ * `details` của `409 PAID_TICKET_TYPE_NOT_ALLOWED`: mã điều kiện bán Vé có phí chưa đạt
+ * (`PAYOUT_ACCOUNT_LINKED`), theo thứ tự của `PublishConditionCode`.
  */
 export const PaidTicketTypeNotAllowedDetails = z.object({ unmet: z.array(publishConditionCodeSchema) });
 export type PaidTicketTypeNotAllowedDetails = z.infer<typeof PaidTicketTypeNotAllowedDetails>;

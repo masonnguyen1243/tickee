@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { EmailAddress, Role } from '@tickee/contracts';
-import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { users } from '../../src/modules/identity/schema.js';
 import { members, organizations, payoutAccounts, tingeeCredentials } from '../../src/modules/organizer/schema.js';
 import { ConfigError, loadConfig, type MigrateConfig } from '../../src/platform/config/index.js';
@@ -9,7 +9,7 @@ import { Database, type Tx } from '../../src/platform/db/index.js';
 import { SEED_IPN_KEY, SEED_MERCHANT, SEED_PAYOUT_ACCOUNT } from '../tingee-fake/demo-merchants.js';
 
 /*
- * Dữ liệu dev local (`pnpm db:seed`): một Tài khoản Tickee làm Owner của BTC demo đã duyệt Closed Beta, có key Tingee
+ * Dữ liệu dev local (`pnpm db:seed`): một Tài khoản Tickee làm Owner của BTC demo có key Tingee
  * của merchant demo (Tingee fake) và một tài khoản nhận tiền mặc định, nên BTC mở bán được Vé có phí ngay mà không phải
  * sửa DB bằng SQL. BTC demo nhận `ipnKey` cố định `SEED_IPN_KEY` (khi chưa BTC nào giữ) nên Tingee fake biết sẵn URL IPN
  * của nó: bấm nút trên trang thanh toán giả là Đơn có phí thành `paid`. Code nằm ngoài `src/` nên không vào image.
@@ -124,12 +124,6 @@ export async function seedDevData(db: Database, { secretBox, email }: DevSeedOpt
     let organizationId: string;
     if (found) {
       organizationId = found.id;
-      const approved = await tx
-        .update(organizations)
-        .set({ closedBetaStatus: 'approved', closedBetaChangedAt: sql`now()` })
-        .where(and(eq(organizations.id, organizationId), ne(organizations.closedBetaStatus, 'approved')))
-        .returning({ id: organizations.id });
-      if (approved.length > 0) changes.push(`Duyệt Closed Beta cho BTC "${DEMO_ORGANIZATION_NAME}"`);
     } else {
       // BTC khác đang giữ `SEED_IPN_KEY` (vd. BTC demo của email khác): khóa ngẫu nhiên, BTC này dán URL IPN của mình
       // vào ô trên trang thanh toán giả.
@@ -138,15 +132,13 @@ export async function seedDevData(db: Database, { secretBox, email }: DevSeedOpt
         .insert(organizations)
         .values({
           name: DEMO_ORGANIZATION_NAME,
-          closedBetaStatus: 'approved',
-          closedBetaChangedAt: sql`now()`,
           tingeeIpnKey: seedKey ? SEED_IPN_KEY : newIpnKey(),
         })
         .returning({ id: organizations.id });
       if (!created) throw new Error('INSERT organizations không trả về dòng nào');
       organizationId = created.id;
       await tx.insert(members).values({ organizationId, userId, role: Role.OWNER });
-      changes.push(`BTC "${DEMO_ORGANIZATION_NAME}", Owner ${email}, đã duyệt Closed Beta`);
+      changes.push(`BTC "${DEMO_ORGANIZATION_NAME}", Owner ${email}`);
       changes.push(seedKey ? SEED_IPN_KEY_CHANGE : RANDOM_IPN_KEY_CHANGE);
     }
 

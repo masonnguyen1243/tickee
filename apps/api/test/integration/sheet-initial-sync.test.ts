@@ -189,7 +189,7 @@ async function placeFree(sale: SaleEvent, options: { tickets?: number; answers?:
     buyer,
     sale.event.slug,
     orderBody([{ ticketTypeId: sale.tiers[0]!.id, quantity: options.tickets ?? 1 }], {
-      buyer: { name: 'Lê Thu Trang', phone: '0912 345 678' },
+      buyer: { name: 'Lê Thu Trang', phone: '0912 345 678', gender: 'male', age: 30 },
       answers: options.answers ?? {},
     }),
   );

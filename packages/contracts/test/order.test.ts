@@ -13,11 +13,17 @@ import {
   BuyerPhone,
   BuyerTicket,
   CreateOrderRequest,
+  CheckoutForm,
   FREE_TICKET_LIMIT_MESSAGE,
+  guestOrderApiPath,
+  guestOrderLiveApiPath,
+  guestPaymentLinkApiPath,
   IdempotencyKey,
   isBuyerOrderStatus,
   localBuyerPhone,
   NotOnSaleDetails,
+  ORDER_ACCESS_PARAM,
+  ORDER_ACCESS_TOKEN_PATTERN,
   ORDER_CODE_ALPHABET,
   ORDER_CODE_PATTERN,
   ORDER_RATE_LIMITS,
@@ -36,6 +42,8 @@ import { PII_COLUMNS, PII_KEYS } from '../src/pii.js';
 
 const A = '019a3b2c-0800-7abc-8def-000000000001';
 const B = '019a3b2c-0800-7abc-8def-000000000002';
+/** Mã truy cập Đơn mẫu: 22 ký tự base64url. */
+const TOKEN = 'Ab3_dE-6gH9jKl2MnOpQrS';
 const Q_TEXT = '019a3b2c-0900-7abc-8def-000000000001';
 const Q_CHOICE = '019a3b2c-0900-7abc-8def-000000000002';
 const Q_OPTIONAL = '019a3b2c-0900-7abc-8def-000000000003';
@@ -77,11 +85,13 @@ const body = (overrides: Record<string, unknown> = {}) => ({
     { ticketTypeId: A, quantity: 2 },
     { ticketTypeId: B, quantity: 1 },
   ],
-  buyer: { name: '  Nguyễn Văn An ', phone: '0912 345 678' },
+  buyer: { name: '  Nguyễn Văn An ', phone: '0912 345 678', gender: 'female', age: 28 },
   answers: { [Q_TEXT]: ' M ', [Q_CHOICE]: OPT_2 },
   funnelId: FUNNEL,
   ...overrides,
 });
+
+const VALID_BUYER = { name: 'An', phone: '0912345678', gender: 'male', age: 30 };
 
 const issuePaths = (value: unknown, max = 10) => {
   const parsed = orderRequestFor({ maxTicketsPerOrder: max }, questions).safeParse(value);
@@ -97,6 +107,18 @@ describe('mã Đơn', () => {
       expect(ORDER_CODE_PATTERN.test(bad)).toBe(false);
     }
     expect(orderPath('TK8F3Q2AXM')).toBe('/orders/TK8F3Q2AXM');
+    // Có mã truy cập: Trang Đơn mở được không cần đăng nhập; `null` (Đơn cũ) → như không có.
+    expect(ORDER_ACCESS_PARAM).toBe('k');
+    expect(orderPath('TK8F3Q2AXM', TOKEN)).toBe(`/orders/TK8F3Q2AXM?k=${TOKEN}`);
+    expect(orderPath('TK8F3Q2AXM', null)).toBe('/orders/TK8F3Q2AXM');
+    expect(ORDER_ACCESS_TOKEN_PATTERN.test(TOKEN)).toBe(true);
+    for (const bad of ['', TOKEN.slice(1), `${TOKEN}A`, `${TOKEN.slice(1)}+`, `${TOKEN.slice(1)}/`, `${TOKEN.slice(1)}=`]) {
+      expect(ORDER_ACCESS_TOKEN_PATTERN.test(bad), bad).toBe(false);
+    }
+    expect(guestOrderApiPath('TK8F3Q2AXM', TOKEN)).toBe(`/orders/TK8F3Q2AXM?k=${TOKEN}`);
+    expect(guestOrderLiveApiPath('TK8F3Q2AXM', TOKEN)).toBe(`/orders/TK8F3Q2AXM/live?k=${TOKEN}`);
+    expect(guestPaymentLinkApiPath('TK8F3Q2AXM', TOKEN)).toBe(`/orders/TK8F3Q2AXM/payment-link?k=${TOKEN}`);
+    expect(guestOrderApiPath('a/b', 'x&y')).toBe('/orders/a%2Fb?k=x%26y');
   });
 
   it('mọi ký tự của bảng chữ cái khớp pattern', () => {
@@ -138,10 +160,15 @@ describe('CreateOrderRequest / orderRequestFor', () => {
         { ticketTypeId: A, quantity: 2 },
         { ticketTypeId: B, quantity: 1 },
       ],
-      buyer: { name: 'Nguyễn Văn An', phone: '+84912345678' },
+      buyer: { name: 'Nguyễn Văn An', phone: '+84912345678', gender: 'female', age: 28 },
       answers: { [Q_TEXT]: ' M ', [Q_CHOICE]: OPT_2 },
       funnelId: FUNNEL,
     });
+    // Email tùy chọn (bắt buộc khi không đăng nhập: api kiểm): trim, chữ thường.
+    expect(
+      CreateOrderRequest.parse(body({ buyer: { ...VALID_BUYER, email: '  An.Nguyen@ViDu.VN ' } })).buyer.email,
+    ).toBe('an.nguyen@vidu.vn');
+    expect(CreateOrderRequest.parse(body()).buyer.email).toBeUndefined();
     expect(CreateOrderRequest.parse(body({ funnelId: undefined, answers: undefined }))).toMatchObject({
       funnelId: null,
       answers: {},
@@ -153,9 +180,19 @@ describe('CreateOrderRequest / orderRequestFor', () => {
     ['số lượng 0', { items: [{ ticketTypeId: A, quantity: 0 }] }, ['items.0.quantity']],
     ['số lượng 1.5', { items: [{ ticketTypeId: A, quantity: 1.5 }] }, ['items.0.quantity']],
     ['Hạng vé trùng', { items: [{ ticketTypeId: A, quantity: 1 }, { ticketTypeId: A, quantity: 1 }] }, ['items']],
-    ['tên rỗng', { buyer: { name: '   ', phone: '0912345678' } }, ['buyer.name']],
-    ['tên > 100', { buyer: { name: 'a'.repeat(101), phone: '0912345678' } }, ['buyer.name']],
-    ['SĐT sai', { buyer: { name: 'An', phone: '12345' } }, ['buyer.phone']],
+    ['tên rỗng', { buyer: { ...VALID_BUYER, name: '   ' } }, ['buyer.name']],
+    ['tên > 100', { buyer: { ...VALID_BUYER, name: 'a'.repeat(101) } }, ['buyer.name']],
+    ['SĐT sai', { buyer: { ...VALID_BUYER, phone: '12345' } }, ['buyer.phone']],
+    ['email sai dạng', { buyer: { ...VALID_BUYER, email: 'khong-phai-email' } }, ['buyer.email']],
+    ['email > 254 ký tự', { buyer: { ...VALID_BUYER, email: `${'a'.repeat(250)}@vidu.vn` } }, ['buyer.email']],
+    ['thiếu giới tính', { buyer: { name: 'An', phone: '0912345678', age: 30 } }, ['buyer.gender']],
+    ['giới tính lạ', { buyer: { ...VALID_BUYER, gender: 'nam' } }, ['buyer.gender']],
+    ['thiếu tuổi', { buyer: { name: 'An', phone: '0912345678', gender: 'male' } }, ['buyer.age']],
+    ['tuổi 0', { buyer: { ...VALID_BUYER, age: 0 } }, ['buyer.age']],
+    ['tuổi 121', { buyer: { ...VALID_BUYER, age: 121 } }, ['buyer.age']],
+    ['tuổi lẻ', { buyer: { ...VALID_BUYER, age: 30.5 } }, ['buyer.age']],
+    ['tuổi là chuỗi', { buyer: { ...VALID_BUYER, age: '30' } }, ['buyer.age']],
+    ['trường lạ trong buyer', { buyer: { ...VALID_BUYER, userId: A } }, ['buyer']],
     ['trường lạ', { email: 'a@vidu.vn' }, ['']],
     ['funnelId sai', { funnelId: 'abc' }, ['funnelId']],
   ])('sai cấu trúc (%s) → lỗi tại đúng trường', (_label, overrides, expected) => {
@@ -217,6 +254,21 @@ describe('answerSnapshot', () => {
   });
 });
 
+describe('CheckoutForm', () => {
+  it('không đăng nhập: mọi ô trống; đang đăng nhập: tự điền kèm giới tính, tuổi; thiếu gender/age → không nhận', () => {
+    const anonymous = { questions: [], buyer: { name: '', phone: null, email: '', gender: null, age: null } };
+    expect(CheckoutForm.parse(anonymous)).toEqual(anonymous);
+    const prefilled = {
+      questions,
+      buyer: { name: 'An', phone: '+84912345678', email: 'an@vidu.vn', gender: 'female', age: 120 },
+    };
+    expect(CheckoutForm.parse(prefilled)).toEqual(prefilled);
+    expect(CheckoutForm.safeParse({ questions: [], buyer: { name: '', phone: null, email: '' } }).success).toBe(false);
+    expect(CheckoutForm.safeParse({ ...prefilled, buyer: { ...prefilled.buyer, gender: 'nam' } }).success).toBe(false);
+    expect(CheckoutForm.safeParse({ ...prefilled, buyer: { ...prefilled.buyer, age: 121 } }).success).toBe(false);
+  });
+});
+
 describe('BuyerOrderView và lỗi', () => {
   const order = {
     code: 'TK8F3Q2AXM',
@@ -224,7 +276,9 @@ describe('BuyerOrderView và lỗi', () => {
     event: { slug: 'giai-chay-ab12', name: 'Giải chạy', startsAt: '2026-11-16T07:00:00+07:00', ended: false },
     items: [{ ticketTypeId: A, name: 'Đơn nam', unitPrice: 300_000, quantity: 2, amount: 600_000 }],
     totalAmount: 600_000,
-    buyer: { name: 'An', phone: '+84912345678', email: 'an@vidu.vn' },
+    buyer: { name: 'An', phone: '+84912345678', email: 'an@vidu.vn', gender: 'other', age: 41 },
+    accessToken: TOKEN,
+    ticketsShown: false,
     answers: [{ questionId: Q_TEXT, label: 'Size áo', answer: 'M' }],
     refundPolicy: 'Hoàn 100% trước 7 ngày.',
     createdAt: '2026-11-10T08:00:00.000Z',
@@ -244,6 +298,18 @@ describe('BuyerOrderView và lỗi', () => {
 
   it('BuyerOrderView nhận đúng dạng API trả', () => {
     expect(BuyerOrderView.parse(order)).toEqual(order);
+    // Đơn tạo trước khi có giới tính, tuổi, mã truy cập: `null`; thiếu hẳn hoặc mã truy cập sai dạng → không nhận.
+    const legacy = { ...order, buyer: { ...order.buyer, gender: null, age: null }, accessToken: null };
+    expect(BuyerOrderView.parse(legacy)).toEqual(legacy);
+    const { accessToken: _accessToken, ...noToken } = order;
+    expect(BuyerOrderView.safeParse(noToken).success).toBe(false);
+    expect(BuyerOrderView.safeParse({ ...order, accessToken: 'ngan' }).success).toBe(false);
+    // Vé chỉ trả một lần: `ticketsShown` bắt buộc, là boolean.
+    expect(BuyerOrderView.safeParse({ ...order, tickets: [], ticketsShown: true }).success).toBe(true);
+    const { ticketsShown: _ticketsShown, ...noShown } = order;
+    expect(BuyerOrderView.safeParse(noShown).success).toBe(false);
+    expect(BuyerOrderView.safeParse({ ...order, buyer: { name: 'An', phone: '+84912345678', email: 'an@vidu.vn' } }).success).toBe(false);
+    expect(BuyerOrderView.safeParse({ ...order, buyer: { ...order.buyer, age: 0 } }).success).toBe(false);
     const paid = { ...order, buyerStatus: 'paid', tickets: [ticket(1, 2), ticket(2, 2)] };
     expect(BuyerOrderView.parse(paid)).toEqual(paid);
     // Đơn 0đ: không có phần thanh toán; thiếu `payment` (API cũ) → không nhận.
@@ -326,8 +392,18 @@ describe('BuyerOrderView và lỗi', () => {
     expect(ORDER_RATE_LIMITS).toEqual({ windowSeconds: 600, perUser: 10, perIp: 600 });
     expect(IdempotencyKey.safeParse(FUNNEL).success).toBe(true);
     expect(IdempotencyKey.safeParse('abc').success).toBe(false);
-    expect(PII_COLUMNS.ordering).toEqual(['buyer_name', 'buyer_phone', 'buyer_email', 'answer']);
-    for (const key of ['buyerName', 'buyerPhone', 'buyerEmail', 'answer']) expect(PII_KEYS).toContain(key);
+    expect(PII_COLUMNS.ordering).toEqual([
+      'buyer_name',
+      'buyer_phone',
+      'buyer_email',
+      'buyer_gender',
+      'buyer_age',
+      'access_token',
+      'answer',
+    ]);
+    for (const key of ['buyerName', 'buyerPhone', 'buyerEmail', 'buyerGender', 'buyerAge', 'accessToken', 'answer']) {
+      expect(PII_KEYS).toContain(key);
+    }
     expect(PII_COLUMNS.ticketing).toEqual(['holder_name']);
     for (const key of ['holder_name', 'holderName']) expect(PII_KEYS).toContain(key);
     expect(FREE_TICKET_LIMIT_MESSAGE).toBe('Bạn đã nhận đủ số Vé tối đa cho Sự kiện này.');

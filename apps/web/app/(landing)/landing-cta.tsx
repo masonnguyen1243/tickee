@@ -9,7 +9,7 @@ import { fetchMe, ME_QUERY_KEY } from '@/lib/auth/api';
 import { LOGIN_PATH, withReturnTo } from '@/lib/auth/return-to';
 import { fetchMemberships, MEMBERSHIPS_QUERY_KEY } from '@/lib/organizer/api';
 
-const JOIN_LABEL = 'Đăng ký Closed Beta';
+const JOIN_LABEL = 'Bắt đầu bán vé';
 
 /**
  * CTA chính của landing (hero và cuối trang). Mặc định (SSR, khách, `me` chưa tải xong) → đăng nhập rồi về

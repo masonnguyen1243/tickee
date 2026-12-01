@@ -119,7 +119,7 @@ async function issue(
   buyer?: User,
 ): Promise<{ buyer: User; code: string; tickets: BuyerTicket[] }> {
   const account = buyer ?? (await signUp(h));
-  const body = orderBody([{ ticketTypeId: sale.tiers[0]!.id, quantity }], { buyer: { name: BUYER_NAME, phone } });
+  const body = orderBody([{ ticketTypeId: sale.tiers[0]!.id, quantity }], { buyer: { name: BUYER_NAME, phone, gender: 'male', age: 30 } });
   const res = await postOrder(h, account, sale.event.slug, body);
   expect(res.status, JSON.stringify(res.body)).toBe(201);
   const order = parseOrder(res.body);

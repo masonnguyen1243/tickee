@@ -9,7 +9,7 @@ import { mockOrganizerApi, ORG_ID, OTHER_ORG_ID } from './organizer-mock';
 const CONSENTED = '2026-10-29T01:02:03.000Z';
 const LOGIN_HREF = '/dang-nhap?returnTo=%2Ftao-btc';
 
-const joinCtas = (page: Page) => page.getByRole('link', { name: 'Đăng ký Closed Beta' });
+const joinCtas = (page: Page) => page.getByRole('link', { name: 'Bắt đầu bán vé' });
 const dashboardCtas = (page: Page) => page.getByRole('link', { name: 'Vào dashboard' });
 /** Link "Đăng nhập" ở header: `AccountMenu` chỉ hiện khi `me` đã xong (401 hoặc lỗi), không hiện lúc đang tải. */
 const headerLogin = (page: Page) => page.getByRole('banner').getByRole('link', { name: 'Đăng nhập', exact: true });
@@ -36,7 +36,7 @@ async function holdSteady(page: Page, check: () => Promise<void> | void) {
   }
 }
 
-/** Không có "Vào dashboard", hai CTA "Đăng ký Closed Beta" đều trỏ `href` (đọc một lần, không tự chờ). */
+/** Không có "Vào dashboard", hai CTA "Bắt đầu bán vé" đều trỏ `href` (đọc một lần, không tự chờ). */
 async function expectJoinOnly(page: Page, href: string) {
   expect(await dashboardCtas(page).count()).toBe(0);
   const links = await joinCtas(page).all();
@@ -53,7 +53,7 @@ function countResponses(page: Page, path: string): () => number {
   return () => count;
 }
 
-test('khách: hero có 4 value-tile, đúng một h1, 2 CTA "Đăng ký Closed Beta" → đăng nhập kèm returnTo=/tao-btc', async ({
+test('khách: hero có 4 value-tile, đúng một h1, 2 CTA "Bắt đầu bán vé" → đăng nhập kèm returnTo=/tao-btc', async ({
   page,
 }) => {
   await mockIdentityApi(page, { 'GET /identity/me': unauthenticated });
@@ -68,7 +68,8 @@ test('khách: hero có 4 value-tile, đúng một h1, 2 CTA "Đăng ký Closed B
   await expect(tiles.nth(1)).toContainText('Phí thấp');
   await expect(tiles.nth(2)).toContainText('vài phút');
   await expect(tiles.nth(3)).toContainText('Tự khớp giao dịch');
-  await expect(page.getByRole('heading', { level: 2, name: /Closed Beta/ })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Sẵn sàng mở bán Sự kiện tiếp theo?' })).toBeVisible();
+  await expect(page.getByText(/Closed Beta/)).toHaveCount(0);
   await expect(headerLogin(page)).toBeVisible();
   await expectHrefs(page, joinCtas, LOGIN_HREF);
   await expect(page).toHaveTitle(/Bán vé sự kiện/);
@@ -195,7 +196,7 @@ baseTest.describe('JS tắt', () => {
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await expect(page.locator('[data-slot="value-tile"]')).toHaveCount(4);
-    await expect(page.getByRole('heading', { level: 2 })).toHaveCount(3);
+    await expect(page.getByRole('heading', { level: 2 })).toHaveCount(2);
     await expect(page.getByRole('link', { name: 'Xem cách hoạt động' })).toBeVisible();
     await expectHrefs(page, joinCtas, LOGIN_HREF);
   });

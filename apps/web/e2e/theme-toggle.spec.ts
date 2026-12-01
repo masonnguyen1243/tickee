@@ -250,7 +250,7 @@ test('320px, đã đăng nhập với email dài: header không cuộn ngang, n�
   await mockIdentityApi(page, {
     'GET /identity/me': () => ({
       status: 200,
-      body: { id: USER_ID, email, consentedAt: '2026-10-29T01:02:03.000Z', twoFactorEnabled: false },
+      body: { id: USER_ID, email, consentedAt: '2026-10-29T01:02:03.000Z' },
     }),
   });
   await mockOrganizerApi(page);

@@ -12,15 +12,6 @@ export const organizations = pgTable(
     contactPhone: text('contact_phone'),
     contactEmail: text('contact_email'),
     /**
-     * Closed Beta (FR-37, `ClosedBetaStatus`): BTC mới `pending`; Quản trị Tingee đổi bằng compare-and-set
-     * (`pending|revoked → approved`, `approved → revoked`). Story 2.10 đọc cột này để chặn bán Vé có phí.
-     */
-    closedBetaStatus: text('closed_beta_status', { enum: ['pending', 'approved', 'revoked'] })
-      .notNull()
-      .default('pending'),
-    /** Lần đổi trạng thái Closed Beta gần nhất; `null` khi chưa từng đổi (vẫn `pending` từ lúc tạo). */
-    closedBetaChangedAt: timestamptz('closed_beta_changed_at'),
-    /**
      * Khóa định tuyến IPN của BTC (AD-7): URL IPN là `{API_PUBLIC_URL}/v1/payments/tingee/ipn/{ipnKey}`. Chuỗi ngẫu
      * nhiên 128 bit (base64url), không phải secret. Sinh khi BTC lưu credential Tingee lần đầu và không đổi khi đổi key
      * (BTC không phải dán lại URL IPN). Đặt ở BTC, không ở credential: "mỗi BTC một chuỗi" (Story 2.6 › Design Notes).
@@ -77,8 +68,6 @@ export const organizations = pgTable(
       .$onUpdate(() => new Date()),
   },
   (t) => [
-    check('organizations_closed_beta_status_check', sql`${t.closedBetaStatus} IN ('pending', 'approved', 'revoked')`),
-    index('organizations_closed_beta_status_created_at_idx').on(t.closedBetaStatus, t.createdAt),
     uniqueIndex('organizations_tingee_ipn_key_key').on(t.tingeeIpnKey),
     check('organizations_payment_service_status_check', sql`${t.paymentServiceStatus} IN ('active', 'suspended')`),
     // Lý do và mốc bắt đầu có đúng khi `suspended`.

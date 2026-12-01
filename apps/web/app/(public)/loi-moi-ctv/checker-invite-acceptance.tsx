@@ -13,7 +13,6 @@ import { messageOf } from '@/lib/api/message-of';
 import { fetchMe, hasErrorCode, ME_QUERY_KEY } from '@/lib/auth/api';
 import { tokenFromHash } from '@/lib/auth/hash-token';
 import { CONSENT_PATH, LOGIN_PATH, withReturnTo } from '@/lib/auth/return-to';
-import { isTotpRequired } from '@/lib/auth/totp';
 import { acceptCheckerInvite, checkerInvitePreviewQueryKey, previewCheckerInvite } from '@/lib/checkin/api';
 import {
   forgetCheckerInviteToken,
@@ -31,9 +30,8 @@ const REVOKED_TITLE = 'Bạn không còn quyền soát vé cho Sự kiện này.
 const LOGIN_TO_ACCEPT = withReturnTo(LOGIN_PATH, CHECKER_INVITE_PATH);
 const CONSENT_TO_ACCEPT = withReturnTo(CONSENT_PATH, CHECKER_INVITE_PATH);
 
-/** Lỗi do `Providers` xử lý (dialog "Xác thực hai lớp", chuyển sang màn đồng ý): chờ, không báo lại tại chỗ. */
-const handledByProviders = (error: unknown): boolean =>
-  isTotpRequired(error) || hasErrorCode(error, ErrorCode.CONSENT_REQUIRED);
+/** Lỗi do `Providers` xử lý (chuyển sang màn đồng ý): chờ, không báo lại tại chỗ. */
+const handledByProviders = (error: unknown): boolean => hasErrorCode(error, ErrorCode.CONSENT_REQUIRED);
 
 function Screen({
   icon: Icon,
@@ -71,7 +69,7 @@ function Loading() {
 /**
  * Đọc token một lần sau khi hydrate: `#token` của link, hoặc token đã giữ khi rời trang để đăng nhập. Giữ được token
  * trong tab thì bỏ `#token` khỏi URL: không còn trên thanh địa chỉ/lịch sử, và không lọt vào `returnTo` mà `Providers`
- * dựng từ URL hiện tại (dialog 2FA "Đăng xuất", chuyển sang màn đồng ý). Không giữ được thì để nguyên `#`.
+ * dựng từ URL hiện tại (chuyển sang màn đồng ý). Không giữ được thì để nguyên `#`.
  */
 function useCheckerInviteToken(): string | null | undefined {
   const [token, setToken] = useState<string | null | undefined>(undefined);
@@ -90,7 +88,6 @@ function useCheckerInviteToken(): string | null | undefined {
  * đăng nhập → nút sang đăng nhập (quay lại đây, bấm "Nhận soát vé" lần nữa); đã đăng nhập → gọi accept → Màn quét.
  * Người đã quét được Sự kiện (CTV `active`, Owner/Admin) được xem trước trả `scanEventId` → vào thẳng Màn quét, không
  * gọi accept. Token bị bỏ khỏi tab khi nhận xong, khi vào thẳng Màn quét, khi link hỏng và khi CTV đã bị thu hồi.
- * `TOTP_REQUIRED` khi nhận do `Providers` hỏi mã rồi gửi lại.
  */
 export function CheckerInviteAcceptance() {
   const router = useRouter();

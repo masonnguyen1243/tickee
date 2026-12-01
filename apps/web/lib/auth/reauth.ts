@@ -1,12 +1,4 @@
-import {
-  ErrorCode,
-  REAUTH_HEADER,
-  REAUTH_TTL_SECONDS,
-  ReauthEmailCodeResponse,
-  ReauthGrant,
-  ReauthRequiredDetails,
-  type ReauthMethod,
-} from '@tickee/contracts';
+import { ErrorCode, REAUTH_HEADER, REAUTH_TTL_SECONDS, ReauthEmailCodeResponse, ReauthGrant } from '@tickee/contracts';
 
 import { apiRequest } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/errors';
@@ -15,17 +7,17 @@ import { ApiError } from '@/lib/api/errors';
  * Xác nhận lại trước thao tác nhạy cảm (Story 2.13): đổi tài khoản nhận tiền mặc định, hủy liên kết tài khoản nhận
  * tiền, đổi key Tingee, chuyển quyền Owner (2.14). Web không đoán trước thao tác nào cần xác nhận: gọi bình thường, api
  * trả `REAUTH_REQUIRED` thì `withReauth` mở dialog "Xác nhận để tiếp tục" (`ReauthDialog`, gắn một lần trong
- * `Providers`), lấy lần xác nhận rồi gọi lại đúng thao tác đó kèm header `REAUTH_HEADER`.
+ * `Providers`): gửi mã 6 số tới email của tài khoản, nhập đúng thì lấy lần xác nhận rồi gọi lại đúng thao tác đó kèm header `REAUTH_HEADER`.
  */
 
 const post = (body?: unknown): RequestInit =>
   body === undefined ? { method: 'POST' } : { method: 'POST', body: JSON.stringify(body) };
 
-/** Gửi mã xác nhận 6 số tới email của tài khoản (chỉ khi chưa bật 2FA; đã bật → `REAUTH_METHOD_MISMATCH`). */
+/** Gửi mã xác nhận 6 số tới email của tài khoản. */
 export const sendReauthEmailCode = () =>
   apiRequest('/identity/reauth/email-code', { schema: ReauthEmailCodeResponse, init: post() });
 
-/** Nhập mã (TOTP nếu đã bật 2FA, mã email nếu chưa) → lần xác nhận cho session hiện tại, dùng một lần, 5 phút. */
+/** Nhập mã email → lần xác nhận cho session hiện tại, dùng một lần, 5 phút. */
 export const confirmReauth = (code: string) =>
   apiRequest('/identity/reauth', { schema: ReauthGrant, init: post({ code }) });
 
@@ -40,13 +32,6 @@ export function withReauthHeader(init: RequestInit, reauthToken?: string): Reque
 /** Lỗi là `REAUTH_REQUIRED`: thao tác cần xác nhận lại (hoặc người dùng vừa đóng dialog xác nhận). */
 export const isReauthRequired = (error: unknown): error is ApiError =>
   error instanceof ApiError && error.code === ErrorCode.REAUTH_REQUIRED;
-
-/** Cách xác nhận lại mà api báo trong `details`; không đọc được thì `null` (dialog dựa vào `me.twoFactorEnabled`). */
-export function reauthMethodOf(error: unknown): ReauthMethod | null {
-  if (!(error instanceof ApiError)) return null;
-  const parsed = ReauthRequiredDetails.safeParse(error.details);
-  return parsed.success ? parsed.data.method : null;
-}
 
 /**
  * Mã xác nhận email gần nhất của tab này, giữ qua các lần mở dialog (dialog dựng lại form mỗi yêu cầu): api chặn gửi mã
@@ -73,11 +58,7 @@ export function forgetEmailCode(): void {
 }
 
 /** Yêu cầu xác nhận lại đang chờ dialog. */
-export type ReauthPrompt = {
-  readonly id: number;
-  /** Cách xác nhận api yêu cầu (`null`: không rõ). */
-  readonly method: ReauthMethod | null;
-};
+export type ReauthPrompt = { readonly id: number };
 
 type PendingPrompt = ReauthPrompt & { readonly resolve: (token: string | null) => void };
 
@@ -102,10 +83,10 @@ export function currentReauthPrompt(): ReauthPrompt | null {
 }
 
 /** Mở dialog và chờ: token khi xác nhận xong, `null` khi người dùng đóng. Chỉ một dialog mỗi lúc: yêu cầu mới thay cũ. */
-function requestReauth(method: ReauthMethod | null): Promise<string | null> {
+function requestReauth(): Promise<string | null> {
   const previous = pending;
   return new Promise((resolve) => {
-    pending = { id: nextId++, method, resolve };
+    pending = { id: nextId++, resolve };
     emit();
     previous?.resolve(null);
   });
@@ -142,7 +123,7 @@ export async function withReauth<T>(
     options.onPrompt?.();
     let required: ApiError = error;
     for (;;) {
-      const token = await requestReauth(reauthMethodOf(required));
+      const token = await requestReauth();
       if (token === null) throw required;
       try {
         return await call(token);

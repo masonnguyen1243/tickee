@@ -2,6 +2,7 @@
 
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  BUYER_GENDER_LABEL,
   displayBuyerPhone,
   ErrorCode,
   eventOverviewLiveApiPath,
@@ -93,6 +94,12 @@ function OrderDetailView({ orgId, eventId, detail }: { orgId: string; eventId: s
           <Field label="SĐT">
             <span className="tabular-nums">{displayBuyerPhone(detail.buyerPhone)}</span>
           </Field>
+          {detail.buyerGender !== null ? <Field label="Giới tính">{BUYER_GENDER_LABEL[detail.buyerGender]}</Field> : null}
+          {detail.buyerAge !== null ? (
+            <Field label="Tuổi">
+              <span className="tabular-nums">{detail.buyerAge}</span>
+            </Field>
+          ) : null}
           <Field label="Trạng thái">
             <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
           </Field>

@@ -35,7 +35,7 @@ export const fetchGoogleSheets = (orgId: string, eventId: string, signal?: Abort
 
 /**
  * `POST …/google-sheets/connect` (không body): `{ authorizationUrl }` để chuyển cả trang tới Google. Dùng cho cả "Kết nối
- * Google Sheets" lẫn "Kết nối lại" khi kết nối đang `auth_revoked` (Story 6.6). Lỗi (2FA, 401, 409) đi qua luồng mutation
+ * Google Sheets" lẫn "Kết nối lại" khi kết nối đang `auth_revoked` (Story 6.6). Lỗi (401, 409) đi qua luồng mutation
  * thường.
  */
 export const startSheetsConnect = (orgId: string, eventId: string) =>

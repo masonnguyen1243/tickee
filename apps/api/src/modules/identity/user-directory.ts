@@ -19,10 +19,30 @@ export async function findUserIdByEmail(db: DbExecutor, email: string): Promise<
   return row?.id ?? null;
 }
 
-/** Tài khoản `userId` đã bật xác thực hai lớp chưa (không có tài khoản → `false`). */
-export async function hasTwoFactorEnabled(db: DbExecutor, userId: string): Promise<boolean> {
-  const [row] = await db.select({ enabled: users.twoFactorEnabled }).from(users).where(eq(users.id, userId));
-  return row?.enabled ?? false;
+/**
+ * Tài khoản Tickee của email `email` (đã chuẩn hóa chữ thường), tạo mới nếu chưa có (mua vé không đăng nhập: Đơn và Vé
+ * gắn với tài khoản của email Người mua nhập, nên sau này đăng nhập bằng email đó là thấy Vé). Tài khoản tạo ở đây chưa
+ * đồng ý NĐ 13 và không có session nào được cấp.
+ *
+ * `email_verified` đặt `true` dù chưa ai chứng minh sở hữu email: Tickee không có mật khẩu, mọi cách đăng nhập (mã OTP gửi
+ * tới email, Google với email Google đã xác minh) tự chứng minh quyền sở hữu email ở chính lần đăng nhập, nên cờ này
+ * không mở quyền gì cho người nhập email của người khác. Để `false` thì Better Auth coi là tài khoản "chưa chứng minh":
+ * đăng nhập OTP lỗi 500 (nó chèn id không phải uuid vào `verifications`, vì Tickee dùng id do DB sinh) và Google từ chối
+ * nối tài khoản. Hai request cùng email đua nhau: unique của
+ * `users.email` giữ một dòng, bên thua đọc lại dòng đó.
+ */
+export async function findOrCreateUserByEmail(db: DbExecutor, email: string): Promise<string> {
+  const existing = await findUserIdByEmail(db, email);
+  if (existing) return existing;
+  const [created] = await db
+    .insert(users)
+    .values({ email, name: '', emailVerified: true })
+    .onConflictDoNothing({ target: users.email })
+    .returning({ id: users.id });
+  if (created) return created.id;
+  const raced = await findUserIdByEmail(db, email);
+  if (!raced) throw new Error('Không tạo được tài khoản cho email Người mua');
+  return raced;
 }
 
 /** Email và tên của các tài khoản theo id; id không tồn tại thì không có trong kết quả. */

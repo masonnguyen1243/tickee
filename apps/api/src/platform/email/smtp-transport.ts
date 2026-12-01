@@ -21,7 +21,22 @@ export class SmtpEmailTransport implements EmailTransport {
   }
 
   async send(message: EmailMessage): Promise<void> {
-    await this.transporter.sendMail({ from: this.options.from, ...message });
+    const { inlineImages, ...mail } = message;
+    await this.transporter.sendMail({
+      from: this.options.from,
+      ...mail,
+      ...(inlineImages && inlineImages.length > 0
+        ? {
+            attachments: inlineImages.map((image) => ({
+              cid: image.cid,
+              filename: image.filename,
+              contentType: image.contentType,
+              content: image.content,
+              contentDisposition: 'inline' as const,
+            })),
+          }
+        : {}),
+    });
   }
 
   close(): void {

@@ -17,7 +17,6 @@ import { Button } from '@/components/ui/button';
 import { ApiError } from '@/lib/api/errors';
 import { fetchMe, hasErrorCode, ME_QUERY_KEY } from '@/lib/auth/api';
 import { CONSENT_PATH, LOGIN_PATH, withReturnTo } from '@/lib/auth/return-to';
-import { isTotpRequired } from '@/lib/auth/totp';
 import { useSignOut } from '@/lib/auth/use-sign-out';
 import { acceptInvitation, MEMBERSHIPS_QUERY_KEY, previewInvitation } from '@/lib/organizer/api';
 import {
@@ -75,7 +74,7 @@ function Loading() {
 /**
  * Đọc token một lần sau khi hydrate: `#token` của link, hoặc token đã giữ khi rời trang để đăng nhập. Giữ được token
  * trong tab thì bỏ `#token` khỏi URL: không còn trên thanh địa chỉ/lịch sử, và không lọt vào `returnTo` mà `Providers`
- * dựng từ URL hiện tại (dialog 2FA "Đăng xuất", chuyển sang màn đồng ý). Không giữ được thì để nguyên `#`.
+ * dựng từ URL hiện tại (chuyển sang màn đồng ý). Không giữ được thì để nguyên `#`.
  */
 function useInvitationToken(): string | null | undefined {
   const [token, setToken] = useState<string | null | undefined>(undefined);
@@ -92,7 +91,7 @@ function useInvitationToken(): string | null | undefined {
 /**
  * Nhận lời mời làm Admin (FR-2). Xem trước công khai (tên BTC hoặc lý do link không dùng được); chưa đăng nhập →
  * "Đăng nhập để nhận" (quay lại đây sau đăng nhập); đã đăng nhập → "Nhận lời mời" → dashboard của BTC. Email khác
- * email lời mời → email đã che + "Đăng xuất". `TOTP_REQUIRED` khi nhận do `Providers` hỏi mã rồi gửi lại.
+ * email lời mời → email đã che + "Đăng xuất".
  */
 export function InvitationAcceptance() {
   const router = useRouter();
@@ -211,10 +210,7 @@ export function InvitationAcceptance() {
     );
   }
 
-  const acceptFailure =
-    accept.error && !isTotpRequired(accept.error) && !hasErrorCode(accept.error, ErrorCode.CONSENT_REQUIRED)
-      ? accept.error
-      : null;
+  const acceptFailure = accept.error && !hasErrorCode(accept.error, ErrorCode.CONSENT_REQUIRED) ? accept.error : null;
 
   return (
     <Screen

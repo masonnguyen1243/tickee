@@ -14,10 +14,10 @@ const byEventId = (list: EventSaleStatusList): ReadonlyMap<string, EventSaleStat
 /**
  * Trạng thái bán theo Sự kiện của BTC (Story 4.2-c): một query dùng chung cho thẻ Sự kiện ở trang chủ BTC và badge thẻ
  * "Thông tin" của tab Tổng quan. Chưa tải xong hoặc lần tải đầu lỗi → `undefined`: nơi dùng hiện nhãn dự phòng
- * (`eventSaleBadge`), không skeleton, không báo lỗi (401, 2FA, bị xóa khỏi BTC do khung dashboard xử lý). Lần tải lại
+ * (`eventSaleBadge`), không skeleton, không báo lỗi (401, bị xóa khỏi BTC do khung dashboard xử lý). Lần tải lại
  * lỗi giữ kết quả gần nhất của api thay vì quay về nhãn tính ở máy khách. `enabled` = `false` (vd. Sự kiện nháp: nhãn
  * "Nháp" không cần api) thì không gọi api. Tải lại mỗi `EVENT_SALE_STATUS_REFETCH_MS` khi trang đang hiện (Sự kiện tự
- * qua `effective_end_at`, phiên khác Ẩn Sự kiện, Closed Beta đổi…), khi quay lại tab và ở các điểm làm mới của
+ * qua `effective_end_at`, phiên khác Ẩn Sự kiện, BTC bị khóa…), khi quay lại tab và ở các điểm làm mới của
  * `eventSaleStatusQueryKey`.
  */
 export function useEventSaleStatus(orgId: string, enabled = true): ReadonlyMap<string, EventSaleStatus> | undefined {

@@ -281,7 +281,7 @@ test('409 PAID_TICKET_TYPE_NOT_ALLOWED khi thêm → banner câu của server, D
 }) => {
   await openApi(page, [ticketType(0, { name: 'Miễn phí', price: 0, capacity: 50 })], {
     [`POST ${ticketTypesPath}`]: () =>
-      apiError(409, 'PAID_TICKET_TYPE_NOT_ALLOWED', { unmet: ['CLOSED_BETA_APPROVED', 'PAYOUT_ACCOUNT_LINKED'] }),
+      apiError(409, 'PAID_TICKET_TYPE_NOT_ALLOWED', { unmet: ['PAYOUT_ACCOUNT_LINKED'] }),
   });
   await page.goto(`${base}?tab=hang-ve`);
   await page.getByRole('button', { name: 'Thêm Hạng vé' }).click();

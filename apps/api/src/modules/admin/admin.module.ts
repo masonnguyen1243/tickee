@@ -16,7 +16,6 @@ import {
   AdminIpMiddleware,
   type AdminIpAllowlist,
 } from './admin-ip.middleware.js';
-import { ClosedBetaController } from './closed-beta.controller.js';
 import { DeadLetterAdminController } from './dead-letter.controller.js';
 import { EventReportsAdminController } from './event-reports-admin.controller.js';
 import { EventReportsController } from './event-reports.controller.js';
@@ -53,7 +52,6 @@ export class AdminModule implements NestModule, OnApplicationBootstrap {
     return {
       module: AdminModule,
       controllers: [
-        ClosedBetaController,
         PaymentServiceAdminController,
         DeadLetterAdminController,
         EventReportsAdminController,

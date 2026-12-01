@@ -42,10 +42,7 @@ import {
 } from '@/lib/organizer/api';
 import { roleLabel } from '@/lib/organizer/nav';
 
-/**
- * Form mời Admin bằng email. Xử lý kết quả đặt trên `useMutation` (không `mutateAsync`): session chưa qua lớp hai thì
- * api trả `TOTP_REQUIRED`, `Providers` mở dialog rồi gửi lại đúng mutation này, ô email vẫn giữ nguyên.
- */
+/** Form mời Admin bằng email. */
 function InviteForm({ orgId }: { orgId: string }) {
   const ids = useId();
   const inputId = `${ids}-email`;

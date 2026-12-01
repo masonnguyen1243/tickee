@@ -20,8 +20,9 @@ import { apiError, WEB_ORIGIN, type Call, type Handler } from './identity-mock';
  * (Tổng quan Sự kiện đã hủy, Story 7.2) → không còn khoản nào (`emptyRefundList`), SSE cấp
  * BTC `GET /orgs/:id/live` (khung dashboard luôn mở, Story 4.2-b) → 503 (dải banner polling 10 giây),
  * `GET /orgs/:id/review-items/summary` (badge "Cần xử lý" của khung, Story 4.3) → `{ openCount: 0 }`,
- * `GET /orgs/:id/review-items` (trang Cần xử lý) → hàng trống không lọc, `GET /orgs/:id/token` (trang Token, Story 4.5-a)
- * → BTC chưa có tài khoản nhận tiền mặc định, không có link portal, chưa đặt ngưỡng cảnh báo (Story 4.5-b),
+ * `GET /orgs/:id/review-items` (trang Cần xử lý) → hàng trống không lọc, `GET /orgs/:id/dashboard[?days=]` (trang "Tổng
+ * quan" cấp BTC) → chưa có số liệu (`emptyOrganizationDashboard` theo `days`), `GET /orgs/:id/orders` (mục "Đơn hàng") →
+ * chưa có Đơn (`emptyOrderPage`),
  * `GET /orgs/:id/events/:eventId/checkers` (tab Check-in, Story 5.6) → chưa có CTV, `GET /checkin/events/:eventId` (khối
  * `checkin-progress` của tab Check-in, Story 5.7) → chưa có Hạng vé, Vé nào (`emptyCheckinEvent`), SSE
  * `GET /checkin/events/:eventId/live` → 503 (không realtime: polling 10 giây), `GET /orgs/:id/events/:eventId/google-sheets`
@@ -50,7 +51,8 @@ const ORG_LIVE_KEY = /^GET \/orgs\/[^/]+\/live$/;
 const SALE_STATUS_KEY = /^GET \/orgs\/[^/]+\/event-sale-status$/;
 const REVIEW_SUMMARY_KEY = /^GET \/orgs\/[^/]+\/review-items\/summary$/;
 const REVIEW_ITEMS_KEY = /^GET \/orgs\/[^/]+\/review-items$/;
-const TOKEN_KEY = /^GET \/orgs\/[^/]+\/token$/;
+const ORG_DASHBOARD_KEY = /^GET \/orgs\/[^/]+\/dashboard$/;
+const ORG_ORDERS_KEY = /^GET \/orgs\/[^/]+\/orders$/;
 const CHECKERS_KEY = /^GET \/orgs\/[^/]+\/events\/[^/]+\/checkers$/;
 const CHECKIN_EVENT_KEY = /^GET \/checkin\/events\/([^/]+)$/;
 const CHECKIN_EVENT_LIVE_KEY = /^GET \/checkin\/events\/[^/]+\/live$/;
@@ -86,34 +88,31 @@ export const emptyOrderPage = () => ({ orders: [], nextCursor: null });
 /** `EventRefundList` của Sự kiện đã hủy không còn khoản nào cần hoàn, chưa hoàn Đơn nào (Story 7.2). */
 export const emptyRefundList = () => ({ summary: { orders: 0, amount: 0, refundedOrders: 0 }, orders: [], nextCursor: null });
 
-/** Một lần đọc Token được (`TokenReading` `ok`, Story 4.5-a): khả dụng = số dư + hạn mức như api. */
-export const tokenReading = (balance: number, creditLimit: number, readAt = '2026-11-16T03:04:05.000Z') => ({
-  status: 'ok',
-  balance,
-  creditLimit,
-  available: balance + creditLimit,
-  readAt,
-});
-
-/** Trạng thái cảnh báo Token (`TokenAlert`, Story 4.5-b): mặc định chưa đặt ngưỡng, không dưới ngưỡng. */
-export const tokenAlert = (threshold: number | null = null, belowThresholdSince: string | null = null) => ({
-  threshold,
-  belowThresholdSince,
-});
-
 /**
- * `TokenOverview` (Story 4.5-a): `tingeePortalUrl` chỉ khi truyền (api chỉ trả cho Owner); `alert` (Story 4.5-b) mặc
- * định chưa đặt ngưỡng.
+ * `OrganizationDashboard` ("Tổng quan" cấp BTC) của BTC chưa có Đơn nào: `daily` đủ `days` ngày (ngày cũ trước, kết thúc
+ * ở `lastDay`), mọi số bằng 0.
  */
-export const tokenOverview = (
-  reading: unknown = { status: 'no_payout_account' },
-  tingeePortalUrl?: string,
-  alert: ReturnType<typeof tokenAlert> = tokenAlert(),
-) => ({
-  reading,
-  ...(tingeePortalUrl === undefined ? {} : { tingeePortalUrl }),
-  alert,
-});
+export const emptyOrganizationDashboard = (days = 30, lastDay = '2026-11-30') => {
+  const end = Date.parse(`${lastDay}T00:00:00Z`);
+  const daily = Array.from({ length: days }, (_, index) => ({
+    date: new Date(end - (days - 1 - index) * 86_400_000).toISOString().slice(0, 10),
+    revenue: 0,
+    paidOrders: 0,
+    ticketsSold: 0,
+  }));
+  return {
+    days,
+    from: `${daily[0]!.date}T00:00:00+07:00`,
+    to: `${lastDay}T10:00:00+07:00`,
+    totals: { revenue: 0, paidOrders: 0, ticketsSold: 0 },
+    previous: { revenue: 0, paidOrders: 0, ticketsSold: 0 },
+    daily,
+    topEvents: [] as unknown[],
+    checkin: { checkedInCount: 0, validTicketCount: 0 },
+    pendingOrders: 0,
+    recentOrders: [] as unknown[],
+  };
+};
 
 /** Bốn điều kiện mở bán luôn có (Story 2.10). */
 export const ALWAYS_CONDITIONS = ['REFUND_POLICY', 'HAS_TICKET_TYPE', 'EVENT_NOT_ENDED', 'ORGANIZATION_NOT_LOCKED'];
@@ -150,8 +149,15 @@ function defaultHandler(key: string): Handler | undefined {
   // Khung dashboard luôn tải số mục Cần xử lý cho badge (Story 4.3): mặc định 0 (không badge).
   if (REVIEW_SUMMARY_KEY.test(key)) return () => ({ status: 200, body: { openCount: 0 } });
   if (REVIEW_ITEMS_KEY.test(key)) return () => ({ status: 200, body: { event: null, items: [] } });
-  // Trang Token (Story 4.5-a): mặc định chưa có tài khoản nhận tiền mặc định (api không gọi Tingee), không link portal.
-  if (TOKEN_KEY.test(key)) return () => ({ status: 200, body: tokenOverview() });
+  // Trang "Tổng quan" cấp BTC: mặc định chưa có số liệu, đúng số ngày được hỏi (mặc định 30).
+  if (ORG_DASHBOARD_KEY.test(key)) {
+    return (request) => ({
+      status: 200,
+      body: emptyOrganizationDashboard(Number(new URL(request.url()).searchParams.get('days') ?? 30)),
+    });
+  }
+  // Mục "Đơn hàng" cấp BTC: mặc định chưa có Đơn nào.
+  if (ORG_ORDERS_KEY.test(key)) return () => ({ status: 200, body: emptyOrderPage() });
   // Tab Check-in luôn tải danh sách CTV (Story 5.6): mặc định chưa CTV nào nhận lời mời.
   if (CHECKERS_KEY.test(key)) return () => ({ status: 200, body: { checkers: [] } });
   // Tab Check-in luôn tải số liệu check-in và mở SSE (Story 5.7): mặc định chưa có Vé, không realtime.
@@ -182,8 +188,6 @@ export const ORGANIZATION_LOCKED_MESSAGE =
 const NOTICE_DEFAULTS: Record<string, { severity: string; blocking: boolean }> = {
   ORGANIZATION_LOCKED: { severity: 'danger', blocking: true },
   EVENT_LOCKED: { severity: 'danger', blocking: true },
-  CLOSED_BETA_REVOKED: { severity: 'danger', blocking: true },
-  CLOSED_BETA_PENDING: { severity: 'warning', blocking: false },
   PAYOUT_ACCOUNT_NOT_LINKED: { severity: 'danger', blocking: true },
   PAYMENT_SERVICE_SUSPENDED_TOKEN: { severity: 'danger', blocking: true },
   PAYMENT_SERVICE_SUSPENDED_CREDENTIAL_INVALID: { severity: 'danger', blocking: true },

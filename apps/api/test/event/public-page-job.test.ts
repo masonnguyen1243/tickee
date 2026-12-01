@@ -67,7 +67,7 @@ async function addTicketType(eventId: string, body: Record<string, unknown> = {}
   return TicketTypeDetail.parse(res.body);
 }
 
-/** Sự kiện miễn phí đã mở bán (không cần Closed Beta hay tài khoản nhận tiền). */
+/** Sự kiện miễn phí đã mở bán (không cần tài khoản nhận tiền). */
 async function publishedEvent(): Promise<{ event: EventDetail; ticketType: TicketTypeDetail }> {
   const event = await newEvent();
   const ticketType = await addTicketType(event.id);

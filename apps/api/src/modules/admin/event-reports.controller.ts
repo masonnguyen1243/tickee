@@ -12,7 +12,7 @@ type ReporterRequest = Request & { user: { id: string } };
 
 /**
  * Báo cáo Sự kiện của Người mua (Story 7.3, FR-35). Route thuộc `admin` nhưng không nằm dưới `/v1/admin` (guard Quản trị
- * Tingee và giới hạn IP của khu đó chỉ dành cho Quản trị Tingee). Cần đăng nhập, đã qua lớp hai (nếu bật 2FA) và đã đồng
+ * Tingee và giới hạn IP của khu đó chỉ dành cho Quản trị Tingee). Cần đăng nhập và đã đồng
  * ý NĐ 13 (guard toàn cục của `identity`); không `@Public()`, không `@RequirePermission`: mọi tài khoản báo cáo được, kể
  * cả Owner/Admin/CTV của chính BTC tổ chức Sự kiện.
  */

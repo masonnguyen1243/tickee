@@ -43,6 +43,8 @@ export interface EventOrderListRow {
 
 /** Bộ lọc một trang: các điều kiện có mặt lấy giao (AND). */
 export interface EventOrdersPageFilter {
+  /** Chỉ Đơn của Sự kiện này (mục "Đơn hàng" cấp BTC; tab Đơn của Sự kiện truyền qua tham số riêng). */
+  eventId?: string;
   /** Chỉ các trạng thái này. */
   statuses?: readonly OrderStatus[];
   /** Chỉ các Đơn này (vd. Đơn có mục Cần xử lý `open`); rỗng → trang rỗng, không chạm DB. */
@@ -83,8 +85,32 @@ export async function eventOrdersPageOf(
   eventId: string,
   filter: EventOrdersPageFilter,
 ): Promise<EventOrdersPageRows> {
+  return organizationOrdersPageOf(db, scope, { ...filter, eventId });
+}
+
+/** Một Đơn của mục "Đơn hàng" cấp BTC: dòng của tab Đơn, thêm id Sự kiện của Đơn. */
+export interface OrganizationOrderListRow extends EventOrderListRow {
+  eventId: string;
+}
+
+/** Một trang Đơn cấp BTC. */
+export interface OrganizationOrdersPageRows {
+  orders: OrganizationOrderListRow[];
+  next: EventOrderCursorValue | null;
+}
+
+/**
+ * Một trang Đơn của BTC `scope` (mọi Sự kiện, hoặc một Sự kiện khi có `filter.eventId`), cùng thứ tự, keyset và số câu
+ * truy vấn với `eventOrdersPageOf`. Không lọc Sự kiện thì quét theo `organization_id`.
+ */
+export async function organizationOrdersPageOf(
+  db: DbExecutor,
+  scope: EventOrdersScope,
+  filter: EventOrdersPageFilter,
+): Promise<OrganizationOrdersPageRows> {
   if (filter.orderIds !== undefined && filter.orderIds.length === 0) return { orders: [], next: null };
-  const conditions: SQL[] = [orgScope(scope)(orders), eq(orders.eventId, eventId)];
+  const conditions: SQL[] = [orgScope(scope)(orders)];
+  if (filter.eventId !== undefined) conditions.push(eq(orders.eventId, filter.eventId));
   if (filter.statuses !== undefined) conditions.push(inArray(orders.status, [...filter.statuses]));
   if (filter.orderIds !== undefined) conditions.push(inArray(orders.id, [...new Set(filter.orderIds)]));
   if (filter.search !== undefined) conditions.push(searchCondition(filter.search));
@@ -96,6 +122,7 @@ export async function eventOrdersPageOf(
   const rows = await db
     .select({
       id: orders.id,
+      eventId: orders.eventId,
       code: orders.code,
       buyerName: orders.buyerName,
       buyerEmail: orders.buyerEmail,
@@ -129,6 +156,9 @@ export interface EventOrderAnswerRow {
 
 /** Chi tiết một Đơn của tab Đơn. */
 export interface EventOrderDetailRow extends EventOrderListRow {
+  /** Giới tính, tuổi Người mua khai ở Checkout; `null` với Đơn cũ. */
+  buyerGender: 'male' | 'female' | 'other' | null;
+  buyerAge: number | null;
   paidSource: PaidSource | null;
   cancelReason: OrderCancelReason | null;
   /** Hạn Giữ chỗ (lịch sử "Hết hạn" của Đơn `expired`). */
@@ -161,6 +191,8 @@ export async function eventOrderDetailOf(
       status: orders.status,
       createdAt: createdAtMicros,
       paidAt: orders.paidAt,
+      buyerGender: orders.buyerGender,
+      buyerAge: orders.buyerAge,
       paidSource: orders.paidSource,
       cancelReason: orders.cancelReason,
       expiresAt: orders.expiresAt,

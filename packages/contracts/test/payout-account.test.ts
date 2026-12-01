@@ -160,10 +160,10 @@ describe('tài khoản nhận tiền: BTC dùng key Tingee của mình (Story 2.
     expect(Object.values(StatusNoticeCode).filter((code) => code.startsWith('PAYOUT_ACCOUNT_'))).toEqual([
       'PAYOUT_ACCOUNT_NOT_LINKED',
     ]);
-    // Ưu tiên: thu hồi Closed Beta (#3) > chưa liên kết (#5) > chờ duyệt Closed Beta (#6).
+    // Ưu tiên: dịch vụ thanh toán bị ngắt (#4) > chưa liên kết (#5) > mất quyền Google Sheets (#8).
     const rank = (code: StatusNoticeCode) => STATUS_NOTICE_PRIORITY.indexOf(code);
-    expect(rank('CLOSED_BETA_REVOKED')).toBeLessThan(rank('PAYOUT_ACCOUNT_NOT_LINKED'));
-    expect(rank('PAYOUT_ACCOUNT_NOT_LINKED')).toBeLessThan(rank('CLOSED_BETA_PENDING'));
+    expect(rank('PAYMENT_SERVICE_SUSPENDED_TINGEE_DISABLED')).toBeLessThan(rank('PAYOUT_ACCOUNT_NOT_LINKED'));
+    expect(rank('PAYOUT_ACCOUNT_NOT_LINKED')).toBeLessThan(rank('SHEETS_AUTH_REVOKED'));
     for (const key of [
       'account_name',
       'accountName',

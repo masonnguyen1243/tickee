@@ -21,9 +21,9 @@ export const apiError = (status: number, code: string, details: unknown = null):
 });
 
 export const unauthenticated = (): Reply => apiError(401, 'UNAUTHENTICATED');
-export const me = (consentedAt: string | null, twoFactorEnabled = false): Reply => ({
+export const me = (consentedAt: string | null): Reply => ({
   status: 200,
-  body: { id: USER_ID, email: EMAIL, consentedAt, twoFactorEnabled },
+  body: { id: USER_ID, email: EMAIL, consentedAt },
 });
 
 export type MockIdentityOptions = {

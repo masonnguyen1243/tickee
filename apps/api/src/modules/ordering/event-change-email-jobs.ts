@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
-import { JobQueue, MY_TICKETS_PATH, OrderStatus, SendEventChangeEmailPayload } from '@tickee/contracts';
+import { JobQueue, OrderStatus, SendEventChangeEmailPayload } from '@tickee/contracts';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import type { PgBoss } from 'pg-boss';
 import { DATABASE, type Database, type DbExecutor, type Tx } from '../../platform/db/index.js';
@@ -16,7 +16,6 @@ import {
 } from '../../platform/jobs/index.js';
 import { eventOpenForTickets, ticketEventById } from '../event/index.js';
 import { organizerContactOf } from '../organizer/index.js';
-import { ORDERING_JOBS_CONFIG, type OrderingJobsConfig } from './buyer-email-jobs.js';
 import { buildEventChangeEmail } from './buyer-email.js';
 import { orders } from './schema.js';
 
@@ -119,8 +118,6 @@ export async function fanOutEventChangeEmail(
 export interface EventChangeEmailSender {
   db: Database;
   email: EmailTransport;
-  /** Origin web: link "Vé của tôi" `{webOrigin}/tickets`. */
-  webOrigin: string;
 }
 
 /**
@@ -152,7 +149,6 @@ export async function sendEventChangeEmail(
     startsAt: event.startsAt,
     endsAt: event.endsAt,
     venue: event.venue,
-    myTicketsLink: `${sender.webOrigin.replace(/\/+$/, '')}${MY_TICKETS_PATH}`,
     organizer,
   });
   try {
@@ -183,11 +179,10 @@ export class EventChangeEmailWorker implements OnApplicationBootstrap {
     @Inject(DATABASE) private readonly db: Database,
     @Inject(BOSS) private readonly boss: PgBoss,
     @Inject(EMAIL_TRANSPORT) private readonly email: EmailTransport,
-    @Inject(ORDERING_JOBS_CONFIG) private readonly config: OrderingJobsConfig,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
-    const sender: EventChangeEmailSender = { db: this.db, email: this.email, webOrigin: this.config.WEB_ORIGIN };
+    const sender: EventChangeEmailSender = { db: this.db, email: this.email };
     await registerQueueWorker(this.boss, EVENT_CHANGE_EMAIL_QUEUE, {
       logger: this.logger,
       label: 'Gửi email đổi giờ/địa điểm',

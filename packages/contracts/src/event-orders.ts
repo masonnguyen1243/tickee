@@ -2,7 +2,14 @@ import { z } from 'zod';
 
 import { CHECKIN_LOOKUP_QUERY_MAX, parseLookupQuery, type LookupQuery } from './checkin.js';
 import { EventDateTime, formatVnFileStamp } from './event.js';
-import { localBuyerPhone, ORDER_CODE_PATTERN, orderCancelReasonSchema, orderStatusSchema } from './order.js';
+import {
+  BuyerAge,
+  buyerGenderSchema,
+  localBuyerPhone,
+  ORDER_CODE_PATTERN,
+  orderCancelReasonSchema,
+  orderStatusSchema,
+} from './order.js';
 import { reviewItemTypeSchema } from './payment.js';
 import { RecentOrderReview } from './reporting.js';
 
@@ -286,6 +293,9 @@ export type EventOrderHistoryEntry = z.infer<typeof EventOrderHistoryEntry>;
  * EVENT_NOT_FOUND` (kiểm trước mã Đơn).
  */
 export const EventOrderDetail = EventOrderRow.extend({
+  /** Giới tính và tuổi Người mua khai ở Checkout; `null` với Đơn tạo trước khi Checkout hỏi hai ô này. */
+  buyerGender: buyerGenderSchema.nullable(),
+  buyerAge: BuyerAge.nullable(),
   paidSource: orderPaidSourceSchema.nullable(),
   cancelReason: orderCancelReasonSchema.nullable(),
   answers: z.array(EventOrderAnswer),

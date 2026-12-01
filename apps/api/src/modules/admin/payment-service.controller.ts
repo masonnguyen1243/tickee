@@ -18,7 +18,7 @@ import {
 
 /**
  * Dịch vụ thanh toán của BTC cho Quản trị Tingee (Story 4.2-a, AD-32): danh sách BTC đang bị ngắt và mở lại thủ công.
- * Cả controller mang `@RequirePlatformAdmin()` (cờ `platform_admin`, 2FA đã bật, session đã qua lớp hai). Đọc qua
+ * Cả controller mang `@RequirePlatformAdmin()` (cờ `platform_admin`). Đọc qua
  * `platformAdminScope` (một dòng audit `platform_admin.read` mỗi request đọc); mở lại đi qua hàm tắt cờ duy nhất của
  * `organizer` (audit đường `platform_admin`, Đối soát bù mọi Đơn còn mở qua job "đã mở lại").
  */

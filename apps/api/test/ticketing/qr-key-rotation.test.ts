@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import type { INestApplicationContext } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { JobQueue, MyTicketDetail, SharedTicketView } from '@tickee/contracts';
+import { JobQueue, SharedTicketView } from '@tickee/contracts';
 import { Logger as PinoNestLogger } from 'nestjs-pino';
 import pg from 'pg';
 import type { PgBoss } from 'pg-boss';
@@ -12,6 +12,7 @@ import {
   TicketQrKeys,
   verifyTicketQr,
 } from '../../src/modules/ticketing/index.js';
+import { ticketQrPng } from '../../src/modules/ordering/buyer-email-jobs.js';
 import { EMAIL_TRANSPORT } from '../../src/platform/email/index.js';
 import { BOSS } from '../../src/platform/jobs/index.js';
 import { REDACTED } from '../../src/platform/logging/index.js';
@@ -53,7 +54,6 @@ import {
 
 const KEYS_BOTH = `${TEST_TICKET_QR_KEYS},${TEST_TICKET_QR_KEY_V2}`;
 const qrKeysBoth = TicketQrKeys.parse(KEYS_BOTH);
-const LINK = new RegExp(`${TEST_WEB_ORIGIN.replace(/[.]/g, '\\.')}/xem-ve#([A-Za-z0-9_-]{22})`, 'g');
 const NOT_FOUND = {
   error: { code: 'SHARED_TICKET_NOT_FOUND', message: 'Link không đúng hoặc không còn hiệu lực.', details: null },
 };
@@ -140,8 +140,10 @@ const sharedNotFoundRequests = () =>
   ).length;
 
 describe('khóa của Vé có trên instance', () => {
-  it('Vé ký v1: Trang Đơn, Chi tiết Vé và link chia sẻ trên app có v1 + v2 trả đúng QR v1 và cùng token', async () => {
+  it('Vé ký v1: Trang Đơn và link chia sẻ trên app có v1 + v2 trả đúng QR v1 và cùng token', async () => {
     const { buyer, order } = await freeTickets(hOld, 2);
+    // Trang Đơn chỉ trả Vé một lần (response tạo Đơn đã dùng): trả lại lượt để đọc trên app có v1 + v2.
+    await hOld.db.pool.query('UPDATE orders SET tickets_shown_at = NULL WHERE code = $1', [order.code]);
     const page = parseOrder(
       (await hBoth.http.get(`/v1/me/orders/${order.code}`).set('cookie', buyer.cookie).expect(200)).body,
     );
@@ -151,19 +153,18 @@ describe('khóa của Vé có trên instance', () => {
     for (const ticket of order.tickets) {
       expect(await keyVersionOf(ticket.id)).toBe(1);
       expect(verifyTicketQr(qrKeysBoth, ticket.qr)).toEqual({ ticketId: ticket.id, keyVersion: 1 });
-      const detail = MyTicketDetail.parse(
-        (await hBoth.http.get(`/v1/me/tickets/${ticket.id}`).set('cookie', buyer.cookie).expect(200)).body,
-      );
-      expect(detail).toMatchObject({ qr: ticket.qr, shareToken: ticket.shareToken });
       const shared = SharedTicketView.parse((await hBoth.http.get(`/v1/shared-tickets/${ticket.shareToken}`).expect(200)).body);
       expect(shared.qr).toBe(ticket.qr);
     }
   });
 
-  it('Vé ký v1 → email Vé (worker v1 + v2) có link tính bằng khóa v1, đúng token của Trang Đơn; mỗi link mở ra đúng Vé', async () => {
+  it('Vé ký v1 → email Vé (worker v1 + v2) nhúng đúng ảnh Mã QR v1 của từng Vé; link chia sẻ của Vé mở ra đúng Vé', async () => {
     const { order, email } = await freeTickets(hOld, 2);
-    const tokens = [...email.text.matchAll(LINK)].map((m) => m[1]!);
-    expect(tokens).toEqual(order.tickets.map((t) => t.shareToken));
+    expect(email.inlineImages).toHaveLength(2);
+    for (const [i, image] of email.inlineImages!.entries()) {
+      expect(image.content.equals(await ticketQrPng(order.tickets[i]!.qr))).toBe(true);
+    }
+    const tokens = order.tickets.map((t) => t.shareToken);
     for (const [i, token] of tokens.entries()) {
       const shared = SharedTicketView.parse((await hBoth.http.get(`/v1/shared-tickets/${token}`).expect(200)).body);
       expect(shared).toMatchObject({ seq: i + 1, count: 2, qr: order.tickets[i]!.qr });
@@ -176,7 +177,8 @@ describe('khóa của Vé có trên instance', () => {
     expect(await keyVersionOf(ticket.id)).toBe(2);
     expect(ticket.qr.startsWith('t2.')).toBe(true);
     expect(verifyTicketQr(qrKeysBoth, ticket.qr)).toEqual({ ticketId: ticket.id, keyVersion: 2 });
-    expect([...email.text.matchAll(LINK)].map((m) => m[1]!)).toEqual([ticket.shareToken]);
+    expect(email.inlineImages).toHaveLength(1);
+    expect(email.inlineImages![0]!.content.equals(await ticketQrPng(ticket.qr))).toBe(true);
     for (const h of [hBoth, hNew]) {
       const shared = SharedTicketView.parse((await h.http.get(`/v1/shared-tickets/${ticket.shareToken}`).expect(200)).body);
       expect(shared.qr).toBe(ticket.qr);

@@ -7,7 +7,17 @@ import {
   Role,
   roleHasPermission,
 } from '@tickee/contracts';
-import { CalendarDays, Coins, Inbox, Landmark, ScanLine, Settings, Users, type LucideIcon } from 'lucide-react';
+import {
+  CalendarDays,
+  ChartColumn,
+  Inbox,
+  Landmark,
+  ReceiptText,
+  ScanLine,
+  Settings,
+  Users,
+  type LucideIcon,
+} from 'lucide-react';
 
 /*
  * Một nguồn duy nhất cho các mục điều hướng cấp BTC (UX-DR34): `dashboard-sidebar`, `bottom-tab-bar` và Sheet "Thêm"
@@ -33,11 +43,25 @@ export type NavSection = {
 /** Thứ tự hiển thị: sidebar theo thứ tự này; tab bar và Sheet lọc theo `placements`. */
 export const NAV_SECTIONS: readonly NavSection[] = [
   {
+    key: 'dashboard',
+    label: 'Tổng quan',
+    icon: ChartColumn,
+    permission: Permission.ORDERS_VIEW,
+    placements: ['sidebar', 'sheet'],
+  },
+  {
     key: 'events',
     label: 'Sự kiện',
     icon: CalendarDays,
     permission: Permission.EVENTS_MANAGE,
     placements: ['sidebar', 'tab'],
+  },
+  {
+    key: 'orders',
+    label: 'Đơn hàng',
+    icon: ReceiptText,
+    permission: Permission.ORDERS_VIEW,
+    placements: ['sidebar', 'sheet'],
   },
   {
     key: 'review-queue',
@@ -46,7 +70,6 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     permission: Permission.REVIEW_QUEUE_HANDLE,
     placements: ['sidebar', 'tab'],
   },
-  { key: 'token', label: 'Token', icon: Coins, permission: Permission.TOKEN_VIEW, placements: ['sidebar', 'sheet'] },
   {
     key: 'members',
     label: 'Thành viên',

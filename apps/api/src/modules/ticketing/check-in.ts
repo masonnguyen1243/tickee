@@ -194,6 +194,24 @@ export const manualCheckedInCount = () =>
     Number,
   );
 
+/**
+ * Số Vé `valid` của mọi Sự kiện của BTC `scope` và số trong đó đã check-in (dashboard cấp BTC), một câu. Cùng luật với
+ * `checkinCountsByTicketType`: Vé đã hủy hay bị vô hiệu không tính.
+ */
+export async function organizationCheckinCountsOf(
+  db: DbExecutor,
+  scope: Pick<AccessContext, 'organizationId'>,
+): Promise<Pick<CheckinCounts, 'checkedInCount' | 'validTicketCount'>> {
+  const [row] = await db
+    .select({
+      checkedInCount: sql<number>`count(*) FILTER (WHERE ${tickets.checkedInAt} IS NOT NULL)`.mapWith(Number),
+      validTicketCount: count(),
+    })
+    .from(tickets)
+    .where(and(orgScope(scope)(tickets), eq(tickets.status, 'valid')));
+  return row ?? { checkedInCount: 0, validTicketCount: 0 };
+}
+
 /** Số Vé check-in của một Hạng vé. */
 export interface TicketTypeCheckinCounts extends CheckinCounts {
   ticketTypeId: string;

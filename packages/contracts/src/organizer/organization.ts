@@ -78,8 +78,9 @@ export const organizationDashboardPath = (organizationId: string): string => `/b
 export const OrganizationSection = {
   EVENTS: 'events',
   CREATE_EVENT: 'create-event',
+  DASHBOARD: 'dashboard',
+  ORDERS: 'orders',
   REVIEW_QUEUE: 'review-queue',
-  TOKEN: 'token',
   MEMBERS: 'members',
   PAYOUT_ACCOUNT: 'payout-account',
   SETTINGS: 'settings',
@@ -91,8 +92,9 @@ export type OrganizationSection = (typeof OrganizationSection)[keyof typeof Orga
 export const ORGANIZATION_SECTION_SEGMENTS: Readonly<Record<OrganizationSection, string>> = {
   events: '',
   'create-event': 'su-kien/tao',
+  dashboard: 'tong-quan',
+  orders: 'don-hang',
   'review-queue': 'can-xu-ly',
-  token: 'token',
   members: 'thanh-vien',
   'payout-account': 'tai-khoan-nhan-tien',
   settings: 'cai-dat',

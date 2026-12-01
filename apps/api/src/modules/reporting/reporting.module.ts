@@ -10,6 +10,8 @@ import { EventOverviewService } from './event-overview.service.js';
 import { NoticesController } from './notices.controller.js';
 import { NOTICES_SETTINGS, NoticesService, type NoticesSettings } from './notices.service.js';
 import { OrganizationLiveController } from './organization-live.controller.js';
+import { OrganizationSalesController } from './organization-sales.controller.js';
+import { OrganizationSalesService } from './organization-sales.service.js';
 import { ReviewQueueController } from './review-queue.controller.js';
 import { ReviewQueueService } from './review-queue.service.js';
 
@@ -29,6 +31,7 @@ export class ReportingModule {
       controllers: [
         NoticesController,
         OrganizationLiveController,
+        OrganizationSalesController,
         EventOverviewController,
         EventOrdersController,
         EventRefundsController,
@@ -38,6 +41,7 @@ export class ReportingModule {
         NoticesService,
         EventOverviewService,
         EventOrdersService,
+        OrganizationSalesService,
         EventRefundsService,
         ReviewQueueService,
         {

@@ -5,7 +5,7 @@ import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CheckinModule } from '../../src/modules/checkin/index.js';
 import { EventAccess, RequirePermission, type EventAccessContext } from '../../src/platform/access/index.js';
-import { createHarness, signUp, signUpWithTotp, type Harness } from '../identity/harness.js';
+import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { EventsTestController } from '../organizer/test-controllers.js';
 
 /*
@@ -66,7 +66,7 @@ const noTickets = (published = true) => ({
 type User = Awaited<ReturnType<typeof signUp>>;
 
 let h: Harness;
-let owner: Awaited<ReturnType<typeof signUpWithTotp>>;
+let owner: User;
 let admin: User;
 let ctv: User;
 let stranger: User;
@@ -109,8 +109,7 @@ beforeAll(async () => {
     {},
     { controllers: [LookupTestController, OrdersTestController, OwnerOnlyEventTestController, EventsTestController] },
   );
-  // Owner đã bật 2FA và qua lớp hai để kiểm `stepUpAt` được chép vào ctx.
-  owner = await signUpWithTotp(h);
+  owner = await signUp(h);
   admin = await signUp(h);
   ctv = await signUp(h);
   stranger = await signUp(h);
@@ -213,10 +212,9 @@ describe('quyền và EventAccessContext', () => {
       eventId: eventA1.id,
       role: 'owner',
       assignedEventIds: [],
-      stepUpAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
     });
     const adminCtx = await get(checkinPath(eventA1.id, '/test-lookup'), admin.cookie).expect(200);
-    expect(adminCtx.body).toMatchObject({ userId: admin.userId, role: 'admin', assignedEventIds: [], stepUpAt: null });
+    expect(adminCtx.body).toMatchObject({ userId: admin.userId, role: 'admin', assignedEventIds: [] });
     const ctvCtx = await get(checkinPath(eventA1.id.toUpperCase(), '/test-lookup'), ctv.cookie).expect(200);
     expect(ctvCtx.body).toEqual({
       userId: ctv.userId,
@@ -224,7 +222,6 @@ describe('quyền và EventAccessContext', () => {
       eventId: eventA1.id,
       role: null,
       assignedEventIds: [eventA1.id],
-      stepUpAt: null,
     });
   });
 
@@ -295,7 +292,7 @@ describe('harness không nạp CheckinModule (cổng CTV @Optional())', () => {
 
   it('route BTC chạy như trước; route CTV là lỗi cấu hình (500), route của checkin không còn', async () => {
     const res = await bare.http.get(`/v1/orgs/${orgA}/test-events`).set('cookie', admin.cookie).expect(200);
-    expect(res.body).toEqual({ userId: admin.userId, organizationId: orgA, role: 'admin', assignedEventIds: [], stepUpAt: null });
+    expect(res.body).toEqual({ userId: admin.userId, organizationId: orgA, role: 'admin', assignedEventIds: [] });
     const outsider = await bare.http.get(`/v1/orgs/${orgA}/test-events`).set('cookie', stranger.cookie);
     expect(outsider.status).toBe(403);
     expect(errorOf(outsider.body).code).toBe('NOT_A_MEMBER');

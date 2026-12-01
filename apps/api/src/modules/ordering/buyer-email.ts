@@ -1,12 +1,12 @@
 import { formatEventTimeRange, formatVnd, formatVnDateTime } from '@tickee/contracts';
-import { escapeHtml, type EmailMessage } from '../../platform/email/index.js';
+import { escapeHtml, type EmailInlineImage, type EmailMessage } from '../../platform/email/index.js';
 
 /*
- * Mẫu email cho Người mua (tiếng Việt): email Vé (mỗi Vé một link chia sẻ) và email báo tiền về muộn mà Hạng vé đã hết
+ * Mẫu email cho Người mua (tiếng Việt): email Vé (mỗi Vé một thẻ với ảnh Mã QR vé nhúng trong thư, không có link nào) và email báo tiền về muộn mà Hạng vé đã hết
  * (`orphan` `sold_out`) của Story 3.8; email báo Sự kiện đổi giờ hoặc địa điểm của Story 3.10; email báo BTC đã hủy Đơn
  * (`order_rejected`) của Story 4.4; email báo Sự kiện đã hủy (`event_cancelled`) của Story 7.1. Bản text và bản HTML; mọi
- * chuỗi đưa vào HTML qua `escapeHtml`. Không đính Mã QR vé: QR nằm sau link chia sẻ. Link chứa token nên chỉ nằm trong
- * nội dung email, không bao giờ vào log.
+ * chuỗi đưa vào HTML qua `escapeHtml`. Mã QR vé và link chứa token chỉ nằm trong nội dung email, không bao
+ * giờ vào log.
  */
 
 const BODY_STYLE =
@@ -27,44 +27,92 @@ ${content}
 </html>`;
 }
 
-/** Một Vé trong email Vé: "Vé k/N · {Hạng vé}" và link chia sẻ của Vé (`{WEB_ORIGIN}/xem-ve#<token>`). */
+/** Một Vé trong email Vé: "Vé k/N", Hạng vé và ảnh PNG của Mã QR vé (nhúng trong thư). */
 export interface TicketEmailLine {
   seq: number;
   count: number;
   ticketTypeName: string;
-  link: string;
+  /** Ảnh PNG của Mã QR vé. */
+  qrPng: Buffer;
 }
+
+/** `cid` của ảnh Mã QR vé thứ `seq` trong email Vé. */
+export const ticketQrCid = (seq: number): string => `ve-${seq}@tickee`;
 
 export interface TicketsEmailInput {
   eventName: string;
   startsAt: Date;
   venue: string | null;
   orderCode: string;
+  /** Họ tên Người mua đã chụp trên Đơn. */
+  buyerName: string;
   tickets: readonly TicketEmailLine[];
-  /** Trang Đơn của web (`{WEB_ORIGIN}/orders/:code`, cần đăng nhập). */
-  orderLink: string;
-  /** Trang "Vé của tôi" của web (`{WEB_ORIGIN}/tickets`, cần đăng nhập, Story 3.9). */
-  myTicketsLink: string;
+}
+
+/** Câu hướng dẫn của email Vé. */
+export const TICKETS_EMAIL_HOW_TO = 'Đưa Mã QR vé cho nhân viên soát vé ở cổng. Mỗi mã dùng cho một lượt vào.';
+/** Lời dặn cuối email Vé. */
+export const TICKETS_EMAIL_KEEP = 'Hãy giữ email này: Mã QR vé chỉ có ở đây. Đừng chuyển tiếp email cho người bạn không muốn trao Vé.';
+
+/** Nền tối của khối Sự kiện và nhãn Vé (màu `stage` của Tickee), coral của thương hiệu. */
+const STAGE = '#1C1416';
+const CORAL = '#FF4D6A';
+const INK = '#1C1917';
+const MUTED = '#5C5552';
+const LINE = '#EFE8E7';
+const FONT = "'Be Vietnam Pro',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif";
+
+/** Một dòng "nhãn — giá trị" trong khối Sự kiện (bảng: bố cục an toàn với mọi ứng dụng email). */
+const stageRow = (label: string, value: string): string =>
+  `              <tr><td style="padding:6px 0;font-size:13px;color:#C9BDBF;vertical-align:top;width:92px">${escapeHtml(label)}</td><td style="padding:6px 0;font-size:15px;font-weight:600;color:#FFF7F8;vertical-align:top">${escapeHtml(value)}</td></tr>`;
+
+/** Một Vé: nhãn "VÉ k/N", Hạng vé, Mã QR vé trên nền trắng, rồi mã Đơn. */
+function ticketBlock(t: TicketEmailLine, orderCode: string): string {
+  const position = `Vé ${t.seq}/${t.count}`;
+  return `        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 16px;border:1px solid ${LINE};border-radius:16px;border-collapse:separate;background:#FFFFFF">
+          <tr>
+            <td style="padding:20px 20px 0;text-align:center">
+              <span style="display:inline-block;padding:4px 12px;border-radius:999px;background:${STAGE};color:#FFF7F8;font-size:12px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase">${escapeHtml(position)}</span>
+              <p style="margin:10px 0 0;font-size:18px;line-height:1.3;font-weight:700;color:${INK}">${escapeHtml(t.ticketTypeName)}</p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:16px 20px;text-align:center">
+              <img src="cid:${ticketQrCid(t.seq)}" width="240" height="240" alt="Mã QR của ${escapeHtml(`${position} · ${t.ticketTypeName}`)}" style="display:block;margin:0 auto;width:240px;max-width:100%;height:auto;background:#FFFFFF;border-radius:8px">
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:12px 20px 16px;border-top:1px dashed ${LINE};text-align:center;font-size:12px;color:${MUTED}">
+              Mã Đơn <span style="font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace;font-size:13px;font-weight:700;color:${INK};letter-spacing:0.04em">${escapeHtml(orderCode)}</span>
+            </td>
+          </tr>
+        </table>`;
 }
 
 /**
- * Email Vé gửi tới email Người mua đã chụp trên Đơn: tên Sự kiện, giờ bắt đầu (giờ Việt Nam), địa điểm (nếu có), mã
- * Đơn, mỗi Vé một dòng "Vé k/N · {Hạng vé}" kèm link chia sẻ, link về Trang Đơn và link "Vé của tôi" (Story 3.9).
+ * Email Vé gửi tới email Người mua đã chụp trên Đơn. Người mua chỉ xem Mã QR vé trong email này: không có link nào (link
+ * chia sẻ Vé, Trang Đơn). Bố cục: tên thương hiệu, lời chào, khối Sự kiện nền tối (tên, thời gian giờ Việt
+ * Nam, địa điểm nếu có, họ tên Người mua), mỗi Vé một thẻ ("Vé k/N", Hạng vé, ảnh Mã QR vé nhúng trong thư, mã Đơn), rồi
+ * hướng dẫn. Bản text không hiện được ảnh: nêu thông tin Vé và nhắc mở email ở dạng có hình.
  */
 export function buildTicketsEmail(input: TicketsEmailInput): Omit<EmailMessage, 'to'> {
-  const { eventName, startsAt, venue, orderCode, tickets, orderLink, myTicketsLink } = input;
+  const { eventName, startsAt, venue, orderCode, buyerName, tickets } = input;
+  const inlineImages: EmailInlineImage[] = tickets.map((t) => ({
+    cid: ticketQrCid(t.seq),
+    filename: `ve-${t.seq}.png`,
+    contentType: 'image/png',
+    content: t.qrPng,
+  }));
   const time = `${formatVnDateTime(startsAt)} (giờ Việt Nam)`;
   const label = (t: TicketEmailLine) => `Vé ${t.seq}/${t.count} · ${t.ticketTypeName}`;
-  const details = [`Thời gian: ${time}`, ...(venue ? [`Địa điểm: ${venue}`] : []), `Mã Đơn: ${orderCode}`];
-  const howTo =
-    'Mỗi Vé có một link riêng mở Mã QR vé để vào cổng. Gửi đúng link cho từng người đi cùng: ai có link là dùng được Vé đó.';
+  const details = [
+    `Thời gian: ${time}`,
+    ...(venue ? [`Địa điểm: ${venue}`] : []),
+    `Người mua: ${buyerName}`,
+    `Mã Đơn: ${orderCode}`,
+  ];
+  const yours = tickets.length === 1 ? 'Vé của bạn' : `${tickets.length} Vé của bạn`;
 
-  const ticketItems = tickets
-    .map(
-      (t) =>
-        `        <li style="margin:0 0 12px"><a href="${escapeHtml(t.link)}" style="font-size:15px;font-weight:700;color:#1C1917">${escapeHtml(label(t))}</a><br><span style="font-size:13px;color:#5C5552;word-break:break-all">${escapeHtml(t.link)}</span></li>`,
-    )
-    .join('\n');
   return {
     subject: `Vé của bạn · ${eventName}`,
     text: [
@@ -72,21 +120,62 @@ export function buildTicketsEmail(input: TicketsEmailInput): Omit<EmailMessage, 
       '',
       ...details,
       '',
-      howTo,
+      ...tickets.map(label),
       '',
-      ...tickets.flatMap((t) => [label(t), t.link]),
-      '',
-      `Xem Đơn của bạn: ${orderLink}`,
-      `Mọi Vé của bạn ở Vé của tôi: ${myTicketsLink}`,
+      'Mã QR vé là hình ảnh trong email này: hãy mở email ở dạng có hình (HTML) để thấy mã.',
+      TICKETS_EMAIL_HOW_TO,
+      TICKETS_EMAIL_KEEP,
     ].join('\n'),
-    html: page(`      <p style="${P_STYLE}">Vé của bạn cho <strong>${escapeHtml(eventName)}</strong> đã sẵn sàng.</p>
-      <p style="${P_STYLE}">${details.map(escapeHtml).join('<br>')}</p>
-      <p style="${P_STYLE}">${escapeHtml(howTo)}</p>
-      <ul style="margin:0 0 16px;padding:0;list-style:none">
-${ticketItems}
-      </ul>
-      <p style="${MUTED_STYLE}">Xem Đơn của bạn: <a href="${escapeHtml(orderLink)}" style="color:#1C1917">${escapeHtml(orderLink)}</a></p>
-      <p style="${MUTED_STYLE}">Mọi Vé của bạn ở Vé của tôi: <a href="${escapeHtml(myTicketsLink)}" style="color:#1C1917">${escapeHtml(myTicketsLink)}</a></p>`),
+    inlineImages,
+    html: `<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light only">
+  </head>
+  <body style="margin:0;padding:24px 12px;background:#F7F3F2;font-family:${FONT};color:${INK}">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;margin:0 auto">
+      <tr>
+        <td style="padding:0 4px 16px;font-size:18px;font-weight:800;letter-spacing:-0.01em;color:${INK}">
+          <span style="display:inline-block;width:10px;height:10px;margin-right:8px;background:${CORAL};transform:rotate(45deg);border-radius:2px"></span>tickee
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:0 4px 16px">
+          <p style="margin:0 0 4px;font-size:24px;line-height:1.25;font-weight:800;color:${INK}">Vé của bạn đã sẵn sàng</p>
+          <p style="margin:0;font-size:15px;line-height:1.5;color:${MUTED}">Chào ${escapeHtml(buyerName)}, đây là ${yours} cho Sự kiện dưới đây.</p>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:0 0 16px">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${STAGE};border-radius:16px;border-collapse:separate">
+            <tr>
+              <td style="padding:20px">
+                <p style="margin:0 0 4px;font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:${CORAL}">Sự kiện</p>
+                <p style="margin:0 0 12px;font-size:20px;line-height:1.3;font-weight:800;color:#FFF7F8">${escapeHtml(eventName)}</p>
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #2A2023">
+${[stageRow('Thời gian', time), ...(venue ? [stageRow('Địa điểm', venue)] : []), stageRow('Người mua', buyerName)].join('\n')}
+                </table>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+      <tr>
+        <td>
+${tickets.map((t) => ticketBlock(t, orderCode)).join('\n')}
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:4px 4px 0">
+          <p style="margin:0 0 8px;font-size:14px;line-height:1.5;color:${INK}">${escapeHtml(TICKETS_EMAIL_HOW_TO)}</p>
+          <p style="margin:0;font-size:13px;line-height:1.5;color:${MUTED}">${escapeHtml(TICKETS_EMAIL_KEEP)}</p>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`,
   };
 }
 
@@ -236,8 +325,6 @@ export interface EventChangeEmailInput {
   startsAt: Date;
   endsAt: Date;
   venue: string | null;
-  /** Trang "Vé của tôi" của web (`{WEB_ORIGIN}/tickets`, cần đăng nhập, Story 3.9). */
-  myTicketsLink: string;
   organizer: OrganizerContactLine;
 }
 
@@ -249,24 +336,22 @@ export const VENUE_NOT_ANNOUNCED = 'BTC chưa công bố địa điểm';
 /**
  * Email báo Người mua khi Sự kiện đổi giờ hoặc địa điểm (Story 3.10, mẫu A của Mason: chỉ thông tin mới, không "trước →
  * sau"), theo thứ tự: BTC vừa cập nhật; thời gian hiện tại (khoảng giờ, giờ Việt Nam); địa điểm hiện tại (trống → "BTC
- * chưa công bố địa điểm"); Vé vẫn dùng được; link "Vé của tôi"; kênh liên hệ BTC.
+ * chưa công bố địa điểm"); Vé vẫn dùng được; kênh liên hệ BTC. Không có link nào.
  */
 export function buildEventChangeEmail(input: EventChangeEmailInput): Omit<EmailMessage, 'to'> {
-  const { eventName, startsAt, endsAt, venue, myTicketsLink, organizer } = input;
+  const { eventName, startsAt, endsAt, venue, organizer } = input;
   const intro = `BTC ${organizer.name} vừa cập nhật thời gian hoặc địa điểm của ${eventName}.`;
   const details = [
     `Thời gian: ${formatEventTimeRange(startsAt.toISOString(), endsAt.toISOString())} (giờ Việt Nam)`,
     `Địa điểm: ${venue ?? VENUE_NOT_ANNOUNCED}`,
   ];
-  const myTickets = `Vé của tôi: ${myTicketsLink}`;
   const contact = organizerContactLines(organizer);
   return {
     subject: `Sự kiện đổi giờ hoặc địa điểm · ${eventName}`,
-    text: [intro, '', ...details, '', EVENT_CHANGE_TICKETS_VALID, '', myTickets, '', ...contact].join('\n'),
+    text: [intro, '', ...details, '', EVENT_CHANGE_TICKETS_VALID, '', ...contact].join('\n'),
     html: page(`      <p style="${P_STYLE}">BTC ${escapeHtml(organizer.name)} vừa cập nhật thời gian hoặc địa điểm của <strong>${escapeHtml(eventName)}</strong>.</p>
       <p style="${P_STYLE}">${details.map(escapeHtml).join('<br>')}</p>
       <p style="${P_STYLE}">${escapeHtml(EVENT_CHANGE_TICKETS_VALID)}</p>
-      <p style="${P_STYLE}">Vé của tôi: <a href="${escapeHtml(myTicketsLink)}" style="color:#1C1917">${escapeHtml(myTicketsLink)}</a></p>
       <p style="${MUTED_STYLE}">${contact.map(escapeHtml).join('<br>')}</p>`),
   };
 }

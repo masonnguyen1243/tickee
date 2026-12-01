@@ -182,7 +182,7 @@ async function place(
     buyer,
     sale.event.slug,
     orderBody(items, {
-      buyer: { name: options.name ?? 'Nguyễn Văn Minh', phone: options.phone ?? '0912 345 678' },
+      buyer: { name: options.name ?? 'Nguyễn Văn Minh', phone: options.phone ?? '0912 345 678', gender: 'male', age: 30 },
       answers: options.answers ?? {},
     }),
   );

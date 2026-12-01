@@ -38,8 +38,6 @@ export const StatusNoticeCode = {
    * thông báo, `data = { eventId, eventName, reason }`, `version` = lúc khóa (ISO).
    */
   EVENT_LOCKED: 'EVENT_LOCKED',
-  /** Quản trị Tingee đã thu hồi Closed Beta: Hạng vé có phí Tạm ngừng bán (danger, chặn bán, không đóng được). */
-  CLOSED_BETA_REVOKED: 'CLOSED_BETA_REVOKED',
   /**
    * Dịch vụ thanh toán của BTC bị ngắt vì hết Token (`payment_service_reason` `token`, Story 4.2): mọi Hạng vé có phí
    * Tạm ngừng bán (danger, chặn bán, không đóng được). `data.tingeePortalUrl`: portal Tingee để mua thêm Token.
@@ -68,8 +66,6 @@ export const StatusNoticeCode = {
    * không đóng được).
    */
   PAYMENT_SERVICE_SUSPENDED_TINGEE_DISABLED: 'PAYMENT_SERVICE_SUSPENDED_TINGEE_DISABLED',
-  /** BTC chưa được duyệt Closed Beta (warning, không đóng được). */
-  CLOSED_BETA_PENDING: 'CLOSED_BETA_PENDING',
   /**
    * BTC chưa có tài khoản nhận tiền hiện hành (chưa kết nối Tingee, đã kết nối nhưng chưa chọn tài khoản, hoặc đã hủy
    * liên kết hết): chưa bán được Vé có phí (danger, chặn bán, không đóng được).
@@ -95,9 +91,8 @@ export type StatusNoticeCode = (typeof StatusNoticeCode)[keyof typeof StatusNoti
 export const statusNoticeCodeSchema = z.enum(StatusNoticeCode);
 
 /**
- * Thứ tự ưu tiên (cao → thấp, EXPERIENCE › Thứ tự ưu tiên `status-banner`): 1 Bị khóa · 2 Đã hủy · 3 Closed Beta bị
- * thu hồi · 4 Token chạm hạn mức / Key Tingee không còn dùng được · 5 Chưa liên kết tài khoản nhận tiền · 6 Chờ duyệt
- * Closed Beta · 7 Ẩn/Tạm ngừng bán · 8 Mất quyền Google Sheets · 9 Token dưới ngưỡng · 10 Đã kết thúc. Mã mới chèn đúng
+ * Thứ tự ưu tiên (cao → thấp, EXPERIENCE › Thứ tự ưu tiên `status-banner`): 1 Bị khóa · 2 Đã hủy · 4 Token chạm
+ * hạn mức / Key Tingee không còn dùng được · 5 Chưa liên kết tài khoản nhận tiền · 7 Ẩn/Tạm ngừng bán · 8 Mất quyền Google Sheets · 9 Token dưới ngưỡng · 10 Đã kết thúc. Mã mới chèn đúng
  * vị trí của nó.
  */
 export const STATUS_NOTICE_PRIORITY: readonly StatusNoticeCode[] = [
@@ -105,7 +100,6 @@ export const STATUS_NOTICE_PRIORITY: readonly StatusNoticeCode[] = [
   StatusNoticeCode.ORGANIZATION_LOCKED,
   StatusNoticeCode.EVENT_LOCKED,
   // Bậc 2 "Đã hủy" không đi qua `notices` (banner của Story 7.1 ở trang Sự kiện).
-  StatusNoticeCode.CLOSED_BETA_REVOKED,
   // Bậc 4: một BTC chỉ có tối đa một trong năm mã (mỗi lý do ngắt một mã).
   StatusNoticeCode.PAYMENT_SERVICE_SUSPENDED_TOKEN,
   StatusNoticeCode.PAYMENT_SERVICE_SUSPENDED_CREDENTIAL_INVALID,
@@ -113,7 +107,6 @@ export const STATUS_NOTICE_PRIORITY: readonly StatusNoticeCode[] = [
   StatusNoticeCode.PAYMENT_SERVICE_SUSPENDED_PAYOUT_ACCOUNT_NOT_ALLOWED,
   StatusNoticeCode.PAYMENT_SERVICE_SUSPENDED_TINGEE_DISABLED,
   StatusNoticeCode.PAYOUT_ACCOUNT_NOT_LINKED,
-  StatusNoticeCode.CLOSED_BETA_PENDING,
   // Bậc 8 (Story 6.6): nhiều kết nối `auth_revoked` thì giữ thứ tự api trả (lúc mất quyền tăng dần).
   StatusNoticeCode.SHEETS_AUTH_REVOKED,
   // Bậc 9 (Story 4.5-b).
@@ -175,7 +168,7 @@ export const statusNoticesApiPath = (organizationId: string): string =>
  * (`org_status_changed`, và `org_review_items_changed` khi vai có `review_queue.handle`, Story 4.3) cùng `resync`. Web
  * tải lại `notices` (dải banner), tổng quan Tài khoản nhận tiền, badge và hàng Cần xử lý. Với `org_status_changed`: cờ
  * dịch vụ thanh toán (bật, đổi lý do, tắt), cảnh báo Token (vượt ngưỡng, về trên ngưỡng, Owner tắt cảnh báo; Story
- * 4.5-b), duyệt/thu hồi Closed Beta, liên kết/hủy liên kết/đặt mặc định tài khoản nhận tiền, đổi key Tingee và khóa/mở
+ * 4.5-b), liên kết/hủy liên kết/đặt mặc định tài khoản nhận tiền, đổi key Tingee và khóa/mở
  * khóa Sự kiện hoặc BTC (Story 7.4) đều phát.
  */
 export const organizationLiveApiPath = (organizationId: string): string =>

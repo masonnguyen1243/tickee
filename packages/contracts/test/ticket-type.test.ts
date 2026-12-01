@@ -97,7 +97,7 @@ describe('PaidTicketTypeNotAllowedDetails', () => {
   it('unmet là mã điều kiện mở bán; mã lạ bị từ chối', () => {
     expect(ErrorCode.PAID_TICKET_TYPE_NOT_ALLOWED).toBe('PAID_TICKET_TYPE_NOT_ALLOWED');
     expect(ErrorCode.LAST_TICKET_TYPE).toBe('LAST_TICKET_TYPE');
-    const unmet = ['CLOSED_BETA_APPROVED', 'PAYOUT_ACCOUNT_LINKED'];
+    const unmet = ['PAYOUT_ACCOUNT_LINKED', 'PAID_PRICE_MINIMUM'];
     expect(PaidTicketTypeNotAllowedDetails.parse({ unmet })).toEqual({ unmet });
     expect(PaidTicketTypeNotAllowedDetails.safeParse({ unmet: ['LẠ'] }).success).toBe(false);
   });

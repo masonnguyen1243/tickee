@@ -2,7 +2,6 @@ import { EventDetail, EventSaleStatusList, ErrorResponse, Role, TicketTypeDetail
 import { sql } from 'drizzle-orm';
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { signUpPlatformAdmin } from '../admin/platform-admin.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 
 /*
@@ -12,7 +11,6 @@ import { createHarness, signUp, type Harness } from '../identity/harness.js';
 
 let h: Harness;
 let owner: Awaited<ReturnType<typeof signUp>>;
-let platformAdmin: Awaited<ReturnType<typeof signUpPlatformAdmin>>;
 let orgId: string;
 
 const draft = {
@@ -25,7 +23,6 @@ const draft = {
 beforeAll(async () => {
   h = await createHarness();
   owner = await signUp(h);
-  platformAdmin = await signUpPlatformAdmin(h);
 });
 beforeEach(async () => {
   orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'CLB Chạy Bộ' }).expect(201)).body
@@ -59,12 +56,8 @@ async function publish(eventId: string): Promise<void> {
   await h.http.post(`${eventsPath()}/${eventId}/publish`).set('cookie', owner.cookie).expect(200);
 }
 
-/** BTC đủ điều kiện bán Vé có phí: duyệt Closed Beta và có tài khoản nhận tiền. */
+/** BTC đủ điều kiện bán Vé có phí: có tài khoản nhận tiền. */
 async function allowPaidSales(): Promise<void> {
-  await h.http
-    .post(`/v1/admin/organizations/${orgId}/closed-beta/approve`)
-    .set('cookie', platformAdmin.cookie)
-    .expect(204);
   const credential = await h.db.orm.execute<{ id: string }>(sql`
     INSERT INTO tingee_credentials (organization_id, client_id, secret_token_ciphertext, created_by)
     VALUES (${orgId}, 'tg-client-test', 'v1:AAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAA.AAAA', ${owner.userId})
@@ -155,27 +148,17 @@ describe('GET /v1/orgs/:orgId/event-sale-status', () => {
     },
   );
 
-  it('Closed Beta bị thu hồi (thiếu điều kiện bán Vé có phí): chỉ có phí → paused, partial false; có 0đ → partial true', async () => {
+  it('hủy hết tài khoản nhận tiền (thiếu điều kiện bán Vé có phí): chỉ có phí → paused, partial false; có 0đ → partial true', async () => {
     await allowPaidSales();
     const paidOnly = await eventOnSale([100_000]);
     const mixed = await eventOnSale([100_000, 0]);
-    await h.http
-      .post(`/v1/admin/organizations/${orgId}/closed-beta/revoke`)
-      .set('cookie', platformAdmin.cookie)
-      .expect(204);
+    expect(await statusOf(paidOnly.id)).toEqual({ eventId: paidOnly.id, reason: null, partial: false });
+    await h.db.orm.execute(sql`UPDATE payout_accounts SET retired_at = now() WHERE organization_id = ${orgId}`);
     const { events } = await saleStatus();
     expect(events).toEqual([
       { eventId: mixed.id, reason: 'paused', partial: true },
       { eventId: paidOnly.id, reason: 'paused', partial: false },
     ]);
-  });
-
-  it('hủy hết tài khoản nhận tiền (thiếu điều kiện bán Vé có phí): chỉ có phí → paused, partial false', async () => {
-    await allowPaidSales();
-    const event = await eventOnSale([100_000]);
-    expect(await statusOf(event.id)).toEqual({ eventId: event.id, reason: null, partial: false });
-    await h.db.orm.execute(sql`UPDATE payout_accounts SET retired_at = now() WHERE organization_id = ${orgId}`);
-    expect(await statusOf(event.id)).toEqual({ eventId: event.id, reason: 'paused', partial: false });
   });
 
   it('thiếu chính sách hoàn vé: mọi Hạng vé paused kể cả 0đ → partial false', async () => {

@@ -36,8 +36,8 @@ type OrderPaymentProps = {
   notice?: ReactNode;
 };
 
-/** Dòng mất mạng (Story 3.7, copy chốt ở 3.9 khi đã có email Vé và "Vé của tôi"). */
-export const OFFLINE_TEXT = 'Mất kết nối — vé vẫn được gửi qua email và Vé của tôi.';
+/** Dòng mất mạng (Story 3.7). */
+export const OFFLINE_TEXT = 'Mất kết nối — vé vẫn được gửi qua email.';
 
 /** Chính sách hoàn vé của Đơn (bản chụp lúc đặt) trong `Sheet` từ dưới lên: đọc mà không rời Trang Đơn. */
 function RefundPolicySheet({ policy }: { policy: string }) {
@@ -110,7 +110,6 @@ export function OrderPayment({ order, payment, receivedAt, longWait, offline, no
     window.location.assign(checkoutUrl);
   };
 
-  // Xử lý kết quả trên `useMutation` (không trong `mutate(…, {})`): lần gọi lại sau 2FA cũng chạy các callback này.
   // Hủy lần hỏi lại định kỳ đang bay: nó bắt đầu trước khi có link nên kết quả (chưa có link) không được ghi đè lên
   // kết quả của "Thử lại".
   const retry = useMutation({

@@ -197,7 +197,7 @@ export async function ticketEventById(db: DbExecutor, eventId: string): Promise<
 }
 
 /**
- * Bản batch của `ticketEventById` (Story 3.9, "Vé của tôi"): một truy vấn cho mọi Sự kiện theo danh sách id, `ended` theo
+ * Bản batch của `ticketEventById`: một truy vấn cho mọi Sự kiện theo danh sách id, `ended` theo
  * đồng hồ DB như bản lẻ (AD-14; trong một transaction thì mọi dòng cùng một `now()`). Id sai dạng, trùng hay không có
  * thì không có trong kết quả. Danh sách rỗng → không chạm DB.
  */

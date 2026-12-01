@@ -2,14 +2,13 @@ import { Inject, Injectable, Logger, type OnApplicationBootstrap } from '@nestjs
 import {
   BuyerEmailKind,
   JobQueue,
-  MY_TICKETS_PATH,
   OrderCancelReason,
   orderPath,
   OrderStatus,
   SendBuyerEmailPayload,
-  sharedTicketUrl,
 } from '@tickee/contracts';
 import { eq } from 'drizzle-orm';
+import QRCode from 'qrcode';
 import type { PgBoss } from 'pg-boss';
 import { DATABASE, type Database, type Tx } from '../../platform/db/index.js';
 import { EMAIL_TRANSPORT, type EmailMessage, type EmailTransport } from '../../platform/email/index.js';
@@ -88,6 +87,13 @@ export interface BuyerEmailSender {
 
 export type BuyerEmailResult = 'sent' | 'skipped';
 
+/**
+ * Ảnh PNG của Mã QR vé cho email Vé: cùng chuỗi mà Trang Đơn và link chia sẻ vẽ thành QR. 440px (hiện 220px, đủ nét
+ * trên màn hình mật độ cao), viền trắng 4 ô, mức sửa lỗi M.
+ */
+export const ticketQrPng = (qr: string): Promise<Buffer> =>
+  QRCode.toBuffer(qr, { type: 'png', width: 440, margin: 4, errorCorrectionLevel: 'M' });
+
 /** Đơn của job: chỉ phần email cần. `buyer_email` là bản chụp lúc đặt. */
 async function orderOf(db: Database, orderId: string) {
   const [order] = await db.orm
@@ -99,6 +105,7 @@ async function orderOf(db: Database, orderId: string) {
       paidAt: orders.paidAt,
       paidAmount: orders.paidAmount,
       buyerEmail: orders.buyerEmail,
+      buyerName: orders.buyerName,
       eventId: orders.eventId,
       organizationId: orders.organizationId,
     })
@@ -141,14 +148,15 @@ async function messageOf(
           startsAt: event.startsAt,
           venue: event.venue,
           orderCode: order.code,
-          tickets: tickets.map((t) => ({
-            seq: t.seq,
-            count: t.count,
-            ticketTypeName: t.ticketTypeName,
-            link: sharedTicketUrl(webOrigin, t.shareToken),
-          })),
-          orderLink: `${webOrigin.replace(/\/+$/, '')}${orderPath(order.code)}`,
-          myTicketsLink: `${webOrigin.replace(/\/+$/, '')}${MY_TICKETS_PATH}`,
+          buyerName: order.buyerName,
+          tickets: await Promise.all(
+            tickets.map(async (t) => ({
+              seq: t.seq,
+              count: t.count,
+              ticketTypeName: t.ticketTypeName,
+              qrPng: await ticketQrPng(t.qr),
+            })),
+          ),
         }),
       };
     }

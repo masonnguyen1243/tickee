@@ -17,11 +17,12 @@ const labels = (role: 'owner' | 'admin', placement: 'sidebar' | 'tab' | 'sheet')
   visibleSections(role, placement).map((s) => s.label);
 
 describe('điều hướng cấp BTC (UX-DR34)', () => {
-  it('sidebar: Owner đủ 6 mục theo thứ tự UX', () => {
+  it('sidebar: Owner đủ 7 mục theo thứ tự UX', () => {
     expect(labels('owner', 'sidebar')).toEqual([
+      'Tổng quan',
       'Sự kiện',
+      'Đơn hàng',
       'Cần xử lý',
-      'Token',
       'Thành viên',
       'Tài khoản nhận tiền',
       'Cài đặt',
@@ -29,14 +30,20 @@ describe('điều hướng cấp BTC (UX-DR34)', () => {
   });
 
   it('Admin bị ẩn Thành viên và Tài khoản nhận tiền ở sidebar và Sheet', () => {
-    expect(labels('admin', 'sidebar')).toEqual(['Sự kiện', 'Cần xử lý', 'Token', 'Cài đặt']);
-    expect(labels('admin', 'sheet')).toEqual(['Token', 'Cài đặt']);
+    expect(labels('admin', 'sidebar')).toEqual(['Tổng quan', 'Sự kiện', 'Đơn hàng', 'Cần xử lý', 'Cài đặt']);
+    expect(labels('admin', 'sheet')).toEqual(['Tổng quan', 'Đơn hàng', 'Cài đặt']);
   });
 
   it('tab bar: Sự kiện · Cần xử lý · Quét vé; Sheet "Thêm": các mục còn lại', () => {
     expect(labels('owner', 'tab')).toEqual(['Sự kiện', 'Cần xử lý', 'Quét vé']);
     expect(labels('admin', 'tab')).toEqual(['Sự kiện', 'Cần xử lý', 'Quét vé']);
-    expect(labels('owner', 'sheet')).toEqual(['Token', 'Thành viên', 'Tài khoản nhận tiền', 'Cài đặt']);
+    expect(labels('owner', 'sheet')).toEqual([
+      'Tổng quan',
+      'Đơn hàng',
+      'Thành viên',
+      'Tài khoản nhận tiền',
+      'Cài đặt',
+    ]);
   });
 
   it('mục chỉ dành cho Owner suy ra từ ma trận quyền, không viết tay', () => {
@@ -54,14 +61,16 @@ describe('điều hướng cấp BTC (UX-DR34)', () => {
     [`/btc/${ORG}/`, 'events'],
     [`/btc/${ORG}/su-kien/tao`, 'events'],
     [`/btc/${ORG}/can-xu-ly`, 'review-queue'],
-    [`/btc/${ORG}/token`, 'token'],
+    [`/btc/${ORG}/tong-quan`, 'dashboard'],
+    [`/btc/${ORG}/don-hang`, 'orders'],
     [`/btc/${ORG}/thanh-vien`, 'members'],
     [`/btc/${ORG}/tai-khoan-nhan-tien`, 'payout-account'],
     [`/btc/${ORG}/cai-dat`, 'settings'],
     [`/btc/${ORG}/quet-ve`, 'scan'],
-    [`/btc/${ORG}/token/lich-su`, 'token'],
+    [`/btc/${ORG}/don-hang/chi-tiet`, 'orders'],
     [`/btc/${ORG}/khong-co`, null],
-    [`/btc/${ORG}/tokens`, null],
+    [`/btc/${ORG}/token`, null],
+    [`/btc/${ORG}/don-hangs`, null],
     [`/btc/${ORG}x`, null],
     ['/tao-btc', null],
   ])('mục đang chọn của %s là %s', (pathname, expected) => {

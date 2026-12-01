@@ -4,7 +4,7 @@ import {
   DEAD_LETTERS_KEY,
   deadLetterJob,
   mockAdminApi,
-  queueKey,
+  SUSPENDED_KEY,
   requeueKey,
   type DeadLetterJob,
   type Gate,
@@ -65,8 +65,8 @@ async function openDeadLetters(
   }: { deadLetters?: DeadLetterJob[]; gate?: Gate; handlers?: Record<string, Handler> } = {},
 ) {
   await page.setViewportSize(DESKTOP);
-  await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED, true) });
-  const calls = await mockAdminApi(page, [], { deadLetters, gate, handlers });
+  await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED) });
+  const calls = await mockAdminApi(page, { deadLetters, gate, handlers });
   await page.goto('/admin');
   await tab(page).click();
   await expect(tab(page)).toHaveAttribute('aria-selected', 'true');
@@ -128,7 +128,7 @@ test('bảng job theo thứ tự api: queue gốc, id job, lúc vào dead-letter
   // Không bị cắt: không có câu "Đang hiện …".
   await expect(page.getByText(/^Đang hiện/)).toHaveCount(0);
   // Tab Dead-letter chỉ tải khi được mở.
-  expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([queueKey('pending'), DEAD_LETTERS_KEY]);
+  expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([SUSPENDED_KEY, DEAD_LETTERS_KEY]);
 });
 
 test('Requeue: Dialog nêu queue gốc và cảnh báo chạy lại; Hủy không gọi api; xác nhận → POST requeue, toast, tải lại, hàng rời bảng', async ({
@@ -234,39 +234,6 @@ test('quá 200 job: bảng 200 job mới nhất kèm "Đang hiện 200/{total} j
   await openDeadLetters(page, { deadLetters: many });
   await expect(page.getByText('Đang hiện 200/201 job mới nhất')).toBeVisible();
   await expect(rows(page)).toHaveCount(200);
-});
-
-test('chưa qua lớp hai khi Requeue → dialog "Xác thực hai lớp"; nhập mã xong lần Requeue tự chạy tiếp', async ({
-  page,
-}) => {
-  let steppedUp = false;
-  await page.setViewportSize(DESKTOP);
-  const identityCalls = await mockIdentityApi(page, {
-    'GET /identity/me': () => me(CONSENTED, true),
-    'POST /identity/totp/step-up': () => ({ status: 200, body: { stepUpAt: '2026-11-17T03:00:00.000Z' } }),
-  });
-  const calls = await mockAdminApi(page, [], {
-    deadLetters: seed(),
-    gate: (request) =>
-      !steppedUp && request.method() === 'POST' ? apiError(403, 'TOTP_REQUIRED', { reason: 'step_up' }) : undefined,
-  });
-  await page.goto('/admin');
-  await tab(page).click();
-  await requeueButton(page, EMAIL_JOB_ID).click();
-  await requeueDialog(page, EMAIL_QUEUE).getByRole('button', { name: 'Requeue' }).click();
-  const stepUp = page.getByRole('dialog', { name: 'Xác thực hai lớp' });
-  await expect(stepUp).toBeVisible();
-  steppedUp = true;
-  await stepUp.getByRole('group', { name: /Mã 6 số/ }).locator('input').first().fill('123456');
-  await expect(stepUp).toBeHidden();
-  await expect(page.getByText(`Đã requeue job vào ${EMAIL_QUEUE}.`)).toBeVisible();
-  await expect(requeueDialog(page, EMAIL_QUEUE)).toBeHidden();
-  await expect(rows(page)).toHaveCount(1);
-  expect(posts(calls)).toEqual([
-    `/admin/dead-letters/${EMAIL_JOB_ID}/requeue`,
-    `/admin/dead-letters/${EMAIL_JOB_ID}/requeue`,
-  ]);
-  expect(identityCalls.filter((c) => c.path === '/identity/totp/step-up')).toHaveLength(1);
 });
 
 test('không có cờ (FORBIDDEN_ROLE) ở tab này → empty-state không quyền', async ({ page }) => {

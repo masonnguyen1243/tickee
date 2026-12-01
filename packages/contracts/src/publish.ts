@@ -6,7 +6,7 @@ import { z } from 'zod';
 
 /**
  * Mã điều kiện mở bán, theo thứ tự trả về. Bốn mã đầu luôn có; ba mã sau chỉ có khi Sự kiện có ít nhất một Hạng vé giá
- * > 0 (Sự kiện miễn phí không cần Closed Beta, tài khoản nhận tiền hay sàn giá). Web chỉ ánh xạ mã sang câu và lối
+ * > 0 (Sự kiện miễn phí không cần tài khoản nhận tiền hay sàn giá). Web chỉ ánh xạ mã sang câu và lối
  * sửa; luật nằm ở server (`event.publishReadiness`).
  */
 export const PublishConditionCode = {
@@ -18,8 +18,6 @@ export const PublishConditionCode = {
   EVENT_NOT_ENDED: 'EVENT_NOT_ENDED',
   /** BTC không bị khóa (Epic 7; trước đó luôn đạt). */
   ORGANIZATION_NOT_LOCKED: 'ORGANIZATION_NOT_LOCKED',
-  /** Chỉ Sự kiện có phí: BTC đã được duyệt vào Closed Beta. */
-  CLOSED_BETA_APPROVED: 'CLOSED_BETA_APPROVED',
   /** Chỉ Sự kiện có phí: BTC còn ít nhất một tài khoản nhận tiền chưa hủy liên kết. */
   PAYOUT_ACCOUNT_LINKED: 'PAYOUT_ACCOUNT_LINKED',
   /** Chỉ Sự kiện có phí: mọi giá > 0 đều ≥ `MIN_PAID_PRICE`. */

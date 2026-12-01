@@ -28,7 +28,7 @@ import { inventoryOf, type InventoryRow } from './inventory.service.js';
  * `ordering.sellability` (AD-21, Story 2.11-a): nguồn duy nhất cho trạng thái bán. Luật nằm ở một hàm thuần
  * (`saleStatusOf`); trang Sự kiện công khai (`GET /v1/events/:slug/availability`) và tạo Đơn (TX1, Story 3.2, trong `tx`
  * sau khi khóa Sự kiện) cùng đọc dữ liệu qua `sellabilityOf` rồi gọi hàm đó, nên không có hai bộ luật. Luật điều kiện
- * (chính sách hoàn vé, khóa BTC, Closed Beta, tài khoản nhận tiền) lấy từ `event` (`sale-rules.ts`), dùng chung với
+ * (chính sách hoàn vé, khóa BTC, tài khoản nhận tiền) lấy từ `event` (`sale-rules.ts`), dùng chung với
  * `publishReadiness`. Chốt link thanh toán (E3-2, `PaymentLinks`) hỏi phần cấp Sự kiện của cùng luật (`linkBlockOf`,
  * đọc qua `paymentLinkBlock`) trước mọi lời gọi Tingee. Nhãn trạng thái bán trên dashboard BTC (Story 4.2-c) đọc theo lô
  * qua `organizationSaleStatuses` rồi cũng gọi `saleStatusOf` cho từng Sự kiện.
@@ -66,7 +66,7 @@ export interface SaleFacts<T extends SaleTier = SaleTier> {
   event: SaleEvent;
   /** BTC đang bị khóa. */
   orgLocked: boolean;
-  /** BTC đủ điều kiện bán Vé có phí (Closed Beta, tài khoản nhận tiền, dịch vụ thanh toán). Chỉ xét Hạng vé > 0đ. */
+  /** BTC đủ điều kiện bán Vé có phí (tài khoản nhận tiền, dịch vụ thanh toán). Chỉ xét Hạng vé > 0đ. */
   paidOk: boolean;
   /** Hạng vé của Sự kiện, tạo trước đứng trước. */
   tiers: readonly T[];
@@ -123,10 +123,10 @@ export function linkBlockOf(facts: LinkFacts, now: Date): EventSaleReason | null
   return blockingReason(facts.event, facts.orgLocked, now) ?? (facts.paidOk ? null : EventSaleReason.PAUSED);
 }
 
-/** BTC đủ điều kiện bán Vé có phí: Closed Beta đã duyệt, còn tài khoản nhận tiền, dịch vụ thanh toán `active`. */
+/** BTC đủ điều kiện bán Vé có phí: còn tài khoản nhận tiền, dịch vụ thanh toán `active`. */
 async function paidOkOf(db: DbExecutor, scope: Pick<AccessContext, 'organizationId'>): Promise<boolean> {
   const [paid, payment] = await Promise.all([paidSalesAllowed(db, scope), paymentServiceStatus(db, scope)]);
-  return paid.closedBetaApproved && paid.payoutLinked && payment === PaymentServiceStatus.ACTIVE;
+  return paid.payoutLinked && payment === PaymentServiceStatus.ACTIVE;
 }
 
 /** Số vé còn bán được theo tồn kho đã đọc (`capacity − sold − held`, không âm); không có dòng tồn kho → 0. */

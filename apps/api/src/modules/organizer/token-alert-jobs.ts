@@ -2,8 +2,6 @@ import { Inject, Injectable, Logger, type OnApplicationBootstrap } from '@nestjs
 import {
   JobQueue,
   NOTIFICATION_CATALOG,
-  OrganizationSection,
-  organizationSectionPath,
   TOKEN_ALERT_SCAN_CRON,
   TokenReadingStatus,
   type TokenAlertEmailPayload,
@@ -84,7 +82,6 @@ export async function sendTokenAlertEmail(
   const message = buildTokenAlertEmail({
     organizationName: org.name,
     threshold: org.threshold,
-    tokenPageUrl: `${notifier.webOrigin}${organizationSectionPath(payload.organizationId, OrganizationSection.TOKEN)}`,
     tingeePortalUrl: notifier.tingeePortalUrl,
   });
   try {

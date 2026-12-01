@@ -6,7 +6,7 @@ import { createHarness, signUp, type Harness } from '../identity/harness.js';
 
 /*
  * Story 2.10: điều kiện mở bán (`GET …/publish-readiness`) và mở bán (`POST …/publish`) trên Postgres thật. Mỗi test
- * dùng một BTC mới để trạng thái Closed Beta và tài khoản nhận tiền không lẫn giữa các test.
+ * dùng một BTC mới để trạng thái tài khoản nhận tiền không lẫn giữa các test.
  */
 
 let h: Harness;
@@ -23,7 +23,7 @@ const draft = {
   refundPolicy: 'Hoàn 100% trước 7 ngày.',
 };
 const ALWAYS = ['REFUND_POLICY', 'HAS_TICKET_TYPE', 'EVENT_NOT_ENDED', 'ORGANIZATION_NOT_LOCKED'];
-const PAID = ['CLOSED_BETA_APPROVED', 'PAYOUT_ACCOUNT_LINKED', 'PAID_PRICE_MINIMUM'];
+const PAID = ['PAYOUT_ACCOUNT_LINKED', 'PAID_PRICE_MINIMUM'];
 
 beforeAll(async () => {
   h = await createHarness();
@@ -105,17 +105,13 @@ async function insertPayoutAccount(credentialId: string, retired = false): Promi
       ${owner.userId}, ${retired ? new Date() : null})`);
 }
 
-const closedBeta = (action: 'approve' | 'revoke') =>
-  h.http.post(`/v1/admin/organizations/${orgId}/closed-beta/${action}`).set('cookie', platformAdmin.cookie).expect(204);
-
-/** BTC đủ điều kiện bán vé có phí: đã duyệt Closed Beta và có một tài khoản nhận tiền hiện hành. */
+/** BTC đủ điều kiện bán vé có phí: có một tài khoản nhận tiền hiện hành. */
 async function readyForPaid(): Promise<void> {
-  await closedBeta('approve');
   await insertPayoutAccount(await insertCredential());
 }
 
 describe('GET …/publish-readiness', () => {
-  it('miễn phí, đủ: chỉ 4 mã luôn có, đều đạt (BTC chưa duyệt Closed Beta, chưa có tài khoản)', async () => {
+  it('miễn phí, đủ: chỉ 4 mã luôn có, đều đạt (BTC chưa có tài khoản nhận tiền)', async () => {
     const event = await newEvent();
     await addTicketType(event.id, 0);
     expect(await codes(event.id)).toEqual(ALWAYS);
@@ -143,33 +139,29 @@ describe('GET …/publish-readiness', () => {
     expect((await readiness(event.id)).EVENT_NOT_ENDED).toBe(false);
   });
 
-  it('có phí, BTC pending, chưa có tài khoản: thêm 3 mã, Closed Beta và tài khoản chưa đạt, giá đạt', async () => {
+  it('có phí, chưa có tài khoản: thêm 2 mã, tài khoản chưa đạt, giá đạt', async () => {
     const event = await newEvent();
     await addTicketType(event.id, 0);
     await addTicketType(event.id, 100_000);
     expect(await codes(event.id)).toEqual([...ALWAYS, ...PAID]);
-    expect(await readiness(event.id)).toMatchObject({
-      CLOSED_BETA_APPROVED: false,
-      PAYOUT_ACCOUNT_LINKED: false,
-      PAID_PRICE_MINIMUM: true,
-    });
+    expect(await readiness(event.id)).toMatchObject({ PAYOUT_ACCOUNT_LINKED: false, PAID_PRICE_MINIMUM: true });
   });
 
-  it('có phí: duyệt + tài khoản → đạt; thu hồi Closed Beta → CLOSED_BETA_APPROVED chưa đạt', async () => {
+  it('có phí: có tài khoản → mọi mã đạt; hủy liên kết tài khoản → PAYOUT_ACCOUNT_LINKED chưa đạt', async () => {
     const event = await newEvent();
     await addTicketType(event.id, 100_000);
     await readyForPaid();
+    expect(await codes(event.id)).toEqual([...ALWAYS, ...PAID]);
     expect(Object.values(await readiness(event.id)).every(Boolean)).toBe(true);
-    await closedBeta('revoke');
-    expect(await readiness(event.id)).toMatchObject({ CLOSED_BETA_APPROVED: false, PAYOUT_ACCOUNT_LINKED: true });
+    await h.db.orm.execute(sql`UPDATE payout_accounts SET retired_at = now() WHERE organization_id = ${orgId}`);
+    expect(await readiness(event.id)).toMatchObject({ PAYOUT_ACCOUNT_LINKED: false, PAID_PRICE_MINIMUM: true });
   });
 
   it('có phí, mọi tài khoản đã hủy liên kết → PAYOUT_ACCOUNT_LINKED chưa đạt', async () => {
     const event = await newEvent();
     await addTicketType(event.id, 100_000);
-    await closedBeta('approve');
     await insertPayoutAccount(await insertCredential(), true);
-    expect(await readiness(event.id)).toMatchObject({ CLOSED_BETA_APPROVED: true, PAYOUT_ACCOUNT_LINKED: false });
+    expect(await readiness(event.id)).toMatchObject({ PAYOUT_ACCOUNT_LINKED: false });
   });
 
   it('Owner cũng đọc được; id lạ, sai dạng hoặc Sự kiện của BTC khác → 404 EVENT_NOT_FOUND', async () => {
@@ -220,18 +212,16 @@ describe('POST …/publish', () => {
     expect(errorOf((await publish(ended.id).expect(409)).body).details).toEqual({ unmet: ['EVENT_NOT_ENDED'] });
   });
 
-  it('có phí, BTC pending hoặc đã thu hồi → 409 EVENT_NOT_READY; đủ thì mở bán được', async () => {
+  it('có phí, BTC chưa có tài khoản nhận tiền → 409 EVENT_NOT_READY unmet [PAYOUT_ACCOUNT_LINKED], không đổi; đủ thì mở bán được', async () => {
     const event = await newEvent();
     await addTicketType(event.id, 100_000);
-    const pending = await publish(event.id).expect(409);
-    expect(errorOf(pending.body)).toMatchObject({
+    const notLinked = await publish(event.id).expect(409);
+    expect(errorOf(notLinked.body)).toMatchObject({
       code: 'EVENT_NOT_READY',
-      details: { unmet: ['CLOSED_BETA_APPROVED', 'PAYOUT_ACCOUNT_LINKED'] },
+      details: { unmet: ['PAYOUT_ACCOUNT_LINKED'] },
     });
+    expect(await statusOf(event.id)).toBe('draft');
     await readyForPaid();
-    await closedBeta('revoke');
-    expect(errorOf((await publish(event.id).expect(409)).body).details).toEqual({ unmet: ['CLOSED_BETA_APPROVED'] });
-    await closedBeta('approve');
     await publish(event.id).expect(200);
     expect(await statusOf(event.id)).toBe('published');
   });

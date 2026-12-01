@@ -8,7 +8,8 @@ export const PII_COLUMNS = {
   // `account_name`, `account_last4`: tên chủ và 4 số cuối tài khoản nhận tiền (`payout_accounts`).
   organizer: ['contact_phone', 'contact_email', 'email', 'account_name', 'account_last4'],
   // Bản chụp Người mua của Đơn (`orders.buyer_*`) và câu trả lời form (`order_answers.answer`).
-  ordering: ['buyer_name', 'buyer_phone', 'buyer_email', 'answer'],
+  // `buyer_gender`, `buyer_age`: khai ở Checkout. `access_token`: mã truy cập Đơn (ai có là xem được Đơn và Vé).
+  ordering: ['buyer_name', 'buyer_phone', 'buyer_email', 'buyer_gender', 'buyer_age', 'access_token', 'answer'],
   // Tên Người mua chụp lên Vé lúc phát (`tickets.holder_name`, Story 3.3).
   ticketing: ['holder_name'],
   // Mô tả tự do của báo cáo Sự kiện (`event_reports.description`, Story 7.3): có thể chứa thông tin cá nhân. Log che

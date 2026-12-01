@@ -49,7 +49,7 @@ import {
  * Mục "Google Sheets" của tab Cài đặt Sự kiện (Story 6.4, FR-32, UX Cài đặt › Google Sheets):
  * - chưa kết nối: mô tả ngắn + nút viền "Kết nối Google Sheets" (không phải hành động chính của màn). Bấm → `POST
  *   …/connect` (spinner, chặn bấm lặp) rồi chuyển cả trang tới URL ủy quyền của Google; lỗi đi qua luồng mutation thường
- *   (2FA tự hỏi rồi chạy lại, 401 sang đăng nhập, lỗi khác toast). Quay lại bằng Back (bfcache) thì bỏ spinner.
+ *   (401 sang đăng nhập, lỗi khác toast). Quay lại bằng Back (bfcache) thì bỏ spinner.
  * - đã kết nối: badge trạng thái, "Mở Google Sheet" (tab mới; "Đang tạo Sheet…" khi worker chưa tạo xong), "Đồng bộ lần
  *   cuối", "Kết nối bởi <tên>", câu nhắc Sheet nằm trong Drive của người cấp (thành viên khác phải được chia sẻ trên
  *   Google), "Ngắt kết nối" qua `ConfirmDialog` nêu hậu quả (dừng đồng bộ, Sheet giữ nguyên trong Drive). "Đang tạo

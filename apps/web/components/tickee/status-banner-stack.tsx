@@ -37,14 +37,12 @@ import { StatusBanner } from './status-banner';
 import { TingeeLink } from './tingee-link';
 
 /**
- * Mã notice làm Hạng vé có phí "Tạm ngừng bán" (`paidOk` của `sellability`): năm mã dịch vụ thanh toán, Closed Beta (thu
- * hồi, chờ duyệt) và chưa liên kết tài khoản nhận tiền. Polling thấy tập mã này đổi thì tải lại khối "Dịch vụ thanh toán"
+ * Mã notice làm Hạng vé có phí "Tạm ngừng bán" (`paidOk` của `sellability`): năm mã dịch vụ thanh toán và chưa
+ * liên kết tài khoản nhận tiền. Polling thấy tập mã này đổi thì tải lại khối "Dịch vụ thanh toán"
  * và nhãn trạng thái bán (Story 4.2-c).
  */
 const PAID_SALES_CODES: ReadonlySet<StatusNoticeCode> = new Set([
   ...Object.values(PAYMENT_SERVICE_NOTICE_CODES),
-  StatusNoticeCode.CLOSED_BETA_REVOKED,
-  StatusNoticeCode.CLOSED_BETA_PENDING,
   StatusNoticeCode.PAYOUT_ACCOUNT_NOT_LINKED,
 ]);
 /**
@@ -110,7 +108,7 @@ function NoticeBanner({ notice, onDismiss }: { notice: StatusNotice; onDismiss: 
  * (đã lọc theo vai và sắp theo ưu tiên ở api), web chỉ ánh xạ `code` (+ vai người xem) sang nội dung và nút (link trong
  * app, hoặc liên kết ngoài mở tab mới). Hiện tối đa `STATUS_BANNER_LIMIT` banner, còn lại gộp "+N thông báo" mở `Sheet`.
  * Banner `dismissible` đóng được và ẩn theo BTC + `code` + `version` tới hết phiên trình duyệt. Thay đổi được đọc qua
- * `aria-live="polite"` (vùng luôn có trong DOM). Lỗi tải thì không hiện gì: 401, 2FA và bị xóa khỏi BTC do khung
+ * `aria-live="polite"` (vùng luôn có trong DOM). Lỗi tải thì không hiện gì: 401 và bị xóa khỏi BTC do khung
  * dashboard / `Providers` xử lý. Nội dung có thể đọc `notice.data` (vd. tên Sự kiện của banner mất quyền Google Sheets,
  * nút "Kết nối lại" tới tab Cài đặt của Sự kiện đó, Story 6.6).
  *

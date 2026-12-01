@@ -5,8 +5,6 @@ import { EventOrderRefunds } from './event-refunds.js';
 import { EventSaleStatusController } from './event-sale-status.controller.js';
 import { FunnelController } from './funnel.controller.js';
 import { FunnelService } from './funnel.service.js';
-import { MyTicketsController } from './my-tickets.controller.js';
-import { MyTicketsService } from './my-tickets.service.js';
 import { OrderPaymentsModule } from './mark-paid.js';
 import { ORDER_CODE_GENERATOR, randomOrderCode } from './order-code.js';
 import { OrderQueues } from './order-jobs.js';
@@ -27,7 +25,7 @@ import {
 
 /**
  * Trạng thái bán công khai (Story 2.11-a), phễu mua (Story 3.1), Checkout và tạo Đơn (Story 3.2), Đơn 0đ (Story 3.3),
- * link thanh toán Gateway (Story 3.4), "Vé của tôi" và Chi tiết Vé (Story 3.9), trạng thái bán trên dashboard BTC (Story
+ * link thanh toán Gateway (Story 3.4), trạng thái bán trên dashboard BTC (Story
  * 4.2-c), "Đã hoàn tay" phần 1 của danh sách hoàn tiền (Story 7.2). Cần `DbModule`, `JobsModule` (enqueue job hết hạn
  * Đơn trong TX1 và TX2), `RealtimeModule` (toàn cục: SSE), `TicketingModule` (toàn cục: phát Vé, Mã QR vé, Vé của
  * Người mua) và `TingeeModule` (toàn cục: `create-link`) ở gốc DI; `config` cho khóa HMAC IP của bộ đếm tạo Đơn,
@@ -44,7 +42,6 @@ export class OrderingModule {
         PublicAvailabilityController,
         FunnelController,
         OrdersController,
-        MyTicketsController,
         EventSaleStatusController,
         EventOrderRefundController,
       ],
@@ -52,7 +49,6 @@ export class OrderingModule {
         AvailabilityMemo,
         FunnelService,
         OrdersService,
-        MyTicketsService,
         EventOrderRefunds,
         PaymentLinks,
         OrderRateLimiter,

@@ -79,8 +79,6 @@ export const PUBLISH_CONDITION_COPY: Readonly<Record<PublishConditionCode, Condi
     message: 'BTC đang bị khóa.',
     hint: 'Liên hệ Tingee để được hỗ trợ.',
   },
-  // Câu thật lấy theo banner trạng thái (chờ duyệt / bị thu hồi) trong `conditionCopy`.
-  CLOSED_BETA_APPROVED: { message: 'Chờ duyệt Closed Beta' },
   PAYOUT_ACCOUNT_LINKED: {
     message: 'Chưa có tài khoản nhận tiền.',
     fix: {
@@ -95,23 +93,14 @@ export const PUBLISH_CONDITION_COPY: Readonly<Record<PublishConditionCode, Condi
   },
 };
 
-/** Ngữ cảnh của người xem để chọn câu: vai ở BTC và BTC có đang bị thu hồi Closed Beta không. */
-type CopyContext = { role: Role; closedBetaRevoked: boolean };
+/** Ngữ cảnh của người xem để chọn câu: vai ở BTC. */
+type CopyContext = { role: Role };
 
 /**
  * Câu và lối sửa của một mã theo người xem.
- * - Closed Beta: dùng đúng câu của banner trạng thái (`CLOSED_BETA_PENDING`/`CLOSED_BETA_REVOKED`). Chưa có kênh liên
- *   hệ Tingee nên không có link (quyết định 02/11/2026).
  * - Tài khoản nhận tiền: chỉ ai có quyền quản lý (Owner) mới có link; Admin được nhắc nhờ Owner, như banner.
  */
-function conditionCopy(code: PublishConditionCode, { role, closedBetaRevoked }: CopyContext): ConditionCopy {
-  if (code === 'CLOSED_BETA_APPROVED') {
-    const notice = statusNoticeContent(
-      closedBetaRevoked ? StatusNoticeCode.CLOSED_BETA_REVOKED : StatusNoticeCode.CLOSED_BETA_PENDING,
-      role,
-    );
-    return { message: notice.title, hint: notice.description };
-  }
+function conditionCopy(code: PublishConditionCode, { role }: CopyContext): ConditionCopy {
   if (code === 'PAYOUT_ACCOUNT_LINKED' && !roleHasPermission(role, Permission.PAYOUT_ACCOUNT_MANAGE)) {
     return { message: PUBLISH_CONDITION_COPY[code].message, hint: 'Nhờ Owner liên kết tài khoản nhận tiền.' };
   }
@@ -154,21 +143,12 @@ export function PublishPanel({ orgId, event, frozenReason = null, focusOnFrozen,
   const readiness = useQuery({
     queryKey: eventReadinessQueryKey(orgId, event.id),
     queryFn: ({ signal }) => fetchPublishReadiness(orgId, event.id, signal),
-    // Điều kiện đổi theo bước 1–2 và trang khác (Closed Beta, tài khoản nhận tiền): mỗi lần vào bước 4 đều tải lại.
+    // Điều kiện đổi theo bước 1–2 và trang khác (tài khoản nhận tiền): mỗi lần vào bước 4 đều tải lại.
     staleTime: 0,
     refetchOnMount: 'always',
     enabled: isDraft && frozenReason === null,
   });
-  // Cùng khóa với dải banner của dashboard (thường đã có sẵn trong cache): chỉ dùng để chọn câu Closed Beta.
-  const notices = useQuery({
-    queryKey: statusNoticesQueryKey(orgId),
-    queryFn: ({ signal }) => fetchStatusNotices(orgId, signal),
-    enabled: isDraft && frozenReason === null,
-  });
-  const copyContext: CopyContext = {
-    role: organization.role,
-    closedBetaRevoked: (notices.data ?? []).some((n) => n.code === StatusNoticeCode.CLOSED_BETA_REVOKED),
-  };
+  const copyContext: CopyContext = { role: organization.role };
 
   const publish = useMutation({
     mutationFn: () => publishEvent(orgId, event.id),

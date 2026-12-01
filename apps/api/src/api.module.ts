@@ -25,8 +25,8 @@ import { TelemetryModule } from './platform/telemetry/index.js';
 
 /**
  * Gốc DI của vai `api`. Story sau thêm mô-đun miền vào `imports`.
- * Guard toàn cục (session, 2FA, đồng ý NĐ 13, Quản trị Tingee) do `IdentityModule` đăng ký: route nào không
- * `@Public()` / `@AllowAnonymous()` đều cần đăng nhập, đã qua lớp hai (nếu đã bật 2FA) và đã đồng ý; route
+ * Guard toàn cục (session, đồng ý NĐ 13, Quản trị Tingee) do `IdentityModule` đăng ký: route nào không
+ * `@Public()` / `@AllowAnonymous()` đều cần đăng nhập và đã đồng ý; route
  * `@RequirePlatformAdmin()` còn cần cờ `platform_admin`. Guard quyền (`@RequirePermission`) do `OrganizerModule` đăng ký.
  */
 @Module({})
@@ -65,7 +65,7 @@ export class ApiModule {
           linkLatencyAlert: { p95Ms: config.OPS_ALERT_LINK_P95_MS, minSamples: config.OPS_ALERT_LINK_MIN_SAMPLES },
         }),
         IdentityModule.forRoot(config),
-        // Sau IdentityModule: PermissionGuard chạy sau SessionGuard, TotpGuard, ConsentGuard và PlatformAdminGuard.
+        // Sau IdentityModule: PermissionGuard chạy sau SessionGuard, ConsentGuard và PlatformAdminGuard.
         OrganizerModule.forRoot(config),
         ReportingModule.forRoot(config),
         // Sự kiện (Story 2.7): route BTC dùng `PermissionGuard` toàn cục của OrganizerModule.
@@ -90,7 +90,7 @@ export class ApiModule {
         // Hạng vé và tồn kho (Story 2.8), sửa thông tin Sự kiện kèm email báo Người mua và số Người mua (Story 3.10):
         // ghi/đọc cả `event` lẫn `ordering` nên controller ở flows.
         FlowsModule,
-        // Khu `/v1/admin/*`: guard Quản trị Tingee (cờ `platform_admin`, 2FA, step-up) do IdentityModule đăng ký; giới hạn
+        // Khu `/v1/admin/*`: guard Quản trị Tingee (cờ `platform_admin`) do IdentityModule đăng ký; giới hạn
         // IP theo `ADMIN_ALLOWED_CIDRS` chạy trước mọi guard (Story 4.7-a). Báo cáo Sự kiện của Người mua (Story 7.3):
         // `POST /v1/events/:slug/reports`, ngoài `/v1/admin`, khóa HMAC IP từ `BETTER_AUTH_SECRET`.
         AdminModule.forRoot(config),

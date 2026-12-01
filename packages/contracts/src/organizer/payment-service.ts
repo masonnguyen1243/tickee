@@ -9,7 +9,7 @@ import { z } from 'zod';
  * Tingee từ chối tạo link bằng key hiện hành vì một trong năm lý do (`PaymentServiceReason`: hết Token, merchant bị
  * khóa, key không còn dùng được, key chưa được cấp quyền "Cổng thanh toán", tài khoản nhận tiền mặc định chưa dùng được
  * với Cổng thanh toán), mọi Hạng vé > 0đ "Tạm ngừng bán" (`ordering.sellability`); Hạng vé 0đ vẫn bán. Không chặn mở
- * bán (`publishReadiness`). Closed Beta là trục riêng.
+ * bán (`publishReadiness`).
  */
 export const PaymentServiceStatus = {
   ACTIVE: 'active',

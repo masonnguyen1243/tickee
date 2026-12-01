@@ -5,8 +5,8 @@ import { signUpPlatformAdmin } from '../admin/platform-admin.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 
 /*
- * Story 2.5: `reporting.notices(scope)` qua `GET /v1/orgs/:orgId/notices` — banner Closed Beta cho Owner và Admin,
- * đổi theo thao tác của Quản trị Tingee. Story 2.6: banner tài khoản nhận tiền.
+ * Story 2.5: `reporting.notices(scope)` qua `GET /v1/orgs/:orgId/notices` — dải banner trạng thái cho Owner và Admin.
+ * Story 2.6: banner tài khoản nhận tiền. Story 7.4: banner khóa BTC / Sự kiện.
  */
 
 let h: Harness;
@@ -38,11 +38,6 @@ async function allNoticesOf(cookie: string, org = orgId): Promise<StatusNotice[]
   return StatusNoticeList.parse(res.body);
 }
 
-/** Chỉ thông báo của trục Closed Beta (trục tài khoản nhận tiền kiểm riêng bên dưới). */
-async function noticesOf(cookie: string, org = orgId): Promise<StatusNotice[]> {
-  return (await allNoticesOf(cookie, org)).filter((n) => n.code.startsWith('CLOSED_BETA_'));
-}
-
 /** Credential Tingee hiện hành (Story 2.6), ghi thẳng DB: đã kết nối nhưng chưa chọn tài khoản. */
 async function insertCredential(): Promise<string> {
   const result = await h.db.orm.execute<{ id: string }>(sql`
@@ -62,56 +57,11 @@ async function insertPayoutAccount(credentialId: string): Promise<void> {
       ${owner.userId})`);
 }
 
-const closedBeta = (action: 'approve' | 'revoke') =>
-  h.http.post(`/v1/admin/organizations/${orgId}/closed-beta/${action}`).set('cookie', platformAdmin.cookie).expect(204);
-
 describe('GET /v1/orgs/:orgId/notices', () => {
-  it('BTC mới: Owner và Admin cùng thấy CLOSED_BETA_PENDING (warning, không chặn, không đóng được)', async () => {
-    for (const cookie of [owner.cookie, admin.cookie]) {
-      expect(await noticesOf(cookie)).toEqual([
-        {
-          code: 'CLOSED_BETA_PENDING',
-          severity: 'warning',
-          blocking: false,
-          dismissible: false,
-          scope: 'organization',
-          audience: ['owner', 'admin'],
-          data: {},
-          version: expect.any(String),
-        },
-      ]);
-    }
-  });
-
-  it('Duyệt → hết banner; Thu hồi → CLOSED_BETA_REVOKED (danger, chặn bán, không đóng được); version đổi theo trạng thái', async () => {
-    const [pending] = await noticesOf(owner.cookie);
-    await closedBeta('approve');
-    expect(await noticesOf(owner.cookie)).toEqual([]);
-    expect(await noticesOf(admin.cookie)).toEqual([]);
-
-    await closedBeta('revoke');
-    const [revoked] = await noticesOf(admin.cookie);
-    expect(revoked).toMatchObject({
-      code: 'CLOSED_BETA_REVOKED',
-      severity: 'danger',
-      blocking: true,
-      dismissible: false,
-      scope: 'organization',
-    });
-    expect(revoked?.version).not.toBe(pending?.version);
-
-    // Thu hồi rồi duyệt lại rồi thu hồi lần nữa: cùng mã nhưng version mới.
-    await closedBeta('approve');
-    await closedBeta('revoke');
-    const [again] = await noticesOf(owner.cookie);
-    expect(again?.code).toBe('CLOSED_BETA_REVOKED');
-    expect(again?.version).not.toBe(revoked?.version);
-  });
-
-  it('tài khoản nhận tiền (Story 2.6): chưa có → NOT_LINKED (danger, chặn bán) xếp trên Chờ duyệt; kết nối key chưa chọn → vẫn NOT_LINKED; đã chọn → hết', async () => {
+  it('tài khoản nhận tiền (Story 2.6): chưa có → NOT_LINKED (danger, chặn bán, không đóng được), Owner và Admin cùng thấy; kết nối key chưa chọn → vẫn NOT_LINKED; đã chọn → hết', async () => {
     for (const cookie of [owner.cookie, admin.cookie]) {
       const notices = await allNoticesOf(cookie);
-      expect(notices.map((n) => n.code)).toEqual(['PAYOUT_ACCOUNT_NOT_LINKED', 'CLOSED_BETA_PENDING']);
+      expect(notices.map((n) => n.code)).toEqual(['PAYOUT_ACCOUNT_NOT_LINKED']);
       expect(notices[0]).toMatchObject({
         severity: 'danger',
         blocking: true,
@@ -119,6 +69,7 @@ describe('GET /v1/orgs/:orgId/notices', () => {
         scope: 'organization',
         audience: ['owner', 'admin'],
         data: {},
+        version: expect.any(String),
       });
     }
     const [notLinked] = await allNoticesOf(owner.cookie);
@@ -128,9 +79,7 @@ describe('GET /v1/orgs/:orgId/notices', () => {
     expect(connected).toEqual(notLinked);
 
     await insertPayoutAccount(credentialId);
-    expect((await allNoticesOf(owner.cookie)).map((n) => n.code)).toEqual(['CLOSED_BETA_PENDING']);
-    expect((await allNoticesOf(admin.cookie)).map((n) => n.code)).toEqual(['CLOSED_BETA_PENDING']);
-    await closedBeta('approve');
+    expect(await allNoticesOf(owner.cookie)).toEqual([]);
     expect(await allNoticesOf(admin.cookie)).toEqual([]);
 
     // Tài khoản hiện hành bị thay (Story 2.13) mà chưa có tài khoản mới: NOT_LINKED quay lại với version mới.
@@ -181,13 +130,13 @@ describe('GET /v1/orgs/:orgId/notices', () => {
           version: '2026-11-29T02:00:00.000Z',
         },
       ]);
-      expect(notices.slice(3).map((n) => n.code)).toEqual(['PAYOUT_ACCOUNT_NOT_LINKED', 'CLOSED_BETA_PENDING']);
+      expect(notices.slice(3).map((n) => n.code)).toEqual(['PAYOUT_ACCOUNT_NOT_LINKED']);
     }
 
     for (const [table, id] of [['events', first.id], ['events', second.id], ['organizations', orgId]] as const) {
       await h.db.pool.query(`UPDATE ${table} SET locked_at = NULL, locked_by = NULL, lock_reason = NULL WHERE id = $1`, [id]);
     }
-    expect((await allNoticesOf(owner.cookie)).map((n) => n.code)).toEqual(['PAYOUT_ACCOUNT_NOT_LINKED', 'CLOSED_BETA_PENDING']);
+    expect((await allNoticesOf(owner.cookie)).map((n) => n.code)).toEqual(['PAYOUT_ACCOUNT_NOT_LINKED']);
   });
 
   it('Story 7.4 Quyết định 7: Sự kiện bị khóa đã hủy hay đã kết thúc không có EVENT_LOCKED; Sự kiện bị khóa còn bán thì có', async () => {

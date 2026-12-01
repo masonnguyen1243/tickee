@@ -75,7 +75,8 @@ async function placePaid(quantity: number) {
   const order = parseOrder(res.body);
   expect(order.buyerStatus).toBe('awaiting_payment');
   expect(order.payment?.checkoutUrl).toEqual(expect.any(String));
-  return { buyer, eventId: sale.event.id, tierId, code: order.code, checkoutUrl: order.payment!.checkoutUrl! };
+  expect(order.accessToken).toMatch(/^[A-Za-z0-9_-]{22}$/);
+  return { buyer, eventId: sale.event.id, tierId, code: order.code, accessToken: order.accessToken!, checkoutUrl: order.payment!.checkoutUrl! };
 }
 
 /** Như trình duyệt: mở checkout URL rồi bấm nút `status` của form, ô "Đường dẫn IPN" giữ giá trị điền sẵn. */
@@ -95,7 +96,9 @@ async function press(checkoutUrl: string, status: string): Promise<Response> {
   });
 }
 
-const orderPage = (code: string) => new URL(orderPath(code), TEST_WEB_ORIGIN).toString();
+/** Trang Đơn kèm mã truy cập của Đơn: `returnUrl` api gửi Tingee (mở được không cần đăng nhập). */
+const orderPage = (placed: { code: string; accessToken: string }) =>
+  new URL(orderPath(placed.code, placed.accessToken), TEST_WEB_ORIGIN).toString();
 
 describe('trang thanh toán giả → IPN tới api thật', () => {
   it('"Đã thanh toán (giả lập)" → 303 về Trang Đơn; Đơn paid (ipn) đủ Vé, held → sold; bấm lại không phát thêm Vé', async () => {
@@ -104,7 +107,7 @@ describe('trang thanh toán giả → IPN tới api thật', () => {
     const res = await press(placed.checkoutUrl, 'success');
 
     expect(res.status).toBe(303);
-    expect(res.headers.get('location')).toBe(orderPage(placed.code));
+    expect(res.headers.get('location')).toBe(orderPage(placed));
     expect(fake.ipnDeliveries.at(-1)).toMatchObject({
       orderId: placed.code,
       clientId: MERCHANT.clientId,
@@ -141,7 +144,7 @@ describe('trang thanh toán giả → IPN tới api thật', () => {
     const res = await press(placed.checkoutUrl, status);
 
     expect(res.status).toBe(303);
-    expect(res.headers.get('location')).toBe(orderPage(placed.code));
+    expect(res.headers.get('location')).toBe(orderPage(placed));
     expect(fake.ipnDeliveries.at(-1)).toMatchObject({ status, result: { kind: 'replied', httpStatus: 200 } });
     expect(await orderState(h, placed.code)).toMatchObject({ status: 'expired', tickets: 0 });
     expect(await inventory(h, placed.tierId)).toEqual({ capacity: 5, sold: 0, held: 0 });

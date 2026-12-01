@@ -25,7 +25,7 @@ import { EventReportsService } from '../../src/modules/admin/event-reports.servi
 import { listEventReportGroups } from '../../src/modules/admin/event-reports-admin.service.js';
 import type { PlatformAdminReader } from '../../src/platform/access/index.js';
 import { DATABASE, type Database } from '../../src/platform/db/index.js';
-import { createHarness, signIn, signUp, type Harness } from '../identity/harness.js';
+import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { signUpPlatformAdmin } from './platform-admin.js';
 
 /*
@@ -146,7 +146,7 @@ const moderate = (path: string, reason: string) =>
     .expect(200);
 
 describe('quyền và đối tượng', () => {
-  it('chưa đăng nhập → 401; tài khoản thường (kể cả Owner) → 403 FORBIDDEN_ROLE; chưa step-up → TOTP_REQUIRED; không audit, không đóng gì', async () => {
+  it('chưa đăng nhập → 401; tài khoản thường (kể cả Owner) → 403 FORBIDDEN_ROLE; không audit, không đóng gì', async () => {
     const event = await newEvent();
     await report(event);
     const routes = [
@@ -156,8 +156,6 @@ describe('quyền và đối tượng', () => {
     ];
     for (const route of routes) expectError(await route(), 401, 'UNAUTHENTICATED');
     for (const route of routes) expectError(await route().set('cookie', owner.cookie), 403, 'FORBIDDEN_ROLE');
-    const fresh = await signIn(h, admin.email);
-    for (const route of routes) expectError(await route().set('cookie', fresh), 403, 'TOTP_REQUIRED');
     expect(await auditRows('platform_admin.read', { actor: owner.userId })).toEqual([]);
     expect((await detail(event.id)).openCount).toBe(1);
   });

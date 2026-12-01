@@ -4,6 +4,7 @@ export {
   CHECKIN_RECENT_SECONDS,
   checkIn,
   checkinCountsByTicketType,
+  organizationCheckinCountsOf,
   type CheckedInTicket,
   type CheckinCounts,
   type CheckInInput,
@@ -21,7 +22,6 @@ export {
 export { issuedTicketCountsByType } from './issued-counts.js';
 // Tra tay (Story 5.5): Vé `valid` của các Đơn khớp SĐT/email (`flows`).
 export { validTicketsOfOrders, type LookupTicketRow } from './lookup-read.js';
-export { type OwnTicket, type OwnTicketDetail } from './my-tickets.js';
 // CSV danh sách Đơn (Story 6.3): số Vé `valid` / đã check-in theo Đơn, cho cột "Check-in" "k/N" (`reporting`); Google
 // Sheets (Story 6.4, 6.5) thêm số Vé check-in tay (`integration`).
 export { checkinCountsOfOrders } from './order-checkin-counts.js';

@@ -67,9 +67,8 @@ function expectBlocked(res: Response) {
   expect(errorOf(res)).toEqual({ code: 'ADMIN_IP_NOT_ALLOWED', message: BLOCKED_MESSAGE, details: null });
 }
 
-/** Các danh sách của `/admin` (Closed Beta, Tạm ngừng bán, Dead-letter, Báo cáo của Story 7.4). */
+/** Các danh sách của `/admin` (Tạm ngừng bán, Dead-letter, Báo cáo của Story 7.4). */
 const ADMIN_LISTS = [
-  '/v1/admin/organizations?closedBeta=pending',
   '/v1/admin/organizations/payment-service/suspended',
   '/v1/admin/dead-letters',
   '/v1/admin/event-reports',
@@ -103,20 +102,20 @@ const get = (h: Harness, path: string, ip?: string, cookie?: string) => {
 };
 
 describe('ADMIN_ALLOWED_CIDRS đặt, TRUST_PROXY_HOPS=1', () => {
-  it('IP trong dải, Quản trị Tingee đã step-up → mọi danh sách 200 như trước; thao tác đi tiếp tới handler', async () => {
+  it('IP trong dải, Quản trị Tingee → mọi danh sách 200 như trước; thao tác đi tiếp tới handler', async () => {
     const requestId = `admin-ip-${randomUUID()}`;
     for (const path of ADMIN_LISTS) {
       const res = await get(proxied, path, IN_RANGE, admin.cookie).set('x-request-id', requestId);
       expect(res.status, `${path} ${JSON.stringify(res.body)}`).toBe(200);
     }
-    // Duyệt BTC không tồn tại: tới được handler (404 của miền), không bị chặn.
-    const approve = await proxied.http
-      .post(`/v1/admin/organizations/${randomUUID()}/closed-beta/approve`)
+    // Mở lại dịch vụ thanh toán của BTC không tồn tại: tới được handler (404 của miền), không bị chặn.
+    const resume = await proxied.http
+      .post(`/v1/admin/organizations/${randomUUID()}/payment-service/resume`)
       .set('x-forwarded-for', IN_RANGE)
       .set('x-request-id', requestId)
       .set('cookie', admin.cookie);
-    expect(approve.status, JSON.stringify(approve.body)).toBe(404);
-    expect(errorOf(approve).code).toBe('NOT_FOUND');
+    expect(resume.status, JSON.stringify(resume.body)).toBe(404);
+    expect(errorOf(resume).code).toBe('NOT_FOUND');
     expect(blockedLines(requestId)).toEqual([]);
     // Story 7.4: khóa/mở khóa (FlowsModule) và đóng báo cáo tới được handler.
     for (const path of LOCK_ROUTES()) {
@@ -126,13 +125,13 @@ describe('ADMIN_ALLOWED_CIDRS đặt, TRUST_PROXY_HOPS=1', () => {
     }
   });
 
-  it('IP ngoài dải, Quản trị Tingee đã step-up → 403 ADMIN_IP_NOT_ALLOWED ở mọi route; log warn admin_ip_blocked, không có IP', async () => {
+  it('IP ngoài dải, Quản trị Tingee → 403 ADMIN_IP_NOT_ALLOWED ở mọi route; log warn admin_ip_blocked, không có IP', async () => {
     for (const path of ADMIN_LISTS) expectBlocked(await get(proxied, path, OUT_OF_RANGE, admin.cookie));
     const requestId = `admin-ip-${randomUUID()}`;
-    const approvePath = `/v1/admin/organizations/${randomUUID()}/closed-beta/approve`;
+    const resumePath = `/v1/admin/organizations/${randomUUID()}/payment-service/resume`;
     expectBlocked(
       await proxied.http
-        .post(`${approvePath}?a=1`)
+        .post(`${resumePath}?a=1`)
         .set('x-forwarded-for', OUT_OF_RANGE)
         .set('x-request-id', requestId)
         .set('cookie', admin.cookie),
@@ -141,7 +140,7 @@ describe('ADMIN_ALLOWED_CIDRS đặt, TRUST_PROXY_HOPS=1', () => {
     for (const path of LOCK_ROUTES()) expectBlocked(await postAdmin(proxied, path, OUT_OF_RANGE, admin.cookie));
     const lines = blockedLines(requestId);
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatchObject({ level: 40, context: 'AdminIpMiddleware', method: 'POST', path: approvePath });
+    expect(lines[0]).toMatchObject({ level: 40, context: 'AdminIpMiddleware', method: 'POST', path: resumePath });
     // Không có IP nào (IP là PII, AD-18) trong cả dòng chặn lẫn log request của pino-http.
     expect(JSON.stringify(logLines())).not.toContain(OUT_OF_RANGE);
   });
@@ -166,7 +165,7 @@ describe('ADMIN_ALLOWED_CIDRS đặt, TRUST_PROXY_HOPS=1', () => {
   it('ẩn danh ngoài dải → 403 ADMIN_IP_NOT_ALLOWED, không phải 401; trong dải → 401 như trước', async () => {
     expectBlocked(await get(proxied, ADMIN_LISTS[0]!, OUT_OF_RANGE));
     expectBlocked(
-      await proxied.http.post(`/v1/admin/organizations/${randomUUID()}/closed-beta/approve`).set('x-forwarded-for', OUT_OF_RANGE),
+      await proxied.http.post(`/v1/admin/organizations/${randomUUID()}/payment-service/resume`).set('x-forwarded-for', OUT_OF_RANGE),
     );
     const anonymous = await get(proxied, ADMIN_LISTS[0]!, IN_RANGE);
     expect(anonymous.status).toBe(401);
@@ -203,7 +202,7 @@ describe('ADMIN_ALLOWED_CIDRS đặt, TRUST_PROXY_HOPS=1', () => {
   it('CORS: preflight OPTIONS ngoài dải do lớp CORS trả (2xx, không dữ liệu, không log chặn) trước khi kiểm IP', async () => {
     const requestId = `admin-preflight-${randomUUID()}`;
     const res = await proxied.http
-      .options(`/v1/admin/organizations/${randomUUID()}/closed-beta/approve`)
+      .options(`/v1/admin/organizations/${randomUUID()}/payment-service/resume`)
       .set('x-forwarded-for', OUT_OF_RANGE)
       .set('x-request-id', requestId)
       .set('origin', TEST_WEB_ORIGIN)
@@ -311,7 +310,7 @@ describe('không đặt ADMIN_ALLOWED_CIDRS (development/test)', () => {
 });
 
 describe('PlatformAdminGuard: route admin phải nằm dưới /v1/admin/', () => {
-  it('route @RequirePlatformAdmin() ngoài /v1/admin/ → 500 lỗi cấu hình, kể cả với Quản trị Tingee đã step-up', async () => {
+  it('route @RequirePlatformAdmin() ngoài /v1/admin/ → 500 lỗi cấu hình, kể cả với Quản trị Tingee', async () => {
     const requestId = `admin-outside-${randomUUID()}`;
     const res = await open.http
       .get('/v1/test-admin-ngoai-vung')

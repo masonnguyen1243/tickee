@@ -120,8 +120,10 @@ describe('token link chia sẻ (HMAC, AD-29)', () => {
     expect(() => shareTokenOf(qrKeys, id, 9, 1)).toThrow(/v9/);
   });
 
-  it('chủ Đơn đọc lại Trang Đơn nhiều lần → cùng một token (bấm "Chia sẻ Vé" lặp ra cùng link)', async () => {
+  it('token của Vé không đổi giữa các lần Trang Đơn trả Vé (suy ra từ khóa, không ngẫu nhiên)', async () => {
     const { buyer, order } = await freeTickets(1);
+    // Trang Đơn chỉ trả Vé một lần: trả lại lượt để đọc lần hai.
+    await h.db.pool.query('UPDATE orders SET tickets_shown_at = NULL WHERE code = $1', [order.code]);
     const again = parseOrder((await h.http.get(`/v1/me/orders/${order.code}`).set('cookie', buyer.cookie).expect(200)).body);
     expect(again.tickets.map((t) => t.shareToken)).toEqual(order.tickets.map((t) => t.shareToken));
   });
@@ -247,6 +249,8 @@ describe('POST /v1/me/tickets/:ticketId/share-link', () => {
         target_type: 'ticket',
       },
     ]);
+    // Trang Đơn chỉ trả Vé một lần: trả lại lượt để thấy token mới trên Trang Đơn.
+    await h.db.pool.query('UPDATE orders SET tickets_shown_at = NULL WHERE code = $1', [order.code]);
     const reloaded = parseOrder((await h.http.get(`/v1/me/orders/${order.code}`).set('cookie', buyer.cookie).expect(200)).body);
     expect(reloaded.tickets.map((t) => [t.shareToken, t.qr])).toEqual([
       [shareToken, ticket.qr],

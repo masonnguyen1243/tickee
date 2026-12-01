@@ -442,7 +442,6 @@ describe('POST /v1/checkin/events/:eventId/scans', () => {
       eventId: main.event.id,
       role: null,
       assignedEventIds: [main.event.id],
-      stepUpAt: null,
     };
     const otherKey = TicketQrKeys.parse(`v1:${Buffer.alloc(32, 7).toString('base64')}`);
     for (const code of ['khong-phai-ma-qr', signTicketQr(otherKey, ticket!.id)]) {

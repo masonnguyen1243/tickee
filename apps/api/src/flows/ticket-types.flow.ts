@@ -106,13 +106,12 @@ function assertFreeCap(locked: LockedEvent, change: { replace?: string; add: Pri
 
 /** Câu báo nêu đúng các điều kiện còn thiếu. */
 const UNMET_PAID_CONDITION: Partial<Record<PublishConditionCode, string>> = {
-  CLOSED_BETA_APPROVED: 'chưa được duyệt Closed Beta',
   PAYOUT_ACCOUNT_LINKED: 'chưa có tài khoản nhận tiền',
 };
 
 /**
  * Sự kiện không còn nháp, Hạng vé trở thành có phí (tạo mới giá > 0, hoặc sửa từ 0đ sang giá > 0): BTC phải đạt điều kiện
- * bán Vé có phí của mở bán (Closed Beta, tài khoản nhận tiền; `paidSalesAllowed`), không thì `409
+ * bán Vé có phí của mở bán (tài khoản nhận tiền; `paidSalesAllowed`), không thì `409
  * PAID_TICKET_TYPE_NOT_ALLOWED` kèm `details.unmet`. Hạng vé đã có phí sửa được như thường (`sellability` tạm ngừng bán khi
  * BTC mất điều kiện). Sàn giá 2.000đ đã kiểm ở `TicketTypeInput`.
  */
@@ -121,7 +120,6 @@ async function assertPaidSalesAllowed(tx: Tx, ctx: AccessContext, locked: Locked
   const paid = await paidSalesAllowed(tx, ctx);
   const unmet = unmetConditions({
     conditions: [
-      { code: PublishConditionCode.CLOSED_BETA_APPROVED, satisfied: paid.closedBetaApproved },
       { code: PublishConditionCode.PAYOUT_ACCOUNT_LINKED, satisfied: paid.payoutLinked },
     ],
   });

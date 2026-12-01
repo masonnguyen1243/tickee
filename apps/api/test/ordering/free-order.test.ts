@@ -158,7 +158,7 @@ describe('POST /v1/events/:slug/orders — Đơn tổng 0đ', () => {
       buyerStatus: 'paid',
       totalAmount: 0,
       event: { slug: sale.event.slug, name: sale.event.name, startsAt: '2099-11-16T07:00:00+07:00' },
-      buyer: { name: 'Nguyễn Văn An', phone: '+84912345678', email: buyer.email },
+      buyer: { name: 'Nguyễn Văn An', phone: '+84912345678', email: buyer.email, gender: 'male', age: 30 },
     });
     expect(order.tickets.map(({ seq, count, ticketTypeName, holderName }) => ({ seq, count, ticketTypeName, holderName }))).toEqual([
       { seq: 1, count: 2, ticketTypeName: 'Vé miễn phí 1', holderName: 'Nguyễn Văn An' },
@@ -349,7 +349,7 @@ describe('POST /v1/events/:slug/orders — Đơn tổng 0đ', () => {
     expect(await boss.findJobs(JobQueue.ORDERING_EXPIRE_ORDER, { data: { orderId: row.id } })).toHaveLength(1);
   });
 
-  it('gửi lại cùng khóa → 200 đúng Đơn paid và đúng các Vé cũ, không phát thêm, không bán thêm', async () => {
+  it('gửi lại cùng khóa → 200 đúng Đơn paid, không trả Vé lần nữa (đã trả một lần), không phát thêm, không bán thêm', async () => {
     const buyer = await signUp(h);
     const sale = await freeEvent([5]);
     const tier = sale.tiers[0]!;
@@ -360,7 +360,9 @@ describe('POST /v1/events/:slug/orders — Đơn tổng 0đ', () => {
     const again = parseOrder(replay.body);
     expect(again.code).toBe(first.code);
     expect(again.buyerStatus).toBe('paid');
-    expect(again.tickets).toEqual(first.tickets);
+    expect(first.tickets).toHaveLength(2);
+    expect(first.ticketsShown).toBe(false);
+    expect(again).toMatchObject({ tickets: [], ticketsShown: true });
     expect(await ticketsOfEvent(sale.event.id)).toBe(2);
     expect(await inventory(h, tier.id)).toMatchObject({ sold: 2, held: 0 });
     expect(await ordersOfEvent(h, sale.event.id)).toHaveLength(1);
@@ -413,7 +415,7 @@ describe('TX1 Đơn 0đ rollback trọn gói', () => {
 });
 
 describe('GET /v1/me/orders/:code — Đơn đã trả', () => {
-  it('tickets[] có QR và event.startsAt; Đơn của người khác → 404', async () => {
+  it('response tạo Đơn có tickets[] kèm QR; đọc lại Đơn: cùng nội dung nhưng không còn Vé (ticketsShown); Đơn của người khác → 404', async () => {
     const buyer = await signUp(h);
     const stranger = await signUp(h);
     const sale = await freeEvent([5]);
@@ -423,10 +425,19 @@ describe('GET /v1/me/orders/:code — Đơn đã trả', () => {
     const res = await h.http.get(`/v1/me/orders/${created.code}`).set('cookie', buyer.cookie).expect(200);
     expect(res.headers['cache-control']).toBe('no-store');
     const order: BuyerOrderView = parseOrder(res.body);
-    expect({ ...order, serverNow: '' }).toEqual({ ...created, serverNow: '' });
+    // Vé (kèm Mã QR vé) chỉ được trả một lần, ở response tạo Đơn; lần đọc sau giống hệt trừ Vé.
+    expect({ ...order, serverNow: '' }).toEqual({ ...created, serverNow: '', tickets: [], ticketsShown: true });
+    expect(created.ticketsShown).toBe(false);
     expect(order.event.startsAt).toBe('2099-11-16T07:00:00+07:00');
-    expect(order.tickets.map((t) => `Vé ${t.seq}/${t.count}`)).toEqual(['Vé 1/3', 'Vé 2/3', 'Vé 3/3']);
-    for (const t of order.tickets) expect(verifyTicketQr(qrKeys, t.qr)?.ticketId).toBe(t.id);
+    expect(created.tickets.map((t) => `Vé ${t.seq}/${t.count}`)).toEqual(['Vé 1/3', 'Vé 2/3', 'Vé 3/3']);
+    for (const t of created.tickets) expect(verifyTicketQr(qrKeys, t.qr)?.ticketId).toBe(t.id);
+    // Đọc lần nữa cũng không có Vé, và body không lộ Mã QR vé hay token chia sẻ.
+    const third = await h.http.get(`/v1/me/orders/${created.code}`).set('cookie', buyer.cookie).expect(200);
+    expect(parseOrder(third.body)).toMatchObject({ tickets: [], ticketsShown: true });
+    for (const t of created.tickets) {
+      expect(JSON.stringify(third.body)).not.toContain(t.qr);
+      expect(JSON.stringify(third.body)).not.toContain(t.shareToken);
+    }
 
     const miss = await h.http.get(`/v1/me/orders/${created.code}`).set('cookie', stranger.cookie).expect(404);
     expect(errorOf(miss.body).code).toBe('ORDER_NOT_FOUND');
@@ -443,13 +454,15 @@ describe('GET /v1/me/orders/:code — Sự kiện đã kết thúc', () => {
   const getOrder = (buyer: User, code: string) =>
     h.http.get(`/v1/me/orders/${code}`).set('cookie', buyer.cookie).expect(200);
 
-  it('Đơn paid: trước mốc có Vé (QR, shareToken), ended = false; sau mốc ended = true, tickets = [], body không còn QR hay shareToken, không đọc Vé', async () => {
+  it('Đơn paid chưa hiện Vé lần nào: trước mốc có Vé (QR, shareToken), ended = false; sau mốc ended = true, tickets = [], body không còn QR hay shareToken, không đọc Vé', async () => {
     const buyer = await signUp(h);
     const sale = await freeEvent([5]);
     const created = parseOrder(
       (await register(buyer, sale.event.slug, [{ ticketTypeId: sale.tiers[0]!.id, quantity: 2 }]).expect(201)).body,
     );
     expect(created.event.ended).toBe(false);
+    // Trả lại lượt hiện Vé (response tạo Đơn đã dùng): test này kiểm lần đọc có Vé trước mốc kết thúc.
+    await h.db.pool.query('UPDATE orders SET tickets_shown_at = NULL WHERE code = $1', [created.code]);
     const readTickets = vi.spyOn(tickets, 'ticketsOfOrder');
 
     const before = parseOrder((await getOrder(buyer, created.code)).body);

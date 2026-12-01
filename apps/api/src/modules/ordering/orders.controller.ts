@@ -1,16 +1,21 @@
-import { Body, Controller, Get, Header, Headers, HttpCode, Inject, Param, Post, Req, Res } from '@nestjs/common';
-import { IDEMPOTENCY_KEY_HEADER, RealtimeTopic, type BuyerOrderView, type CheckoutForm } from '@tickee/contracts';
+import { Body, Controller, Get, Header, Headers, HttpCode, Inject, Param, Post, Query, Req, Res } from '@nestjs/common';
+import {
+  IDEMPOTENCY_KEY_HEADER,
+  ORDER_ACCESS_PARAM,
+  RealtimeTopic,
+  type BuyerOrderView,
+  type CheckoutForm,
+} from '@tickee/contracts';
 import type { Request, Response } from 'express';
-import { clientIp } from '../../platform/http/index.js';
+import { clientIp, Public } from '../../platform/http/index.js';
+import { OptionalAuth } from '../identity/index.js';
 import { RealtimeHub } from '../../platform/realtime/index.js';
 import { OrdersService } from './orders.service.js';
 import type { Buyer } from './place-order.js';
 
-/**
- * Request đã qua guard session (route không `@Public`): `req.user` là user của session. Đọc trực tiếp, không import
- * `identity` (AD-10).
- */
+/** Request đã qua guard session: `req.user` là user của session (`null` ở route `@OptionalAuth()` khi ẩn danh). */
 type BuyerRequest = Request & { user: { id: string; email: string; name?: string | null } };
+type MaybeBuyerRequest = Request & { user?: BuyerRequest['user'] | null };
 
 const buyerOf = (req: BuyerRequest): Buyer => ({
   id: req.user.id,
@@ -18,9 +23,13 @@ const buyerOf = (req: BuyerRequest): Buyer => ({
   name: req.user.name?.trim() ? req.user.name.trim() : null,
 });
 
+/** Người mua của session, hoặc `null` khi không đăng nhập. */
+const maybeBuyerOf = (req: MaybeBuyerRequest): Buyer | null => (req.user ? buyerOf(req as BuyerRequest) : null);
+
 /**
- * Checkout và Đơn của Người mua (Story 3.2). Cần đăng nhập, đã đồng ý NĐ 13 và đã qua lớp hai (nếu bật 2FA): guard toàn
- * cục của `identity`. Mọi response có thông tin cá nhân (tên, SĐT, email, câu trả lời) nên `cache-control: no-store`.
+ * Checkout và Đơn của Người mua (Story 3.2). Checkout và tạo Đơn không cần đăng nhập (`@OptionalAuth()`: có session thì
+ * Đơn thuộc tài khoản đó, không thì thuộc tài khoản của email nhập ở Checkout). Trang Đơn đọc bằng mã truy cập của Đơn
+ * (`/v1/orders/:code?k=…`, `@Public()`) hoặc bằng session của chủ Đơn (`/v1/me/orders/:code`). Mọi response có thông tin cá nhân (tên, SĐT, email, câu trả lời) nên `cache-control: no-store`.
  */
 @Controller()
 export class OrdersController {
@@ -31,9 +40,10 @@ export class OrdersController {
 
   /** `GET /v1/events/:slug/checkout`: câu hỏi form mua + tự điền tên, SĐT, email. */
   @Get('events/:slug/checkout')
+  @OptionalAuth()
   @Header('cache-control', 'no-store')
-  checkout(@Param('slug') slug: string, @Req() req: BuyerRequest): Promise<CheckoutForm> {
-    return this.orders.checkoutForm(buyerOf(req), slug);
+  checkout(@Param('slug') slug: string, @Req() req: MaybeBuyerRequest): Promise<CheckoutForm> {
+    return this.orders.checkoutForm(maybeBuyerOf(req), slug);
   }
 
   /**
@@ -44,17 +54,56 @@ export class OrdersController {
    * `NOT_ON_SALE` / `PENDING_ORDER_EXISTS` / `FREE_TICKET_LIMIT_REACHED`, `429 ORDER_RATE_LIMITED`.
    */
   @Post('events/:slug/orders')
+  @OptionalAuth()
   @Header('cache-control', 'no-store')
   async create(
     @Param('slug') slug: string,
     @Headers(IDEMPOTENCY_KEY_HEADER) key: string | undefined,
     @Body() body: unknown,
-    @Req() req: BuyerRequest,
+    @Req() req: MaybeBuyerRequest,
     @Res({ passthrough: true }) res: Response,
   ): Promise<BuyerOrderView> {
-    const { order, created } = await this.orders.create(buyerOf(req), clientIp(req), slug, key, body);
+    const { order, created } = await this.orders.create(maybeBuyerOf(req), clientIp(req), slug, key, body);
     res.status(created ? 201 : 200);
     return order;
+  }
+
+  /**
+   * `GET /v1/orders/:code?k=<mã truy cập>`: Đơn theo mã truy cập (link sau khi đặt, link trong email Vé), không cần đăng
+   * nhập; Đơn `paid` kèm Vé và Mã QR vé. Thiếu hoặc sai mã → `404 ORDER_NOT_FOUND`.
+   */
+  @Get('orders/:code')
+  @Public()
+  @Header('cache-control', 'no-store')
+  @Header('referrer-policy', 'no-referrer')
+  byAccessToken(@Param('code') code: string, @Query(ORDER_ACCESS_PARAM) token: unknown): Promise<BuyerOrderView> {
+    return this.orders.byAccessToken(code, token);
+  }
+
+  /** `GET /v1/orders/:code/live?k=`: stream SSE của Đơn theo mã truy cập (như `GET /v1/me/orders/:code/live`). */
+  @Get('orders/:code/live')
+  @Public()
+  async accessLive(
+    @Param('code') code: string,
+    @Query(ORDER_ACCESS_PARAM) token: unknown,
+    @Req() req: Request,
+    @Res() res: Response,
+  ): Promise<void> {
+    const orderId = await this.orders.accessLiveOrderId(code, token);
+    this.realtime.open(req, res, (signal) => signal.type === RealtimeTopic.ORDER_CHANGED && signal.id === orderId);
+  }
+
+  /** `POST /v1/orders/:code/payment-link?k=`: thử tạo lại link thanh toán theo mã truy cập. */
+  @Post('orders/:code/payment-link')
+  @Public()
+  @HttpCode(200)
+  @Header('cache-control', 'no-store')
+  retryPaymentLinkByAccessToken(
+    @Param('code') code: string,
+    @Query(ORDER_ACCESS_PARAM) token: unknown,
+    @Req() req: Request,
+  ): Promise<BuyerOrderView> {
+    return this.orders.retryPaymentLinkByAccessToken(clientIp(req), code, token);
   }
 
   /**

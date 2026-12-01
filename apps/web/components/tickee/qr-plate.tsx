@@ -20,7 +20,7 @@ type QrPlateProps = {
 };
 
 /**
- * Tấm QR dùng chung (Mã QR vé, QR đăng ký TOTP): module đen trên tấm trắng `qr-plate`, bo `lg`, đệm `qr-plate-padding`,
+ * Tấm QR dùng chung (Mã QR vé): module đen trên tấm trắng `qr-plate`, bo `lg`, đệm `qr-plate-padding`,
  * ở cả theme sáng lẫn tối. Ảnh vẽ gấp đôi độ phân giải để nét trên màn hình mật độ cao. Đang vẽ → ô giữ chỗ cùng cỡ.
  */
 export function QrPlate({ value, label, size = 200, className }: QrPlateProps) {

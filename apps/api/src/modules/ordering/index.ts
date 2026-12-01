@@ -28,6 +28,7 @@ export {
   answersOfOrders,
   eventOrderDetailOf,
   eventOrdersPageOf,
+  organizationOrdersPageOf,
   type EventAnswerColumn,
   type EventOrderAnswerRow,
   type EventOrderDetailRow,
@@ -35,7 +36,22 @@ export {
   type EventOrderListRow,
   type EventOrdersPageFilter,
   type EventOrdersPageRows,
+  type OrganizationOrderListRow,
+  type OrganizationOrdersPageRows,
 } from './event-orders-read.js';
+// Dashboard cấp BTC: số bán theo khoảng, theo ngày, theo Sự kiện; Đơn chờ thanh toán và Đơn gần đây (`reporting`).
+export {
+  organizationDailySalesOf,
+  organizationPendingOrderCountOf,
+  organizationRecentOrdersOf,
+  organizationSalesOf,
+  organizationTopEventsOf,
+  type DailySalesRow,
+  type EventSalesRow,
+  type OrganizationRecentOrderRow,
+  type SalesRange,
+  type SalesTotals,
+} from './organization-sales-read.js';
 export {
   eventRevenueOf,
   pendingPaymentCountOf,

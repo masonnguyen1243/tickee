@@ -1,6 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
-  ClosedBetaStatus,
   ErrorCode,
   NOTIFICATION_CATALOG,
   PAYMENT_SERVICE_NOTICE_CODES,
@@ -19,12 +18,11 @@ import { AppError } from '../../platform/http/index.js';
 import { lockedEventsOfOrganization, ticketEventsByIds, type LockedEventOfOrganization } from '../event/index.js';
 import { revokedSheetConnectionsOf, type RevokedSheetConnection } from '../integration/index.js';
 import {
-  closedBetaStatusOf,
+  organizationCreatedAtOf,
   organizationLockOf,
   paymentServiceStateOf,
   payoutAccountStatusOf,
   tokenAlertStateOf,
-  type ClosedBetaState,
   type OrganizationLock,
   type PaymentServiceRow,
   type PayoutAccountState,
@@ -84,41 +82,6 @@ function lockNotices(
     });
   }
   return notices;
-}
-
-/** Thông báo của trục Closed Beta; `version` là mốc đổi trạng thái gần nhất (chưa đổi thì là lúc tạo BTC). */
-function closedBetaNotices(state: ClosedBetaState): StatusNotice[] {
-  const version = (state.changedAt ?? state.createdAt).toISOString();
-  switch (state.status) {
-    case ClosedBetaStatus.PENDING:
-      return [
-        {
-          code: StatusNoticeCode.CLOSED_BETA_PENDING,
-          severity: StatusNoticeSeverity.WARNING,
-          blocking: false,
-          dismissible: false,
-          scope: StatusNoticeScope.ORGANIZATION,
-          audience: MEMBERS,
-          data: {},
-          version,
-        },
-      ];
-    case ClosedBetaStatus.REVOKED:
-      return [
-        {
-          code: StatusNoticeCode.CLOSED_BETA_REVOKED,
-          severity: StatusNoticeSeverity.DANGER,
-          blocking: true,
-          dismissible: false,
-          scope: StatusNoticeScope.ORGANIZATION,
-          audience: MEMBERS,
-          data: {},
-          version,
-        },
-      ];
-    case ClosedBetaStatus.APPROVED:
-      return [];
-  }
 }
 
 /**
@@ -226,7 +189,7 @@ function sheetsAuthRevokedNotices(
 
 /**
  * `reporting.notices(scope)` (AD-34): nguồn duy nhất cho `status-banner` của dashboard. Chỉ đọc qua read model của mô-đun
- * sở hữu (khóa BTC, Closed Beta, tài khoản nhận tiền, dịch vụ thanh toán, cảnh báo Token: `organizer`; kết nối Google
+ * sở hữu (khóa BTC, tài khoản nhận tiền, dịch vụ thanh toán, cảnh báo Token: `organizer`; kết nối Google
  * Sheets mất quyền: `integration`; tên Sự kiện, Sự kiện bị khóa: `event`); trả thông báo có vai của người xem trong
  * `audience`, sắp theo `STATUS_NOTICE_PRIORITY`.
  */
@@ -238,9 +201,9 @@ export class NoticesService {
   ) {}
 
   async notices(scope: OrganizationNoticeScope): Promise<StatusNotice[]> {
-    const closedBeta = await closedBetaStatusOf(this.db.orm, scope);
+    const organizationCreatedAt = await organizationCreatedAtOf(this.db.orm, scope);
     // Guard đã xác nhận thành viên; BTC biến mất giữa chừng thì coi như không còn là thành viên.
-    if (!closedBeta) throw new AppError(ErrorCode.NOT_A_MEMBER, 'Bạn không phải thành viên của BTC này.');
+    if (!organizationCreatedAt) throw new AppError(ErrorCode.NOT_A_MEMBER, 'Bạn không phải thành viên của BTC này.');
     const payout = await payoutAccountStatusOf(this.db.orm, scope);
     const paymentService = await paymentServiceStateOf(this.db.orm, scope);
     const tokenAlert = await tokenAlertStateOf(this.db.orm, scope);
@@ -251,9 +214,8 @@ export class NoticesService {
     const { tingeePortalUrl } = this.settings;
     const all = [
       ...lockNotices(organizationLock, lockedEvents),
-      ...closedBetaNotices(closedBeta),
       ...(paymentService ? paymentServiceNotices(paymentService, tingeePortalUrl) : []),
-      ...payoutNotices(payout, closedBeta.createdAt),
+      ...payoutNotices(payout, organizationCreatedAt),
       ...sheetsAuthRevokedNotices(revokedSheets, eventNames),
       ...(tokenAlert ? tokenAlertNotices(tokenAlert, paymentService, tingeePortalUrl) : []),
     ];

@@ -31,7 +31,6 @@ import {
   reauthToken,
   signIn,
   signUp,
-  signUpWithTotp,
   type Harness,
 } from '../identity/harness.js';
 import { fakeAccount, startTingeeFake, type FakeAccount, type TingeeFake } from '../tingee-fake/server.js';
@@ -970,31 +969,31 @@ describe('xác nhận lại và email cảnh báo (Story 2.13-a)', () => {
     for (const accountNumber of accountNumbers) expect(payloads).not.toContain(accountNumber);
   });
 
-  it('Owner đã bật 2FA: thiếu xác nhận → REAUTH_REQUIRED {method: totp}; xác nhận bằng TOTP → hủy được', async () => {
-    const totpOwner = await signUpWithTotp(h);
-    const org = (await h.http.post('/v1/orgs').set('cookie', totpOwner.cookie).send({ name: 'CLB 2FA' }).expect(201))
+  it('Owner BTC khác: thiếu xác nhận → REAUTH_REQUIRED {method: email_otp}; lần xác nhận của tài khoản khác không dùng được; của chính mình → hủy được', async () => {
+    const otherOwner = await signUp(h);
+    const org = (await h.http.post('/v1/orgs').set('cookie', otherOwner.cookie).send({ name: 'CLB khác' }).expect(201))
       .body.id as string;
-    expectOk(await tracked(h.http.post(`${base(org)}/credential`).set('cookie', totpOwner.cookie).send(MAIN)));
+    expectOk(await tracked(h.http.post(`${base(org)}/credential`).set('cookie', otherOwner.cookie).send(MAIN)));
     const account = PayoutAccount.parse(
       expectOk(
         await tracked(
-          h.http.post(base(org)).set('cookie', totpOwner.cookie).send({ vaAccountNumber: String(mb.vaAccountNumber) }),
+          h.http.post(base(org)).set('cookie', otherOwner.cookie).send({ vaAccountNumber: String(mb.vaAccountNumber) }),
         ),
       ),
     );
     const remove = (token?: string) => {
-      const req = h.http.delete(`${base(org)}/${account.id}`).set('cookie', totpOwner.cookie);
+      const req = h.http.delete(`${base(org)}/${account.id}`).set('cookie', otherOwner.cookie);
       return tracked(token ? req.set(REAUTH_HEADER, token) : req);
     };
     const error = expectError(await remove(), 403, 'REAUTH_REQUIRED');
-    expect(error.details).toEqual({ method: 'totp' });
+    expect(error.details).toEqual({ method: 'email_otp' });
     // Lần xác nhận của Owner BTC khác (session khác) không dùng được ở đây.
     expectError(await remove(await reauthToken(h, owner)), 403, 'REAUTH_REQUIRED');
 
-    const view = PayoutAccountOverview.parse(expectOk(await remove(await reauthToken(h, totpOwner))));
+    const view = PayoutAccountOverview.parse(expectOk(await remove(await reauthToken(h, otherOwner))));
     expect(view.accounts).toEqual([]);
     expect(await warningJobs(org)).toEqual([
-      expect.objectContaining({ previousAccountId: account.id, nextAccountId: null, actorUserId: totpOwner.userId }),
+      expect.objectContaining({ previousAccountId: account.id, nextAccountId: null, actorUserId: otherOwner.userId }),
     ]);
   });
 });

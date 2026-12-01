@@ -215,11 +215,11 @@ describe('Story 6.6: mất quyền và kết nối lại', () => {
     expect(EventSheetConnectionResponse.parse({ connection })).toEqual({ connection });
   });
 
-  it('banner bậc 8: ngay trên Token dưới ngưỡng, dưới chờ duyệt Closed Beta', () => {
+  it('banner bậc 8: ngay trên Token dưới ngưỡng, ngay dưới chưa liên kết tài khoản nhận tiền', () => {
     expect(StatusNoticeCode.SHEETS_AUTH_REVOKED).toBe('SHEETS_AUTH_REVOKED');
     const rank = (code: StatusNoticeCode) => STATUS_NOTICE_PRIORITY.indexOf(code);
     expect(rank(StatusNoticeCode.SHEETS_AUTH_REVOKED)).toBe(rank(StatusNoticeCode.TOKEN_BELOW_THRESHOLD) - 1);
-    expect(rank(StatusNoticeCode.SHEETS_AUTH_REVOKED)).toBe(rank(StatusNoticeCode.CLOSED_BETA_PENDING) + 1);
+    expect(rank(StatusNoticeCode.SHEETS_AUTH_REVOKED)).toBe(rank(StatusNoticeCode.PAYOUT_ACCOUNT_NOT_LINKED) + 1);
   });
 
   it('danh mục thông báo: Owner và Admin, email + banner, khóa (kết nối, lần mất quyền)', () => {

@@ -9,13 +9,14 @@ import { buyerEmail, returnToOf, signInWithOtp } from './sign-in';
  * cookie cross-origin; mã đọc từ Mailpit. Không `page.route` nào.
  */
 
-const TICKETS = '/tickets';
+/** Trang cần đăng nhập dùng làm đích `returnTo` (màn tạo BTC). */
+const TICKETS = '/tao-btc';
 
-test('Vé của tôi → OTP → "Đồng ý" → về returnTo; tải lại vẫn đăng nhập; đăng xuất, tải lại vẫn đăng xuất', async ({
+test('Trang cần đăng nhập → OTP → "Đồng ý" → về returnTo; tải lại vẫn đăng nhập; đăng xuất, tải lại vẫn đăng xuất', async ({
   page,
 }, testInfo) => {
   const email = buyerEmail(testInfo, 'login');
-  const heading = page.getByRole('heading', { level: 1, name: 'Vé của tôi' });
+  const heading = page.getByRole('heading', { level: 1 });
   const account = page.getByRole('button', { name: `Tài khoản: ${email}` });
   const login = page.getByRole('link', { name: 'Đăng nhập' });
 

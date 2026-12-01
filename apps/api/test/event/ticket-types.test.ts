@@ -5,7 +5,6 @@ import type { PgBoss } from 'pg-boss';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { randomOrderCode } from '../../src/modules/ordering/order-code.js';
 import { BOSS } from '../../src/platform/jobs/index.js';
-import { signUpPlatformAdmin } from '../admin/platform-admin.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 
 /*
@@ -22,7 +21,6 @@ let boss: PgBoss;
 let owner: Awaited<ReturnType<typeof signUp>>;
 let admin: Awaited<ReturnType<typeof signUp>>;
 let ownerB: Awaited<ReturnType<typeof signUp>>;
-let platformAdmin: Awaited<ReturnType<typeof signUpPlatformAdmin>>;
 let orgId: string;
 let orgB: string;
 
@@ -36,7 +34,6 @@ beforeAll(async () => {
   owner = await signUp(h);
   admin = await signUp(h);
   ownerB = await signUp(h);
-  platformAdmin = await signUpPlatformAdmin(h);
   orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'CLB Chạy Bộ' }).expect(201)).body.id;
   orgB = (await h.http.post('/v1/orgs').set('cookie', ownerB.cookie).send({ name: 'BTC B' }).expect(201)).body.id;
   await h.db.orm.execute(
@@ -422,9 +419,6 @@ describe('Sự kiện không còn nháp và trần suất miễn phí (E2-3)', (
     return { ticketTypes: await listOf(event.id), stock: stock.rows, audits: audit.rows[0]!.n, jobs: jobs.length };
   }
 
-  const closedBeta = (action: 'approve' | 'revoke') =>
-    h.http.post(`/v1/admin/organizations/${org}/closed-beta/${action}`).set('cookie', platformAdmin.cookie).expect(204);
-
   async function linkPayoutAccount(): Promise<void> {
     const credential = await h.db.orm.execute<{ id: string }>(sql`
       INSERT INTO tingee_credentials (organization_id, client_id, secret_token_ciphertext, created_by)
@@ -440,48 +434,40 @@ describe('Sự kiện không còn nháp và trần suất miễn phí (E2-3)', (
 
   const notAllowed = (body: unknown, unmet: string[], message: string) =>
     expect(errorOf(body)).toEqual({ code: 'PAID_TICKET_TYPE_NOT_ALLOWED', message, details: { unmet } });
-  const BOTH_UNMET = 'BTC chưa được duyệt Closed Beta và chưa có tài khoản nhận tiền nên chưa bán được Vé có phí.';
+  const UNMET = ['PAYOUT_ACCOUNT_LINKED'];
+  const UNMET_MESSAGE = 'BTC chưa có tài khoản nhận tiền nên chưa bán được Vé có phí.';
 
   describe('Hạng vé có phí', () => {
     it.each(['published', 'hidden'] as const)(
-      '%s, BTC chưa duyệt Closed Beta và chưa có tài khoản: thêm Hạng vé 2.000đ → 409, không lưu, không revalidate',
+      '%s, BTC chưa có tài khoản nhận tiền: thêm Hạng vé 2.000đ → 409, không lưu, không revalidate',
       async (status) => {
         const { event } = await eventWith(status, [free(50)]);
         const before = await snapshot(event);
         const res = await add(event.id, paid({ price: 2_000 })).expect(409);
-        notAllowed(res.body, ['CLOSED_BETA_APPROVED', 'PAYOUT_ACCOUNT_LINKED'], BOTH_UNMET);
+        notAllowed(res.body, UNMET, UNMET_MESSAGE);
         expect(await snapshot(event)).toEqual(before);
       },
     );
 
-    it('chỉ thiếu một điều kiện → details.unmet và câu báo chỉ nêu điều kiện đó', async () => {
+    it('published, tài khoản nhận tiền đã hủy liên kết hết → 409 như chưa có tài khoản', async () => {
       const { event } = await eventWith('published', [free(50)]);
-      await closedBeta('approve');
-      notAllowed(
-        (await add(event.id, paid()).expect(409)).body,
-        ['PAYOUT_ACCOUNT_LINKED'],
-        'BTC chưa có tài khoản nhận tiền nên chưa bán được Vé có phí.',
-      );
       await linkPayoutAccount();
-      await closedBeta('revoke');
-      notAllowed(
-        (await add(event.id, paid()).expect(409)).body,
-        ['CLOSED_BETA_APPROVED'],
-        'BTC chưa được duyệt Closed Beta nên chưa bán được Vé có phí.',
-      );
+      await h.db.orm.execute(sql`UPDATE payout_accounts SET retired_at = now() WHERE organization_id = ${org}`);
+      const before = await snapshot(event);
+      notAllowed((await add(event.id, paid()).expect(409)).body, UNMET, UNMET_MESSAGE);
+      expect(await snapshot(event)).toEqual(before);
     });
 
     it('published, chưa đủ điều kiện: sửa 0đ → 2.000đ (kèm đổi số suất) → 409, Hạng vé, tồn kho, audit, job không đổi', async () => {
       const { event, types } = await eventWith('published', [free(50)]);
       const before = await snapshot(event);
       const res = await edit(event.id, types[0]!.id, free(80, { price: 2_000, name: 'Thành có phí' })).expect(409);
-      notAllowed(res.body, ['CLOSED_BETA_APPROVED', 'PAYOUT_ACCOUNT_LINKED'], BOTH_UNMET);
+      notAllowed(res.body, UNMET, UNMET_MESSAGE);
       expect(await snapshot(event)).toEqual(before);
     });
 
-    it('published, đủ điều kiện (đã duyệt + có tài khoản): thêm Hạng vé có phí và sửa 0đ → có phí như thường', async () => {
+    it('published, đủ điều kiện (có tài khoản nhận tiền): thêm Hạng vé có phí và sửa 0đ → có phí như thường', async () => {
       const { event, types } = await eventWith('published', [free(50)]);
-      await closedBeta('approve');
       await linkPayoutAccount();
       const before = await snapshot(event);
       const extra = await added(event.id, paid({ price: 2_000 }));

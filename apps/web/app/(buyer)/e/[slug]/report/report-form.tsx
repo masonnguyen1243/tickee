@@ -90,7 +90,7 @@ export function EventReportForm({ slug }: { slug: string }) {
       router.replace(withReturnTo(LOGIN_PATH, `${window.location.pathname}${window.location.search}`));
       return;
     }
-    // 2FA (gửi lại sau khi qua lớp hai) và đồng ý NĐ 13 do `Providers` xử lý.
+    // Đồng ý NĐ 13 do `Providers` xử lý.
     if (handledElsewhere(error)) return;
     if (hasErrorCode(error, ErrorCode.EVENT_NOT_FOUND)) {
       setLeaving(true);
@@ -115,7 +115,6 @@ export function EventReportForm({ slug }: { slug: string }) {
     setSubmitError(reportSubmitError(error));
   };
 
-  // Xử lý kết quả trên `useMutation` (không trong `mutate(…, {})`): lần gửi lại sau 2FA cũng chạy các callback này.
   const submit = useMutation({
     mutationFn: (body: EventReportRequest) => postEventReport(slug, idempotencyKey, body),
     onSuccess: (result) => setOutcome(result.result),

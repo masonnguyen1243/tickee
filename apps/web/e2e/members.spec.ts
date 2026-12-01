@@ -5,7 +5,7 @@ import { apiError, EMAIL, me, mockIdentityApi, USER_ID, type Call, type Reply } 
 import { mockOrganizerApi, organization, ORG_ID, OTHER_ORG_ID } from './organizer-mock';
 
 /*
- * Trang Thành viên (Story 2.4) với API giả: mời Admin (kể cả qua lớp hai giữa chừng rồi gửi lại), thu hồi lời mời,
+ * Trang Thành viên (Story 2.4) với API giả: mời Admin, thu hồi lời mời,
  * xóa Admin, và `Dialog` khi bị xóa khỏi BTC giữa phiên.
  */
 
@@ -55,25 +55,13 @@ function initialState(): { members: Member[]; invitations: Invitation[] } {
   };
 }
 
-const totpRequired = (): Reply => apiError(403, 'TOTP_REQUIRED', { reason: 'step_up' });
-
 /** Mở trang Thành viên với API giả có trạng thái; `inviteReply` thay phản hồi mặc định (201) của POST mời. */
 async function openMembers(
   page: Page,
-  {
-    inviteReply,
-    twoFactorEnabled = false,
-    steppedUp = () => undefined,
-  }: { inviteReply?: (email: string) => Reply | null; twoFactorEnabled?: boolean; steppedUp?: () => void } = {},
+  { inviteReply }: { inviteReply?: (email: string) => Reply | null } = {},
 ) {
   const state = initialState();
-  await mockIdentityApi(page, {
-    'GET /identity/me': () => me(CONSENTED, twoFactorEnabled),
-    'POST /identity/totp/step-up': () => {
-      steppedUp();
-      return { status: 200, body: { stepUpAt: '2026-11-02T03:00:00.000Z' } };
-    },
-  });
+  await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED) });
   const calls = await mockOrganizerApi(page, {
     [`GET /orgs/${ORG_ID}`]: () => organization(),
     'GET /me/memberships': () => ({ status: 200, body: [{ organizationId: ORG_ID, name: ORG_NAME, role: 'owner' }] }),
@@ -187,36 +175,6 @@ test('mời email đã là thành viên → lỗi tại ô; quá giới hạn 24
   expect(callsTo(calls, 'POST', `/orgs/${ORG_ID}/invitations`)).toHaveLength(4);
 });
 
-test('mời khi session chưa qua lớp hai: TOTP_REQUIRED → dialog "Xác thực hai lớp", ô email giữ nguyên; nhập mã → tự gửi lại, toast', async ({
-  page,
-}) => {
-  let steppedUpOk = false;
-  const calls = await openMembers(page, {
-    twoFactorEnabled: true,
-    steppedUp: () => {
-      steppedUpOk = true;
-    },
-    inviteReply: () => (steppedUpOk ? null : totpRequired()),
-  });
-  const stepUpDialog = page.getByRole('dialog', { name: 'Xác thực hai lớp' });
-
-  await emailInput(page).fill('giang.vo@vidu.vn');
-  await sendButton(page).click();
-  await expect(stepUpDialog).toBeVisible();
-  // Dialog modal ẩn phần còn lại khỏi cây trợ năng: tìm ô theo DOM.
-  await expect(page.locator('input[name="email"]')).toHaveValue('giang.vo@vidu.vn');
-  await expect(page.getByText('Chưa gửi được lời mời')).toHaveCount(0);
-
-  await stepUpDialog.getByRole('group', { name: /Mã 6 số/ }).locator('input').first().fill('123456');
-  await expect(stepUpDialog).toBeHidden();
-  await expect(page.getByText('Đã gửi lời mời tới giang.vo@vidu.vn.')).toBeVisible();
-  const invites = callsTo(calls, 'POST', `/orgs/${ORG_ID}/invitations`);
-  expect(invites).toHaveLength(2);
-  expect(invites.map((c) => c.body)).toEqual([{ email: 'giang.vo@vidu.vn' }, { email: 'giang.vo@vidu.vn' }]);
-  await expect(invitationRow(page, 'giang.vo@vidu.vn')).toBeVisible();
-  await expect(emailInput(page)).toHaveValue('');
-});
-
 test('thu hồi: DELETE đúng lời mời, lời mời rời danh sách, toast', async ({ page }) => {
   const calls = await openMembers(page);
   await invitationRow(page, 'cuong.le@vidu.vn').getByRole('button', { name: /Thu hồi/ }).click();
@@ -320,9 +278,14 @@ const transferSection = (page: Page) =>
   page.getByRole('region', { name: 'Chuyển quyền Owner' });
 const transferDialog = (page: Page) => page.getByRole('dialog', { name: 'Chuyển quyền Owner?' });
 const reauthDialog = (page: Page) => page.getByRole('dialog', { name: 'Xác nhận để tiếp tục' });
+/** Qua dialog xác nhận lại: gửi mã tới email rồi nhập mã đúng. */
+async function confirmReauth(page: Page) {
+  await reauthDialog(page).getByRole('button', { name: `Gửi mã tới ${EMAIL}` }).click();
+  await reauthDialog(page).locator('[data-slot="otp-input"] input').first().fill(REAUTH_CODE);
+}
 
 /**
- * Trang Thành viên với API giả cho luồng chuyển quyền: 2FA đã bật (xác nhận lại bằng TOTP, mã đúng `123456`), POST
+ * Trang Thành viên với API giả cho luồng chuyển quyền: xác nhận lại bằng mã email (mã đúng `123456`), POST
  * chuyển quyền đòi header `x-reauth-token` (thiếu hay đã dùng → `REAUTH_REQUIRED`). Chuyển xong thì vai của người xem
  * thành `admin` ở mọi API. `transferReply` thay phản hồi sau khi đã qua xác nhận lại.
  */
@@ -340,10 +303,11 @@ async function openForTransfer(
   const transferHeaders: (string | null)[] = [];
   let grants = 0;
   await mockIdentityApi(page, {
-    'GET /identity/me': () => me(CONSENTED, true),
+    'GET /identity/me': () => me(CONSENTED),
+    'POST /identity/reauth/email-code': () => ({ status: 200, body: { resendAfterSeconds: 60 } }),
     'POST /identity/reauth': (request) => {
       if ((request.postDataJSON() as { code: string }).code !== REAUTH_CODE) {
-        return apiError(400, 'TOTP_INVALID', { remainingAttempts: 4 });
+        return apiError(400, 'OTP_INVALID', { remainingAttempts: 4 });
       }
       grants += 1;
       const reauthToken = `tok-${grants}`;
@@ -359,7 +323,7 @@ async function openForTransfer(
     [`POST ${TRANSFER_PATH}`]: (request) => {
       const token = request.headers()['x-reauth-token'] ?? null;
       transferHeaders.push(token);
-      if (!token || !issued.has(token)) return apiError(403, 'REAUTH_REQUIRED', { method: 'totp' });
+      if (!token || !issued.has(token)) return apiError(403, 'REAUTH_REQUIRED', { method: 'email_otp' });
       issued.delete(token);
       const custom = transferReply?.(() => {
         role = 'admin';
@@ -383,7 +347,7 @@ test('chuyển quyền: BTC chưa có Admin → nút tắt kèm "Mời một Adm
   await expect(section.getByRole('combobox')).toHaveCount(0);
 });
 
-test('chuyển quyền: gõ sai tên BTC thì không gửi được; đúng tên → xác nhận lại (TOTP) → 204, toast, về trang BTC, mất mục chỉ Owner', async ({
+test('chuyển quyền: gõ sai tên BTC thì không gửi được; đúng tên → xác nhận lại (mã email) → 204, toast, về trang BTC, mất mục chỉ Owner', async ({
   page,
 }) => {
   const { calls, transferHeaders } = await openForTransfer(page);
@@ -417,7 +381,7 @@ test('chuyển quyền: gõ sai tên BTC thì không gửi được; đúng tên
   // Api đòi xác nhận lại: Dialog chuyển quyền đóng, dialog xác nhận mở; mã đúng → tự gửi lại kèm lần xác nhận.
   await expect(reauthDialog(page)).toBeVisible();
   await expect(dialog).toBeHidden();
-  await reauthDialog(page).locator('[data-slot="otp-input"] input').first().fill(REAUTH_CODE);
+  await confirmReauth(page);
   await expect(reauthDialog(page)).toBeHidden();
 
   await expect(page.getByText('Đã chuyển quyền Owner cho Trần Bình.')).toBeVisible();
@@ -428,7 +392,7 @@ test('chuyển quyền: gõ sai tên BTC thì không gửi được; đúng tên
   // Cache vai đã làm mới (chưa tải lại trang): Sheet "Thêm" không còn mục chỉ Owner.
   await page.locator('[data-slot="bottom-tab-bar"]').getByRole('button', { name: 'Thêm' }).click();
   const sheet = page.getByRole('dialog', { name: 'Thêm' });
-  await expect(sheet.getByRole('link', { name: 'Token' })).toBeVisible();
+  await expect(sheet.getByRole('link', { name: 'Đơn hàng' })).toBeVisible();
   await expect(sheet.getByRole('link', { name: 'Thành viên' })).toHaveCount(0);
   await expect(sheet.getByRole('link', { name: 'Tài khoản nhận tiền' })).toHaveCount(0);
   await page.keyboard.press('Escape');
@@ -451,7 +415,7 @@ test('chuyển quyền: Admin đã bị xóa giữa chừng → 404 → toast, l
   await transferSection(page).getByRole('button', { name: 'Chuyển quyền Owner' }).click();
   await transferDialog(page).getByRole('textbox', { name: 'Gõ tên BTC để xác nhận' }).fill(ORG_NAME);
   await transferDialog(page).getByRole('button', { name: 'Chuyển quyền', exact: true }).click();
-  await reauthDialog(page).locator('[data-slot="otp-input"] input').first().fill(REAUTH_CODE);
+  await confirmReauth(page);
 
   await expect(page.getByText('Thành viên này không còn là Admin của BTC.')).toBeVisible();
   expect(gone).toBe(true);
@@ -473,7 +437,7 @@ test('chuyển quyền: đã chuyển ở tab khác → 403 FORBIDDEN_ROLE → t
   await transferSection(page).getByRole('button', { name: 'Chuyển quyền Owner' }).click();
   await transferDialog(page).getByRole('textbox', { name: 'Gõ tên BTC để xác nhận' }).fill(ORG_NAME);
   await transferDialog(page).getByRole('button', { name: 'Chuyển quyền', exact: true }).click();
-  await reauthDialog(page).locator('[data-slot="otp-input"] input').first().fill(REAUTH_CODE);
+  await confirmReauth(page);
 
   await expect(page.getByText('Bạn không còn là Owner của BTC này.')).toBeVisible();
   await expect(transferDialog(page)).toHaveCount(0);

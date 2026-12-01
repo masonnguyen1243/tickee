@@ -19,7 +19,7 @@ type Moderate = (db: Database, boss: PgBoss, ctx: PlatformAdminContext, id: stri
  * Khóa và mở khóa Sự kiện hoặc BTC của Quản trị Tingee (Story 7.4). Ở flows vì mỗi lệnh ghi `event`/`organizer`, `admin`
  * (nhật ký) và job revalidate trong một transaction (mô-đun không gọi được flows). Route nằm dưới `/v1/admin` nên vẫn
  * chịu giới hạn IP của `AdminModule` (middleware khớp theo đường dẫn) và mang `@RequirePlatformAdmin()` (cờ
- * `platform_admin`, 2FA đã bật, session đã qua lớp hai). Thứ tự kiểm: header `Idempotency-Key` (uuid, không lưu) → body
+ * `platform_admin`). Thứ tự kiểm: header `Idempotency-Key` (uuid, không lưu) → body
  * `LockRequest` (lý do 5–500 ký tự sau `trim`; sai → `400 VALIDATION_FAILED`) → đối tượng (`404`). `200 LockStatus`,
  * `no-store`.
  */

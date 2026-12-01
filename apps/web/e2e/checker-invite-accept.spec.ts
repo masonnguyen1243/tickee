@@ -317,37 +317,6 @@ test('tải tài khoản lỗi 5xx: banner "Chưa tải được lời mời" + 
   await expect(inviteButton(page)).toBeVisible();
 });
 
-test('nhận khi session chưa qua lớp hai: dialog "Xác thực hai lớp" (không banner lỗi) → nhập mã → tự gửi lại → Màn quét', async ({
-  page,
-}) => {
-  let steppedUp = false;
-  await mockIdentityApi(page, {
-    'GET /identity/me': () => me(CONSENTED, true),
-    'POST /identity/totp/step-up': () => {
-      steppedUp = true;
-      return { status: 200, body: { stepUpAt: '2026-11-23T03:00:00.000Z' } };
-    },
-  });
-  await mockOrganizerApi(page);
-  const calls = await mockCheckinApi(page, {
-    'POST /checkin/invites/preview': () => preview(),
-    'POST /checkin/invites/accept': () =>
-      steppedUp ? accepted() : apiError(403, 'TOTP_REQUIRED', { reason: 'step_up' }),
-    [`GET /checkin/events/${EVENT_ID}`]: () => checkinEvent(EVENT_ID, EVENT_NAME),
-  });
-  await page.goto(INVITE_URL);
-  await inviteButton(page).click();
-  const dialog = page.getByRole('dialog', { name: 'Xác thực hai lớp' });
-  await expect(dialog).toBeVisible();
-  await expect(page.getByText('Chưa nhận được lời mời')).toHaveCount(0);
-
-  await dialog.getByRole('group', { name: /Mã 6 số/ }).locator('input').first().fill('123456');
-  await page.waitForURL((url) => url.pathname === SCAN_PATH);
-  await expect(page.getByRole('heading', { name: EVENT_NAME })).toBeVisible();
-  expect(callsTo(calls, '/checkin/invites/accept')).toHaveLength(2);
-  expect(await storedValues(page)).not.toContain(TOKEN);
-});
-
 test('đã đăng nhập nhưng chưa đồng ý NĐ 13 → màn đồng ý (returnTo=/loi-moi-ctv) → "Đồng ý" → quay lại, token vẫn giữ → "Nhận soát vé" → Màn quét', async ({
   page,
 }) => {

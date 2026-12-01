@@ -415,7 +415,7 @@ export function EventOverviewLive({
 
   const data = query.data;
   // Số liệu đang hiện có thể đã cũ: mất mạng, hoặc lần tải lại gần nhất lỗi (vd. 5xx sau khi đã thử lại) mà vẫn còn dữ
-  // liệu cũ. Lỗi do nơi khác xử lý (401, 2FA…) không tính. Chỉ hiện nhãn, không thêm toast.
+  // liệu cũ. Lỗi do nơi khác xử lý (401…) không tính. Chỉ hiện nhãn, không thêm toast.
   const stale = offline || (query.isError && data !== undefined && !handledElsewhere(query.error));
   // Banner và danh sách hoàn tiền tự tải, không chờ số liệu Tổng quan (Tổng quan đang tải hay lỗi vẫn hiện).
   const refunds = cancelled ? <RefundSection orgId={orgId} eventId={eventId} connected={connected} /> : null;

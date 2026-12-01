@@ -6,7 +6,7 @@ import {
   type BuyerOrderPayment,
   type BuyerOrderView,
 } from '@tickee/contracts';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { DbExecutor } from '../../platform/db/index.js';
 import { eventOpenForTickets, saleEventById } from '../event/index.js';
 import { organizerContactOf, payoutRecipientOf } from '../organizer/index.js';
@@ -14,7 +14,7 @@ import type { TicketsService } from '../ticketing/index.js';
 import { buyerStatusOf } from './buyer-status.js';
 import { NO_REFUND_STATE, refundStateOf } from './refund-rule.js';
 import type { OrderReviewItemReader } from './review-items-port.js';
-import { orderAnswers, orderItems, type orders } from './schema.js';
+import { orderAnswers, orderItems, orders } from './schema.js';
 
 /*
  * Read model `BuyerOrderView` của Trang Đơn: hàm thường (không phải provider Nest) nhận `db` của người gọi (ngoài
@@ -27,7 +27,8 @@ type OrderRow = typeof orders.$inferSelect;
 /**
  * Đơn + bản chụp + Sự kiện (tên, slug, giờ bắt đầu hiện tại, đã hủy chưa, đã kết thúc chưa theo đồng hồ DB) + BTC →
  * `BuyerOrderView`, kèm `serverNow`. `buyerStatus` theo bảng của `buyerStatusOf` tại `serverNow`; Vé (theo `seq`, kèm
- * Mã QR vé và token link chia sẻ) chỉ khi `buyerStatus = paid` và Sự kiện chưa kết thúc: Vé chỉ đọc sau khi đọc xong
+ * Mã QR vé và token link chia sẻ) chỉ khi `buyerStatus = paid` và Sự kiện chưa kết thúc, và chỉ ở lần đọc đầu tiên của
+ * Đơn (`claimTicketsShown`; các lần sau `tickets` rỗng, `ticketsShown` là `true`): Vé chỉ đọc sau khi đọc xong
  * Sự kiện (cùng đợt với các truy vấn khác), Sự kiện không còn dùng được cho Vé (`eventOpenForTickets`: đã hủy hay đã quá
  * `effective_end_at`, FR-24, AD-14) thì không đọc Vé, không ký gì. Đơn có phí kèm phần thanh toán (`paymentOf`, đọc
  * sau Sự kiện: Sự kiện đã kết thúc thì không trả checkout URL); `organizer` là tên và kênh liên hệ BTC hiện tại.
@@ -67,6 +68,9 @@ export async function buyerOrderView(
   const refund = eventCancelled ? await refundStateOf(db, reviewItems, row) : NO_REFUND_STATE;
   const now = new Date();
   const buyerStatus = buyerStatusOf({ status: row.status, expiresAt: row.expiresAt, eventCancelled }, now);
+  // Vé chỉ trả khi `buyerStatus = paid`, và chỉ một lần cho mỗi Đơn.
+  const shownNow =
+    buyerStatus === BuyerOrderStatus.PAID && ownTickets.length > 0 && (await claimTicketsShown(db, row.id));
   return {
     code: row.code,
     buyerStatus,
@@ -79,19 +83,40 @@ export async function buyerOrderView(
       amount: i.unitPrice * i.quantity,
     })),
     totalAmount: row.totalAmount,
-    buyer: { name: row.buyerName, phone: row.buyerPhone, email: row.buyerEmail },
+    buyer: {
+      name: row.buyerName,
+      phone: row.buyerPhone,
+      email: row.buyerEmail,
+      gender: row.buyerGender,
+      age: row.buyerAge,
+    },
+    accessToken: row.accessToken,
     answers: answers.map((a) => ({ questionId: a.questionId, label: a.label, answer: a.answer })),
     refundPolicy: row.refundPolicy,
     createdAt: row.createdAt.toISOString(),
     expiresAt: row.expiresAt.toISOString(),
     serverNow: now.toISOString(),
     payment,
-    // Chỉ trả Vé khi `buyerStatus = paid`.
-    tickets: buyerStatus === BuyerOrderStatus.PAID ? ownTickets : [],
+    tickets: shownNow ? ownTickets : [],
+    ticketsShown: row.status === OrderStatus.PAID && !shownNow && (row.ticketsShownAt !== null || ownTickets.length > 0),
     organizer,
     moneyReceived,
     ...refund,
   };
+}
+
+/**
+ * Giành lượt hiện Vé duy nhất của Đơn: đặt `tickets_shown_at` nếu còn `NULL` (compare-and-set, không đổi `updated_at`:
+ * đây không phải thay đổi của Đơn). `true` → response này được trả Vé; `false` → Vé đã được trả ở một lần đọc khác (kể
+ * cả lần đọc song song vừa thắng).
+ */
+async function claimTicketsShown(db: DbExecutor, orderId: string): Promise<boolean> {
+  const claimed = await db
+    .update(orders)
+    .set({ ticketsShownAt: sql`now()`, updatedAt: sql`${orders.updatedAt}` })
+    .where(and(eq(orders.id, orderId), isNull(orders.ticketsShownAt)))
+    .returning({ id: orders.id });
+  return claimed.length > 0;
 }
 
 /**
