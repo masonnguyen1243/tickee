@@ -24,6 +24,7 @@ import {
 import { z } from 'zod';
 
 import { apiRequest } from '@/lib/api/client';
+import { withReauthHeader } from '@/lib/auth/reauth';
 
 /** Khóa TanStack Query: danh sách Sự kiện của một BTC. */
 export const eventsQueryKey = (orgId: string) => ['event', 'list', orgId] as const;
@@ -65,6 +66,21 @@ export const fetchEvent = (orgId: string, eventId: string, signal?: AbortSignal)
  */
 export const fetchEventSaleStatus = (orgId: string, signal?: AbortSignal) =>
   apiRequest(eventSaleStatusApiPath(orgId), { schema: EventSaleStatusList, init: { signal } });
+
+/**
+ * Owner đặt tài khoản nhận tiền riêng cho Sự kiện (`null`: quay về tài khoản mặc định của BTC); chỉ Đơn mới đổi. Cần
+ * lần xác nhận lại (`reauthToken`): gọi qua `withReauth`. Trả Sự kiện mới.
+ */
+export const setEventPayoutAccount = (
+  orgId: string,
+  eventId: string,
+  payoutAccountId: string | null,
+  reauthToken?: string,
+) =>
+  apiRequest(`${eventsPath(orgId)}/${encodeURIComponent(eventId)}/payout-account`, {
+    schema: EventDetail,
+    init: withReauthHeader(json('PUT', { payoutAccountId }), reauthToken),
+  });
 
 /** Tạo Sự kiện nháp (201). Giờ gửi dạng ISO có offset `+07:00`. */
 export const createEvent = (orgId: string, body: EventDraftInput) =>

@@ -99,7 +99,24 @@ type State = {
   organizationLocked?: boolean;
   /** `GET /orgs/:id/notices`. */
   notices?: unknown[];
+  /** Vai của người xem (mặc định `admin`). Owner mới đọc được `GET …/payout-account` và đổi tài khoản nhận tiền. */
+  role?: 'owner' | 'admin';
+  /** Tài khoản nhận tiền đang liên kết của BTC (`GET …/payout-account`). */
+  payoutAccounts?: PayoutAccountFake[];
+  /** Tài khoản Sự kiện đã chọn (kể cả khi đã hủy liên kết); `null`: dùng mặc định của BTC. */
+  chosenPayoutId?: string | null;
+  /** `PUT …/payout-account` trả 404 (tài khoản vừa bị hủy liên kết). */
+  failPayoutNotFound?: boolean;
 };
+
+type PayoutAccountFake = { id: string; bankName: string; accountLast4: string; accountName: string; isDefault: boolean };
+
+const MB_ID = '019a3b2c-0a01-7abc-8def-0123456789ab';
+const BIDV_ID = '019a3b2c-0a02-7abc-8def-0123456789ab';
+const GONE_ID = '019a3b2c-0a03-7abc-8def-0123456789ab';
+const MB: PayoutAccountFake = { id: MB_ID, bankName: 'MB Bank', accountLast4: '1234', accountName: 'CLB CO VUA', isDefault: true };
+const BIDV: PayoutAccountFake = { id: BIDV_ID, bankName: 'BIDV', accountLast4: '6232', accountName: 'CLB CO VUA', isDefault: false };
+const REAUTH_CODE = '123456';
 
 const NOT_STARTED_MESSAGE = 'Sự kiện chưa bắt đầu — dùng Ẩn để dừng nhận Đơn.';
 /** Câu chữ "Kết thúc" (E3-2, C2). */
@@ -126,8 +143,13 @@ const eventOf = (state: State) => ({
   refundPolicy: 'Hoàn 100% trước 7 ngày.',
   imageKey: null,
   imageUrl: null,
-  payoutAccountId: null,
-  payoutAccount: null,
+  payoutAccountId: state.chosenPayoutId ?? null,
+  payoutAccount: (() => {
+    const chosen = (state.payoutAccounts ?? []).find((a) => a.id === state.chosenPayoutId);
+    return chosen
+      ? { id: chosen.id, bankName: chosen.bankName, accountLast4: chosen.accountLast4, accountName: chosen.accountName }
+      : null;
+  })(),
   maxTicketsPerOrder: 10,
   createdAt: '2026-11-03T03:00:00+07:00',
   updatedAt: '2026-11-03T03:00:00+07:00',
@@ -160,11 +182,58 @@ async function openApi(page: Page, initial: Partial<State> = {}): Promise<{ call
     cancelPreview: { validTickets: 48, emailBuyers: 30 },
     ...initial,
   };
-  await mockIdentityApi(page, { 'GET /identity/me': () => (state.signedOut ? unauthenticated() : me(CONSENTED)) });
+  const issued = new Set<string>();
+  await mockIdentityApi(page, {
+    'GET /identity/me': () => (state.signedOut ? unauthenticated() : me(CONSENTED)),
+    'POST /identity/reauth/email-code': () => ({ status: 200, body: { resendAfterSeconds: 60 } }),
+    'POST /identity/reauth': (request) => {
+      if ((request.postDataJSON() as { code: string }).code !== REAUTH_CODE) {
+        return apiError(400, 'OTP_INVALID', { remainingAttempts: 4 });
+      }
+      const reauthToken = `tok-${issued.size + 1}`;
+      issued.add(reauthToken);
+      return { status: 200, body: { reauthToken, expiresAt: '2026-11-09T03:09:00.000Z' } };
+    },
+  });
   const ended = () => state.endedManuallyAt !== null;
   const handlers: Record<string, Handler> = {
-    [`GET /orgs/${ORG_ID}`]: () => organization({ role: 'admin' }),
-    'GET /me/memberships': () => ({ status: 200, body: [{ organizationId: ORG_ID, name: ORG_NAME, role: 'admin' }] }),
+    [`GET /orgs/${ORG_ID}`]: () => organization({ role: state.role ?? 'admin' }),
+    'GET /me/memberships': () => ({
+      status: 200,
+      body: [{ organizationId: ORG_ID, name: ORG_NAME, role: state.role ?? 'admin' }],
+    }),
+    [`GET /orgs/${ORG_ID}/payout-account`]: () =>
+      state.role !== 'owner'
+        ? apiError(403, 'FORBIDDEN_ROLE')
+        : {
+            status: 200,
+            body: {
+              credential: null,
+              accounts: (state.payoutAccounts ?? []).map((a) => ({
+                ...a,
+                vaAccountNumber: `VA${a.accountLast4}`,
+                bankBin: '970422',
+                accountType: 'VA',
+                linkedAt: '2026-11-01T03:00:00.000Z',
+              })),
+              canReplaceKey: false,
+              ipnUrl: null,
+              tingeePortalUrl: 'https://baas.tingee.vn',
+              paymentService: { status: 'active', reason: null, since: null, checkedAt: null },
+            },
+          },
+    [`PUT ${eventPath}/payout-account`]: (request) => {
+      const token = request.headers()['x-reauth-token'] ?? null;
+      if (!token || !issued.has(token)) return apiError(403, 'REAUTH_REQUIRED', { method: 'email_otp' });
+      issued.delete(token);
+      if (state.role !== 'owner') return apiError(403, 'FORBIDDEN_ROLE');
+      const { payoutAccountId } = request.postDataJSON() as { payoutAccountId: string | null };
+      if (state.failPayoutNotFound || (payoutAccountId && !(state.payoutAccounts ?? []).some((a) => a.id === payoutAccountId))) {
+        return apiError(404, 'NOT_FOUND');
+      }
+      state.chosenPayoutId = payoutAccountId;
+      return { status: 200, body: eventOf(state) };
+    },
     [`GET /orgs/${ORG_ID}/events`]: () => {
       const { id, slug, name, status, startsAt, endsAt, effectiveEndAt, imageUrl, payoutAccountId } = eventOf(state);
       return { status: 200, body: [{ id, slug, name, status, startsAt, endsAt, effectiveEndAt, imageUrl, payoutAccountId }] };
@@ -276,6 +345,12 @@ const buyerCounts = (calls: Call[]) => calls.filter((c) => c.method === 'GET' &&
 const pendingCounts = (calls: Call[]) =>
   calls.filter((c) => c.method === 'GET' && c.path === `${eventPath}/pending-payment-count`);
 const saleGets = (calls: Call[]) => calls.filter((c) => c.method === 'GET' && c.path === SALE_STATUS_PATH);
+/** Qua dialog xác nhận lại: gửi mã tới email rồi nhập mã đúng. */
+async function confirmReauthDialog(page: Page) {
+  const dialog = page.getByRole('dialog', { name: 'Xác nhận để tiếp tục' });
+  await dialog.getByRole('button', { name: /^Gửi mã tới / }).click();
+  await dialog.locator('[data-slot="otp-input"] input').first().fill(REAUTH_CODE);
+}
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true });
 const saveButton = (page: Page) => page.getByRole('button', { name: 'Lưu thay đổi' });
 
@@ -1344,4 +1419,90 @@ test('320px: tab Cài đặt của Sự kiện bị khóa không cuộn ngang', 
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(overflow).toBeLessThanOrEqual(0);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Mục "Tài khoản nhận tiền" của Sự kiện: Owner chọn tài khoản cho Đơn mới (có xác nhận lại), vai khác chỉ đọc.
+// ---------------------------------------------------------------------------------------------------------------
+
+const payoutSection = (page: Page) => page.getByRole('region', { name: 'Tài khoản nhận tiền' });
+const payoutPuts = (calls: Call[]) => calls.filter((c) => c.method === 'PUT' && c.path === `${eventPath}/payout-account`);
+
+test('Owner, BTC hai tài khoản: chọn BIDV •••• 6232, xác nhận lại, lưu → thấy thông báo thành công và lựa chọn được giữ', async ({
+  page,
+}) => {
+  const { calls } = await openApi(page, { role: 'owner', payoutAccounts: [MB, BIDV] });
+  await page.goto(settings);
+  const section = payoutSection(page);
+  await expect(section).toBeVisible();
+  await expect(section.getByText('Đơn mới của Sự kiện này nhận tiền vào tài khoản bạn chọn. Đơn đã tạo không đổi.')).toBeVisible();
+  const byDefault = section.getByRole('radio', { name: /Mặc định của BTC \(MB Bank •••• 1234\)/ });
+  await expect(byDefault).toBeChecked();
+  const save = section.getByRole('button', { name: 'Lưu', exact: true });
+  await expect(save).toBeDisabled();
+
+  await section.getByRole('radio', { name: /BIDV •••• 6232/ }).check();
+  await expect(save).toBeEnabled();
+  await save.click();
+  await confirmReauthDialog(page);
+  await expect(page.getByText('Đã đổi tài khoản nhận tiền của Sự kiện.')).toBeVisible();
+  await expect(section.getByRole('radio', { name: /BIDV •••• 6232/ })).toBeChecked();
+  await expect(save).toBeDisabled();
+  expect(payoutPuts(calls).at(-1)?.body).toEqual({ payoutAccountId: BIDV_ID });
+});
+
+test('Owner, BTC một tài khoản, Sự kiện dùng mặc định: không có mục Tài khoản nhận tiền', async ({ page }) => {
+  await openApi(page, { role: 'owner', payoutAccounts: [MB] });
+  await page.goto(settings);
+  await expect(page.getByRole('heading', { name: 'Trạng thái bán' })).toBeVisible();
+  await expect(payoutSection(page)).toHaveCount(0);
+});
+
+test('Owner, BTC một tài khoản, Sự kiện đang chọn tài khoản đã hủy: thấy cảnh báo "không còn liên kết" và chọn lại được "Mặc định của BTC"', async ({
+  page,
+}) => {
+  const { calls, state } = await openApi(page, { role: 'owner', payoutAccounts: [MB], chosenPayoutId: GONE_ID });
+  await page.goto(settings);
+  const section = payoutSection(page);
+  await expect(section.getByText('Tài khoản đã chọn không còn liên kết. Sự kiện đang nhận tiền vào tài khoản mặc định.')).toBeVisible();
+  await expect(section.getByRole('radio', { name: /Mặc định của BTC \(MB Bank •••• 1234\)/ })).toBeChecked();
+  const save = section.getByRole('button', { name: 'Lưu', exact: true });
+  await expect(save).toBeEnabled();
+  await save.click();
+  await confirmReauthDialog(page);
+  await expect(page.getByText('Đã đổi tài khoản nhận tiền của Sự kiện.')).toBeVisible();
+  expect(payoutPuts(calls).at(-1)?.body).toEqual({ payoutAccountId: null });
+  expect(state.chosenPayoutId).toBeNull();
+  await expect(section.getByText('Tài khoản đã chọn không còn liên kết.')).toHaveCount(0);
+});
+
+test('Admin, Sự kiện chọn BIDV •••• 6232: thấy dòng chỉ đọc, không có nút Lưu', async ({ page }) => {
+  const { calls } = await openApi(page, { role: 'admin', payoutAccounts: [MB, BIDV], chosenPayoutId: BIDV_ID });
+  await page.goto(settings);
+  const section = payoutSection(page);
+  await expect(section.getByText('BIDV •••• 6232')).toBeVisible();
+  await expect(section.getByRole('button', { name: 'Lưu', exact: true })).toHaveCount(0);
+  await expect(section.getByRole('radio')).toHaveCount(0);
+  expect(calls.filter((c) => c.path === `/orgs/${ORG_ID}/payout-account`)).toHaveLength(0);
+});
+
+test('Admin, Sự kiện dùng mặc định: không có mục Tài khoản nhận tiền', async ({ page }) => {
+  await openApi(page, { role: 'admin', payoutAccounts: [MB, BIDV] });
+  await page.goto(settings);
+  await expect(page.getByRole('heading', { name: 'Trạng thái bán' })).toBeVisible();
+  await expect(payoutSection(page)).toHaveCount(0);
+});
+
+test('Owner lưu, tài khoản vừa bị hủy liên kết (404): báo lỗi tại mục và đọc lại danh sách', async ({ page }) => {
+  const { calls } = await openApi(page, { role: 'owner', payoutAccounts: [MB, BIDV], failPayoutNotFound: true });
+  await page.goto(settings);
+  const section = payoutSection(page);
+  await section.getByRole('radio', { name: /BIDV •••• 6232/ }).check();
+  const before = calls.filter((c) => c.method === 'GET' && c.path === `/orgs/${ORG_ID}/payout-account`).length;
+  await section.getByRole('button', { name: 'Lưu', exact: true }).click();
+  await confirmReauthDialog(page);
+  await expect(section.getByText('Tài khoản này không còn được liên kết. Chọn tài khoản khác.')).toBeVisible();
+  await expect
+    .poll(() => calls.filter((c) => c.method === 'GET' && c.path === `/orgs/${ORG_ID}/payout-account`).length)
+    .toBeGreaterThan(before);
 });
