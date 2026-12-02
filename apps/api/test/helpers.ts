@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { Writable } from 'node:stream';
 import type { ApiConfig, WorkerConfig } from '../src/platform/config/index.js';
 
@@ -151,10 +152,17 @@ export class LogCapture extends Writable {
   }
 }
 
-let phoneSeq = 0;
-/** SĐT hợp lệ `0xxxxxxxxx` khác nhau mỗi lần gọi (và giữa các tiến trình test), để tạo BTC không đụng nhau. */
+const usedPhones = new Set<string>();
+/**
+ * SĐT hợp lệ `0xxxxxxxxx` ngẫu nhiên (`09` + 8 chữ số), không lặp lại trong cùng tiến trình. Giữa các tiến trình và
+ * các lần chạy (DB test được giữ lại) chỉ trùng do ngẫu nhiên, khoảng 1e-8 mỗi cặp.
+ */
 export const uniquePhone = (): string => {
-  phoneSeq += 1;
-  const base = (process.pid * 1000 + phoneSeq) % 1_000_000_00;
-  return `09${String(base).padStart(8, '0')}`;
+  for (;;) {
+    const phone = `09${String(randomInt(0, 100_000_000)).padStart(8, '0')}`;
+    if (!usedPhones.has(phone)) {
+      usedPhones.add(phone);
+      return phone;
+    }
+  }
 };

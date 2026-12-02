@@ -153,6 +153,7 @@ export function CreateOrganizationForm() {
           placeholder="vd. CLB Cờ Vua Quận 3"
           value={values.name}
           onChange={update('name')}
+          aria-required="true"
           aria-invalid={errors.name ? true : undefined}
           aria-describedby={nameField.errorId}
         />
@@ -161,7 +162,9 @@ export function CreateOrganizationForm() {
 
       <div className="flex flex-col gap-stack">
         <Label htmlFor={phoneField.id}>Số điện thoại</Label>
-        <p className="text-meta text-muted-foreground">Dùng để mở tài khoản nhận tiền của BTC.</p>
+        <p id={`${phoneField.id}-hint`} className="text-meta text-muted-foreground">
+          Dùng để mở tài khoản nhận tiền của BTC.
+        </p>
         <Input
           id={phoneField.id}
           name="contactPhone"
@@ -171,8 +174,9 @@ export function CreateOrganizationForm() {
           placeholder="0901 234 567"
           value={values.contactPhone}
           onChange={update('contactPhone')}
+          aria-required="true"
           aria-invalid={errors.contactPhone ? true : undefined}
-          aria-describedby={phoneField.errorId}
+          aria-describedby={`${phoneField.id}-hint ${phoneField.errorId}`}
         />
         <FieldError id={phoneField.errorId} message={errors.contactPhone} />
       </div>

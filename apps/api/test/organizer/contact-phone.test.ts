@@ -116,4 +116,34 @@ describe('PUT /v1/orgs/:orgId/contact-phone', () => {
       (err) => (err as { cause?: { code?: string } }).cause?.code === '23505' || (err as { code?: string }).code === '23505',
     );
   });
+
+  it('đổi đồng thời tới cùng một số: qua được kiểm tra trước nhưng thua ở unique index → 409 CONTACT_PHONE_IN_USE', async () => {
+    const x = await newOrg();
+    const y = await newOrg();
+    await setState(x.orgId, 'ready');
+    await setState(y.orgId, 'ready');
+    const target = uniquePhone();
+    // Giao dịch giữ dở: X đã đổi sang `target` nhưng chưa commit nên `assertPhoneFree` của Y chưa thấy.
+    const client = await h.db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('UPDATE organizations SET contact_phone = $1 WHERE id = $2', [target, x.orgId]);
+      const pending = put(y.owner.cookie, y.orgId, { contactPhone: target }).then((r) => r);
+      // Y chạm vào index và chờ giao dịch của X; cho nó thời gian tới đó rồi commit X.
+      await new Promise((r) => setTimeout(r, 500));
+      await client.query('COMMIT');
+      const res = await pending;
+      expect(res.status).toBe(409);
+      expect(errorOf(res.body).code).toBe('CONTACT_PHONE_IN_USE');
+    } finally {
+      client.release();
+    }
+    const holders = await h.db.orm.execute<{ id: string }>(
+      sql`SELECT id FROM organizations WHERE contact_phone = ${target} AND tingee_merchant_state = 'ready'`,
+    );
+    expect(holders.rows).toEqual([{ id: x.orgId }]);
+    const got = await h.http.get(`/v1/orgs/${y.orgId}`).set('cookie', y.owner.cookie).expect(200);
+    expect(got.body.contactPhone).toBe(y.phone);
+    expect(await auditCount(y.orgId)).toBe('0');
+  });
 });

@@ -140,33 +140,28 @@ export class OrganizerService {
    * Audit chỉ ghi tên trường `name` (không giá trị; kênh liên hệ không bao giờ vào audit).
    */
   async createOrganization(userId: string, input: CreateOrganizationInput): Promise<CreatedOrganization> {
-    try {
-      return await this.db.transaction(async (tx) => {
-        await assertPhoneFree(tx, { phone: input.contactPhone });
-        const [org] = await tx
-          .insert(organizations)
-          .values({
-            name: input.name,
-            contactPhone: input.contactPhone,
-            contactEmail: input.contactEmail,
-            contactAddress: input.contactAddress,
-          })
-          .returning({ id: organizations.id, name: organizations.name });
-        if (!org) throw new Error('INSERT organizations không trả về dòng nào');
-        await tx.insert(members).values({ organizationId: org.id, userId, role: Role.OWNER });
-        await audit.record(tx, {
-          actorUserId: userId,
-          organizationId: org.id,
-          action: 'organization.created',
-          target: { type: 'organization', id: org.id },
-          changedFields: ['name'],
-        });
-        return { id: org.id, name: org.name, role: Role.OWNER };
+    return this.db.transaction(async (tx) => {
+      await assertPhoneFree(tx, { phone: input.contactPhone });
+      const [org] = await tx
+        .insert(organizations)
+        .values({
+          name: input.name,
+          contactPhone: input.contactPhone,
+          contactEmail: input.contactEmail,
+          contactAddress: input.contactAddress,
+        })
+        .returning({ id: organizations.id, name: organizations.name });
+      if (!org) throw new Error('INSERT organizations không trả về dòng nào');
+      await tx.insert(members).values({ organizationId: org.id, userId, role: Role.OWNER });
+      await audit.record(tx, {
+        actorUserId: userId,
+        organizationId: org.id,
+        action: 'organization.created',
+        target: { type: 'organization', id: org.id },
+        changedFields: ['name'],
       });
-    } catch (err) {
-      if (uniqueViolation(err) === READY_PHONE_KEY) throw contactPhoneInUse();
-      throw err;
-    }
+      return { id: org.id, name: org.name, role: Role.OWNER };
+    });
   }
 
   /**

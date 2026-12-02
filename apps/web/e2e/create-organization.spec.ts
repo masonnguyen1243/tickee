@@ -45,6 +45,8 @@ test('SĐT là bắt buộc, có dòng giải thích và ô địa chỉ tùy ch
   });
   await page.goto('/tao-btc');
   await expect(page.getByLabel('Số điện thoại')).toBeVisible();
+  await expect(page.getByLabel('Số điện thoại')).toHaveAttribute('aria-required', 'true');
+  await expect(page.getByLabel('Số điện thoại')).toHaveAccessibleDescription(/Dùng để mở tài khoản nhận tiền của BTC\./);
   await expect(page.getByText('Dùng để mở tài khoản nhận tiền của BTC.')).toBeVisible();
   await expect(page.getByLabel('Địa chỉ (không bắt buộc)')).toBeVisible();
 
