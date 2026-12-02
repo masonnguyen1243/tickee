@@ -20,6 +20,15 @@
 | 4. `merchant/get-paging` trả `code`, `creationTime` | Có `code`. Thiếu `code` hoặc không thấy merchant thì coi là `conflict` | `merchant-provisioning.ts` |
 | 7. Mã 1033 | Tính theo merchant con | `errors.ts` |
 
+## Đính chính sau khi đọc tài liệu Tingee (02/12/2026)
+
+Nguồn và chi tiết: `tham-chieu-api-tingee-master-merchant.md`. Các điểm dưới đây thay cho nội dung tương ứng trong từng task.
+
+- **Task 3:** `merchant/get-paging` không trả `code`. Merchant được coi là vừa tạo khi `creationTime` không sớm hơn thời điểm gọi `merchant/create` quá 120 giây; `code` nếu có thì phải khớp. Không gửi `email`. Gửi địa chỉ ở `fullAddress` (cắt 250 ký tự). Gửi `password` ngẫu nhiên, không lưu.
+- **Task 5:** `disallowedBanks` nhận mã ngân hàng, không phải BIN: thêm `TingeeMasterClient.listBanks(): Promise<{ code: string; bin: string }[]>` (`GET /v1/get-banks`, trả thẳng một mảng), tra mã theo `BLOCKED_BANK_BINS`, nhớ đệm trong tiến trình; tra không được thì bỏ `disallowedBanks` và vẫn chặn theo BIN lúc kích hoạt. Bỏ env `TINGEE_BANK_LINK_SCRIPT_URL`; thêm `bankLinkScriptUrl(baseUrl: string): string` trong module `tingee` (host `uat-open-api.tingee.vn` → `https://uat-bank-link.tingee.vn/js/tingee-bank-link.js`; `open-api.tingee.vn` → `https://bank-link.tingee.vn/js/tingee-bank-link.js`; host khác → `<origin của baseUrl>/js/tingee-bank-link.js`, tức Tingee giả). Webhook có thêm `type: 'bank-link'` và `shopId`; nhận diện webhook bằng `type` trong body hoặc header `webhook-type`.
+- **Task 6:** SDK có các callback `onSuccess`, `onFailed`, `onCancelled`, `onError`, `onClose`. `openBankLink` trả `{ vaAccountNumber }`, `'closed'` (người dùng đóng), hoặc `{ failed: string }` (ngân hàng từ chối, kèm `errorMessage`). Ngân hàng từ chối hiện "Liên kết chưa xong." và "Thử lại"; không hiện nguyên văn `errorMessage` của SDK.
+- **Task 11:** hướng dẫn UAT ghi rõ key Master phải có quyền Bank, cổng thanh toán và "Xác thực webhook"; hai webhook cấu hình kiểu chứng thực API Credentials bằng key Master; và câu hỏi về danh sách tài khoản cho phép của cổng thanh toán (mã `2023`).
+
 ## Global Constraints
 
 - Văn bản mới trên giao diện và email không chứa chữ "Tingee". Không sửa các chỗ "Tingee" không thuộc trang Tài khoản nhận tiền, banner dịch vụ thanh toán và form Tạo BTC (ví dụ "Quản trị Tingee").
