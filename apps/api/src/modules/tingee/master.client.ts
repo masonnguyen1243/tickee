@@ -3,7 +3,7 @@ import { Logger } from '@nestjs/common';
 import { ErrorCode } from '@tickee/contracts';
 import { z } from 'zod';
 import { masterServiceReasonOf, TINGEE_ORDER_NOT_FOUND_CODE } from './errors.js';
-import { parseTingeeTimestamp, urlValidationToken, verifySignature } from './signing.js';
+import { parseTingeeTimestamp, sign, tingeeTimestamp, urlValidationToken, verifySignature } from './signing.js';
 import {
   HttpTingeeClient,
   parseAccountItems,
@@ -13,6 +13,7 @@ import {
   TINGEE_CREATE_LINK_PATH,
   TINGEE_GET_ORDER_PATH,
   TINGEE_ORDER_STATUS_TIMEOUT_MS,
+  TINGEE_TIMEOUT_MS,
   TINGEE_PAYMENT_LINK_TIMEOUT_MS,
   TINGEE_SERVICE_STATUS_TIMEOUT_MS,
   tingeeError,
@@ -45,6 +46,9 @@ export const TINGEE_SHOP_PATH = '/v1/shop/create-or-update';
 /** `create-bank-link-session`: phiên liên kết ngân hàng, trả URL để mở bằng SDK Bank Link. */
 export const TINGEE_BANK_LINK_SESSION_PATH = '/v1/create-bank-link-session';
 
+/** `get-banks`: danh sách ngân hàng (GET, trả thẳng một mảng, không có envelope). */
+export const TINGEE_BANKS_PATH = '/v1/get-banks';
+
 /** Webhook của Tingee lệch giờ quá chừng này (cả hai chiều) thì bị từ chối, như `IPN_MAX_SKEW_MS` của IPN. */
 export const TINGEE_WEBHOOK_MAX_SKEW_MS = 10 * 60 * 1000;
 
@@ -66,6 +70,12 @@ const MERCHANT_MAX_PAGES = 50;
 
 /** Tài khoản `active` của merchant con kèm id dòng trên Master (`null` khi Tingee không trả). */
 export type MasterAccount = ParsedAccount;
+
+/** Một ngân hàng trong `get-banks`: `code` là giá trị `allowedBanks`/`disallowedBanks` nhận, `bin` là mã BIN. */
+export interface BankInfo {
+  code: string;
+  bin: string;
+}
 
 export interface MasterMerchantInput {
   name: string;
@@ -109,6 +119,11 @@ export interface TingeeMasterClient {
     disallowedBanks: string[];
     metadata: string;
   }): Promise<string>;
+  /**
+   * `GET get-banks`: danh sách ngân hàng (mã và BIN). Khác các API còn lại, phản hồi là mảng trần (không có `{ code,
+   * message, data }`) và ký `timestamp:{}`. Lỗi mạng, HTTP lỗi, phản hồi sai dạng → ném `PAYMENT_PROVIDER_UNAVAILABLE`.
+   */
+  listBanks(): Promise<BankInfo[]>;
   /** `get-va-paging` của merchant con: tài khoản `active` nhận được tiền. */
   listAccounts(merchantId: number): Promise<MasterAccount[]>;
   /** `create-link` cho merchant con. Lỗi luôn là `CreateLinkError`; `rejected` kèm `platformReason` theo key Master. */
@@ -178,7 +193,7 @@ function itemsOf(data: unknown): { items: unknown[]; totalCount: number | null }
  * múi giờ: `new Date` hiểu giờ không độ lệch là giờ của máy chủ, sai lệch hàng giờ làm merchant cũ trông như vừa tạo).
  */
 function creationTimeOf(value: unknown): Date | null {
-  if (typeof value !== 'string' || !/(?:Z|[+-]\d{2}(?::?\d{2})?)$/i.test(value.trim())) return null;
+  if (typeof value !== 'string' || !/T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}(?::?\d{2})?)$/i.test(value.trim())) return null;
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
 }
@@ -206,9 +221,13 @@ export class HttpTingeeMasterClient implements TingeeMasterClient {
   private readonly serviceStatusTimeoutMs: number;
   private readonly paymentLinkTimeoutMs: number;
   private readonly now: () => Date;
+  private readonly baseUrl: string;
+  private readonly timeoutMs: number;
 
   constructor(options: TingeeMasterClientOptions) {
     const { master, ...clientOptions } = options;
+    this.baseUrl = options.baseUrl;
+    this.timeoutMs = options.timeoutMs ?? TINGEE_TIMEOUT_MS;
     this.http = new HttpTingeeClient(clientOptions);
     this.credential = { clientId: master.clientId, secretToken: master.secretToken };
     this.paymentLinkTimeoutMs = options.paymentLinkTimeoutMs ?? TINGEE_PAYMENT_LINK_TIMEOUT_MS;
@@ -288,6 +307,47 @@ export class HttpTingeeMasterClient implements TingeeMasterClient {
     body.metadata = input.metadata;
     // Không log URL phiên (cho phép liên kết tài khoản của merchant).
     return sessionUrlOf(await this.post(path, body)) ?? this.malformed(path);
+  }
+
+  async listBanks(): Promise<BankInfo[]> {
+    const path = TINGEE_BANKS_PATH;
+    const timestamp = tingeeTimestamp(this.now());
+    let json: unknown;
+    try {
+      const response = await fetch(new URL(path, this.baseUrl), {
+        method: 'GET',
+        headers: {
+          'content-type': 'application/json',
+          'x-client-id': this.credential.clientId,
+          'x-request-timestamp': timestamp,
+          // GET không có body: Tingee ký `timestamp:{}`.
+          'x-signature': sign(timestamp, '{}', this.credential.secretToken),
+        },
+        signal: AbortSignal.timeout(this.timeoutMs),
+      });
+      if (!response.ok) {
+        this.logger.warn({ path, httpStatus: response.status }, 'Tingee trả lỗi HTTP');
+        throw new MasterTransportError(`${path}: HTTP ${response.status}`);
+      }
+      json = await response.json();
+    } catch (err) {
+      if (!(err instanceof MasterTransportError)) this.logger.warn({ path }, 'Không đọc được danh sách ngân hàng');
+      throw tingeeError(ErrorCode.PAYMENT_PROVIDER_UNAVAILABLE, err instanceof Error ? err : new MasterTransportError(path));
+    }
+    // Lỗi xác thực (mã 90, 91, 92, 97) cũng trả HTTP 200 nhưng là một object `{ code, … }`, không phải mảng.
+    if (!Array.isArray(json)) {
+      const code = recordOf(json)?.code;
+      this.logger.warn({ path, tingeeCode: typeof code === 'string' || typeof code === 'number' ? String(code) : null }, 'Danh sách ngân hàng sai dạng');
+      throw tingeeError(ErrorCode.PAYMENT_PROVIDER_UNAVAILABLE, new MasterTransportError(`${path}: không phải mảng`));
+    }
+    const banks: BankInfo[] = [];
+    for (const raw of json) {
+      const row = recordOf(raw);
+      if (row && typeof row.code === 'string' && row.code !== '' && typeof row.bin === 'string') {
+        banks.push({ code: row.code, bin: row.bin });
+      }
+    }
+    return banks;
   }
 
   async listAccounts(merchantId: number): Promise<MasterAccount[]> {

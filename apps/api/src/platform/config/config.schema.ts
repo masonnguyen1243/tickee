@@ -95,13 +95,6 @@ const tingeeAndTickets = {
   TINGEE_MASTER_CLIENT_ID: z.string().trim().min(1),
   TINGEE_MASTER_SECRET_TOKEN: z.string().trim().min(1),
   /**
-   * URL script SDK Bank Link (`window.TingeeBankLink`) mà web nạp để mở phiên liên kết ngân hàng. Mặc định của Tingee;
-   * local trỏ vào Tingee fake (`http://localhost:4010/js/tingee-bank-link.js`).
-   */
-  TINGEE_BANK_LINK_SCRIPT_URL: z
-    .url({ protocol: /^https?$/ })
-    .default('https://bank-link.tingee.vn/js/tingee-bank-link.js'),
-  /**
    * `true` thì tạo cửa hàng (`shop/create-or-update`) cho BTC trước khi tạo phiên Bank Link và truyền `shopId`: dùng khi
    * Tingee đòi `shopId` (chưa kiểm trên UAT). Mặc định tắt.
    */
@@ -357,7 +350,6 @@ const HTTPS_VARIABLES = [
   'API_PUBLIC_URL',
   'WEB_ORIGIN',
   'TINGEE_BASE_URL',
-  'TINGEE_BANK_LINK_SCRIPT_URL',
   'S3_ENDPOINT',
   'S3_PUBLIC_BASE_URL',
   'GOOGLE_OAUTH_AUTHORIZE_URL',

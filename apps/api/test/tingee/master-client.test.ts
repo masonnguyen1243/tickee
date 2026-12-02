@@ -78,6 +78,28 @@ describe('merchant/create và merchant/get-paging', () => {
     expect((await client.findMerchant(id))?.creationTime?.toISOString()).toBe('2026-12-02T03:00:00.000Z');
     merchant.creationTime = '2026-12-02T03:00:00Z';
     expect((await client.findMerchant(id))?.creationTime?.toISOString()).toBe('2026-12-02T03:00:00.000Z');
+    // Chuỗi chỉ có ngày không phải mốc thời gian: không đoán nửa đêm UTC.
+    for (const bad of ['2026-12-02', '2026-12']) {
+      merchant.creationTime = bad;
+      expect((await client.findMerchant(id))?.creationTime, bad).toBeNull();
+    }
+    for (const good of ['2026-12-02T16:00:00Z', '2026-12-02T16:00:00+07:00', '2026-12-02T16:00:00+0700']) {
+      merchant.creationTime = good;
+      expect((await client.findMerchant(id))?.creationTime, good).toBeInstanceOf(Date);
+    }
+    merchant.creationTime = '2026-12-02T16:00:00';
+    expect((await client.findMerchant(id))?.creationTime).toBeNull();
+  });
+
+  it('listBanks: GET get-banks ký timestamp:{}, đọc mảng trần, có VietinBank; lỗi xác thực hoặc mạng → PAYMENT_PROVIDER_UNAVAILABLE', async () => {
+    const banks = await client.listBanks();
+    expect(banks).toEqual(expect.arrayContaining([{ code: 'ICB', bin: '970415' }]));
+    const call = fake.calls('/v1/get-banks')[0]!;
+    expect(call.signatureValid).toBe(true);
+    const bad = new HttpTingeeMasterClient({ baseUrl: fake.url, master: { ...TEST_MASTER, secretToken: 'sai' } });
+    expect(await rejected(bad.listBanks())).toMatchObject({ code: ErrorCode.PAYMENT_PROVIDER_UNAVAILABLE });
+    const down = new HttpTingeeMasterClient({ baseUrl: 'http://127.0.0.1:1', master: TEST_MASTER, timeoutMs: 500 });
+    expect(await rejected(down.listBanks())).toMatchObject({ code: ErrorCode.PAYMENT_PROVIDER_UNAVAILABLE });
   });
 
   it('findMerchant có filter: thu hẹp bằng filter; filter không chứa id thì quét lại không lọc', async () => {

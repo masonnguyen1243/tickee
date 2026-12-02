@@ -146,6 +146,7 @@ beforeAll(async () => {
     findMerchant: (merchantId, hint) => http.findMerchant(merchantId, hint),
     ensureShop: (merchantId, name) => http.ensureShop(merchantId, name),
     createBankLinkSession: (input) => http.createBankLinkSession(input),
+    listBanks: () => http.listBanks(),
     listAccounts: (merchantId) => http.listAccounts(merchantId),
     async createPaymentLink(merchantId, input) {
       try {

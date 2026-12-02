@@ -28,6 +28,12 @@ export function tingeeIpnUrl(apiPublicUrl: string, ipnKey: string): string {
   return `${apiPublicUrl}${TINGEE_IPN_PATH}/${encodeURIComponent(ipnKey)}`;
 }
 
+/**
+ * Đường dẫn webhook liên kết ngân hàng (Bank Link) của nhà cung cấp trên api: một URL chung cho mọi BTC, `@Public`, ký
+ * bằng secret Master. Parser JSON toàn cục bỏ qua đường dẫn này (handler tự đọc byte thô để kiểm chữ ký).
+ */
+export const TINGEE_BANK_LINK_WEBHOOK_PATH = '/v1/payments/tingee/bank-link';
+
 /** Client ID ngắn hơn chừng này ký tự thì không lộ ký tự nào. */
 const CLIENT_ID_MASK_MIN_LENGTH = 8;
 
@@ -136,28 +142,53 @@ export const PayoutAccount = z.object({
   accountLast4: z.string(),
   accountName: z.string(),
   isDefault: z.boolean(),
+  /** Ngân hàng của tài khoản bị chặn (`BLOCKED_BANK_BINS`): không dùng làm nơi nhận tiền. */
+  blocked: z.boolean(),
   linkedAt: z.iso.datetime(),
 });
 export type PayoutAccount = z.infer<typeof PayoutAccount>;
 
+/** Trạng thái merchant con của BTC: `ready` mới liên kết được tài khoản. */
+export const MerchantState = z.enum(['phone_required', 'pending', 'ready', 'conflict']);
+export type MerchantState = z.infer<typeof MerchantState>;
+
 /**
- * `GET /v1/orgs/:orgId/payout-account` (chỉ Owner, không gọi Tingee); cũng là kết quả của hủy liên kết và đặt mặc định.
- * Chưa kết nối → `credential` `null`; đã kết nối chưa chọn (hoặc đã hủy hết) → `accounts` rỗng; đã liên kết → cả hai.
+ * `GET /v1/orgs/:orgId/payout-account` (chỉ Owner); cũng là kết quả của hủy liên kết, đặt mặc định và đồng bộ sau liên kết.
+ * `merchant` là trạng thái merchant con (server thử mở merchant trước khi trả, trong thời hạn ngắn; nhà cung cấp không
+ * trả lời thì `pending`). `credential`, `canReplaceKey`, `ipnUrl`, `tingeePortalUrl` là phần của luồng key cũ, còn tới khi
+ * luồng đó bị gỡ.
  */
 export const PayoutAccountOverview = z.object({
-  credential: TingeeCredentialSummary.nullable(),
+  merchant: MerchantState,
   /** Tài khoản nhận tiền hiện hành, theo thứ tự liên kết (sớm nhất trước). */
   accounts: z.array(PayoutAccount),
-  /**
-   * Gửi key Tingee (lần đầu hoặc "Dùng key khác") còn được nhận: chỉ khi BTC chưa từng liên kết tài khoản nào, kể cả
-   * tài khoản đã hủy. Từ đó về sau đổi key là thao tác riêng có xác nhận lại (`…/credential/replacement`, 2.13-b).
-   */
-  canReplaceKey: z.boolean(),
-  /** URL IPN riêng của BTC (`tingeeIpnUrl`); `null` khi BTC chưa từng kết nối Tingee. */
-  ipnUrl: z.string().nullable(),
-  /** Portal Tingee ứng với môi trường Tingee mà api đang gọi (UAT hoặc thật). */
-  tingeePortalUrl: z.string(),
   /** Dịch vụ thanh toán của BTC (Story 4.2): `suspended` thì mọi Hạng vé > 0đ "Tạm ngừng bán". */
   paymentService: PaymentServiceState,
+  /** Nền tảng đang tạm ngừng nhận tiền vé có phí (luôn `false` cho tới khi có trạng thái cấp nền tảng). */
+  platformPaused: z.boolean(),
+  /** @deprecated Luồng key cũ. */
+  credential: TingeeCredentialSummary.nullable().optional(),
+  /** @deprecated Luồng key cũ. */
+  canReplaceKey: z.boolean().optional(),
+  /** @deprecated Luồng key cũ. */
+  ipnUrl: z.string().nullable().optional(),
+  /** @deprecated Luồng key cũ. */
+  tingeePortalUrl: z.string().optional(),
 });
 export type PayoutAccountOverview = z.infer<typeof PayoutAccountOverview>;
+
+/**
+ * `POST /v1/orgs/:orgId/payout-account/link-session` (chỉ Owner): phiên liên kết ngân hàng. `url` mở bằng SDK ở
+ * `scriptUrl` (`window.TingeeBankLink.Url.Open(url)`); dùng nguyên văn, không lưu.
+ */
+export const BankLinkSession = z.object({ url: z.string(), scriptUrl: z.string() });
+export type BankLinkSession = z.infer<typeof BankLinkSession>;
+
+/**
+ * `POST /v1/orgs/:orgId/payout-account/sync` (chỉ Owner): sau khi SDK báo thành công, web gửi số VA nhận được. Server chỉ
+ * dùng số này để biết VA nào cần kiểm; mọi thông tin tài khoản đọc lại từ nhà cung cấp theo merchant của BTC.
+ */
+export const SyncPayoutAccountRequest = z.object({
+  vaAccountNumber: z.string().trim().min(1).max(64),
+});
+export type SyncPayoutAccountRequest = z.input<typeof SyncPayoutAccountRequest>;

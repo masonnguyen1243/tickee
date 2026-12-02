@@ -389,7 +389,6 @@ describe('loadConfig', () => {
     expect(tingeeKeys.sort()).toEqual([
       'TINGEE_ALLOW_REAL_IN_DEVELOPMENT',
       'TINGEE_BANK_LINK_REQUIRES_SHOP',
-      'TINGEE_BANK_LINK_SCRIPT_URL',
       'TINGEE_BASE_URL',
       'TINGEE_CREDENTIAL_KEYS',
       'TINGEE_MASTER_CLIENT_ID',
@@ -400,7 +399,7 @@ describe('loadConfig', () => {
     expect(workerTingeeKeys.sort()).toEqual([...tingeeKeys, 'TINGEE_ORDER_STATUS_QUERY'].sort());
   });
 
-  it('key Master (đợt 2): bắt buộc ở api và worker; URL script và cờ Bank Link có mặc định; lỗi không in giá trị', () => {
+  it('key Master (đợt 2): bắt buộc ở api và worker; cờ Bank Link có mặc định; lỗi không in giá trị', () => {
     for (const [role, env] of [
       ['api', apiEnv],
       ['worker', workerEnv],
@@ -408,7 +407,6 @@ describe('loadConfig', () => {
       expect(loadConfig(env), role).toMatchObject({
         TINGEE_MASTER_CLIENT_ID: 'master-client-tickee',
         TINGEE_MASTER_SECRET_TOKEN: `master-${SECRET}-secret`,
-        TINGEE_BANK_LINK_SCRIPT_URL: 'https://bank-link.tingee.vn/js/tingee-bank-link.js',
         TINGEE_BANK_LINK_REQUIRES_SHOP: false,
       });
       const missing = issuesOf({ ...env, TINGEE_MASTER_CLIENT_ID: '', TINGEE_MASTER_SECRET_TOKEN: undefined });
@@ -419,9 +417,6 @@ describe('loadConfig', () => {
       expect(loadConfig({ ...env, TINGEE_BANK_LINK_REQUIRES_SHOP: 'true' }), role).toMatchObject({
         TINGEE_BANK_LINK_REQUIRES_SHOP: true,
       });
-      const bad = issuesOf({ ...env, TINGEE_BANK_LINK_SCRIPT_URL: `khong-phai-url-${SECRET}` });
-      expect(bad.issues.map((i) => i.variable), role).toEqual(['TINGEE_BANK_LINK_SCRIPT_URL']);
-      expect(bad.message).not.toContain(SECRET);
     }
   });
 
@@ -682,8 +677,6 @@ describe('siết cấu hình production (Story 4.7-b)', () => {
     ['api', 'API_PUBLIC_URL', 'http://api.tickee.vn'],
     ['api', 'WEB_ORIGIN', 'http://tickee.vn'],
     ['api', 'TINGEE_BASE_URL', 'http://uat-open-api.tingee.vn'],
-    ['api', 'TINGEE_BANK_LINK_SCRIPT_URL', 'http://bank-link.tingee.vn/js/tingee-bank-link.js'],
-    ['worker', 'TINGEE_BANK_LINK_SCRIPT_URL', 'http://bank-link.tingee.vn/js/tingee-bank-link.js'],
     ['api', 'S3_ENDPOINT', 'http://s3.tickee.vn'],
     ['api', 'S3_PUBLIC_BASE_URL', 'http://anh.tickee.vn/anh'],
     ['worker', 'WEB_ORIGIN', 'http://tickee.vn'],
@@ -900,7 +893,6 @@ describe('siết cấu hình production (Story 4.7-b)', () => {
         'S3_PUBLIC_BASE_URL',
         'S3_SECRET_ACCESS_KEY',
         'TICKET_QR_KEYS',
-        'TINGEE_BANK_LINK_SCRIPT_URL',
         'TINGEE_BASE_URL',
         'TINGEE_CREDENTIAL_KEYS',
         'TINGEE_MASTER_CLIENT_ID',
@@ -919,7 +911,6 @@ describe('siết cấu hình production (Story 4.7-b)', () => {
         'OPS_ALERT_EMAILS',
         'REVALIDATE_SECRET',
         'TICKET_QR_KEYS',
-        'TINGEE_BANK_LINK_SCRIPT_URL',
         'TINGEE_BASE_URL',
         'TINGEE_CREDENTIAL_KEYS',
         'TINGEE_MASTER_CLIENT_ID',

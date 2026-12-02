@@ -57,6 +57,8 @@ export const CREATE_LINK_PATH = '/v1/payment-gateway/create-link';
 
 /** Tra đơn Gateway theo `orderId` (hợp đồng tạm của Story 4.1, cùng giá trị với `TINGEE_GET_ORDER_PATH` của adapter). */
 export const GET_ORDER_PATH = '/v1/payment-gateway/get-order';
+/** Danh sách ngân hàng (chỉ chế độ Master): `GET`, ký `timestamp:{}`, trả mảng trần. */
+export const GET_BANKS_PATH = '/v1/get-banks';
 
 /** Danh sách tài khoản (VA) của merchant; cũng là lời gọi dò dịch vụ thanh toán (hợp đồng tạm của Story 4.2). */
 export const ACCOUNTS_PATH = '/v1/get-va-paging';
@@ -739,10 +741,12 @@ export async function startTingeeFake(options: TingeeFakeOptions): Promise<Tinge
       const timestamp = header('x-request-timestamp');
       const signature = header('x-signature') ?? '';
       const merchant = findMerchant(clientId);
+      // `GET /v1/get-banks` (chỉ chế độ Master) không có body: Tingee ký `timestamp:{}`.
+      const banksRequest = req.method === 'GET' && path === GET_BANKS_PATH && masterHooks !== null;
       const signatureValid =
         merchant !== undefined &&
         timestamp !== undefined &&
-        verifySignature(timestamp, raw, merchant.secretToken, signature);
+        verifySignature(timestamp, banksRequest ? '{}' : raw, merchant.secretToken, signature);
       let body: Record<string, unknown> = {};
       try {
         body = JSON.parse(raw) as Record<string, unknown>;
@@ -756,7 +760,15 @@ export async function startTingeeFake(options: TingeeFakeOptions): Promise<Tinge
       const sent = timestamp ? parseTingeeTimestamp(timestamp) : null;
       const skew = sent ? Date.now() - sent.getTime() : Number.NaN;
       let reply: Reply | 'hang';
-      if (req.method !== 'POST') reply = fail('405', 'Chỉ nhận POST');
+      if (banksRequest && masterHooks && merchant === masterHooks.principal && sent && signatureValid) {
+        // Điểm khác thường của Tingee: mảng trần, không envelope `{ code, message, data }`.
+        options.log?.(`GET ${path} → mảng`);
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify(masterHooks.banksReply()));
+        return;
+      }
+      if (req.method !== 'POST' && !banksRequest) reply = fail('405', 'Chỉ nhận POST');
+      else if (banksRequest && (!merchant || merchant !== masterHooks?.principal)) reply = fail('92', 'Client ID không tồn tại hoặc bị khóa');
       else if (!merchant) reply = fail('92', 'Client ID không tồn tại hoặc bị khóa');
       else if (!sent) reply = fail('90', 'Timestamp sai định dạng');
       else if (skew > MAX_SKEW_MS || skew < -MAX_FUTURE_MS) reply = fail('91', 'Timestamp lệch giờ máy chủ');
@@ -883,6 +895,7 @@ export async function startTingeeFake(options: TingeeFakeOptions): Promise<Tinge
     reset() {
       requests.length = 0;
       ipnDeliveries.length = 0;
+      masterHooks?.master.reset();
     },
     async close() {
       for (const res of hanging) res.destroy();

@@ -8,7 +8,10 @@ import {
   maskTingeeClientId,
   PayoutAccount,
   PayoutAccountOption,
+  BankLinkSession,
   PayoutAccountOverview,
+  SyncPayoutAccountRequest,
+  TINGEE_BANK_LINK_WEBHOOK_PATH,
   ReplaceTingeeKeyRequest,
   SelectPayoutAccountRequest,
   TINGEE_IPN_PATH,
@@ -95,7 +98,9 @@ describe('tài khoản nhận tiền: BTC dùng key Tingee của mình (Story 2.
       'canReplaceKey',
       'credential',
       'ipnUrl',
+      'merchant',
       'paymentService',
+      'platformPaused',
       'tingeePortalUrl',
     ]);
     const account = {
@@ -107,6 +112,7 @@ describe('tài khoản nhận tiền: BTC dùng key Tingee của mình (Story 2.
       accountLast4: '4321',
       accountName: 'CLB CO VUA QUAN 3',
       isDefault: true,
+      blocked: false,
       linkedAt: '2026-11-03T03:05:00.000Z',
     };
     expect(PayoutAccount.parse(account)).toEqual(account);
@@ -114,6 +120,8 @@ describe('tài khoản nhận tiền: BTC dùng key Tingee của mình (Story 2.
     expect(PayoutAccount.safeParse(withoutDefault).success).toBe(false);
 
     const overview = {
+      merchant: 'ready',
+      platformPaused: false,
       credential: null,
       accounts: [account, { ...account, id: '019a3b2c-0301-7abc-8def-0123456789ab', isDefault: false }],
       ipnUrl: null,
@@ -122,6 +130,13 @@ describe('tài khoản nhận tiền: BTC dùng key Tingee của mình (Story 2.
       paymentService: { status: 'active', reason: null, since: null, checkedAt: null },
     };
     expect(PayoutAccountOverview.parse(overview)).toEqual(overview);
+    // Các trường của luồng key cũ là tùy chọn: dạng mới không cần chúng.
+    const { credential: _c, ipnUrl: _i, tingeePortalUrl: _t, canReplaceKey: _r, ...modern } = overview;
+    expect(PayoutAccountOverview.parse(modern)).toEqual(modern);
+    expect(PayoutAccountOverview.safeParse({ ...modern, merchant: 'none' }).success).toBe(false);
+    expect(BankLinkSession.parse({ url: 'https://x/y', scriptUrl: 'https://x/s.js' })).toEqual({ url: 'https://x/y', scriptUrl: 'https://x/s.js' });
+    expect(SyncPayoutAccountRequest.parse({ vaAccountNumber: ' 96001 ' })).toEqual({ vaAccountNumber: '96001' });
+    expect(TINGEE_BANK_LINK_WEBHOOK_PATH).toBe('/v1/payments/tingee/bank-link');
     // Dạng một tài khoản cũ (`account`) không còn hợp lệ.
     expect(
       PayoutAccountOverview.safeParse({ credential: null, account: null, ipnUrl: null, tingeePortalUrl: 'x' }).success,
@@ -149,6 +164,7 @@ describe('tài khoản nhận tiền: BTC dùng key Tingee của mình (Story 2.
       'PAYOUT_ACCOUNT_UNAVAILABLE',
       'PAYOUT_ACCOUNT_ALREADY_LINKED',
       'MERCHANT_SUSPENDED',
+      'MERCHANT_NOT_READY',
       'PAYMENT_PROVIDER_UNAVAILABLE',
     ]) {
       expect(Object.values(ErrorCode)).toContain(code);

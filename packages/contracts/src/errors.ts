@@ -86,6 +86,11 @@ export const ErrorCode = {
    * đã bị xóa hoặc không còn dùng được. Không tự thử lại; vận hành cần xem lại liên kết merchant của BTC.
    */
   MERCHANT_NOT_UNDER_MASTER: 'MERCHANT_NOT_UNDER_MASTER',
+  /**
+   * BTC chưa có merchant con dùng được (thiếu số điện thoại, đang mở, hoặc chờ Quản trị duyệt): chưa tạo được phiên liên
+   * kết ngân hàng. Không đổi gì; thử lại sau khi BTC có số điện thoại hoặc Quản trị xử lý.
+   */
+  MERCHANT_NOT_READY: 'MERCHANT_NOT_READY',
   /** Số điện thoại liên hệ đã được một BTC khác (đã có tài khoản nhận tiền) dùng; BTC chọn số khác. */
   CONTACT_PHONE_IN_USE: 'CONTACT_PHONE_IN_USE',
   /** Quản trị duyệt tài khoản nhận tiền của một BTC không ở trạng thái chờ duyệt (đã duyệt rồi hoặc chưa có). */

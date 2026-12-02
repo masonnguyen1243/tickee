@@ -277,6 +277,9 @@ async function warningJobs(org = orgId) {
 describe('chưa kết nối Tingee', () => {
   it('overview rỗng, chưa có URL IPN; Owner và Admin cùng thấy PAYOUT_ACCOUNT_NOT_LINKED (danger, không đóng được)', async () => {
     expect(await overview()).toEqual({
+      // Đợt 2: BTC có số điện thoại nhưng (ở suite này) chưa mở được merchant con.
+      merchant: 'pending',
+      platformPaused: false,
       credential: null,
       accounts: [],
       canReplaceKey: true,
@@ -340,6 +343,8 @@ describe('kết nối bằng key', () => {
     const key = await ipnKey();
     expect(key).toMatch(/^[A-Za-z0-9_-]{22}$/);
     expect(await overview()).toEqual({
+      merchant: 'pending',
+      platformPaused: false,
       credential: result.credential,
       accounts: [],
       canReplaceKey: true,

@@ -61,7 +61,6 @@ export const apiConfig = (overrides: Partial<ApiConfig> = {}): ApiConfig => ({
   TINGEE_CREDENTIAL_KEYS: TEST_CREDENTIAL_KEYS,
   TINGEE_MASTER_CLIENT_ID: TEST_MASTER.clientId,
   TINGEE_MASTER_SECRET_TOKEN: TEST_MASTER.secretToken,
-  TINGEE_BANK_LINK_SCRIPT_URL: 'https://bank-link.tingee.vn/js/tingee-bank-link.js',
   TINGEE_BANK_LINK_REQUIRES_SHOP: false,
   TICKET_QR_KEYS: TEST_TICKET_QR_KEYS,
   // Google Sheets (Story 6.4): OAuth client giả, Google không tới được trừ khi test trỏ vào Google fake.
@@ -114,7 +113,6 @@ export const workerConfig = (overrides: Partial<WorkerConfig> = {}): WorkerConfi
     TINGEE_CREDENTIAL_KEYS: api.TINGEE_CREDENTIAL_KEYS,
     TINGEE_MASTER_CLIENT_ID: api.TINGEE_MASTER_CLIENT_ID,
     TINGEE_MASTER_SECRET_TOKEN: api.TINGEE_MASTER_SECRET_TOKEN,
-    TINGEE_BANK_LINK_SCRIPT_URL: api.TINGEE_BANK_LINK_SCRIPT_URL,
     TINGEE_BANK_LINK_REQUIRES_SHOP: api.TINGEE_BANK_LINK_REQUIRES_SHOP,
     TICKET_QR_KEYS: api.TICKET_QR_KEYS,
     TINGEE_ORDER_STATUS_QUERY: true,

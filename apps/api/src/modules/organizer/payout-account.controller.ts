@@ -5,6 +5,8 @@ import {
   REAUTH_HEADER,
   ReplaceTingeeKeyRequest,
   SelectPayoutAccountRequest,
+  SyncPayoutAccountRequest,
+  type BankLinkSession,
   type PayoutAccount,
   type PayoutAccountOptions,
   type PayoutAccountOverview,
@@ -13,6 +15,7 @@ import {
 import { Access, RequirePermission, type AccessContext } from '../../platform/access/index.js';
 import { parseRequest } from '../../platform/http/index.js';
 import { reauthProof, type SessionRequest } from '../identity/index.js';
+import { BankLinkService } from './bank-link.js';
 import { PayoutAccountService } from './payout-account.service.js';
 
 /**
@@ -23,7 +26,26 @@ import { PayoutAccountService } from './payout-account.service.js';
  */
 @Controller('orgs/:orgId/payout-account')
 export class PayoutAccountController {
-  constructor(@Inject(PayoutAccountService) private readonly payout: PayoutAccountService) {}
+  constructor(
+    @Inject(PayoutAccountService) private readonly payout: PayoutAccountService,
+    @Inject(BankLinkService) private readonly bankLink: BankLinkService,
+  ) {}
+
+  /** Tạo phiên liên kết ngân hàng (Bank Link); `url` mở bằng SDK ở `scriptUrl`. BTC chưa có merchant dùng được → 409. */
+  @Post('link-session')
+  @HttpCode(200)
+  @RequirePermission(Permission.PAYOUT_ACCOUNT_MANAGE)
+  linkSession(@Access() ctx: AccessContext): Promise<BankLinkSession> {
+    return this.bankLink.linkSession(ctx);
+  }
+
+  /** Sau khi SDK báo thành công: kích hoạt VA đã liên kết (đọc lại từ nhà cung cấp) và trả tổng quan mới. */
+  @Post('sync')
+  @HttpCode(200)
+  @RequirePermission(Permission.PAYOUT_ACCOUNT_MANAGE)
+  sync(@Access() ctx: AccessContext, @Body() body: unknown): Promise<PayoutAccountOverview> {
+    return this.bankLink.sync(ctx, parseRequest(SyncPayoutAccountRequest, body));
+  }
 
   /** Credential, các tài khoản nhận tiền hiện hành, URL IPN; không gọi Tingee. */
   @Get()

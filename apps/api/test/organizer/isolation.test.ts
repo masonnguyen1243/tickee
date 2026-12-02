@@ -96,6 +96,9 @@ describe('cách ly BTC', () => {
     // Story 2.6: tài khoản nhận tiền (chỉ Owner).
     expect(guarded).toContain('GET /v1/orgs/:orgId/payout-account');
     expect(guarded).toContain('POST /v1/orgs/:orgId/payout-account/credential');
+    // Đợt 2 Task 5: liên kết ngân hàng qua Bank Link (chỉ Owner).
+    expect(guarded).toContain('POST /v1/orgs/:orgId/payout-account/link-session');
+    expect(guarded).toContain('POST /v1/orgs/:orgId/payout-account/sync');
     expect(guarded).toContain('GET /v1/orgs/:orgId/payout-account/options');
     expect(guarded).toContain('POST /v1/orgs/:orgId/payout-account');
     expect(guarded).toContain('DELETE /v1/orgs/:orgId/payout-account/:accountId');

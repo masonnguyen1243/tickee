@@ -132,13 +132,18 @@ export function PayoutAccountManager() {
       <ReplaceKeyFlow
         orgId={orgId}
         reauthToken={changingKey.reauthToken}
-        portalUrl={overview.data.tingeePortalUrl}
+        portalUrl={overview.data.tingeePortalUrl ?? ''}
         onDone={() => setChangingKey(null)}
         onCancel={() => setChangingKey(null)}
       />
     );
   } else {
-    const { credential, accounts, ipnUrl, tingeePortalUrl, canReplaceKey } = overview.data;
+    // Các trường của luồng key cũ là tùy chọn trong hợp đồng (trang mới ở Task 6 sẽ bỏ chúng): API còn trả đủ.
+    const { accounts } = overview.data;
+    const credential = overview.data.credential ?? null;
+    const ipnUrl = overview.data.ipnUrl ?? null;
+    const tingeePortalUrl = overview.data.tingeePortalUrl ?? '';
+    const canReplaceKey = overview.data.canReplaceKey ?? false;
     if (accounts.length > 0) {
       body = (
         <LinkedView
@@ -199,7 +204,7 @@ export function PayoutAccountManager() {
         <PaymentServiceBlock
           orgId={orgId}
           state={overview.data.paymentService}
-          portalUrl={overview.data.tingeePortalUrl}
+          portalUrl={overview.data.tingeePortalUrl ?? ''}
           onChangeKey={changingKey ? undefined : changeKey}
           changeKeyPending={beginChangeKey.isPending}
         />

@@ -94,7 +94,8 @@ export async function linkPayoutAccount(
   await h.db.orm.execute(sql`
     UPDATE organizations
        SET tingee_ipn_key = COALESCE(tingee_ipn_key, ${randomBytes(16).toString('base64url')}),
-           tingee_merchant_id = ${merchantId}, tingee_merchant_state = 'ready'
+           tingee_merchant_id = ${merchantId}, tingee_merchant_state = 'ready',
+           tingee_conflict_merchant_id = NULL, tingee_merchant_conflict_since = NULL
      WHERE id = ${orgId}`);
   const created = await h.db.orm.execute<{ id: string }>(sql`
     INSERT INTO tingee_credentials (organization_id, client_id, secret_token_ciphertext, created_by)
@@ -181,6 +182,7 @@ export const REJECTING_TINGEE: TingeeMasterClient = {
   findMerchant: () => Promise.resolve(null),
   ensureShop: () => Promise.reject(new Error('REJECTING_TINGEE: ensureShop')),
   createBankLinkSession: () => Promise.reject(new Error('REJECTING_TINGEE: createBankLinkSession')),
+  listBanks: () => Promise.reject(new Error('REJECTING_TINGEE: listBanks')),
   listAccounts: () => Promise.resolve([]),
   createPaymentLink: () => Promise.reject(CreateLinkError.rejected('1006')),
   getGatewayOrder: () => Promise.resolve(null),

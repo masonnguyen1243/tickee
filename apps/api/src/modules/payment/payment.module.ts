@@ -2,6 +2,12 @@ import { Module, type DynamicModule } from '@nestjs/common';
 import type { ApiConfig } from '../../platform/config/index.js';
 import { parseCredentialKeys, SecretBox } from '../../platform/crypto/index.js';
 import { OrderPaymentsModule } from '../ordering/index.js';
+import { DefaultPayoutQueues } from '../organizer/index.js';
+import {
+  BANK_LINK_WEBHOOK_SETTINGS,
+  BankLinkWebhookController,
+  type BankLinkWebhookSettings,
+} from './bank-link-webhook.controller.js';
 import { IPN_SETTINGS, TingeeIpnController, type IpnSettings } from './ipn.controller.js';
 import { IPN_FAILURE_ALERT_SETTINGS, IpnFailureMonitor, type IpnFailureAlertSettings } from './ipn-failure-alert.js';
 import { IpnProcessor } from './ipn-processor.js';
@@ -20,7 +26,7 @@ import {
  * Cấu hình của `payment` ở vai api: khóa giải mã Secret Token Tingee của BTC để kiểm chữ ký IPN, và ngưỡng của luật
  * cảnh báo `ipn_failures` (Story 4.6-e).
  */
-export type PaymentConfig = Pick<ApiConfig, 'TINGEE_CREDENTIAL_KEYS' | 'OPS_ALERT_IPN_FAILURES'>;
+export type PaymentConfig = Pick<ApiConfig, 'TINGEE_CREDENTIAL_KEYS' | 'OPS_ALERT_IPN_FAILURES' | 'TINGEE_MASTER_CLIENT_ID'>;
 
 /**
  * Lõi xử lý IPN (`IpnProcessor`, Story 3.5) không có controller, không cần cấu hình: vai worker import để Đối soát bù
@@ -72,7 +78,7 @@ export class PaymentModule {
     return {
       module: PaymentModule,
       imports: [PaymentProcessingModule, OrderPaymentsModule],
-      controllers: [TingeeIpnController, ReviewActionsController],
+      controllers: [TingeeIpnController, BankLinkWebhookController, ReviewActionsController],
       providers: [
         {
           provide: IPN_SETTINGS,
@@ -83,6 +89,9 @@ export class PaymentModule {
           useValue: { threshold: config.OPS_ALERT_IPN_FAILURES } satisfies IpnFailureAlertSettings,
         },
         IpnFailureMonitor,
+        // Webhook liên kết ngân hàng (một URL chung, ký bằng key Master); `DefaultPayoutQueues` để enqueue email đổi mặc định.
+        { provide: BANK_LINK_WEBHOOK_SETTINGS, useValue: { masterClientId: config.TINGEE_MASTER_CLIENT_ID } satisfies BankLinkWebhookSettings },
+        DefaultPayoutQueues,
         ReviewActionsService,
       ],
     };

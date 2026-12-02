@@ -21,6 +21,7 @@ import {
   TINGEE_TIMEOUT_MS,
   TINGEE_TOKEN_BALANCE_PATH,
   TINGEE_TOKEN_BALANCE_TIMEOUT_MS,
+  bankLinkScriptUrl,
   tingeePortalUrl,
   type PaymentLinkInput,
   type TingeeCredential,
@@ -731,5 +732,13 @@ describe('tingeePortalUrl', () => {
     expect(tingeePortalUrl('https://uat-open-api.tingee.vn')).toBe('https://uat-baas-portal.tingee.vn');
     expect(tingeePortalUrl('https://open-api.tingee.vn')).toBe('https://baas.tingee.vn');
     expect(tingeePortalUrl('http://localhost:4010')).toBe('https://baas.tingee.vn');
+  });
+});
+
+describe('bankLinkScriptUrl', () => {
+  it('UAT → SDK UAT; production → SDK thật; host khác (fake) → script của chính host đó', () => {
+    expect(bankLinkScriptUrl('https://uat-open-api.tingee.vn')).toBe('https://uat-bank-link.tingee.vn/js/tingee-bank-link.js');
+    expect(bankLinkScriptUrl('https://open-api.tingee.vn')).toBe('https://bank-link.tingee.vn/js/tingee-bank-link.js');
+    expect(bankLinkScriptUrl('http://localhost:4010/')).toBe('http://localhost:4010/js/tingee-bank-link.js');
   });
 });

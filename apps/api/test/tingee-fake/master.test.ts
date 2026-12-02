@@ -105,7 +105,9 @@ describe('bank-link', () => {
       metadata: 'org-42',
     });
     expect(session.code).toBe('00');
-    const url = new URL(session.data.url as string);
+    // Dạng của tài liệu: `data` là chuỗi URL.
+    expect(typeof session.data).toBe('string');
+    const url = new URL(session.data as string);
     const sessionId = url.pathname.split('/').pop()!;
 
     const done = await fake.master.completeLink(sessionId, fakeAccount({ bankName: 'ACB', bankBin: '970416' }));
@@ -123,7 +125,8 @@ describe('bank-link', () => {
       bankName: 'ACB',
       bankBin: '970416',
       accountType: done.account.accountType,
-      status: 'active',
+      type: 'bank-link',
+      status: 'success',
       metadata: 'org-42',
     });
 
@@ -138,7 +141,7 @@ describe('bank-link', () => {
   it('trang liên kết và script SDK: nút "Liên kết (giả lập)", "Đóng", window.TingeeBankLink.Setup / Url.Open', async () => {
     const m = fake.master.addMerchant();
     const session = await call('/v1/create-bank-link-session', { merchantId: m.merchantId, metadata: 'x' });
-    const page = await (await fetch(session.data.url as string)).text();
+    const page = await (await fetch(session.data as string)).text();
     expect(page).toContain('Liên kết (giả lập)');
     expect(page).toContain('Đóng');
     const script = await fetch(`${fake.url}/js/tingee-bank-link.js`);
@@ -149,7 +152,7 @@ describe('bank-link', () => {
     expect(js).toContain('window.open');
 
     // Nút bấm: endpoint của chính fake thêm VA và trả dữ liệu cho `onSuccess`.
-    const sessionId = new URL(session.data.url as string).pathname.split('/').pop()!;
+    const sessionId = new URL(session.data as string).pathname.split('/').pop()!;
     const completed = await fetch(`${fake.url}/bank-link/${sessionId}/complete`, { method: 'POST' });
     expect(completed.status).toBe(200);
     expect(await completed.json()).toMatchObject({
@@ -159,6 +162,43 @@ describe('bank-link', () => {
     });
     expect(m.accounts).toHaveLength(1);
     expect((await fetch(`${fake.url}/bank-link/khong-co`)).status).toBe(404);
+    // Phiên dùng một lần: hoàn tất xong, bấm lại hay mở lại đều không được, không thêm VA.
+    expect((await fetch(`${fake.url}/bank-link/${sessionId}/complete`, { method: 'POST' })).status).toBe(404);
+    expect((await fetch(session.data as string)).status).toBe(404);
+    expect(m.accounts).toHaveLength(1);
+  });
+
+  it('trang chỉ gửi thông điệp tới origin của trang mẹ; SDK kiểm event.source và gọi đủ callback', async () => {
+    const m = fake.master.addMerchant();
+    const session = await call('/v1/create-bank-link-session', { merchantId: m.merchantId, metadata: 'x' });
+    const page = await (await fetch(session.data as string)).text();
+    expect(page).not.toContain("'*'");
+    expect(page).toContain('window.location.hash');
+    const js = await (await fetch(`${fake.url}/js/tingee-bank-link.js`)).text();
+    expect(js).toContain('event.source !== popup');
+    for (const callback of ['onSuccess', 'onFailed', 'onCancelled', 'onError', 'onClose']) expect(js).toContain(callback);
+  });
+
+  it('GET /v1/get-banks: mảng trần ký timestamp:{}, có VietinBank; ký sai → envelope lỗi; reset xóa trạng thái tạm của Master, giữ merchant', async () => {
+    const get = async (secret: string) => {
+      const ts = tingeeTimestamp(new Date());
+      const response = await fetch(`${fake.url}/v1/get-banks`, {
+        headers: { 'x-client-id': TEST_MASTER.clientId, 'x-request-timestamp': ts, 'x-signature': sign(ts, '{}', secret) },
+      });
+      return response.json() as Promise<any>;
+    };
+    expect(await get(TEST_MASTER.secretToken)).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'ICB', bin: '970415' })]));
+    expect(await get('sai')).toMatchObject({ code: '97' });
+    const kept = fake.master.addMerchant();
+    const session = await call('/v1/create-bank-link-session', { merchantId: kept.merchantId, metadata: 'x' });
+    fake.master.replies.push({ code: '402' });
+    fake.master.banks.length = 0;
+    fake.reset();
+    expect(fake.master.merchants.has(kept.merchantId)).toBe(true);
+    expect(fake.master.replies).toHaveLength(0);
+    expect(fake.master.banks.length).toBeGreaterThan(0);
+    expect(fake.master.webhookDeliveries).toHaveLength(0);
+    expect((await fetch(session.data as string)).status).toBe(404);
   });
 });
 
