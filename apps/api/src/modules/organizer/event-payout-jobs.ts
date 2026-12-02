@@ -1,6 +1,5 @@
 import { Inject, Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import { JobQueue } from '@tickee/contracts';
-import { and, asc, inArray, sql } from 'drizzle-orm';
 import type { PgBoss } from 'pg-boss';
 import { z } from 'zod';
 import { orgScope } from '../../platform/access/index.js';
@@ -18,7 +17,8 @@ import {
 import { userContacts } from '../identity/index.js';
 import { buildEventPayoutChangedEmail } from './event-payout-email.js';
 import type { PayoutAccountLabel } from './payout-default-email.js';
-import { members, organizations, payoutAccounts } from './schema.js';
+import { payoutAccountLabels, payoutAlertRecipients } from './payout-alert-shared.js';
+import { organizations } from './schema.js';
 
 /*
  * Email cảnh báo đổi tài khoản nhận tiền của một Sự kiện: Owner đặt tài khoản riêng cho Sự kiện hoặc quay về tài khoản
@@ -94,20 +94,7 @@ async function loadChange(db: Database, payload: EventPayoutChangedPayload): Pro
     .where(scope({ organizationId: organizations.id }));
   if (!org) return undefined;
 
-  const accountIds = [payload.previousAccountId, payload.nextAccountId].filter((id): id is string => id !== null);
-  const accounts =
-    accountIds.length === 0
-      ? []
-      : await db.orm
-          .select({ id: payoutAccounts.id, bankName: payoutAccounts.bankName, accountLast4: payoutAccounts.accountLast4 })
-          .from(payoutAccounts)
-          .where(and(scope(payoutAccounts), inArray(payoutAccounts.id, accountIds)));
-  // `undefined`: id có trong payload nhưng không còn (hoặc của BTC khác); `null`: tài khoản mặc định của BTC.
-  const accountOf = (id: string | null) => (id === null ? null : accounts.find((a) => a.id === id));
-  const previous = accountOf(payload.previousAccountId);
-  const next = accountOf(payload.nextAccountId);
-  if (previous === undefined || next === undefined) return undefined;
-  return { previous, next };
+  return payoutAccountLabels(db, payload.organizationId, payload.previousAccountId, payload.nextAccountId);
 }
 
 /**
@@ -119,12 +106,7 @@ export async function eventPayoutRecipients(
   payload: EventPayoutChangedPayload,
 ): Promise<string[] | 'skipped'> {
   if ((await loadChange(db, payload)) === undefined) return 'skipped';
-  const recipients = await db.orm
-    .select({ userId: members.userId })
-    .from(members)
-    .where(orgScope({ organizationId: payload.organizationId })(members))
-    .orderBy(sql`${members.role} = 'owner' DESC`, asc(members.createdAt), asc(members.id));
-  return recipients.map((r) => r.userId);
+  return payoutAlertRecipients(db, payload.organizationId);
 }
 
 /**
