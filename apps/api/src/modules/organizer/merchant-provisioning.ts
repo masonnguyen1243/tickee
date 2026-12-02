@@ -13,11 +13,14 @@ import { organizations } from './schema.js';
  * Mở merchant con cho BTC dưới Master Merchant.
  *
  * Nhà cung cấp gắn một merchant CÓ SẴN vào nền tảng khi số điện thoại đã tồn tại (thay vì tạo mới), mà Tickee không xác
- * minh số điện thoại thuộc về ai. Vì vậy `ready` (dùng được tài khoản nhận tiền của merchant) chỉ khi chứng minh được:
- *  - merchant vừa do Tickee tạo (`code` nhà cung cấp trả về đúng bằng `code` Tickee gửi), hoặc
- *  - BTC đã được xác minh từ trước (`tingee_legacy_verified`), hoặc
- *  - Quản trị đã duyệt (`merchant-admin.ts`).
- * Mọi trường hợp không chắc chắn là `conflict`, không bao giờ là `ready`.
+ * minh số điện thoại thuộc về ai. Vì vậy sau `createMerchant` (id M) và `findMerchant` (dòng L), BTC chỉ `ready` khi có
+ * ít nhất một bằng chứng:
+ *  1. M bằng `tingee_verified_merchant_id` (merchant BTC từng chắc chắn sở hữu; gắn với merchant, không gắn với SĐT);
+ *  2. L có `code` và bằng `merchantCodeOf(BTC)`;
+ *  3. L không có `code`, `creationTime` đọc được (có múi giờ tường minh) nằm trong [lúc bắt đầu gọi - 120 s, bây giờ +
+ *     120 s], tên đúng tên Tickee vừa gửi, và không BTC nào khác trong Tickee đang có cùng SĐT.
+ * `code` khác thì `conflict` bất kể thời gian. Ngoài ra chỉ Quản trị duyệt (`merchant-admin.ts`). Mọi trường hợp còn lại là
+ * `conflict` (id lưu ở `tingee_conflict_merchant_id`, không bao giờ ở `tingee_merchant_id`), không bao giờ là `ready`.
  */
 
 export type EnsureResult = 'ready' | 'conflict' | 'pending' | 'phone_required';
@@ -58,12 +61,6 @@ export async function organizationOfMerchant(db: DbExecutor, merchantId: number)
 
 /** Kết quả một lần ghi: trạng thái cuối, và mốc `conflict` nếu lần này vừa vào `conflict`. */
 type Commit = { result: Exclude<EnsureResult, 'phone_required'>; conflictSince: Date | null };
-
-/** Mức "hạ cấp" khi ràng buộc DB từ chối: không cho `ready`, hoặc không lưu `merchantId`. */
-interface Degrade {
-  noReady: boolean;
-  noMerchantId: boolean;
-}
 
 @Injectable()
 export class MerchantProvisioner {
@@ -136,41 +133,46 @@ export class MerchantProvisioner {
       this.logger.warn({ organizationId, error: errorSummary(err) }, 'Nhà cung cấp chưa trả lời; để pending');
       return 'pending';
     }
-    const provenOurs = isCreatedByUs(info, code, startedAt);
 
-    const degrade: Degrade = { noReady: false, noMerchantId: false };
-    for (let attempt = 0; attempt < 3; attempt += 1) {
+    // Lần ghi đầu thử `ready` (nếu có bằng chứng); ràng buộc DB từ chối (SĐT hay merchantId đã thuộc BTC `ready` khác do
+    // cuộc đua) thì ghi lại là `conflict`.
+    let noReady = false;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
         const commit = await this.db.transaction((tx) =>
-          this.commit(tx, { organizationId, phone: org.phone!, merchantId, provenOurs, degrade }),
+          this.commit(tx, { organizationId, phone: org.phone!, name: org.name, code, merchantId, info, startedAt, noReady }),
         );
         if (commit.conflictSince) await this.raiseConflict(organizationId, commit.conflictSince);
         return commit.result;
       } catch (err) {
         const key = uniqueViolation(err);
-        // Một BTC `ready` khác vừa giữ số này: không được `ready`, giữ merchant cho Quản trị xem.
-        if (key === READY_PHONE_KEY && !degrade.noReady) degrade.noReady = true;
-        // merchantId vừa thuộc về BTC khác: conflict và không lưu id.
-        else if (key === MERCHANT_ID_KEY && !degrade.noMerchantId) {
-          degrade.noMerchantId = true;
-          degrade.noReady = true;
-        } else throw err;
+        if (!noReady && (key === READY_PHONE_KEY || key === MERCHANT_ID_KEY)) noReady = true;
+        else throw err;
       }
     }
-    throw new Error('Không ghi được kết quả mở merchant sau nhiều lần hạ cấp');
+    throw new Error('Không ghi được kết quả mở merchant');
   }
 
   private async commit(
     tx: Tx,
-    input: { organizationId: string; phone: string; merchantId: number; provenOurs: boolean; degrade: Degrade },
+    input: {
+      organizationId: string;
+      phone: string;
+      name: string;
+      code: string;
+      merchantId: number;
+      info: Awaited<ReturnType<TingeeMasterClient['findMerchant']>>;
+      startedAt: number;
+      noReady: boolean;
+    },
   ): Promise<Commit> {
-    const { organizationId, phone, merchantId, provenOurs, degrade } = input;
+    const { organizationId, phone, merchantId, noReady } = input;
     if (!(await lockOrganizationById(tx, organizationId))) return { result: 'pending', conflictSince: null };
     const [row] = await tx
       .select({
         state: organizations.tingeeMerchantState,
         phone: organizations.contactPhone,
-        legacy: organizations.tingeeLegacyVerified,
+        verifiedMerchantId: organizations.tingeeVerifiedMerchantId,
       })
       .from(organizations)
       .where(eq(organizations.id, organizationId));
@@ -179,26 +181,32 @@ export class MerchantProvisioner {
       return { result: row && row.state !== 'none' ? row.state : 'pending', conflictSince: null };
     }
 
-    const [takenBy] = await tx
-      .select({ id: organizations.id })
-      .from(organizations)
-      .where(and(eq(organizations.tingeeMerchantId, merchantId), ne(organizations.id, organizationId)))
-      .limit(1);
-    const dropId = degrade.noMerchantId || takenBy !== undefined;
-    const ready = !dropId && !degrade.noReady && (provenOurs || row.legacy);
-
-    if (ready) {
-      await tx
-        .update(organizations)
-        .set({ tingeeMerchantId: merchantId, tingeeMerchantState: 'ready', tingeeMerchantConflictSince: null })
-        .where(eq(organizations.id, organizationId));
-      return { result: 'ready', conflictSince: null };
+    const proven = noReady ? false : await this.isProven(tx, input, row.verifiedMerchantId);
+    if (proven) {
+      const [takenBy] = await tx
+        .select({ id: organizations.id })
+        .from(organizations)
+        .where(and(eq(organizations.tingeeMerchantId, merchantId), ne(organizations.id, organizationId)))
+        .limit(1);
+      if (!takenBy) {
+        await tx
+          .update(organizations)
+          .set({
+            tingeeMerchantId: merchantId,
+            tingeeConflictMerchantId: null,
+            tingeeMerchantState: 'ready',
+            tingeeMerchantConflictSince: null,
+          })
+          .where(eq(organizations.id, organizationId));
+        return { result: 'ready', conflictSince: null };
+      }
     }
     const since = new Date();
     await tx
       .update(organizations)
       .set({
-        tingeeMerchantId: dropId ? null : merchantId,
+        tingeeMerchantId: null,
+        tingeeConflictMerchantId: merchantId,
         tingeeMerchantState: 'conflict',
         tingeeMerchantConflictSince: since,
       })
@@ -213,6 +221,24 @@ export class MerchantProvisioner {
     return { result: 'conflict', conflictSince: since };
   }
 
+  /** Có một trong ba bằng chứng (xem đầu file)? Bằng chứng 3 cần đọc BTC khác cùng SĐT nên chạy trong transaction. */
+  private async isProven(
+    tx: Tx,
+    input: { organizationId: string; phone: string; name: string; code: string; merchantId: number; info: Awaited<ReturnType<TingeeMasterClient['findMerchant']>>; startedAt: number },
+    verifiedMerchantId: number | null,
+  ): Promise<boolean> {
+    if (verifiedMerchantId !== null && verifiedMerchantId === input.merchantId) return true;
+    const expected = { code: input.code, name: input.name, startedAt: input.startedAt, now: Date.now() };
+    if (!isCreatedByUs(input.info, expected)) return false;
+    if (input.info?.code !== null) return true; // bằng chứng 2
+    const [other] = await tx
+      .select({ id: organizations.id })
+      .from(organizations)
+      .where(and(eq(organizations.contactPhone, input.phone), ne(organizations.id, input.organizationId)))
+      .limit(1);
+    return other === undefined;
+  }
+
   /** Cảnh báo vận hành sau commit (không bao giờ ném): chỉ id BTC, không có số điện thoại. */
   private async raiseConflict(organizationId: string, since: Date): Promise<void> {
     await this.alerts.raise({
@@ -224,18 +250,24 @@ export class MerchantProvisioner {
 }
 
 /**
- * Merchant do Tickee vừa tạo? Có `code`: phải đúng mã ta gửi (mã khác = merchant có sẵn, dù `creationTime` mới). Không có
- * `code` (dạng của danh sách thật): `creationTime` phải có và không cũ hơn lúc bắt đầu gọi tạo quá
- * `MERCHANT_CREATION_SKEW_MS`. Không thấy merchant, thiếu `creationTime`, hay merchant cũ: không chứng minh được gì.
+ * Bằng chứng 2 và 3 (không tính "không BTC nào khác cùng SĐT", kiểm trong transaction): `code` có thì phải đúng mã ta gửi
+ * (mã khác = merchant có sẵn, dù `creationTime` mới); không có `code` thì `creationTime` phải đọc được và nằm trong
+ * khoảng [`startedAt` - skew, `now` + skew] (không chặn trên thì thời gian tương lai cũng thành bằng chứng), và tên phải
+ * đúng tên ta gửi.
  */
 export function isCreatedByUs(
-  info: { code: string | null; creationTime: Date | null } | null,
-  code: string,
-  startedAt: number,
+  info: { name: string | null; code: string | null; creationTime: Date | null } | null,
+  expected: { code: string; name: string; startedAt: number; now: number },
 ): boolean {
   if (!info) return false;
-  if (info.code !== null) return info.code === code;
-  return info.creationTime !== null && info.creationTime.getTime() >= startedAt - MERCHANT_CREATION_SKEW_MS;
+  if (info.code !== null) return info.code === expected.code;
+  if (info.creationTime === null || info.name === null) return false;
+  const created = info.creationTime.getTime();
+  return (
+    created >= expected.startedAt - MERCHANT_CREATION_SKEW_MS &&
+    created <= expected.now + MERCHANT_CREATION_SKEW_MS &&
+    info.name.trim() === expected.name.trim()
+  );
 }
 
 /** Tóm tắt lỗi để log: mã miền hoặc tên lỗi, không bao giờ message (có thể nêu key hay tên nhà cung cấp). */

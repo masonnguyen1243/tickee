@@ -72,14 +72,14 @@ export interface MasterMerchantInput {
   phoneNumber: string;
   /** Địa chỉ đầy đủ; client cắt còn tối đa 250 ký tự (`fullAddress` của Tingee). */
   fullAddress?: string;
-  /** Không nên gửi: email đã dùng ở merchant khác làm Tingee từ chối tạo. */
-  email?: string;
   /** Mã Tickee tự đặt cho merchant (để tìm lại, đối chiếu khi trùng số điện thoại). */
   code: string;
 }
 
 export interface MasterMerchantInfo {
   merchantId: number;
+  /** Tên merchant trong danh sách của nhà cung cấp (`null` khi thiếu). */
+  name: string | null;
   code: string | null;
   creationTime: Date | null;
 }
@@ -173,14 +173,24 @@ function itemsOf(data: unknown): { items: unknown[]; totalCount: number | null }
   return { items: record.items, totalCount: Number.isFinite(total) ? total : null };
 }
 
+/**
+ * `creationTime` chỉ đọc được khi chuỗi ISO 8601 mang `Z` hoặc độ lệch múi giờ tường minh; thiếu thì `null` (không đoán
+ * múi giờ: `new Date` hiểu giờ không độ lệch là giờ của máy chủ, sai lệch hàng giờ làm merchant cũ trông như vừa tạo).
+ */
+function creationTimeOf(value: unknown): Date | null {
+  if (typeof value !== 'string' || !/(?:Z|[+-]\d{2}(?::?\d{2})?)$/i.test(value.trim())) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
 /** Một dòng `merchant/get-paging` → thông tin merchant; dòng không có id đọc được → `null`. */
 function merchantOf(raw: unknown): MasterMerchantInfo | null {
   const record = recordOf(raw);
   const merchantId = record ? idOf(record, ['merchantId', 'id']) : null;
   if (!record || merchantId === null) return null;
   const code = typeof record.code === 'string' && record.code.trim() !== '' ? record.code : null;
-  const created = typeof record.creationTime === 'string' ? new Date(record.creationTime) : null;
-  return { merchantId, code, creationTime: created && !Number.isNaN(created.getTime()) ? created : null };
+  const name = typeof record.name === 'string' ? record.name : null;
+  return { merchantId, name, code, creationTime: creationTimeOf(record.creationTime) };
 }
 
 class MasterTransportError extends Error {
@@ -226,7 +236,6 @@ export class HttpTingeeMasterClient implements TingeeMasterClient {
       code: input.code,
       password: randomMerchantPassword(),
     };
-    if (input.email) body.email = input.email;
     if (input.fullAddress) body.fullAddress = input.fullAddress.slice(0, FULL_ADDRESS_MAX);
     const id = idOf(await this.post(path, body), ['merchantId', 'id']);
     return id ?? this.malformed(path);

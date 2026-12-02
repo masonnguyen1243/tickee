@@ -20,7 +20,13 @@ export const organizations = pgTable(
       .default('none'),
     tingeeMerchantConflictSince: timestamptz('tingee_merchant_conflict_since'),
     tingeeShopId: bigint('tingee_shop_id', { mode: 'number' }),
-    tingeeLegacyVerified: boolean('tingee_legacy_verified').notNull().default(false),
+    /**
+     * Merchant mà BTC từng chắc chắn sở hữu theo mô hình key riêng của BTC (bằng chứng cũ, gắn với MERCHANT chứ không gắn
+     * với SĐT). `ensure` chỉ coi merchant là của BTC khi id nhà cung cấp trả về đúng bằng giá trị này.
+     */
+    tingeeVerifiedMerchantId: bigint('tingee_verified_merchant_id', { mode: 'number' }),
+    /** Merchant nhà cung cấp trả về khi BTC ở `conflict`, chờ Quản trị duyệt. Không unique: nhiều BTC có thể cùng chờ một id. */
+    tingeeConflictMerchantId: bigint('tingee_conflict_merchant_id', { mode: 'number' }),
     /**
      * Khóa định tuyến IPN của BTC (AD-7): URL IPN là `{API_PUBLIC_URL}/v1/payments/tingee/ipn/{ipnKey}`. Chuỗi ngẫu
      * nhiên 128 bit (base64url), không phải secret. Sinh khi BTC lưu credential Tingee lần đầu và không đổi khi đổi key
@@ -81,6 +87,11 @@ export const organizations = pgTable(
     uniqueIndex('organizations_tingee_ipn_key_key').on(t.tingeeIpnKey),
     unique('organizations_tingee_merchant_id_key').on(t.tingeeMerchantId),
     check('organizations_tingee_merchant_state_check', sql`${t.tingeeMerchantState} IN ('none', 'ready', 'conflict')`),
+    // `tingee_merchant_id` có đúng khi `ready`; id chờ duyệt chỉ có khi `conflict`: BTC chưa được chứng minh không giữ mã merchant.
+    check(
+      'organizations_tingee_merchant_consistent_check',
+      sql`(${t.tingeeMerchantState} = 'ready') = (${t.tingeeMerchantId} IS NOT NULL) AND (${t.tingeeConflictMerchantId} IS NULL OR ${t.tingeeMerchantState} = 'conflict')`,
+    ),
     // Một SĐT chỉ thuộc một BTC đã có merchant con (`ready`).
     uniqueIndex('organizations_ready_contact_phone_key')
       .on(t.contactPhone)

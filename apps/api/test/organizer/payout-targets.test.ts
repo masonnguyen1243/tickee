@@ -66,7 +66,7 @@ describe('payoutTargetOf', () => {
 
   it.each(['none', 'conflict'])('BTC %s → null (không bao giờ có target)', async (state) => {
     const { own, bId } = await org();
-    await h.db.orm.execute(sql`UPDATE organizations SET tingee_merchant_state = ${state} WHERE id = ${own.orgId}`);
+    await h.db.orm.execute(sql`UPDATE organizations SET tingee_merchant_state = ${state}, tingee_merchant_id = NULL WHERE id = ${own.orgId}`);
     expect(await target(own.orgId, null)).toBeNull();
     expect(await target(own.orgId, bId)).toBeNull();
   });

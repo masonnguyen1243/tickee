@@ -66,7 +66,7 @@ beforeAll(async () => {
   // Suite này đo log và request tới Tingee fake: không mở merchant con khi tạo BTC.
   h = await createHarness(
     { TINGEE_BASE_URL: fake.url },
-    { overrides: [{ provide: MerchantProvisioner, useValue: { ensure: async () => 'pending', ensureWithin: async () => 'pending' } }] },
+    { overrides: [{ provide: MerchantProvisioner, useValue: { ensure: async () => 'pending', ensureWithin: async () => 'pending' } satisfies Pick<MerchantProvisioner, 'ensure' | 'ensureWithin'> }] },
   );
   org = await paidReadyOrg(h, { name: 'CLB Pickleball Quận 7', credential: MAIN, payout: payoutOf(mainAccount), fake });
   other = await paidReadyOrg(h, { name: 'CLB Cầu lông Thủ Đức', credential: OTHER, payout: payoutOf(otherAccount), fake });

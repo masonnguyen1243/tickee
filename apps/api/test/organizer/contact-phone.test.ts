@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { ErrorResponse, Organization, Role } from '@tickee/contracts';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -31,7 +32,11 @@ async function newOrg(phone = uniquePhone()) {
   return { owner, admin, orgId, phone };
 }
 const setState = (orgId: string, state: 'ready' | 'conflict') =>
-  h.db.orm.execute(sql`UPDATE organizations SET tingee_merchant_state = ${state} WHERE id = ${orgId}`);
+  h.db.orm.execute(
+    state === 'ready'
+      ? sql`UPDATE organizations SET tingee_merchant_state = 'ready', tingee_merchant_id = ${9_000_000_000 + randomInt(0, 1_000_000_000)} WHERE id = ${orgId}`
+      : sql`UPDATE organizations SET tingee_merchant_state = 'conflict' WHERE id = ${orgId}`,
+  );
 const put = (cookie: string, orgId: string, body: unknown) =>
   h.http.put(`/v1/orgs/${orgId}/contact-phone`).set('cookie', cookie).send(body as object);
 const auditCount = async (orgId: string) =>

@@ -344,6 +344,13 @@
       "when": 1796196560031,
       "tag": "0048_master_merchant",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1796202722303,
+      "tag": "0049_merchant_proof",
+      "breakpoints": true
     }
   ]
 }

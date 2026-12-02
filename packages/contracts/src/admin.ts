@@ -46,6 +46,8 @@ export const MerchantConflictItem = z.object({
   name: z.string(),
   contactPhone: z.string(),
   since: z.iso.datetime(),
+  /** Id merchant của nhà cung cấp đang chờ duyệt; `null` khi không lưu được. */
+  merchantId: z.number().int().positive().nullable(),
 });
 export type MerchantConflictItem = z.infer<typeof MerchantConflictItem>;
 
@@ -58,7 +60,7 @@ export const ADMIN_MERCHANT_CONFLICTS_API_PATH = '/admin/organizations/merchant-
 
 /**
  * Đường API (sau `/v1`) Quản trị duyệt tài khoản nhận tiền của một BTC (POST → 204; BTC không chờ duyệt → 409
- * `MERCHANT_NOT_IN_CONFLICT`; id tài khoản đã thuộc BTC khác → 409 `MERCHANT_ID_TAKEN`; SĐT trùng BTC đã sẵn sàng → 409
+ * `MERCHANT_NOT_IN_CONFLICT`; tài khoản đã thuộc BTC khác → 409 `MERCHANT_ID_TAKEN`; chưa lưu tài khoản → 409 `MERCHANT_ID_UNKNOWN`; SĐT trùng BTC đã sẵn sàng → 409
  * `CONTACT_PHONE_IN_USE`).
  */
 export const adminMerchantAcceptApiPath = (organizationId: string): string =>

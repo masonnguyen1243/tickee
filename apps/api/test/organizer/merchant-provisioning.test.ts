@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { ErrorResponse } from '@tickee/contracts';
+import pg from 'pg';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -16,14 +17,14 @@ import {
   type MasterMerchantInfo,
   type MasterMerchantInput,
 } from '../../src/modules/tingee/index.js';
-import { TEST_MASTER, uniquePhone } from '../helpers.js';
+import { databaseUrl, TEST_MASTER, uniquePhone } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { startTingeeFake, type TingeeFake } from '../tingee-fake/server.js';
 
 /*
  * Mở merchant con cho BTC (Task 3 đợt 2): `MerchantProvisioner.ensure` trên Postgres thật và Tingee fake chế độ Master.
- * `ready` chỉ khi chứng minh được merchant do Tickee vừa tạo (`code` khớp), BTC đã xác minh từ trước, hoặc admin duyệt;
- * mọi trường hợp còn lại là `conflict`.
+ * `ready` chỉ khi có bằng chứng (merchant đúng `tingee_verified_merchant_id`, `code` khớp, hoặc vừa tạo: thời gian có
+ * múi giờ trong khoảng cho phép, đúng tên, không BTC nào khác cùng SĐT) hoặc admin duyệt; còn lại là `conflict`.
  */
 
 class HookedMaster extends HttpTingeeMasterClient {
@@ -75,25 +76,37 @@ beforeEach(() => {
 type OrgRow = {
   state: string;
   merchant_id: string | null;
+  conflict_id: string | null;
   phone: string | null;
   since: string | null;
 };
-async function insertOrg(phone: string | null, extra: { legacy?: boolean } = {}): Promise<string> {
+const ORG_NAME = 'BTC thử merchant';
+async function insertOrg(phone: string | null, extra: { verifiedMerchantId?: number } = {}): Promise<string> {
   const rows = await h.db.orm.execute<{ id: string }>(
-    sql`INSERT INTO organizations (name, contact_phone, tingee_legacy_verified)
-        VALUES ('BTC thử merchant', ${phone}, ${extra.legacy ?? false}) RETURNING id`,
+    sql`INSERT INTO organizations (name, contact_phone, tingee_verified_merchant_id)
+        VALUES (${ORG_NAME}, ${phone}, ${extra.verifiedMerchantId ?? null}) RETURNING id`,
   );
   return rows.rows[0]!.id;
 }
+const rawSet = (orgId: string, state: 'ready' | 'conflict', merchantId: number) =>
+  h.db.orm.execute(
+    state === 'ready'
+      ? sql`UPDATE organizations SET tingee_merchant_state = 'ready', tingee_merchant_id = ${merchantId} WHERE id = ${orgId}`
+      : sql`UPDATE organizations SET tingee_merchant_state = 'conflict', tingee_conflict_merchant_id = ${merchantId},
+                   tingee_merchant_conflict_since = now() WHERE id = ${orgId}`,
+  );
 async function rowOf(orgId: string): Promise<OrgRow> {
   const rows = await h.db.orm.execute<OrgRow>(
-    sql`SELECT tingee_merchant_state AS state, tingee_merchant_id::text AS merchant_id, contact_phone AS phone,
+    sql`SELECT tingee_merchant_state AS state, tingee_merchant_id::text AS merchant_id,
+               tingee_conflict_merchant_id::text AS conflict_id, contact_phone AS phone,
                tingee_merchant_conflict_since::text AS since FROM organizations WHERE id = ${orgId}`,
   );
   return rows.rows[0]!;
 }
 /** Merchant có sẵn từ lâu (không do lần tạo này): `creationTime` cũ. */
 const OLD = () => new Date(Date.now() - 24 * 3_600_000);
+let seq = 7_000_000_000 + Math.floor(Math.random() * 1_000_000_000);
+const nextMerchantId = () => (seq += 1);
 const createCalls = () => fake.calls(TINGEE_MERCHANT_CREATE_PATH);
 const count = async (query: ReturnType<typeof sql>) => Number((await h.db.orm.execute<{ n: string }>(query)).rows[0]!.n);
 const conflictAudits = (orgId: string) =>
@@ -125,14 +138,16 @@ describe('MerchantProvisioner.ensure', () => {
     expect(await conflictAudits(orgId)).toBe(0);
   });
 
-  it('Tingee trả merchant có sẵn (code khác) → conflict, giữ merchantId, có audit và cảnh báo', async () => {
+  it('Tingee trả merchant có sẵn (creationTime cũ) → conflict, id ở cột chờ duyệt, có audit và cảnh báo', async () => {
     const phone = uniquePhone();
     const existing = fake.master.addMerchant({ phoneNumber: phone, code: 'CUA-NGUOI-KHAC', creationTime: OLD() });
     const orgId = await insertOrg(phone);
     expect(await provisioner.ensure(orgId)).toBe('conflict');
     const row = await rowOf(orgId);
     expect(row.state).toBe('conflict');
-    expect(row.merchant_id).toBe(String(existing.merchantId));
+    // BTC chưa được chứng minh không giữ mã merchant ở `tingee_merchant_id`, chỉ ở cột chờ duyệt.
+    expect(row.merchant_id).toBeNull();
+    expect(row.conflict_id).toBe(String(existing.merchantId));
     expect(row.since).not.toBeNull();
     expect(await conflictAudits(orgId)).toBe(1);
     expect(await conflictAlerts(orgId)).toBe(1);
@@ -148,15 +163,32 @@ describe('MerchantProvisioner.ensure', () => {
     expect(await provisioner.ensure(orgId)).toBe('conflict');
   });
 
-  it('cùng tình huống nhưng tingee_legacy_verified → ready', async () => {
+  it('tingee_verified_merchant_id = M và nhà cung cấp trả đúng M (creationTime cũ) → ready', async () => {
     const phone = uniquePhone();
     const existing = fake.master.addMerchant({ phoneNumber: phone, code: 'CU', creationTime: OLD() });
-    const orgId = await insertOrg(phone, { legacy: true });
+    const orgId = await insertOrg(phone, { verifiedMerchantId: existing.merchantId });
     expect(await provisioner.ensure(orgId)).toBe('ready');
-    expect((await rowOf(orgId)).merchant_id).toBe(String(existing.merchantId));
+    expect(await rowOf(orgId)).toMatchObject({ state: 'ready', merchant_id: String(existing.merchantId), conflict_id: null });
     expect(await merchantIdOf(h.db.orm, orgId)).toBe(existing.merchantId);
     expect(await organizationOfMerchant(h.db.orm, existing.merchantId)).toBe(orgId);
     expect(await conflictAudits(orgId)).toBe(0);
+  });
+
+  it('tingee_verified_merchant_id = M nhưng nhà cung cấp trả merchant cũ khác → conflict', async () => {
+    const phone = uniquePhone();
+    const stranger = fake.master.addMerchant({ phoneNumber: phone, code: 'CU', creationTime: OLD() });
+    const mine = fake.master.addMerchant({ phoneNumber: uniquePhone(), creationTime: OLD() });
+    const orgId = await insertOrg(phone, { verifiedMerchantId: mine.merchantId });
+    expect(await provisioner.ensure(orgId)).toBe('conflict');
+    expect(await rowOf(orgId)).toMatchObject({ state: 'conflict', merchant_id: null, conflict_id: String(stranger.merchantId) });
+  });
+
+  it('findMerchant null nhưng M đúng tingee_verified_merchant_id → ready (bằng chứng không cần danh sách)', async () => {
+    const phone = uniquePhone();
+    const existing = fake.master.addMerchant({ phoneNumber: phone, creationTime: OLD() });
+    master.find = async () => null;
+    const orgId = await insertOrg(phone, { verifiedMerchantId: existing.merchantId });
+    expect(await provisioner.ensure(orgId)).toBe('ready');
   });
 
   it('findMerchant trả null → conflict (kể cả khi merchantId đã tạo)', async () => {
@@ -166,17 +198,11 @@ describe('MerchantProvisioner.ensure', () => {
     expect((await rowOf(orgId)).state).toBe('conflict');
   });
 
-  it('findMerchant null nhưng BTC đã xác minh → ready', async () => {
-    master.find = async () => null;
-    const orgId = await insertOrg(uniquePhone(), { legacy: true });
-    expect(await provisioner.ensure(orgId)).toBe('ready');
-  });
-
   it('Tingee lỗi 500 → pending, DB không đổi; lần sau thử lại được', async () => {
     const orgId = await insertOrg(uniquePhone());
     fake.master.replies.push({ code: '9999', message: 'lỗi', httpStatus: 500 });
     expect(await provisioner.ensure(orgId)).toBe('pending');
-    expect(await rowOf(orgId)).toMatchObject({ state: 'none', merchant_id: null, since: null });
+    expect(await rowOf(orgId)).toMatchObject({ state: 'none', merchant_id: null, conflict_id: null, since: null });
     expect(await provisioner.ensure(orgId)).toBe('ready');
   });
 
@@ -198,10 +224,8 @@ describe('MerchantProvisioner.ensure', () => {
   it('đã ready hoặc conflict → trả luôn, không gọi Tingee', async () => {
     const readyOrg = await insertOrg(uniquePhone());
     const conflictOrg = await insertOrg(uniquePhone());
-    await h.db.orm.execute(sql`UPDATE organizations SET tingee_merchant_state = 'ready' WHERE id = ${readyOrg}`);
-    await h.db.orm.execute(
-      sql`UPDATE organizations SET tingee_merchant_state = 'conflict', tingee_merchant_conflict_since = now() WHERE id = ${conflictOrg}`,
-    );
+    await rawSet(readyOrg, 'ready', nextMerchantId());
+    await rawSet(conflictOrg, 'conflict', nextMerchantId());
     expect(await provisioner.ensure(readyOrg)).toBe('ready');
     expect(await provisioner.ensure(conflictOrg)).toBe('conflict');
     expect(createCalls()).toHaveLength(0);
@@ -224,16 +248,16 @@ describe('MerchantProvisioner.ensure', () => {
     expect(await provisioner.ensure(orgId)).toBe('ready');
   });
 
-  it('hai BTC nhận cùng merchantId → BTC sau conflict và không lưu id', async () => {
+  it('hai BTC nhận cùng merchantId → BTC sau conflict, id chỉ ở cột chờ duyệt', async () => {
     const first = await insertOrg(uniquePhone());
     expect(await provisioner.ensure(first)).toBe('ready');
     const firstId = Number((await rowOf(first)).merchant_id);
     // BTC thứ hai: Tingee (giả) trả lại đúng merchant của BTC thứ nhất, kể cả khi `code` khớp.
     master.createdId = () => firstId;
-    master.find = async () => ({ merchantId: firstId, code: merchantCodeOf(second), creationTime: new Date() });
+    master.find = async () => ({ merchantId: firstId, name: ORG_NAME, code: merchantCodeOf(second), creationTime: new Date() });
     const second = await insertOrg(uniquePhone());
     expect(await provisioner.ensure(second)).toBe('conflict');
-    expect(await rowOf(second)).toMatchObject({ state: 'conflict', merchant_id: null });
+    expect(await rowOf(second)).toMatchObject({ state: 'conflict', merchant_id: null, conflict_id: String(firstId) });
     expect(await rowOf(first)).toMatchObject({ state: 'ready', merchant_id: String(firstId) });
     expect(await conflictAlerts(second)).toBe(1);
   });
@@ -251,23 +275,74 @@ describe('MerchantProvisioner.ensure', () => {
   it('trạng thái đã đổi trong lúc gọi Tingee → bỏ kết quả, trả trạng thái hiện tại', async () => {
     const orgId = await insertOrg(uniquePhone());
     master.afterCreate = async () => {
-      await h.db.orm.execute(
-        sql`UPDATE organizations SET tingee_merchant_state = 'conflict', tingee_merchant_conflict_since = now() WHERE id = ${orgId}`,
-      );
+      await rawSet(orgId, 'conflict', 1);
     };
     expect(await provisioner.ensure(orgId)).toBe('conflict');
     expect((await rowOf(orgId)).merchant_id).toBeNull();
   });
 
-  it('muốn ready nhưng BTC ready khác đã giữ số (unique index) → conflict', async () => {
+  it('có bằng chứng nhưng BTC ready khác đã giữ số (unique index) → conflict, id ở cột chờ duyệt', async () => {
     const phone = uniquePhone();
     const holder = await insertOrg(phone);
-    await h.db.orm.execute(sql`UPDATE organizations SET tingee_merchant_state = 'ready' WHERE id = ${holder}`);
-    fake.master.addMerchant({ phoneNumber: phone, code: 'CU', creationTime: OLD() });
-    const orgId = await insertOrg(phone, { legacy: true });
+    await rawSet(holder, 'ready', nextMerchantId());
+    const existing = fake.master.addMerchant({ phoneNumber: phone, code: 'CU', creationTime: OLD() });
+    const orgId = await insertOrg(phone, { verifiedMerchantId: existing.merchantId });
     expect(await provisioner.ensure(orgId)).toBe('conflict');
-    expect((await rowOf(orgId)).state).toBe('conflict');
+    expect(await rowOf(orgId)).toMatchObject({ state: 'conflict', merchant_id: null, conflict_id: String(existing.merchantId) });
     expect((await rowOf(holder)).state).toBe('ready');
+  });
+
+  it('cuộc đua: merchantId vừa thuộc BTC khác (qua được kiểm tra trước, thua ở unique constraint) → conflict, id ở cột chờ duyệt', async () => {
+    const phone = uniquePhone();
+    const existing = fake.master.addMerchant({ phoneNumber: phone, code: 'CU', creationTime: OLD() });
+    const orgId = await insertOrg(phone, { verifiedMerchantId: existing.merchantId });
+    const holder = await insertOrg(uniquePhone());
+    const client = new pg.Client({ connectionString: databaseUrl() });
+    await client.connect();
+    try {
+      // Người giữ chưa commit nên chưa thấy ở kiểm tra trước; lệnh ghi `ready` của BTC chờ khóa unique rồi thua.
+      await client.query('BEGIN');
+      await client.query(
+        `UPDATE organizations SET tingee_merchant_state = 'ready', tingee_merchant_id = $2 WHERE id = $1`,
+        [holder, existing.merchantId],
+      );
+      const pending = provisioner.ensure(orgId);
+      for (let i = 0; i < 100; i += 1) {
+        const waiting = await h.db.orm.execute<{ n: string }>(sql`SELECT count(*)::text AS n FROM pg_locks WHERE NOT granted`);
+        if (Number(waiting.rows[0]!.n) > 0) break;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      await client.query('COMMIT');
+      expect(await pending).toBe('conflict');
+    } finally {
+      await client.end();
+    }
+    expect(await rowOf(orgId)).toMatchObject({ state: 'conflict', merchant_id: null, conflict_id: String(existing.merchantId) });
+    expect((await rowOf(holder)).merchant_id).toBe(String(existing.merchantId));
+  });
+
+  it('BTC chờ giữ id không chặn chủ thật: A conflict với id M; B có tingee_verified_merchant_id = M → ready', async () => {
+    const phoneB = uniquePhone();
+    const m = fake.master.addMerchant({ phoneNumber: phoneB, creationTime: OLD() });
+    const a = await insertOrg(uniquePhone());
+    await rawSet(a, 'conflict', m.merchantId);
+    const b = await insertOrg(phoneB, { verifiedMerchantId: m.merchantId });
+    expect(await provisioner.ensure(b)).toBe('ready');
+    expect(await rowOf(b)).toMatchObject({ state: 'ready', merchant_id: String(m.merchantId) });
+    expect((await rowOf(a)).state).toBe('conflict');
+  });
+
+  it('ràng buộc CHECK: ready không id, none có id, id chờ duyệt ngoài conflict đều bị từ chối', async () => {
+    const orgId = await insertOrg(uniquePhone());
+    const attempt = (query: ReturnType<typeof sql>) =>
+      h.db.orm.execute(query).then(() => 'accepted', () => 'rejected');
+    expect(await attempt(sql`UPDATE organizations SET tingee_merchant_state = 'ready' WHERE id = ${orgId}`)).toBe('rejected');
+    expect(await attempt(sql`UPDATE organizations SET tingee_merchant_id = ${nextMerchantId()} WHERE id = ${orgId}`)).toBe('rejected');
+    expect(await attempt(sql`UPDATE organizations SET tingee_conflict_merchant_id = ${nextMerchantId()} WHERE id = ${orgId}`)).toBe('rejected');
+    expect(
+      await attempt(sql`UPDATE organizations SET tingee_merchant_state = 'conflict', tingee_merchant_id = ${nextMerchantId()} WHERE id = ${orgId}`),
+    ).toBe('rejected');
+    expect(await rowOf(orgId)).toMatchObject({ state: 'none', merchant_id: null, conflict_id: null });
   });
 });
 
@@ -304,13 +379,14 @@ describe('tạo BTC và đổi SĐT qua API', () => {
     const oldPhone = uniquePhone();
     const existing = fake.master.addMerchant({ phoneNumber: oldPhone, code: 'CU', creationTime: OLD() });
     const orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'BTC E', contactPhone: oldPhone }).expect(201)).body.id as string;
-    expect(await rowOf(orgId)).toMatchObject({ state: 'conflict', merchant_id: String(existing.merchantId) });
+    expect(await rowOf(orgId)).toMatchObject({ state: 'conflict', merchant_id: null, conflict_id: String(existing.merchantId) });
     const newPhone = uniquePhone();
     const before = createCalls().length;
     await h.http.put(`/v1/orgs/${orgId}/contact-phone`).set('cookie', owner.cookie).send({ contactPhone: newPhone }).expect(200);
     const row = await rowOf(orgId);
     expect(row.state).toBe('ready');
     expect(row.merchant_id).not.toBe(String(existing.merchantId));
+    expect(row.conflict_id).toBeNull();
     expect(row.since).toBeNull();
     expect(createCalls()).toHaveLength(before + 1);
     expect(createCalls().at(-1)!.body).toMatchObject({ phoneNumber: newPhone });
@@ -338,6 +414,30 @@ describe('tạo BTC và đổi SĐT qua API', () => {
     expect((await rowOf(orgId)).state).toBe('ready');
   });
 
+  it('đổi SĐT khi conflict mà nhà cung cấp không tới được → none, cả hai cột id null, pending', async () => {
+    const owner = await signUp(h);
+    const oldPhone = uniquePhone();
+    fake.master.addMerchant({ phoneNumber: oldPhone, code: 'CU', creationTime: OLD() });
+    const orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'BTC J', contactPhone: oldPhone }).expect(201)).body.id as string;
+    expect((await rowOf(orgId)).conflict_id).not.toBeNull();
+    fake.master.replies.push({ code: '9999', message: 'lỗi', httpStatus: 500 });
+    await h.http.put(`/v1/orgs/${orgId}/contact-phone`).set('cookie', owner.cookie).send({ contactPhone: uniquePhone() }).expect(200);
+    expect(await rowOf(orgId)).toMatchObject({ state: 'none', merchant_id: null, conflict_id: null, since: null });
+  });
+
+  it('BTC đã có tingee_verified_merchant_id đổi SĐT sang số của người khác → conflict (bằng chứng gắn với merchant, không gắn với số)', async () => {
+    const owner = await signUp(h);
+    const oldPhone = uniquePhone();
+    fake.master.addMerchant({ phoneNumber: oldPhone, code: 'CU', creationTime: OLD() });
+    const orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'BTC K', contactPhone: oldPhone }).expect(201)).body.id as string;
+    await h.db.orm.execute(sql`UPDATE organizations SET tingee_verified_merchant_id = ${nextMerchantId()} WHERE id = ${orgId}`);
+    const victimPhone = uniquePhone();
+    const victim = fake.master.addMerchant({ phoneNumber: victimPhone, code: 'CUA-NAN-NHAN', creationTime: OLD() });
+    await h.http.put(`/v1/orgs/${orgId}/contact-phone`).set('cookie', owner.cookie).send({ contactPhone: victimPhone }).expect(200);
+    expect(await rowOf(orgId)).toMatchObject({ state: 'conflict', merchant_id: null, conflict_id: String(victim.merchantId) });
+    expect(await merchantIdOf(h.db.orm, orgId)).toBeNull();
+  });
+
   it('đổi sang số của BTC ready khác vẫn 409 CONTACT_PHONE_IN_USE', async () => {
     const owner = await signUp(h);
     const phone = uniquePhone();
@@ -350,9 +450,20 @@ describe('tạo BTC và đổi SĐT qua API', () => {
 });
 
 describe('bằng chứng "merchant vừa do Tickee tạo"', () => {
-  const found = (code: string | null, creationTime: Date | null) => async (id: number) => ({ merchantId: id, code, creationTime });
+  const found = (code: string | null, creationTime: Date | null, name: string | null = ORG_NAME) => async (id: number) => ({
+    merchantId: id,
+    name,
+    code,
+    creationTime,
+  });
+  /** Sửa merchant vừa tạo trong fake (sau `createMerchant`, trước `findMerchant`). */
+  const tamper = (change: (m: { name: string; creationTime: string }) => void) => {
+    master.afterCreate = async () => {
+      change([...fake.master.merchants.values()].at(-1)!);
+    };
+  };
 
-  it('danh sách không có code, creationTime mới → ready; tìm theo SĐT (filter)', async () => {
+  it('danh sách không có code, creationTime mới, đúng tên → ready; tìm theo SĐT (filter)', async () => {
     const phone = uniquePhone();
     const orgId = await insertOrg(phone);
     expect(await provisioner.ensure(orgId)).toBe('ready');
@@ -371,6 +482,29 @@ describe('bằng chứng "merchant vừa do Tickee tạo"', () => {
     expect(await provisioner.ensure(await insertOrg(uniquePhone()))).toBe('conflict');
   });
 
+  it('creationTime ở tương lai quá 120 giây → conflict (không có chặn trên thì mọi giờ tương lai là bằng chứng)', async () => {
+    tamper((m) => (m.creationTime = new Date(Date.now() + 10 * 60_000).toISOString()));
+    const orgId = await insertOrg(uniquePhone());
+    expect(await provisioner.ensure(orgId)).toBe('conflict');
+  });
+
+  it('creationTime không có múi giờ → conflict (không đoán múi giờ)', async () => {
+    tamper((m) => (m.creationTime = new Date().toISOString().replace('Z', '')));
+    expect(await provisioner.ensure(await insertOrg(uniquePhone()))).toBe('conflict');
+  });
+
+  it('creationTime mới nhưng tên trong danh sách khác tên đã gửi → conflict', async () => {
+    tamper((m) => (m.name = 'Tên khác hẳn'));
+    expect(await provisioner.ensure(await insertOrg(uniquePhone()))).toBe('conflict');
+  });
+
+  it('mới, đúng tên, nhưng BTC khác (none) trong Tickee có cùng SĐT → conflict', async () => {
+    const phone = uniquePhone();
+    await insertOrg(phone);
+    const orgId = await insertOrg(phone);
+    expect(await provisioner.ensure(orgId)).toBe('conflict');
+  });
+
   it('có code khác dù creationTime mới → conflict; code đúng → ready (danh sách dạng with_code)', async () => {
     fake.master.listingShape = 'with_code';
     const phone = uniquePhone();
@@ -379,21 +513,29 @@ describe('bằng chứng "merchant vừa do Tickee tạo"', () => {
     expect(await provisioner.ensure(await insertOrg(uniquePhone()))).toBe('ready');
   });
 
-  it('có code đúng nhưng creationTime cũ vẫn ready (code là bằng chứng)', async () => {
-    const orgId = await insertOrg(uniquePhone());
+  it('có code đúng nhưng creationTime cũ và BTC khác cùng SĐT vẫn ready (code là bằng chứng)', async () => {
+    const phone = uniquePhone();
+    await insertOrg(phone);
+    const orgId = await insertOrg(phone);
     master.find = (id) => found(merchantCodeOf(orgId), OLD())(id);
     expect(await provisioner.ensure(orgId)).toBe('ready');
   });
 
-  it('isCreatedByUs: ranh giới 120 giây', () => {
+  it('isCreatedByUs: khoảng [bắt đầu - 120 s, bây giờ + 120 s], tên, code', () => {
     const t0 = 1_700_000_000_000;
-    const at = (ms: number) => ({ code: null, creationTime: new Date(ms) });
-    expect(isCreatedByUs(at(t0 - MERCHANT_CREATION_SKEW_MS), 'TK', t0)).toBe(true);
-    expect(isCreatedByUs(at(t0 - MERCHANT_CREATION_SKEW_MS - 1), 'TK', t0)).toBe(false);
-    expect(isCreatedByUs(at(t0 + 5_000), 'TK', t0)).toBe(true);
-    expect(isCreatedByUs(null, 'TK', t0)).toBe(false);
-    expect(isCreatedByUs({ code: null, creationTime: null }, 'TK', t0)).toBe(false);
-    expect(isCreatedByUs({ code: 'KHAC', creationTime: new Date(t0) }, 'TK', t0)).toBe(false);
+    const expected = { code: 'TK', name: ORG_NAME, startedAt: t0, now: t0 + 1_000 };
+    const at = (ms: number, name: string | null = ORG_NAME) => ({ name, code: null, creationTime: new Date(ms) });
+    expect(isCreatedByUs(at(t0 - MERCHANT_CREATION_SKEW_MS), expected)).toBe(true);
+    expect(isCreatedByUs(at(t0 - MERCHANT_CREATION_SKEW_MS - 1), expected)).toBe(false);
+    expect(isCreatedByUs(at(expected.now + MERCHANT_CREATION_SKEW_MS), expected)).toBe(true);
+    expect(isCreatedByUs(at(expected.now + MERCHANT_CREATION_SKEW_MS + 1), expected)).toBe(false);
+    expect(isCreatedByUs(at(t0, `  ${ORG_NAME} `), expected)).toBe(true);
+    expect(isCreatedByUs(at(t0, 'khác'), expected)).toBe(false);
+    expect(isCreatedByUs(at(t0, null), expected)).toBe(false);
+    expect(isCreatedByUs(null, expected)).toBe(false);
+    expect(isCreatedByUs({ name: ORG_NAME, code: null, creationTime: null }, expected)).toBe(false);
+    expect(isCreatedByUs({ name: ORG_NAME, code: 'KHAC', creationTime: new Date(t0) }, expected)).toBe(false);
+    expect(isCreatedByUs({ name: ORG_NAME, code: 'TK', creationTime: null }, expected)).toBe(true);
   });
 });
 

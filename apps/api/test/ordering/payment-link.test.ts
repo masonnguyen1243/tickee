@@ -419,7 +419,7 @@ describe('tạo link khi gửi Đơn', () => {
   ])('BTC %s → 201 expired, sales_paused, nhả chỗ, không gọi Tingee', async (_name, state) => {
     const own = await paidReadyOrg(h, { name: 'CLB Bóng bàn', credential: MAIN, payout: MAIN_PAYOUT, fake });
     // Đủ tài khoản mặc định (chốt `sellability` cho qua) nhưng merchant con chưa `ready`: không bao giờ có link.
-    await h.db.orm.execute(sql`UPDATE organizations SET tingee_merchant_state = ${state} WHERE id = ${own.orgId}`);
+    await h.db.orm.execute(sql`UPDATE organizations SET tingee_merchant_state = ${state}, tingee_merchant_id = NULL WHERE id = ${own.orgId}`);
     const placed = await place(2, own);
     expect(placed.status).toBe(201);
     expect(placed.order).toMatchObject({ buyerStatus: 'expired', payment: { checkoutUrl: null, linkError: 'sales_paused' } });

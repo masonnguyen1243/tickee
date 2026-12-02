@@ -53,7 +53,7 @@ import { fakeAccount, startTingeeFake, type FakeAccount, type TingeeFake } from 
 /** Suite này đếm request tới Tingee fake: tạo BTC không được mở merchant con (Master gọi cùng base URL). */
 const NO_MERCHANT_PROVISIONING = {
   provide: MerchantProvisioner,
-  useValue: { ensure: async () => 'pending', ensureWithin: async () => 'pending' },
+  useValue: { ensure: async () => 'pending', ensureWithin: async () => 'pending' } satisfies Pick<MerchantProvisioner, 'ensure' | 'ensureWithin'>,
 };
 const MAIN: TingeeCredential = { clientId: 'tg-client-main-0a1b2c3d', secretToken: 'tg-secret-main-Zx9Yw8Vu7' };
 const OTHER: TingeeCredential = { clientId: 'tg-client-other-4e5f6a7b', secretToken: 'tg-secret-other-Ts6Rq5Po4' };

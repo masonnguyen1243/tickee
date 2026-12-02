@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
 import {
   CreatedOrganization,
@@ -35,7 +36,8 @@ const createRaw = (cookie: string, body: unknown) => h.http.post('/v1/orgs').set
 const insertOrg = async (state: 'none' | 'ready' | 'conflict', phone: string) =>
   (
     await h.db.orm.execute<{ id: string }>(
-      sql`INSERT INTO organizations (name, contact_phone, tingee_merchant_state) VALUES (${`BTC ${state}`}, ${phone}, ${state}) RETURNING id`,
+      sql`INSERT INTO organizations (name, contact_phone, tingee_merchant_state, tingee_merchant_id)
+          VALUES (${`BTC ${state}`}, ${phone}, ${state}, ${state === 'ready' ? 8_000_000_000 + randomInt(0, 1_000_000_000) : null}) RETURNING id`,
     )
   ).rows[0]!.id;
 

@@ -199,7 +199,12 @@ export class OrganizerService {
           .set({
             contactPhone: phone,
             ...(reprovision
-              ? { tingeeMerchantId: null, tingeeMerchantState: 'none' as const, tingeeMerchantConflictSince: null }
+              ? {
+                  tingeeMerchantId: null,
+                  tingeeConflictMerchantId: null,
+                  tingeeMerchantState: 'none' as const,
+                  tingeeMerchantConflictSince: null,
+                }
               : {}),
           })
           .where(orgScope(ctx)({ organizationId: organizations.id }));

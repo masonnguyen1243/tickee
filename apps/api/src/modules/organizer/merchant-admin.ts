@@ -25,6 +25,7 @@ export async function listMerchantConflicts(reader: PlatformAdminReader): Promis
       name: organizations.name,
       contactPhone: organizations.contactPhone,
       since: organizations.tingeeMerchantConflictSince,
+      merchantId: organizations.tingeeConflictMerchantId,
     })
     .from(organizations)
     .where(eq(organizations.tingeeMerchantState, 'conflict'))
@@ -37,6 +38,7 @@ export async function listMerchantConflicts(reader: PlatformAdminReader): Promis
             name: row.name,
             contactPhone: row.contactPhone,
             since: row.since.toISOString(),
+            merchantId: row.merchantId,
           },
         ]
       : [],
@@ -44,9 +46,10 @@ export async function listMerchantConflicts(reader: PlatformAdminReader): Promis
 }
 
 /**
- * Quản trị duyệt BTC `conflict` → `ready`. Id lạ hoặc sai dạng → 404; BTC không ở `conflict` → 409
- * `MERCHANT_NOT_IN_CONFLICT`; `conflict` vì merchant đã thuộc BTC khác (không có id để duyệt) → 409 `MERCHANT_ID_TAKEN`;
- * SĐT đang do BTC `ready` khác giữ → 409 `CONTACT_PHONE_IN_USE`. Một transaction có khóa BTC, kèm audit.
+ * Quản trị duyệt BTC `conflict` → `ready`: chuyển `tingee_conflict_merchant_id` sang `tingee_merchant_id` dưới khóa BTC.
+ * Id lạ hoặc sai dạng → 404; BTC không ở `conflict` → 409 `MERCHANT_NOT_IN_CONFLICT`; `conflict` mà không lưu id → 409
+ * `MERCHANT_ID_UNKNOWN`; merchant đã thuộc BTC `ready` khác → 409 `MERCHANT_ID_TAKEN`; SĐT đang do BTC `ready` khác giữ →
+ * 409 `CONTACT_PHONE_IN_USE`. Một transaction, kèm audit.
  */
 export async function acceptMerchantConflict(
   db: Database,
@@ -61,7 +64,7 @@ export async function acceptMerchantConflict(
       const [row] = await tx
         .select({
           state: organizations.tingeeMerchantState,
-          merchantId: organizations.tingeeMerchantId,
+          merchantId: organizations.tingeeConflictMerchantId,
           phone: organizations.contactPhone,
         })
         .from(organizations)
@@ -72,14 +75,19 @@ export async function acceptMerchantConflict(
       }
       if (row.merchantId === null) {
         throw new AppError(
-          ErrorCode.MERCHANT_ID_TAKEN,
-          'Tài khoản nhận tiền này đã gắn với một BTC khác nên không thể duyệt.',
+          ErrorCode.MERCHANT_ID_UNKNOWN,
+          'Chưa có thông tin tài khoản nhận tiền để duyệt cho BTC này. Nhờ BTC nhập lại số điện thoại.',
         );
       }
       await assertPhoneFree(tx, { phone: row.phone, exceptOrganizationId: id });
       await tx
         .update(organizations)
-        .set({ tingeeMerchantState: 'ready', tingeeMerchantConflictSince: null })
+        .set({
+          tingeeMerchantId: row.merchantId,
+          tingeeConflictMerchantId: null,
+          tingeeMerchantState: 'ready',
+          tingeeMerchantConflictSince: null,
+        })
         .where(eq(organizations.id, id));
       await audit.record(tx, {
         actorUserId: ctx.userId,
@@ -90,7 +98,11 @@ export async function acceptMerchantConflict(
       });
     });
   } catch (err) {
-    if (uniqueViolation(err) === READY_PHONE_KEY) throw contactPhoneInUse();
+    const key = uniqueViolation(err);
+    if (key === READY_PHONE_KEY) throw contactPhoneInUse();
+    if (key === 'organizations_tingee_merchant_id_key') {
+      throw new AppError(ErrorCode.MERCHANT_ID_TAKEN, 'Tài khoản nhận tiền này đã thuộc về một BTC khác nên không thể duyệt.');
+    }
     throw err;
   }
 }

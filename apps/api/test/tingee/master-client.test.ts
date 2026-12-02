@@ -57,7 +57,7 @@ describe('merchant/create và merchant/get-paging', () => {
     for (let i = 0; i < 520; i += 1) fake.master.addMerchant({ code: `bulk-${i}` });
     const last = fake.master.addMerchant({ code: 'cuoi' });
     // `first` nằm cuối danh sách (id giảm dần): phải đọc qua nhiều trang.
-    expect(await client.findMerchant(first)).toEqual({ merchantId: first, code: null, creationTime: expect.any(Date) });
+    expect(await client.findMerchant(first)).toEqual({ merchantId: first, name: 'M1', code: null, creationTime: expect.any(Date) });
     expect((await client.findMerchant(last.merchantId))?.code).toBeNull();
     expect(await client.findMerchant(999_999_999)).toBeNull();
     fake.master.listingShape = 'with_code';
@@ -65,6 +65,19 @@ describe('merchant/create và merchant/get-paging', () => {
     // Gọi lại createMerchant với số cũ: code và creationTime không đổi.
     await client.createMerchant({ name: 'M1', phoneNumber: '0911111111', code: 'doi-code' });
     expect((await client.findMerchant(first))?.code).toBe('code-m1');
+  });
+
+  it('creationTime không có Z hoặc độ lệch múi giờ → null; có độ lệch → đúng thời điểm', async () => {
+    const id = await client.createMerchant({ name: 'M3', phoneNumber: '0933333334', code: 'code-m3' });
+    const merchant = fake.master.merchants.get(id)!;
+    merchant.creationTime = '2026-12-02T10:00:00';
+    expect((await client.findMerchant(id))?.creationTime).toBeNull();
+    merchant.creationTime = '2026-12-02T10:00:00.123';
+    expect((await client.findMerchant(id))?.creationTime).toBeNull();
+    merchant.creationTime = '2026-12-02T10:00:00+07:00';
+    expect((await client.findMerchant(id))?.creationTime?.toISOString()).toBe('2026-12-02T03:00:00.000Z');
+    merchant.creationTime = '2026-12-02T03:00:00Z';
+    expect((await client.findMerchant(id))?.creationTime?.toISOString()).toBe('2026-12-02T03:00:00.000Z');
   });
 
   it('findMerchant có filter: thu hẹp bằng filter; filter không chứa id thì quét lại không lọc', async () => {
