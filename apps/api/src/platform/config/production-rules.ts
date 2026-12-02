@@ -13,6 +13,8 @@ import { parseCredentialKeys } from '../crypto/index.js';
 export const ENV_EXAMPLE_SECRETS = {
   BETTER_AUTH_SECRET: 'local-dev-only-doi-khoa-nay-o-moi-moi-truong-that',
   REVALIDATE_SECRET: 'local-dev-only-revalidate-doi-khoa-nay-o-moi-truong-that',
+  TINGEE_MASTER_CLIENT_ID: 'demo-master-client',
+  TINGEE_MASTER_SECRET_TOKEN: 'demo-master-secret-local-only',
   GOOGLE_SHEETS_CLIENT_ID: 'local-placeholder-sheets.apps.googleusercontent.com',
   GOOGLE_SHEETS_CLIENT_SECRET: 'local-placeholder-sheets-secret',
   S3_ACCESS_KEY_ID: 'tickee-local',

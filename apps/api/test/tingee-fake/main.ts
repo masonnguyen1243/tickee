@@ -20,12 +20,23 @@ import { startTingeeFake } from './server.js';
 
 const port = Number(process.env.TINGEE_FAKE_PORT ?? 4010);
 const merchants = fakeDemoMerchants(process.env.API_PUBLIC_URL);
+// Chế độ Master (đợt 2): key giả khớp `.env.example`. `TINGEE_FAKE_BANK_LINK_WEBHOOK_URL`, `TINGEE_FAKE_MASTER_IPN_URL`:
+// nơi fake gửi webhook bank-link và IPN của đơn tạo qua Master (api của Tickee); không đặt thì không gửi webhook, còn
+// IPN dán vào ô trên trang thanh toán giả.
+const master = {
+  clientId: process.env.TINGEE_MASTER_CLIENT_ID ?? 'demo-master-client',
+  secretToken: process.env.TINGEE_MASTER_SECRET_TOKEN ?? 'demo-master-secret-local-only',
+  bankLinkWebhookUrl: process.env.TINGEE_FAKE_BANK_LINK_WEBHOOK_URL,
+  ipnUrl: process.env.TINGEE_FAKE_MASTER_IPN_URL,
+};
 const fake = await startTingeeFake({
   merchants,
+  master,
   port,
   host: '127.0.0.1',
   log: (line) => console.log(`[tingee-fake] ${line}`),
 });
+console.log(`[tingee-fake] chế độ Master: Client ID ${master.clientId} (merchant con theo merchantId; SDK ${fake.url}/js/tingee-bank-link.js)`);
 console.log(`[tingee-fake] đang nghe ${fake.url}. Merchant demo (Client ID / Secret Token):`);
 for (const merchant of merchants) {
   console.log(`[tingee-fake]   ${merchant.clientId} / ${merchant.secretToken} (${merchant.accounts.length} tài khoản)`);

@@ -82,6 +82,11 @@ export const ErrorCode = {
   /** Tài khoản merchant Tingee của BTC đang bị Tingee tạm khóa. */
   MERCHANT_SUSPENDED: 'MERCHANT_SUSPENDED',
   /**
+   * Master Merchant không nhận `merchantId` của BTC (mã 1094, 1095, 1096 của Tingee): merchant con không thuộc Master,
+   * đã bị xóa hoặc không còn dùng được. Không tự thử lại; vận hành cần xem lại liên kết merchant của BTC.
+   */
+  MERCHANT_NOT_UNDER_MASTER: 'MERCHANT_NOT_UNDER_MASTER',
+  /**
    * Tingee từ chối tài khoản nhận tiền (VA) của BTC: VA chưa được cho phép nhận thanh toán trên Cổng thanh toán, hoặc
    * VA không còn dùng được (Story 3.4). BTC kiểm lại cấu hình trên portal Tingee.
    */

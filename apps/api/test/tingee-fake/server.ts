@@ -1,6 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { createFakeMaster, type FakeMaster, type MasterOptions } from './master.js';
 import { parseTingeeTimestamp, sign, tingeeTimestamp, verifySignature } from '../../src/modules/tingee/signing.js';
 
 /*
@@ -124,6 +125,11 @@ export interface FakeMerchant {
 
 export interface TingeeFakeOptions {
   merchants: FakeMerchant[];
+  /**
+   * Chế độ Master (`master.ts`): `x-client-id` của Master quản merchant con theo `merchantId` trong body, ký bằng secret
+   * Master. Không đặt: không có Master, mọi hành vi như trước. Merchant thường vẫn bị từ chối khi gửi `merchantId`.
+   */
+  master?: MasterOptions;
   /** 0 (mặc định) = cổng ngẫu nhiên. */
   port?: number;
   host?: string;
@@ -268,6 +274,8 @@ export interface FakeOrderState {
 
 export interface TingeeFake {
   url: string;
+  /** Chế độ Master (`startTingeeFake({ master })`); chưa bật thì truy cập ném lỗi. */
+  readonly master: FakeMaster;
   requests: RecordedRequest[];
   /** Các lần trang thanh toán giả gửi IPN, theo thứ tự. */
   ipnDeliveries: IpnDelivery[];
@@ -318,10 +326,10 @@ export function fakeAccount(overrides: FakeAccount = {}): FakeAccount {
   };
 }
 
-type Reply = { httpStatus?: number; code: string; message: string; data?: unknown };
+export type Reply = { httpStatus?: number; code: string; message: string; data?: unknown };
 
 /** Một link đã tạo: trang `GET /checkout/:orderId` và tra đơn Gateway của fake đọc lại. */
-interface FakeLink {
+export interface FakeLink {
   /** Merchant tạo link: ký IPN bằng Secret Token của merchant này và gửi tới `ipnUrl` của nó. */
   clientId: string;
   orderId: string;
@@ -332,6 +340,8 @@ interface FakeLink {
   providerTransactionCode: string | null;
   paidAmount: number | null;
   paidAt: string | null;
+  /** Merchant con tạo link qua key Master (`master.ts`); IPN và tra đơn mang `merchantId` này. */
+  merchantId?: number;
 }
 
 /** Link → `success` (lần trả của link: mã giao dịch ổn định); đã `success` thì giữ nguyên. */
@@ -371,7 +381,7 @@ function orderData(link: FakeLink): Record<string, unknown> {
     statusCode: paid ? '00' : '01',
     billId: null,
     paymentMethod: paid ? 'qr' : null,
-    merchantId: FAKE_MERCHANT_ID,
+    merchantId: link.merchantId ?? FAKE_MERCHANT_ID,
   };
 }
 
@@ -490,8 +500,20 @@ export async function startTingeeFake(options: TingeeFakeOptions): Promise<Tinge
   const ipnDeliveries: IpnDelivery[] = [];
   const waiters = new Set<() => void>();
   const hanging = new Set<ServerResponse>();
-  const findMerchant = (clientId: string | undefined) => options.merchants.find((m) => m.clientId === clientId);
   const links = new Map<string, FakeLink>();
+  // Chế độ Master (`master.ts`): Client ID Master tra ra "merchant" riêng (ký bằng secret Master), logic ở file đó.
+  const masterHooks = options.master
+    ? createFakeMaster(options.master, {
+        baseUrl: () => baseUrl,
+        links,
+        route: (path, body, merchant) => route(path, body, merchant),
+        fakeAccount,
+        log: options.log,
+      })
+    : null;
+  const findMerchant = (clientId: string | undefined) =>
+    options.merchants.find((m) => m.clientId === clientId) ??
+    (masterHooks && clientId === masterHooks.master.clientId ? masterHooks.principal : undefined);
   const ipnTimeoutMs = options.ipnTimeoutMs ?? CHECKOUT_IPN_TIMEOUT_MS;
   let baseUrl = '';
 
@@ -623,14 +645,17 @@ export async function startTingeeFake(options: TingeeFakeOptions): Promise<Tinge
     // Mọi IPN `success` của một link là của cùng một lần trả (cùng mã giao dịch), như Tingee gửi lại.
     if (status === 'success') payLink(link);
     else expireLink(link, status);
+    // Đơn tạo qua Master: IPN mang `merchantId` của merchant con.
+    const owner = link.merchantId === undefined ? {} : { merchantId: link.merchantId };
     const payload =
       status === 'success'
         ? fakeIpnPayload(link.orderId, link.amount, {
             paidAmount: link.paidAmount,
             providerTransactionCode: link.providerTransactionCode,
             paidAt: link.paidAt,
+            ...owner,
           })
-        : fakeStatusIpnPayload(link.orderId, link.amount, status);
+        : fakeStatusIpnPayload(link.orderId, link.amount, status, owner);
     const ipn = signIpn(merchant.secretToken, payload);
     const result = await deliverIpn(url, ipn);
     ipnDeliveries.push({ orderId: link.orderId, clientId: merchant.clientId, url, status, ipn, result, sentAt: new Date() });
@@ -694,6 +719,8 @@ export async function startTingeeFake(options: TingeeFakeOptions): Promise<Tinge
         else await submitCheckout(res, orderId, raw);
         return;
       }
+      // Trang và script Bank Link của chế độ Master (không ký, như trang thanh toán giả).
+      if (masterHooks && (await masterHooks.handlePage(req.method ?? 'GET', path, res))) return;
       const header = (name: string) => {
         const v = req.headers[name];
         return Array.isArray(v) ? v[0] : v;
@@ -728,6 +755,7 @@ export async function startTingeeFake(options: TingeeFakeOptions): Promise<Tinge
       else if (merchant.behavior === 'suspended') reply = fail('1007', 'Merchant đang bị khóa');
       else if (merchant.behavior === 'error') reply = fail('500', 'Lỗi hệ thống', 500);
       else if (merchant.behavior === 'hang') reply = 'hang';
+      else if (masterHooks && merchant === masterHooks.principal) reply = await masterHooks.handleApi(path, body);
       else if (path === CREATE_LINK_PATH) reply = await createLinkReply(body, merchant);
       else if (path === GET_ORDER_PATH) reply = orderReply(body, merchant);
       else if (path === ACCOUNTS_PATH) reply = accountsReply(body, merchant);
@@ -800,6 +828,10 @@ export async function startTingeeFake(options: TingeeFakeOptions): Promise<Tinge
 
   return {
     url: baseUrl,
+    get master() {
+      if (!masterHooks) throw new Error('Tingee fake: chưa bật chế độ Master (startTingeeFake({ master }))');
+      return masterHooks.master;
+    },
     requests,
     ipnDeliveries,
     merchant(clientId) {

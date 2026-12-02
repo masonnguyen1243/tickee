@@ -62,6 +62,7 @@ export class ApiModule {
         // Thời lượng `create-link` nạp vào cửa sổ p95 của luật cảnh báo `payment_link_slow` (Story 4.6-e).
         TingeeModule.forRoot({
           baseUrl: config.TINGEE_BASE_URL,
+          master: { clientId: config.TINGEE_MASTER_CLIENT_ID, secretToken: config.TINGEE_MASTER_SECRET_TOKEN },
           linkLatencyAlert: { p95Ms: config.OPS_ALERT_LINK_P95_MS, minSamples: config.OPS_ALERT_LINK_MIN_SAMPLES },
         }),
         IdentityModule.forRoot(config),

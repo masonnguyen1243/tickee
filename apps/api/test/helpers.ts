@@ -17,6 +17,9 @@ export const migrationDatabaseUrl = (): string => {
 export const testCredentialKey = (version: number, fill: number): string =>
   `v${version}:${Buffer.alloc(32, fill).toString('base64')}`;
 export const TEST_CREDENTIAL_KEYS = testCredentialKey(1, 7);
+/** Key Master Merchant chỉ dùng trong test (cặp giả; Tingee fake chế độ Master nhận đúng cặp này). */
+export const TEST_MASTER = { clientId: 'test-master-client', secretToken: 'test-master-secret-0123456789' };
+
 /** Khóa ký Mã QR vé chỉ dùng trong test (cùng dạng, khác giá trị với `TEST_CREDENTIAL_KEYS`). */
 export const TEST_TICKET_QR_KEYS = testCredentialKey(1, 9);
 /** Khóa QR phiên bản 2 cho test xoay khóa (AD-29): ghép `${TEST_TICKET_QR_KEYS},${TEST_TICKET_QR_KEY_V2}` = đang xoay. */
@@ -55,6 +58,10 @@ export const apiConfig = (overrides: Partial<ApiConfig> = {}): ApiConfig => ({
   TINGEE_BASE_URL: 'http://127.0.0.1:1',
   TINGEE_ALLOW_REAL_IN_DEVELOPMENT: false,
   TINGEE_CREDENTIAL_KEYS: TEST_CREDENTIAL_KEYS,
+  TINGEE_MASTER_CLIENT_ID: TEST_MASTER.clientId,
+  TINGEE_MASTER_SECRET_TOKEN: TEST_MASTER.secretToken,
+  TINGEE_BANK_LINK_SCRIPT_URL: 'https://bank-link.tingee.vn/js/tingee-bank-link.js',
+  TINGEE_BANK_LINK_REQUIRES_SHOP: false,
   TICKET_QR_KEYS: TEST_TICKET_QR_KEYS,
   // Google Sheets (Story 6.4): OAuth client giả, Google không tới được trừ khi test trỏ vào Google fake.
   GOOGLE_SHEETS_CLIENT_ID: 'test-sheets-client-id.apps.googleusercontent.com',
@@ -104,6 +111,10 @@ export const workerConfig = (overrides: Partial<WorkerConfig> = {}): WorkerConfi
     TINGEE_BASE_URL: api.TINGEE_BASE_URL,
     TINGEE_ALLOW_REAL_IN_DEVELOPMENT: api.TINGEE_ALLOW_REAL_IN_DEVELOPMENT,
     TINGEE_CREDENTIAL_KEYS: api.TINGEE_CREDENTIAL_KEYS,
+    TINGEE_MASTER_CLIENT_ID: api.TINGEE_MASTER_CLIENT_ID,
+    TINGEE_MASTER_SECRET_TOKEN: api.TINGEE_MASTER_SECRET_TOKEN,
+    TINGEE_BANK_LINK_SCRIPT_URL: api.TINGEE_BANK_LINK_SCRIPT_URL,
+    TINGEE_BANK_LINK_REQUIRES_SHOP: api.TINGEE_BANK_LINK_REQUIRES_SHOP,
     TICKET_QR_KEYS: api.TICKET_QR_KEYS,
     TINGEE_ORDER_STATUS_QUERY: true,
     // Google Sheets (Story 6.4): cùng giá trị với vai api.

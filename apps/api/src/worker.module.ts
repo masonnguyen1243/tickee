@@ -44,7 +44,10 @@ export class WorkerModule {
         // phút (hàng đợi pg-boss ùn, job vào dead-letter).
         AlertsModule.forWorker(config),
         // Adapter Tingee (`TINGEE_CLIENT`, toàn cục) và Vé + Mã QR vé (`TicketsService`, toàn cục) như vai api.
-        TingeeModule.forRoot({ baseUrl: config.TINGEE_BASE_URL }),
+        TingeeModule.forRoot({
+          baseUrl: config.TINGEE_BASE_URL,
+          master: { clientId: config.TINGEE_MASTER_CLIENT_ID, secretToken: config.TINGEE_MASTER_SECRET_TOKEN },
+        }),
         TicketingModule.forRoot(config),
         // Đối soát bù trên lõi xử lý IPN (không controller): `IpnProcessor` → `ordering.markPaid` / `markExpired`.
         PaymentJobsModule.forRoot(config),

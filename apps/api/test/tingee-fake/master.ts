@@ -1,0 +1,424 @@
+import { randomUUID } from 'node:crypto';
+import type { ServerResponse } from 'node:http';
+import { sign, tingeeTimestamp } from '../../src/modules/tingee/signing.js';
+import type { FakeAccount, FakeLink, FakeMerchant, IpnDeliveryResult, Reply } from './server.js';
+
+/*
+ * Chế độ Master của Tingee fake: một Client ID + Secret Token Master quản nhiều merchant con theo `merchantId` trong body.
+ * Nối vào `server.ts` bằng `createFakeMaster` (server lo ký, giờ, route cũ; file này lo logic Master).
+ *
+ * API (dạng phản hồi là GIẢ ĐỊNH, chưa kiểm trên UAT; client đọc khoan dung, xem `master.client.ts`):
+ *  - `merchant/create` `{ name, phoneNumber, email?, address?, code }` → `data: { merchantId, code, name, phoneNumber,
+ *    creationTime }`. Số điện thoại đã có thì trả merchant cũ, giữ `code` và `creationTime` cũ.
+ *  - `merchant/get-paging` `{ skipCount, maxResultCount }` → `data: { totalCount, items: [{ merchantId, name, code,
+ *    phoneNumber, creationTime }] }`.
+ *  - `shop/create-or-update` `{ merchantId, name, isActive }` → `data: { shopId, name }` (một shop cho mỗi tên).
+ *  - `create-bank-link-session` `{ merchantId, shopId?, disallowedBanks?, metadata }` → `data: { sessionId, url }`,
+ *    `url` = `GET /bank-link/:sessionId` của fake.
+ *  - `get-va-paging` `{ merchantId, skipCount, maxResultCount }` → `data: { totalCount, items }`; mỗi dòng có thêm
+ *    `merchantAccountNumberId`.
+ *  - `payment-gateway/create-link`, `payment-gateway/get-order`: như merchant thường (dùng lại `route` của server) cộng
+ *    `merchantId`; đơn của merchant khác như không có. IPN của đơn ký bằng secret Master và có `merchantId`.
+ *  Mọi API theo merchant: thiếu `merchantId` → 400; `merchantId` không thuộc Master → 1094.
+ *
+ * Bank Link: `GET /js/tingee-bank-link.js` (SDK `window.TingeeBankLink`), `GET /bank-link/:sessionId` (trang giả, nút
+ * "Liên kết (giả lập)" và "Đóng"), `POST /bank-link/:sessionId/complete` (endpoint của chính fake mà trang gọi: thêm VA
+ * `active`, gửi webhook bank-link, trả dữ liệu cho `onSuccess`). Test không có trình duyệt gọi `completeLink`.
+ */
+
+export const MERCHANT_CREATE_PATH = '/v1/merchant/create';
+export const MERCHANT_LIST_PATH = '/v1/merchant/get-paging';
+export const SHOP_PATH = '/v1/shop/create-or-update';
+export const BANK_LINK_SESSION_PATH = '/v1/create-bank-link-session';
+const ACCOUNTS_PATH = '/v1/get-va-paging';
+const CREATE_LINK_PATH = '/v1/payment-gateway/create-link';
+const GET_ORDER_PATH = '/v1/payment-gateway/get-order';
+
+/** Mã "merchant không thuộc Master" của Tingee. */
+export const NOT_UNDER_MASTER_CODE = '1094';
+
+export interface MasterOptions {
+  clientId: string;
+  secretToken: string;
+  /** URL nhận webhook bank-link (api của Tickee); có thể đặt sau bằng `fake.master.bankLinkWebhookUrl`. */
+  bankLinkWebhookUrl?: string;
+  /** "Đường dẫn IPN" của Master cho trang thanh toán giả (một URL chung cho mọi merchant con). */
+  ipnUrl?: string;
+}
+
+/** Phản hồi cài trước cho lần gọi Master kế tiếp: mã Tingee (kèm thông điệp, HTTP, `data`) hoặc treo. */
+export type FakeMasterReply = { code: string; message?: string; httpStatus?: number; data?: unknown } | 'hang';
+
+export interface FakeMasterMerchant {
+  merchantId: number;
+  name: string;
+  phoneNumber: string;
+  email: string | null;
+  address: string | null;
+  /** `code` Tickee gửi lúc tạo; sửa thành `null` để giả Tingee không trả `code`. */
+  code: string | null;
+  creationTime: string;
+  /** Sửa trực tiếp mảng này giữa hai lời gọi để giả merchant đổi tài khoản. */
+  accounts: FakeAccount[];
+}
+
+/** Một lần fake gửi webhook bank-link (chỉ nằm trong bộ nhớ của test: có chữ ký). */
+export interface BankLinkDelivery {
+  url: string;
+  headers: Record<string, string>;
+  body: string;
+  result: IpnDeliveryResult;
+}
+
+export interface FakeMaster {
+  readonly clientId: string;
+  readonly secretToken: string;
+  bankLinkWebhookUrl: string | null;
+  ipnUrl: string | null;
+  /** Phản hồi của các lần gọi Master kế tiếp (mọi API, sau kiểm key), lấy lần lượt từ đầu mảng. */
+  replies: FakeMasterReply[];
+  merchants: Map<number, FakeMasterMerchant>;
+  webhookDeliveries: BankLinkDelivery[];
+  addMerchant(init?: { name?: string; phoneNumber?: string; code?: string | null }): FakeMasterMerchant;
+  /** Thêm tài khoản cho merchant con (mặc định `active`); gán `merchantAccountNumberId` nếu chưa có. */
+  addAccount(merchantId: number, account?: FakeAccount): FakeAccount;
+  /**
+   * Hoàn tất phiên liên kết như người dùng bấm "Liên kết (giả lập)": thêm VA vào merchant, gửi webhook bank-link ký
+   * bằng secret Master tới `bankLinkWebhookUrl` (không đặt thì không gửi, `delivery` là `null`). Phiên lạ → lỗi.
+   */
+  completeLink(sessionId: string, account?: FakeAccount): Promise<{ account: FakeAccount; delivery: BankLinkDelivery | null }>;
+}
+
+/** Phần nối vào server: thứ `server.ts` cung cấp và phần Master trả lại. */
+export interface MasterHooks {
+  master: FakeMaster;
+  /** Dạng `FakeMerchant` của Master để server ký IPN và nhớ `ipnUrl`; `accounts` luôn rỗng. */
+  principal: FakeMerchant;
+  handleApi(path: string, body: Record<string, unknown>): Promise<Reply | 'hang'>;
+  /** Trang và script Bank Link; `true` nếu đã trả lời. */
+  handlePage(method: string, path: string, res: ServerResponse): Promise<boolean>;
+}
+
+export interface MasterContext {
+  baseUrl(): string;
+  links: Map<string, FakeLink>;
+  /** `route` của server (create-link, get-order dùng lại logic của merchant thường). */
+  route(path: string, body: Record<string, unknown>, merchant: FakeMerchant): Reply;
+  fakeAccount(overrides?: FakeAccount): FakeAccount;
+  log?: (line: string) => void;
+}
+
+const ok = (data: unknown): Reply => ({ code: '00', message: 'Success', data });
+const fail = (code: string, message: string, httpStatus = 200): Reply => ({ httpStatus, code, message });
+
+const positiveInt = (v: unknown): number | null =>
+  typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : null;
+const nonNegativeInt = (v: unknown, fallback: number) =>
+  typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : fallback;
+const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' ? v.trim() : null);
+
+const escapeHtml = (value: string) =>
+  value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
+/** Gửi webhook đã ký; không ném. */
+async function postSigned(url: string, headers: Record<string, string>, body: string): Promise<IpnDeliveryResult> {
+  const signal = AbortSignal.timeout(10_000);
+  try {
+    const response = await fetch(url, { method: 'POST', headers, body, redirect: 'manual', signal });
+    return { kind: 'replied', httpStatus: response.status, body: await response.text() };
+  } catch (err) {
+    if (signal.aborted) return { kind: 'failed', reason: 'timeout', code: null };
+    const code = (err as { cause?: { code?: unknown } } | null)?.cause?.code;
+    return { kind: 'failed', reason: 'network', code: typeof code === 'string' ? code : null };
+  }
+}
+
+/** Script SDK giả: định nghĩa `window.TingeeBankLink.Setup` và `Url.Open`. Nhỏ, không phụ thuộc. */
+const SDK_SCRIPT = `(function () {
+  var SOURCE = 'tingee-bank-link-fake';
+  var settings = {};
+  window.TingeeBankLink = {
+    Setup: function (options) { settings = options || {}; },
+    Url: {
+      Open: function (url) {
+        var origin = new URL(url, window.location.href).origin;
+        var popup = window.open(url, 'tingee-bank-link-fake', 'width=480,height=640');
+        if (!popup) { if (settings.onClose) settings.onClose(); return; }
+        var done = false;
+        var timer;
+        function finish(callback, arg) {
+          if (done) return;
+          done = true;
+          window.removeEventListener('message', onMessage);
+          clearInterval(timer);
+          if (callback) callback(arg);
+        }
+        function onMessage(event) {
+          var data = event.data;
+          if (event.origin !== origin || !data || data.source !== SOURCE) return;
+          if (data.type === 'success') finish(settings.onSuccess, data.payload);
+          else if (data.type === 'close') finish(settings.onClose);
+        }
+        window.addEventListener('message', onMessage);
+        // Cửa sổ đóng mà chưa có kết quả: chờ một nhịp cho thông điệp "success" (gửi ngay trước khi đóng) tới nơi.
+        timer = setInterval(function () {
+          if (popup.closed) setTimeout(function () { finish(settings.onClose); }, 300);
+        }, 500);
+      }
+    }
+  };
+})();
+`;
+
+interface Session {
+  merchantId: number;
+  shopId: number | null;
+  metadata: string | null;
+}
+
+export function createFakeMaster(options: MasterOptions, ctx: MasterContext): MasterHooks {
+  const merchants = new Map<number, FakeMasterMerchant>();
+  const sessions = new Map<string, Session>();
+  const shops = new Map<string, number>();
+  const webhookDeliveries: BankLinkDelivery[] = [];
+  let merchantSeq = 30_000;
+  let shopSeq = 8_000;
+  let accountNumberSeq = 50_000;
+
+  const master: FakeMaster = {
+    clientId: options.clientId,
+    secretToken: options.secretToken,
+    bankLinkWebhookUrl: options.bankLinkWebhookUrl ?? null,
+    ipnUrl: options.ipnUrl ?? null,
+    replies: [],
+    merchants,
+    webhookDeliveries,
+    addMerchant(init = {}) {
+      merchantSeq += 1;
+      const merchant: FakeMasterMerchant = {
+        merchantId: merchantSeq,
+        name: init.name ?? `Merchant ${merchantSeq}`,
+        phoneNumber: init.phoneNumber ?? `09${String(merchantSeq).padStart(8, '0')}`,
+        email: null,
+        address: null,
+        code: init.code === undefined ? `fake-${merchantSeq}` : init.code,
+        creationTime: new Date().toISOString(),
+        accounts: [],
+      };
+      merchants.set(merchant.merchantId, merchant);
+      return merchant;
+    },
+    addAccount(merchantId, account) {
+      const merchant = merchants.get(merchantId);
+      if (!merchant) throw new Error(`Tingee fake: không có merchant con ${merchantId}`);
+      accountNumberSeq += 1;
+      const row = { merchantAccountNumberId: accountNumberSeq, ...(account ?? ctx.fakeAccount()) };
+      merchant.accounts.push(row);
+      return row;
+    },
+    async completeLink(sessionId, account) {
+      const session = sessions.get(sessionId);
+      if (!session) throw new Error(`Tingee fake: không có phiên liên kết ${sessionId}`);
+      const row = master.addAccount(
+        session.merchantId,
+        ctx.fakeAccount({ ...(session.shopId === null ? {} : { shopId: session.shopId }), ...account }),
+      );
+      const url = master.bankLinkWebhookUrl;
+      if (!url) return { account: row, delivery: null };
+      const body = JSON.stringify({
+        merchantId: session.merchantId,
+        merchantAccountNumberId: row.merchantAccountNumberId,
+        accountType: row.accountType,
+        vaAccountNumber: row.vaAccountNumber,
+        bankName: row.bankName,
+        bankBin: row.bankBin,
+        status: 'active',
+        metadata: session.metadata,
+      });
+      const timestamp = tingeeTimestamp(new Date());
+      const headers = {
+        'content-type': 'application/json',
+        'x-request-timestamp': timestamp,
+        'x-signature': sign(timestamp, body, options.secretToken),
+        'webhook-type': 'bank-link',
+      };
+      const delivery: BankLinkDelivery = { url, headers, body, result: await postSigned(url, headers, body) };
+      webhookDeliveries.push(delivery);
+      ctx.log?.(`bank-link webhook merchant ${session.merchantId} → ${delivery.result.kind === 'replied' ? `HTTP ${delivery.result.httpStatus}` : delivery.result.reason}`);
+      return { account: row, delivery };
+    },
+  };
+
+  /** Merchant con của một API theo merchant: 400 nếu thiếu `merchantId`, 1094 nếu lạ. */
+  const merchantOf = (body: Record<string, unknown>): FakeMasterMerchant | Reply => {
+    const id = positiveInt(body.merchantId);
+    if (id === null) return fail('400', 'merchantId bắt buộc');
+    return merchants.get(id) ?? fail(NOT_UNDER_MASTER_CODE, 'Merchant không thuộc Master');
+  };
+
+  const principal: FakeMerchant = {
+    clientId: options.clientId,
+    secretToken: options.secretToken,
+    accounts: [],
+    get ipnUrl() {
+      return master.ipnUrl ?? undefined;
+    },
+    set ipnUrl(value: string | undefined) {
+      master.ipnUrl = value ?? null;
+    },
+  };
+
+  function route(path: string, body: Record<string, unknown>): Reply {
+    switch (path) {
+      case MERCHANT_CREATE_PATH: {
+        const name = text(body.name);
+        const phoneNumber = text(body.phoneNumber);
+        if (!name || !phoneNumber) return fail('400', 'name và phoneNumber bắt buộc');
+        // Số điện thoại đã có: trả merchant cũ, không đổi `code` và `creationTime`.
+        let merchant = [...merchants.values()].find((m) => m.phoneNumber === phoneNumber);
+        if (!merchant) {
+          merchant = master.addMerchant({ name, phoneNumber, code: text(body.code) });
+          merchant.email = text(body.email);
+          merchant.address = text(body.address);
+        }
+        return ok(merchantItem(merchant));
+      }
+      case MERCHANT_LIST_PATH: {
+        const skip = nonNegativeInt(body.skipCount, 0);
+        const max = Math.min(nonNegativeInt(body.maxResultCount, 10), 1000);
+        const all = [...merchants.values()];
+        return ok({ totalCount: all.length, items: all.slice(skip, skip + max).map(merchantItem) });
+      }
+      case SHOP_PATH: {
+        const merchant = merchantOf(body);
+        if (!('merchantId' in merchant)) return merchant;
+        const name = text(body.name);
+        if (!name) return fail('400', 'name bắt buộc');
+        const key = `${merchant.merchantId}:${name}`;
+        let shopId = shops.get(key);
+        if (shopId === undefined) {
+          shopSeq += 1;
+          shopId = shopSeq;
+          shops.set(key, shopId);
+        }
+        return ok({ shopId, name });
+      }
+      case BANK_LINK_SESSION_PATH: {
+        const merchant = merchantOf(body);
+        if (!('merchantId' in merchant)) return merchant;
+        const sessionId = randomUUID();
+        sessions.set(sessionId, {
+          merchantId: merchant.merchantId,
+          shopId: positiveInt(body.shopId),
+          metadata: typeof body.metadata === 'string' ? body.metadata : null,
+        });
+        return ok({ sessionId, url: `${ctx.baseUrl()}/bank-link/${sessionId}` });
+      }
+      case ACCOUNTS_PATH: {
+        const merchant = merchantOf(body);
+        if (!('merchantId' in merchant)) return merchant;
+        const skip = nonNegativeInt(body.skipCount, 0);
+        const max = Math.min(nonNegativeInt(body.maxResultCount, 10), 2000);
+        return ok({ totalCount: merchant.accounts.length, items: merchant.accounts.slice(skip, skip + max) });
+      }
+      case CREATE_LINK_PATH: {
+        const merchant = merchantOf(body);
+        if (!('merchantId' in merchant)) return merchant;
+        const { merchantId: _merchantId, ...rest } = body;
+        const reply = ctx.route(path, rest, { ...principal, accounts: merchant.accounts });
+        const orderId = rest.orderId;
+        const link = typeof orderId === 'string' ? ctx.links.get(orderId) : undefined;
+        if (reply.code === '00' && link) link.merchantId = merchant.merchantId;
+        return reply;
+      }
+      case GET_ORDER_PATH: {
+        const merchant = merchantOf(body);
+        if (!('merchantId' in merchant)) return merchant;
+        const { merchantId: _merchantId, ...rest } = body;
+        const link = typeof rest.orderId === 'string' ? ctx.links.get(rest.orderId) : undefined;
+        // Đơn của merchant con khác: như Tingee, merchant này không thấy đơn đó.
+        if (link && link.merchantId !== merchant.merchantId) return fail('2004', 'Không tìm thấy đơn hàng');
+        return ctx.route(path, rest, principal);
+      }
+      default:
+        return fail('404', 'Không có API này');
+    }
+  }
+
+  const merchantItem = (m: FakeMasterMerchant) => ({
+    merchantId: m.merchantId,
+    name: m.name,
+    code: m.code,
+    phoneNumber: m.phoneNumber,
+    creationTime: m.creationTime,
+  });
+
+  async function handleApi(path: string, body: Record<string, unknown>): Promise<Reply | 'hang'> {
+    const scripted = master.replies.shift();
+    if (scripted === 'hang') return 'hang';
+    if (scripted) {
+      return { httpStatus: scripted.httpStatus, code: scripted.code, message: scripted.message ?? 'Kịch bản test', data: scripted.data };
+    }
+    return route(path, body);
+  }
+
+  const sendBody = (res: ServerResponse, status: number, type: string, content: string | object) => {
+    res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' });
+    res.end(typeof content === 'string' ? content : JSON.stringify(content));
+  };
+
+  function pageHtml(sessionId: string, session: Session): string {
+    const id = JSON.stringify(sessionId);
+    return (
+      `<!doctype html><html lang="vi"><meta charset="utf-8">` +
+      `<meta name="viewport" content="width=device-width, initial-scale=1"><title>Tingee fake · Liên kết ngân hàng</title>` +
+      `<h1>Tingee fake · Liên kết ngân hàng</h1><p>Merchant ${session.merchantId}. Đây là trang giả: không có tài khoản thật nào được liên kết.</p>` +
+      `<p><button id="link" type="button">Liên kết (giả lập)</button> <button id="close" type="button">Đóng</button></p>` +
+      `<p id="status" role="status"></p>` +
+      `<script>(function(){var SOURCE='tingee-bank-link-fake';var id=${id};` +
+      `function post(message){if(window.opener){window.opener.postMessage(Object.assign({source:SOURCE},message),'*');}}` +
+      `document.getElementById('link').addEventListener('click',function(){` +
+      `fetch('/bank-link/'+encodeURIComponent(id)+'/complete',{method:'POST'}).then(function(r){return r.json();}).then(function(data){` +
+      `post({type:'success',payload:data});document.getElementById('status').textContent='Đã liên kết (giả lập).';window.close();});});` +
+      `document.getElementById('close').addEventListener('click',function(){post({type:'close'});window.close();});` +
+      `})();</script></html>`
+    );
+  }
+
+  async function handlePage(method: string, path: string, res: ServerResponse): Promise<boolean> {
+    if (method === 'GET' && path === '/js/tingee-bank-link.js') {
+      sendBody(res, 200, 'application/javascript; charset=utf-8', SDK_SCRIPT);
+      return true;
+    }
+    const match = /^\/bank-link\/([^/]+)(\/complete)?$/.exec(path);
+    if (!match) return false;
+    let sessionId: string;
+    try {
+      sessionId = decodeURIComponent(match[1]!);
+    } catch {
+      sessionId = '';
+    }
+    const session = sessions.get(sessionId);
+    if (!session) {
+      sendBody(res, 404, 'text/plain; charset=utf-8', 'Tingee fake: không có phiên liên kết này');
+      return true;
+    }
+    if (match[2] === undefined && method === 'GET') {
+      sendBody(res, 200, 'text/html; charset=utf-8', pageHtml(sessionId, session));
+      return true;
+    }
+    if (match[2] !== undefined && method === 'POST') {
+      const { account } = await master.completeLink(sessionId);
+      sendBody(res, 200, 'application/json', {
+        bankName: account.bankName,
+        merchantAccountNumberId: account.merchantAccountNumberId,
+        vaAccountNumber: account.vaAccountNumber,
+        shopId: account.shopId ?? null,
+      });
+      return true;
+    }
+    return false;
+  }
+
+  return { master, principal, handleApi, handlePage };
+}

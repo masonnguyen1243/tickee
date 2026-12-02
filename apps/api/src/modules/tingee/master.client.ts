@@ -1,0 +1,330 @@
+import { randomUUID } from 'node:crypto';
+import { Logger } from '@nestjs/common';
+import { ErrorCode } from '@tickee/contracts';
+import { z } from 'zod';
+import { masterServiceReasonOf, TINGEE_ORDER_NOT_FOUND_CODE } from './errors.js';
+import { parseTingeeTimestamp, urlValidationToken, verifySignature } from './signing.js';
+import {
+  HttpTingeeClient,
+  parseAccountItems,
+  resolveCreateLink,
+  TINGEE_ACCOUNT_PAGE_SIZE,
+  TINGEE_ACCOUNTS_PATH,
+  TINGEE_CREATE_LINK_PATH,
+  TINGEE_GET_ORDER_PATH,
+  TINGEE_ORDER_STATUS_TIMEOUT_MS,
+  TINGEE_PAYMENT_LINK_TIMEOUT_MS,
+  TINGEE_SERVICE_STATUS_TIMEOUT_MS,
+  tingeeError,
+  type MerchantServiceStatus,
+  type ParsedAccount,
+  type PaymentLinkInput,
+  type TingeeClientOptions,
+  type TingeeCredential,
+} from './tingee.client.js';
+
+/*
+ * Client Master Merchant (đợt 2): mọi lời gọi ký bằng key Master của nền tảng (HMAC-SHA512 như client theo key BTC) và
+ * mang `merchantId` của merchant con trong body JSON. Dùng lại phần gửi/đo/timeout của `HttpTingeeClient` (cùng một
+ * đường ký, span, histogram), không lặp lại.
+ *
+ * Dạng phản hồi của các API chỉ-Master (`merchant/create`, `merchant/get-paging`, `shop/create-or-update`,
+ * `create-bank-link-session`, tên trường id của `get-va-paging`) CHƯA kiểm trên UAT: mọi phép đọc chúng nằm ở một chỗ,
+ * các hàm `…Of` bên dưới, đọc khoan dung (nhận vài dạng thường gặp). Thử UAT xong chỉ sửa đúng khối này và Tingee fake.
+ */
+
+/** Token DI của `TingeeMasterClient`; test thay bằng client trỏ vào Tingee fake. */
+export const TINGEE_MASTER = Symbol('TINGEE_MASTER');
+
+/** `merchant/create`: tạo merchant con dưới Master (không bao giờ gọi `merchant/delete`). */
+export const TINGEE_MERCHANT_CREATE_PATH = '/v1/merchant/create';
+/** `merchant/get-paging`: danh sách merchant con của Master. */
+export const TINGEE_MERCHANT_LIST_PATH = '/v1/merchant/get-paging';
+/** `shop/create-or-update`: cửa hàng của merchant con (một số cấu hình Bank Link đòi `shopId`). */
+export const TINGEE_SHOP_PATH = '/v1/shop/create-or-update';
+/** `create-bank-link-session`: phiên liên kết ngân hàng, trả URL để mở bằng SDK Bank Link. */
+export const TINGEE_BANK_LINK_SESSION_PATH = '/v1/create-bank-link-session';
+
+/** Webhook của Tingee lệch giờ quá chừng này (cả hai chiều) thì bị từ chối, như `IPN_MAX_SKEW_MS` của IPN. */
+export const TINGEE_WEBHOOK_MAX_SKEW_MS = 10 * 60 * 1000;
+
+/** Số dòng mỗi trang và số trang tối đa khi tìm một merchant trong `merchant/get-paging`. */
+const MERCHANT_PAGE_SIZE = 100;
+const MERCHANT_MAX_PAGES = 50;
+
+/** Tài khoản `active` của merchant con kèm id dòng trên Master (`null` khi Tingee không trả). */
+export type MasterAccount = ParsedAccount;
+
+export interface MasterMerchantInput {
+  name: string;
+  phoneNumber: string;
+  email?: string;
+  address?: string;
+  /** Mã Tickee tự đặt cho merchant (để tìm lại, đối chiếu khi trùng số điện thoại). */
+  code: string;
+}
+
+export interface MasterMerchantInfo {
+  merchantId: number;
+  code: string | null;
+  creationTime: Date | null;
+}
+
+export type WebhookCheck = 'ok' | 'bad_timestamp' | 'bad_signature';
+
+/**
+ * Cổng gọi Tingee bằng key Master (AD-5, AD-9). Lỗi là `AppError` mang mã miền (`MERCHANT_NOT_UNDER_MASTER` cho 1094,
+ * 1095, 1096; `MERCHANT_SUSPENDED` cho 1033, 1007, 1034; `TINGEE_CREDENTIAL_INVALID` cho key Master sai…) hoặc
+ * `CreateLinkError` (`createPaymentLink`). Không bao giờ gọi bên trong transaction DB.
+ */
+export interface TingeeMasterClient {
+  /** `merchant/create`; số điện thoại đã có thì Tingee trả merchant cũ (giữ `code` và `creationTime` cũ). */
+  createMerchant(input: MasterMerchantInput): Promise<number>;
+  /** Tìm merchant theo id qua `merchant/get-paging` (đọc các trang tới khi thấy); không có → `null`. */
+  findMerchant(merchantId: number): Promise<MasterMerchantInfo | null>;
+  /** `shop/create-or-update` theo tên; gọi lại cùng tên trả cùng `shopId`. */
+  ensureShop(merchantId: number, name: string): Promise<number>;
+  /** `create-bank-link-session`: URL phiên liên kết. `metadata` quay lại trong webhook bank-link. */
+  createBankLinkSession(input: {
+    merchantId: number;
+    shopId?: number;
+    disallowedBanks: string[];
+    metadata: string;
+  }): Promise<string>;
+  /** `get-va-paging` của merchant con: tài khoản `active` nhận được tiền. */
+  listAccounts(merchantId: number): Promise<MasterAccount[]>;
+  /** `create-link` cho merchant con. Lỗi luôn là `CreateLinkError`; `rejected` kèm `platformReason` theo key Master. */
+  createPaymentLink(merchantId: number, input: PaymentLinkInput): Promise<string>;
+  /** Tra đơn Gateway theo `orderId` của merchant con; không thấy → `null`. */
+  getGatewayOrder(merchantId: number, orderId: string): Promise<unknown | null>;
+  /** Dò dịch vụ của merchant con (`get-va-paging` một dòng). Không bao giờ ném. */
+  getMerchantServiceStatus(merchantId: number): Promise<MerchantServiceStatus>;
+  /** Kiểm timestamp (lệch tối đa 10 phút) và chữ ký của webhook Tingee gửi tới (bank-link, url-validation). */
+  verifyWebhook(input: {
+    timestamp: string | undefined;
+    signature: string | undefined;
+    rawBody: Buffer;
+  }): WebhookCheck;
+  /** `encryptedToken` trả lời `webhook-type: url-validation` (HMAC-SHA256 của `plainToken` bằng secret Master). */
+  urlValidationReply(plainToken: string): string;
+}
+
+export interface TingeeMasterClientOptions extends TingeeClientOptions {
+  /** Key Master của nền tảng. Không bao giờ log, không xuống trình duyệt. */
+  master: TingeeCredential;
+}
+
+/* ---- Đọc phản hồi của API chỉ-Master (một chỗ, khoan dung) ---- */
+
+const positiveId = (v: unknown): number | null => {
+  if (typeof v === 'number' && Number.isSafeInteger(v) && v > 0) return v;
+  if (typeof v === 'string' && /^[1-9]\d{0,15}$/.test(v.trim())) return Number(v);
+  return null;
+};
+
+const recordOf = (v: unknown): Record<string, unknown> | null =>
+  typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+
+/** Id từ `data`: số/chuỗi số thẳng, hoặc trường đầu tiên trong `keys` là số dương. */
+function idOf(data: unknown, keys: readonly string[]): number | null {
+  const direct = positiveId(data);
+  if (direct !== null) return direct;
+  const record = recordOf(data);
+  if (!record) return null;
+  for (const key of keys) {
+    const id = positiveId(record[key]);
+    if (id !== null) return id;
+  }
+  return null;
+}
+
+/** URL phiên liên kết: `data` là chuỗi URL, hoặc `data.url` / `data.link` / `data.sessionUrl`. Chỉ http(s). */
+function sessionUrlOf(data: unknown): string | null {
+  const record = recordOf(data);
+  const candidate = typeof data === 'string' ? data : (record?.url ?? record?.link ?? record?.sessionUrl);
+  const url = z.url({ protocol: /^https?$/ }).safeParse(candidate);
+  return url.success ? url.data : null;
+}
+
+/** Danh sách dòng của một trang: `data.items`, hoặc chính `data` nếu là mảng. */
+function itemsOf(data: unknown): { items: unknown[]; totalCount: number | null } | null {
+  if (Array.isArray(data)) return { items: data, totalCount: null };
+  const record = recordOf(data);
+  if (!record || !Array.isArray(record.items)) return null;
+  const total = Number(record.totalCount);
+  return { items: record.items, totalCount: Number.isFinite(total) ? total : null };
+}
+
+/** Một dòng `merchant/get-paging` → thông tin merchant; dòng không có id đọc được → `null`. */
+function merchantOf(raw: unknown): MasterMerchantInfo | null {
+  const record = recordOf(raw);
+  const merchantId = record ? idOf(record, ['merchantId', 'id']) : null;
+  if (!record || merchantId === null) return null;
+  const code = typeof record.code === 'string' && record.code.trim() !== '' ? record.code : null;
+  const created = typeof record.creationTime === 'string' ? new Date(record.creationTime) : null;
+  return { merchantId, code, creationTime: created && !Number.isNaN(created.getTime()) ? created : null };
+}
+
+class MasterTransportError extends Error {
+  override readonly name = 'MasterTransportError';
+}
+
+/** `TingeeMasterClient` qua HTTP, ký bằng key Master. */
+export class HttpTingeeMasterClient implements TingeeMasterClient {
+  private readonly logger = new Logger('TingeeMaster');
+  private readonly http: HttpTingeeClient;
+  private readonly credential: TingeeCredential;
+  private readonly orderStatusTimeoutMs: number;
+  private readonly serviceStatusTimeoutMs: number;
+  private readonly paymentLinkTimeoutMs: number;
+  private readonly now: () => Date;
+
+  constructor(options: TingeeMasterClientOptions) {
+    const { master, ...clientOptions } = options;
+    this.http = new HttpTingeeClient(clientOptions);
+    this.credential = { clientId: master.clientId, secretToken: master.secretToken };
+    this.paymentLinkTimeoutMs = options.paymentLinkTimeoutMs ?? TINGEE_PAYMENT_LINK_TIMEOUT_MS;
+    this.orderStatusTimeoutMs = options.orderStatusTimeoutMs ?? TINGEE_ORDER_STATUS_TIMEOUT_MS;
+    this.serviceStatusTimeoutMs = options.serviceStatusTimeoutMs ?? TINGEE_SERVICE_STATUS_TIMEOUT_MS;
+    this.now = options.now ?? (() => new Date());
+  }
+
+  /** `data` của một lời gọi thành công, không thì ném lỗi miền. */
+  private post(path: string, body: Record<string, unknown>): Promise<unknown> {
+    return this.http.post(this.credential, path, body);
+  }
+
+  private malformed(path: string): never {
+    this.logger.warn({ path }, 'Tingee trả dữ liệu không đúng dạng');
+    throw tingeeError(ErrorCode.PAYMENT_PROVIDER_UNAVAILABLE, new MasterTransportError(`${path}: dữ liệu sai dạng`));
+  }
+
+  async createMerchant(input: MasterMerchantInput): Promise<number> {
+    const path = TINGEE_MERCHANT_CREATE_PATH;
+    // Không gửi trường rỗng: Tingee từ chối chuỗi rỗng.
+    const body: Record<string, unknown> = { name: input.name, phoneNumber: input.phoneNumber, code: input.code };
+    if (input.email) body.email = input.email;
+    if (input.address) body.address = input.address;
+    const id = idOf(await this.post(path, body), ['merchantId', 'id']);
+    return id ?? this.malformed(path);
+  }
+
+  async findMerchant(merchantId: number): Promise<MasterMerchantInfo | null> {
+    const path = TINGEE_MERCHANT_LIST_PATH;
+    for (let page = 0; page < MERCHANT_MAX_PAGES; page += 1) {
+      const skipCount = page * MERCHANT_PAGE_SIZE;
+      const data = await this.post(path, { skipCount, maxResultCount: MERCHANT_PAGE_SIZE });
+      const list = itemsOf(data) ?? this.malformed(path);
+      for (const raw of list.items) {
+        const merchant = merchantOf(raw);
+        if (merchant?.merchantId === merchantId) return merchant;
+      }
+      const seen = skipCount + list.items.length;
+      if (list.items.length < MERCHANT_PAGE_SIZE || (list.totalCount !== null && seen >= list.totalCount)) return null;
+    }
+    this.logger.warn({ path }, 'Danh sách merchant dài hơn giới hạn tìm kiếm');
+    return null;
+  }
+
+  async ensureShop(merchantId: number, name: string): Promise<number> {
+    const path = TINGEE_SHOP_PATH;
+    const id = idOf(await this.post(path, { merchantId, name, isActive: true }), ['shopId', 'id']);
+    return id ?? this.malformed(path);
+  }
+
+  async createBankLinkSession(input: {
+    merchantId: number;
+    shopId?: number;
+    disallowedBanks: string[];
+    metadata: string;
+  }): Promise<string> {
+    const path = TINGEE_BANK_LINK_SESSION_PATH;
+    const body: Record<string, unknown> = { merchantId: input.merchantId };
+    if (input.shopId !== undefined) body.shopId = input.shopId;
+    if (input.disallowedBanks.length > 0) body.disallowedBanks = input.disallowedBanks;
+    body.metadata = input.metadata;
+    // Không log URL phiên (cho phép liên kết tài khoản của merchant).
+    return sessionUrlOf(await this.post(path, body)) ?? this.malformed(path);
+  }
+
+  async listAccounts(merchantId: number): Promise<MasterAccount[]> {
+    const path = TINGEE_ACCOUNTS_PATH;
+    const data = await this.post(path, { merchantId, skipCount: 0, maxResultCount: TINGEE_ACCOUNT_PAGE_SIZE });
+    const list = itemsOf(data) ?? this.malformed(path);
+    const { accounts, skipped } = parseAccountItems(list.items);
+    // Chỉ log số dòng, không bao giờ log nội dung dòng (có số tài khoản).
+    if (skipped > 0) this.logger.warn({ path, skipped }, 'Bỏ dòng tài khoản sai dạng');
+    if (list.totalCount !== null && list.totalCount > list.items.length) {
+      this.logger.warn({ path, totalCount: list.totalCount, received: list.items.length }, 'Danh sách tài khoản bị cắt');
+    }
+    return accounts;
+  }
+
+  async createPaymentLink(merchantId: number, input: PaymentLinkInput): Promise<string> {
+    const payload = {
+      requestId: randomUUID(),
+      merchantId,
+      orderId: input.orderId,
+      amount: input.amount,
+      vaAccountNumber: input.vaAccountNumber,
+      expireInMinute: input.expireInMinute,
+      returnUrl: input.returnUrl,
+      description: input.description,
+    };
+    const sent = await this.http.send(this.credential, TINGEE_CREATE_LINK_PATH, payload, this.paymentLinkTimeoutMs);
+    return resolveCreateLink(sent, true);
+  }
+
+  async getGatewayOrder(merchantId: number, orderId: string): Promise<unknown | null> {
+    const path = TINGEE_GET_ORDER_PATH;
+    const envelope = await this.http.reply(
+      this.credential,
+      path,
+      { requestId: randomUUID(), merchantId, orderId },
+      this.orderStatusTimeoutMs,
+      [TINGEE_ORDER_NOT_FOUND_CODE],
+    );
+    if (envelope.code === TINGEE_ORDER_NOT_FOUND_CODE) return null;
+    return this.http.dataOf(path, envelope);
+  }
+
+  async getMerchantServiceStatus(merchantId: number): Promise<MerchantServiceStatus> {
+    const path = TINGEE_ACCOUNTS_PATH;
+    const sent = await this.http.send(
+      this.credential,
+      path,
+      { merchantId, skipCount: 0, maxResultCount: 1 },
+      this.serviceStatusTimeoutMs,
+    );
+    if (sent.kind === 'failed') {
+      this.logger.warn({ path, reason: sent.reason, httpStatus: sent.httpStatus }, 'Dò dịch vụ: không gọi được Tingee');
+      return { status: 'unknown' };
+    }
+    const { envelope, httpStatus } = sent;
+    if (!envelope) {
+      this.logger.warn({ path, httpStatus }, 'Dò dịch vụ: phản hồi Tingee không đúng dạng');
+      return { status: 'unknown' };
+    }
+    if (envelope.code === '00') return httpStatus >= 200 && httpStatus < 300 ? { status: 'active' } : { status: 'unknown' };
+    // Mã của key Master (402, 2008, 92…) và mã lạ: không kết luận gì về merchant con.
+    const reason = masterServiceReasonOf(envelope.code);
+    this.logger.warn({ path, httpStatus, tingeeCode: envelope.code, serviceReason: reason }, 'Dò dịch vụ: Tingee từ chối');
+    return reason ? { status: 'suspended', reason } : { status: 'unknown' };
+  }
+
+  verifyWebhook(input: { timestamp: string | undefined; signature: string | undefined; rawBody: Buffer }): WebhookCheck {
+    if (!input.timestamp) return 'bad_timestamp';
+    const sent = parseTingeeTimestamp(input.timestamp);
+    if (!sent) return 'bad_timestamp';
+    if (Math.abs(this.now().getTime() - sent.getTime()) > TINGEE_WEBHOOK_MAX_SKEW_MS) return 'bad_timestamp';
+    if (!input.signature) return 'bad_signature';
+    const signature = input.signature.trim().toLowerCase();
+    return verifySignature(input.timestamp, input.rawBody.toString('utf8'), this.credential.secretToken, signature)
+      ? 'ok'
+      : 'bad_signature';
+  }
+
+  urlValidationReply(plainToken: string): string {
+    return urlValidationToken(this.credential.secretToken, plainToken);
+  }
+}

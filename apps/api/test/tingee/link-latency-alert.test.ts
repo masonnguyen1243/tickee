@@ -25,6 +25,7 @@ import {
 } from '../../src/platform/alerts/index.js';
 import { DATABASE, type Database } from '../../src/platform/db/index.js';
 import { BOSS } from '../../src/platform/jobs/index.js';
+import { TEST_MASTER } from '../helpers.js';
 import { createHarness, FakeEmailTransport, type Harness } from '../identity/harness.js';
 import { fakeAccount, startTingeeFake, type TingeeFake } from '../tingee-fake/server.js';
 
@@ -296,7 +297,9 @@ describe('cách nối', () => {
   });
 
   it('không cấu hình linkLatencyAlert (vai worker) → không có cửa sổ p95, adapter vẫn dựng được', async () => {
-    const moduleRef = await Test.createTestingModule({ imports: [TingeeModule.forRoot({ baseUrl: fake.url })] }).compile();
+    const moduleRef = await Test.createTestingModule({
+      imports: [TingeeModule.forRoot({ baseUrl: fake.url, master: TEST_MASTER })],
+    }).compile();
     try {
       expect(moduleRef.get(TINGEE_CLIENT)).toBeInstanceOf(HttpTingeeClient);
       expect(() => moduleRef.get(PaymentLinkLatencyMonitor)).toThrow();

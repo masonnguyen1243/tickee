@@ -87,6 +87,26 @@ const tingeeAndTickets = {
    */
   TINGEE_CREDENTIAL_KEYS: credentialKeys,
   /**
+   * Key Master Merchant của nền tảng (đợt 2): Client ID và Secret Token do Tingee cấp cho Tickee. Mọi lời gọi Tingee
+   * của luồng mới ký bằng cặp này kèm `merchantId` của BTC; webhook và IPN chung cũng ký bằng secret này. Bắt buộc (api
+   * và worker); `NODE_ENV=production` từ chối giá trị mẫu của `.env.example`. Secret không bao giờ log, không xuống
+   * trình duyệt, không nằm trong payload job.
+   */
+  TINGEE_MASTER_CLIENT_ID: z.string().trim().min(1),
+  TINGEE_MASTER_SECRET_TOKEN: z.string().trim().min(1),
+  /**
+   * URL script SDK Bank Link (`window.TingeeBankLink`) mà web nạp để mở phiên liên kết ngân hàng. Mặc định của Tingee;
+   * local trỏ vào Tingee fake (`http://localhost:4010/js/tingee-bank-link.js`).
+   */
+  TINGEE_BANK_LINK_SCRIPT_URL: z
+    .url({ protocol: /^https?$/ })
+    .default('https://bank-link.tingee.vn/js/tingee-bank-link.js'),
+  /**
+   * `true` thì tạo cửa hàng (`shop/create-or-update`) cho BTC trước khi tạo phiên Bank Link và truyền `shopId`: dùng khi
+   * Tingee đòi `shopId` (chưa kiểm trên UAT). Mặc định tắt.
+   */
+  TINGEE_BANK_LINK_REQUIRES_SHOP: z.stringbool().default(false),
+  /**
    * Khóa HMAC-SHA256 ký Mã QR vé (AD-16, Story 3.3): cùng dạng `TINGEE_CREDENTIAL_KEYS` (`v<k>:<base64 của 32 byte>`,
    * nhiều khóa cách nhau bằng dấu phẩy, không trùng `k`). Ký Vé mới bằng khóa có `k` lớn nhất; Vé lưu `k` nên QR không
    * đổi khi xoay khóa, miễn khóa cũ còn trong danh sách. Khác khóa của `TINGEE_CREDENTIAL_KEYS`. Không bao giờ log.
@@ -337,6 +357,7 @@ const HTTPS_VARIABLES = [
   'API_PUBLIC_URL',
   'WEB_ORIGIN',
   'TINGEE_BASE_URL',
+  'TINGEE_BANK_LINK_SCRIPT_URL',
   'S3_ENDPOINT',
   'S3_PUBLIC_BASE_URL',
   'GOOGLE_OAUTH_AUTHORIZE_URL',

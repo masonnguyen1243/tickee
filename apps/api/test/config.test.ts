@@ -35,6 +35,8 @@ const apiEnv = {
   EMAIL_FROM: 'Tickee <no-reply@tickee.vn>',
   TINGEE_BASE_URL: 'https://uat-open-api.tingee.vn',
   TINGEE_CREDENTIAL_KEYS: `v1:${KEY_1}, v2:${KEY_2}`,
+  TINGEE_MASTER_CLIENT_ID: 'master-client-tickee',
+  TINGEE_MASTER_SECRET_TOKEN: `master-${SECRET}-secret`,
   TICKET_QR_KEYS: `v1:${QR_KEY_1},v2:${QR_KEY_2}`,
   GOOGLE_SHEETS_CLIENT_ID: '456-sheets.apps.googleusercontent.com',
   GOOGLE_SHEETS_CLIENT_SECRET: `GOCSPX-sheets-${SECRET}`,
@@ -55,6 +57,8 @@ const workerEnv = {
   REVALIDATE_SECRET: `${SECRET}-${'r'.repeat(32)}`,
   TINGEE_BASE_URL: apiEnv.TINGEE_BASE_URL,
   TINGEE_CREDENTIAL_KEYS: apiEnv.TINGEE_CREDENTIAL_KEYS,
+  TINGEE_MASTER_CLIENT_ID: apiEnv.TINGEE_MASTER_CLIENT_ID,
+  TINGEE_MASTER_SECRET_TOKEN: apiEnv.TINGEE_MASTER_SECRET_TOKEN,
   TICKET_QR_KEYS: apiEnv.TICKET_QR_KEYS,
   GOOGLE_SHEETS_CLIENT_ID: apiEnv.GOOGLE_SHEETS_CLIENT_ID,
   GOOGLE_SHEETS_CLIENT_SECRET: apiEnv.GOOGLE_SHEETS_CLIENT_SECRET,
@@ -323,6 +327,8 @@ describe('loadConfig', () => {
       'TICKET_QR_KEYS',
       'TINGEE_BASE_URL',
       'TINGEE_CREDENTIAL_KEYS',
+      'TINGEE_MASTER_CLIENT_ID',
+      'TINGEE_MASTER_SECRET_TOKEN',
       'WEB_ORIGIN',
     ]);
     expect(err.issues.every((i) => i.reason === 'thiếu')).toBe(true);
@@ -379,15 +385,44 @@ describe('loadConfig', () => {
     // Key Tingee là của từng BTC (lưu mã hóa trong DB): env Tingee chỉ còn URL, khóa mã hóa và cờ opt-in Tingee thật ở
     // development (E4-3), không phải credential.
     const tingeeKeys = Object.keys(loadConfig(apiEnv)).filter((k) => k.startsWith('TINGEE_'));
-    expect(tingeeKeys.sort()).toEqual(['TINGEE_ALLOW_REAL_IN_DEVELOPMENT', 'TINGEE_BASE_URL', 'TINGEE_CREDENTIAL_KEYS']);
-    // Worker thêm cờ Đối soát bù (Story 4.1), không phải credential.
-    const workerTingeeKeys = Object.keys(loadConfig(workerEnv)).filter((k) => k.startsWith('TINGEE_'));
-    expect(workerTingeeKeys.sort()).toEqual([
+    // Đợt 2: thêm key Master của nền tảng (không phải key của BTC), URL script và cờ Bank Link.
+    expect(tingeeKeys.sort()).toEqual([
       'TINGEE_ALLOW_REAL_IN_DEVELOPMENT',
+      'TINGEE_BANK_LINK_REQUIRES_SHOP',
+      'TINGEE_BANK_LINK_SCRIPT_URL',
       'TINGEE_BASE_URL',
       'TINGEE_CREDENTIAL_KEYS',
-      'TINGEE_ORDER_STATUS_QUERY',
+      'TINGEE_MASTER_CLIENT_ID',
+      'TINGEE_MASTER_SECRET_TOKEN',
     ]);
+    // Worker thêm cờ Đối soát bù (Story 4.1), không phải credential.
+    const workerTingeeKeys = Object.keys(loadConfig(workerEnv)).filter((k) => k.startsWith('TINGEE_'));
+    expect(workerTingeeKeys.sort()).toEqual([...tingeeKeys, 'TINGEE_ORDER_STATUS_QUERY'].sort());
+  });
+
+  it('key Master (đợt 2): bắt buộc ở api và worker; URL script và cờ Bank Link có mặc định; lỗi không in giá trị', () => {
+    for (const [role, env] of [
+      ['api', apiEnv],
+      ['worker', workerEnv],
+    ] as const) {
+      expect(loadConfig(env), role).toMatchObject({
+        TINGEE_MASTER_CLIENT_ID: 'master-client-tickee',
+        TINGEE_MASTER_SECRET_TOKEN: `master-${SECRET}-secret`,
+        TINGEE_BANK_LINK_SCRIPT_URL: 'https://bank-link.tingee.vn/js/tingee-bank-link.js',
+        TINGEE_BANK_LINK_REQUIRES_SHOP: false,
+      });
+      const missing = issuesOf({ ...env, TINGEE_MASTER_CLIENT_ID: '', TINGEE_MASTER_SECRET_TOKEN: undefined });
+      expect(missing.issues, role).toEqual([
+        { variable: 'TINGEE_MASTER_CLIENT_ID', reason: 'thiếu' },
+        { variable: 'TINGEE_MASTER_SECRET_TOKEN', reason: 'thiếu' },
+      ]);
+      expect(loadConfig({ ...env, TINGEE_BANK_LINK_REQUIRES_SHOP: 'true' }), role).toMatchObject({
+        TINGEE_BANK_LINK_REQUIRES_SHOP: true,
+      });
+      const bad = issuesOf({ ...env, TINGEE_BANK_LINK_SCRIPT_URL: `khong-phai-url-${SECRET}` });
+      expect(bad.issues.map((i) => i.variable), role).toEqual(['TINGEE_BANK_LINK_SCRIPT_URL']);
+      expect(bad.message).not.toContain(SECRET);
+    }
   });
 
   it('vai worker (Story 3.5): cần TINGEE_BASE_URL, TINGEE_CREDENTIAL_KEYS, TICKET_QR_KEYS như vai api; lỗi không in giá trị', () => {
@@ -647,6 +682,8 @@ describe('siết cấu hình production (Story 4.7-b)', () => {
     ['api', 'API_PUBLIC_URL', 'http://api.tickee.vn'],
     ['api', 'WEB_ORIGIN', 'http://tickee.vn'],
     ['api', 'TINGEE_BASE_URL', 'http://uat-open-api.tingee.vn'],
+    ['api', 'TINGEE_BANK_LINK_SCRIPT_URL', 'http://bank-link.tingee.vn/js/tingee-bank-link.js'],
+    ['worker', 'TINGEE_BANK_LINK_SCRIPT_URL', 'http://bank-link.tingee.vn/js/tingee-bank-link.js'],
     ['api', 'S3_ENDPOINT', 'http://s3.tickee.vn'],
     ['api', 'S3_PUBLIC_BASE_URL', 'http://anh.tickee.vn/anh'],
     ['worker', 'WEB_ORIGIN', 'http://tickee.vn'],
@@ -863,8 +900,11 @@ describe('siết cấu hình production (Story 4.7-b)', () => {
         'S3_PUBLIC_BASE_URL',
         'S3_SECRET_ACCESS_KEY',
         'TICKET_QR_KEYS',
+        'TINGEE_BANK_LINK_SCRIPT_URL',
         'TINGEE_BASE_URL',
         'TINGEE_CREDENTIAL_KEYS',
+        'TINGEE_MASTER_CLIENT_ID',
+        'TINGEE_MASTER_SECRET_TOKEN',
         'WEB_ORIGIN',
       ],
       // E4-3: `.env.example` để trống người nhận cảnh báo và bật Đối soát bù (hợp đồng tạm). E6-7: ba URL Google trỏ
@@ -879,8 +919,11 @@ describe('siết cấu hình production (Story 4.7-b)', () => {
         'OPS_ALERT_EMAILS',
         'REVALIDATE_SECRET',
         'TICKET_QR_KEYS',
+        'TINGEE_BANK_LINK_SCRIPT_URL',
         'TINGEE_BASE_URL',
         'TINGEE_CREDENTIAL_KEYS',
+        'TINGEE_MASTER_CLIENT_ID',
+        'TINGEE_MASTER_SECRET_TOKEN',
         'TINGEE_ORDER_STATUS_QUERY',
         'WEB_ORIGIN',
       ],

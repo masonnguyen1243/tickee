@@ -181,6 +181,7 @@ jobs:
           qr_key=$(openssl rand -base64 32)
           sheets_key=$(openssl rand -base64 32)
           sheets_secret=$(openssl rand -hex 16)
+          master_secret=$(openssl rand -hex 16)
           db_password=$(openssl rand -hex 16)
           smtp_password=$(openssl rand -hex 16)
           status=0
@@ -193,6 +194,8 @@ jobs:
             -e REVALIDATE_SECRET="${revalidate_secret}" \
             -e TINGEE_BASE_URL=https://tingee.example.test \
             -e TINGEE_CREDENTIAL_KEYS="v1:${credential_key}" \
+            -e TINGEE_MASTER_CLIENT_ID=ci-master-client \
+            -e TINGEE_MASTER_SECRET_TOKEN="${master_secret}" \
             -e TICKET_QR_KEYS="v1:${qr_key}" \
             -e GOOGLE_SHEETS_CLIENT_ID=ci-sheets.apps.googleusercontent.com \
             -e GOOGLE_SHEETS_CLIENT_SECRET="${sheets_secret}" \
