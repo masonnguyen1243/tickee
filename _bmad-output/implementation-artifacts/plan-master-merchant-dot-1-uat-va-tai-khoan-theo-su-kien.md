@@ -277,12 +277,12 @@ git commit -am "feat: Đơn nhận tiền vào tài khoản của Sự kiện, k
 - Produces:
   - Route `PUT /v1/orgs/:orgId/events/:eventId/payout-account`, `@RequirePermission(Permission.PAYOUT_ACCOUNT_MANAGE)`, header `REAUTH_HEADER`, body `SetEventPayoutAccountRequest`, trả `EventDetail`.
   - event: `setEventPayoutAccount(tx: Tx, ctx: AccessContext, eventId: string, payoutAccountId: string | null): Promise<{ previousAccountId: string | null; changed: boolean }>` — sự kiện lạ, sai dạng, của BTC khác → ném lỗi `EVENT_NOT_FOUND` sẵn có; sự kiện `cancelled` → vẫn cho đổi.
-  - organizer: `EventPayoutQueues` (có `ready()`), `enqueueEventPayoutChanged(boss: PgBoss, tx: Tx, payload: { organizationId: string; eventId: string; previousAccountId: string | null; nextAccountId: string | null; actorUserId: string; changedAt: string }): Promise<void>`, và lỗi `accountNotFound()` hiện có trong `payout-account.service.ts` được export.
+  - organizer: `EventPayoutQueues` (có `ready()`), `enqueueEventPayoutChanged(boss: PgBoss, tx: Tx, payload: { organizationId: string; eventId: string; eventName: string; previousAccountId: string | null; nextAccountId: string | null; actorUserId: string; changedAt: string }): Promise<void>`, và lỗi `accountNotFound()` hiện có trong `payout-account.service.ts` được export.
   - flow: `changeEventPayoutAccount(deps, ctx, eventId, input, reauth): Promise<void>`.
 
 Thứ tự trong transaction của flow: `consumeReauth` → kiểm tài khoản bằng `payoutAccountLabelOf` (khi `payoutAccountId` khác `null`; không có → `accountNotFound()`) → `setEventPayoutAccount` → nếu `changed`: `audit.record` với action `'event.payout_account_changed'`, target `{ type: 'event', id }`, `changedFields: ['payout_account_id']`, rồi `enqueueEventPayoutChanged`. Lỗi 404 ném trong transaction nên xác nhận lại không bị tiêu (như `unlink`).
 
-Email (job gốc tách theo người nhận như `payout-default-jobs.ts`; người nhận là Owner và Admin của BTC). Payload chỉ mang id và mốc giờ; tên sự kiện, ngân hàng và 4 số cuối đọc lúc gửi:
+Email (job gốc tách theo người nhận như `payout-default-jobs.ts`; người nhận là Owner và Admin của BTC). Payload mang id, mốc giờ và tên sự kiện (flow đọc từ `event` rồi truyền vào, vì `organizer` không được import `event`); ngân hàng và 4 số cuối đọc lúc gửi:
 
 - Tiêu đề: `Tài khoản nhận tiền của Sự kiện {tên sự kiện} đã đổi`
 - Nội dung, ba dòng: `Trước: {ngân hàng} •••• {4 số cuối}` hoặc `Trước: tài khoản mặc định của BTC`; `Sau: …` cùng dạng; `Đơn mới của Sự kiện này nhận tiền vào tài khoản mới. Nếu bạn không thực hiện thay đổi này, hãy kiểm tra ngay trang Tài khoản nhận tiền.`
