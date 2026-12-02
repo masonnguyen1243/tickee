@@ -32,10 +32,14 @@ import {
   resumePaymentService,
 } from '../../src/modules/organizer/payment-service.js';
 import { organizations } from '../../src/modules/organizer/schema.js';
+import { suspendPaymentService } from '../../src/modules/organizer/payment-service.js';
 import { PaymentServiceResumedWorker } from '../../src/modules/payment/index.js';
 import {
   HttpTingeeClient,
   TINGEE_CLIENT,
+  TINGEE_MASTER,
+  HttpTingeeMasterClient,
+  type TingeeMasterClient,
   type PaymentLinkInput,
   type TingeeClient,
   type TingeeCredential,
@@ -45,7 +49,7 @@ import { BOSS } from '../../src/platform/jobs/index.js';
 import { REALTIME_CHANNEL } from '../../src/platform/realtime/index.js';
 import { WorkerModule } from '../../src/worker.module.js';
 import { signUpPlatformAdmin } from '../admin/platform-admin.js';
-import { databaseUrl, workerConfig } from '../helpers.js';
+import { databaseUrl, workerConfig, TEST_MASTER } from '../helpers.js';
 import { createHarness, reauthToken, signUp, type Harness } from '../identity/harness.js';
 import {
   eventOnSale,
@@ -59,6 +63,7 @@ import {
   resetOrderRateLimit,
   resetPaymentService,
   type Org,
+  type PaidOrg,
   type PayoutSpec,
   type User,
 } from '../ordering/order-fixtures.js';
@@ -117,24 +122,17 @@ let afterNextProbe: (() => Promise<void>) | null = null;
 
 beforeAll(async () => {
   fake = await startTingeeFake({
+    master: TEST_MASTER,
     merchants: [
       { ...MAIN, accounts: [mainAccount] },
       { ...NEXT, accounts: [nextAccount] },
     ],
   });
-  // Client HTTP thật trỏ vào fake (timeout dò 1 giây), bọc thêm móc chạy sau `create-link`.
+  // Dò dịch vụ (luồng key cũ, tới Task 7): client HTTP thật trỏ vào fake, timeout 1 giây, bọc thêm móc chạy sau lần dò.
   const http = new HttpTingeeClient({ baseUrl: fake.url, serviceStatusTimeoutMs: 1_000 });
   const client: TingeeClient = {
     listAccounts: (credential) => http.listAccounts(credential),
-    async createPaymentLink(credential, input) {
-      try {
-        return await http.createPaymentLink(credential, input);
-      } finally {
-        const hook = afterNextLink;
-        afterNextLink = null;
-        if (hook) await hook(input);
-      }
-    },
+    createPaymentLink: (credential, input) => http.createPaymentLink(credential, input),
     getGatewayOrder: (credential, orderId) => http.getGatewayOrder(credential, orderId),
     async getMerchantServiceStatus(credential) {
       const status = await http.getMerchantServiceStatus(credential);
@@ -145,7 +143,37 @@ beforeAll(async () => {
     },
     getTokenBalance: (credential) => http.getTokenBalance(credential),
   };
-  h = await createHarness({ TINGEE_BASE_URL: fake.url }, { overrides: [{ provide: TINGEE_CLIENT, useValue: client }] });
+  // `create-link` đi bằng key Master: client Master HTTP thật, bọc thêm móc chạy sau lời gọi (trước transaction bù).
+  const master = new HttpTingeeMasterClient({ baseUrl: fake.url, master: TEST_MASTER });
+  const masterClient: TingeeMasterClient = {
+    createMerchant: (input) => master.createMerchant(input),
+    findMerchant: (merchantId, hint) => master.findMerchant(merchantId, hint),
+    ensureShop: (merchantId, name) => master.ensureShop(merchantId, name),
+    createBankLinkSession: (input) => master.createBankLinkSession(input),
+    listAccounts: (merchantId) => master.listAccounts(merchantId),
+    async createPaymentLink(merchantId, input) {
+      try {
+        return await master.createPaymentLink(merchantId, input);
+      } finally {
+        const hook = afterNextLink;
+        afterNextLink = null;
+        if (hook) await hook(input);
+      }
+    },
+    getGatewayOrder: (merchantId, orderId) => master.getGatewayOrder(merchantId, orderId),
+    getMerchantServiceStatus: (merchantId) => master.getMerchantServiceStatus(merchantId),
+    verifyWebhook: (input) => master.verifyWebhook(input),
+    urlValidationReply: (plainToken) => master.urlValidationReply(plainToken),
+  };
+  h = await createHarness(
+    { TINGEE_BASE_URL: fake.url },
+    {
+      overrides: [
+        { provide: TINGEE_CLIENT, useValue: client },
+        { provide: TINGEE_MASTER, useValue: masterClient },
+      ],
+    },
+  );
   boss = h.app.get<PgBoss>(BOSS);
   const db = h.app.get<Database>(DATABASE);
   prober = h.app.get(PaymentServiceProber);
@@ -160,7 +188,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   fake.reset();
   for (const { clientId } of [MAIN, NEXT]) {
-    fake.merchant(clientId).linkReplies = [];
+    fake.master.replies = [];
     fake.merchant(clientId).accountReplies = [];
   }
   afterNextLink = null;
@@ -177,8 +205,8 @@ afterAll(async () => {
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const errorOf = (res: Response) => ErrorResponse.parse(res.body).error;
 
-async function newOrg(name: string, credential: TingeeCredential = MAIN, account: FakeAccount = mainAccount): Promise<Org> {
-  const org = await paidReadyOrg(h, { name, credential, payout: payoutOf(account) });
+async function newOrg(name: string, credential: TingeeCredential = MAIN, account: FakeAccount = mainAccount): Promise<PaidOrg> {
+  const org = await paidReadyOrg(h, { name, credential, payout: payoutOf(account), fake });
   created.push(org.orgId);
   return org;
 }
@@ -209,18 +237,56 @@ interface Placed {
 /** Người mua mới đặt 1 Vé có phí; `code`: mã Tingee trả cho `create-link` (mặc định tạo link như Tingee). */
 async function placePaid(sale: Sale, code?: string): Promise<Placed> {
   const buyer = await signUp(h);
-  if (code) fake.merchant(MAIN.clientId).linkReplies = [{ code }];
+  if (code) fake.master.replies = [{ code }];
   const res = await postOrder(h, buyer, sale.slug, orderBody([{ ticketTypeId: sale.paidTier, quantity: 1 }])).expect(201);
   const order = parseOrder(res.body);
   return { buyer, code: order.code, orderId: (await orderState(h, order.code)).id, order };
 }
 
-/** Bật cờ đúng đường thật: `create-link` của một Đơn mới bị Tingee từ chối bằng `code`. */
-async function suspendVia(org: Org, code: string): Promise<{ sale: Sale; placed: Placed }> {
+/** Đơn mới có `create-link` bị Tingee từ chối bằng `code` (key Master): Đơn `expired`, `sales_paused`. */
+async function placeRejected(org: Org, code: string): Promise<{ sale: Sale; placed: Placed }> {
   const sale = await newSale(org);
   const placed = await placePaid(sale, code);
   expect(placed.order).toMatchObject({ buyerStatus: 'expired', payment: { checkoutUrl: null, linkError: 'sales_paused' } });
   return { sale, placed };
+}
+
+/**
+ * Lý do ngắt của luồng key theo BTC mà `create-link` bằng key Master không còn tạo ra (key là việc của nền tảng, Token
+ * tính theo merchant con: `tingee_disabled`). Dò dịch vụ, mở lại và đổi key (luồng cũ, Task 7 thay) vẫn xử lý các lý do
+ * này, nên test của chúng bật cờ bằng đúng hàm thật (`suspendPaymentService`) sau một lần `create-link` bị từ chối.
+ */
+const LEGACY_REASON: Readonly<Record<string, 'token' | 'credential_invalid' | 'gateway_permission_missing'>> = {
+  '1033': 'token',
+  '97': 'credential_invalid',
+  '1133': 'gateway_permission_missing',
+};
+
+/**
+ * Bật cờ của BTC với lý do của mã `code` theo luồng key cũ: Đơn bị Tingee từ chối (mã 97 của key Master: Đơn
+ * `sales_paused`, cờ BTC không đổi), rồi `suspendPaymentService` bật cờ với lý do cũ. Mã khác (khóa, VA) đi đúng đường
+ * thật của key Master.
+ */
+async function suspendVia(org: Org, code: string): Promise<{ sale: Sale; placed: Placed }> {
+  const legacy = LEGACY_REASON[code];
+  if (legacy === undefined) return placeRejected(org, code);
+  const result = await placeRejected(org, '97');
+  const { rows } = await h.db.pool.query<{ id: string; tingee_credential_id: string }>(
+    `SELECT id, tingee_credential_id FROM payout_accounts
+      WHERE organization_id = $1 AND is_default AND retired_at IS NULL`,
+    [org.orgId],
+  );
+  const account = rows[0]!;
+  const outcome = await h.db.transaction((tx) =>
+    suspendPaymentService(tx, {
+      organizationId: org.orgId,
+      reason: legacy,
+      credentialId: account.tingee_credential_id,
+      payoutAccountId: account.id,
+    }),
+  );
+  expect(outcome).toBe('suspended');
+  return result;
 }
 
 async function auditRows(orgId: string, action: string) {
@@ -328,10 +394,14 @@ async function saleStatusOf(org: Org, eventId: string) {
 async function newRejectedVaOrg(
   name: string,
   extra = false,
-): Promise<{ org: Org; rejectedId: string; validId: string | null }> {
+): Promise<{ org: PaidOrg; rejectedId: string; validId: string | null }> {
   const org = await newOrg(name, MAIN, nextAccount);
+  // VA mặc định không thuộc merchant con này trên Tingee giả (như trước: VA của `nextAccount` không có trong merchant): 2023.
+  const merchant = fake.master.merchants.get(org.merchantId)!;
+  merchant.accounts = merchant.accounts.filter((a) => a.vaAccountNumber !== nextAccount.vaAccountNumber);
   const rejectedId = await defaultAccountId(org.orgId);
   const validId = extra ? await addAccount(org, mainAccount) : null;
+  if (extra) fake.master.addAccount(org.merchantId, { ...mainAccount });
   return { org, rejectedId, validId };
 }
 
@@ -347,18 +417,18 @@ async function suspendViaRejectedVa(org: Org): Promise<{ sale: Sale; placed: Pla
 }
 
 describe('bật cờ khi create-link bị Tingee từ chối', () => {
-  it('Hết Token (1033) → Đơn expired sales_paused; cờ suspended token; audit hệ thống; org_status_changed cấp BTC; Hạng vé > 0đ paused, 0đ on_sale', async () => {
+  it('Hết Token của merchant con (1033) → Đơn expired sales_paused; cờ suspended tingee_disabled; audit hệ thống; org_status_changed cấp BTC; Hạng vé > 0đ paused, 0đ on_sale', async () => {
     const org = await newOrg('CLB Tennis Quận 7');
-    const { sale, placed } = await suspendVia(org, '1033');
+    const { sale, placed } = await placeRejected(org, '1033');
 
     const flag = await paymentServiceOf(h, org.orgId);
-    expect(flag).toMatchObject({ status: 'suspended', reason: 'token', checked_at: null });
+    expect(flag).toMatchObject({ status: 'suspended', reason: 'tingee_disabled', checked_at: null });
     expect(flag.since).toBeInstanceOf(Date);
     expect(await auditRows(org.orgId, 'organization.payment_service_suspended')).toEqual([
       {
         actor_user_id: null,
         target_type: 'payment_service_reason',
-        target_id: 'token',
+        target_id: 'tingee_disabled',
         changed_fields: ['payment_service_status', 'payment_service_reason', 'payment_service_since'],
       },
     ]);
@@ -376,7 +446,7 @@ describe('bật cờ khi create-link bị Tingee từ chối', () => {
     });
     expect((await orderState(h, placed.code)).status).toBe('expired');
     const warning = h.logs.lines.find((l) => l.organizationId === org.orgId && l.result === 'suspended');
-    expect(warning).toMatchObject({ reason: 'token' });
+    expect(warning).toMatchObject({ reason: 'tingee_disabled' });
     expect(h.logs.text).not.toContain(MAIN.secretToken);
     await expectInvariants(h, sale.eventId);
   });
@@ -384,19 +454,28 @@ describe('bật cờ khi create-link bị Tingee từ chối', () => {
   it.each([
     ['Merchant bị khóa (1007)', '1007', 'tingee_disabled'],
     ['Merchant bị khóa (1034)', '1034', 'tingee_disabled'],
-    ['Key hỏng (97 sai chữ ký)', '97', 'credential_invalid'],
-    ['Key thiếu quyền Cổng thanh toán (1133)', '1133', 'gateway_permission_missing'],
     ['VA lỗi (1023)', '1023', 'payout_account_not_allowed'],
     ['VA lỗi (1045)', '1045', 'payout_account_not_allowed'],
     ['VA lỗi (1024)', '1024', 'payout_account_not_allowed'],
     ['VA lỗi (1072)', '1072', 'payout_account_not_allowed'],
   ])('%s → Đơn sales_paused; cờ suspended lý do %s', async (_label, code, reason) => {
     const org = await newOrg(`CLB ${code}`);
-    const { sale } = await suspendVia(org, code);
+    const { sale } = await placeRejected(org, code);
     expect(await paymentServiceOf(h, org.orgId)).toMatchObject({ status: 'suspended', reason });
     expect(await auditRows(org.orgId, 'organization.payment_service_suspended')).toMatchObject([
       { actor_user_id: null, target_id: reason },
     ]);
+    await expectInvariants(h, sale.eventId);
+  });
+
+  it.each([
+    ['Key Master hỏng (97 sai chữ ký)', '97'],
+    ['Key Master thiếu quyền Cổng thanh toán (1133)', '1133'],
+  ])('%s → Đơn sales_paused; cờ của BTC không đổi (việc của nền tảng)', async (_label, code) => {
+    const org = await newOrg(`CLB Master ${code}`);
+    const { sale } = await placeRejected(org, code);
+    expect(await paymentServiceOf(h, org.orgId)).toMatchObject({ status: 'active', reason: null });
+    expect(await auditRows(org.orgId, 'organization.payment_service_suspended')).toEqual([]);
     await expectInvariants(h, sale.eventId);
   });
 
@@ -468,7 +547,7 @@ describe('bật cờ khi create-link bị Tingee từ chối', () => {
     await expectInvariants(h, sale.eventId);
   });
 
-  it('lý do khác (1033) mà Owner đổi tài khoản mặc định trong lúc create-link → vẫn bật cờ token (chỉ lý do VA kiểm tài khoản mặc định)', async () => {
+  it('lý do khác (1033) mà Owner đổi tài khoản mặc định trong lúc create-link → vẫn bật cờ tingee_disabled (chỉ lý do VA kiểm tài khoản mặc định)', async () => {
     const org = await newOrg('CLB Bóng đá trong nhà');
     const otherId = await addAccount(org, nextAccount);
     const sale = await newSale(org);
@@ -478,12 +557,12 @@ describe('bật cờ khi create-link bị Tingee từ chối', () => {
     };
     const placed = await placePaid(sale, '1033');
     expect(placed.order).toMatchObject({ buyerStatus: 'expired', payment: { linkError: 'sales_paused' } });
-    expect(await paymentServiceOf(h, org.orgId)).toMatchObject({ status: 'suspended', reason: 'token' });
+    expect(await paymentServiceOf(h, org.orgId)).toMatchObject({ status: 'suspended', reason: 'tingee_disabled' });
     expect(await auditRows(org.orgId, 'organization.payment_service_suspended')).toHaveLength(1);
     await expectInvariants(h, sale.eventId);
   });
 
-  it('Owner đổi key trong lúc create-link bằng key cũ đang chờ (key cũ trả 97) → Đơn sales_paused, cờ không đổi', async () => {
+  it('Owner đổi key trong lúc create-link đang chờ (merchant bị khóa 1034) → Đơn sales_paused, cờ không đổi (credential của tài khoản đã thay)', async () => {
     const org = await newOrg('CLB Bơi');
     const sale = await newSale(org);
     afterNextLink = async () => {
@@ -492,9 +571,9 @@ describe('bật cờ khi create-link bị Tingee từ chối', () => {
         sql`UPDATE payout_accounts SET is_default = false, retired_at = now() WHERE organization_id = ${org.orgId}`,
       );
       await h.db.orm.execute(sql`UPDATE tingee_credentials SET retired_at = now() WHERE organization_id = ${org.orgId}`);
-      await linkPayoutAccount(org, NEXT, payoutOf(nextAccount));
+      await linkPayoutAccount(org, NEXT, payoutOf(nextAccount), { fake: fake });
     };
-    const placed = await placePaid(sale, '97');
+    const placed = await placePaid(sale, '1034');
     expect(placed.order).toMatchObject({ buyerStatus: 'expired', payment: { linkError: 'sales_paused' } });
     expect(await paymentServiceOf(h, org.orgId)).toMatchObject({ status: 'active' });
     expect(await auditRows(org.orgId, 'organization.payment_service_suspended')).toEqual([]);
@@ -827,7 +906,7 @@ describe('dò dịch vụ', () => {
         sql`UPDATE payout_accounts SET is_default = false, retired_at = now() WHERE organization_id = ${org.orgId}`,
       );
       await h.db.orm.execute(sql`UPDATE tingee_credentials SET retired_at = now() WHERE organization_id = ${org.orgId}`);
-      await linkPayoutAccount(org, NEXT, payoutOf(nextAccount));
+      await linkPayoutAccount(org, NEXT, payoutOf(nextAccount), { fake: fake });
     };
     expect(await prober.probe(org.orgId, 'probe', null)).toBe('skipped');
     expect(await paymentServiceOf(h, org.orgId)).toMatchObject({ status: 'suspended', reason: 'token' });

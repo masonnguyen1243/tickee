@@ -1,10 +1,16 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { BuyerOrderView, EventDetail, FormQuestion, IDEMPOTENCY_KEY_HEADER, TicketTypeDetail } from '@tickee/contracts';
 import { sql } from 'drizzle-orm';
-import { CreateLinkError, TINGEE_CLIENT, type TingeeClient, type TingeeCredential } from '../../src/modules/tingee/index.js';
+import {
+  CreateLinkError,
+  TINGEE_MASTER,
+  type TingeeCredential,
+  type TingeeMasterClient,
+} from '../../src/modules/tingee/index.js';
 import { parseCredentialKeys, SecretBox } from '../../src/platform/crypto/index.js';
 import { TEST_CREDENTIAL_KEYS, uniquePhone } from '../helpers.js';
 import { signUp, type Harness } from '../identity/harness.js';
+import { fakeAccount, type TingeeFake } from '../tingee-fake/server.js';
 
 /*
  * Dựng dữ liệu cho test tạo Đơn (Story 3.2): một Owner, BTC có tài khoản nhận tiền mặc định
@@ -47,19 +53,49 @@ export const DEFAULT_PAYOUT: PayoutSpec = {
   bankName: 'MB Bank',
 };
 
+/** Hai mô hình sống chung tới Task 8/10: số này của merchant con không đụng dải id của Tingee giả (30_000 + ngẫu nhiên). */
+const NO_FAKE_MERCHANT_BASE = 10_000_000_000;
+
+/** BTC mới của test: kết quả của `linkPayoutAccount`. */
+export interface LinkedPayout {
+  credentialId: string;
+  payoutAccountId: string;
+  /** `organizations.tingee_merchant_id` của BTC (merchant con ở trạng thái `ready`). */
+  merchantId: number;
+}
+
 /**
- * Lưu credential (Secret Token niêm bằng `testSecretBox`) + một tài khoản nhận tiền mặc định cho BTC `orgId`, như sau
- * khi Owner kết nối Tingee (Story 2.6), kể cả sinh `ipnKey` của BTC lần đầu (`ipnKeyOf`). Trả id tài khoản.
+ * Cho BTC `orgId` một merchant con `ready` + tài khoản nhận tiền mặc định, như sau khi BTC liên kết ngân hàng:
+ * `tingee_merchant_id` (duy nhất; BTC đã có thì giữ), `tingee_merchant_state = 'ready'`, một dòng `payout_accounts`
+ * mặc định. Khi có `fake` (Tingee giả chế độ Master): đăng ký merchant (lần đầu) và VA `active` của tài khoản vào
+ * Master của fake, để `create-link` bằng key Master chấp nhận `merchantId` và `vaAccountNumber`.
+ *
+ * Cầu nối tới Task 8/10 (IPN và Đối soát bù còn dùng credential của BTC): vẫn lưu credential (Secret Token niêm bằng
+ * `testSecretBox`) và sinh `ipnKey` (`ipnKeyOf`), gắn credential vào tài khoản (`tingee_credential_id`); và khi có `fake`
+ * thì cho merchant cũ của credential biết nó cùng chủ với merchant con (`masterMerchantIds`), để link tạo qua Master vẫn
+ * tra được và ký IPN được bằng credential đó. Trả id tài khoản.
  */
 export async function linkPayoutAccount(
   org: Org,
   credential: TingeeCredential,
   payout: PayoutSpec = DEFAULT_PAYOUT,
-): Promise<{ credentialId: string; payoutAccountId: string }> {
+  options: { fake?: TingeeFake } = {},
+): Promise<LinkedPayout> {
   const { h, owner, orgId } = org;
+  const { fake } = options;
+  const existing = await h.db.pool.query<{ merchant_id: string | null }>(
+    'SELECT tingee_merchant_id AS merchant_id FROM organizations WHERE id = $1',
+    [orgId],
+  );
+  let merchantId = existing.rows[0]?.merchant_id == null ? null : Number(existing.rows[0].merchant_id);
+  if (merchantId === null) {
+    merchantId = fake ? fake.master.addMerchant().merchantId : NO_FAKE_MERCHANT_BASE + randomInt(0, 1_000_000_000);
+  }
   await h.db.orm.execute(sql`
-    UPDATE organizations SET tingee_ipn_key = ${randomBytes(16).toString('base64url')}
-     WHERE id = ${orgId} AND tingee_ipn_key IS NULL`);
+    UPDATE organizations
+       SET tingee_ipn_key = COALESCE(tingee_ipn_key, ${randomBytes(16).toString('base64url')}),
+           tingee_merchant_id = ${merchantId}, tingee_merchant_state = 'ready'
+     WHERE id = ${orgId}`);
   const created = await h.db.orm.execute<{ id: string }>(sql`
     INSERT INTO tingee_credentials (organization_id, client_id, secret_token_ciphertext, created_by)
     VALUES (${orgId}, ${credential.clientId}, ${testSecretBox.seal(credential.secretToken)}, ${owner.userId})
@@ -72,7 +108,26 @@ export async function linkPayoutAccount(
     VALUES (${orgId}, ${credentialId}, ${payout.vaAccountNumber}, '970422', ${payout.bankName}, 'personal-account',
       ${payout.vaAccountNumber.slice(-4)}, ${payout.accountName}, ${owner.userId}, true)
     RETURNING id`);
-  return { credentialId, payoutAccountId: account.rows[0]!.id };
+  if (fake) {
+    // Merchant có thể do lần gọi trước tạo (cùng `fake`); id lạ với fake này (BTC dựng từ fake khác) thì chỉ ghi DB.
+    if (fake.master.merchants.has(merchantId)) {
+      fake.master.addAccount(
+        merchantId,
+        fakeAccount({
+          vaAccountNumber: payout.vaAccountNumber,
+          accountName: payout.accountName,
+          bankName: payout.bankName,
+        }),
+      );
+    }
+    try {
+      const bridged = fake.merchant(credential.clientId);
+      (bridged.masterMerchantIds ??= new Set()).add(merchantId);
+    } catch {
+      // Tingee giả không có merchant cũ với Client ID này: không có gì để nối.
+    }
+  }
+  return { credentialId, payoutAccountId: account.rows[0]!.id, merchantId };
 }
 
 /** `ipnKey` của BTC (URL IPN `/v1/payments/tingee/ipn/:ipnKey`); BTC chưa kết nối Tingee → lỗi. */
@@ -89,13 +144,20 @@ export async function ipnKeyOf(h: Harness, orgId: string): Promise<string> {
 /** Credential giả của BTC trong test của 3.2/3.3 (Tingee là `REJECTING_TINGEE`, không bao giờ gọi HTTP). */
 export const TEST_CREDENTIAL: TingeeCredential = { clientId: 'tg-client-test', secretToken: 'tg-secret-test-0123456789' };
 
+/** BTC của `paidReadyOrg`: thêm merchant con và tài khoản mặc định vừa dựng. */
+export interface PaidOrg extends Org {
+  merchantId: number;
+  payoutAccountId: string;
+}
+
 /**
- * BTC mới của một Owner mới, có tài khoản nhận tiền mặc định (bán được Vé có phí) ký bằng `credential`.
+ * BTC mới của một Owner mới, có merchant con `ready` và tài khoản nhận tiền mặc định (bán được Vé có phí); cầu nối
+ * credential của `linkPayoutAccount` ký bằng `credential`. `fake`: đăng ký merchant và VA vào Master của Tingee giả.
  */
 export async function paidReadyOrg(
   h: Harness,
-  options: { name?: string; credential?: TingeeCredential; payout?: PayoutSpec } = {},
-): Promise<Org> {
+  options: { name?: string; credential?: TingeeCredential; payout?: PayoutSpec; fake?: TingeeFake } = {},
+): Promise<PaidOrg> {
   const owner = await signUp(h);
   const orgId = (
     await h.http
@@ -105,26 +167,31 @@ export async function paidReadyOrg(
       .expect(201)
   ).body.id as string;
   const org = { h, owner, orgId };
-  await linkPayoutAccount(org, options.credential ?? TEST_CREDENTIAL, options.payout);
-  return org;
+  const linked = await linkPayoutAccount(org, options.credential ?? TEST_CREDENTIAL, options.payout, { fake: options.fake });
+  return { ...org, merchantId: linked.merchantId, payoutAccountId: linked.payoutAccountId };
 }
 
 /**
- * Tingee giả cho test của 3.2/3.3: `create-link` luôn bị từ chối rõ ràng bằng mã thường (`1006`), nên Đơn có phí vẫn
- * `pending`, chưa có link (`payment.linkError = 'provider_error'`) và hết hạn theo job (a) như trước Story 3.4. Không
- * có link nên không có Đối soát bù; lỡ tra thì Tingee "không tìm thấy đơn".
+ * Client Master giả cho test của 3.2/3.3: `create-link` luôn bị từ chối rõ ràng bằng mã thường (`1006`), nên Đơn có phí
+ * vẫn `pending`, chưa có link (`payment.linkError = 'provider_error'`) và hết hạn theo job (a) như trước Story 3.4.
+ * Không có link nên không có Đối soát bù; lỡ tra thì Tingee "không tìm thấy đơn".
  */
-export const REJECTING_TINGEE: TingeeClient = {
+export const REJECTING_TINGEE: TingeeMasterClient = {
+  createMerchant: () => Promise.reject(new Error('REJECTING_TINGEE: createMerchant')),
+  findMerchant: () => Promise.resolve(null),
+  ensureShop: () => Promise.reject(new Error('REJECTING_TINGEE: ensureShop')),
+  createBankLinkSession: () => Promise.reject(new Error('REJECTING_TINGEE: createBankLinkSession')),
   listAccounts: () => Promise.resolve([]),
   createPaymentLink: () => Promise.reject(CreateLinkError.rejected('1006')),
   getGatewayOrder: () => Promise.resolve(null),
   // Không có lần ngắt nào (mã 1006 không bật cờ dịch vụ thanh toán): lỡ dò thì không kết luận được.
   getMerchantServiceStatus: () => Promise.resolve({ status: 'unknown' }),
-  getTokenBalance: () => Promise.resolve({ status: 'unavailable' }),
+  verifyWebhook: () => 'bad_signature',
+  urlValidationReply: () => '',
 };
 
 /** Override của harness cho test của 3.2/3.3 (`REJECTING_TINGEE`). */
-export const rejectingTingee = { provide: TINGEE_CLIENT, useValue: REJECTING_TINGEE };
+export const rejectingTingee = { provide: TINGEE_MASTER, useValue: REJECTING_TINGEE };
 
 export const eventsPath = (org: Org, eventId = '') => `/v1/orgs/${org.orgId}/events${eventId ? `/${eventId}` : ''}`;
 

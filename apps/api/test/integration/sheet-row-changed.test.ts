@@ -1,3 +1,4 @@
+import { TEST_MASTER } from '../helpers.js';
 import { randomUUID } from 'node:crypto';
 import { IDEMPOTENCY_KEY_HEADER, ReviewActionResult, type ReviewAction } from '@tickee/contracts';
 import type { PgBoss } from 'pg-boss';
@@ -66,10 +67,10 @@ let ipnKey: string;
 let env: SheetEnv;
 
 beforeAll(async () => {
-  tingee = await startTingeeFake({ merchants: [{ ...MAIN, accounts: [account] }] });
+  tingee = await startTingeeFake({ master: TEST_MASTER, merchants: [{ ...MAIN, accounts: [account] }] });
   google = await startGoogleFake({ clientId: SHEETS_CLIENT_ID, clientSecret: SHEETS_CLIENT_SECRET });
   h = await createHarness({ TINGEE_BASE_URL: tingee.url, ...googleUrlsOf(google) });
-  org = await paidReadyOrg(h, { name: 'CLB Chạy bộ Thủ Thiêm', credential: MAIN, payout: PAYOUT });
+  org = await paidReadyOrg(h, { name: 'CLB Chạy bộ Thủ Thiêm', credential: MAIN, payout: PAYOUT, fake: tingee });
   ipnKey = await ipnKeyOf(h, org.orgId);
   env = { h, fake: google, org };
   await prepareSheetQueues(h);

@@ -45,7 +45,10 @@ import { OBJECT_STORAGE, type ObjectStorage } from '../../src/platform/storage/i
 import { WorkerModule } from '../../src/worker.module.js';
 import { TICKET_QR_KEYS, type TicketQrKeys } from '../../src/modules/ticketing/qr.js';
 import { shareTokenOf } from '../../src/modules/ticketing/share-token.js';
-import { databaseUrl, TEST_WEB_ORIGIN, workerConfig } from '../helpers.js';
+import { databaseUrl, TEST_WEB_ORIGIN, uniquePhone, workerConfig, TEST_MASTER } from '../helpers.js';
+
+// BTC của fixture đã `ready`: SĐT liên hệ phải duy nhất giữa các BTC `ready`.
+const ORG_PHONE = uniquePhone();
 import { createHarness, FakeEmailTransport, signUp, type Harness } from '../identity/harness.js';
 import {
   eventOnSale,
@@ -110,12 +113,12 @@ const signals: Record<string, unknown>[] = [];
 const streams: SseClient[] = [];
 
 beforeAll(async () => {
-  fake = await startTingeeFake({ merchants: [{ ...MAIN, accounts: [account] }] });
+  fake = await startTingeeFake({ master: TEST_MASTER, merchants: [{ ...MAIN, accounts: [account] }] });
   h = await createHarness({ TINGEE_BASE_URL: fake.url });
-  org = await paidReadyOrg(h, { name: ORG_NAME, credential: MAIN, payout: PAYOUT });
+  org = await paidReadyOrg(h, { name: ORG_NAME, credential: MAIN, payout: PAYOUT, fake });
   await h.db.pool.query(
-    "UPDATE organizations SET contact_phone = '0912345678', contact_email = 'btc@vidu.vn' WHERE id = $1",
-    [org.orgId],
+    "UPDATE organizations SET contact_phone = $2, contact_email = 'btc@vidu.vn' WHERE id = $1",
+    [org.orgId, ORG_PHONE],
   );
   ipnKey = await ipnKeyOf(h, org.orgId);
   boss = h.app.get<PgBoss>(BOSS);
@@ -662,7 +665,7 @@ describe('POST …/events/:eventId/cancel', () => {
   });
 
   it('cách ly: Owner BTC A gọi cancel và cancel-preview cho Sự kiện thật của BTC B qua /v1/orgs/A/… → 404 EVENT_NOT_FOUND; Sự kiện, Đơn, Vé của B không đổi', async () => {
-    const orgB = await paidReadyOrg(h, { name: 'BTC B' });
+    const orgB = await paidReadyOrg(h, { name: 'BTC B', fake });
     const saleB = await eventOnSale(orgB, [{ name: 'Vé mời', price: 0, capacity: 10 }]);
     const buyerB = await signUp(h);
     const res = await postOrder(h, buyerB, saleB.event.slug, orderBody([{ ticketTypeId: saleB.tiers[0]!.id, quantity: 2 }]));
@@ -906,7 +909,7 @@ describe('job gốc ordering.event-cancelled', () => {
       EVENT_CANCELLED_TICKETS_VOID,
       EVENT_CANCELLED_REFUND,
       `Liên hệ BTC: ${ORG_NAME}`,
-      'SĐT: 0912345678',
+      `SĐT: ${ORG_PHONE}`,
       'Email: btc@vidu.vn',
     ]) {
       expect(paid.text, line).toContain(line);

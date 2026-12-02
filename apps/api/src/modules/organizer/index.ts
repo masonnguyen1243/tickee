@@ -46,6 +46,7 @@ export { tokenAlertStateOf, type TokenAlertRow } from './token-alert.js';
 export { tingeePortalUrl } from '../tingee/index.js';
 export {
   ipnRecipientOf,
+  legacyPayoutTargetOf,
   payoutAccountCredentialOf,
   payoutAccountLabelOf,
   payoutCredentialOf,
@@ -53,6 +54,7 @@ export {
   payoutTargetOf,
   type IpnCredential,
   type IpnRecipient,
+  type LegacyPayoutTarget,
   type PayoutRecipient,
   type PayoutTarget,
 } from './payout-targets.js';

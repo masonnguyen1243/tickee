@@ -23,7 +23,7 @@ import { reviewActionDone, reviewActionsFor, type ReviewActionState } from '../.
 import type { TingeeCredential } from '../../src/modules/tingee/index.js';
 import { BOSS } from '../../src/platform/jobs/index.js';
 import { REALTIME_CHANNEL } from '../../src/platform/realtime/index.js';
-import { databaseUrl } from '../helpers.js';
+import { databaseUrl, TEST_MASTER } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import {
   eventOnSale,
@@ -82,7 +82,7 @@ let listener: pg.Client;
 const signals: Record<string, unknown>[] = [];
 
 beforeAll(async () => {
-  fake = await startTingeeFake({ merchants: [{ ...MAIN, accounts: [account] }] });
+  fake = await startTingeeFake({ master: TEST_MASTER, merchants: [{ ...MAIN, accounts: [account] }] });
   h = await createHarness({ TINGEE_BASE_URL: fake.url });
   boss = h.app.get<PgBoss>(BOSS);
   listener = new pg.Client({ connectionString: databaseUrl() });
@@ -103,7 +103,7 @@ type ActionOrg = Org & { ipnKey: string };
 
 /** BTC mới bán được Vé có phí bằng `MAIN`: mỗi ca một BTC để hàng và tín hiệu không lẫn với ca khác. */
 async function freshOrg(name = 'CLB Cầu lông Phú Nhuận'): Promise<ActionOrg> {
-  const org = await paidReadyOrg(h, { name, credential: MAIN, payout: PAYOUT });
+  const org = await paidReadyOrg(h, { name, credential: MAIN, payout: PAYOUT, fake });
   return { ...org, ipnKey: await ipnKeyOf(h, org.orgId) };
 }
 

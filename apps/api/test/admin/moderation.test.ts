@@ -31,7 +31,7 @@ import type { PlatformAdminContext } from '../../src/platform/access/index.js';
 import { DATABASE, type Database } from '../../src/platform/db/index.js';
 import { BOSS } from '../../src/platform/jobs/index.js';
 import { REALTIME_CHANNEL } from '../../src/platform/realtime/index.js';
-import { databaseUrl } from '../helpers.js';
+import { databaseUrl, TEST_MASTER } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import {
   eventOnSale,
@@ -94,7 +94,7 @@ let listener: pg.Client;
 const signals: Record<string, unknown>[] = [];
 
 beforeAll(async () => {
-  fake = await startTingeeFake({ merchants: [{ ...MAIN, accounts: [account] }] });
+  fake = await startTingeeFake({ master: TEST_MASTER, merchants: [{ ...MAIN, accounts: [account] }] });
   // Một hop proxy tin cậy: mỗi báo cáo mang IP ngẫu nhiên (`X-Forwarded-For`), nên giới hạn theo IP của báo cáo (đếm trên
   // DB dùng chung giữa các lần chạy) không chặn lần chạy sau.
   h = await createHarness({ TINGEE_BASE_URL: fake.url, TRUST_PROXY_HOPS: 1 }, { imports: [DiscoveryModule] });
@@ -117,7 +117,7 @@ afterAll(async () => {
 });
 
 /** BTC mới, có tài khoản nhận tiền khớp merchant của Tingee fake (dựng BTC không phát `org_status_changed` nào). */
-const newOrg = (name: string): Promise<Org> => paidReadyOrg(h, { name, credential: MAIN, payout: PAYOUT });
+const newOrg = (name: string): Promise<Org> => paidReadyOrg(h, { name, credential: MAIN, payout: PAYOUT, fake });
 
 const errorOf = (res: Response) => ErrorResponse.parse(res.body).error;
 

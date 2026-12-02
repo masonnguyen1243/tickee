@@ -6,7 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { TingeeCredential } from '../../src/modules/tingee/index.js';
 import { BOSS } from '../../src/platform/jobs/index.js';
 import { REALTIME_CHANNEL } from '../../src/platform/realtime/index.js';
-import { databaseUrl } from '../helpers.js';
+import { databaseUrl, TEST_MASTER } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import {
   eventOnSale,
@@ -73,14 +73,15 @@ const reviewSignalsOf = (organizationId: string) => reviewSignals.filter((s) => 
 
 beforeAll(async () => {
   fake = await startTingeeFake({
+    master: TEST_MASTER,
     merchants: [
       { ...MAIN, accounts: [mainAccount] },
       { ...OTHER, accounts: [otherAccount] },
     ],
   });
   h = await createHarness({ TINGEE_BASE_URL: fake.url });
-  org = await paidReadyOrg(h, { name: 'CLB Bóng chuyền Gò Vấp', credential: MAIN, payout: payoutOf(mainAccount) });
-  other = await paidReadyOrg(h, { name: 'CLB Futsal Bình Thạnh', credential: OTHER, payout: payoutOf(otherAccount) });
+  org = await paidReadyOrg(h, { name: 'CLB Bóng chuyền Gò Vấp', credential: MAIN, payout: payoutOf(mainAccount), fake });
+  other = await paidReadyOrg(h, { name: 'CLB Futsal Bình Thạnh', credential: OTHER, payout: payoutOf(otherAccount), fake });
   ipnKey = await ipnKeyOf(h, org.orgId);
   otherKey = await ipnKeyOf(h, other.orgId);
   listener = new pg.Client({ connectionString: databaseUrl() });

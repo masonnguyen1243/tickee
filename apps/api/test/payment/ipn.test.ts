@@ -7,7 +7,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { parsesAsJson } from '../../src/modules/identity/identity.module.js';
 import { tingeeTimestamp, type TingeeCredential } from '../../src/modules/tingee/index.js';
-import { databaseUrl, migrationDatabaseUrl } from '../helpers.js';
+import { databaseUrl, migrationDatabaseUrl, TEST_MASTER } from '../helpers.js';
 import { MerchantProvisioner } from '../../src/modules/organizer/merchant-provisioning.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import {
@@ -56,6 +56,7 @@ let otherKey: string;
 
 beforeAll(async () => {
   fake = await startTingeeFake({
+    master: TEST_MASTER,
     merchants: [
       { ...MAIN, accounts: [mainAccount] },
       { ...NEXT, accounts: [nextAccount] },
@@ -67,8 +68,8 @@ beforeAll(async () => {
     { TINGEE_BASE_URL: fake.url },
     { overrides: [{ provide: MerchantProvisioner, useValue: { ensure: async () => 'pending', ensureWithin: async () => 'pending' } }] },
   );
-  org = await paidReadyOrg(h, { name: 'CLB Pickleball Quận 7', credential: MAIN, payout: payoutOf(mainAccount) });
-  other = await paidReadyOrg(h, { name: 'CLB Cầu lông Thủ Đức', credential: OTHER, payout: payoutOf(otherAccount) });
+  org = await paidReadyOrg(h, { name: 'CLB Pickleball Quận 7', credential: MAIN, payout: payoutOf(mainAccount), fake });
+  other = await paidReadyOrg(h, { name: 'CLB Cầu lông Thủ Đức', credential: OTHER, payout: payoutOf(otherAccount), fake });
   ipnKey = await ipnKeyOf(h, org.orgId);
   otherKey = await ipnKeyOf(h, other.orgId);
 });
@@ -107,7 +108,7 @@ async function place(
   const tierId = sale.tiers[0]!.id;
   const funnelId = randomUUID();
   const withLink = options.link ?? true;
-  if (!withLink) fake.merchant((options.merchant ?? MAIN).clientId).linkReplies = [{ code: '1006' }];
+  if (!withLink) fake.master.replies = [{ code: '1006' }];
   const res = await postOrder(h, buyer, sale.event.slug, orderBody([{ ticketTypeId: tierId, quantity }], { funnelId }));
   expect(res.status).toBe(201);
   const order = parseOrder(res.body);
@@ -228,7 +229,7 @@ describe('IPN đúng', () => {
 
 /** BTC mới có credential `MAIN` (hiện hành) và một tài khoản nhận tiền, cùng `ipnKey` của nó. */
 async function ownOrg(name: string): Promise<{ own: Org; key: string }> {
-  const own = await paidReadyOrg(h, { name, credential: MAIN, payout: payoutOf(mainAccount) });
+  const own = await paidReadyOrg(h, { name, credential: MAIN, payout: payoutOf(mainAccount), fake });
   return { own, key: await ipnKeyOf(h, own.orgId) };
 }
 
@@ -246,7 +247,7 @@ async function rotateKey(
     UPDATE payout_accounts SET is_default = false, retired_at = now() WHERE organization_id = ${own.orgId}`);
   await h.db.orm.execute(sql`
     UPDATE tingee_credentials SET retired_at = now() WHERE organization_id = ${own.orgId} AND retired_at IS NULL`);
-  await linkPayoutAccount(own, to, payout);
+  await linkPayoutAccount(own, to, payout, { fake: fake });
   expect(await ipnKeyOf(h, own.orgId)).toBe(key);
 }
 
@@ -309,7 +310,7 @@ describe('key cũ sau khi đổi key (AD-35): chỉ có hiệu lực với Đơn
       UPDATE payout_accounts SET is_default = false, retired_at = now() WHERE organization_id = ${own.orgId}`);
     await h.db.orm.execute(sql`
       UPDATE tingee_credentials SET retired_at = now() WHERE organization_id = ${own.orgId} AND retired_at IS NULL`);
-    await linkPayoutAccount(own, LATEST, payoutOf(otherAccount));
+    await linkPayoutAccount(own, LATEST, payoutOf(otherAccount), { fake: fake });
 
     const res = await send(paid(middle), MAIN, key);
     expect(res.status).toBe(401);

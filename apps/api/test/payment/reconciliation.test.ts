@@ -27,7 +27,7 @@ import { parseCredentialKeys, SecretBox } from '../../src/platform/crypto/index.
 import { Database, DATABASE } from '../../src/platform/db/index.js';
 import { BOSS } from '../../src/platform/jobs/index.js';
 import { WorkerModule } from '../../src/worker.module.js';
-import { migrationDatabaseUrl, TEST_CREDENTIAL_KEYS, workerConfig } from '../helpers.js';
+import { migrationDatabaseUrl, TEST_CREDENTIAL_KEYS, workerConfig, TEST_MASTER } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import {
   eventOnSale,
@@ -125,6 +125,7 @@ function workerWith(enabled: boolean, secretBox?: SecretBox): ReconciliationWork
 
 beforeAll(async () => {
   fake = await startTingeeFake({
+    master: TEST_MASTER,
     merchants: [
       { ...MAIN, accounts: [mainAccount] },
       { ...OLD, accounts: [oldAccount] },
@@ -133,7 +134,7 @@ beforeAll(async () => {
   });
   h = await createHarness({ TINGEE_BASE_URL: fake.url });
   boss = h.app.get<PgBoss>(BOSS);
-  org = await paidReadyOrg(h, { name: 'CLB Bơi lội Quận 1', credential: MAIN, payout: payoutOf(mainAccount) });
+  org = await paidReadyOrg(h, { name: 'CLB Bơi lội Quận 1', credential: MAIN, payout: payoutOf(mainAccount), fake });
   ipnKey = await ipnKeyOf(h, org.orgId);
   worker = workerWith(true);
 });
@@ -571,14 +572,14 @@ describe('I/O Matrix', () => {
   });
 
   it('Key cũ bị thu hồi: tra bằng credential chụp ở TX2 (kể cả đã gỡ mềm); Tingee trả TINGEE_CREDENTIAL_INVALID → dừng chuỗi, log alert credential_invalid', async () => {
-    const own = await paidReadyOrg(h, { name: 'CLB Lặn biển', credential: OLD, payout: payoutOf(oldAccount) });
+    const own = await paidReadyOrg(h, { name: 'CLB Lặn biển', credential: OLD, payout: payoutOf(oldAccount), fake });
     const placed = await place(1, own);
     // Đổi key (Story 2.13-b): credential và tài khoản cũ gỡ mềm; key mới là credential hiện hành.
     await h.db.pool.query('UPDATE payout_accounts SET is_default = false, retired_at = now() WHERE organization_id = $1', [
       own.orgId,
     ]);
     await h.db.pool.query('UPDATE tingee_credentials SET retired_at = now() WHERE organization_id = $1', [own.orgId]);
-    await linkPayoutAccount(own, NEW, payoutOf(newAccount));
+    await linkPayoutAccount(own, NEW, payoutOf(newAccount), { fake: fake });
 
     // Key cũ còn dùng được: vẫn tra bằng key cũ (key của link), không bằng key mới.
     await elapse(placed.orderId, 150);
@@ -631,7 +632,7 @@ describe('I/O Matrix', () => {
     expect(alertsOf(missing.code)).toMatchObject([{ reason: 'credential_unreadable' }]);
     expect(await opsAlertsOf(missing.code)).toMatchObject([{ details: { reason: 'credential_unreadable' } }]);
 
-    const own = await paidReadyOrg(h, { name: 'CLB Bơi mùa đông', credential: MAIN, payout: payoutOf(mainAccount) });
+    const own = await paidReadyOrg(h, { name: 'CLB Bơi mùa đông', credential: MAIN, payout: payoutOf(mainAccount), fake });
     const broken = await place(1, own);
     // Ciphertext đúng dạng nhưng không mở được bằng khóa của worker (vd. khóa đã bị gỡ khỏi env).
     const ciphertext = 'v1:AAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAA.AAAA';

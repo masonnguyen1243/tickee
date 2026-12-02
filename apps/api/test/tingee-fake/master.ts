@@ -77,6 +77,8 @@ export interface FakeMaster {
   ipnUrl: string | null;
   /** Phản hồi của các lần gọi Master kế tiếp (mọi API, sau kiểm key), lấy lần lượt từ đầu mảng. */
   replies: FakeMasterReply[];
+  /** Hoãn mọi phản hồi `create-link` chừng này ms (giả Tingee chậm, để test gọi song song chồng nhau). */
+  linkDelayMs: number;
   merchants: Map<number, FakeMasterMerchant>;
   webhookDeliveries: BankLinkDelivery[];
   /**
@@ -197,6 +199,7 @@ export function createFakeMaster(options: MasterOptions, ctx: MasterContext): Ma
     bankLinkWebhookUrl: options.bankLinkWebhookUrl ?? null,
     ipnUrl: options.ipnUrl ?? null,
     replies: [],
+    linkDelayMs: 0,
     merchants,
     webhookDeliveries,
     listingShape: 'docs',
@@ -365,6 +368,7 @@ export function createFakeMaster(options: MasterOptions, ctx: MasterContext): Ma
   });
 
   async function handleApi(path: string, body: Record<string, unknown>): Promise<Reply | 'hang'> {
+    if (path === CREATE_LINK_PATH && master.linkDelayMs > 0) await new Promise((r) => setTimeout(r, master.linkDelayMs));
     const scripted = master.replies.shift();
     if (scripted === 'hang') return 'hang';
     if (scripted) {

@@ -13,7 +13,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventOrdersService } from '../../src/modules/reporting/event-orders.service.js';
 import type { TingeeCredential } from '../../src/modules/tingee/index.js';
-import { TEST_WEB_ORIGIN } from '../helpers.js';
+import { TEST_WEB_ORIGIN, TEST_MASTER } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import {
   eventOnSale,
@@ -80,9 +80,9 @@ let org: Org;
 let ipnKey: string;
 
 beforeAll(async () => {
-  fake = await startTingeeFake({ merchants: [{ ...MAIN, accounts: [account] }] });
+  fake = await startTingeeFake({ master: TEST_MASTER, merchants: [{ ...MAIN, accounts: [account] }] });
   h = await createHarness({ TINGEE_BASE_URL: fake.url });
-  org = await paidReadyOrg(h, { name: 'CLB Chạy bộ Hồ Gươm', credential: MAIN, payout: PAYOUT });
+  org = await paidReadyOrg(h, { name: 'CLB Chạy bộ Hồ Gươm', credential: MAIN, payout: PAYOUT, fake });
   ipnKey = await ipnKeyOf(h, org.orgId);
 });
 beforeEach(async () => {
@@ -819,7 +819,7 @@ describe('quyền, phạm vi và lỗi', () => {
   });
 
   it('Sự kiện id ngẫu nhiên, sai dạng, hoặc của BTC khác → 404 EVENT_NOT_FOUND dạng JSON, không audit', async () => {
-    const otherOrg = await paidReadyOrg(h, { name: 'BTC khác', credential: MAIN, payout: PAYOUT });
+    const otherOrg = await paidReadyOrg(h, { name: 'BTC khác', credential: MAIN, payout: PAYOUT, fake });
     const foreign = await eventOnSale(otherOrg, [{ name: 'Vé mời', price: 0, capacity: 5 }]);
     for (const id of [randomUUID(), 'khong-phai-uuid', foreign.event.id]) {
       const res = await h.http.get(exportPath(id)).set('cookie', org.owner.cookie);

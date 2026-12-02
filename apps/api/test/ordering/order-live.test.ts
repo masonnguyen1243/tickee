@@ -7,7 +7,7 @@ import { buyerStatusOf } from '../../src/modules/ordering/buyer-status.js';
 import { expireOrder } from '../../src/modules/ordering/order-jobs.js';
 import type { TingeeCredential } from '../../src/modules/tingee/index.js';
 import { realtime, REALTIME_CHANNEL } from '../../src/platform/realtime/index.js';
-import { databaseUrl, TEST_WEB_ORIGIN } from '../helpers.js';
+import { databaseUrl, TEST_WEB_ORIGIN, uniquePhone, TEST_MASTER } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { orderState, postIpn } from '../payment/ipn-fixtures.js';
 import { listen, openSse, sleep, type SseClient } from '../platform/sse-client.js';
@@ -41,7 +41,8 @@ const PAYOUT: PayoutSpec = {
   bankName: String(account.bankName),
 };
 const PRICE = 200_000;
-const CONTACT = { phone: '0901234567', email: 'lienhe@clbcaulong.vn' };
+// SĐT duy nhất: BTC của fixture đã `ready`, hai BTC `ready` không được trùng SĐT.
+const CONTACT = { phone: uniquePhone(), email: 'lienhe@clbcaulong.vn' };
 
 let fake: TingeeFake;
 let h: Harness;
@@ -54,9 +55,9 @@ const notified: { id: string; type: string; payload: Record<string, unknown>; at
 const streams: SseClient[] = [];
 
 beforeAll(async () => {
-  fake = await startTingeeFake({ merchants: [{ ...MAIN, accounts: [account] }] });
+  fake = await startTingeeFake({ master: TEST_MASTER, merchants: [{ ...MAIN, accounts: [account] }] });
   h = await createHarness({ TINGEE_BASE_URL: fake.url });
-  org = await paidReadyOrg(h, { name: 'CLB Cầu lông Hoàn Kiếm', credential: MAIN, payout: PAYOUT });
+  org = await paidReadyOrg(h, { name: 'CLB Cầu lông Hoàn Kiếm', credential: MAIN, payout: PAYOUT, fake });
   await h.db.orm.execute(
     sql`UPDATE organizations SET contact_phone = ${CONTACT.phone}, contact_email = ${CONTACT.email} WHERE id = ${org.orgId}`,
   );
@@ -72,7 +73,7 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
   await resetOrderRateLimit(h);
-  fake.merchant(MAIN.clientId).linkReplies = [];
+  fake.master.replies = [];
   // Mã ngắt dịch vụ (1007) của test trước đã bật cờ của BTC dùng chung (Story 4.2).
   await resetPaymentService(h, org.orgId);
 });
@@ -107,7 +108,7 @@ async function place(
   const buyer = options.buyer ?? (await signUp(h));
   const sale = await eventOnSale(org, [{ name: 'Đơn nữ', price: options.price ?? PRICE, capacity: 5 }]);
   // Tingee từ chối `create-link`: `1006` (mã thường → trả lượt, Đơn vẫn chờ) hoặc `linkCode` (vd. nhóm tạm ngừng bán).
-  if (options.link === false) fake.merchant(MAIN.clientId).linkReplies = [{ code: options.linkCode ?? '1006' }];
+  if (options.link === false) fake.master.replies = [{ code: options.linkCode ?? '1006' }];
   const res = await postOrder(h, buyer, sale.event.slug, orderBody([{ ticketTypeId: sale.tiers[0]!.id, quantity }]));
   expect(res.status).toBe(201);
   const order = parseOrder(res.body);

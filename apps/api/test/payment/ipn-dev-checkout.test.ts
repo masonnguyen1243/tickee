@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { BuyerOrderView, orderPath, tingeeIpnUrl } from '@tickee/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { TingeeCredential } from '../../src/modules/tingee/index.js';
-import { TEST_WEB_ORIGIN } from '../helpers.js';
+import { TEST_WEB_ORIGIN, TEST_MASTER } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import {
   eventOnSale,
@@ -36,11 +36,12 @@ let api: Server;
 let ipnUrl: string;
 
 beforeAll(async () => {
-  fake = await startTingeeFake({ merchants: [{ ...MERCHANT, accounts: [account] }] });
+  fake = await startTingeeFake({ master: TEST_MASTER, merchants: [{ ...MERCHANT, accounts: [account] }] });
   h = await createHarness({ TINGEE_BASE_URL: fake.url });
   org = await paidReadyOrg(h, {
     name: 'CLB Bơi lội Quận 1',
     credential: MERCHANT,
+    fake,
     payout: {
       vaAccountNumber: String(account.vaAccountNumber),
       accountName: String(account.accountName),

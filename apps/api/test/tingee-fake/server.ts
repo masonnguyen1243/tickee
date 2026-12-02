@@ -100,6 +100,12 @@ export interface FakeMerchant {
   secretToken: string;
   /** Sửa trực tiếp mảng này giữa hai lời gọi để giả lập BTC đổi tài khoản trên Tingee. */
   accounts: FakeAccount[];
+  /**
+   * Cầu nối mô hình key theo BTC và Master (tới Task 8/10): các `merchantId` của merchant con (Master) cùng chủ với
+   * merchant này. Link tạo qua Master cho merchant con đó vẫn tra đơn được bằng key của merchant này, và trang thanh
+   * toán giả ký IPN bằng Secret Token của merchant này (api còn kiểm IPN bằng credential của BTC). Không đặt: không nối.
+   */
+  masterMerchantIds?: Set<number>;
   behavior?: FakeMerchantBehavior;
   /** Phản hồi của các lần gọi `create-link` kế tiếp, lấy lần lượt từ đầu mảng; hết thì tạo link như Tingee (`00`). */
   linkReplies?: FakeLinkReply[];
@@ -567,7 +573,8 @@ export async function startTingeeFake(options: TingeeFakeOptions): Promise<Tinge
         if (typeof orderId !== 'string' || !ORDER_ID.test(orderId)) return fail('400', 'orderId không hợp lệ');
         // Đơn của merchant khác: như Tingee, key này không thấy đơn đó.
         const link = links.get(orderId);
-        if (!link || link.clientId !== merchant.clientId) return fail(ORDER_NOT_FOUND_CODE, 'Không tìm thấy đơn hàng');
+        const bridged = link?.merchantId !== undefined && merchant.masterMerchantIds?.has(link.merchantId) === true;
+        if (!link || (link.clientId !== merchant.clientId && !bridged)) return fail(ORDER_NOT_FOUND_CODE, 'Không tìm thấy đơn hàng');
         return ok(orderData(link));
       }
       case TOKEN_BALANCE_PATH: {
@@ -594,7 +601,10 @@ export async function startTingeeFake(options: TingeeFakeOptions): Promise<Tinge
   /** Link của `orderId` và merchant tạo link; `null` khi fake chưa tạo link này. */
   function linkOf(orderId: string | null): { link: FakeLink; merchant: FakeMerchant } | null {
     const link = orderId === null ? undefined : links.get(orderId);
-    const merchant = link && findMerchant(link.clientId);
+    // Link tạo qua Master cho merchant con có cầu nối (`masterMerchantId`): ký IPN bằng merchant cũ cùng chủ.
+    const bridge =
+      link?.merchantId === undefined ? undefined : options.merchants.find((m) => m.masterMerchantIds?.has(link.merchantId!));
+    const merchant = link && (bridge ?? findMerchant(link.clientId));
     return link && merchant ? { link, merchant } : null;
   }
 

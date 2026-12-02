@@ -20,7 +20,7 @@ import { ORDER_REVIEW_ITEMS } from '../../src/modules/ordering/index.js';
 import { TicketsService } from '../../src/modules/ticketing/index.js';
 import type { TingeeCredential } from '../../src/modules/tingee/index.js';
 import { Database } from '../../src/platform/db/index.js';
-import { migrationDatabaseUrl, TEST_WEB_ORIGIN } from '../helpers.js';
+import { migrationDatabaseUrl, TEST_WEB_ORIGIN, TEST_MASTER } from '../helpers.js';
 import { createHarness, FakeEmailTransport, newEmail, signUp, type Harness } from '../identity/harness.js';
 import { orderState, postIpn } from '../payment/ipn-fixtures.js';
 import { listen, openSse, sleep, type SseClient } from '../platform/sse-client.js';
@@ -77,15 +77,15 @@ let http: Awaited<ReturnType<typeof listen>>;
 const streams: SseClient[] = [];
 
 beforeAll(async () => {
-  fake = await startTingeeFake({ merchants: [{ ...MAIN, accounts: [account] }] });
+  fake = await startTingeeFake({ master: TEST_MASTER, merchants: [{ ...MAIN, accounts: [account] }] });
   h = await createHarness({ TINGEE_BASE_URL: fake.url });
-  org = await paidReadyOrg(h, { name: 'CLB Bóng bàn Tây Hồ', credential: MAIN, payout: PAYOUT });
+  org = await paidReadyOrg(h, { name: 'CLB Bóng bàn Tây Hồ', credential: MAIN, payout: PAYOUT, fake });
   ipnKey = await ipnKeyOf(h, org.orgId);
   http = await listen(h.app);
 });
 beforeEach(async () => {
   fake.reset();
-  fake.merchant(MAIN.clientId).linkReplies = [];
+  fake.master.replies = [];
   await resetOrderRateLimit(h);
   await resetPaymentService(h, org.orgId);
 });
@@ -178,7 +178,7 @@ function expectOrderNotFound(res: { status: number; body: unknown }, label = '')
 async function placePaidGuest(options: { link?: boolean; quantity?: number } = {}) {
   const email = newEmail();
   const sale = await paidEvent();
-  if (options.link === false) fake.merchant(MAIN.clientId).linkReplies = [{ code: '1006' }];
+  if (options.link === false) fake.master.replies = [{ code: '1006' }];
   const res = await guestPost(sale.event.slug, guestBody(sale.tiers[0]!.id, options.quantity ?? 2, email)).expect(201);
   const order = parseOrder(res.body);
   return { email, sale, order, token: order.accessToken!, total: order.totalAmount };
