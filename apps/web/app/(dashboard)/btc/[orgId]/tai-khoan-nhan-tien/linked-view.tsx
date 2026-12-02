@@ -21,7 +21,7 @@ import { eventsQueryKey, fetchEvents } from '@/lib/event/api';
 import { setDefaultPayoutAccount, unlinkPayoutAccount } from '@/lib/organizer/api';
 
 import { AccountChooser } from './account-chooser';
-import { affectedEventsSentence } from './affected-events';
+import { affectedEventsSentence, orderEffectSentence, type AffectedState } from './affected-events';
 import {
   accountLabel,
   applyOverview,
@@ -149,11 +149,10 @@ function UnlinkDialog({
   } else if (account?.isDefault && nextDefault) {
     consequence = `${accountLabel(nextDefault)} sẽ thành tài khoản mặc định.`;
   }
-  // Chỉ tài khoản mặc định nhận tiền của Đơn mới.
+  // Tài khoản không mặc định vẫn nhận tiền của Đơn mới nếu có Sự kiện chọn nó: chỉ nói "không ảnh hưởng" khi biết chắc không có.
+  const affected: AffectedState = !events.data ? 'unknown' : affectedEvents ? 'some' : 'none';
   const orderEffect = account
-    ? account.isDefault
-      ? `Đơn mới sẽ không nhận tiền vào ${accountLabel(account)} nữa.`
-      : `${accountLabel(account)} không phải tài khoản mặc định nên Đơn mới không bị ảnh hưởng.`
+    ? orderEffectSentence({ label: accountLabel(account), isDefault: account.isDefault, affected })
     : null;
 
   const close = () => {
@@ -172,7 +171,7 @@ function UnlinkDialog({
         <div className="flex flex-col gap-2 break-words" data-slot="unlink-consequences">
           {account ? (
             <>
-              <p>{orderEffect} Tickee chỉ ngừng dùng tài khoản này, không xóa gì trên Tingee.</p>
+              <p>{[orderEffect, 'Tickee chỉ ngừng dùng tài khoản này, không xóa gì trên Tingee.'].filter(Boolean).join(' ')}</p>
               {affectedEvents ? <p>{affectedEvents}</p> : null}
               {consequence ? <p>{consequence}</p> : null}
               <p>{PORTAL_UNSELECT_HINT}</p>
@@ -255,7 +254,7 @@ export function LinkedView({
           <StatusBadge tone="success">Đã liên kết</StatusBadge>
         </div>
         <p className="text-meta text-muted-foreground">
-          Đơn mới nhận tiền vào tài khoản mặc định, chuyển thẳng qua Tingee. Tickee không giữ tiền của BTC.
+          Đơn mới nhận tiền vào tài khoản mặc định (trừ Sự kiện đã chọn tài khoản riêng), chuyển thẳng qua Tingee. Tickee không giữ tiền của BTC.
         </p>
         {credential ? (
           <div

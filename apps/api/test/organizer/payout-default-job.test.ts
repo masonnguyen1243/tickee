@@ -124,7 +124,7 @@ describe('defaultPayoutRecipients (job gốc) và sendDefaultPayoutChangedEmail 
     expect(message?.subject).toBe(`Tài khoản nhận tiền mặc định của ${orgName} vừa đổi`);
     expect(message?.text).toContain(`Tài khoản nhận tiền mặc định của BTC ${orgName} trên Tickee vừa đổi:`);
     expect(message?.text).toContain('MB Bank ••••1111 → ACB ••••2222');
-    expect(message?.text).toContain('Đơn mới sẽ nhận tiền vào ACB ••••2222.');
+    expect(message?.text).toContain('Đơn mới sẽ nhận tiền vào ACB ••••2222 (trừ Sự kiện đã chọn tài khoản riêng).');
     // Tài khoản OTP chưa có tên: hiện email của người đổi.
     expect(message?.text).toContain(`Người đổi: ${owner.email}`);
     expect(message?.text).toContain('Thời điểm: 10:04 08/11/2026 (giờ Việt Nam)');
@@ -151,7 +151,7 @@ describe('defaultPayoutRecipients (job gốc) và sendDefaultPayoutChangedEmail 
     expect(await notifyAll(payload({ previousAccountId: null }))).toBe(3);
     const [message] = email.sent;
     expect(message?.text).toContain('chưa có tài khoản nhận tiền → ACB ••••2222');
-    expect(message?.text).toContain('Đơn mới sẽ nhận tiền vào ACB ••••2222.');
+    expect(message?.text).toContain('Đơn mới sẽ nhận tiền vào ACB ••••2222 (trừ Sự kiện đã chọn tài khoản riêng).');
     expect(message?.html).toContain('chưa có tài khoản nhận tiền → ACB ••••2222');
     expect(message?.text).not.toContain('MB Bank');
   });
@@ -165,7 +165,7 @@ describe('defaultPayoutRecipients (job gốc) và sendDefaultPayoutChangedEmail 
       `Key Tingee của BTC ${orgName} trên Tickee vừa đổi. Mọi tài khoản nhận tiền cũ đã bị hủy liên kết; tài khoản nhận tiền mặc định:`,
     );
     expect(message?.text).toContain('MB Bank ••••1111 → ACB ••••2222');
-    expect(message?.text).toContain('Đơn mới sẽ nhận tiền vào ACB ••••2222.');
+    expect(message?.text).toContain('Đơn mới sẽ nhận tiền vào ACB ••••2222 (trừ Sự kiện đã chọn tài khoản riêng).');
     expect(message?.text).not.toContain('Tài khoản nhận tiền mặc định của BTC');
     expect(message?.html).toContain(`Key Tingee của BTC <strong>CLB &lt;Cờ&gt; &amp; &quot;Vua&quot; ${orgSeq}</strong>`);
     expect(message?.html).toContain('Mọi tài khoản nhận tiền cũ đã bị hủy liên kết');

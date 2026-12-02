@@ -804,6 +804,7 @@ test('Hủy liên kết tài khoản đang được hai Sự kiện chọn: hộ
   await expect(unlinkDialog(page)).toContainText(
     'Tài khoản này đang nhận tiền cho: Giải Cờ Nhanh Mùa Đông, Đêm Nhạc Acoustic. Sau khi hủy, các Sự kiện này nhận tiền vào tài khoản mặc định.',
   );
+  await expect(unlinkDialog(page)).not.toContainText('Đơn mới không bị ảnh hưởng');
   await expect(unlinkDialog(page)).not.toContainText('Giải Đã Hủy');
   await expect(unlinkDialog(page)).not.toContainText('Hội Chợ Sách');
   expect(calls.filter((c) => c.method === 'GET' && c.path === `/orgs/${ORG_ID}/events`)).toHaveLength(1);
@@ -825,6 +826,7 @@ test('Hủy liên kết tài khoản không Sự kiện nào chọn: hộp xác 
   await accountRow(page, 'ACB').getByRole('button', { name: 'Hủy liên kết' }).click();
   await expect(unlinkDialog(page)).toContainText('ACB •••• 2222 không phải tài khoản mặc định');
   await loaded;
+  await expect(unlinkDialog(page)).toContainText('ACB •••• 2222 không phải tài khoản mặc định nên Đơn mới không bị ảnh hưởng.');
   await expect(unlinkDialog(page)).not.toContainText('đang nhận tiền cho');
   await expect(unlinkDialog(page)).not.toContainText('Sự kiện này nhận tiền vào tài khoản mặc định');
 });

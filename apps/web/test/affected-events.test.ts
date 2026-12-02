@@ -1,7 +1,10 @@
 import type { EventSummary } from '@tickee/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { affectedEventsSentence } from '@/app/(dashboard)/btc/[orgId]/tai-khoan-nhan-tien/affected-events';
+import {
+  affectedEventsSentence,
+  orderEffectSentence,
+} from '@/app/(dashboard)/btc/[orgId]/tai-khoan-nhan-tien/affected-events';
 
 /*
  * Đoạn trong hộp xác nhận hủy liên kết: các Sự kiện đang nhận tiền vào tài khoản (không tính Sự kiện đã hủy), tối đa
@@ -52,5 +55,30 @@ describe('affectedEventsSentence', () => {
   it('bỏ qua Sự kiện của tài khoản khác và Sự kiện dùng mặc định (payoutAccountId null)', () => {
     const events = [event('A'), event('X', OTHER), event('Y', null), event('B')];
     expect(affectedEventsSentence(events, ACCOUNT)).toBe(`Tài khoản này đang nhận tiền cho: A, B. ${TAIL}`);
+  });
+});
+
+describe('orderEffectSentence', () => {
+  const label = 'ACB ••••2222';
+  it('tài khoản mặc định: Đơn mới thôi nhận tiền vào đó, bất kể danh sách Sự kiện', () => {
+    for (const affected of ['unknown', 'none', 'some'] as const) {
+      expect(orderEffectSentence({ label, isDefault: true, affected })).toBe(`Đơn mới sẽ không nhận tiền vào ${label} nữa.`);
+    }
+  });
+
+  it('không mặc định, không Sự kiện nào chọn: Đơn mới không bị ảnh hưởng', () => {
+    expect(orderEffectSentence({ label, isDefault: false, affected: 'none' })).toBe(
+      `${label} không phải tài khoản mặc định nên Đơn mới không bị ảnh hưởng.`,
+    );
+  });
+
+  it('không mặc định, có Sự kiện chọn: không có câu nào (đoạn các Sự kiện thay cho nó)', () => {
+    expect(orderEffectSentence({ label, isDefault: false, affected: 'some' })).toBeNull();
+  });
+
+  it('không mặc định, chưa biết (đang tải hay lỗi): không khẳng định gì về Đơn', () => {
+    const sentence = orderEffectSentence({ label, isDefault: false, affected: 'unknown' });
+    expect(sentence).toBe(`${label} không phải tài khoản mặc định.`);
+    expect(sentence).not.toContain('Đơn mới');
   });
 });

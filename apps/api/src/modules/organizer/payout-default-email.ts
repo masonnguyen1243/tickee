@@ -47,7 +47,7 @@ export function buildDefaultPayoutChangedEmail(input: DefaultPayoutChangedEmailI
   const next = input.next ? payoutAccountLabel(input.next) : NO_ACCOUNT;
   const changedAt = `${formatVnDateTime(input.changedAt)} (giờ Việt Nam)`;
   const effect = input.next
-    ? `Đơn mới sẽ nhận tiền vào ${next}.`
+    ? `Đơn mới sẽ nhận tiền vào ${next} (trừ Sự kiện đã chọn tài khoản riêng).`
     : 'BTC chưa bán được Vé có phí cho tới khi liên kết một tài khoản nhận tiền khác.';
   const warning =
     'Nếu không phải bạn hay Owner của BTC thực hiện thay đổi này, có thể tài khoản Owner đã bị lộ: Owner hãy đăng xuất khỏi mọi thiết bị, kiểm tra lại trang Tài khoản nhận tiền và liên hệ hỗ trợ Tickee ngay.';
