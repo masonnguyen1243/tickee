@@ -18,7 +18,7 @@ import {
 } from '../../src/modules/tingee/index.js';
 import { DATABASE, type Database } from '../../src/platform/db/index.js';
 import { BOSS } from '../../src/platform/jobs/index.js';
-import { apiConfig } from '../helpers.js';
+import { apiConfig, uniquePhone } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import {
   linkPayoutAccount,
@@ -124,7 +124,7 @@ afterAll(async () => {
 async function newOrg(credential: TingeeCredential | null = MAIN, harness: Harness = h): Promise<TestOrg> {
   const owner = await signUp(harness);
   const orgId = (
-    await harness.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'CLB Bóng bàn' }).expect(201)
+    await harness.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: 'CLB Bóng bàn' }).expect(201)
   ).body.id as string;
   created.push(orgId);
   const org = { h: harness, owner, orgId };

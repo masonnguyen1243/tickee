@@ -1,0 +1,119 @@
+import { ErrorResponse, Organization, Role } from '@tickee/contracts';
+import { sql } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { uniquePhone } from '../helpers.js';
+import { createHarness, signUp, type Harness } from '../identity/harness.js';
+
+/*
+ * `PUT /v1/orgs/:orgId/contact-phone` và `assertPhoneFree`: chỉ BTC `ready` giữ số; số lưu dạng chuẩn hóa; audit không
+ * chứa số.
+ */
+
+let h: Harness;
+beforeAll(async () => {
+  h = await createHarness();
+});
+afterAll(async () => {
+  await h.close();
+});
+
+const errorOf = (body: unknown) => ErrorResponse.parse(body).error;
+
+async function newOrg(phone = uniquePhone()) {
+  const owner = await signUp(h);
+  const admin = await signUp(h);
+  const orgId = (
+    await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'BTC đổi số', contactPhone: phone }).expect(201)
+  ).body.id as string;
+  await h.db.orm.execute(
+    sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,
+  );
+  return { owner, admin, orgId, phone };
+}
+const setState = (orgId: string, state: 'ready' | 'conflict') =>
+  h.db.orm.execute(sql`UPDATE organizations SET tingee_merchant_state = ${state} WHERE id = ${orgId}`);
+const put = (cookie: string, orgId: string, body: unknown) =>
+  h.http.put(`/v1/orgs/${orgId}/contact-phone`).set('cookie', cookie).send(body as object);
+const auditCount = async (orgId: string) =>
+  (
+    await h.db.orm.execute<{ n: string }>(
+      sql`SELECT count(*)::text AS n FROM audit_events WHERE organization_id = ${orgId} AND action = 'organization.contact_phone_changed'`,
+    )
+  ).rows[0]!.n;
+
+describe('PUT /v1/orgs/:orgId/contact-phone', () => {
+  it('Admin → 403 FORBIDDEN_ROLE, số không đổi', async () => {
+    const o = await newOrg();
+    const res = await put(o.admin.cookie, o.orgId, { contactPhone: uniquePhone() });
+    expect(res.status).toBe(403);
+    expect(errorOf(res.body).code).toBe('FORBIDDEN_ROLE');
+    const got = await h.http.get(`/v1/orgs/${o.orgId}`).set('cookie', o.owner.cookie).expect(200);
+    expect(got.body.contactPhone).toBe(o.phone);
+  });
+
+  it('Owner → 200 trả Organization, số chuẩn hóa, audit không chứa số', async () => {
+    const o = await newOrg();
+    const fresh = uniquePhone();
+    const res = await put(o.owner.cookie, o.orgId, { contactPhone: `+84${fresh.slice(1)}` }).expect(200);
+    expect(Organization.parse(res.body)).toMatchObject({ id: o.orgId, role: 'owner', contactPhone: fresh });
+    const audits = await h.db.orm.execute<Record<string, unknown>>(
+      sql`SELECT * FROM audit_events WHERE organization_id = ${o.orgId} AND action = 'organization.contact_phone_changed'`,
+    );
+    expect(audits.rows).toHaveLength(1);
+    expect(audits.rows[0]).toMatchObject({ actor_user_id: o.owner.userId, changed_fields: ['contact_phone'] });
+    const text = JSON.stringify(audits.rows);
+    for (const v of [fresh, o.phone, fresh.slice(1)]) expect(text).not.toContain(v);
+  });
+
+  it('cùng số → 200, không audit', async () => {
+    const o = await newOrg();
+    await put(o.owner.cookie, o.orgId, { contactPhone: o.phone }).expect(200);
+    expect(await auditCount(o.orgId)).toBe('0');
+  });
+
+  it('số sai định dạng hoặc thiếu → 400 tại contactPhone', async () => {
+    const o = await newOrg();
+    for (const body of [{ contactPhone: '123' }, {}]) {
+      const res = await put(o.owner.cookie, o.orgId, body);
+      expect(res.status).toBe(400);
+      expect((errorOf(res.body).details as { issues: { path: string }[] }).issues.map((i) => i.path)).toContain(
+        'contactPhone',
+      );
+    }
+  });
+
+  it('trùng số BTC khác đang ready → 409 CONTACT_PHONE_IN_USE, số cũ giữ nguyên', async () => {
+    const holder = await newOrg();
+    await setState(holder.orgId, 'ready');
+    const o = await newOrg();
+    const res = await put(o.owner.cookie, o.orgId, { contactPhone: `+84${holder.phone.slice(1)}` });
+    expect(res.status).toBe(409);
+    expect(errorOf(res.body).code).toBe('CONTACT_PHONE_IN_USE');
+    const got = await h.http.get(`/v1/orgs/${o.orgId}`).set('cookie', o.owner.cookie).expect(200);
+    expect(got.body.contactPhone).toBe(o.phone);
+    expect(await auditCount(o.orgId)).toBe('0');
+  });
+
+  it('BTC kia đang conflict thì đổi sang số đó được', async () => {
+    const other = await newOrg();
+    await setState(other.orgId, 'conflict');
+    const o = await newOrg();
+    await put(o.owner.cookie, o.orgId, { contactPhone: other.phone }).expect(200);
+  });
+
+  it('BTC ready đổi sang số của chính mình (dạng khác) không bị coi là trùng', async () => {
+    const o = await newOrg();
+    await setState(o.orgId, 'ready');
+    await put(o.owner.cookie, o.orgId, { contactPhone: `+84${o.phone.slice(1)}` }).expect(200);
+  });
+
+  it('unique index một phần chặn hai BTC ready cùng số khi chèn thẳng', async () => {
+    const a = await newOrg();
+    await setState(a.orgId, 'ready');
+    const b = await newOrg();
+    await h.db.orm.execute(sql`UPDATE organizations SET contact_phone = ${a.phone} WHERE id = ${b.orgId}`);
+    await expect(setState(b.orgId, 'ready')).rejects.toSatisfy(
+      (err) => (err as { cause?: { code?: string } }).cause?.code === '23505' || (err as { code?: string }).code === '23505',
+    );
+  });
+});

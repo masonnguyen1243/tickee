@@ -25,7 +25,7 @@ import {
 import { parseCredentialKeys, SecretBox } from '../../src/platform/crypto/index.js';
 import { BOSS } from '../../src/platform/jobs/index.js';
 import { REALTIME_CHANNEL } from '../../src/platform/realtime/index.js';
-import { databaseUrl, TEST_CREDENTIAL_KEYS, TEST_WEB_ORIGIN, testCredentialKey } from '../helpers.js';
+import { databaseUrl, TEST_CREDENTIAL_KEYS, TEST_WEB_ORIGIN, testCredentialKey, uniquePhone } from '../helpers.js';
 import {
   createHarness,
   reauthToken,
@@ -128,7 +128,7 @@ beforeEach(async () => {
   inactive = trackedAccount({ bankName: 'BIDV', bankBin: '970418', status: 'inactive' });
   fake.merchant(MAIN.clientId).accounts = [mb, vietin, inactive];
   fake.merchant(OTHER.clientId).accounts = [trackedAccount({ bankName: 'Vietcombank', bankBin: '970436' })];
-  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'CLB Cờ Vua' }).expect(201)).body
+  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: 'CLB Cờ Vua' }).expect(201)).body
     .id as string;
   await h.db.orm.execute(
     sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,
@@ -732,7 +732,7 @@ describe('nhiều tài khoản: thêm, hủy liên kết, đặt mặc định',
     }
 
     // Tài khoản của một BTC khác (cùng Owner): không hủy, không đặt mặc định được qua BTC này.
-    const otherOrg = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'CLB Khác' }).expect(201))
+    const otherOrg = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: 'CLB Khác' }).expect(201))
       .body.id as string;
     expectOk(await tracked(h.http.post(`${base(otherOrg)}/credential`).set('cookie', owner.cookie).send(OTHER)));
     const otherVa = String(fake.merchant(OTHER.clientId).accounts[0]!.vaAccountNumber);
@@ -971,7 +971,7 @@ describe('xác nhận lại và email cảnh báo (Story 2.13-a)', () => {
 
   it('Owner BTC khác: thiếu xác nhận → REAUTH_REQUIRED {method: email_otp}; lần xác nhận của tài khoản khác không dùng được; của chính mình → hủy được', async () => {
     const otherOwner = await signUp(h);
-    const org = (await h.http.post('/v1/orgs').set('cookie', otherOwner.cookie).send({ name: 'CLB khác' }).expect(201))
+    const org = (await h.http.post('/v1/orgs').set('cookie', otherOwner.cookie).send({ contactPhone: uniquePhone(), name: 'CLB khác' }).expect(201))
       .body.id as string;
     expectOk(await tracked(h.http.post(`${base(org)}/credential`).set('cookie', otherOwner.cookie).send(MAIN)));
     const account = PayoutAccount.parse(

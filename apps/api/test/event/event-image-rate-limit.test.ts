@@ -14,6 +14,7 @@ import {
   EVENT_IMAGE_PRESIGN_LIMITED,
 } from '../../src/modules/event/event-image-rate-limit.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
+import { uniquePhone } from '../helpers.js';
 
 /*
  * Story 4.7-d: giới hạn presign ảnh Sự kiện (`POST /v1/orgs/:orgId/event-images`) theo BTC (`perOrganization`) và theo
@@ -37,7 +38,7 @@ afterAll(async () => {
 });
 
 async function newOrg(owner: User): Promise<string> {
-  const res = await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'BTC ảnh' }).expect(201);
+  const res = await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: 'BTC ảnh' }).expect(201);
   return res.body.id as string;
 }
 

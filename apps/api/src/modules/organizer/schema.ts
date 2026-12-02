@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { bigint, boolean, check, index, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { bigint, boolean, check, index, pgTable, text, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { createdAt, id, timestamptz } from '../../platform/db/index.js';
 import { users } from '../identity/schema.js';
 
@@ -11,6 +11,16 @@ export const organizations = pgTable(
     name: text('name').notNull(),
     contactPhone: text('contact_phone'),
     contactEmail: text('contact_email'),
+    contactAddress: text('contact_address'),
+    /** Merchant con của BTC dưới Master Merchant; `null` khi chưa mở. */
+    tingeeMerchantId: bigint('tingee_merchant_id', { mode: 'number' }),
+    /** `none` chưa mở; `ready` đã có merchant con; `conflict` SĐT đã dính merchant khác, chưa dùng được. */
+    tingeeMerchantState: text('tingee_merchant_state', { enum: ['none', 'ready', 'conflict'] })
+      .notNull()
+      .default('none'),
+    tingeeMerchantConflictSince: timestamptz('tingee_merchant_conflict_since'),
+    tingeeShopId: bigint('tingee_shop_id', { mode: 'number' }),
+    tingeeLegacyVerified: boolean('tingee_legacy_verified').notNull().default(false),
     /**
      * Khóa định tuyến IPN của BTC (AD-7): URL IPN là `{API_PUBLIC_URL}/v1/payments/tingee/ipn/{ipnKey}`. Chuỗi ngẫu
      * nhiên 128 bit (base64url), không phải secret. Sinh khi BTC lưu credential Tingee lần đầu và không đổi khi đổi key
@@ -69,6 +79,12 @@ export const organizations = pgTable(
   },
   (t) => [
     uniqueIndex('organizations_tingee_ipn_key_key').on(t.tingeeIpnKey),
+    unique('organizations_tingee_merchant_id_key').on(t.tingeeMerchantId),
+    check('organizations_tingee_merchant_state_check', sql`${t.tingeeMerchantState} IN ('none', 'ready', 'conflict')`),
+    // Một SĐT chỉ thuộc một BTC đã có merchant con (`ready`).
+    uniqueIndex('organizations_ready_contact_phone_key')
+      .on(t.contactPhone)
+      .where(sql`${t.tingeeMerchantState} = 'ready'`),
     check('organizations_payment_service_status_check', sql`${t.paymentServiceStatus} IN ('active', 'suspended')`),
     // Lý do và mốc bắt đầu có đúng khi `suspended`.
     check(
@@ -213,7 +229,6 @@ export const payoutAccounts = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
     tingeeCredentialId: uuid('tingee_credential_id')
-      .notNull()
       .references(() => tingeeCredentials.id),
     /** Số VA Tingee dùng để nhận tiền (`create-link` truyền số này, AD-6). */
     vaAccountNumber: text('va_account_number').notNull(),
@@ -224,6 +239,11 @@ export const payoutAccounts = pgTable(
     accountLast4: text('account_last4').notNull(),
     accountName: text('account_name').notNull(),
     tingeeShopId: bigint('tingee_shop_id', { mode: 'number' }),
+    /** Id số tài khoản của merchant con (Master Merchant). */
+    tingeeAccountNumberId: bigint('tingee_account_number_id', { mode: 'number' }),
+    /** Tài khoản bị Tingee chặn (`blocked_code`); `null` khi dùng được. */
+    blockedAt: timestamptz('blocked_at'),
+    blockedCode: text('blocked_code'),
     createdBy: uuid('created_by')
       .notNull()
       .references(() => users.id),
@@ -242,4 +262,16 @@ export const payoutAccounts = pgTable(
     index('payout_accounts_organization_id_linked_at_idx').on(t.organizationId, t.linkedAt),
     index('payout_accounts_tingee_credential_id_idx').on(t.tingeeCredentialId),
   ],
+);
+
+/** Trạng thái dịch vụ thanh toán cấp nền tảng (Master hết Token...): đúng một dòng (`id = true`). */
+export const platformPaymentState = pgTable(
+  'platform_payment_state',
+  {
+    id: boolean('id').primaryKey().default(true),
+    pausedSince: timestamptz('paused_since'),
+    pausedReason: text('paused_reason'),
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+  },
+  (t) => [check('platform_payment_state_singleton_check', sql`${t.id}`)],
 );

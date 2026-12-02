@@ -22,6 +22,7 @@ export {
   organizationNameOf,
   organizerContactOf,
 } from './organizer.service.js';
+export { assertPhoneFree } from './contact-phone.js';
 // Xóa Admin (Story 6.6): `flows.removeMember` gọi trong cùng transaction với thu hồi CTV và kết nối Google Sheets.
 export { removeAdminMember } from './members.service.js';
 export {

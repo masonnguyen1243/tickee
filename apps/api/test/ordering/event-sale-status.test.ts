@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm';
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
+import { uniquePhone } from '../helpers.js';
 
 /*
  * Story 4.2-c (retro Epic 2 C5): `GET /v1/orgs/:orgId/event-sale-status` trên Postgres thật — lý do bán cấp Sự kiện cho
@@ -25,7 +26,7 @@ beforeAll(async () => {
   owner = await signUp(h);
 });
 beforeEach(async () => {
-  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'CLB Chạy Bộ' }).expect(201)).body
+  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: 'CLB Chạy Bộ' }).expect(201)).body
     .id as string;
 });
 afterEach(() => {
@@ -236,7 +237,7 @@ describe('GET /v1/orgs/:orgId/event-sale-status', () => {
     const event = await eventOnSale([0]);
     const ownerB = await signUp(h);
     // Người gọi là Owner của một BTC khác, không phải thành viên BTC A.
-    await h.http.post('/v1/orgs').set('cookie', ownerB.cookie).send({ name: 'BTC B' }).expect(201);
+    await h.http.post('/v1/orgs').set('cookie', ownerB.cookie).send({ contactPhone: uniquePhone(), name: 'BTC B' }).expect(201);
     const res = await h.http.get(statusPath()).set('cookie', ownerB.cookie).expect(403);
     expect(ErrorResponse.parse(res.body).error.code).toBe('NOT_A_MEMBER');
 
@@ -249,7 +250,7 @@ describe('GET /v1/orgs/:orgId/event-sale-status', () => {
 
   it('không lẫn Sự kiện của BTC khác', async () => {
     const mine = await eventOnSale([0]);
-    const otherOrg = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'BTC khác' }).expect(201))
+    const otherOrg = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: 'BTC khác' }).expect(201))
       .body.id as string;
     const otherEvent = EventDetail.parse(
       (await h.http.post(`/v1/orgs/${otherOrg}/events`).set('cookie', owner.cookie).send(draft).expect(201)).body,

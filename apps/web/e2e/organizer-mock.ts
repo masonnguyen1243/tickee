@@ -267,6 +267,7 @@ export const organization = (overrides: Record<string, unknown> = {}) => ({
     role: 'owner',
     contactPhone: null,
     contactEmail: null,
+    contactAddress: null,
     createdAt: '2026-10-29T01:02:03.000Z',
     ...overrides,
   },

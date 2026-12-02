@@ -33,7 +33,56 @@ test('tạo thành công: gửi tên + liên hệ đã chuẩn hóa, chuyển sa
     name: 'CLB Cờ Vua Quận 3',
     contactPhone: '0901234567',
     contactEmail: null,
+    contactAddress: null,
   });
+});
+
+test('SĐT là bắt buộc, có dòng giải thích và ô địa chỉ tùy chọn; gửi kèm địa chỉ', async ({ page }) => {
+  await mockIdentityApi(page, { 'GET /identity/me': signedIn });
+  const calls = await mockOrganizerApi(page, {
+    'POST /orgs': created,
+    [`GET /orgs/${ORG_ID}`]: () => organization(),
+  });
+  await page.goto('/tao-btc');
+  await expect(page.getByLabel('Số điện thoại')).toBeVisible();
+  await expect(page.getByText('Dùng để mở tài khoản nhận tiền của BTC.')).toBeVisible();
+  await expect(page.getByLabel('Địa chỉ (không bắt buộc)')).toBeVisible();
+
+  await nameInput(page).fill('CLB Cờ Vua Quận 3');
+  await submit(page);
+  await expect(page.getByText('Nhập số điện thoại.')).toBeVisible();
+  await expect(page.getByLabel('Số điện thoại')).toHaveAttribute('aria-invalid', 'true');
+  expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+
+  await page.getByLabel('Số điện thoại').fill('+84 901 234 567');
+  await page.getByLabel('Địa chỉ (không bắt buộc)').fill('  12 Lê Lợi, Quận 1 ');
+  await submit(page);
+  await page.waitForURL(`**/btc/${ORG_ID}`);
+  expect(calls.find((c) => c.method === 'POST')?.body).toMatchObject({
+    contactPhone: '0901234567',
+    contactAddress: '12 Lê Lợi, Quận 1',
+  });
+});
+
+test('409 CONTACT_PHONE_IN_USE: lỗi tại ô SĐT, giữ dữ liệu, sửa số rồi gửi lại được', async ({ page }) => {
+  let attempts = 0;
+  await mockIdentityApi(page, { 'GET /identity/me': signedIn });
+  await mockOrganizerApi(page, {
+    'POST /orgs': () => (++attempts === 1 ? apiError(409, 'CONTACT_PHONE_IN_USE') : created()),
+    [`GET /orgs/${ORG_ID}`]: () => organization(),
+  });
+  await page.goto('/tao-btc');
+  await nameInput(page).fill('CLB Cờ Vua Quận 3');
+  await page.getByLabel('Số điện thoại').fill('0901234567');
+  await submit(page);
+  await expect(page.getByText('Số điện thoại này đã được một BTC khác dùng.')).toBeVisible();
+  await expect(page.getByLabel('Số điện thoại')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByLabel('Số điện thoại')).toHaveValue('0901234567');
+  await expect(page.getByText('Chưa tạo được BTC')).toHaveCount(0);
+
+  await page.getByLabel('Số điện thoại').fill('0912345678');
+  await submit(page);
+  await page.waitForURL(`**/btc/${ORG_ID}`);
 });
 
 test('tên trống hoặc quá dài: lỗi tại ô, không gọi api, giữ dữ liệu', async ({ page }) => {
@@ -64,7 +113,7 @@ test('liên hệ sai định dạng: lỗi tại ô; lỗi VALIDATION_FAILED t�
   await submit(page);
   await expect(page.getByText(/Số điện thoại chưa đúng/)).toBeVisible();
 
-  await page.getByLabel('Số điện thoại').fill('');
+  await page.getByLabel('Số điện thoại').fill('0901234567');
   await page.getByLabel('Email liên hệ').fill('a@b.vn');
   await submit(page);
   await expect(page.getByText('Email chưa đúng định dạng.')).toBeVisible();
@@ -80,6 +129,7 @@ test('api 5xx: lỗi tại chỗ + "Thử lại" giữ tên đã nhập, thử l
   });
   await page.goto('/tao-btc');
   await nameInput(page).fill('CLB Cờ Vua Quận 3');
+  await page.getByLabel('Số điện thoại').fill('0901234567');
   await submit(page);
   await expect(page.getByText('Chưa tạo được BTC')).toBeVisible();
   await expect(nameInput(page)).toHaveValue('CLB Cờ Vua Quận 3');
@@ -103,6 +153,7 @@ test('401 lúc gửi form → đăng nhập kèm returnTo=/tao-btc', async ({ pa
   await mockOrganizerApi(page, { 'POST /orgs': unauthenticated });
   await page.goto('/tao-btc');
   await nameInput(page).fill('CLB Cờ Vua Quận 3');
+  await page.getByLabel('Số điện thoại').fill('0901234567');
   await submit(page);
   await page.waitForURL('**/dang-nhap?returnTo=%2Ftao-btc');
 });
@@ -129,6 +180,7 @@ test('tạo xong: menu tài khoản có "Dashboard BTC" trỏ BTC mới mà khô
   await page.keyboard.press('Escape');
 
   await nameInput(page).fill('CLB Cờ Vua Quận 3');
+  await page.getByLabel('Số điện thoại').fill('0901234567');
   await submit(page);
   await page.waitForURL(`**/btc/${ORG_ID}`);
   await accountMenu();
@@ -208,7 +260,7 @@ test('320px không cuộn ngang: tạo BTC (cả khi có lỗi) và trang đích
   await submit(page);
   await expect(page.getByText('Nhập tên BTC.')).toBeVisible();
   await nameInput(page).fill('BTC');
-  await page.getByLabel('Số điện thoại').fill('');
+  await page.getByLabel('Số điện thoại').fill('0901234567');
   await submit(page);
   await expect(page.getByText('Chưa tạo được BTC')).toBeVisible();
   expect(await overflow()).toBeLessThanOrEqual(0);

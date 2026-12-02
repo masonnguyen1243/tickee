@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { AVAILABILITY_CLOCK, sellability } from '../../src/modules/ordering/index.js';
 import { linkBlockOf } from '../../src/modules/ordering/sellability.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
+import { uniquePhone } from '../helpers.js';
 
 /*
  * Story 2.11-a: `ordering.sellability` qua `GET /v1/events/:slug/availability` trên Postgres thật. Mỗi test dùng một
@@ -30,7 +31,7 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
   clockOffset = 0;
-  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'CLB Chạy Bộ' }).expect(201)).body
+  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: 'CLB Chạy Bộ' }).expect(201)).body
     .id as string;
 });
 afterAll(async () => {

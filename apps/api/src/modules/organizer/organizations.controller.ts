@@ -1,7 +1,8 @@
-import { Body, Controller, Get, HttpCode, Inject, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Post, Put, Req } from '@nestjs/common';
 import {
   CreateOrganizationRequest,
   Permission,
+  SetContactPhoneRequest,
   type CreatedOrganization,
   type Organization,
 } from '@tickee/contracts';
@@ -29,5 +30,12 @@ export class OrganizationsController {
   @RequirePermission(Permission.ORG_READ)
   get(@Access() ctx: AccessContext): Promise<Organization> {
     return this.organizer.getOrganization(ctx);
+  }
+
+  /** Đổi SĐT liên hệ của BTC (Owner). */
+  @Put(':orgId/contact-phone')
+  @RequirePermission(Permission.PAYOUT_ACCOUNT_MANAGE)
+  setContactPhone(@Access() ctx: AccessContext, @Body() body: unknown): Promise<Organization> {
+    return this.organizer.setContactPhone(ctx, parseRequest(SetContactPhoneRequest, body));
   }
 }

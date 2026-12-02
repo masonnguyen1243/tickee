@@ -6,14 +6,16 @@ import {
   type CreateOrganizationRequest,
   type Membership,
   type Organization,
+  type SetContactPhoneRequest,
 } from '@tickee/contracts';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { orgScope, type AccessContext } from '../../platform/access/index.js';
 import { audit } from '../../platform/audit/index.js';
-import { DATABASE, type Database, type DbExecutor, type Tx } from '../../platform/db/index.js';
+import { DATABASE, uniqueViolation, type Database, type DbExecutor, type Tx } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
 import { userContacts } from '../identity/index.js';
+import { assertPhoneFree, contactPhoneInUse, READY_PHONE_KEY } from './contact-phone.js';
 import { members, organizations } from './schema.js';
 
 /** Read model cho mô-đun khác (vd. trang Sự kiện công khai): tên BTC trong `scope`; `null` nếu BTC không còn. */
@@ -138,22 +140,67 @@ export class OrganizerService {
    * Audit chỉ ghi tên trường `name` (không giá trị; kênh liên hệ không bao giờ vào audit).
    */
   async createOrganization(userId: string, input: CreateOrganizationInput): Promise<CreatedOrganization> {
-    return this.db.transaction(async (tx) => {
-      const [org] = await tx
-        .insert(organizations)
-        .values({ name: input.name, contactPhone: input.contactPhone, contactEmail: input.contactEmail })
-        .returning({ id: organizations.id, name: organizations.name });
-      if (!org) throw new Error('INSERT organizations không trả về dòng nào');
-      await tx.insert(members).values({ organizationId: org.id, userId, role: Role.OWNER });
-      await audit.record(tx, {
-        actorUserId: userId,
-        organizationId: org.id,
-        action: 'organization.created',
-        target: { type: 'organization', id: org.id },
-        changedFields: ['name'],
+    try {
+      return await this.db.transaction(async (tx) => {
+        await assertPhoneFree(tx, { phone: input.contactPhone });
+        const [org] = await tx
+          .insert(organizations)
+          .values({
+            name: input.name,
+            contactPhone: input.contactPhone,
+            contactEmail: input.contactEmail,
+            contactAddress: input.contactAddress,
+          })
+          .returning({ id: organizations.id, name: organizations.name });
+        if (!org) throw new Error('INSERT organizations không trả về dòng nào');
+        await tx.insert(members).values({ organizationId: org.id, userId, role: Role.OWNER });
+        await audit.record(tx, {
+          actorUserId: userId,
+          organizationId: org.id,
+          action: 'organization.created',
+          target: { type: 'organization', id: org.id },
+          changedFields: ['name'],
+        });
+        return { id: org.id, name: org.name, role: Role.OWNER };
       });
-      return { id: org.id, name: org.name, role: Role.OWNER };
-    });
+    } catch (err) {
+      if (uniqueViolation(err) === READY_PHONE_KEY) throw contactPhoneInUse();
+      throw err;
+    }
+  }
+
+  /**
+   * Đổi SĐT liên hệ (Owner). Cùng số → trả nguyên trạng, không audit. Audit chỉ ghi tên trường, không bao giờ ghi số.
+   */
+  async setContactPhone(ctx: AccessContext, input: SetContactPhoneRequest): Promise<Organization> {
+    const phone = input.contactPhone;
+    try {
+      await this.db.transaction(async (tx) => {
+        const [current] = await tx
+          .select({ contactPhone: organizations.contactPhone })
+          .from(organizations)
+          .where(orgScope(ctx)({ organizationId: organizations.id }))
+          .for('update');
+        if (!current) throw new AppError(ErrorCode.NOT_A_MEMBER, 'Bạn không phải thành viên của BTC này.');
+        if (current.contactPhone === phone) return;
+        await assertPhoneFree(tx, { phone, exceptOrganizationId: ctx.organizationId });
+        await tx
+          .update(organizations)
+          .set({ contactPhone: phone })
+          .where(orgScope(ctx)({ organizationId: organizations.id }));
+        await audit.record(tx, {
+          actorUserId: ctx.userId,
+          organizationId: ctx.organizationId,
+          action: 'organization.contact_phone_changed',
+          target: { type: 'organization', id: ctx.organizationId },
+          changedFields: ['contact_phone'],
+        });
+      });
+    } catch (err) {
+      if (uniqueViolation(err) === READY_PHONE_KEY) throw contactPhoneInUse();
+      throw err;
+    }
+    return this.getOrganization(ctx);
   }
 
   async getOrganization(ctx: AccessContext): Promise<Organization> {
@@ -163,6 +210,7 @@ export class OrganizerService {
         name: organizations.name,
         contactPhone: organizations.contactPhone,
         contactEmail: organizations.contactEmail,
+        contactAddress: organizations.contactAddress,
         createdAt: organizations.createdAt,
       })
       .from(organizations)

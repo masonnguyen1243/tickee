@@ -5,6 +5,7 @@ import { PII_COLUMNS, PII_KEYS } from '../src/pii.js';
 import {
   AcceptedInvitation,
   CreateOrganizationRequest,
+  SetContactPhoneRequest,
   InvitationTokenRequest,
   InviteAdminRequest,
   maskEmail,
@@ -54,28 +55,51 @@ describe('ma trận quyền FR-4', () => {
 });
 
 describe('CreateOrganizationRequest', () => {
-  it('tên được trim; bỏ trống cả hai ô liên hệ vẫn hợp lệ', () => {
-    expect(CreateOrganizationRequest.parse({ name: '  CLB Cờ Vua  ' })).toEqual({
+  const phone = { contactPhone: '0901234567' };
+
+  it('tên được trim; bỏ trống email và địa chỉ vẫn hợp lệ', () => {
+    expect(CreateOrganizationRequest.parse({ name: '  CLB Cờ Vua  ', ...phone })).toEqual({
       name: 'CLB Cờ Vua',
-      contactPhone: null,
+      contactPhone: '0901234567',
       contactEmail: null,
+      contactAddress: null,
     });
-    expect(CreateOrganizationRequest.parse({ name: 'A', contactPhone: '', contactEmail: '   ' })).toMatchObject({
-      contactPhone: null,
+    expect(CreateOrganizationRequest.parse({ name: 'A', ...phone, contactEmail: '   ', contactAddress: '  ' })).toMatchObject({
       contactEmail: null,
+      contactAddress: null,
     });
-    expect(CreateOrganizationRequest.parse({ name: 'A', contactPhone: null, contactEmail: null })).toMatchObject({
-      contactPhone: null,
+    expect(CreateOrganizationRequest.parse({ name: 'A', ...phone, contactEmail: null, contactAddress: null })).toMatchObject({
       contactEmail: null,
+      contactAddress: null,
     });
+  });
+
+  it.each([undefined, null, '', '   '])('thiếu SĐT (%j) bị từ chối tại contactPhone', (contactPhone) => {
+    const result = CreateOrganizationRequest.safeParse({ name: 'A', contactPhone });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]?.path).toEqual(['contactPhone']);
+  });
+
+  it('địa chỉ được trim, tối đa 500 ký tự', () => {
+    expect(CreateOrganizationRequest.parse({ name: 'A', ...phone, contactAddress: ' 12 Lê Lợi ' }).contactAddress).toBe('12 Lê Lợi');
+    expect(CreateOrganizationRequest.safeParse({ name: 'A', ...phone, contactAddress: 'a'.repeat(500) }).success).toBe(true);
+    const result = CreateOrganizationRequest.safeParse({ name: 'A', ...phone, contactAddress: 'a'.repeat(501) });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]?.path).toEqual(['contactAddress']);
+  });
+
+  it('SetContactPhoneRequest chuẩn hóa SĐT và từ chối số sai', () => {
+    expect(SetContactPhoneRequest.parse({ contactPhone: '+84 901 234 567' })).toEqual({ contactPhone: '0901234567' });
+    expect(SetContactPhoneRequest.safeParse({ contactPhone: '123' }).success).toBe(false);
+    expect(SetContactPhoneRequest.safeParse({}).success).toBe(false);
   });
 
   it.each(['', '   ', 'a'.repeat(101)])('tên "%s" bị từ chối', (name) => {
-    expect(CreateOrganizationRequest.safeParse({ name }).success).toBe(false);
+    expect(CreateOrganizationRequest.safeParse({ name, ...phone }).success).toBe(false);
   });
 
   it('tên 100 ký tự sau trim hợp lệ', () => {
-    expect(CreateOrganizationRequest.safeParse({ name: ` ${'a'.repeat(100)} ` }).success).toBe(true);
+    expect(CreateOrganizationRequest.safeParse({ name: ` ${'a'.repeat(100)} `, ...phone }).success).toBe(true);
   });
 
   it.each([
@@ -99,8 +123,8 @@ describe('CreateOrganizationRequest', () => {
   );
 
   it('email liên hệ chuẩn hóa; email hỏng bị từ chối tại đúng trường', () => {
-    expect(CreateOrganizationRequest.parse({ name: 'A', contactEmail: ' LH@Vidu.VN ' }).contactEmail).toBe('lh@vidu.vn');
-    const result = CreateOrganizationRequest.safeParse({ name: 'A', contactEmail: 'khong-phai-email' });
+    expect(CreateOrganizationRequest.parse({ name: 'A', ...phone, contactEmail: ' LH@Vidu.VN ' }).contactEmail).toBe('lh@vidu.vn');
+    const result = CreateOrganizationRequest.safeParse({ name: 'A', ...phone, contactEmail: 'khong-phai-email' });
     expect(result.success).toBe(false);
     expect(result.error?.issues[0]?.path).toEqual(['contactEmail']);
   });

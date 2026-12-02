@@ -8,6 +8,7 @@ import { audit } from '../../src/platform/audit/index.js';
 import { BOSS, DEAD_LETTER_SUFFIX } from '../../src/platform/jobs/index.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { signUpPlatformAdmin } from './platform-admin.js';
+import { uniquePhone } from '../helpers.js';
 
 /*
  * Story 4.6-d: dead-letter của pg-boss ở `/v1/admin/*` trên Postgres thật. Mỗi dòng của I/O Matrix (trừ danh sách rỗng:
@@ -134,7 +135,7 @@ describe('ai được vào (như mọi route /v1/admin/*)', () => {
 
     const plain = await signUp(h);
     const owner = await signUp(h);
-    await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'CLB Dead-letter' }).expect(201);
+    await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: 'CLB Dead-letter' }).expect(201);
     for (const user of [plain, owner]) {
       expectError(await list(user.cookie), 403, 'FORBIDDEN_ROLE');
       expectError(await requeue(job.id, user.cookie), 403, 'FORBIDDEN_ROLE');

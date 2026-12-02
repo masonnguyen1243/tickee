@@ -11,7 +11,7 @@ import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Database } from '../../src/platform/db/index.js';
 import { runMigrations } from '../../src/roles/migrate.js';
-import { databaseUrl, migrationDatabaseUrl } from '../helpers.js';
+import { databaseUrl, migrationDatabaseUrl, uniquePhone } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 
 let h: Harness;
@@ -24,7 +24,20 @@ afterAll(async () => {
 });
 
 const errorOf = (body: unknown) => ErrorResponse.parse(body).error;
-const create = (cookie: string, body: unknown) => h.http.post('/v1/orgs').set('cookie', cookie).send(body as object);
+/** Gửi kèm một SĐT duy nhất khi test không nêu `contactPhone` (SĐT bắt buộc); test nêu thì giữ nguyên. */
+const create = (cookie: string, body: Record<string, unknown>) =>
+  h.http
+    .post('/v1/orgs')
+    .set('cookie', cookie)
+    .send({ contactPhone: uniquePhone(), ...body });
+/** Gửi đúng body, không thêm gì. */
+const createRaw = (cookie: string, body: unknown) => h.http.post('/v1/orgs').set('cookie', cookie).send(body as object);
+const insertOrg = async (state: 'none' | 'ready' | 'conflict', phone: string) =>
+  (
+    await h.db.orm.execute<{ id: string }>(
+      sql`INSERT INTO organizations (name, contact_phone, tingee_merchant_state) VALUES (${`BTC ${state}`}, ${phone}, ${state}) RETURNING id`,
+    )
+  ).rows[0]!.id;
 
 async function rowsFor(userId: string) {
   const members = await h.db.orm.execute<{ organization_id: string; role: string }>(
@@ -72,11 +85,75 @@ describe('POST /v1/orgs — tạo BTC', () => {
     for (const value of ['0901234567', phone, contactEmail]) expect(h.logs.text).not.toContain(value);
   });
 
-  it('bỏ trống cả hai ô liên hệ vẫn hợp lệ → lưu null', async () => {
+  it('bỏ trống email và địa chỉ vẫn hợp lệ → lưu null; SĐT vẫn được lưu', async () => {
     const user = await signUp(h);
-    const res = await create(user.cookie, { name: 'BTC không liên hệ', contactPhone: '', contactEmail: '' }).expect(201);
+    const res = await create(user.cookie, {
+      name: 'BTC không liên hệ',
+      contactPhone: '0901234567',
+      contactEmail: '',
+      contactAddress: '  ',
+    }).expect(201);
     const org = await h.http.get(`/v1/orgs/${res.body.id}`).set('cookie', user.cookie).expect(200);
-    expect(Organization.parse(org.body)).toMatchObject({ contactPhone: null, contactEmail: null });
+    expect(Organization.parse(org.body)).toMatchObject({
+      contactPhone: '0901234567',
+      contactEmail: null,
+      contactAddress: null,
+    });
+  });
+
+  it('địa chỉ được lưu sau trim; > 500 ký tự → 400 tại contactAddress', async () => {
+    const user = await signUp(h);
+    const res = await create(user.cookie, { name: 'BTC có địa chỉ', contactAddress: '  12 Lê Lợi, Quận 1  ' }).expect(201);
+    const org = await h.http.get(`/v1/orgs/${res.body.id}`).set('cookie', user.cookie).expect(200);
+    expect(Organization.parse(org.body).contactAddress).toBe('12 Lê Lợi, Quận 1');
+    const bad = await create(user.cookie, { name: 'BTC địa chỉ dài', contactAddress: 'a'.repeat(501) });
+    expect(bad.status).toBe(400);
+    expect((errorOf(bad.body).details as { issues: { path: string }[] }).issues.map((i) => i.path)).toContain('contactAddress');
+  });
+
+  it('thiếu hoặc rỗng SĐT → 400 VALIDATION_FAILED tại contactPhone, không tạo BTC', async () => {
+    const user = await signUp(h);
+    for (const body of [{ name: 'BTC thiếu số' }, { name: 'BTC số rỗng', contactPhone: '' }]) {
+      const res = await createRaw(user.cookie, body);
+      expect(res.status).toBe(400);
+      const error = errorOf(res.body);
+      expect(error.code).toBe('VALIDATION_FAILED');
+      expect((error.details as { issues: { path: string }[] }).issues.map((i) => i.path)).toContain('contactPhone');
+    }
+    expect((await rowsFor(user.userId)).members).toEqual([]);
+  });
+
+  it('+84901234567 được lưu thành 0901234567', async () => {
+    const user = await signUp(h);
+    const res = await create(user.cookie, { name: 'BTC +84', contactPhone: '+84901234567' }).expect(201);
+    const org = await h.db.orm.execute<{ contact_phone: string }>(
+      sql`SELECT contact_phone FROM organizations WHERE id = ${res.body.id}`,
+    );
+    expect(org.rows).toEqual([{ contact_phone: '0901234567' }]);
+  });
+
+  it('BTC khác đang ready với cùng số (cả hai dạng) → 409 CONTACT_PHONE_IN_USE, không tạo BTC', async () => {
+    const user = await signUp(h);
+    const phone = uniquePhone();
+    await insertOrg('ready', phone);
+    for (const sent of [phone, `+84${phone.slice(1)}`]) {
+      const res = await create(user.cookie, { name: 'BTC trùng số', contactPhone: sent });
+      expect(res.status).toBe(409);
+      expect(errorOf(res.body).code).toBe('CONTACT_PHONE_IN_USE');
+    }
+    const { members, audits } = await rowsFor(user.userId);
+    expect(members).toEqual([]);
+    expect(audits).toEqual([]);
+  });
+
+  it('BTC kia đang conflict hoặc none với cùng số → vẫn tạo được', async () => {
+    const user = await signUp(h);
+    const a = uniquePhone();
+    const b = uniquePhone();
+    await insertOrg('conflict', a);
+    await insertOrg('none', b);
+    await create(user.cookie, { name: 'BTC số conflict', contactPhone: a }).expect(201);
+    await create(user.cookie, { name: 'BTC số none', contactPhone: b }).expect(201);
   });
 
   it('đã là Owner ở BTC X vẫn tạo được BTC mới, thành Owner BTC mới', async () => {
@@ -127,7 +204,7 @@ describe('POST /v1/orgs — tạo BTC', () => {
   });
 
   it('chưa đăng nhập → 401 UNAUTHENTICATED', async () => {
-    const res = await h.http.post('/v1/orgs').send({ name: 'BTC' });
+    const res = await h.http.post('/v1/orgs').send({ name: 'BTC', contactPhone: uniquePhone() });
     expect(res.status).toBe(401);
     expect(errorOf(res.body).code).toBe('UNAUTHENTICATED');
   });
@@ -163,6 +240,7 @@ describe('GET /v1/me/memberships và GET /v1/orgs/:orgId', () => {
       role: 'owner',
       contactPhone: '0901234567',
       contactEmail: 'lh@vidu.vn',
+      contactAddress: null,
       createdAt: res.body.createdAt,
     });
   });

@@ -3,7 +3,7 @@ import { BuyerOrderView, EventDetail, FormQuestion, IDEMPOTENCY_KEY_HEADER, Tick
 import { sql } from 'drizzle-orm';
 import { CreateLinkError, TINGEE_CLIENT, type TingeeClient, type TingeeCredential } from '../../src/modules/tingee/index.js';
 import { parseCredentialKeys, SecretBox } from '../../src/platform/crypto/index.js';
-import { TEST_CREDENTIAL_KEYS } from '../helpers.js';
+import { TEST_CREDENTIAL_KEYS, uniquePhone } from '../helpers.js';
 import { signUp, type Harness } from '../identity/harness.js';
 
 /*
@@ -101,7 +101,7 @@ export async function paidReadyOrg(
     await h.http
       .post('/v1/orgs')
       .set('cookie', owner.cookie)
-      .send({ name: options.name ?? 'CLB ABC' })
+      .send({ name: options.name ?? 'CLB ABC', contactPhone: uniquePhone() })
       .expect(201)
   ).body.id as string;
   const org = { h, owner, orgId };

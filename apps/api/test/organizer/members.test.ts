@@ -24,7 +24,7 @@ import { sendAdminInvitation } from '../../src/modules/organizer/invitation-jobs
 import { Database } from '../../src/platform/db/index.js';
 import { BOSS } from '../../src/platform/jobs/index.js';
 import { REALTIME_CHANNEL } from '../../src/platform/realtime/index.js';
-import { databaseUrl, migrationDatabaseUrl, TEST_WEB_ORIGIN } from '../helpers.js';
+import { databaseUrl, migrationDatabaseUrl, TEST_WEB_ORIGIN, uniquePhone } from '../helpers.js';
 import {
   createHarness,
   newEmail,
@@ -70,7 +70,7 @@ function expectError(res: Response, status: number, code: string) {
 }
 
 async function createOrg(cookie: string, name = 'BTC kiểm thành viên'): Promise<string> {
-  return (await h.http.post('/v1/orgs').set('cookie', cookie).send({ name }).expect(201)).body.id as string;
+  return (await h.http.post('/v1/orgs').set('cookie', cookie).send({ name, contactPhone: uniquePhone() }).expect(201)).body.id as string;
 }
 
 const invite = (cookie: string, email: unknown, org = orgId) =>

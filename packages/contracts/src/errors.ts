@@ -86,6 +86,8 @@ export const ErrorCode = {
    * đã bị xóa hoặc không còn dùng được. Không tự thử lại; vận hành cần xem lại liên kết merchant của BTC.
    */
   MERCHANT_NOT_UNDER_MASTER: 'MERCHANT_NOT_UNDER_MASTER',
+  /** Số điện thoại liên hệ đã được một BTC khác (đã có tài khoản nhận tiền) dùng; BTC chọn số khác. */
+  CONTACT_PHONE_IN_USE: 'CONTACT_PHONE_IN_USE',
   /**
    * Tingee từ chối tài khoản nhận tiền (VA) của BTC: VA chưa được cho phép nhận thanh toán trên Cổng thanh toán, hoặc
    * VA không còn dùng được (Story 3.4). BTC kiểm lại cấu hình trên portal Tingee.

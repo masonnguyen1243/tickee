@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RequirePermission } from '../../src/platform/access/index.js';
 import { createHarness, newEmail, sessionCookie, signUp, type Harness } from '../identity/harness.js';
 import { EventsTestController, OwnerOnlyTestController } from './test-controllers.js';
+import { uniquePhone } from '../helpers.js';
 
 /** Cấu hình sai: `@RequirePermission` trên route không có `:orgId`. */
 @Controller('test-missing-org-param')
@@ -30,7 +31,7 @@ beforeAll(async () => {
   owner = await signUp(h);
   admin = await signUp(h);
   outsider = await signUp(h);
-  const res = await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'BTC kiểm guard' }).expect(201);
+  const res = await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: 'BTC kiểm guard' }).expect(201);
   orgId = res.body.id as string;
   // Story 2.4 mới có luồng mời Admin: chèn trực tiếp.
   await h.db.orm.execute(

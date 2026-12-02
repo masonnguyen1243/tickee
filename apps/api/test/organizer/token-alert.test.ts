@@ -40,7 +40,7 @@ import { EMAIL_TRANSPORT } from '../../src/platform/email/index.js';
 import { BOSS } from '../../src/platform/jobs/index.js';
 import { REALTIME_CHANNEL } from '../../src/platform/realtime/index.js';
 import { WorkerModule } from '../../src/worker.module.js';
-import { apiConfig, databaseUrl, TEST_WEB_ORIGIN, workerConfig } from '../helpers.js';
+import { apiConfig, databaseUrl, TEST_WEB_ORIGIN, workerConfig, uniquePhone } from '../helpers.js';
 import { createHarness, FakeEmailTransport, signUp, type Harness } from '../identity/harness.js';
 import { linkPayoutAccount, resetPaymentService, type Org, type User } from '../ordering/order-fixtures.js';
 import { fakeAccount, startTingeeFake, TOKEN_BALANCE_PATH, type TingeeFake } from '../tingee-fake/server.js';
@@ -162,7 +162,7 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
  */
 async function newOrg(credential: TingeeCredential | null = MAIN, name = 'CLB Bơi lội'): Promise<TestOrg> {
   const owner = await signUp(h);
-  const orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name }).expect(201)).body.id as string;
+  const orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name, contactPhone: uniquePhone() }).expect(201)).body.id as string;
   created.push(orgId);
   const org = { h, owner, orgId };
   if (credential) await linkPayoutAccount(org, credential, payout);

@@ -30,13 +30,22 @@ const optionalContact = <S extends z.ZodType<string, string>>(schema: S) =>
     .nullish()
     .transform((v) => v ?? null);
 
-/** `POST /v1/orgs` */
+/** Địa chỉ BTC (tùy chọn): bỏ khoảng trắng hai đầu, tối đa 500 ký tự. */
+export const CONTACT_ADDRESS_MAX = 500;
+export const ContactAddress = z.string().trim().min(1).max(CONTACT_ADDRESS_MAX);
+
+/** `POST /v1/orgs`: SĐT bắt buộc (dùng để mở tài khoản nhận tiền của BTC); email và địa chỉ tùy chọn. */
 export const CreateOrganizationRequest = z.object({
   name: OrganizationName,
-  contactPhone: optionalContact(ContactPhone),
+  contactPhone: ContactPhone,
   contactEmail: optionalContact(ContactEmail),
+  contactAddress: optionalContact(ContactAddress),
 });
 export type CreateOrganizationRequest = z.input<typeof CreateOrganizationRequest>;
+
+/** `PUT /v1/orgs/:orgId/contact-phone` */
+export const SetContactPhoneRequest = z.object({ contactPhone: ContactPhone });
+export type SetContactPhoneRequest = z.input<typeof SetContactPhoneRequest>;
 
 /** Kết quả `POST /v1/orgs` (201): người tạo là Owner. */
 export const CreatedOrganization = z.object({
@@ -53,6 +62,7 @@ export const Organization = z.object({
   role: roleSchema,
   contactPhone: z.string().nullable(),
   contactEmail: z.string().nullable(),
+  contactAddress: z.string().nullable(),
   createdAt: z.iso.datetime(),
 });
 export type Organization = z.infer<typeof Organization>;

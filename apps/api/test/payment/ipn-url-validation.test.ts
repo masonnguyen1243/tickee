@@ -14,6 +14,7 @@ import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { ipnKeyOf, linkPayoutAccount, paidReadyOrg, type Org } from '../ordering/order-fixtures.js';
 import { fakeIpnPayload, signIpn } from '../tingee-fake/server.js';
 import { ACK_TEXT, ipnPath, paymentEventsOf, postIpn, reviewItemsOf } from './ipn-fixtures.js';
+import { uniquePhone } from '../helpers.js';
 
 /*
  * Xác thực URL IPN của Tingee (`webhook-type: url-validation`) trên endpoint IPN thật (harness api, Postgres thật): mỗi
@@ -67,7 +68,7 @@ beforeAll(async () => {
   // Chưa kết nối: `ipnKey` chỉ sinh khi kết nối key, nên đặt thẳng vào DB.
   const owner = await signUp(h);
   const orgId = (
-    await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'CLB Bi-a Quận 5' }).expect(201)
+    await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: 'CLB Bi-a Quận 5' }).expect(201)
   ).body.id as string;
   unconnected = { h, owner, orgId };
   await h.db.orm.execute(sql`

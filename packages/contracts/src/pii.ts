@@ -6,7 +6,7 @@ export const PII_COLUMNS = {
   identity: ['email', 'name', 'ip_address', 'user_agent'],
   // `email`: email người được mời (`organization_invitations.email`).
   // `account_name`, `account_last4`: tên chủ và 4 số cuối tài khoản nhận tiền (`payout_accounts`).
-  organizer: ['contact_phone', 'contact_email', 'email', 'account_name', 'account_last4'],
+  organizer: ['contact_phone', 'contact_email', 'contact_address', 'email', 'account_name', 'account_last4'],
   // Bản chụp Người mua của Đơn (`orders.buyer_*`) và câu trả lời form (`order_answers.answer`).
   // `buyer_gender`, `buyer_age`: khai ở Checkout. `access_token`: mã truy cập Đơn (ai có là xem được Đơn và Vé).
   ordering: ['buyer_name', 'buyer_phone', 'buyer_email', 'buyer_gender', 'buyer_age', 'access_token', 'answer'],

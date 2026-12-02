@@ -18,7 +18,7 @@ import {
 import { EMAIL_TRANSPORT } from '../../src/platform/email/index.js';
 import { BOSS, childJobId, fanOut } from '../../src/platform/jobs/index.js';
 import { WorkerModule } from '../../src/worker.module.js';
-import { workerConfig } from '../helpers.js';
+import { workerConfig, uniquePhone } from '../helpers.js';
 import { createHarness, FakeEmailTransport, reauthToken, signUp, type Harness } from '../identity/harness.js';
 
 /*
@@ -62,7 +62,7 @@ beforeEach(async () => {
   email = new FakeEmailTransport();
   orgSeq += 1;
   orgName = `${ORG_NAME} ${orgSeq}`;
-  orgId = (await h.http.post('/v1/orgs').set('cookie', previous.cookie).send({ name: orgName }).expect(201)).body
+  orgId = (await h.http.post('/v1/orgs').set('cookie', previous.cookie).send({ contactPhone: uniquePhone(), name: orgName }).expect(201)).body
     .id as string;
   for (const admin of [next, other]) {
     await h.db.orm.execute(

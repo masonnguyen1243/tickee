@@ -5,6 +5,8 @@ import { auditEvents } from './schema.js';
 /** Hành động audit: `<đối tượng>.<động từ>`. Story sau thêm vào union này. */
 export type AuditAction =
   | 'organization.created'
+  /** Owner đổi SĐT liên hệ của BTC (`changedFields: ['contact_phone']`, không bao giờ ghi số). */
+  | 'organization.contact_phone_changed'
   /** Owner mời một email làm Admin (đối tượng: lời mời; không ghi email). */
   | 'member.invited'
   /** Lời mời còn treo bị thu hồi: Owner bấm "Thu hồi" hoặc mời lại cùng email. */

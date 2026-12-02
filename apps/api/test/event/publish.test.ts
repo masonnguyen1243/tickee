@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { signUpPlatformAdmin } from '../admin/platform-admin.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
+import { uniquePhone } from '../helpers.js';
 
 /*
  * Story 2.10: điều kiện mở bán (`GET …/publish-readiness`) và mở bán (`POST …/publish`) trên Postgres thật. Mỗi test
@@ -33,7 +34,7 @@ beforeAll(async () => {
   platformAdmin = await signUpPlatformAdmin(h);
 });
 beforeEach(async () => {
-  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'CLB Chạy Bộ' }).expect(201)).body
+  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: 'CLB Chạy Bộ' }).expect(201)).body
     .id as string;
   await h.db.orm.execute(
     sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,
@@ -169,7 +170,7 @@ describe('GET …/publish-readiness', () => {
     await readinessRes(event.id, owner.cookie).expect(200);
     const res = await readinessRes('khong-phai-uuid').expect(404);
     expect(errorOf(res.body).code).toBe('EVENT_NOT_FOUND');
-    const orgB = (await h.http.post('/v1/orgs').set('cookie', ownerB.cookie).send({ name: 'BTC B' }).expect(201)).body
+    const orgB = (await h.http.post('/v1/orgs').set('cookie', ownerB.cookie).send({ contactPhone: uniquePhone(), name: 'BTC B' }).expect(201)).body
       .id as string;
     const eventB = await newEvent(draft, ownerB.cookie, orgB);
     expect(errorOf((await readinessRes(eventB.id).expect(404)).body).code).toBe('EVENT_NOT_FOUND');
@@ -283,7 +284,7 @@ describe('POST …/publish', () => {
   });
 
   it('Sự kiện của BTC khác, id lạ hoặc sai dạng → 404 EVENT_NOT_FOUND, không đổi', async () => {
-    const orgB = (await h.http.post('/v1/orgs').set('cookie', ownerB.cookie).send({ name: 'BTC B' }).expect(201)).body
+    const orgB = (await h.http.post('/v1/orgs').set('cookie', ownerB.cookie).send({ contactPhone: uniquePhone(), name: 'BTC B' }).expect(201)).body
       .id as string;
     const eventB = await newEvent(draft, ownerB.cookie, orgB);
     expect(errorOf((await publish(eventB.id).expect(404)).body).code).toBe('EVENT_NOT_FOUND');

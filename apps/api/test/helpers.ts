@@ -150,3 +150,11 @@ export class LogCapture extends Writable {
     return JSON.stringify(this.lines);
   }
 }
+
+let phoneSeq = 0;
+/** SĐT hợp lệ `0xxxxxxxxx` khác nhau mỗi lần gọi (và giữa các tiến trình test), để tạo BTC không đụng nhau. */
+export const uniquePhone = (): string => {
+  phoneSeq += 1;
+  const base = (process.pid * 1000 + phoneSeq) % 1_000_000_00;
+  return `09${String(base).padStart(8, '0')}`;
+};

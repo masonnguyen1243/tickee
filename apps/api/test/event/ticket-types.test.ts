@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { randomOrderCode } from '../../src/modules/ordering/order-code.js';
 import { BOSS } from '../../src/platform/jobs/index.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
+import { uniquePhone } from '../helpers.js';
 
 /*
  * Story 2.8: Hạng vé và tồn kho trên Postgres thật. Tạo/sửa/xóa đi qua flows (ghi `ticket_types` của `event` và
@@ -34,8 +35,8 @@ beforeAll(async () => {
   owner = await signUp(h);
   admin = await signUp(h);
   ownerB = await signUp(h);
-  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'CLB Chạy Bộ' }).expect(201)).body.id;
-  orgB = (await h.http.post('/v1/orgs').set('cookie', ownerB.cookie).send({ name: 'BTC B' }).expect(201)).body.id;
+  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: 'CLB Chạy Bộ' }).expect(201)).body.id;
+  orgB = (await h.http.post('/v1/orgs').set('cookie', ownerB.cookie).send({ contactPhone: uniquePhone(), name: 'BTC B' }).expect(201)).body.id;
   await h.db.orm.execute(
     sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,
   );
@@ -379,7 +380,7 @@ describe('Sự kiện không còn nháp và trần suất miễn phí (E2-3)', (
   let org: string;
 
   beforeEach(async () => {
-    org = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'BTC E2-3' }).expect(201)).body
+    org = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: 'BTC E2-3' }).expect(201)).body
       .id as string;
   });
 

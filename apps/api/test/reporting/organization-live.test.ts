@@ -4,7 +4,7 @@ import { sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { RealtimeHub, realtime } from '../../src/platform/realtime/index.js';
 import { signUpPlatformAdmin } from '../admin/platform-admin.js';
-import { TEST_WEB_ORIGIN } from '../helpers.js';
+import { TEST_WEB_ORIGIN, uniquePhone } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { resetPaymentService } from '../ordering/order-fixtures.js';
 import { listen, openSse, sleep, type SseClient } from '../platform/sse-client.js';
@@ -26,7 +26,7 @@ let orgB: string;
 const streams: SseClient[] = [];
 
 const createOrg = async (cookie: string, name: string): Promise<string> =>
-  (await h.http.post('/v1/orgs').set('cookie', cookie).send({ name }).expect(201)).body.id as string;
+  (await h.http.post('/v1/orgs').set('cookie', cookie).send({ name, contactPhone: uniquePhone() }).expect(201)).body.id as string;
 
 beforeAll(async () => {
   h = await createHarness();

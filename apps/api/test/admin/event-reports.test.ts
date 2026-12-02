@@ -23,6 +23,7 @@ import {
 } from '../../src/modules/admin/event-reports.service.js';
 import { createHarness, signIn, signUp, newEmail, type Harness } from '../identity/harness.js';
 import { discoverRoutes, ORG_ROUTE } from '../organizer/routes.js';
+import { uniquePhone } from '../helpers.js';
 
 /*
  * Story 7.3: Người mua báo cáo Sự kiện (`POST /v1/events/:slug/reports`). Mỗi dòng của I/O Matrix trên Postgres thật:
@@ -53,7 +54,7 @@ const draft = {
 beforeAll(async () => {
   h = await createHarness({ TRUST_PROXY_HOPS: 1 }, { imports: [DiscoveryModule] });
   owner = await signUp(h);
-  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'BTC bị báo cáo' }).expect(201)).body
+  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: 'BTC bị báo cáo' }).expect(201)).body
     .id as string;
 });
 afterAll(async () => {

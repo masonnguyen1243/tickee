@@ -12,7 +12,7 @@ import { sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Database } from '../../src/platform/db/index.js';
-import { migrationDatabaseUrl } from '../helpers.js';
+import { migrationDatabaseUrl, uniquePhone } from '../helpers.js';
 import { createHarness, newEmail, signIn, signUp, type Harness } from '../identity/harness.js';
 
 /*
@@ -44,7 +44,7 @@ beforeAll(async () => {
   admin = await signUp(h);
 });
 beforeEach(async () => {
-  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: ORG_NAME }).expect(201)).body.id as string;
+  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: ORG_NAME }).expect(201)).body.id as string;
   await h.db.orm.execute(
     sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,
   );

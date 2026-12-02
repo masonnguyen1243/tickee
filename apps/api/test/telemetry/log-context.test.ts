@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { defineQueue, JOB_COMPLETED, registerQueueWorker } from '../../src/platform/jobs/index.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
+import { uniquePhone } from '../helpers.js';
 
 /*
  * Story 4.6-a, ngữ cảnh log (telemetry tắt, như mọi test khác): sau `PermissionGuard`, mọi log còn lại của request BTC
@@ -25,7 +26,7 @@ afterAll(async () => {
 describe('log của request BTC', () => {
   it('Owner gọi route BTC → dòng kết thúc request có requestId và organizationId; không có traceId', async () => {
     const owner = await signUp(h);
-    const orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'CLB Log' }).expect(201)).body
+    const orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: 'CLB Log' }).expect(201)).body
       .id as string;
     const requestId = `req-org-${randomUUID()}`;
     await h.http.get(`/v1/orgs/${orgId}/notices`).set('cookie', owner.cookie).set('x-request-id', requestId).expect(200);
@@ -38,7 +39,7 @@ describe('log của request BTC', () => {
   it('không là thành viên (403) → không gắn organizationId', async () => {
     const owner = await signUp(h);
     const other = await signUp(h);
-    const orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'CLB Khác' }).expect(201)).body
+    const orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: 'CLB Khác' }).expect(201)).body
       .id as string;
     const requestId = `req-org-${randomUUID()}`;
     await h.http.get(`/v1/orgs/${orgId}/notices`).set('cookie', other.cookie).set('x-request-id', requestId).expect(403);
@@ -51,7 +52,7 @@ describe('log của request BTC', () => {
     const owner = await signUp(h);
     const ctv = await signUp(h);
     const other = await signUp(h);
-    const orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'CLB Soát vé' }).expect(201))
+    const orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: 'CLB Soát vé' }).expect(201))
       .body.id as string;
     const eventId = (
       await h.http

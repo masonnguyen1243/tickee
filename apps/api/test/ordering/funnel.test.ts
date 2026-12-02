@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { EventDetail, ErrorResponse, PublicEvent } from '@tickee/contracts';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { TEST_WEB_ORIGIN } from '../helpers.js';
+import { TEST_WEB_ORIGIN, uniquePhone } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 
 /*
@@ -44,7 +44,7 @@ async function publishedEvent(): Promise<EventDetail> {
 beforeAll(async () => {
   h = await createHarness();
   owner = await signUp(h);
-  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'CLB Chạy Bộ' }).expect(201)).body
+  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: 'CLB Chạy Bộ' }).expect(201)).body
     .id as string;
   onSale = await publishedEvent();
 });

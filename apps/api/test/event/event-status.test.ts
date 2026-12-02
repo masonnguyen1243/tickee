@@ -6,6 +6,7 @@ import { PublicPageQueues } from '../../src/modules/event/public-page-jobs.js';
 import { AVAILABILITY_CLOCK } from '../../src/modules/ordering/index.js';
 import { BOSS } from '../../src/platform/jobs/index.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
+import { uniquePhone } from '../helpers.js';
 
 /*
  * Story 2.12: Ẩn (`published` → `hidden`), Hiện lại (`hidden` → `published`) và Kết thúc sớm (`ended_manually_at` =
@@ -39,7 +40,7 @@ beforeAll(async () => {
   ownerB = await signUp(h);
 });
 beforeEach(async () => {
-  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'CLB Chạy Bộ' }).expect(201)).body
+  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: 'CLB Chạy Bộ' }).expect(201)).body
     .id as string;
   await h.db.orm.execute(
     sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,
@@ -293,7 +294,7 @@ describe('cách ly', () => {
   it.each(['hide', 'unhide', 'end'] as const)(
     '%s: Sự kiện của BTC khác, id lạ hoặc sai dạng → 404 EVENT_NOT_FOUND',
     async (action) => {
-      const orgB = (await h.http.post('/v1/orgs').set('cookie', ownerB.cookie).send({ name: 'BTC B' }).expect(201))
+      const orgB = (await h.http.post('/v1/orgs').set('cookie', ownerB.cookie).send({ contactPhone: uniquePhone(), name: 'BTC B' }).expect(201))
         .body.id as string;
       const eventB = await newEvent(ownerB.cookie, orgB);
       for (const id of [eventB.id, '019a0000-0000-7000-8000-000000000000', 'abc']) {

@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  CONTACT_ADDRESS_MAX,
   CREATE_ORGANIZATION_PATH,
   CreateOrganizationRequest,
   ErrorCode,
@@ -22,17 +23,24 @@ import { fetchMe, hasErrorCode, ME_QUERY_KEY } from '@/lib/auth/api';
 import { CONSENT_PATH, LOGIN_PATH, withReturnTo } from '@/lib/auth/return-to';
 import { createOrganization, MEMBERSHIPS_QUERY_KEY } from '@/lib/organizer/api';
 
-type Field = 'name' | 'contactPhone' | 'contactEmail';
+type Field = 'name' | 'contactPhone' | 'contactEmail' | 'contactAddress';
 type Values = Record<Field, string>;
 type FieldErrors = Partial<Record<Field, string>>;
 
-const FIELDS: readonly Field[] = ['name', 'contactPhone', 'contactEmail'];
+const FIELDS: readonly Field[] = ['name', 'contactPhone', 'contactEmail', 'contactAddress'];
+
+const PHONE_IN_USE_MESSAGE = 'Số điện thoại này đã được một BTC khác dùng.';
 
 function messageFor(field: Field, values: Values): string {
   if (field === 'name') {
     return values.name.trim() === '' ? 'Nhập tên BTC.' : `Tên BTC tối đa ${ORGANIZATION_NAME_MAX} ký tự.`;
   }
-  if (field === 'contactPhone') return 'Số điện thoại chưa đúng (vd. 0901 234 567 hoặc +84 901 234 567).';
+  if (field === 'contactPhone') {
+    return values.contactPhone.trim() === ''
+      ? 'Nhập số điện thoại.'
+      : 'Số điện thoại chưa đúng (vd. 0901 234 567 hoặc +84 901 234 567).';
+  }
+  if (field === 'contactAddress') return `Địa chỉ tối đa ${CONTACT_ADDRESS_MAX} ký tự.`;
   return 'Email chưa đúng định dạng.';
 }
 
@@ -51,12 +59,12 @@ function serverIssuePaths(error: ApiError): string[] {
   return Array.isArray(issues) ? issues.map((i) => String(i.path ?? '').split('.')[0] ?? '') : [];
 }
 
-/** Form tạo BTC: tên (bắt buộc) + kênh liên hệ tùy chọn. Lỗi tại ô; lỗi mạng/máy chủ có "Thử lại", giữ dữ liệu. */
+/** Form tạo BTC: tên và số điện thoại (bắt buộc), email và địa chỉ tùy chọn. Lỗi tại ô; lỗi mạng/máy chủ có "Thử lại", giữ dữ liệu. */
 export function CreateOrganizationForm() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const ids = useId();
-  const [values, setValues] = useState<Values>({ name: '', contactPhone: '', contactEmail: '' });
+  const [values, setValues] = useState<Values>({ name: '', contactPhone: '', contactEmail: '', contactAddress: '' });
   const [errors, setErrors] = useState<FieldErrors>({});
 
   const me = useQuery({ queryKey: ME_QUERY_KEY, queryFn: ({ signal }) => fetchMe(signal) });
@@ -77,6 +85,7 @@ export function CreateOrganizationForm() {
     },
     onError: (error) => {
       if (hasErrorCode(error, ErrorCode.UNAUTHENTICATED)) goToLogin();
+      else if (hasErrorCode(error, ErrorCode.CONTACT_PHONE_IN_USE)) setErrors({ contactPhone: PHONE_IN_USE_MESSAGE });
       else if (hasErrorCode(error, ErrorCode.VALIDATION_FAILED)) {
         const fieldErrors = fieldErrorsOf(serverIssuePaths(error), values);
         setErrors(Object.keys(fieldErrors).length > 0 ? fieldErrors : { name: messageFor('name', values) });
@@ -97,6 +106,7 @@ export function CreateOrganizationForm() {
       name: parsed.data.name,
       contactPhone: parsed.data.contactPhone,
       contactEmail: parsed.data.contactEmail,
+      contactAddress: parsed.data.contactAddress,
     });
   };
 
@@ -115,6 +125,7 @@ export function CreateOrganizationForm() {
   const failure =
     create.error &&
     !hasErrorCode(create.error, ErrorCode.VALIDATION_FAILED) &&
+    !hasErrorCode(create.error, ErrorCode.CONTACT_PHONE_IN_USE) &&
     !hasErrorCode(create.error, ErrorCode.UNAUTHENTICATED) &&
     !hasErrorCode(create.error, ErrorCode.CONSENT_REQUIRED)
       ? create.error
@@ -128,6 +139,7 @@ export function CreateOrganizationForm() {
   const nameField = field('name');
   const phoneField = field('contactPhone');
   const emailField = field('contactEmail');
+  const addressField = field('contactAddress');
 
   return (
     <form noValidate onSubmit={onSubmit} className="flex flex-col gap-section">
@@ -147,10 +159,9 @@ export function CreateOrganizationForm() {
         <FieldError id={nameField.errorId} message={errors.name} />
       </div>
 
-      <fieldset className="flex min-w-0 flex-col gap-stack">
-        <legend className="text-label">Kênh liên hệ (không bắt buộc)</legend>
-        <p className="text-meta text-muted-foreground">Người mua vé dùng để liên hệ BTC khi cần.</p>
+      <div className="flex flex-col gap-stack">
         <Label htmlFor={phoneField.id}>Số điện thoại</Label>
+        <p className="text-meta text-muted-foreground">Dùng để mở tài khoản nhận tiền của BTC.</p>
         <Input
           id={phoneField.id}
           name="contactPhone"
@@ -164,9 +175,12 @@ export function CreateOrganizationForm() {
           aria-describedby={phoneField.errorId}
         />
         <FieldError id={phoneField.errorId} message={errors.contactPhone} />
-        <Label htmlFor={emailField.id} className="mt-2">
-          Email liên hệ
-        </Label>
+      </div>
+
+      <fieldset className="flex min-w-0 flex-col gap-stack">
+        <legend className="text-label">Kênh liên hệ (không bắt buộc)</legend>
+        <p className="text-meta text-muted-foreground">Người mua vé dùng để liên hệ BTC khi cần.</p>
+        <Label htmlFor={emailField.id}>Email liên hệ</Label>
         <Input
           id={emailField.id}
           name="contactEmail"
@@ -182,6 +196,19 @@ export function CreateOrganizationForm() {
           aria-describedby={emailField.errorId}
         />
         <FieldError id={emailField.errorId} message={errors.contactEmail} />
+        <Label htmlFor={addressField.id} className="mt-2">
+          Địa chỉ (không bắt buộc)
+        </Label>
+        <Input
+          id={addressField.id}
+          name="contactAddress"
+          autoComplete="street-address"
+          value={values.contactAddress}
+          onChange={update('contactAddress')}
+          aria-invalid={errors.contactAddress ? true : undefined}
+          aria-describedby={addressField.errorId}
+        />
+        <FieldError id={addressField.errorId} message={errors.contactAddress} />
       </fieldset>
 
       {failure ? (
