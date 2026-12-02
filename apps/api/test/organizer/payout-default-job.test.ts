@@ -30,10 +30,17 @@ import { createHarness, FakeEmailTransport, reauthToken, signUp, type Harness } 
 
 const QUEUE = JobQueue.ORGANIZER_NOTIFY_DEFAULT_PAYOUT_CHANGED;
 const DEAD_LETTER = JobQueue.ORGANIZER_NOTIFY_DEFAULT_PAYOUT_CHANGED_DEAD_LETTER;
-/** Tên BTC có ký tự HTML; mỗi test một tên riêng (worker có thể gửi cả job còn lại của test trước, cùng người nhận). */
+/**
+ * Tên BTC có ký tự HTML; mỗi test một tên riêng (worker có thể gửi cả job còn lại của test trước, cùng người nhận).
+ * `RUN` làm tên khác nhau giữa các lần chạy: test "gửi email lỗi" để lại job con ở trạng thái retry trong DB dùng
+ * chung, lần chạy sau sẽ gửi chúng, nên tên chỉ theo số thứ tự thì email của lần trước trùng tiêu đề với lần này.
+ */
 const ORG_NAME = 'CLB <Cờ> & "Vua"';
+const RUN = randomUUID().slice(0, 8);
 let orgName: string;
 let orgSeq = 0;
+/** Phần đuôi riêng của tên BTC hiện tại (không có ký tự HTML). */
+let orgSuffix: string;
 
 let h: Harness;
 let owner: Awaited<ReturnType<typeof signUp>>;
@@ -58,7 +65,8 @@ afterAll(async () => {
 beforeEach(async () => {
   email = new FakeEmailTransport();
   orgSeq += 1;
-  orgName = `${ORG_NAME} ${orgSeq}`;
+  orgSuffix = `${RUN}-${orgSeq}`;
+  orgName = `${ORG_NAME} ${orgSuffix}`;
   orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: orgName }).expect(201)).body
     .id as string;
   for (const admin of admins) {
@@ -130,7 +138,7 @@ describe('defaultPayoutRecipients (job gốc) và sendDefaultPayoutChangedEmail 
     expect(message?.text).toContain('Thời điểm: 10:04 08/11/2026 (giờ Việt Nam)');
     expect(message?.text).toContain('Nếu không phải bạn hay Owner của BTC thực hiện thay đổi này');
     // HTML escape dữ liệu người dùng nhập.
-    expect(message?.html).toContain(`CLB &lt;Cờ&gt; &amp; &quot;Vua&quot; ${orgSeq}`);
+    expect(message?.html).toContain(`CLB &lt;Cờ&gt; &amp; &quot;Vua&quot; ${orgSuffix}`);
     expect(message?.html).not.toContain(ORG_NAME);
     expect(message?.html).toContain('MB Bank ••••1111 → ACB ••••2222');
     // Không bao giờ có số VA / số tài khoản đầy đủ.
@@ -167,7 +175,7 @@ describe('defaultPayoutRecipients (job gốc) và sendDefaultPayoutChangedEmail 
     expect(message?.text).toContain('MB Bank ••••1111 → ACB ••••2222');
     expect(message?.text).toContain('Đơn mới sẽ nhận tiền vào ACB ••••2222 (trừ Sự kiện đã chọn tài khoản riêng).');
     expect(message?.text).not.toContain('Tài khoản nhận tiền mặc định của BTC');
-    expect(message?.html).toContain(`Key Tingee của BTC <strong>CLB &lt;Cờ&gt; &amp; &quot;Vua&quot; ${orgSeq}</strong>`);
+    expect(message?.html).toContain(`Key Tingee của BTC <strong>CLB &lt;Cờ&gt; &amp; &quot;Vua&quot; ${orgSuffix}</strong>`);
     expect(message?.html).toContain('Mọi tài khoản nhận tiền cũ đã bị hủy liên kết');
     expect(message?.html).toContain('MB Bank ••••1111 → ACB ••••2222');
 
