@@ -19,7 +19,14 @@ const CLIENT_ID = 'master-client-id-1234abcd';
 
 describe('resolveConfig', () => {
   it('từ chối URL production (mã 2), kể cả có dấu gạch cuối', () => {
-    for (const baseUrl of ['https://open-api.tingee.vn', 'https://open-api.tingee.vn/']) {
+    for (const baseUrl of [
+      'https://open-api.tingee.vn',
+      'https://open-api.tingee.vn/',
+      'http://open-api.tingee.vn',
+      'https://open-api.tingee.vn:443',
+      'https://OPEN-API.tingee.vn/v1',
+      'https://open-api.tingee.vn//',
+    ]) {
       const r = resolveConfig(
         { TINGEE_BASE_URL: baseUrl, TINGEE_MASTER_CLIENT_ID: CLIENT_ID, TINGEE_MASTER_SECRET_TOKEN: SECRET },
         { needs: 'api' },
@@ -27,6 +34,10 @@ describe('resolveConfig', () => {
       expect(r).toMatchObject({ ok: false, exitCode: 2 });
       expect(r.ok ? '' : r.message).toContain('production');
     }
+  });
+
+  it('URL không phân tích được → từ chối mã 2', () => {
+    expect(resolveConfig({ TINGEE_BASE_URL: 'not a url' }, { needs: 'none' })).toMatchObject({ ok: false, exitCode: 2 });
   });
 
   it('mặc định UAT khi không đặt TINGEE_BASE_URL', () => {
@@ -62,10 +73,10 @@ describe('maskClientId', () => {
 const ARGS: Record<string, string[]> = {
   'create-merchant': ['--name', 'a', '--phone', '1'],
   merchants: [],
-  shop: ['--merchant', 'm', '--name', 'a'],
-  'link-session': ['--merchant', 'm'],
-  accounts: ['--merchant', 'm'],
-  'create-link': ['--merchant', 'm', '--va', 'v', '--amount', '1', '--return', 'r'],
+  shop: ['--merchant', '1', '--name', 'a'],
+  'link-session': ['--merchant', '1'],
+  accounts: ['--merchant', '1'],
+  'create-link': ['--merchant', '1', '--va', 'v', '--amount', '1', '--return', 'r'],
 };
 
 describe('parseInvocation / buildRequest', () => {
@@ -86,24 +97,81 @@ describe('parseInvocation / buildRequest', () => {
     expect(parseInvocation(['create-merchant', '--name', 'A'])).toMatchObject({ kind: 'error', exitCode: 2 });
   });
 
-  it('create-merchant: merchantId không nằm trong body, tham số tùy chọn bỏ qua khi thiếu', () => {
-    const inv = parseInvocation(['create-merchant', '--name', 'A', '--phone', '0900000000']);
-    expect(inv).toMatchObject({ kind: 'call', command: 'create-merchant' });
-    if (inv.kind !== 'call') throw new Error('unreachable');
-    expect(buildRequest(inv.command, inv.values)).toEqual({
+  const deps = { uuid: () => '11111111-2222-4333-8444-555555555555', now: () => new Date(1_700_000_000_000) };
+  const build = (argv: string[]) => {
+    const inv = parseInvocation(argv);
+    if (inv.kind !== 'call') throw new Error(`không phải lệnh gọi API: ${JSON.stringify(inv)}`);
+    return buildRequest(inv.command, inv.values, deps);
+  };
+
+  it('create-merchant: phoneNumber, tùy chọn bỏ qua khi thiếu', () => {
+    expect(build(['create-merchant', '--name', 'A', '--phone', '0900000000'])).toEqual({
       path: '/v1/merchant/create',
-      body: { name: 'A', phone: '0900000000' },
+      body: { name: 'A', phoneNumber: '0900000000' },
+    });
+    expect(build(['create-merchant', '--name', 'A', '--phone', '0900000000', '--email', 'a@x.test', '--code', 'C1']).body)
+      .toEqual({ name: 'A', phoneNumber: '0900000000', email: 'a@x.test', code: 'C1' });
+  });
+
+  it('merchants: phân trang mặc định, filter và --skip/--max', () => {
+    expect(build(['merchants'])).toEqual({
+      path: '/v1/merchant/get-paging',
+      body: { skipCount: 0, maxResultCount: 100 },
+    });
+    expect(build(['merchants', '--filter', '09', '--skip', '5', '--max', '10']).body).toEqual({
+      filter: '09',
+      skipCount: 5,
+      maxResultCount: 10,
     });
   });
 
-  it('create-link: merchantId trong body, amount là số', () => {
-    const inv = parseInvocation([
-      'create-link', '--merchant', 'm1', '--va', '123', '--amount', '10000', '--return', 'https://x.test/r',
-    ]);
-    if (inv.kind !== 'call') throw new Error('unreachable');
-    expect(buildRequest(inv.command, inv.values)).toMatchObject({
+  it('shop: merchantId số, isActive true', () => {
+    expect(build(['shop', '--merchant', '42', '--name', 'S'])).toEqual({
+      path: '/v1/shop/create-or-update',
+      body: { merchantId: 42, name: 'S', isActive: true },
+    });
+  });
+
+  it('link-session: id là số, shop và redirect tùy chọn', () => {
+    expect(build(['link-session', '--merchant', '42'])).toEqual({
+      path: '/v1/create-bank-link-session',
+      body: { merchantId: 42 },
+    });
+    expect(build(['link-session', '--merchant', '42', '--shop', '7', '--redirect', 'https://x.test/r']).body).toEqual({
+      merchantId: 42,
+      shopId: 7,
+      redirectUrl: 'https://x.test/r',
+    });
+  });
+
+  it('accounts: merchantId số, phân trang mặc định', () => {
+    expect(build(['accounts', '--merchant', '42'])).toEqual({
+      path: '/v1/get-va-paging',
+      body: { merchantId: 42, skipCount: 0, maxResultCount: 100 },
+    });
+    expect(build(['accounts', '--merchant', '42', '--skip', '3', '--max', '4']).body).toEqual({
+      merchantId: 42,
+      skipCount: 3,
+      maxResultCount: 4,
+    });
+  });
+
+  it('create-link: requestId UUID và orderId sinh sẵn, amount số', () => {
+    const base = ['create-link', '--merchant', '42', '--va', '123', '--amount', '10000', '--return', 'https://x.test/r'];
+    expect(build(base)).toEqual({
       path: '/v1/payment-gateway/create-link',
-      body: { merchantId: 'm1', amount: 10000 },
+      body: {
+        requestId: '11111111-2222-4333-8444-555555555555',
+        orderId: 'probe-1700000000000',
+        amount: 10000,
+        merchantId: 42,
+        vaAccountNumber: '123',
+        returnUrl: 'https://x.test/r',
+      },
+    });
+    expect(build([...base, '--order', 'ord_1', '--expire', '15']).body).toMatchObject({
+      orderId: 'ord_1',
+      expireInMinute: 15,
     });
   });
 

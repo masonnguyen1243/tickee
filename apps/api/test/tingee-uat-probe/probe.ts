@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { urlValidationToken, verifySignature } from '../../src/modules/tingee/signing.js';
 
@@ -9,6 +10,7 @@ import { urlValidationToken, verifySignature } from '../../src/modules/tingee/si
 
 export const DEFAULT_BASE_URL = 'https://uat-open-api.tingee.vn';
 export const PROD_BASE_URL = 'https://open-api.tingee.vn';
+const PROD_HOSTNAME = 'open-api.tingee.vn';
 export const DEFAULT_LISTEN_PORT = 4020;
 export const ACK_BODY = '{"code":"00","message":"Success"}';
 
@@ -20,50 +22,65 @@ interface Param {
   kind: ParamKind;
   /** Tên trường trong body (mặc định theo `name`). */
   field?: string;
+  /** Giá trị gửi khi không truyền cờ. */
+  default?: number;
 }
 interface CommandSpec {
   summary: string;
   /** `null`: không gọi API Tingee (`listen`). */
   path: string | null;
   params: readonly Param[];
+  /** Trường cố định luôn gửi. */
+  fixed?: Readonly<Record<string, unknown>>;
 }
 
 const str = (name: string, required: boolean, field?: string): Param => ({ name, required, kind: 'string', field });
+const num = (name: string, required: boolean, field?: string, def?: number): Param => ({
+  name,
+  required,
+  kind: 'number',
+  field,
+  default: def,
+});
+const PAGING = [num('skip', false, 'skipCount', 0), num('max', false, 'maxResultCount', 100)] as const;
 
 const COMMANDS = {
   'create-merchant': {
     summary: 'POST /v1/merchant/create',
     path: '/v1/merchant/create',
-    params: [str('name', true), str('phone', true), str('email', false), str('code', false)],
+    params: [str('name', true), str('phone', true, 'phoneNumber'), str('email', false), str('code', false)],
   },
   merchants: {
     summary: 'POST /v1/merchant/get-paging',
     path: '/v1/merchant/get-paging',
-    params: [str('filter', false)],
+    params: [str('filter', false), ...PAGING],
   },
   shop: {
     summary: 'POST /v1/shop/create-or-update',
     path: '/v1/shop/create-or-update',
-    params: [str('merchant', true, 'merchantId'), str('name', true)],
+    params: [num('merchant', true, 'merchantId'), str('name', true)],
+    fixed: { isActive: true },
   },
   'link-session': {
     summary: 'POST /v1/create-bank-link-session',
     path: '/v1/create-bank-link-session',
-    params: [str('merchant', true, 'merchantId'), str('shop', false, 'shopId'), str('redirect', false, 'redirectUrl')],
+    params: [num('merchant', true, 'merchantId'), num('shop', false, 'shopId'), str('redirect', false, 'redirectUrl')],
   },
   accounts: {
     summary: 'POST /v1/get-va-paging',
     path: '/v1/get-va-paging',
-    params: [str('merchant', true, 'merchantId')],
+    params: [num('merchant', true, 'merchantId'), ...PAGING],
   },
   'create-link': {
     summary: 'POST /v1/payment-gateway/create-link',
     path: '/v1/payment-gateway/create-link',
     params: [
-      str('merchant', true, 'merchantId'),
+      num('merchant', true, 'merchantId'),
       str('va', true, 'vaAccountNumber'),
-      { name: 'amount', required: true, kind: 'number' },
+      num('amount', true),
       str('return', true, 'returnUrl'),
+      str('order', false),
+      num('expire', false, 'expireInMinute'),
     ],
   },
   listen: {
@@ -146,19 +163,38 @@ export function parseInvocation(argv: readonly string[]): Invocation {
   return { kind: 'call', command: name, values: out };
 }
 
+/** Nguồn giá trị sinh ra khi dựng request (tiêm được để test xác định). */
+export interface BuildDeps {
+  uuid: () => string;
+  now: () => Date;
+}
+const defaultDeps: BuildDeps = { uuid: randomUUID, now: () => new Date() };
+
 /** Request tới Tingee: đường dẫn và body (đối tượng; `main.ts` serialise đúng một lần rồi ký đúng chuỗi đó). */
 export function buildRequest(
   command: CommandName,
   values: Readonly<Record<string, string>>,
+  deps: BuildDeps = defaultDeps,
 ): { path: string; body: Record<string, unknown> } {
   const spec: CommandSpec = COMMANDS[command];
   if (spec.path === null) throw new Error(`${command} không gọi API Tingee`);
   const body: Record<string, unknown> = {};
+  if (command === 'create-link') {
+    // `requestId` UUID (tối đa 36) và `orderId` (tối đa 100; chữ, số, `-`, `_`) bắt buộc.
+    body.requestId = deps.uuid();
+    body.orderId = values.order ?? `probe-${deps.now().getTime()}`;
+  }
   for (const p of spec.params) {
     const v = values[p.name];
-    if (v === undefined) continue;
-    body[p.field ?? p.name] = p.kind === 'number' ? Number(v) : v;
+    const field = p.field ?? p.name;
+    if (v === undefined) {
+      if (p.default !== undefined) body[field] = p.default;
+      continue;
+    }
+    if (field === 'orderId') continue;
+    body[field] = p.kind === 'number' ? Number(v) : v;
   }
+  Object.assign(body, spec.fixed);
   return { path: spec.path, body };
 }
 
@@ -176,7 +212,13 @@ export function resolveConfig(
   options: { needs: Needs },
 ): ConfigResult {
   const baseUrl = trimSlash(env.TINGEE_BASE_URL?.trim() || DEFAULT_BASE_URL);
-  if (baseUrl.toLowerCase() === PROD_BASE_URL) {
+  let hostname: string;
+  try {
+    hostname = new URL(baseUrl).hostname.toLowerCase();
+  } catch {
+    return { ok: false, exitCode: 2, message: 'Từ chối chạy: TINGEE_BASE_URL không phải URL hợp lệ.' };
+  }
+  if (hostname === PROD_HOSTNAME) {
     return {
       ok: false,
       exitCode: 2,
