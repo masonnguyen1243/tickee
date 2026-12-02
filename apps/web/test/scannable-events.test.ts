@@ -28,6 +28,7 @@ const event = (
     endsAt: startsAt,
     effectiveEndAt,
     imageUrl: null,
+    payoutAccountId: null,
   };
 };
 const names = (events: EventSummary[]) => events.map((e) => e.name);

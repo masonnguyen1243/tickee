@@ -126,6 +126,8 @@ const eventOf = (state: State) => ({
   refundPolicy: 'Hoàn 100% trước 7 ngày.',
   imageKey: null,
   imageUrl: null,
+  payoutAccountId: null,
+  payoutAccount: null,
   maxTicketsPerOrder: 10,
   createdAt: '2026-11-03T03:00:00+07:00',
   updatedAt: '2026-11-03T03:00:00+07:00',
@@ -164,8 +166,8 @@ async function openApi(page: Page, initial: Partial<State> = {}): Promise<{ call
     [`GET /orgs/${ORG_ID}`]: () => organization({ role: 'admin' }),
     'GET /me/memberships': () => ({ status: 200, body: [{ organizationId: ORG_ID, name: ORG_NAME, role: 'admin' }] }),
     [`GET /orgs/${ORG_ID}/events`]: () => {
-      const { id, slug, name, status, startsAt, endsAt, effectiveEndAt, imageUrl } = eventOf(state);
-      return { status: 200, body: [{ id, slug, name, status, startsAt, endsAt, effectiveEndAt, imageUrl }] };
+      const { id, slug, name, status, startsAt, endsAt, effectiveEndAt, imageUrl, payoutAccountId } = eventOf(state);
+      return { status: 200, body: [{ id, slug, name, status, startsAt, endsAt, effectiveEndAt, imageUrl, payoutAccountId }] };
     },
     [`GET ${eventPath}`]: () => ({ status: 200, body: eventOf(state) }),
     [`GET /orgs/${ORG_ID}/notices`]: () => ({ status: 200, body: state.notices ?? [] }),

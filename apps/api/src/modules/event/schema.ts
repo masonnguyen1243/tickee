@@ -14,7 +14,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { createdAt, id, timestamptz } from '../../platform/db/index.js';
-import { organizations } from '../organizer/schema.js';
+import { organizations, payoutAccounts } from '../organizer/schema.js';
 
 /**
  * Sự kiện của một BTC (FR-6, Story 2.7). `slug` sinh một lần lúc tạo (`slugBase(name)` + `-` + 4 ký tự ngẫu nhiên) và
@@ -31,6 +31,11 @@ export const events = pgTable(
     organizationId: uuid('organization_id')
       .notNull()
       .references(() => organizations.id),
+    /**
+     * Tài khoản nhận tiền BTC chọn riêng cho Sự kiện này; `null` = dùng tài khoản mặc định của BTC. Giá trị lưu giữ
+     * nguyên kể cả khi tài khoản đã hủy liên kết (đường đọc báo `payoutAccount: null` lúc đó).
+     */
+    payoutAccountId: uuid('payout_account_id').references(() => payoutAccounts.id),
     slug: text('slug').notNull(),
     name: text('name').notNull(),
     status: text('status', { enum: ['draft', 'published', 'hidden', 'cancelled'] })

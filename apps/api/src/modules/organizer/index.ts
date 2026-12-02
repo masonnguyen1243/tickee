@@ -43,6 +43,7 @@ export {
   defaultPayoutTargetOf,
   ipnRecipientOf,
   payoutAccountCredentialOf,
+  payoutAccountLabelOf,
   payoutCredentialOf,
   payoutRecipientOf,
   type IpnCredential,

@@ -26,6 +26,8 @@ export { EventModule } from './event.module.js';
 export {
   applyEventEdit,
   detailOf as eventDetailOf,
+  eventPayoutAccountIdOf,
+  payoutAccountOfEvent as eventPayoutAccountOf,
   EVENT_SLUG_SUFFIX,
   type EventDraftValues,
   type EventEditResult,

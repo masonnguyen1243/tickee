@@ -55,6 +55,8 @@ describe('khóa và mở khóa (Story 7.4)', () => {
       endsAt: '2026-11-16T17:00:00+07:00',
       effectiveEndAt: '2026-11-16T17:00:00+07:00',
       imageUrl: null,
+      payoutAccountId: null,
+      payoutAccount: null,
       organizationId: ID,
       endedManuallyAt: null,
       venue: null,

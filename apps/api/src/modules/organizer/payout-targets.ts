@@ -167,6 +167,21 @@ export async function payoutCredentialOf(
   return { clientId: row.clientId, secretToken: secretBox.open(row.secretTokenCiphertext) };
 }
 
+/**
+ * Nhãn một tài khoản nhận tiền của BTC `organizationId`, chỉ khi tài khoản còn liên kết (`retired_at IS NULL`).
+ * Tài khoản không có, đã hủy liên kết hoặc của BTC khác → `null`.
+ */
+export async function payoutAccountLabelOf(
+  db: DbExecutor,
+  input: { organizationId: string; payoutAccountId: string },
+): Promise<{ id: string; bankName: string; accountLast4: string; accountName: string } | null> {
+  const [row] = await db
+    .select({ id: pa.id, bankName: pa.bankName, accountLast4: pa.accountLast4, accountName: pa.accountName })
+    .from(pa)
+    .where(and(eq(pa.id, input.payoutAccountId), eq(pa.organizationId, input.organizationId), isNull(pa.retiredAt)));
+  return row ?? null;
+}
+
 /** Người nhận tiền hiện cho Người mua (`recipient-trust-block`). Không có credential hay VA. */
 export interface PayoutRecipient {
   organizationName: string;

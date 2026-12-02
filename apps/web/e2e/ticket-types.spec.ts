@@ -57,6 +57,8 @@ const event = (maxTicketsPerOrder = 10, status: EventStatus = 'draft', lock: Loc
   refundPolicy: null,
   imageKey: null,
   imageUrl: null,
+  payoutAccountId: null,
+  payoutAccount: null,
   maxTicketsPerOrder,
   createdAt: '2026-11-03T03:00:00+07:00',
   updatedAt: '2026-11-03T03:00:00+07:00',

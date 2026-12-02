@@ -330,6 +330,13 @@
       "when": 1796095890334,
       "tag": "0046_tickets_shown_once",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1796181811431,
+      "tag": "0047_event_payout_account",
+      "breakpoints": true
     }
   ]
 }

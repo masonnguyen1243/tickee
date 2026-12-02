@@ -10,6 +10,7 @@ import {
   applyEventEdit,
   assertEventOfOrganization,
   eventDetailOf,
+  eventPayoutAccountOf,
   type EventDraftValues,
   type EventImageUrls,
 } from '../modules/event/index.js';
@@ -51,7 +52,7 @@ export async function updateEvent(
     return after;
   });
   // Lệnh ghi đã qua kiểm khóa BTC trong cùng transaction (Story 7.4).
-  return eventDetailOf(row, images, false);
+  return eventDetailOf(row, images, false, await eventPayoutAccountOf(db.orm, row));
 }
 
 /**

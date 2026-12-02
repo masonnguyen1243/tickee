@@ -484,6 +484,8 @@ test.describe('tab "Quét vé": chọn Sự kiện để mở Màn quét', () =>
     endsAt: startsAt,
     effectiveEndAt,
     imageUrl: null,
+    payoutAccountId: null,
+    payoutAccount: null,
   });
   /** Sự kiện không quét được: nháp, đã hủy, đã kết thúc. */
   const NOT_SCANNABLE = [

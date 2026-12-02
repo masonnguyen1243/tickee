@@ -177,6 +177,19 @@ export const EVENT_DRAFT_FIELDS = [
 ] as const;
 export type EventDraftField = (typeof EVENT_DRAFT_FIELDS)[number];
 
+/** Nhãn tài khoản nhận tiền hiện hành mà Sự kiện đang dùng (`EventDetail.payoutAccount`). */
+export const EventPayoutAccount = z.object({
+  id: z.uuid(),
+  bankName: z.string(),
+  accountLast4: z.string(),
+  accountName: z.string(),
+});
+export type EventPayoutAccount = z.infer<typeof EventPayoutAccount>;
+
+/** Đặt tài khoản nhận tiền riêng cho Sự kiện; `null` = quay về tài khoản mặc định của BTC. */
+export const SetEventPayoutAccountRequest = z.object({ payoutAccountId: z.uuid().nullable() });
+export type SetEventPayoutAccountRequest = z.infer<typeof SetEventPayoutAccountRequest>;
+
 /** Một hàng của danh sách Sự kiện (`event-card`). */
 export const EventSummary = z.object({
   id: z.uuid(),
@@ -192,6 +205,8 @@ export const EventSummary = z.object({
   effectiveEndAt: EventDateTime,
   /** Ảnh Sự kiện (Story 4.8): URL công khai, `null` khi không có ảnh. */
   imageUrl: EventImageUrl,
+  /** Tài khoản nhận tiền đã chọn cho Sự kiện (giá trị lưu, kể cả khi đã hủy liên kết); `null` = dùng mặc định của BTC. */
+  payoutAccountId: z.uuid().nullable(),
 });
 export type EventSummary = z.infer<typeof EventSummary>;
 
@@ -233,6 +248,8 @@ export const EventDetail = EventSummary.extend({
    * `false` khi vắng (phản hồi của api cũ trong lúc deploy).
    */
   organizationLocked: z.boolean().default(false),
+  /** Nhãn của `payoutAccountId`; `null` khi dùng mặc định của BTC hoặc khi tài khoản đã chọn không còn liên kết. */
+  payoutAccount: EventPayoutAccount.nullable(),
 });
 export type EventDetail = z.infer<typeof EventDetail>;
 

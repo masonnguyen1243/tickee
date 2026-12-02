@@ -373,6 +373,8 @@ const eventSummary = (
   endsAt: '2099-11-16T17:00:00+07:00',
   effectiveEndAt,
   imageUrl: null,
+  payoutAccountId: null,
+  payoutAccount: null,
 });
 
 const THREE_EVENTS = [
@@ -694,6 +696,8 @@ const sheetsEventDetail = {
   refundPolicy: 'Không hoàn vé.',
   imageKey: null,
   imageUrl: null,
+  payoutAccountId: null,
+  payoutAccount: null,
   maxTicketsPerOrder: 10,
   createdAt: '2026-11-03T03:00:00+07:00',
   updatedAt: '2026-11-03T03:00:00+07:00',
