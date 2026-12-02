@@ -1453,7 +1453,12 @@ test('Owner, BTC hai tài khoản: chọn BIDV •••• 6232, xác nhận l�
 
 test('Owner, BTC một tài khoản, Sự kiện dùng mặc định: không có mục Tài khoản nhận tiền', async ({ page }) => {
   await openApi(page, { role: 'owner', payoutAccounts: [MB] });
+  // Mục Owner chỉ dựng sau khi tổng quan tải xong: chờ phản hồi đó trước khi khẳng định mục vắng.
+  const overviewLoaded = page.waitForResponse(
+    (r) => r.request().method() === 'GET' && new URL(r.url()).pathname.endsWith(`/orgs/${ORG_ID}/payout-account`),
+  );
   await page.goto(settings);
+  await overviewLoaded;
   await expect(page.getByRole('heading', { name: 'Trạng thái bán' })).toBeVisible();
   await expect(payoutSection(page)).toHaveCount(0);
 });
