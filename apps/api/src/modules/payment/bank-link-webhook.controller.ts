@@ -7,10 +7,10 @@ import { DATABASE, type Database } from '../../platform/db/index.js';
 import { AppError, Public } from '../../platform/http/index.js';
 import { BOSS } from '../../platform/jobs/index.js';
 import { activateLinkedAccount, DefaultPayoutQueues, organizationOfMerchant } from '../organizer/index.js';
-import { TINGEE_MASTER, type TingeeMasterClient } from '../tingee/index.js';
+import { parseTingeeTimestamp, TINGEE_MASTER, type TingeeMasterClient } from '../tingee/index.js';
 import { IpnFailureMonitor, isServerError } from './ipn-failure-alert.js';
 import { IPN_ACK, IPN_MAX_BODY_BYTES, readRawBody } from './ipn.controller.js';
-import { PLAIN_TOKEN_PATTERN, URL_VALIDATION_EVENT, type UrlValidationResponse } from './ipn-url-validation.js';
+import { answerSharedUrlValidation, URL_VALIDATION_EVENT, type UrlValidationResponse } from './ipn-url-validation.js';
 
 /*
  * Webhook liên kết ngân hàng (Bank Link) của nhà cung cấp: `POST /v1/payments/tingee/bank-link`, MỘT URL chung cho mọi BTC,
@@ -42,11 +42,6 @@ const BankLinkBody = z.object({
   merchantId: z.coerce.number().int().positive(),
   vaAccountNumber: z.string().trim().min(1).max(64),
   status: z.string().optional(),
-});
-
-const UrlValidationBody = z.object({
-  plainToken: z.string().regex(PLAIN_TOKEN_PATTERN),
-  clientId: z.string().max(512).nullish(),
 });
 
 const headerOf = (req: IncomingMessage, name: string): string | undefined => {
@@ -114,7 +109,9 @@ export class BankLinkWebhookController {
     });
     if (check !== 'ok') {
       this.logger.warn({ reason: check }, 'Từ chối webhook liên kết ngân hàng: chữ ký hoặc timestamp không hợp lệ');
-      await this.failures.record('signature');
+      // Endpoint công khai: chỉ request tự nhận là của key Master (cấu hình nhà cung cấp sai) mới được đếm cho cảnh báo vận
+      // hành; request ẩn danh sai chữ ký không được làm kêu hay làm tê liệt cảnh báo.
+      if (headerOf(req, 'x-client-id') === this.settings.masterClientId) await this.failures.record('signature');
       throw new AppError(ErrorCode.IPN_SIGNATURE_INVALID, 'Chữ ký webhook không hợp lệ.');
     }
 
@@ -147,7 +144,7 @@ export class BankLinkWebhookController {
     try {
       result = await activateLinkedAccount(
         { db: this.db, master: this.master, boss: this.boss, queues: this.queues },
-        { organizationId, vaAccountNumber, actorUserId: null },
+        { organizationId, vaAccountNumber, actorUserId: null, eventAt: parseTingeeTimestamp(headerOf(req, 'x-request-timestamp') ?? '') ?? undefined },
       );
     } catch (err) {
       // Lỗi của client Master mang thông điệp cho luồng khác: chỉ log mã. 503 để nhà cung cấp gửi lại.
@@ -155,22 +152,23 @@ export class BankLinkWebhookController {
       this.logger.warn({ organizationId, merchantId, error: code }, 'Không kích hoạt được tài khoản từ webhook liên kết ngân hàng');
       throw new AppError(ErrorCode.PAYMENT_PROVIDER_UNAVAILABLE, 'Chưa xử lý được webhook. Gửi lại sau.');
     }
-    this.logger.log({ organizationId, merchantId, result }, 'Xử lý webhook liên kết ngân hàng');
+    this.logger.log(
+      { organizationId, merchantId, result, ...(result === 'superseded' ? { reason: 'superseded_by_unlink' } : {}) },
+      'Xử lý webhook liên kết ngân hàng',
+    );
     return IPN_ACK;
   }
 
-  /** Trả lời xác thực URL bằng secret Master. `clientId` có mà khác key Master → 400. Không log token hay secret. */
+  /**
+   * Trả lời xác thực URL bằng secret Master, chỉ khi request chứng minh đúng key Master (`answerSharedUrlValidation`: `clientId`
+   * và `timestamp` có và hợp lệ). Không thì 400, không kèm token. Không log token hay secret.
+   */
   private validateUrl(json: unknown): UrlValidationResponse {
-    const parsed = UrlValidationBody.safeParse(json);
-    if (!parsed.success) {
-      this.logger.warn({ reason: 'url_validation_invalid_body' }, 'Từ chối xác thực URL webhook liên kết ngân hàng');
-      throw new AppError(ErrorCode.VALIDATION_FAILED, 'Body xác thực URL không hợp lệ.');
+    const answer = answerSharedUrlValidation(json, { masterClientId: this.settings.masterClientId, now: Date.now() });
+    if (!answer.ok) {
+      this.logger.warn({ reason: answer.reason }, 'Từ chối xác thực URL webhook liên kết ngân hàng');
+      throw new AppError(ErrorCode.VALIDATION_FAILED, 'Request xác thực URL không hợp lệ.');
     }
-    const { plainToken, clientId } = parsed.data;
-    if (clientId && clientId !== this.settings.masterClientId) {
-      this.logger.warn({ reason: 'url_validation_client_mismatch' }, 'Từ chối xác thực URL webhook liên kết ngân hàng');
-      throw new AppError(ErrorCode.VALIDATION_FAILED, 'Client ID không khớp.');
-    }
-    return { plainToken, encryptedToken: this.master.urlValidationReply(plainToken) };
+    return { plainToken: answer.plainToken, encryptedToken: this.master.urlValidationReply(answer.plainToken) };
   }
 }

@@ -1,5 +1,5 @@
-import { BankLinkSession, PayoutAccountOverview } from '@tickee/contracts';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { BankLinkSession, PayoutAccountOverview, REAUTH_HEADER } from '@tickee/contracts';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BankLinkService } from '../../src/modules/organizer/bank-link.js';
 import { MerchantProvisioner } from '../../src/modules/organizer/merchant-provisioning.js';
 import { PayoutAccountService } from '../../src/modules/organizer/payout-account.service.js';
@@ -7,7 +7,7 @@ import { TINGEE_MASTER } from '../../src/modules/tingee/index.js';
 import { DATABASE } from '../../src/platform/db/index.js';
 import { BOSS } from '../../src/platform/jobs/index.js';
 import { TEST_MASTER } from '../helpers.js';
-import { createHarness, type Harness } from '../identity/harness.js';
+import { createHarness, reauthToken, type Harness } from '../identity/harness.js';
 import { fakeAccount, startTingeeFake, type TingeeFake } from '../tingee-fake/server.js';
 import { DefaultPayoutQueues } from '../../src/modules/organizer/payout-default-jobs.js';
 import {
@@ -48,13 +48,21 @@ const linkSession = (org: BankLinkOrg, cookie = org.owner.cookie, orgId = org.or
 const sync = (org: BankLinkOrg, body: unknown, cookie = org.owner.cookie, orgId = org.orgId) =>
   h.http.post(`/v1/orgs/${orgId}/payout-account/sync`).set('cookie', cookie).send(body as object);
 
+/** Hủy liên kết bằng route thật (có xác nhận lại của Owner). */
+const unlink = async (org: BankLinkOrg, accountId: string) => {
+  // Token trước, request sau (supertest đóng server dùng chung khi request xác nhận lại xong).
+  const token = await reauthToken(h, org.owner);
+  return h.http.delete(`/v1/orgs/${org.orgId}/payout-account/${accountId}`).set('cookie', org.owner.cookie).set(REAUTH_HEADER, token);
+};
+
 describe('link-session', () => {
   it('BTC chưa có merchant dùng được (conflict, chưa có số điện thoại) → 409 MERCHANT_NOT_READY, không nhắc nhà cung cấp, không gọi tạo phiên', async () => {
     for (const kind of ['conflict', 'no_phone'] as const) {
       const org = await bankLinkOrg(h, fake, kind);
       const res = await linkSession(org);
       const error = expectError(res, 409, 'MERCHANT_NOT_READY');
-      expect(error.message).not.toMatch(/tingee/i);
+      // Đúng cho cả `conflict` lẫn chưa có số điện thoại: không nhắc nhà cung cấp, không khuyên thử lại.
+      expect(error.message).not.toMatch(/tingee|thử lại/i);
     }
     expect(fake.calls('/v1/create-bank-link-session')).toHaveLength(0);
   });
@@ -94,6 +102,18 @@ describe('link-session', () => {
     service.forgetBankCodes();
     fake.master.banks.length = 0;
     await linkSession(org).expect(200);
+    expect(fake.calls('/v1/create-bank-link-session').at(-1)!.body).not.toHaveProperty('disallowedBanks');
+  });
+
+  it('tra danh sách ngân hàng ném lỗi → vẫn tạo được phiên, không có disallowedBanks', async () => {
+    const org = await bankLinkOrg(h, fake);
+    const spy = vi.spyOn(h.app.get(TINGEE_MASTER), 'listBanks').mockRejectedValue(new Error('hỏng'));
+    try {
+      const res = await linkSession(org);
+      expect(res.status, res.text).toBe(200);
+    } finally {
+      spy.mockRestore();
+    }
     expect(fake.calls('/v1/create-bank-link-session').at(-1)!.body).not.toHaveProperty('disallowedBanks');
   });
 
@@ -225,17 +245,30 @@ describe('sync', () => {
     expect(await defaultChangeJobs(h, org.orgId)).toHaveLength(1);
   });
 
-  it('VA từng hủy liên kết → dòng mới, dòng cũ vẫn retired_at', async () => {
+  it('VA từng hủy liên kết (qua route hủy thật) → dòng mới, dòng cũ vẫn retired_at', async () => {
     const org = await bankLinkOrg(h, fake);
     const account = fake.master.addAccount(org.merchantId!, fakeAccount());
     await sync(org, { vaAccountNumber: account.vaAccountNumber }).expect(200);
-    await h.db.pool.query('UPDATE payout_accounts SET retired_at = now(), is_default = false WHERE organization_id = $1', [org.orgId]);
+    const [first] = await accountRows(h, org.orgId);
+    expect((await unlink(org, first!.id)).status).toBe(200);
     const res = await sync(org, { vaAccountNumber: account.vaAccountNumber });
     expect(res.status, res.text).toBe(200);
     const rows = await accountRows(h, org.orgId);
     expect(rows).toHaveLength(2);
-    expect(rows[0]).toMatchObject({ retired: true, isDefault: false });
+    expect(rows[0]).toMatchObject({ id: first!.id, retired: true, isDefault: false });
     expect(rows[1]).toMatchObject({ retired: false, isDefault: true });
+  });
+
+  it('hai VA KHÁC nhau sync đồng thời khi chưa có tài khoản nào → hai dòng, đúng một mặc định, đúng một job email', async () => {
+    const org = await bankLinkOrg(h, fake);
+    const a = fake.master.addAccount(org.merchantId!, fakeAccount());
+    const b = fake.master.addAccount(org.merchantId!, fakeAccount());
+    const results = await Promise.all([sync(org, { vaAccountNumber: a.vaAccountNumber }), sync(org, { vaAccountNumber: b.vaAccountNumber })]);
+    for (const res of results) expect(res.status, res.text).toBe(200);
+    const rows = await accountRows(h, org.orgId);
+    expect(rows).toHaveLength(2);
+    expect(rows.filter((r) => r.isDefault)).toHaveLength(1);
+    expect(await defaultChangeJobs(h, org.orgId)).toHaveLength(1);
   });
 
   it('hai sync đồng thời cùng một VA → một dòng, một job email', async () => {

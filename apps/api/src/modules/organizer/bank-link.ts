@@ -8,7 +8,7 @@ import {
   type PayoutAccountOverview,
   type SyncPayoutAccountRequest,
 } from '@tickee/contracts';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, gte, isNull } from 'drizzle-orm';
 import type { PgBoss } from 'pg-boss';
 import type { AccessContext } from '../../platform/access/index.js';
 import { audit } from '../../platform/audit/index.js';
@@ -49,7 +49,7 @@ export interface BankLinkSettings {
   requiresShop: boolean;
 }
 
-export type ActivationResult = 'activated' | 'already_linked' | 'not_found' | 'blocked_bank';
+export type ActivationResult = 'activated' | 'already_linked' | 'not_found' | 'blocked_bank' | 'superseded';
 
 export interface ActivationDeps {
   db: Database;
@@ -63,6 +63,12 @@ export interface ActivationInput {
   vaAccountNumber: string;
   /** Người bấm (`sync`); `null` khi do webhook: `created_by` là Owner của BTC. */
   actorUserId: string | null;
+  /**
+   * Thời điểm của sự kiện webhook (`x-request-timestamp`); chỉ đường webhook truyền. Có thì VA mà BTC đã hủy liên kết vào
+   * hoặc sau thời điểm này không được kích hoạt lại (`superseded`): webhook gửi lại không khôi phục tài khoản Owner vừa
+   * hủy. `sync` (thao tác của Owner) không truyền.
+   */
+  eventAt?: Date;
 }
 
 const pa = payoutAccounts;
@@ -80,6 +86,7 @@ const currentVas = async (db: DbExecutor, organizationId: string): Promise<Set<s
  * - `not_found`: BTC không `ready` (không có merchant), hoặc VA không có trong danh sách `active` của merchant đó;
  * - `blocked_bank`: ngân hàng của VA trong `BLOCKED_BANK_BINS` (không lưu gì);
  * - `already_linked`: BTC đã có dòng chưa hủy cùng VA (gọi lặp, hoặc nguồn kia vừa kích hoạt);
+ * - `superseded` (chỉ khi có `eventAt`): BTC đã hủy liên kết VA này vào hoặc sau `eventAt`; không làm gì;
  * - `activated`: đã chèn dòng; tài khoản đầu tiên của BTC thành mặc định và enqueue email đổi tài khoản mặc định.
  * Ném khi nhà cung cấp không trả lời (người gọi tự quyết: `sync` trả 503, webhook trả 503 để được gửi lại).
  */
@@ -104,6 +111,15 @@ export async function activateLinkedAccount(deps: ActivationDeps, input: Activat
       if ((await merchantIdOf(tx, organizationId)) !== merchantId) return 'not_found';
       const linked = await currentVas(tx, organizationId);
       if (linked.has(vaAccountNumber)) return 'already_linked';
+      if (input.eventAt) {
+        // Cùng transaction đã khóa BTC với `unlink`: hủy liên kết xen vào giữa không lọt qua được.
+        const [newer] = await tx
+          .select({ id: pa.id })
+          .from(pa)
+          .where(and(eq(pa.organizationId, organizationId), eq(pa.vaAccountNumber, vaAccountNumber), gte(pa.retiredAt, input.eventAt)))
+          .limit(1);
+        if (newer) return 'superseded';
+      }
       const isDefault = linked.size === 0;
 
       const [owner] = await tx
@@ -225,7 +241,7 @@ export class BankLinkService {
     if (merchantId === null) {
       throw new AppError(
         ErrorCode.MERCHANT_NOT_READY,
-        'Tài khoản nhận tiền của BTC chưa sẵn sàng để liên kết ngân hàng. Kiểm tra số điện thoại liên hệ hoặc thử lại sau.',
+        'BTC chưa sẵn sàng liên kết tài khoản nhận tiền.',
       );
     }
     try {
@@ -255,7 +271,7 @@ export class BankLinkService {
       vaAccountNumber: input.vaAccountNumber,
       actorUserId: ctx.userId,
     });
-    if (result === 'not_found') {
+    if (result === 'not_found' || result === 'superseded') {
       throw new AppError(
         ErrorCode.PAYOUT_ACCOUNT_UNAVAILABLE,
         'Không tìm thấy tài khoản này trong các tài khoản đã liên kết. Thử liên kết lại.',

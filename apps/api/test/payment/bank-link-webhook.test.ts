@@ -1,10 +1,11 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { TINGEE_BANK_LINK_WEBHOOK_PATH } from '@tickee/contracts';
+import { REAUTH_HEADER, TINGEE_BANK_LINK_WEBHOOK_PATH } from '@tickee/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { urlValidationToken } from '../../src/modules/tingee/index.js';
 import { TEST_MASTER } from '../helpers.js';
-import { createHarness, type Harness } from '../identity/harness.js';
+import { IpnFailureMonitor } from '../../src/modules/payment/ipn-failure-alert.js';
+import { createHarness, reauthToken, type Harness } from '../identity/harness.js';
 import {
   accountRows,
   bankLinkOrg,
@@ -57,6 +58,21 @@ describe('chữ ký', () => {
     delete unsigned.headers['x-signature'];
     expectError(await post(unsigned), 401, 'IPN_SIGNATURE_INVALID');
     expect(await accountRows(h, org.orgId)).toEqual([]);
+  });
+
+  it('đếm chữ ký sai cho cảnh báo vận hành CHỈ khi request tự nhận là key Master (x-client-id)', async () => {
+    const monitor = h.app.get(IpnFailureMonitor);
+    const org = await bankLinkOrg(h, fake);
+    const account = fake.master.addAccount(org.merchantId!, fakeAccount());
+    const bad = bankLinkWebhook({ merchantId: org.merchantId!, vaAccountNumber: account.vaAccountNumber }, { secret: 'sai-secret' });
+    const before = monitor.counts().signature;
+    // Ẩn danh hoặc tự nhận client khác: không đếm.
+    expectError(await post(bad), 401, 'IPN_SIGNATURE_INVALID');
+    expectError(await post({ ...bad, headers: { ...bad.headers, 'x-client-id': 'client-la' } }), 401, 'IPN_SIGNATURE_INVALID');
+    expect(monitor.counts().signature).toBe(before);
+    // Tự nhận là key Master (nhà cung cấp cấu hình sai): đếm.
+    expectError(await post({ ...bad, headers: { ...bad.headers, 'x-client-id': TEST_MASTER.clientId } }), 401, 'IPN_SIGNATURE_INVALID');
+    expect(monitor.counts().signature).toBe(before + 1);
   });
 
   it('ký bằng secret của merchant thường (không phải Master) → 401', async () => {
@@ -185,6 +201,53 @@ describe('kích hoạt', () => {
     expect(await accountRows(h, org.orgId)).toEqual([]);
   });
 
+  it('đúng chữ ký nhưng thiếu vaAccountNumber → 00, không có dòng', async () => {
+    const org = await bankLinkOrg(h, fake);
+    fake.master.addAccount(org.merchantId!, fakeAccount());
+    const webhook = bankLinkWebhook({ merchantId: org.merchantId!, vaAccountNumber: undefined });
+    expect(JSON.parse(webhook.body)).not.toHaveProperty('vaAccountNumber');
+    const res = await post(webhook);
+    expect(res.status, res.text).toBe(200);
+    expect(res.body).toEqual(ACK);
+    expect(await accountRows(h, org.orgId)).toEqual([]);
+  });
+
+  it('webhook gửi lại sau khi Owner hủy liên kết không khôi phục tài khoản; webhook sau lần hủy (liên kết lại thật) thì tạo dòng mới', async () => {
+    const org = await bankLinkOrg(h, fake);
+    const account = fake.master.addAccount(org.merchantId!, fakeAccount());
+    const va = String(account.vaAccountNumber);
+    const synced = await h.http.post(`/v1/orgs/${org.orgId}/payout-account/sync`).set('cookie', org.owner.cookie).send({ vaAccountNumber: va });
+    expect(synced.status, synced.text).toBe(200);
+    const [first] = await accountRows(h, org.orgId);
+    const token = await reauthToken(h, org.owner);
+    const unlinked = await h.http
+      .delete(`/v1/orgs/${org.orgId}/payout-account/${first!.id}`)
+      .set('cookie', org.owner.cookie)
+      .set(REAUTH_HEADER, token);
+    expect(unlinked.status, unlinked.text).toBe(200);
+    const { rows } = await h.db.pool.query('SELECT retired_at FROM payout_accounts WHERE id = $1', [first!.id]);
+    const retiredAt = (rows[0].retired_at as Date).getTime();
+    const jobsBefore = (await defaultChangeJobs(h, org.orgId)).length;
+
+    // Lần gửi lại của sự kiện CŨ (timestamp trước lúc hủy, còn trong hạn 10 phút): bỏ qua.
+    const stale = bankLinkWebhook({ merchantId: org.merchantId!, vaAccountNumber: va }, { at: new Date(retiredAt - 5_000) });
+    const ignored = await post(stale);
+    expect(ignored.status, ignored.text).toBe(200);
+    expect(ignored.body).toEqual(ACK);
+    expect((await accountRows(h, org.orgId)).filter((r) => !r.retired)).toEqual([]);
+    expect(await accountRows(h, org.orgId)).toHaveLength(1);
+    expect(await defaultChangeJobs(h, org.orgId)).toHaveLength(jobsBefore);
+
+    // Sự kiện SAU lần hủy: Owner liên kết lại thật, kích hoạt dòng mới.
+    const fresh = bankLinkWebhook({ merchantId: org.merchantId!, vaAccountNumber: va }, { at: new Date(retiredAt + 5_000) });
+    const accepted = await post(fresh);
+    expect(accepted.body).toEqual(ACK);
+    const after = await accountRows(h, org.orgId);
+    expect(after).toHaveLength(2);
+    expect(after[1]).toMatchObject({ retired: false, isDefault: true, va });
+    expect(await defaultChangeJobs(h, org.orgId)).toHaveLength(jobsBefore + 1);
+  });
+
   it('nhà cung cấp lỗi khi đọc danh sách tài khoản → 503 (Tingee gửi lại), không có dòng; lần gửi lại sau đó kích hoạt', async () => {
     const org = await bankLinkOrg(h, fake);
     const account = fake.master.addAccount(org.merchantId!, fakeAccount());
@@ -215,16 +278,30 @@ describe('xác thực URL và giới hạn', () => {
     headers: { 'content-type': 'application/json', 'webhook-type': type },
   });
 
-  it('url-validation trả encryptedToken tính bằng secret Master (không cần chữ ký)', async () => {
+  it('url-validation hợp lệ (clientId Master, timestamp trong hạn) trả encryptedToken tính bằng secret Master, không cần chữ ký', async () => {
     const res = await post(validation({ event: 'url-validation', plainToken: 'abc123DEF', timestamp: Date.now(), clientId: TEST_MASTER.clientId }));
     expect(res.status, res.text).toBe(200);
     expect(res.body).toEqual({ plainToken: 'abc123DEF', encryptedToken: urlValidationToken(TEST_MASTER.secretToken, 'abc123DEF') });
   });
 
-  it('url-validation sai dạng hoặc clientId lạ → 400 VALIDATION_FAILED', async () => {
-    expectError(await post(validation({ event: 'url-validation', plainToken: 'a:b c', clientId: TEST_MASTER.clientId })), 400, 'VALIDATION_FAILED');
-    expectError(await post(validation({ event: 'url-validation', plainToken: 'abc', clientId: 'client-la' })), 400, 'VALIDATION_FAILED');
-    expectError(await post({ body: 'khong-phai-json', headers: { 'content-type': 'application/json', 'webhook-type': 'url-validation' } }), 400, 'VALIDATION_FAILED');
+  it('url-validation thiếu clientId, sai clientId, thiếu hoặc cũ timestamp, plainToken sai dạng → 400 và KHÔNG có encryptedToken', async () => {
+    const ok = { event: 'url-validation', plainToken: 'abc123DEF', timestamp: Date.now(), clientId: TEST_MASTER.clientId };
+    const cases: object[] = [
+      { ...ok, clientId: undefined },
+      { ...ok, clientId: 'client-la' },
+      { ...ok, timestamp: undefined },
+      { ...ok, timestamp: Date.now() - 3_600_000 },
+      { ...ok, timestamp: Date.now() + 3_600_000 },
+      { ...ok, plainToken: 'a:b c' },
+    ];
+    for (const body of cases) {
+      const res = await post(validation(body));
+      expectError(res, 400, 'VALIDATION_FAILED');
+      expect(res.text).not.toContain('encryptedToken');
+    }
+    const broken = await post({ body: 'khong-phai-json', headers: { 'content-type': 'application/json', 'webhook-type': 'url-validation' } });
+    expectError(broken, 400, 'VALIDATION_FAILED');
+    expect(broken.text).not.toContain('encryptedToken');
   });
 
   it('body lớn hơn 64 KB → 413', async () => {
