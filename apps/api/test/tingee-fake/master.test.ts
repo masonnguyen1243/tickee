@@ -61,8 +61,14 @@ describe('merchant/create', () => {
     const again = await call('/v1/merchant/create', { name: 'B', phoneNumber: '0900000001', code: 'ma-b' });
     expect(first.code).toBe('00');
     expect(again.data.merchantId).toBe(first.data.merchantId);
-    expect(again.data.code).toBe('ma-a');
-    expect(again.data.creationTime).toBe(first.data.creationTime);
+    // Dạng của tài liệu: danh sách không có `code`, dòng mang `id`; giữ `code` và `creationTime` của merchant cũ.
+    const docs = (await call('/v1/merchant/get-paging', { skipCount: 0, maxResultCount: 10, filter: '0900000001' })).data;
+    expect(docs.items).toEqual([expect.objectContaining({ id: first.data.merchantId, phoneNumber: '0900000001' })]);
+    expect(docs.items[0]).not.toHaveProperty('code');
+    fake.master.listingShape = 'with_code';
+    const withCode = (await call('/v1/merchant/get-paging', { skipCount: 0, maxResultCount: 10, filter: '0900000001' })).data;
+    fake.master.listingShape = 'docs';
+    expect(withCode.items[0].code).toBe('ma-a');
     const other = await call('/v1/merchant/create', { name: 'C', phoneNumber: '0900000002', code: 'ma-c' });
     expect(other.data.merchantId).not.toBe(first.data.merchantId);
   });

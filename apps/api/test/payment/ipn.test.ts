@@ -8,6 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { parsesAsJson } from '../../src/modules/identity/identity.module.js';
 import { tingeeTimestamp, type TingeeCredential } from '../../src/modules/tingee/index.js';
 import { databaseUrl, migrationDatabaseUrl } from '../helpers.js';
+import { MerchantProvisioner } from '../../src/modules/organizer/merchant-provisioning.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import {
   eventOnSale,
@@ -61,7 +62,11 @@ beforeAll(async () => {
       { ...OTHER, accounts: [otherAccount] },
     ],
   });
-  h = await createHarness({ TINGEE_BASE_URL: fake.url });
+  // Suite này đo log và request tới Tingee fake: không mở merchant con khi tạo BTC.
+  h = await createHarness(
+    { TINGEE_BASE_URL: fake.url },
+    { overrides: [{ provide: MerchantProvisioner, useValue: { ensure: async () => 'pending', ensureWithin: async () => 'pending' } }] },
+  );
   org = await paidReadyOrg(h, { name: 'CLB Pickleball Quận 7', credential: MAIN, payout: payoutOf(mainAccount) });
   other = await paidReadyOrg(h, { name: 'CLB Cầu lông Thủ Đức', credential: OTHER, payout: payoutOf(otherAccount) });
   ipnKey = await ipnKeyOf(h, org.orgId);

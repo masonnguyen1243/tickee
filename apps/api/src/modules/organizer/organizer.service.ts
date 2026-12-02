@@ -16,6 +16,7 @@ import { DATABASE, uniqueViolation, type Database, type DbExecutor, type Tx } fr
 import { AppError } from '../../platform/http/index.js';
 import { userContacts } from '../identity/index.js';
 import { assertPhoneFree, contactPhoneInUse, READY_PHONE_KEY } from './contact-phone.js';
+import { MerchantProvisioner } from './merchant-provisioning.js';
 import { members, organizations } from './schema.js';
 
 /** Read model cho mô-đun khác (vd. trang Sự kiện công khai): tên BTC trong `scope`; `null` nếu BTC không còn. */
@@ -133,14 +134,17 @@ export type CreateOrganizationInput = z.output<typeof CreateOrganizationRequest>
 
 @Injectable()
 export class OrganizerService {
-  constructor(@Inject(DATABASE) private readonly db: Database) {}
+  constructor(
+    @Inject(DATABASE) private readonly db: Database,
+    @Inject(MerchantProvisioner) private readonly merchants: MerchantProvisioner,
+  ) {}
 
   /**
    * Tạo BTC, người tạo thành Owner, ghi audit — một transaction. Người đã thuộc BTC khác vẫn tạo được.
    * Audit chỉ ghi tên trường `name` (không giá trị; kênh liên hệ không bao giờ vào audit).
    */
   async createOrganization(userId: string, input: CreateOrganizationInput): Promise<CreatedOrganization> {
-    return this.db.transaction(async (tx) => {
+    const created = await this.db.transaction(async (tx) => {
       await assertPhoneFree(tx, { phone: input.contactPhone });
       const [org] = await tx
         .insert(organizations)
@@ -162,6 +166,9 @@ export class OrganizerService {
       });
       return { id: org.id, name: org.name, role: Role.OWNER };
     });
+    // Mở merchant con SAU khi BTC đã commit: lỗi hay chậm không làm hỏng việc tạo BTC (`pending`, thử lại khi đổi SĐT).
+    await this.merchants.ensureWithin(created.id);
+    return created;
   }
 
   /**
@@ -169,19 +176,32 @@ export class OrganizerService {
    */
   async setContactPhone(ctx: AccessContext, input: SetContactPhoneRequest): Promise<Organization> {
     const phone = input.contactPhone;
+    // Cần mở lại merchant con sau commit: BTC chưa `ready` (`none`/`conflict`) mà số đã đổi (hoặc nhập lại số khi còn `none`).
+    let reprovision = false;
     try {
       await this.db.transaction(async (tx) => {
         const [current] = await tx
-          .select({ contactPhone: organizations.contactPhone })
+          .select({ contactPhone: organizations.contactPhone, state: organizations.tingeeMerchantState })
           .from(organizations)
           .where(orgScope(ctx)({ organizationId: organizations.id }))
           .for('update');
         if (!current) throw new AppError(ErrorCode.NOT_A_MEMBER, 'Bạn không phải thành viên của BTC này.');
-        if (current.contactPhone === phone) return;
+        if (current.contactPhone === phone) {
+          reprovision = current.state === 'none';
+          return;
+        }
         await assertPhoneFree(tx, { phone, exceptOrganizationId: ctx.organizationId });
+        // BTC `ready`: chỉ đổi số trong Tickee (merchant đã được chứng minh). Chưa `ready`: merchant cũ gắn với số cũ nên
+        // bỏ, về `none` để `ensure` mở theo số mới.
+        reprovision = current.state !== 'ready';
         await tx
           .update(organizations)
-          .set({ contactPhone: phone })
+          .set({
+            contactPhone: phone,
+            ...(reprovision
+              ? { tingeeMerchantId: null, tingeeMerchantState: 'none' as const, tingeeMerchantConflictSince: null }
+              : {}),
+          })
           .where(orgScope(ctx)({ organizationId: organizations.id }));
         await audit.record(tx, {
           actorUserId: ctx.userId,
@@ -195,6 +215,7 @@ export class OrganizerService {
       if (uniqueViolation(err) === READY_PHONE_KEY) throw contactPhoneInUse();
       throw err;
     }
+    if (reprovision) await this.merchants.ensureWithin(ctx.organizationId);
     return this.getOrganization(ctx);
   }
 

@@ -52,17 +52,32 @@ describe('merchant/create và merchant/get-paging', () => {
     expect(request.body).toMatchObject({ name: 'BTC A', phoneNumber: '0901234567', code: 'tk-a' });
   });
 
-  it('findMerchant lọc theo id qua nhiều trang; không có thì null; giữ code và creationTime cũ', async () => {
+  it('findMerchant theo id qua nhiều trang; không có thì null; dạng tài liệu không có code, dạng with_code có', async () => {
     const first = await client.createMerchant({ name: 'M1', phoneNumber: '0911111111', code: 'code-m1' });
-    for (let i = 0; i < 120; i += 1) fake.master.addMerchant({ code: `bulk-${i}` });
+    for (let i = 0; i < 520; i += 1) fake.master.addMerchant({ code: `bulk-${i}` });
     const last = fake.master.addMerchant({ code: 'cuoi' });
-    const found = await client.findMerchant(first);
-    expect(found).toEqual({ merchantId: first, code: 'code-m1', creationTime: expect.any(Date) });
-    expect((await client.findMerchant(last.merchantId))?.code).toBe('cuoi');
+    // `first` nằm cuối danh sách (id giảm dần): phải đọc qua nhiều trang.
+    expect(await client.findMerchant(first)).toEqual({ merchantId: first, code: null, creationTime: expect.any(Date) });
+    expect((await client.findMerchant(last.merchantId))?.code).toBeNull();
     expect(await client.findMerchant(999_999_999)).toBeNull();
+    fake.master.listingShape = 'with_code';
+    expect((await client.findMerchant(first))?.code).toBe('code-m1');
     // Gọi lại createMerchant với số cũ: code và creationTime không đổi.
     await client.createMerchant({ name: 'M1', phoneNumber: '0911111111', code: 'doi-code' });
     expect((await client.findMerchant(first))?.code).toBe('code-m1');
+  });
+
+  it('findMerchant có filter: thu hẹp bằng filter; filter không chứa id thì quét lại không lọc', async () => {
+    const id = await client.createMerchant({ name: 'M2', phoneNumber: '0922222222', code: 'code-m2' });
+    fake.requests.length = 0;
+    expect((await client.findMerchant(id, { filter: '0922222222' }))?.merchantId).toBe(id);
+    expect(fake.calls('/v1/merchant/get-paging')).toHaveLength(1);
+    expect(fake.calls('/v1/merchant/get-paging')[0]!.body).toMatchObject({ filter: '0922222222' });
+    fake.requests.length = 0;
+    expect((await client.findMerchant(id, { filter: '0999999999' }))?.merchantId).toBe(id);
+    const bodies = fake.calls('/v1/merchant/get-paging').map((c) => c.body as Record<string, unknown>);
+    expect(bodies[0]).toHaveProperty('filter');
+    expect(bodies.at(-1)).not.toHaveProperty('filter');
   });
 });
 

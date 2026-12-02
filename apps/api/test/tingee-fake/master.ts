@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import type { ServerResponse } from 'node:http';
 import { sign, tingeeTimestamp } from '../../src/modules/tingee/signing.js';
 import type { FakeAccount, FakeLink, FakeMerchant, IpnDeliveryResult, Reply } from './server.js';
@@ -8,10 +8,10 @@ import type { FakeAccount, FakeLink, FakeMerchant, IpnDeliveryResult, Reply } fr
  * Nối vào `server.ts` bằng `createFakeMaster` (server lo ký, giờ, route cũ; file này lo logic Master).
  *
  * API (dạng phản hồi là GIẢ ĐỊNH, chưa kiểm trên UAT; client đọc khoan dung, xem `master.client.ts`):
- *  - `merchant/create` `{ name, phoneNumber, email?, address?, code }` → `data: { merchantId, code, name, phoneNumber,
- *    creationTime }`. Số điện thoại đã có thì trả merchant cũ, giữ `code` và `creationTime` cũ.
- *  - `merchant/get-paging` `{ skipCount, maxResultCount }` → `data: { totalCount, items: [{ merchantId, name, code,
- *    phoneNumber, creationTime }] }`.
+ *  - `merchant/create` `{ name, phoneNumber, password?, fullAddress?, code }` → `data: { merchantId }`. Số điện thoại đã có thì trả
+ *    merchant cũ, giữ `code` và `creationTime` cũ.
+ *  - `merchant/get-paging` `{ skipCount, maxResultCount, filter? }` → `data: { totalCount, items: [{ id, name,
+ *    phoneNumber, creationTime }] }` (sắp theo id giảm dần; KHÔNG có `code`, trừ khi `listingShape = 'with_code'`).
  *  - `shop/create-or-update` `{ merchantId, name, isActive }` → `data: { shopId, name }` (một shop cho mỗi tên).
  *  - `create-bank-link-session` `{ merchantId, shopId?, disallowedBanks?, metadata }` → `data: { sessionId, url }`,
  *    `url` = `GET /bank-link/:sessionId` của fake.
@@ -79,7 +79,12 @@ export interface FakeMaster {
   replies: FakeMasterReply[];
   merchants: Map<number, FakeMasterMerchant>;
   webhookDeliveries: BankLinkDelivery[];
-  addMerchant(init?: { name?: string; phoneNumber?: string; code?: string | null }): FakeMasterMerchant;
+  /**
+   * Dạng dòng của `merchant/get-paging`. `docs` (mặc định, như tài liệu của Tingee): `id`, `name`, `phoneNumber`,
+   * `creationTime`, KHÔNG có `code`. `with_code`: thêm `code` (giả định cũ, để test cả hai dạng).
+   */
+  listingShape: 'docs' | 'with_code';
+  addMerchant(init?: { name?: string; phoneNumber?: string; code?: string | null; creationTime?: Date }): FakeMasterMerchant;
   /** Thêm tài khoản cho merchant con (mặc định `active`); gán `merchantAccountNumberId` nếu chưa có. */
   addAccount(merchantId: number, account?: FakeAccount): FakeAccount;
   /**
@@ -181,7 +186,8 @@ export function createFakeMaster(options: MasterOptions, ctx: MasterContext): Ma
   const sessions = new Map<string, Session>();
   const shops = new Map<string, number>();
   const webhookDeliveries: BankLinkDelivery[] = [];
-  let merchantSeq = 30_000;
+  // Khởi đầu ngẫu nhiên: DB test được giữ lại giữa các lần chạy, `tingee_merchant_id` là unique nên id không được lặp lại.
+  let merchantSeq = 30_000 + randomInt(0, 1_000_000_000);
   let shopSeq = 8_000;
   let accountNumberSeq = 50_000;
 
@@ -193,6 +199,7 @@ export function createFakeMaster(options: MasterOptions, ctx: MasterContext): Ma
     replies: [],
     merchants,
     webhookDeliveries,
+    listingShape: 'docs',
     addMerchant(init = {}) {
       merchantSeq += 1;
       const merchant: FakeMasterMerchant = {
@@ -202,7 +209,7 @@ export function createFakeMaster(options: MasterOptions, ctx: MasterContext): Ma
         email: null,
         address: null,
         code: init.code === undefined ? `fake-${merchantSeq}` : init.code,
-        creationTime: new Date().toISOString(),
+        creationTime: (init.creationTime ?? new Date()).toISOString(),
         accounts: [],
       };
       merchants.set(merchant.merchantId, merchant);
@@ -278,15 +285,19 @@ export function createFakeMaster(options: MasterOptions, ctx: MasterContext): Ma
         let merchant = [...merchants.values()].find((m) => m.phoneNumber === phoneNumber);
         if (!merchant) {
           merchant = master.addMerchant({ name, phoneNumber, code: text(body.code) });
-          merchant.email = text(body.email);
-          merchant.address = text(body.address);
+          merchant.address = text(body.fullAddress);
         }
-        return ok(merchantItem(merchant));
+        // Dạng của tài liệu: `data: { merchantId }`.
+        return ok({ merchantId: merchant.merchantId });
       }
       case MERCHANT_LIST_PATH: {
         const skip = nonNegativeInt(body.skipCount, 0);
-        const max = Math.min(nonNegativeInt(body.maxResultCount, 10), 1000);
-        const all = [...merchants.values()];
+        const max = Math.min(nonNegativeInt(body.maxResultCount, 10), 2000);
+        // Như Tingee: sắp theo id giảm dần; `filter` tìm gần đúng theo mã, tên, SĐT.
+        const filter = text(body.filter)?.toLowerCase() ?? null;
+        const all = [...merchants.values()]
+          .filter((m) => filter === null || [m.code, m.name, m.phoneNumber].some((v) => v?.toLowerCase().includes(filter)))
+          .sort((a, b) => b.merchantId - a.merchantId);
         return ok({ totalCount: all.length, items: all.slice(skip, skip + max).map(merchantItem) });
       }
       case SHOP_PATH: {
@@ -346,9 +357,9 @@ export function createFakeMaster(options: MasterOptions, ctx: MasterContext): Ma
   }
 
   const merchantItem = (m: FakeMasterMerchant) => ({
-    merchantId: m.merchantId,
+    id: m.merchantId,
     name: m.name,
-    code: m.code,
+    ...(master.listingShape === 'with_code' ? { code: m.code } : {}),
     phoneNumber: m.phoneNumber,
     creationTime: m.creationTime,
   });

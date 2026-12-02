@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { ErrorCode } from '@tickee/contracts';
 import { z } from 'zod';
@@ -49,7 +49,19 @@ export const TINGEE_BANK_LINK_SESSION_PATH = '/v1/create-bank-link-session';
 export const TINGEE_WEBHOOK_MAX_SKEW_MS = 10 * 60 * 1000;
 
 /** Số dòng mỗi trang và số trang tối đa khi tìm một merchant trong `merchant/get-paging`. */
-const MERCHANT_PAGE_SIZE = 100;
+const MERCHANT_PAGE_SIZE = 500;
+/** Độ dài mật khẩu ngẫu nhiên gửi kèm `merchant/create` (trước phần đệm đảm bảo đủ loại ký tự). */
+const MERCHANT_PASSWORD_BYTES = 18;
+/** `fullAddress` của `merchant/create` dài tối đa chừng này ký tự. */
+const FULL_ADDRESS_MAX = 250;
+
+/**
+ * Mật khẩu ngẫu nhiên mỗi lần gọi, đạt chính sách của Tingee (từ 6 ký tự, có chữ thường, hoa, số, ký tự đặc biệt): không
+ * gửi thì Tingee đặt mật khẩu mặc định đoán được. Không lưu, không log.
+ */
+function randomMerchantPassword(): string {
+  return `${randomBytes(MERCHANT_PASSWORD_BYTES).toString('base64url')}aA1!`;
+}
 const MERCHANT_MAX_PAGES = 50;
 
 /** Tài khoản `active` của merchant con kèm id dòng trên Master (`null` khi Tingee không trả). */
@@ -58,8 +70,10 @@ export type MasterAccount = ParsedAccount;
 export interface MasterMerchantInput {
   name: string;
   phoneNumber: string;
+  /** Địa chỉ đầy đủ; client cắt còn tối đa 250 ký tự (`fullAddress` của Tingee). */
+  fullAddress?: string;
+  /** Không nên gửi: email đã dùng ở merchant khác làm Tingee từ chối tạo. */
   email?: string;
-  address?: string;
   /** Mã Tickee tự đặt cho merchant (để tìm lại, đối chiếu khi trùng số điện thoại). */
   code: string;
 }
@@ -80,8 +94,12 @@ export type WebhookCheck = 'ok' | 'bad_timestamp' | 'bad_signature';
 export interface TingeeMasterClient {
   /** `merchant/create`; số điện thoại đã có thì Tingee trả merchant cũ (giữ `code` và `creationTime` cũ). */
   createMerchant(input: MasterMerchantInput): Promise<number>;
-  /** Tìm merchant theo id qua `merchant/get-paging` (đọc các trang tới khi thấy); không có → `null`. */
-  findMerchant(merchantId: number): Promise<MasterMerchantInfo | null>;
+  /**
+   * Tìm merchant theo id qua `merchant/get-paging` (đọc các trang tới khi thấy); không có → `null`. `hint.filter` (vd.
+   * SĐT) thu hẹp tìm kiếm; không thấy id trong kết quả lọc thì quét lại không lọc. Dòng của Tingee không có `code`
+   * (`code: null`); `creationTime` là bằng chứng "vừa tạo".
+   */
+  findMerchant(merchantId: number, hint?: { filter?: string }): Promise<MasterMerchantInfo | null>;
   /** `shop/create-or-update` theo tên; gọi lại cùng tên trả cùng `shopId`. */
   ensureShop(merchantId: number, name: string): Promise<number>;
   /** `create-bank-link-session`: URL phiên liên kết. `metadata` quay lại trong webhook bank-link. */
@@ -202,25 +220,41 @@ export class HttpTingeeMasterClient implements TingeeMasterClient {
   async createMerchant(input: MasterMerchantInput): Promise<number> {
     const path = TINGEE_MERCHANT_CREATE_PATH;
     // Không gửi trường rỗng: Tingee từ chối chuỗi rỗng.
-    const body: Record<string, unknown> = { name: input.name, phoneNumber: input.phoneNumber, code: input.code };
+    const body: Record<string, unknown> = {
+      name: input.name,
+      phoneNumber: input.phoneNumber,
+      code: input.code,
+      password: randomMerchantPassword(),
+    };
     if (input.email) body.email = input.email;
-    if (input.address) body.address = input.address;
+    if (input.fullAddress) body.fullAddress = input.fullAddress.slice(0, FULL_ADDRESS_MAX);
     const id = idOf(await this.post(path, body), ['merchantId', 'id']);
     return id ?? this.malformed(path);
   }
 
-  async findMerchant(merchantId: number): Promise<MasterMerchantInfo | null> {
+  async findMerchant(merchantId: number, hint: { filter?: string } = {}): Promise<MasterMerchantInfo | null> {
+    if (hint.filter) {
+      const filtered = await this.scanMerchants(merchantId, hint.filter);
+      if (filtered) return filtered;
+    }
+    return this.scanMerchants(merchantId, null);
+  }
+
+  /** Đọc các trang `merchant/get-paging` (có thể kèm `filter`) tới khi thấy `merchantId`, hết trang hoặc hết số dòng. */
+  private async scanMerchants(merchantId: number, filter: string | null): Promise<MasterMerchantInfo | null> {
     const path = TINGEE_MERCHANT_LIST_PATH;
     for (let page = 0; page < MERCHANT_MAX_PAGES; page += 1) {
       const skipCount = page * MERCHANT_PAGE_SIZE;
-      const data = await this.post(path, { skipCount, maxResultCount: MERCHANT_PAGE_SIZE });
-      const list = itemsOf(data) ?? this.malformed(path);
+      const body: Record<string, unknown> = { skipCount, maxResultCount: MERCHANT_PAGE_SIZE };
+      if (filter) body.filter = filter;
+      const list = itemsOf(await this.post(path, body)) ?? this.malformed(path);
       for (const raw of list.items) {
         const merchant = merchantOf(raw);
         if (merchant?.merchantId === merchantId) return merchant;
       }
-      const seen = skipCount + list.items.length;
-      if (list.items.length < MERCHANT_PAGE_SIZE || (list.totalCount !== null && seen >= list.totalCount)) return null;
+      const next = skipCount + list.items.length;
+      if (list.items.length === 0 || (list.totalCount !== null && next >= list.totalCount)) return null;
+      if (list.totalCount === null && list.items.length < MERCHANT_PAGE_SIZE) return null;
     }
     this.logger.warn({ path }, 'Danh sách merchant dài hơn giới hạn tìm kiếm');
     return null;

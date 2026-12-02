@@ -7,6 +7,13 @@ export type AuditAction =
   | 'organization.created'
   /** Owner đổi SĐT liên hệ của BTC (`changedFields: ['contact_phone']`, không bao giờ ghi số). */
   | 'organization.contact_phone_changed'
+  /**
+   * BTC vào trạng thái `conflict` (actor: hệ thống; `changedFields: ['tingee_merchant_state']`): nhà cung cấp trả về một
+   * tài khoản nhận tiền có sẵn thay vì tạo mới, hoặc không xác minh được. Không ghi số điện thoại hay id.
+   */
+  | 'organization.merchant_conflict'
+  /** Quản trị duyệt tài khoản nhận tiền của BTC `conflict` → `ready` (actor: Quản trị; `changedFields: ['tingee_merchant_state']`). */
+  | 'organization.merchant_accepted'
   /** Owner mời một email làm Admin (đối tượng: lời mời; không ghi email). */
   | 'member.invited'
   /** Lời mời còn treo bị thu hồi: Owner bấm "Thu hồi" hoặc mời lại cùng email. */

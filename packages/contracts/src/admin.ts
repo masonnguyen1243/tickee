@@ -37,6 +37,34 @@ export const adminPaymentServiceResumeApiPath = (organizationId: string): string
   `/admin/organizations/${encodeURIComponent(organizationId)}/payment-service/resume`;
 
 // ---------------------------------------------------------------------------------------------------------------
+// Quản trị: BTC có tài khoản nhận tiền cần duyệt (merchant có sẵn dính SĐT của BTC)
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Một BTC ở trạng thái `conflict`: SĐT của BTC đã gắn với một tài khoản nhận tiền có sẵn, chờ Quản trị duyệt. */
+export const MerchantConflictItem = z.object({
+  organizationId: z.uuid(),
+  name: z.string(),
+  contactPhone: z.string(),
+  since: z.iso.datetime(),
+});
+export type MerchantConflictItem = z.infer<typeof MerchantConflictItem>;
+
+/** `GET /v1/admin/organizations/merchant-conflicts`: BTC chờ lâu nhất trước. */
+export const MerchantConflictList = z.object({ items: z.array(MerchantConflictItem) });
+export type MerchantConflictList = z.infer<typeof MerchantConflictList>;
+
+/** Đường API (sau `/v1`) của danh sách BTC chờ duyệt tài khoản nhận tiền (GET). */
+export const ADMIN_MERCHANT_CONFLICTS_API_PATH = '/admin/organizations/merchant-conflicts';
+
+/**
+ * Đường API (sau `/v1`) Quản trị duyệt tài khoản nhận tiền của một BTC (POST → 204; BTC không chờ duyệt → 409
+ * `MERCHANT_NOT_IN_CONFLICT`; id tài khoản đã thuộc BTC khác → 409 `MERCHANT_ID_TAKEN`; SĐT trùng BTC đã sẵn sàng → 409
+ * `CONTACT_PHONE_IN_USE`).
+ */
+export const adminMerchantAcceptApiPath = (organizationId: string): string =>
+  `/admin/organizations/${encodeURIComponent(organizationId)}/merchant/accept`;
+
+// ---------------------------------------------------------------------------------------------------------------
 // Quản trị Tingee: job trong dead-letter của pg-boss (AD-12, Story 4.6-d)
 // ---------------------------------------------------------------------------------------------------------------
 

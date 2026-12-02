@@ -88,6 +88,10 @@ export const ErrorCode = {
   MERCHANT_NOT_UNDER_MASTER: 'MERCHANT_NOT_UNDER_MASTER',
   /** Số điện thoại liên hệ đã được một BTC khác (đã có tài khoản nhận tiền) dùng; BTC chọn số khác. */
   CONTACT_PHONE_IN_USE: 'CONTACT_PHONE_IN_USE',
+  /** Quản trị duyệt tài khoản nhận tiền của một BTC không ở trạng thái chờ duyệt (đã duyệt rồi hoặc chưa có). */
+  MERCHANT_NOT_IN_CONFLICT: 'MERCHANT_NOT_IN_CONFLICT',
+  /** Tài khoản nhận tiền mà nhà cung cấp trả về đã gắn với một BTC khác trong Tickee; không duyệt được, cần xử lý tay. */
+  MERCHANT_ID_TAKEN: 'MERCHANT_ID_TAKEN',
   /**
    * Tingee từ chối tài khoản nhận tiền (VA) của BTC: VA chưa được cho phép nhận thanh toán trên Cổng thanh toán, hoặc
    * VA không còn dùng được (Story 3.4). BTC kiểm lại cấu hình trên portal Tingee.

@@ -15,6 +15,7 @@ import pg from 'pg';
 import type { PgBoss } from 'pg-boss';
 import type { Response } from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { MerchantProvisioner } from '../../src/modules/organizer/merchant-provisioning.js';
 import { payoutAccountSettings } from '../../src/modules/organizer/payout-account.service.js';
 import {
   HttpTingeeClient,
@@ -49,6 +50,11 @@ import { fakeAccount, startTingeeFake, type FakeAccount, type TingeeFake } from 
  * hiện hành và chèn credential + tài khoản mặc định mới.
  */
 
+/** Suite này đếm request tới Tingee fake: tạo BTC không được mở merchant con (Master gọi cùng base URL). */
+const NO_MERCHANT_PROVISIONING = {
+  provide: MerchantProvisioner,
+  useValue: { ensure: async () => 'pending', ensureWithin: async () => 'pending' },
+};
 const MAIN: TingeeCredential = { clientId: 'tg-client-main-0a1b2c3d', secretToken: 'tg-secret-main-Zx9Yw8Vu7' };
 const OTHER: TingeeCredential = { clientId: 'tg-client-other-4e5f6a7b', secretToken: 'tg-secret-other-Ts6Rq5Po4' };
 const EMPTY: TingeeCredential = { clientId: 'tg-client-empty-8c9d0e1f', secretToken: 'tg-secret-empty-Nm3Lk2Ji1' };
@@ -116,7 +122,10 @@ beforeAll(async () => {
     getMerchantServiceStatus: (credential) => http.getMerchantServiceStatus(credential),
     getTokenBalance: (credential) => http.getTokenBalance(credential),
   };
-  h = await createHarness({ TINGEE_BASE_URL: fake.url }, { overrides: [{ provide: TINGEE_CLIENT, useValue: client }] });
+  h = await createHarness(
+    { TINGEE_BASE_URL: fake.url },
+    { overrides: [{ provide: TINGEE_CLIENT, useValue: client }, NO_MERCHANT_PROVISIONING] },
+  );
   owner = await signUp(h);
   admin = await signUp(h);
 });
@@ -1554,7 +1563,7 @@ describe('xoay khóa mã hóa (TINGEE_CREDENTIAL_KEYS)', () => {
     const http = new HttpTingeeClient({ baseUrl: fake.url, timeoutMs: TIMEOUT_MS });
     const rotated = await createHarness(
       { TINGEE_BASE_URL: fake.url, TINGEE_CREDENTIAL_KEYS: keys },
-      { overrides: [{ provide: TINGEE_CLIENT, useValue: http }] },
+      { overrides: [{ provide: TINGEE_CLIENT, useValue: http }, NO_MERCHANT_PROVISIONING] },
     );
     try {
       // Credential cũ (v1) vẫn dùng được: đọc danh sách ký đúng bằng secret cũ.

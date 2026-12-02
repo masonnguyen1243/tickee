@@ -9,6 +9,7 @@ import { MembersController } from './members.controller.js';
 import { MembersService } from './members.service.js';
 import { MembershipsController } from './memberships.controller.js';
 import { OrganizationsController } from './organizations.controller.js';
+import { MerchantProvisioner } from './merchant-provisioning.js';
 import { OrganizerService } from './organizer.service.js';
 import { OwnershipTransferQueues } from './ownership-transfer-jobs.js';
 import { PaymentServiceController } from './payment-service.controller.js';
@@ -56,6 +57,7 @@ export class OrganizerModule {
       ],
       providers: [
         OrganizerService,
+        MerchantProvisioner,
         MembersService,
         PayoutAccountService,
         { provide: PAYOUT_ACCOUNT_SETTINGS, useFactory: () => payoutAccountSettings(config) },
