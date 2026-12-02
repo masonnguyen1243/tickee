@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, isNull, or, sql, type SQL } from 'drizzle-orm';
 import type { SecretBox } from '../../platform/crypto/index.js';
 import type { DbExecutor } from '../../platform/db/index.js';
 import type { TingeeCredential } from '../tingee/index.js';
@@ -13,7 +13,10 @@ import { organizations, payoutAccounts, tingeeCredentials } from './schema.js';
 const pa = payoutAccounts;
 const cred = tingeeCredentials;
 
-/** Nơi nhận tiền của Đơn mới: tài khoản mặc định của BTC và credential (đã giải mã) để ký `create-link`. */
+/**
+ * Nơi nhận tiền của Đơn mới: tài khoản mà link của Đơn dùng (tài khoản Sự kiện đã chọn nếu còn liên kết, không thì tài
+ * khoản mặc định của BTC) và credential (đã giải mã) để ký `create-link`.
+ */
 export interface PayoutTarget {
   payoutAccountId: string;
   /** VA Tingee dùng để nhận tiền (`create-link` truyền số này). */
@@ -30,6 +33,27 @@ export interface PayoutTarget {
 }
 
 /**
+ * Quy tắc DUY NHẤT chọn tài khoản cho link của Đơn mới (dùng cho cả `payoutTargetOf` và `payoutRecipientOf`, để người
+ * Người mua thấy và nơi tiền về không lệch nhau): trong các tài khoản còn liên kết (`retired_at IS NULL`) của BTC có
+ * credential còn hiện hành, lấy `preferredAccountId` nếu có, không thì tài khoản mặc định. Truy vấn gọi phải
+ * `from(pa).innerJoin(cred, eq(cred.id, pa.tingeeCredentialId))` rồi `.where(where).orderBy(...order).limit(1)`.
+ */
+function newOrderAccountRule(organizationId: string, preferredAccountId: string | null): { where: SQL; order: SQL[] } {
+  const chosen = preferredAccountId === null ? eq(pa.isDefault, true) : or(eq(pa.id, preferredAccountId), eq(pa.isDefault, true))!;
+  return {
+    where: and(
+      eq(pa.organizationId, organizationId),
+      isNull(pa.retiredAt),
+      eq(cred.organizationId, organizationId),
+      isNull(cred.retiredAt),
+      chosen,
+    )!,
+    // Tài khoản đã chọn đứng trước tài khoản mặc định.
+    order: preferredAccountId === null ? [] : [sql`${pa.id} = ${preferredAccountId} DESC`],
+  };
+}
+
+/**
  * Nơi nhận tiền của Đơn mới của BTC `organizationId`: tài khoản `preferredAccountId` (tài khoản Sự kiện đã chọn) khi nó
  * thuộc đúng BTC, còn liên kết (`retired_at IS NULL`) và credential của nó còn hiện hành; mọi trường hợp khác (không
  * chọn, tài khoản đã hủy liên kết, credential đã thay, thuộc BTC khác) → tài khoản mặc định hiện hành của BTC (credential
@@ -42,44 +66,31 @@ export async function payoutTargetOf(
   secretBox: SecretBox,
   input: { organizationId: string; preferredAccountId: string | null },
 ): Promise<PayoutTarget | null> {
-  const { organizationId, preferredAccountId } = input;
-  const read = async (account: SQL): Promise<PayoutTarget | null> => {
-    const [row] = await db
-      .select({
-        payoutAccountId: pa.id,
-        vaAccountNumber: pa.vaAccountNumber,
-        accountName: pa.accountName,
-        bankName: pa.bankName,
-        credentialId: cred.id,
-        clientId: cred.clientId,
-        secretTokenCiphertext: cred.secretTokenCiphertext,
-      })
-      .from(pa)
-      .innerJoin(cred, eq(cred.id, pa.tingeeCredentialId))
-      .where(
-        and(
-          eq(pa.organizationId, organizationId),
-          isNull(pa.retiredAt),
-          eq(cred.organizationId, organizationId),
-          isNull(cred.retiredAt),
-          account,
-        ),
-      );
-    if (!row) return null;
-    return {
-      payoutAccountId: row.payoutAccountId,
-      vaAccountNumber: row.vaAccountNumber,
-      credentialId: row.credentialId,
-      credential: { clientId: row.clientId, secretToken: secretBox.open(row.secretTokenCiphertext) },
-      accountName: row.accountName,
-      bankName: row.bankName,
-    };
+  const rule = newOrderAccountRule(input.organizationId, input.preferredAccountId);
+  const [row] = await db
+    .select({
+      payoutAccountId: pa.id,
+      vaAccountNumber: pa.vaAccountNumber,
+      accountName: pa.accountName,
+      bankName: pa.bankName,
+      credentialId: cred.id,
+      clientId: cred.clientId,
+      secretTokenCiphertext: cred.secretTokenCiphertext,
+    })
+    .from(pa)
+    .innerJoin(cred, eq(cred.id, pa.tingeeCredentialId))
+    .where(rule.where)
+    .orderBy(...rule.order)
+    .limit(1);
+  if (!row) return null;
+  return {
+    payoutAccountId: row.payoutAccountId,
+    vaAccountNumber: row.vaAccountNumber,
+    credentialId: row.credentialId,
+    credential: { clientId: row.clientId, secretToken: secretBox.open(row.secretTokenCiphertext) },
+    accountName: row.accountName,
+    bankName: row.bankName,
   };
-  if (preferredAccountId !== null) {
-    const preferred = await read(eq(pa.id, preferredAccountId));
-    if (preferred) return preferred;
-  }
-  return read(eq(pa.isDefault, true));
 }
 
 /**
@@ -203,23 +214,33 @@ export interface PayoutRecipient {
 
 /**
  * Người nhận tiền của một Đơn: tên BTC, và tên chủ tài khoản + ngân hàng của tài khoản `payoutAccountId` (tài khoản đã
- * chụp lúc gắn link, kể cả khi đã hủy liên kết sau đó); `payoutAccountId` `null` (chưa chụp) → tài khoản mặc định hiện
- * hành; không có tài khoản → hai trường đó `null`. BTC không tồn tại → `null`.
+ * chụp lúc gắn link, kể cả khi đã hủy liên kết sau đó). `payoutAccountId` `null` (chưa chụp) → tài khoản mà link sẽ dùng
+ * theo cùng quy tắc với `payoutTargetOf` (`preferredAccountId` nếu còn liên kết, không thì tài khoản mặc định); không
+ * giải mã gì. Không có tài khoản → hai trường đó `null`. BTC không tồn tại → `null`.
  */
 export async function payoutRecipientOf(
   db: DbExecutor,
-  input: { organizationId: string; payoutAccountId: string | null },
+  input: { organizationId: string; payoutAccountId: string | null; preferredAccountId: string | null },
 ): Promise<PayoutRecipient | null> {
-  const account =
-    input.payoutAccountId === null
-      ? and(eq(pa.organizationId, organizations.id), eq(pa.isDefault, true), isNull(pa.retiredAt))
-      : and(eq(pa.organizationId, organizations.id), eq(pa.id, input.payoutAccountId));
-  const [row] = await db
-    .select({ organizationName: organizations.name, accountName: pa.accountName, bankName: pa.bankName })
-    .from(organizations)
-    .leftJoin(pa, account ?? sql`false`)
-    .where(eq(organizations.id, input.organizationId))
+  const { organizationId, payoutAccountId } = input;
+  if (payoutAccountId !== null) {
+    const [row] = await db
+      .select({ organizationName: organizations.name, accountName: pa.accountName, bankName: pa.bankName })
+      .from(organizations)
+      .leftJoin(pa, and(eq(pa.organizationId, organizations.id), eq(pa.id, payoutAccountId)))
+      .where(eq(organizations.id, organizationId))
+      .limit(1);
+    return row ? { organizationName: row.organizationName, accountName: row.accountName, bankName: row.bankName } : null;
+  }
+  const rule = newOrderAccountRule(organizationId, input.preferredAccountId);
+  const [org] = await db.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, organizationId));
+  if (!org) return null;
+  const [account] = await db
+    .select({ accountName: pa.accountName, bankName: pa.bankName })
+    .from(pa)
+    .innerJoin(cred, eq(cred.id, pa.tingeeCredentialId))
+    .where(rule.where)
+    .orderBy(...rule.order)
     .limit(1);
-  if (!row) return null;
-  return { organizationName: row.organizationName, accountName: row.accountName, bankName: row.bankName };
+  return { organizationName: org.name, accountName: account?.accountName ?? null, bankName: account?.bankName ?? null };
 }

@@ -1001,6 +1001,53 @@ describe('tài khoản nhận tiền theo Sự kiện', () => {
     expect((await linkRow(placed.order.code)).payout_account_id).toBe(aId);
   });
 
+  describe('người nhận hiện cho Người mua khi Đơn chưa có link', () => {
+    const A_RECIPIENT = { accountName: 'NGUYEN VAN TUAN', bankName: 'Vietcombank' };
+    const B_RECIPIENT = { accountName: 'LE VAN CUONG', bankName: 'ACB' };
+
+    it('Sự kiện chọn B, lần tạo link lỗi (chưa chụp tài khoản) → người nhận là B; sau khi thử lại có link vẫn là B', async () => {
+      const { own, bId } = await twoAccounts('CLB Cờ vua');
+      fake.merchant(MAIN.clientId).linkReplies = [{ code: '1006' }];
+      const placed = await place(1, own, bId);
+      expect(placed.order.payment).toMatchObject({ checkoutUrl: null, linkError: 'provider_error' });
+      expect((await linkRow(placed.order.code)).payout_account_id).toBeNull();
+      expect(placed.order.payment!.recipient).toMatchObject(B_RECIPIENT);
+      const again = parseOrder((await h.http.get(`/v1/me/orders/${placed.order.code}`).set('cookie', placed.buyer.cookie).expect(200)).body);
+      expect(again.payment!.recipient).toMatchObject(B_RECIPIENT);
+      const retried = parseOrder((await retry(placed.buyer, placed.order.code).expect(200)).body);
+      expect(retried.payment!.recipient).toMatchObject(B_RECIPIENT);
+      expect((await linkRow(placed.order.code)).payout_account_id).toBe(bId);
+    });
+
+    it('Sự kiện chọn B nhưng B đã hủy liên kết, chưa có link → người nhận là A', async () => {
+      const { own, bId } = await twoAccounts('CLB Bóng bàn');
+      await h.db.pool.query(`UPDATE payout_accounts SET retired_at = now() WHERE id = $1`, [bId]);
+      fake.merchant(MAIN.clientId).linkReplies = [{ code: '1006' }];
+      const placed = await place(1, own, bId);
+      expect((await linkRow(placed.order.code)).payout_account_id).toBeNull();
+      expect(placed.order.payment!.recipient).toMatchObject(A_RECIPIENT);
+    });
+
+    it('Sự kiện không chọn, chưa có link → người nhận là A (mặc định)', async () => {
+      const { own } = await twoAccounts('CLB Đá cầu');
+      fake.merchant(MAIN.clientId).linkReplies = [{ code: '1006' }];
+      const placed = await place(1, own);
+      expect(placed.order.payment!.recipient).toMatchObject(A_RECIPIENT);
+    });
+
+    it('Đơn đã chụp tài khoản B vẫn hiện B khi Sự kiện đổi lựa chọn hoặc B bị hủy liên kết sau đó', async () => {
+      const { own, aId, bId } = await twoAccounts('CLB Leo núi');
+      const placed = await place(1, own, bId);
+      expect((await linkRow(placed.order.code)).payout_account_id).toBe(bId);
+      const read = async () =>
+        parseOrder((await h.http.get(`/v1/me/orders/${placed.order.code}`).set('cookie', placed.buyer.cookie).expect(200)).body);
+      await h.db.pool.query(`UPDATE events SET payout_account_id = $1 WHERE id = $2`, [aId, placed.eventId]);
+      expect((await read()).payment!.recipient).toMatchObject(B_RECIPIENT);
+      await h.db.pool.query(`UPDATE payout_accounts SET retired_at = now() WHERE id = $1`, [bId]);
+      expect((await read()).payment!.recipient).toMatchObject(B_RECIPIENT);
+    });
+  });
+
   it('Tingee từ chối VA của B bằng mã "tài khoản không được phép": Đơn hết hạn sales_paused, payment_service_status của BTC vẫn active', async () => {
     const { own, bId } = await twoAccounts('CLB Đua thuyền');
     fake.merchant(MAIN.clientId).linkReplies = [{ code: '2023' }];
