@@ -86,6 +86,8 @@ export type AuditAction =
   /** Owner/Admin sửa Sự kiện (`changedFields`: tên trường trong `EVENT_DRAFT_FIELDS` đã đổi, hoặc
    * `['maxTicketsPerOrder']` khi đổi giới hạn Vé/Đơn; không ghi giá trị). */
   | 'event.updated'
+  /** Owner đặt hoặc bỏ tài khoản nhận tiền riêng của Sự kiện (`changedFields: ['payout_account_id']`, không ghi giá trị). */
+  | 'event.payout_account_changed'
   /** Owner/Admin mở bán Sự kiện (Story 2.10): `draft` → `published` sau khi đủ điều kiện mở bán. */
   | 'event.published'
   /** Owner/Admin ẩn Sự kiện (Story 2.12): `published` → `hidden`; link vẫn mở được nhưng không nhận Đơn mới. */

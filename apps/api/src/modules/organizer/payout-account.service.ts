@@ -153,7 +153,8 @@ const keyLocked = () =>
     'BTC đã liên kết tài khoản nhận tiền bằng key Tingee này. Đổi key Tingee là thao tác riêng.',
   );
 const alreadyLinked = () => new AppError(ErrorCode.PAYOUT_ACCOUNT_ALREADY_LINKED, 'Tài khoản này đã được liên kết.');
-const accountNotFound = () => new AppError(ErrorCode.NOT_FOUND, 'Không tìm thấy tài khoản nhận tiền này.');
+/** Id lạ, sai dạng, đã hủy liên kết hay của BTC khác: `404 NOT_FOUND` (cũng dùng cho tài khoản của Sự kiện). */
+export const accountNotFound = () => new AppError(ErrorCode.NOT_FOUND, 'Không tìm thấy tài khoản nhận tiền này.');
 const unavailable = () =>
   new AppError(
     ErrorCode.PAYOUT_ACCOUNT_UNAVAILABLE,

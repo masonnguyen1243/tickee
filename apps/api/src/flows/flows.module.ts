@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { EventModule } from '../modules/event/index.js';
 import { SheetRevocationQueues } from '../modules/integration/index.js';
+import { EventPayoutQueues } from '../modules/organizer/index.js';
 import { EventCancelledQueues, EventChangeEmailQueues } from '../modules/ordering/index.js';
 import { SheetRowChangedQueues } from '../modules/ticketing/index.js';
 import { CheckerInviteAcceptanceController } from './checker-invite.controller.js';
@@ -9,6 +10,7 @@ import { CheckinLookupController } from './checkin-lookup.controller.js';
 import { CheckinScanController } from './checkin-scan.controller.js';
 import { EventCancelController } from './event-cancel.controller.js';
 import { EventEditController } from './event-edit.controller.js';
+import { EventPayoutController } from './event-payout.controller.js';
 import { MemberRemovalController } from './member-removal.controller.js';
 import { ModerationController } from './moderation.controller.js';
 import { TicketTypesController } from './ticket-types.controller.js';
@@ -28,12 +30,15 @@ import { TicketTypesController } from './ticket-types.controller.js';
  * `ordering` và `ticketing`; `EventCancelledQueues` tạo queue job gốc `ordering.event-cancelled` mà lệnh hủy enqueue vào.
  * Khóa/mở khóa Sự kiện hoặc BTC của Quản trị Tingee (Story 7.4) ghép `event`/`organizer` (cột khóa), `admin` (nhật ký) và
  * revalidate trang công khai; route dưới `/v1/admin` nên giới hạn IP của `AdminModule` vẫn áp (khớp theo đường dẫn).
+ * Đổi tài khoản nhận tiền của Sự kiện (Owner, có xác nhận lại) ghép `identity` (xác nhận lại), `organizer` (kiểm tài khoản,
+ * email cảnh báo qua `EventPayoutQueues`) và `event` (cột `payout_account_id`).
  */
 @Module({
   imports: [EventModule],
   controllers: [
     TicketTypesController,
     EventEditController,
+    EventPayoutController,
     EventCancelController,
     CheckerInviteAcceptanceController,
     CheckersListController,
@@ -42,6 +47,12 @@ import { TicketTypesController } from './ticket-types.controller.js';
     MemberRemovalController,
     ModerationController,
   ],
-  providers: [EventChangeEmailQueues, EventCancelledQueues, SheetRowChangedQueues, SheetRevocationQueues],
+  providers: [
+    EventChangeEmailQueues,
+    EventCancelledQueues,
+    EventPayoutQueues,
+    SheetRowChangedQueues,
+    SheetRevocationQueues,
+  ],
 })
 export class FlowsModule {}

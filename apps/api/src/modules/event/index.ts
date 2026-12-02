@@ -28,6 +28,8 @@ export {
   detailOf as eventDetailOf,
   eventPayoutAccountIdOf,
   payoutAccountOfEvent as eventPayoutAccountOf,
+  setEventPayoutAccount,
+  type EventPayoutAccountChange,
   EVENT_SLUG_SUFFIX,
   type EventDraftValues,
   type EventEditResult,

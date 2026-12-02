@@ -217,6 +217,47 @@ export async function applyEventEdit(
   return { before: current, after: updated, changedFields };
 }
 
+/** Kết quả của `setEventPayoutAccount`. */
+export interface EventPayoutAccountChange {
+  /** Tài khoản riêng trước lệnh (`null`: dùng tài khoản mặc định của BTC). */
+  previousAccountId: string | null;
+  /** `false`: giá trị đặt bằng giá trị đang lưu, không ghi gì. */
+  changed: boolean;
+  /** Dòng Sự kiện sau lệnh (đã khóa), để người gọi lấy tên và dựng `EventDetail`. */
+  event: EventRow;
+}
+
+/**
+ * Đặt (hoặc bỏ, `null`) tài khoản nhận tiền riêng của Sự kiện trong `tx` của người gọi (`flows/event-payout.flow.ts`).
+ * Người gọi đã kiểm `payoutAccountId` là tài khoản đang liên kết của BTC. Khóa dòng `FOR UPDATE` theo `orgScope`; id lạ,
+ * sai dạng hoặc của BTC khác → `404 EVENT_NOT_FOUND`. Sự kiện đã hủy vẫn đổi được (chỉ đổi nơi nhận tiền của Đơn mới,
+ * Đơn đã có link giữ nguyên). Giá trị bằng giá trị đang lưu → không ghi.
+ */
+export async function setEventPayoutAccount(
+  tx: Tx,
+  ctx: AccessContext,
+  eventId: string,
+  payoutAccountId: string | null,
+): Promise<EventPayoutAccountChange> {
+  if (!UUID.test(eventId)) throw notFound();
+  const [current] = await tx
+    .select()
+    .from(events)
+    .where(and(orgScope(ctx)(events), eq(events.id, eventId)))
+    .for('update');
+  if (!current) throw notFound();
+  if (current.payoutAccountId === payoutAccountId) {
+    return { previousAccountId: payoutAccountId, changed: false, event: current };
+  }
+  const [updated] = await tx
+    .update(events)
+    .set({ payoutAccountId })
+    .where(and(orgScope(ctx)(events), eq(events.id, current.id)))
+    .returning();
+  if (!updated) throw notFound();
+  return { previousAccountId: current.payoutAccountId, changed: true, event: updated };
+}
+
 @Injectable()
 export class EventService {
   constructor(

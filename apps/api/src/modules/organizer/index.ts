@@ -1,7 +1,8 @@
 // Mô-đun `organizer`: API công khai cho mô-đun khác chỉ xuất từ file này (AD-10).
 export { OrganizerModule, type OrganizerConfig } from './organizer.module.js';
 export { OrganizerJobsModule, type OrganizerJobsConfig } from './invitation-jobs.js';
-export { payoutAccountStatusOf, type PayoutAccountState } from './payout-account.service.js';
+export { accountNotFound, payoutAccountStatusOf, type PayoutAccountState } from './payout-account.service.js';
+export { enqueueEventPayoutChanged, EventPayoutQueues } from './event-payout-jobs.js';
 // Khóa BTC (Story 7.4): `flows` đặt/xóa, `event` và `reporting` đọc, `admin` đọc theo lô.
 export {
   clearOrganizationLock,

@@ -24,6 +24,7 @@ import {
   PaymentServiceQueues,
   paymentServiceSettings,
 } from './payment-service.js';
+import { EventPayoutWorker } from './event-payout-jobs.js';
 import { DefaultPayoutWorker } from './payout-default-jobs.js';
 import { organizationInvitations, organizations } from './schema.js';
 import { TokenAlertQueues } from './token-alert.js';
@@ -188,6 +189,7 @@ export class OrganizerJobsModule {
         { provide: ORGANIZER_JOBS_CONFIG, useValue: config },
         AdminInvitationWorker,
         DefaultPayoutWorker,
+        EventPayoutWorker,
         OwnershipTransferWorker,
         { provide: PAYMENT_SERVICE_SETTINGS, useFactory: () => paymentServiceSettings(config) },
         PaymentServiceQueues,

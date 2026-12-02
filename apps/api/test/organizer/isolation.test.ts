@@ -475,8 +475,8 @@ describe('cách ly BTC', () => {
     // Story 5.1: thêm `GET`/`POST …/checker-invite` (25). Story 5.6: danh sách, thu hồi, khôi phục CTV (28). Story 6.1:
     // danh sách và chi tiết Đơn (30). Story 6.3: xuất CSV danh sách Đơn (31). Story 6.4: trạng thái, kết nối và ngắt
     // kết nối Google Sheets (34). Story 7.1: hủy Sự kiện và xem trước (36). Story 7.2: danh sách hoàn tiền, CSV và "Đã
-    // hoàn tay" phần 1 (39).
-    expect(eventRoutes).toHaveLength(39);
+    // hoàn tay" phần 1 (39). Tài khoản nhận tiền của Sự kiện: `PUT …/payout-account` (40).
+    expect(eventRoutes).toHaveLength(40);
     for (const route of eventRoutes) {
       const res = await call(route, orgA, ownerA.cookie);
       // Body được kiểm trước khi chạm DB; danh sách Sự kiện của BTC trả 200; còn lại Sự kiện ngẫu nhiên → 404.
