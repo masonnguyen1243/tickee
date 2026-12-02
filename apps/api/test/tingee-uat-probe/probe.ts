@@ -79,7 +79,7 @@ const COMMANDS = {
       str('va', true, 'vaAccountNumber'),
       num('amount', true),
       str('return', true, 'returnUrl'),
-      str('order', false),
+      str('order', false, 'orderId'),
       num('expire', false, 'expireInMinute'),
     ],
   },
@@ -191,7 +191,6 @@ export function buildRequest(
       if (p.default !== undefined) body[field] = p.default;
       continue;
     }
-    if (field === 'orderId') continue;
     body[field] = p.kind === 'number' ? Number(v) : v;
   }
   Object.assign(body, spec.fixed);
@@ -214,7 +213,7 @@ export function resolveConfig(
   const baseUrl = trimSlash(env.TINGEE_BASE_URL?.trim() || DEFAULT_BASE_URL);
   let hostname: string;
   try {
-    hostname = new URL(baseUrl).hostname.toLowerCase();
+    hostname = new URL(baseUrl).hostname.toLowerCase().replace(/\.$/, '');
   } catch {
     return { ok: false, exitCode: 2, message: 'Từ chối chạy: TINGEE_BASE_URL không phải URL hợp lệ.' };
   }

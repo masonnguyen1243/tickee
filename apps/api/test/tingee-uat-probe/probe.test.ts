@@ -26,6 +26,8 @@ describe('resolveConfig', () => {
       'https://open-api.tingee.vn:443',
       'https://OPEN-API.tingee.vn/v1',
       'https://open-api.tingee.vn//',
+      'https://open-api.tingee.vn./',
+      'https://open-api.tingee.vn.:443',
     ]) {
       const r = resolveConfig(
         { TINGEE_BASE_URL: baseUrl, TINGEE_MASTER_CLIENT_ID: CLIENT_ID, TINGEE_MASTER_SECRET_TOKEN: SECRET },
@@ -169,8 +171,13 @@ describe('parseInvocation / buildRequest', () => {
         returnUrl: 'https://x.test/r',
       },
     });
-    expect(build([...base, '--order', 'ord_1', '--expire', '15']).body).toMatchObject({
+    expect(build([...base, '--order', 'ord_1', '--expire', '15']).body).toEqual({
+      requestId: '11111111-2222-4333-8444-555555555555',
       orderId: 'ord_1',
+      amount: 10000,
+      merchantId: 42,
+      vaAccountNumber: '123',
+      returnUrl: 'https://x.test/r',
       expireInMinute: 15,
     });
   });
