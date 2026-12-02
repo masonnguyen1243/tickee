@@ -1,6 +1,6 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ErrorCode, type PayoutAccount, type TingeeCredentialSummary } from '@tickee/contracts';
 import { useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -17,9 +17,11 @@ import { hasErrorCode } from '@/lib/auth/api';
 import { isReauthRequired, withReauth } from '@/lib/auth/reauth';
 import { useGoToLogin } from '@/lib/auth/use-go-to-login';
 import { copyWithToast } from '@/lib/clipboard';
+import { eventsQueryKey, fetchEvents } from '@/lib/event/api';
 import { setDefaultPayoutAccount, unlinkPayoutAccount } from '@/lib/organizer/api';
 
 import { AccountChooser } from './account-chooser';
+import { affectedEventsSentence } from './affected-events';
 import {
   accountLabel,
   applyOverview,
@@ -92,6 +94,13 @@ function UnlinkDialog({
   const queryClient = useQueryClient();
   const goToLogin = useGoToLogin();
   const account = accounts.find((a) => a.id === accountId) ?? null;
+  // Chỉ tải khi hộp xác nhận mở (cùng cache với trang Sự kiện); lỗi hay đang tải thì hộp vẫn như cũ, không có đoạn này.
+  const events = useQuery({
+    queryKey: eventsQueryKey(orgId),
+    queryFn: ({ signal }) => fetchEvents(orgId, signal),
+    enabled: account !== null,
+  });
+  const affectedEvents = account && events.data ? affectedEventsSentence(events.data, account.id) : null;
   /** Lần bấm hiện tại đã qua dialog xác nhận lại (`Dialog` này đã đóng): lỗi báo bằng toast thay vì banner. */
   const prompted = useRef(false);
   const unlink = useMutation({
@@ -164,6 +173,7 @@ function UnlinkDialog({
           {account ? (
             <>
               <p>{orderEffect} Tickee chỉ ngừng dùng tài khoản này, không xóa gì trên Tingee.</p>
+              {affectedEvents ? <p>{affectedEvents}</p> : null}
               {consequence ? <p>{consequence}</p> : null}
               <p>{PORTAL_UNSELECT_HINT}</p>
             </>

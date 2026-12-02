@@ -125,6 +125,8 @@ type State = {
   checkReplies: CheckReply[];
   /** "Kiểm tra lại" chờ chừng này ms trước khi trả lời (kiểm spinner, chặn bấm lặp). */
   checkDelayMs: number;
+  /** Danh sách Sự kiện của BTC (`GET …/events`): chỉ các trường hộp xác nhận hủy liên kết dùng. */
+  events: { id: string; name: string; status: string; payoutAccountId: string | null }[];
 };
 
 const ACTIVE_SERVICE: PaymentService = { status: 'active', reason: null, since: null, checkedAt: null };
@@ -178,6 +180,7 @@ async function openPage(
     paymentService: ACTIVE_SERVICE,
     checkReplies: [],
     checkDelayMs: 0,
+    events: [],
     ...initial,
   };
   // Credential seed (`credentialOf(…, n)`) đã chiếm số `n`: credential tạo sau (kết nối, đổi key) luôn có id mới.
@@ -291,6 +294,17 @@ async function openPage(
         },
       };
     },
+    [`GET /orgs/${ORG_ID}/events`]: () => ({
+      status: 200,
+      body: state.events.map((e) => ({
+        ...e,
+        slug: `su-kien-${e.id.slice(-4)}`,
+        startsAt: '2026-12-20T19:00:00+07:00',
+        endsAt: '2026-12-20T22:00:00+07:00',
+        effectiveEndAt: '2026-12-20T22:00:00+07:00',
+        imageUrl: null,
+      })),
+    }),
     [`GET /orgs/${ORG_ID}/payout-account`]: () => ({ status: 200, body: overviewOf() }),
     [`POST /orgs/${ORG_ID}/payout-account/credential`]: (request) => {
       const { clientId, secretToken } = request.postDataJSON() as { clientId: string; secretToken: string };
@@ -759,6 +773,60 @@ test('nhiều tài khoản: thêm tài khoản thứ hai, đặt mặc định, 
   await expect(optionRow(page, 'ACB').getByRole('button', { name: 'Dùng tài khoản này' })).toBeVisible();
   expect(deletes()).toHaveLength(2);
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+});
+
+const eventsListResponse = (page: Page) =>
+  page.waitForResponse((r) => r.request().method() === 'GET' && r.url().endsWith(`/orgs/${ORG_ID}/events`));
+const eventRow = (n: number, name: string, status: string, payoutAccountId: string | null) => ({
+  id: `019a3b2c-07${String(n).padStart(2, '0')}-7abc-8def-0123456789ab`,
+  name,
+  status,
+  payoutAccountId,
+});
+
+test('Hủy liên kết tài khoản đang được hai Sự kiện chọn: hộp xác nhận nêu tên hai Sự kiện và câu về tài khoản mặc định', async ({
+  page,
+}) => {
+  const { calls } = await openPage(page, {
+    initial: {
+      ...CONNECTED,
+      accounts: [linkedAccount(MB), linkedAccount(ACB, 1)],
+      events: [
+        eventRow(1, 'Giải Cờ Nhanh Mùa Đông', 'published', accountId(1)),
+        eventRow(2, 'Đêm Nhạc Acoustic', 'draft', accountId(1)),
+        eventRow(3, 'Giải Đã Hủy', 'cancelled', accountId(1)),
+        eventRow(4, 'Hội Chợ Sách', 'published', accountId(0)),
+        eventRow(5, 'Workshop Mặc Định', 'published', null),
+      ],
+    },
+  });
+  await accountRow(page, 'ACB').getByRole('button', { name: 'Hủy liên kết' }).click();
+  await expect(unlinkDialog(page)).toContainText(
+    'Tài khoản này đang nhận tiền cho: Giải Cờ Nhanh Mùa Đông, Đêm Nhạc Acoustic. Sau khi hủy, các Sự kiện này nhận tiền vào tài khoản mặc định.',
+  );
+  await expect(unlinkDialog(page)).not.toContainText('Giải Đã Hủy');
+  await expect(unlinkDialog(page)).not.toContainText('Hội Chợ Sách');
+  expect(calls.filter((c) => c.method === 'GET' && c.path === `/orgs/${ORG_ID}/events`)).toHaveLength(1);
+});
+
+test('Hủy liên kết tài khoản không Sự kiện nào chọn: hộp xác nhận không có đoạn đó', async ({ page }) => {
+  await openPage(page, {
+    initial: {
+      ...CONNECTED,
+      accounts: [linkedAccount(MB), linkedAccount(ACB, 1)],
+      events: [
+        eventRow(1, 'Giải Cờ Nhanh Mùa Đông', 'published', accountId(0)),
+        eventRow(2, 'Giải Đã Hủy', 'cancelled', accountId(1)),
+        eventRow(3, 'Workshop Mặc Định', 'published', null),
+      ],
+    },
+  });
+  const loaded = eventsListResponse(page);
+  await accountRow(page, 'ACB').getByRole('button', { name: 'Hủy liên kết' }).click();
+  await expect(unlinkDialog(page)).toContainText('ACB •••• 2222 không phải tài khoản mặc định');
+  await loaded;
+  await expect(unlinkDialog(page)).not.toContainText('đang nhận tiền cho');
+  await expect(unlinkDialog(page)).not.toContainText('Sự kiện này nhận tiền vào tài khoản mặc định');
 });
 
 test('hủy liên kết tài khoản cuối làm mới trạng thái bán của Sự kiện (Story 4.2-c): về trang chủ BTC thì đọc lại', async ({
