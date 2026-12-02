@@ -1,17 +1,15 @@
 'use client';
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { EmailAddress, ErrorCode, GoogleSignInError, OTP_LENGTH } from '@tickee/contracts';
+import { EmailAddress, ErrorCode, OTP_LENGTH } from '@tickee/contracts';
 import { useRouter } from 'next/navigation';
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 
 import { FieldError } from '@/components/tickee/field-error';
 import { OtpInput } from '@/components/tickee/otp-input';
-import { StatusBanner } from '@/components/tickee/status-banner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Separator } from '@/components/ui/separator';
 import { ApiError } from '@/lib/api/errors';
 import { messageOf } from '@/lib/api/message-of';
 import {
@@ -22,7 +20,7 @@ import {
   sendOtp,
   verifyOtp,
 } from '@/lib/auth/api';
-import { CONSENT_PATH, LOGIN_PATH, withReturnTo } from '@/lib/auth/return-to';
+import { CONSENT_PATH, withReturnTo } from '@/lib/auth/return-to';
 
 type Step = { kind: 'email' } | { kind: 'code'; email: string; resendAt: number };
 
@@ -57,24 +55,6 @@ function verifyErrorOf(error: unknown): FieldFailure {
   return { message: messageOf(error) };
 }
 
-type GoogleBanner = { tone: 'warning' | 'danger'; title: string };
-
-/** Banner cho `?error=<mã>` của luồng Google. Hủy trên Google thì không báo gì. */
-function googleBannerOf(code: string | undefined): GoogleBanner | null {
-  if (!code || code === GoogleSignInError.ACCESS_DENIED) return null;
-  if (code === GoogleSignInError.EMAIL_NOT_VERIFIED) {
-    return { tone: 'warning', title: 'Email Google chưa được xác minh. Hãy dùng mã qua email.' };
-  }
-  if (code === GoogleSignInError.RATE_LIMITED) {
-    return {
-      tone: 'warning',
-      title: 'Bạn đã thử đăng nhập Google quá nhiều lần. Vui lòng thử lại sau hoặc dùng mã qua email.',
-    };
-  }
-  // `start_failed`, `state_mismatch`, `invalid_code`…
-  return { tone: 'danger', title: 'Chưa đăng nhập được bằng Google. Thử lại hoặc dùng mã qua email.' };
-}
-
 function useSecondsUntil(deadline: number | null): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -89,17 +69,10 @@ function useSecondsUntil(deadline: number | null): number {
 type LoginFormProps = {
   /** Đích sau đăng nhập, đã qua `safeReturnTo`. */
   returnTo: string;
-  /**
-   * Chỗ cho cách đăng nhập khác đặt phía trên `Separator` "hoặc" — Story 1.4 truyền nút "Tiếp tục với Google".
-   * Chưa có thì không render cả separator.
-   */
-  alternativeSignIn?: ReactNode;
-  /** Mã `error` mà luồng Google gắn khi quay về màn đăng nhập (đọc một lần, rồi xóa khỏi URL). */
-  googleError?: string;
 };
 
-/** Màn đăng nhập: Google (nếu có) hoặc OTP email, bước email → bước mã. */
-export function LoginForm({ returnTo, alternativeSignIn, googleError }: LoginFormProps) {
+/** Màn đăng nhập bằng OTP email, bước email → bước mã. */
+export function LoginForm({ returnTo }: LoginFormProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const ids = useId();
@@ -115,15 +88,6 @@ export function LoginForm({ returnTo, alternativeSignIn, googleError }: LoginFor
   const [partialCode, setPartialCode] = useState('');
   const [otpKey, setOtpKey] = useState(0);
   const lastSubmitted = useRef<string | null>(null);
-  // Giữ banner trong state: URL bị xóa `error` ngay sau đó, tải lại trang sẽ không hiện lại.
-  const [googleBanner] = useState(() => googleBannerOf(googleError));
-
-  useEffect(() => {
-    if (googleError === undefined) return;
-    // `history.replaceState` (Next đồng bộ với router) thay vì `router.replace`: không render lại trang server,
-    // không mất state của form. Giữ `returnTo`, bỏ `error` và `error_description`.
-    window.history.replaceState(window.history.state, '', withReturnTo(LOGIN_PATH, returnTo));
-  }, [googleError, returnTo]);
 
   const secondsLeft = useSecondsUntil(step.kind === 'code' ? step.resendAt : null);
 
@@ -199,17 +163,6 @@ export function LoginForm({ returnTo, alternativeSignIn, googleError }: LoginFor
   if (step.kind === 'email') {
     return (
       <div className="flex flex-col gap-section">
-        {googleBanner ? <StatusBanner tone={googleBanner.tone} title={googleBanner.title} /> : null}
-        {alternativeSignIn ? (
-          <>
-            {alternativeSignIn}
-            <div className="flex items-center gap-3 text-meta text-muted-foreground">
-              <Separator className="flex-1" />
-              <span>hoặc</span>
-              <Separator className="flex-1" />
-            </div>
-          </>
-        ) : null}
         <form noValidate onSubmit={submitEmail} className="flex flex-col gap-stack">
           <Label htmlFor={emailId}>Email</Label>
           <Input

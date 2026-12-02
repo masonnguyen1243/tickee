@@ -11,7 +11,7 @@ const updatedAt = () => timestamptz('updated_at').notNull().defaultNow();
 
 export const users = pgTable('users', {
   id: id(),
-  /** Để rỗng với đăng nhập OTP; Story 1.4 lấy từ Google. */
+  /** Để rỗng với đăng nhập OTP (trước đây có thể lấy từ Google). */
   name: text('name').notNull().default(''),
   email: text('email').notNull().unique(),
   emailVerified: boolean('email_verified').notNull().default(false),
@@ -116,8 +116,8 @@ export const otpVerifyFailures = pgTable(
 );
 
 /**
- * Lần bắt đầu đăng nhập Google (`GET /v1/identity/google`) để giới hạn theo IP: mỗi lần ghi một dòng
- * `verifications` (state OAuth). Chỉ lưu HMAC của IP.
+ * Dữ liệu cũ của đăng nhập Google (đã bỏ): lần bắt đầu giới hạn theo IP, chỉ lưu HMAC của IP. Không còn ghi; giữ bảng
+ * để không phải migration, `IdentityJanitor` vẫn dọn dòng còn sót.
  */
 export const googleStartEvents = pgTable(
   'google_start_events',

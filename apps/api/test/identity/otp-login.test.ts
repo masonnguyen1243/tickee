@@ -544,8 +544,52 @@ describe('session, đồng ý NĐ 13 và đăng xuất', () => {
   });
 });
 
+describe('không còn đăng nhập Google', () => {
+  it('POST /v1/auth/sign-in/social {provider: "google"} và GET /v1/auth/callback/google đều không tạo session, trả 4xx', async () => {
+    const before = await h.db.orm.execute<{ n: number }>(sql`SELECT count(*)::int AS n FROM sessions`);
+
+    const start = await h.http
+      .post('/v1/auth/sign-in/social')
+      .set('origin', TEST_WEB_ORIGIN)
+      .send({ provider: 'google', callbackURL: `${TEST_WEB_ORIGIN}/`, disableRedirect: true });
+    expect(start.status).toBeGreaterThanOrEqual(400);
+    expect(start.status).toBeLessThan(500);
+    expect(start.headers['set-cookie']).toBeUndefined();
+    expect(JSON.stringify(start.body)).not.toContain('accounts.google.com');
+
+    const callback = await h.http.get('/v1/auth/callback/google?code=x&state=y');
+    expect(callback.status).toBeGreaterThanOrEqual(400);
+    expect(callback.status).toBeLessThan(500);
+    expect(callback.headers['set-cookie']).toBeUndefined();
+
+    const after = await h.db.orm.execute<{ n: number }>(sql`SELECT count(*)::int AS n FROM sessions`);
+    expect(after.rows[0]!.n).toBe(before.rows[0]!.n);
+  });
+
+  it('user có sẵn dòng accounts provider google đăng nhập bằng email OTP cùng email: vẫn là user đó (cùng users.id), không tạo user mới', async () => {
+    const email = newEmail();
+    const { rows } = await h.db.orm.execute<{ id: string }>(
+      sql`INSERT INTO users (email, name, email_verified, consented_at) VALUES (${email}, 'Người Cũ', true, now()) RETURNING id`,
+    );
+    const userId = rows[0]!.id;
+    await h.db.orm.execute(
+      sql`INSERT INTO accounts (user_id, account_id, provider_id) VALUES (${userId}, ${`google-${userId}`}, 'google')`,
+    );
+
+    const { cookie, consentRequired } = await signIn(email);
+    expect(consentRequired).toBe(false);
+    const me = await h.http.get('/v1/identity/me').set('cookie', cookie).expect(200);
+    expect(Me.parse(me.body)).toMatchObject({ id: userId, email });
+    expect(await countRows('users', email)).toBe(1);
+    const accounts = await h.db.orm.execute<{ n: number }>(
+      sql`SELECT count(*)::int AS n FROM accounts WHERE user_id = ${userId} AND provider_id = 'google'`,
+    );
+    expect(accounts.rows[0]!.n).toBe(1);
+  });
+});
+
 describe('ranh giới HTTP', () => {
-  it('mọi endpoint HTTP của Better Auth dưới /v1/auth (trừ callback Google) trả 404, kể cả khi có session', async () => {
+  it('mọi endpoint HTTP của Better Auth dưới /v1/auth trả 404, kể cả khi có session', async () => {
     const { cookie } = await signIn(newEmail());
     const endpoints = Object.values(h.app.get(AuthService).api as Record<string, { path?: unknown }>)
       .map((e) => e.path)
@@ -557,7 +601,6 @@ describe('ranh giới HTTP', () => {
 
     const email = newEmail();
     const sentBefore = h.email.sent.length;
-    // `/callback/:id` chỉ mở cho đúng `GET /callback/google` (kiểm riêng trong google-login.test.ts); mọi id khác vẫn 404.
     for (const path of endpoints) {
       const url = `/v1/auth${path.replace(/:[^/]+/g, 'x')}`;
       for (const method of ['get', 'post'] as const) {
@@ -573,10 +616,8 @@ describe('ranh giới HTTP', () => {
   });
 
   it('allowlist so khớp đường dẫn đã chuẩn hóa, chỉ dưới /v1/auth', () => {
-    expect(isAuthHttpPathAllowed('/v1/auth/callback/google?code=x&state=y')).toBe(true);
-    expect(isAuthHttpPathAllowed('/v1/auth/callback/google/')).toBe(false);
+    expect(isAuthHttpPathAllowed('/v1/auth/callback/google?code=x&state=y')).toBe(false);
     expect(isAuthHttpPathAllowed('/v1/auth/callback/github')).toBe(false);
-    expect(isAuthHttpPathAllowed('/v1/auth/callback/google/../../sign-in/social')).toBe(false);
     expect(isAuthHttpPathAllowed('/v1/auth/sign-in/social')).toBe(false);
     const allow = ['/get-session'];
     expect(isAuthHttpPathAllowed('/v1/auth/get-session?x=1', allow)).toBe(true);

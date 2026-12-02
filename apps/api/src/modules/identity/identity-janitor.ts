@@ -19,7 +19,7 @@ export const PURGE_EXPIRED_CRON = '*/10 * * * *';
 
 /**
  * Dọn rác do `identity` sở hữu. Idempotent: chạy lại (pg-boss retry, hai worker cùng chạy) chỉ xóa thêm 0 dòng.
- * - lần gửi OTP và lần bắt đầu Google đã ra khỏi cửa sổ một giờ;
+ * - lần gửi OTP (và dòng `google_start_events` còn sót từ thời đăng nhập Google, bảng giữ nguyên) đã ra khỏi cửa sổ một giờ;
  * - lần nhập sai ra khỏi cửa sổ 24 giờ;
  * - verification hết hạn hơn 24 giờ (`identifier` chứa email dạng rõ; state OAuth `auth-state:*`) — verification vừa
  *   hết hạn được giữ để người dùng vẫn nhận `OTP_EXPIRED` (vì vậy không bỏ `verification.disableCleanup`);

@@ -237,8 +237,8 @@ const storage = {
 
 /**
  * Google Sheets (Story 6.4, FR-32, AD-23), chung cho vai api (bắt đầu OAuth, đổi `code` lấy refresh token rồi mã hóa) và
- * worker (giải mã refresh token, lấy access token, tạo và ghi Sheet). OAuth client riêng với đăng nhập Google (Story 1.4,
- * `GOOGLE_CLIENT_*`): có thể cùng giá trị với client đăng nhập (thêm redirect URI) hoặc client khác. Scope `drive.file`.
+ * worker (giải mã refresh token, lấy access token, tạo và ghi Sheet). OAuth client riêng của tích hợp này (đăng nhập chỉ còn email OTP, không dùng
+ * Google). Scope `drive.file`.
  * Ba URL Google mặc định là endpoint thật; test và stack e2e trỏ vào Google fake.
  */
 const googleSheets = {
@@ -303,12 +303,6 @@ const apiConfigFields = z.object({
   SMTP_URL: smtpUrl,
   /** Người gửi email, vd. `Tickee <no-reply@tickee.vn>`. */
   EMAIL_FROM: z.string().min(3),
-  /**
-   * OAuth client "Web application" của Google (đăng nhập Google, Story 1.4). Redirect URI đăng ký trên Google phải
-   * là `<API_PUBLIC_URL>/v1/auth/callback/google`. Test/CI dùng giá trị giả.
-   */
-  GOOGLE_CLIENT_ID: z.string().min(1),
-  GOOGLE_CLIENT_SECRET: z.string().min(1),
   ...tingeeAndTickets,
   ...googleSheets,
   ...storage,

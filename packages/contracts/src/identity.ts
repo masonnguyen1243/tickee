@@ -8,12 +8,6 @@ export const OTP_RESEND_AFTER_SECONDS = 60;
 export const OTP_DAILY_FAILURE_LIMIT = 15;
 export const OTP_FAILURE_WINDOW_SECONDS = 24 * 60 * 60;
 
-/**
- * Mỗi IP được bắt đầu đăng nhập Google (`GET /v1/identity/google`) tối đa chừng này lần trong cửa sổ trượt một giờ.
- * Đủ rộng cho Wi-Fi dùng chung, vẫn chặn spam ghi `verifications`.
- */
-export const GOOGLE_START_PER_IP_PER_HOUR = 60;
-
 /** Email chuẩn hóa: bỏ khoảng trắng hai đầu, chữ thường. */
 export const EmailAddress = z.string().trim().toLowerCase().pipe(z.email().max(254));
 
@@ -56,12 +50,10 @@ export type OtpInvalidDetails = z.infer<typeof OtpInvalidDetails>;
 
 /** Trang mặc định sau đăng nhập hoặc khi `returnTo` không hợp lệ. */
 export const DEFAULT_RETURN_TO = '/';
-/** Màn đăng nhập của web (cả trang trung gian Google `/dang-nhap/google`). */
+/** Màn đăng nhập của web. */
 export const LOGIN_PATH = '/dang-nhap';
 /** Màn đồng ý NĐ 13 của web. */
 export const CONSENT_PATH = '/dong-y';
-/** Trang trung gian của web mà Google quay về sau khi đăng nhập thành công. */
-export const GOOGLE_RETURN_PATH = `${LOGIN_PATH}/google`;
 
 // Ký tự điều khiển, khoảng trắng và dấu `\`: trình duyệt bỏ qua hoặc đổi `\` thành `/`, có thể biến `/\t/x` thành `//x`.
 const UNSAFE_RETURN_TO_CHARS = /[\u0000- \u007f\\]/;
@@ -73,8 +65,8 @@ const FLOW_PATHS = [LOGIN_PATH, CONSENT_PATH];
  * `returnTo` chỉ nhận đường dẫn nội bộ (chống open redirect): bắt đầu bằng `/`, không bắt đầu bằng `//` hoặc `/\`,
  * không có scheme, và khi phân giải vẫn ở cùng origin. Sai hoặc thiếu → `/`. Hợp lệ thì trả dạng đã chuẩn hóa
  * (`pathname + search + hash`): `/..//evil.com` chuẩn hóa thành `//evil.com` nên bị từ chối. Mọi đường dẫn dưới
- * màn đăng nhập/đồng ý (kể cả `/dang-nhap/`, `/dang-nhap/google`) không làm đích quay về để tránh vòng lặp.
- * Dùng chung web và api (api kiểm `returnTo` trước khi bắt đầu đăng nhập Google).
+ * màn đăng nhập/đồng ý (kể cả `/dang-nhap/`) không làm đích quay về để tránh vòng lặp.
+ * Dùng chung web và api.
  */
 export function safeReturnTo(raw: unknown): string {
   if (typeof raw !== 'string' || raw === '') return DEFAULT_RETURN_TO;
@@ -89,25 +81,6 @@ export function safeReturnTo(raw: unknown): string {
   if (FLOW_PATHS.some((p) => url.pathname === p || url.pathname.startsWith(`${p}/`))) return DEFAULT_RETURN_TO;
   return `${url.pathname}${url.search}${url.hash}`;
 }
-
-/**
- * Mã `error` mà luồng Google gắn vào `/dang-nhap?error=…` và web phân loại riêng. Mã khác (`state_mismatch`,
- * `invalid_code`…) là lỗi chung.
- */
-export const GoogleSignInError = {
-  /** Người dùng hủy trên Google: ở lại màn đăng nhập, không báo lỗi. */
-  ACCESS_DENIED: 'access_denied',
-  /** Google trả `email_verified = false`: không tạo/nối tài khoản. */
-  EMAIL_NOT_VERIFIED: 'email_not_verified',
-  /** IP này đã bắt đầu đăng nhập Google quá `GOOGLE_START_PER_IP_PER_HOUR` lần trong một giờ. */
-  RATE_LIMITED: 'rate_limited',
-  /** Lỗi phía server khi bắt đầu (DB, Better Auth…): web hiện banner lỗi chung. */
-  START_FAILED: 'start_failed',
-} as const;
-export type GoogleSignInError = (typeof GoogleSignInError)[keyof typeof GoogleSignInError];
-
-/** Tham số query mang mã lỗi của luồng Google trên màn đăng nhập. */
-export const SIGN_IN_ERROR_PARAM = 'error';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Xác nhận lại trước thao tác nhạy cảm (Story 2.13): đổi nơi nhận tiền, đổi key Tingee, chuyển quyền Owner

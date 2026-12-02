@@ -8,8 +8,6 @@ export type IdentityConfig = Pick<
   | 'API_PUBLIC_URL'
   | 'WEB_ORIGIN'
   | 'AUTH_COOKIE_DOMAIN'
-  | 'GOOGLE_CLIENT_ID'
-  | 'GOOGLE_CLIENT_SECRET'
 >;
 
 export const IDENTITY_CONFIG = Symbol('IDENTITY_CONFIG');

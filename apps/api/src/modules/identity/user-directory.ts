@@ -25,10 +25,9 @@ export async function findUserIdByEmail(db: DbExecutor, email: string): Promise<
  * đồng ý NĐ 13 và không có session nào được cấp.
  *
  * `email_verified` đặt `true` dù chưa ai chứng minh sở hữu email: Tickee không có mật khẩu, mọi cách đăng nhập (mã OTP gửi
- * tới email, Google với email Google đã xác minh) tự chứng minh quyền sở hữu email ở chính lần đăng nhập, nên cờ này
+ * tới email) tự chứng minh quyền sở hữu email ở chính lần đăng nhập, nên cờ này
  * không mở quyền gì cho người nhập email của người khác. Để `false` thì Better Auth coi là tài khoản "chưa chứng minh":
- * đăng nhập OTP lỗi 500 (nó chèn id không phải uuid vào `verifications`, vì Tickee dùng id do DB sinh) và Google từ chối
- * nối tài khoản. Hai request cùng email đua nhau: unique của
+ * đăng nhập OTP lỗi 500 (nó chèn id không phải uuid vào `verifications`, vì Tickee dùng id do DB sinh). Hai request cùng email đua nhau: unique của
  * `users.email` giữ một dòng, bên thua đọc lại dòng đó.
  */
 export async function findOrCreateUserByEmail(db: DbExecutor, email: string): Promise<string> {

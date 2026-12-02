@@ -33,8 +33,6 @@ const apiEnv = {
   WEB_ORIGIN: 'https://tickee.vn',
   SMTP_URL: `smtp://user:${SECRET}@smtp.tickee.vn:587`,
   EMAIL_FROM: 'Tickee <no-reply@tickee.vn>',
-  GOOGLE_CLIENT_ID: '123-abc.apps.googleusercontent.com',
-  GOOGLE_CLIENT_SECRET: `GOCSPX-${SECRET}`,
   TINGEE_BASE_URL: 'https://uat-open-api.tingee.vn',
   TINGEE_CREDENTIAL_KEYS: `v1:${KEY_1}, v2:${KEY_2}`,
   TICKET_QR_KEYS: `v1:${QR_KEY_1},v2:${QR_KEY_2}`,
@@ -312,8 +310,6 @@ describe('loadConfig', () => {
       'API_PUBLIC_URL',
       'BETTER_AUTH_SECRET',
       'EMAIL_FROM',
-      'GOOGLE_CLIENT_ID',
-      'GOOGLE_CLIENT_SECRET',
       'GOOGLE_SHEETS_CLIENT_ID',
       'GOOGLE_SHEETS_CLIENT_SECRET',
       'GOOGLE_SHEETS_TOKEN_KEYS',
@@ -473,17 +469,6 @@ describe('loadConfig', () => {
       expect(err.message).not.toContain(QR_KEY_2);
       expect(err.message).not.toContain(short);
     }
-  });
-
-  it('vai api: thiếu hoặc rỗng biến Google → dừng, chỉ nêu tên biến, không in giá trị', () => {
-    const err = issuesOf({ ...apiEnv, GOOGLE_CLIENT_ID: '', GOOGLE_CLIENT_SECRET: undefined });
-    expect(err.issues).toEqual([
-      { variable: 'GOOGLE_CLIENT_ID', reason: 'thiếu' },
-      { variable: 'GOOGLE_CLIENT_SECRET', reason: 'thiếu' },
-    ]);
-    const other = issuesOf({ ...apiEnv, GOOGLE_CLIENT_ID: undefined });
-    expect(other.message).toContain('GOOGLE_CLIENT_ID');
-    expect(other.message).not.toContain(SECRET);
   });
 
   it('Google Sheets (Story 6.4): client, secret, khóa bắt buộc ở cả api và worker; ba URL Google mặc định là endpoint thật', () => {
@@ -867,8 +852,6 @@ describe('siết cấu hình production (Story 4.7-b)', () => {
         'ADMIN_ALLOWED_CIDRS',
         'API_PUBLIC_URL',
         'BETTER_AUTH_SECRET',
-        'GOOGLE_CLIENT_ID',
-        'GOOGLE_CLIENT_SECRET',
         'GOOGLE_OAUTH_AUTHORIZE_URL',
         'GOOGLE_OAUTH_TOKEN_URL',
         'GOOGLE_SHEETS_API_URL',

@@ -28,6 +28,19 @@ async function pasteCode(page: Page, code: string): Promise<void> {
 
 const verifyCalls = (calls: Call[]) => calls.filter((c) => c.path === '/identity/otp/verify');
 
+test('trang đăng nhập chỉ có email OTP: không có nút hay chữ "Google"', async ({ page }) => {
+  await mockIdentityApi(page);
+  await page.goto('/dang-nhap');
+  await expect(page.getByLabel('Email')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Gửi mã' })).toBeVisible();
+  await expect(page.locator('body')).not.toContainText(/google/i);
+  await expect(page.getByText('hoặc', { exact: true })).toHaveCount(0);
+  // Kể cả khi còn `?error=` cũ của luồng Google: không banner lỗi nào.
+  await page.goto('/dang-nhap?error=start_failed');
+  await expect(page.locator('[data-slot="status-banner"]')).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText(/google/i);
+});
+
 test('ô mã: one-time-code, numeric; dán mã điền đủ 6 ô và tự gửi; xong về đúng returnTo', async ({ page }) => {
   const calls = await mockIdentityApi(page, {
     'POST /identity/otp': otpSent,

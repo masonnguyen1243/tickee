@@ -254,7 +254,7 @@ policy `scripts/ngrok-tingee-ipn.yml`). Cần ngrok 3 đã có authtoken (`ngrok
 
 1. `.env` trỏ Tingee UAT như "Hai bẫy của `.env` local": `TINGEE_BASE_URL=https://uat-open-api.tingee.vn`,
    `TINGEE_ALLOW_REAL_IN_DEVELOPMENT=true`, tắt `TINGEE_ORDER_STATUS_QUERY`. **Không đổi `API_PUBLIC_URL`** (giữ
-   `http://localhost:3001`): better-auth (`baseURL`, cookie `Secure`), callback Google và Google Sheets dùng biến này, đổi
+   `http://localhost:3001`): better-auth (`baseURL`, cookie `Secure`), callback OAuth của Google Sheets dùng biến này, đổi
    sang URL ngrok là hỏng đăng nhập local.
 2. `pnpm dev`, rồi ở terminal khác `pnpm tunnel:ipn`. ngrok in URL công khai (`https://….ngrok-free.app`; chưa có domain
    riêng thì URL đổi mỗi lần chạy, phải dán lại vào portal).
@@ -305,7 +305,6 @@ docker compose exec postgres psql -U postgres -d tickee -c "DELETE FROM otp_send
 |---|---|---|
 | Gửi mã OTP: 1 lần mỗi 60 giây và 5 lần mỗi giờ cho mỗi email, 20 lần mỗi giờ cho mỗi IP | `otp_send_events` | `DELETE FROM otp_send_events` |
 | Nhập sai mã OTP quá 15 lần trong 24 giờ: email bị khóa cả gửi lẫn xác minh (`OTP_LOCKED`) | `otp_verify_failures` | `DELETE FROM otp_verify_failures` |
-| Bắt đầu đăng nhập Google: 60 lần mỗi giờ cho mỗi IP | `google_start_events` | `DELETE FROM google_start_events` |
 | Tạo Đơn: 10 lần mỗi tài khoản và 600 lần mỗi IP trong 10 phút (`ORDER_RATE_LIMITED`) | `order_create_attempts` | `DELETE FROM order_create_attempts` |
 | Tra check-in: 60 lần mỗi tài khoản và 600 lần mỗi IP trong 10 phút | `checkin_lookup_attempts` | `DELETE FROM checkin_lookup_attempts` |
 | Presign ảnh Sự kiện: 50 lần mỗi BTC và 100 lần mỗi tài khoản trong 24 giờ (`EVENT_IMAGE_RATE_LIMITED`) | `event_image_presigns` | `DELETE FROM event_image_presigns` |
@@ -415,8 +414,7 @@ Không có worker hoặc web thiếu biến (route trả 503) thì job retry 3 l
 ### Đăng nhập bằng mã OTP ở local
 
 1. Chạy docker compose và `pnpm dev` như trên. `.env` cần các biến đăng nhập/email của `.env.example`
-   (`BETTER_AUTH_SECRET`, `API_PUBLIC_URL`, `WEB_ORIGIN`, `SMTP_URL`, `EMAIL_FROM`, `GOOGLE_CLIENT_ID`,
-   `GOOGLE_CLIENT_SECRET`); thiếu thì api dừng và nêu tên biến.
+   (`BETTER_AUTH_SECRET`, `API_PUBLIC_URL`, `WEB_ORIGIN`, `SMTP_URL`, `EMAIL_FROM`); thiếu thì api dừng và nêu tên biến.
 2. Mở `http://localhost:3000/dang-nhap`, nhập email bất kỳ rồi bấm "Gửi mã".
 3. Lấy mã 6 số trong Mailpit: `http://localhost:8025` (mọi email gửi ra ở local đều nằm ở đây, không tới hộp thư thật).
 4. Nhập mã. Tài khoản mới phải qua màn đồng ý NĐ 13 (`/dong-y`) rồi mới về trang `returnTo`.
@@ -425,24 +423,10 @@ Giới hạn gửi mã: 1 lần/60 giây và 5 lần/giờ mỗi email, 20 lần
 bị khóa cả gửi lẫn xác minh (`OTP_LOCKED`). Muốn thử lại ngay ở local:
 `psql postgresql://tickee_migrator:tickee_migrator@localhost:5432/tickee -c 'DELETE FROM otp_send_events; DELETE FROM otp_verify_failures'`.
 
-### Đăng nhập bằng Google ở local
-
-1. Vào Google Cloud Console → APIs & Services → Credentials (`https://console.cloud.google.com/apis/credentials`).
-   Lần đầu phải cấu hình OAuth consent screen (loại External, chế độ Testing, thêm email của bạn vào Test users;
-   scope chỉ cần `openid`, `email`, `profile`).
-2. Create credentials → OAuth client ID → loại **Web application**.
-   Authorized redirect URIs: `http://localhost:3001/v1/auth/callback/google` (tức `<API_PUBLIC_URL>/v1/auth/callback/google`;
-   staging/production thêm URI theo `API_PUBLIC_URL` của môi trường đó). Không cần Authorized JavaScript origins.
-3. Đặt `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` vào `.env` (không commit) rồi khởi động lại api.
-4. Mở `http://localhost:3000/dang-nhap` → "Tiếp tục với Google". Cùng email với tài khoản OTP thì vẫn là một tài khoản
-   (thêm một dòng `accounts` với `provider_id = 'google'`). Google chưa xác minh email thì không đăng nhập được.
-
-Hai biến này bắt buộc với vai api; test và CI dùng giá trị giả (test chặn lời gọi tới token endpoint của Google).
-
 ### Google Sheets
 
-Owner/Admin nối một Sự kiện với một Google Sheet ở tab Cài đặt › "Google Sheets" (Story 6.4): OAuth riêng với đăng nhập
-Google, scope `drive.file` (Tickee chỉ đọc/ghi file do chính Tickee tạo; scope không nhạy cảm nên không cần Google thẩm
+Owner/Admin nối một Sự kiện với một Google Sheet ở tab Cài đặt › "Google Sheets" (Story 6.4): OAuth client riêng (đăng nhập
+chỉ còn email OTP), scope `drive.file` (Tickee chỉ đọc/ghi file do chính Tickee tạo; scope không nhạy cảm nên không cần Google thẩm
 định app). Xong OAuth, worker tạo spreadsheet "Tickee · <tên Sự kiện>" trong Drive của người cấp, ghi hàng tiêu đề và
 mọi Đơn `paid`/`review`/`cancelled`/`refunded`, rồi kết nối chuyển "Đã kết nối". Refresh token lưu mã hóa bằng
 `GOOGLE_SHEETS_TOKEN_KEYS`. "Ngắt kết nối" xóa token, Sheet giữ nguyên trong Drive.
@@ -583,7 +567,7 @@ giờ nêu giá trị.
 | Luật | Biến | Lý do trong log |
 | ---- | ---- | --------------- |
 | https | `API_PUBLIC_URL`, `WEB_ORIGIN`, `TINGEE_BASE_URL`, `S3_ENDPOINT`, `S3_PUBLIC_BASE_URL`, `GOOGLE_OAUTH_AUTHORIZE_URL`, `GOOGLE_OAUTH_TOKEN_URL`, `GOOGLE_SHEETS_API_URL`. `OTEL_EXPORTER_OTLP_ENDPOINT` không kiểm (collector nội bộ có thể dùng http) | `phải là https khi NODE_ENV=production` |
-| Không dùng giá trị mẫu của `.env.example` | `BETTER_AUTH_SECRET`, `REVALIDATE_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_SHEETS_CLIENT_ID`, `GOOGLE_SHEETS_CLIENT_SECRET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`: đúng giá trị mẫu. `TINGEE_CREDENTIAL_KEYS`, `TICKET_QR_KEYS`, `GOOGLE_SHEETS_TOKEN_KEYS`: mọi khóa trùng byte với một trong các khóa mẫu, bất kể số phiên bản `v<k>` | `là giá trị mẫu của .env.example; môi trường thật phải sinh giá trị riêng` |
+| Không dùng giá trị mẫu của `.env.example` | `BETTER_AUTH_SECRET`, `REVALIDATE_SECRET`, `GOOGLE_SHEETS_CLIENT_ID`, `GOOGLE_SHEETS_CLIENT_SECRET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`: đúng giá trị mẫu. `TINGEE_CREDENTIAL_KEYS`, `TICKET_QR_KEYS`, `GOOGLE_SHEETS_TOKEN_KEYS`: mọi khóa trùng byte với một trong các khóa mẫu, bất kể số phiên bản `v<k>` | `là giá trị mẫu của .env.example; môi trường thật phải sinh giá trị riêng` |
 | Dải IP Quản trị Tingee (Story 4.7-a) | `ADMIN_ALLOWED_CIDRS` | `thiếu` |
 | Cookie dùng chung web và api | `AUTH_COOKIE_DOMAIN`, khi host của `API_PUBLIC_URL` khác host của `WEB_ORIGIN`: SSR của web chuyển tiếp cookie của web sang api (`apps/web/lib/api/server.ts`) | `thiếu` |
 | Người nhận cảnh báo vận hành (E4-3), chỉ worker | `OPS_ALERT_EMAILS` không đặt hoặc rỗng: cảnh báo phát hiện lúc không có người nhận chỉ ra log mà vẫn ghi dấu chống lặp, đặt biến sau cũng không gửi lại | `thiếu` |
@@ -786,8 +770,7 @@ Biến môi trường được kiểm bằng Zod theo vai khi khởi động; th
 | `REVALIDATE_SECRET`      | worker, web | worker: bắt buộc, ≥ 32 ký tự; gửi `Authorization: Bearer …` tới `<WEB_ORIGIN>/api/revalidate`. web: server-only, cùng giá trị; thiếu thì route trả 503 (trang chỉ tự làm mới sau 30 giây). Web chạy thật thì bắt buộc, ≥ 32 ký tự, khác giá trị mẫu: sai thì server không khởi động và route trả 503. Sinh bằng `openssl rand -base64 32` |
 | `AUTH_COOKIE_DOMAIN`     | api         | tùy chọn; tên miền cha cho cookie session (vd. `tickee.vn`). Đặt thì phải là miền cha của host `API_PUBLIC_URL` và `WEB_ORIGIN` (mọi môi trường); bắt buộc ở production khi hai host khác nhau |
 | `SMTP_URL`, `EMAIL_FROM` | api, worker | api gửi email OTP và mã xác nhận lại; worker gửi email từ job (lời mời Admin); local là Mailpit `smtp://localhost:1025` |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | api | bắt buộc; OAuth client Google, redirect URI `<API_PUBLIC_URL>/v1/auth/callback/google` |
-| `GOOGLE_SHEETS_CLIENT_ID`, `GOOGLE_SHEETS_CLIENT_SECRET` | api, worker | bắt buộc (Story 6.4); OAuth client Google của Google Sheets (scope `drive.file`), redirect URI `<API_PUBLIC_URL>/v1/integrations/google-sheets/callback`. Có thể cùng client với đăng nhập Google. Secret: không log, không commit (xem "Google Sheets") |
+| `GOOGLE_SHEETS_CLIENT_ID`, `GOOGLE_SHEETS_CLIENT_SECRET` | api, worker | bắt buộc (Story 6.4); OAuth client Google của Google Sheets (scope `drive.file`), redirect URI `<API_PUBLIC_URL>/v1/integrations/google-sheets/callback`. Secret: không log, không commit (xem "Google Sheets") |
 | `GOOGLE_SHEETS_TOKEN_KEYS` | api, worker | bắt buộc (Story 6.4); khóa AES-256-GCM mã hóa refresh token Google (và `code_verifier` PKCE đang chờ), cùng dạng `TINGEE_CREDENTIAL_KEYS` nhưng là khóa khác (dùng chung với `TINGEE_CREDENTIAL_KEYS` hay `TICKET_QR_KEYS` thì api/worker dừng, ở mọi môi trường). **Không bao giờ đổi giá trị của phiên bản đã dùng**: muốn đổi thì thêm `v<k+1>`. Sinh khóa: `openssl rand -base64 32` |
 | `GOOGLE_OAUTH_AUTHORIZE_URL`, `GOOGLE_OAUTH_TOKEN_URL`, `GOOGLE_SHEETS_API_URL` | api, worker | mặc định endpoint thật của Google (`https://accounts.google.com/o/oauth2/v2/auth`, `https://oauth2.googleapis.com/token`, `https://sheets.googleapis.com`); chỉ đặt khi trỏ vào Google fake (test, stack e2e). `NODE_ENV=production` bắt `https` |
 | `TINGEE_BASE_URL`        | api, worker | bắt buộc; origin Tingee Open API (UAT `https://uat-open-api.tingee.vn`). Env không có credential Tingee: mỗi BTC nhập API key của mình ở trang Tài khoản nhận tiền. `.env` local phải là `http://localhost:4010` (Tingee fake mà `pnpm dev` chạy sẵn): `NODE_ENV=development` mà host không phải local (Tingee thật, kể cả UAT) thì api và worker không khởi động, trừ khi đặt `TINGEE_ALLOW_REAL_IN_DEVELOPMENT=true` (xem "Hai bẫy của `.env` local"). Với Tingee fake: BTC demo của `pnpm db:seed` đã liên kết sẵn, hoặc nhập key merchant demo (`demo-btc-co-tai-khoan` / `demo-secret-co-tai-khoan`: có tài khoản; `demo-btc-chua-lien-ket` / `demo-secret-chua-lien-ket`: chưa liên kết ngân hàng). Worker đọc cùng ba biến Tingee/Vé với api (cùng giá trị): Đối soát bù (Story 4.1) đi cùng đường xử lý IPN và phát Vé |

@@ -1,17 +1,16 @@
 import { ErrorCode, type ErrorResponse } from '@tickee/contracts';
 import type { Request, Response } from 'express';
-import { AUTH_BASE_PATH, GOOGLE_PROVIDER_ID } from './auth.js';
+import { AUTH_BASE_PATH } from './auth.js';
 
 /**
  * Đường dẫn HTTP của Better Auth (tương đối với `/v1/auth`, so khớp chính xác pathname sau khi chuẩn hóa, bỏ qua
- * query) được mở cho bên ngoài. Mặc định đóng hết: web chỉ đi qua `/v1/identity/*`, nơi có giới hạn gửi mã và
- * `SessionGuard`/`ConsentGuard`; endpoint Better Auth gọi thẳng qua HTTP thì bỏ qua cả hai. Chỉ mở callback Google
- * (Google điều hướng trình duyệt về đây); bắt đầu đăng nhập Google đi qua `GET /v1/identity/google`.
+ * query) được mở cho bên ngoài. Mặc định đóng hết và hiện không mở đường nào: web chỉ đi qua `/v1/identity/*`, nơi có
+ * giới hạn gửi mã và `SessionGuard`/`ConsentGuard`; endpoint Better Auth gọi thẳng qua HTTP thì bỏ qua cả hai.
  * Chỉ chặn HTTP: `auth.api.*` phía server vẫn gọi được.
  */
-export const AUTH_HTTP_ALLOWLIST: readonly string[] = [`/callback/${GOOGLE_PROVIDER_ID}`];
+export const AUTH_HTTP_ALLOWLIST: readonly string[] = [];
 
-/** Phương thức HTTP được qua cổng: Google quay về callback bằng điều hướng GET top-level. */
+/** Phương thức HTTP được qua cổng (chỉ có tác dụng khi allowlist có đường dẫn). */
 const AUTH_HTTP_METHODS: ReadonlySet<string> = new Set(['GET']);
 
 const NOT_FOUND_BODY: ErrorResponse = {

@@ -2,8 +2,8 @@ import { CONSENT_PATH, DEFAULT_RETURN_TO, LOGIN_PATH, safeReturnTo } from '@tick
 
 import { NOTICE_PARAM, type NoticeCode } from '@/lib/notices';
 
-// `safeReturnTo` dùng chung với api (api kiểm `returnTo` khi bắt đầu đăng nhập Google).
-export { CONSENT_PATH, DEFAULT_RETURN_TO, GOOGLE_RETURN_PATH, LOGIN_PATH, safeReturnTo } from '@tickee/contracts';
+// `safeReturnTo` dùng chung với api.
+export { CONSENT_PATH, DEFAULT_RETURN_TO, LOGIN_PATH, safeReturnTo } from '@tickee/contracts';
 
 const PROBE_ORIGIN = 'http://tickee.invalid';
 
