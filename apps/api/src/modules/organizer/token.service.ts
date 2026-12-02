@@ -17,7 +17,7 @@ import { DATABASE, type Database } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
 import { BOSS, errorName } from '../../platform/jobs/index.js';
 import { TINGEE_CLIENT, tingeePortalUrl, type TingeeClient, type TingeeCredential } from '../tingee/index.js';
-import { defaultPayoutTargetOf, type PayoutTarget } from './payout-targets.js';
+import { payoutTargetOf, type PayoutTarget } from './payout-targets.js';
 import {
   evaluateTokenAlert,
   TokenAlertQueues,
@@ -136,7 +136,7 @@ export class TokenReader {
   private async read(organizationId: string): Promise<TokenReading> {
     let target: PayoutTarget | null;
     try {
-      target = await defaultPayoutTargetOf(this.db.orm, this.settings.secretBox, organizationId);
+      target = await payoutTargetOf(this.db.orm, this.settings.secretBox, { organizationId, preferredAccountId: null });
     } catch (err) {
       if (!(err instanceof SecretBoxError)) throw err;
       this.logger.warn(

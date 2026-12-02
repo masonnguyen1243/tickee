@@ -40,12 +40,12 @@ export { tokenAlertStateOf, type TokenAlertRow } from './token-alert.js';
 // Portal Tingee của môi trường api đang gọi (`reporting`: link "Mua thêm Token" của banner hết Token, Story 4.2).
 export { tingeePortalUrl } from '../tingee/index.js';
 export {
-  defaultPayoutTargetOf,
   ipnRecipientOf,
   payoutAccountCredentialOf,
   payoutAccountLabelOf,
   payoutCredentialOf,
   payoutRecipientOf,
+  payoutTargetOf,
   type IpnCredential,
   type IpnRecipient,
   type PayoutRecipient,

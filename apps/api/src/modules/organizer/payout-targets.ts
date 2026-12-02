@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql, type SQL } from 'drizzle-orm';
 import type { SecretBox } from '../../platform/crypto/index.js';
 import type { DbExecutor } from '../../platform/db/index.js';
 import type { TingeeCredential } from '../tingee/index.js';
@@ -30,45 +30,56 @@ export interface PayoutTarget {
 }
 
 /**
- * Tài khoản nhận tiền mặc định hiện hành của BTC cùng credential của nó (credential hiện hành: tài khoản mặc định luôn
- * thuộc credential hiện hành), Secret Token giải mã bằng `secretBox`. BTC không còn tài khoản mặc định (chưa liên kết,
- * hoặc đã hủy liên kết hết) → `null`. Ciphertext hỏng hay thiếu khóa giải mã → ném `SecretBoxError`.
+ * Nơi nhận tiền của Đơn mới của BTC `organizationId`: tài khoản `preferredAccountId` (tài khoản Sự kiện đã chọn) khi nó
+ * thuộc đúng BTC, còn liên kết (`retired_at IS NULL`) và credential của nó còn hiện hành; mọi trường hợp khác (không
+ * chọn, tài khoản đã hủy liên kết, credential đã thay, thuộc BTC khác) → tài khoản mặc định hiện hành của BTC (credential
+ * hiện hành: tài khoản mặc định luôn thuộc credential hiện hành). BTC không còn tài khoản mặc định (chưa liên kết, hoặc
+ * đã hủy liên kết hết) → `null`. Secret Token giải mã bằng `secretBox`. Ciphertext hỏng hay thiếu khóa giải mã → ném
+ * `SecretBoxError`.
  */
-export async function defaultPayoutTargetOf(
+export async function payoutTargetOf(
   db: DbExecutor,
   secretBox: SecretBox,
-  organizationId: string,
+  input: { organizationId: string; preferredAccountId: string | null },
 ): Promise<PayoutTarget | null> {
-  const [row] = await db
-    .select({
-      payoutAccountId: pa.id,
-      vaAccountNumber: pa.vaAccountNumber,
-      accountName: pa.accountName,
-      bankName: pa.bankName,
-      credentialId: cred.id,
-      clientId: cred.clientId,
-      secretTokenCiphertext: cred.secretTokenCiphertext,
-    })
-    .from(pa)
-    .innerJoin(cred, eq(cred.id, pa.tingeeCredentialId))
-    .where(
-      and(
-        eq(pa.organizationId, organizationId),
-        eq(pa.isDefault, true),
-        isNull(pa.retiredAt),
-        eq(cred.organizationId, organizationId),
-        isNull(cred.retiredAt),
-      ),
-    );
-  if (!row) return null;
-  return {
-    payoutAccountId: row.payoutAccountId,
-    vaAccountNumber: row.vaAccountNumber,
-    credentialId: row.credentialId,
-    credential: { clientId: row.clientId, secretToken: secretBox.open(row.secretTokenCiphertext) },
-    accountName: row.accountName,
-    bankName: row.bankName,
+  const { organizationId, preferredAccountId } = input;
+  const read = async (account: SQL): Promise<PayoutTarget | null> => {
+    const [row] = await db
+      .select({
+        payoutAccountId: pa.id,
+        vaAccountNumber: pa.vaAccountNumber,
+        accountName: pa.accountName,
+        bankName: pa.bankName,
+        credentialId: cred.id,
+        clientId: cred.clientId,
+        secretTokenCiphertext: cred.secretTokenCiphertext,
+      })
+      .from(pa)
+      .innerJoin(cred, eq(cred.id, pa.tingeeCredentialId))
+      .where(
+        and(
+          eq(pa.organizationId, organizationId),
+          isNull(pa.retiredAt),
+          eq(cred.organizationId, organizationId),
+          isNull(cred.retiredAt),
+          account,
+        ),
+      );
+    if (!row) return null;
+    return {
+      payoutAccountId: row.payoutAccountId,
+      vaAccountNumber: row.vaAccountNumber,
+      credentialId: row.credentialId,
+      credential: { clientId: row.clientId, secretToken: secretBox.open(row.secretTokenCiphertext) },
+      accountName: row.accountName,
+      bankName: row.bankName,
+    };
   };
+  if (preferredAccountId !== null) {
+    const preferred = await read(eq(pa.id, preferredAccountId));
+    if (preferred) return preferred;
+  }
+  return read(eq(pa.isDefault, true));
 }
 
 /**

@@ -13,8 +13,9 @@ import type { PgBoss } from 'pg-boss';
 import { parseCredentialKeys, SecretBox } from '../../platform/crypto/index.js';
 import { DATABASE, dbNow, type Database } from '../../platform/db/index.js';
 import { BOSS } from '../../platform/jobs/index.js';
+import { eventPayoutAccountIdOf } from '../event/index.js';
 import {
-  defaultPayoutTargetOf,
+  payoutTargetOf,
   suspendPaymentService,
   type PaymentServiceSuspension,
   type PayoutTarget,
@@ -181,7 +182,12 @@ export class PaymentLinks {
 
     let target: PayoutTarget | null;
     try {
-      target = await defaultPayoutTargetOf(this.db.orm, this.settings.secretBox, order.organizationId);
+      // Tài khoản Sự kiện đã chọn nếu còn liên kết, không thì mặc định của BTC.
+      const preferredAccountId = await eventPayoutAccountIdOf(this.db.orm, order.eventId);
+      target = await payoutTargetOf(this.db.orm, this.settings.secretBox, {
+        organizationId: order.organizationId,
+        preferredAccountId,
+      });
     } catch (err) {
       // Chưa gọi Tingee (vd. thiếu khóa giải mã credential): trả lượt, Đơn vẫn chờ.
       const error = err instanceof Error ? err.name : 'unknown';

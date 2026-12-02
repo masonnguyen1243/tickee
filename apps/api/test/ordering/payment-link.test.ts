@@ -89,6 +89,12 @@ const MAIN_PAYOUT: PayoutSpec = {
   accountName: 'NGUYEN VAN TUAN',
   bankName: 'Vietcombank',
 };
+const secondAccount = fakeAccount({ bankName: 'ACB', bankBin: '970416', accountName: 'LE VAN CUONG' });
+const SECOND_PAYOUT: PayoutSpec = {
+  vaAccountNumber: String(secondAccount.vaAccountNumber),
+  accountName: 'LE VAN CUONG',
+  bankName: 'ACB',
+};
 const NEXT_PAYOUT: PayoutSpec = {
   vaAccountNumber: String(nextAccount.vaAccountNumber),
   accountName: 'TRAN THI BINH',
@@ -122,7 +128,7 @@ let afterNextLink: ((input: PaymentLinkInput) => Promise<void>) | null = null;
 beforeAll(async () => {
   fake = await startTingeeFake({
     merchants: [
-      { ...MAIN, accounts: [mainAccount] },
+      { ...MAIN, accounts: [mainAccount, secondAccount] },
       { ...NEXT, accounts: [nextAccount] },
     ],
   });
@@ -179,9 +185,12 @@ interface Placed {
 }
 
 /** Người mua mới gửi Đơn `quantity` Vé (300.000đ, 5 suất) ở Sự kiện mới của `owner`. */
-async function place(quantity = 2, owner: Org = org): Promise<Placed> {
+async function place(quantity = 2, owner: Org = org, eventPayoutAccountId: string | null = null): Promise<Placed> {
   const buyer = await signUp(h);
   const sale = await eventOnSale(owner, [{ name: 'Đơn nam', price: 300_000, capacity: 5 }]);
+  if (eventPayoutAccountId !== null) {
+    await h.db.orm.execute(sql`UPDATE events SET payout_account_id = ${eventPayoutAccountId} WHERE id = ${sale.event.id}`);
+  }
   const tier = sale.tiers[0]!;
   const key = randomUUID();
   const started = Date.now();
@@ -930,6 +939,76 @@ describe('hết hạn (c): Đơn đã có link', () => {
       expect(await inventory(h, placed.tierId)).toEqual({ capacity: 5, sold: 0, held: 0 });
       await expectInventoryConsistent(placed.eventId);
     });
+  });
+});
+
+describe('tài khoản nhận tiền theo Sự kiện', () => {
+  /** BTC mới: tài khoản A mặc định, B (cùng credential, không mặc định). */
+  async function twoAccounts(name: string) {
+    const own = await paidReadyOrg(h, { name, credential: MAIN, payout: MAIN_PAYOUT });
+    const { rows } = await h.db.pool.query<{ id: string; tingee_credential_id: string }>(
+      `SELECT id, tingee_credential_id FROM payout_accounts WHERE organization_id = $1`,
+      [own.orgId],
+    );
+    const a = rows[0]!;
+    const inserted = await h.db.pool.query<{ id: string }>(
+      `INSERT INTO payout_accounts
+         (organization_id, tingee_credential_id, va_account_number, bank_bin, bank_name, account_type, account_last4,
+          account_name, created_by, is_default)
+       VALUES ($1, $2, $3, '970416', $4, 'personal-account', $5, $6, $7, false) RETURNING id`,
+      [
+        own.orgId,
+        a.tingee_credential_id,
+        SECOND_PAYOUT.vaAccountNumber,
+        SECOND_PAYOUT.bankName,
+        SECOND_PAYOUT.vaAccountNumber.slice(-4),
+        SECOND_PAYOUT.accountName,
+        own.owner.userId,
+      ],
+    );
+    return { own, aId: a.id, bId: inserted.rows[0]!.id };
+  }
+
+  it('Sự kiện chọn tài khoản B: create-link nhận VA của B, Đơn chụp payout_account_id = B', async () => {
+    const { own, bId } = await twoAccounts('CLB Tennis');
+    const placed = await place(1, own, bId);
+    expect(placed.status).toBe(201);
+    expect(placed.order.buyerStatus).toBe('awaiting_payment');
+    const [call] = linkCalls();
+    expect(linkCalls()).toHaveLength(1);
+    expect(call!.body.vaAccountNumber).toBe(SECOND_PAYOUT.vaAccountNumber);
+    expect((await linkRow(placed.order.code)).payout_account_id).toBe(bId);
+    expect(placed.order.payment?.recipient).toMatchObject({ accountName: 'LE VAN CUONG', bankName: 'ACB' });
+  });
+
+  it('Sự kiện chọn B, B đã hủy liên kết: create-link nhận VA của A (mặc định), Đơn chụp A, Đơn không hết hạn', async () => {
+    const { own, aId, bId } = await twoAccounts('CLB Golf');
+    await h.db.pool.query(`UPDATE payout_accounts SET retired_at = now() WHERE id = $1`, [bId]);
+    const placed = await place(1, own, bId);
+    expect(placed.status).toBe(201);
+    expect(placed.order.buyerStatus).toBe('awaiting_payment');
+    expect(linkCalls()[0]!.body.vaAccountNumber).toBe(MAIN_PAYOUT.vaAccountNumber);
+    expect((await linkRow(placed.order.code)).payout_account_id).toBe(aId);
+  });
+
+  it('Sự kiện trỏ tới tài khoản của BTC khác (dữ liệu lệch): dùng mặc định của BTC sở hữu Đơn', async () => {
+    const { own, aId } = await twoAccounts('CLB Võ');
+    const { bId: foreignId } = await twoAccounts('CLB Khác');
+    const placed = await place(1, own, foreignId);
+    expect(placed.status).toBe(201);
+    expect(placed.order.buyerStatus).toBe('awaiting_payment');
+    expect(linkCalls()[0]!.body.vaAccountNumber).toBe(MAIN_PAYOUT.vaAccountNumber);
+    expect((await linkRow(placed.order.code)).payout_account_id).toBe(aId);
+  });
+
+  it('Tingee từ chối VA của B bằng mã "tài khoản không được phép": Đơn hết hạn sales_paused, payment_service_status của BTC vẫn active', async () => {
+    const { own, bId } = await twoAccounts('CLB Đua thuyền');
+    fake.merchant(MAIN.clientId).linkReplies = [{ code: '2023' }];
+    const placed = await place(1, own, bId);
+    expect(placed.order).toMatchObject({ buyerStatus: 'expired', payment: { checkoutUrl: null, linkError: 'sales_paused' } });
+    expect(linkCalls()[0]!.body.vaAccountNumber).toBe(SECOND_PAYOUT.vaAccountNumber);
+    expect((await paymentServiceOf(h, own.orgId)).status).toBe('active');
+    await expectInventoryConsistent(placed.eventId);
   });
 });
 

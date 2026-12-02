@@ -13,7 +13,7 @@ import { BOSS, errorName } from '../../platform/jobs/index.js';
 import { TINGEE_CLIENT, type MerchantServiceStatus, type TingeeClient } from '../tingee/index.js';
 import { applySuspension, resumePaymentService } from './payment-service-flag.js';
 import { PaymentServiceQueues } from './payment-service-queues.js';
-import { defaultPayoutTargetOf, type PayoutTarget } from './payout-targets.js';
+import { payoutTargetOf, type PayoutTarget } from './payout-targets.js';
 import { organizations } from './schema.js';
 
 /*
@@ -118,7 +118,7 @@ export class PaymentServiceProber {
 
     let target: PayoutTarget | null;
     try {
-      target = await defaultPayoutTargetOf(this.db.orm, this.settings.secretBox, organizationId);
+      target = await payoutTargetOf(this.db.orm, this.settings.secretBox, { organizationId, preferredAccountId: null });
     } catch (err) {
       if (!(err instanceof SecretBoxError)) throw err;
       this.logger.warn({ ...context, error: errorName(err) }, 'Dò dịch vụ thanh toán: không giải mã được key; giữ cờ');
