@@ -204,6 +204,45 @@ describe('openBankLink', () => {
   });
 });
 
+describe('openBankLink: dữ liệu sai', () => {
+  it.each([
+    ['thiếu', {}],
+    ['trống', { vaAccountNumber: '   ' }],
+    ['không phải chuỗi', { vaAccountNumber: 123456 }],
+  ])('onSuccess với vaAccountNumber %s → { failed }, không ném lỗi trong callback', async (_name, payload) => {
+    const { openBankLink } = await freshModule();
+    const result = openBankLink(args());
+    const options = await setupAt(1);
+    expect(() => options.onSuccess(payload)).not.toThrow();
+    await expect(result).resolves.toEqual({ failed: expect.any(String) });
+  });
+
+  it('hai lần gọi đồng thời cùng scriptUrl chỉ thêm đúng một thẻ script', async () => {
+    const { openBankLink } = await freshModule();
+    const a = openBankLink(args(undefined, 'https://sdk.example/session/a'));
+    const b = openBankLink(args(undefined, 'https://sdk.example/session/b'));
+    await vi.waitFor(() => expect(setups.length).toBeGreaterThanOrEqual(1));
+    expect(scripts).toHaveLength(1);
+    setups.at(-1)!.onClose();
+    await b;
+    await a;
+  });
+
+  it('scriptUrl không phải http(s) → reject, không gắn thẻ script', async () => {
+    const { openBankLink } = await freshModule();
+    await expect(openBankLink(args('javascript:alert(1)'))).rejects.toThrow();
+    await expect(openBankLink(args('data:text/javascript,1'))).rejects.toThrow();
+    expect(scripts).toHaveLength(0);
+  });
+
+  it('url phiên không phải http(s) → reject, không gọi Setup/Open', async () => {
+    const { openBankLink } = await freshModule();
+    await expect(openBankLink(args(undefined, 'javascript:alert(1)'))).rejects.toThrow();
+    expect(setups).toHaveLength(0);
+    expect(opened).toHaveLength(0);
+  });
+});
+
 describe('readPrimaryColor', () => {
   it('đọc --primary từ CSS; giá trị không phải hex/rgb thì dùng màu dự phòng', async () => {
     const { readPrimaryColor, FALLBACK_PRIMARY_COLOR } = await freshModule();

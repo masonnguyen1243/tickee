@@ -80,7 +80,7 @@ export const fetchPayoutAccount = (orgId: string, signal?: AbortSignal) =>
   apiRequest(`${orgPath(orgId)}/payout-account`, { schema: PayoutAccountOverview, init: { signal } });
 
 /**
- * "Kiểm tra lại" dịch vụ thanh toán (Story 4.2-b, chỉ Owner): api dò Tingee bằng key hiện hành (trừ khi BTC không bị ngắt
+ * "Kiểm tra lại" dịch vụ thanh toán (Story 4.2-b, chỉ Owner): api dò nhà cung cấp thanh toán (trừ khi BTC không bị ngắt
  * hoặc lần trước chưa quá 30 giây) rồi trả trạng thái mới và kết quả để chọn câu báo.
  */
 export const checkPaymentService = (orgId: string) =>

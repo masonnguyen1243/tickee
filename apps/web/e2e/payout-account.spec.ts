@@ -1,7 +1,7 @@
 import type { Page, Request } from '@playwright/test';
 
 import { expect, test } from './fixtures';
-import { apiError, EMAIL, me, mockIdentityApi, type Call, type Handler } from './identity-mock';
+import { apiError, EMAIL, me, mockIdentityApi, WEB_ORIGIN, type Call, type Handler } from './identity-mock';
 import { fakeEventSource } from './live-mock';
 import {
   mockOrganizerApi,
@@ -295,7 +295,7 @@ async function openPage(
     [`GET /orgs/${ORG_ID}/payout-account`]: () => ({ status: 200, body: overviewOf() }),
     [`POST /orgs/${ORG_ID}/payout-account/link-session`]: () =>
       state.merchant === 'ready'
-        ? { status: 200, body: { url: SESSION_URL, scriptUrl: SDK_PATH } }
+        ? { status: 200, body: { url: SESSION_URL, scriptUrl: `${WEB_ORIGIN}${SDK_PATH}` } }
         : apiError(409, 'MERCHANT_NOT_READY'),
     // Như api: chỉ nhận VA có trong danh sách của BTC trên nhà cung cấp; VietinBank bị chặn; liên kết lặp thì giữ nguyên.
     [`POST /orgs/${ORG_ID}/payout-account/sync`]: (request) => {
@@ -431,7 +431,6 @@ test('đang mở cửa sổ: nút bận (aria-busy), bấm lặp không mở th�
   await expect(linkButton(page)).toHaveAttribute('aria-busy', 'true');
   await expect.poll(async () => (await bankLinkInfo(page)).opened.length).toBe(1);
   await linkButton(page).click({ force: true });
-  expect(posts(calls, '/link-session')).toHaveLength(1);
 
   await releaseWindow(page, 'closed');
   const banner = page.locator('[data-slot="status-banner"]').filter({ hasText: INCOMPLETE });
@@ -440,8 +439,11 @@ test('đang mở cửa sổ: nút bận (aria-busy), bấm lặp không mở th�
   await expect(linkButton(page)).not.toHaveAttribute('aria-busy', 'true');
   await expect(linkButton(page)).toBeFocused();
   expect(posts(calls, '/sync')).toHaveLength(0);
-  // Vùng thông báo có aria-live để trình đọc màn hình đọc kết quả.
-  await expect(page.locator('[data-slot="link-account"] [aria-live="polite"]')).toContainText(INCOMPLETE);
+  // Chỉ kiểm sau khi cửa sổ đã đóng và kết quả đã hiện: một lần bấm lặp (nếu lọt qua) đã tới api giả.
+  expect(posts(calls, '/link-session')).toHaveLength(1);
+  expect((await bankLinkInfo(page)).opened).toHaveLength(1);
+  // Kết quả báo bằng StatusBanner (role=status): trình đọc màn hình đọc một lần.
+  await expect(banner).toHaveAttribute('role', 'status');
 });
 
 test('đóng cửa sổ → "Liên kết chưa xong." + "Thử lại"; Thử lại mở lại và liên kết được, thông báo mất', async ({ page }) => {
@@ -611,6 +613,7 @@ test('trang không còn chữ "Tingee", "Client ID", "Secret Token", "URL IPN", 
   }
   // Hộp xác nhận hủy liên kết cũng không nhắc nhà cung cấp.
   await accountRow(page, 'MB Bank').getByRole('button', { name: 'Hủy liên kết' }).click();
+  await expect(unlinkDialog(page)).toBeVisible();
   await expect(unlinkDialog(page)).not.toContainText(FORBIDDEN_TEXT);
 });
 

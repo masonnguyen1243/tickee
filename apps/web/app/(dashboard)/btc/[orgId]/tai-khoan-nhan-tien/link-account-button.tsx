@@ -46,7 +46,7 @@ const FAILURE_TITLE: Record<Failure['kind'], string> = {
 /**
  * Nút "Liên kết tài khoản ngân hàng" / "Thêm tài khoản": xin phiên liên kết, mở cửa sổ của ngân hàng (SDK) và, khi
  * ngân hàng báo thành công, gửi số VA cho api đồng bộ rồi ghi tổng quan mới vào cache. Đang mở cửa sổ hoặc đồng bộ thì
- * nút ở trạng thái bận (bấm không có tác dụng); xong thì focus về nút. Kết quả báo trong vùng `aria-live`.
+ * nút ở trạng thái bận (bấm không có tác dụng); xong thì focus về nút. Kết quả báo bằng `StatusBanner` (`role=status`).
  */
 export function LinkAccountButton({ orgId, hasAccounts }: { orgId: string; hasAccounts: boolean }) {
   const queryClient = useQueryClient();
@@ -116,9 +116,13 @@ export function LinkAccountButton({ orgId, hasAccounts }: { orgId: string; hasAc
       >
         {hasAccounts ? 'Thêm tài khoản' : 'Liên kết tài khoản ngân hàng'}
       </Button>
-      <div aria-live="polite" className="w-full empty:hidden">
-        {busy ? <p className="sr-only">Đang liên kết tài khoản, hoàn tất trong cửa sổ ngân hàng.</p> : null}
-        {failure ? (
+      {busy ? (
+        <p role="status" className="sr-only">
+          Đang liên kết tài khoản, hoàn tất trong cửa sổ ngân hàng.
+        </p>
+      ) : null}
+      {failure ? (
+        <div className="w-full">
           <StatusBanner
             tone="danger"
             title={FAILURE_TITLE[failure.kind]}
@@ -134,8 +138,8 @@ export function LinkAccountButton({ orgId, hasAccounts }: { orgId: string; hasAc
               </Button>
             }
           />
-        ) : null}
-      </div>
+        </div>
+      ) : null}
     </div>
   );
 }
