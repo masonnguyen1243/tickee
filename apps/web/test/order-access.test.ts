@@ -207,8 +207,9 @@ describe('đường api của Đơn theo mã truy cập (lib/order/api.ts)', () 
     await expect(fetchBuyerOrder(CODE)).rejects.toMatchObject({ code: 'ORDER_NOT_FOUND' });
     await expect(retryPaymentLink(CODE)).rejects.toMatchObject({ code: 'ORDER_NOT_FOUND' });
     expect(fetchMock).not.toHaveBeenCalled();
-    // Không còn đường theo phiên đăng nhập: đường SSE cũng chỉ theo mã.
-    expect(orderLivePath(CODE)).not.toContain('/me/');
+    // Không còn đường theo phiên đăng nhập: đường SSE cũng chỉ theo mã, và không có mã thì không có đường (không dựng
+    // `…/live?k=` rỗng để mở stream chắc chắn bị từ chối).
+    expect(orderLivePath(CODE)).toBeNull();
   });
 
   it('mã đã nhớ bị api từ chối (404): quên mã, lần tải sau không gọi api nữa; lỗi khác thì giữ mã', async () => {

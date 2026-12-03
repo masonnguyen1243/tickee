@@ -184,6 +184,8 @@ export const LOGIN_PATH = '/dang-nhap';
 export const CONSENT_PATH = '/dong-y';
 /** Màn đăng ký BTC của web. */
 export const REGISTER_PATH = '/dang-ky';
+/** Lối vào của BTC: tài khoản chưa thuộc BTC nào (hoặc chưa biết BTC nào) thì ở đây, có BTC thì chuyển tới BTC đầu tiên. */
+export const ORGANIZATIONS_PATH = '/btc';
 /** Màn quên mật khẩu của web. */
 export const FORGOT_PASSWORD_PATH = '/quen-mat-khau';
 

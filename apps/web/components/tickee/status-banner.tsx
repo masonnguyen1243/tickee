@@ -23,13 +23,15 @@ type StatusBannerProps = {
   /** Chỉ truyền khi banner đóng được. */
   onDismiss?: () => void;
   className?: string;
+  /** `alert` cho lỗi cần đọc ngay (banner lỗi của form); mặc định `status`. */
+  role?: 'status' | 'alert';
 };
 
-export function StatusBanner({ tone, title, description, action, onDismiss, className }: StatusBannerProps) {
+export function StatusBanner({ tone, title, description, action, onDismiss, className, role = 'status' }: StatusBannerProps) {
   const Icon = toneIcons[tone];
   return (
     <div
-      role="status"
+      role={role}
       data-slot="status-banner"
       data-tone={tone}
       className={cn('flex items-start gap-3 rounded-md p-card-padding', toneClasses[tone], className)}

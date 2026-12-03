@@ -143,7 +143,7 @@ export function ResetForm({ returnTo }: ResetFormProps) {
   if (step.kind === 'email') {
     return (
       <div className="flex flex-col gap-section">
-        <form noValidate onSubmit={submitEmail} className="flex flex-col gap-stack">
+        <form method="post" noValidate onSubmit={submitEmail} className="flex flex-col gap-stack">
           <Label htmlFor={emailId}>Email</Label>
           <Input
             id={emailId}
@@ -190,7 +190,7 @@ export function ResetForm({ returnTo }: ResetFormProps) {
         description={`Mã gồm ${OTP_LENGTH} số gửi tới ${step.email}, có hiệu lực ${RESET_TTL_MINUTES} phút.`}
       />
 
-      <form noValidate onSubmit={submitReset} className="flex flex-col gap-section">
+      <form method="post" noValidate onSubmit={submitReset} className="flex flex-col gap-section">
         <div className="flex flex-col gap-stack">
           <Label htmlFor={codeId}>Mã {OTP_LENGTH} số</Label>
           <Input

@@ -138,11 +138,14 @@ export class MembersService {
     await this.queues.ready();
     return this.db.transaction(async (tx) => {
       // Khóa dòng BTC: lời mời của cùng BTC chạy tuần tự, nên giới hạn 24 giờ và "mời lại thì thu hồi" không đua nhau.
+      // `FOR NO KEY UPDATE` (không phải `FOR UPDATE`): vẫn loại nhau giữa các lần mời, nhưng không xung đột với khóa
+      // `KEY SHARE` mà kiểm khóa ngoại lấy khi `registerInvited` chèn `members`. Nếu không, đăng ký (đang giữ dòng lời mời,
+      // chờ dòng BTC) và lần mời lại (đang giữ dòng BTC, chờ dòng lời mời để thu hồi) chờ nhau → deadlock.
       const [org] = await tx
         .select({ id: organizations.id })
         .from(organizations)
         .where(orgScope(ctx)({ organizationId: organizations.id }))
-        .for('update');
+        .for('no key update');
       if (!org) throw new AppError(ErrorCode.NOT_A_MEMBER, 'Bạn không phải thành viên của BTC này.');
 
       const [recent] = await tx

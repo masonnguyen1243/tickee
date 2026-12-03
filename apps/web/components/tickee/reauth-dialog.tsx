@@ -1,10 +1,12 @@
 'use client';
 
 import { useMutation } from '@tanstack/react-query';
+import { ErrorCode } from '@tickee/contracts';
 import { useId, useState, useSyncExternalStore, type FormEvent } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { hasErrorCode } from '@/lib/auth/api';
 import { reauthMessage } from '@/lib/auth/form-errors';
 import {
   currentReauthPrompt,
@@ -15,7 +17,7 @@ import {
 
 import { PasswordField } from './password-field';
 
-/** Form của một yêu cầu xác nhận (dựng lại mỗi yêu cầu): một ô mật khẩu. Sai thì báo tại ô và xóa ô để nhập lại. */
+/** Form của một yêu cầu xác nhận (dựng lại mỗi yêu cầu): một ô mật khẩu. Báo lỗi tại ô; chỉ khi mật khẩu sai mới xóa ô để nhập lại. */
 function ReauthForm({ promptId }: { promptId: number }) {
   const ids = useId();
   const passwordId = `${ids}-password`;
@@ -26,7 +28,8 @@ function ReauthForm({ promptId }: { promptId: number }) {
     mutationFn: requestReauth,
     onSuccess: ({ reauthToken }) => settleReauthPrompt(promptId, reauthToken),
     onError: (err) => {
-      setPassword('');
+      // Chỉ xóa ô khi mật khẩu sai; khóa (REAUTH_LOCKED), lỗi mạng hay lỗi khác giữ nguyên.
+      if (hasErrorCode(err, ErrorCode.INVALID_CREDENTIALS)) setPassword('');
       setError(reauthMessage(err));
     },
   });
@@ -43,7 +46,7 @@ function ReauthForm({ promptId }: { promptId: number }) {
   };
 
   return (
-    <form noValidate data-slot="reauth-password" onSubmit={submit} className="flex flex-col gap-stack">
+    <form method="post" noValidate data-slot="reauth-password" onSubmit={submit} className="flex flex-col gap-stack">
       <PasswordField
         id={passwordId}
         name="password"

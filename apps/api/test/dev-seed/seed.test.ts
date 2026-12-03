@@ -172,7 +172,7 @@ describe('seedDevData', () => {
 
     const second = await seedDevData(db, { secretBox, email });
 
-    expect(second).toEqual({ userId: first.userId, organizationId: first.organizationId, phone: first.phone, changes: [] });
+    expect(second).toEqual({ userId: first.userId, organizationId: first.organizationId, phone: first.phone, changes: [], warnings: [] });
     expect(await rowCounts()).toEqual(before);
   });
 
@@ -545,7 +545,7 @@ describe('runDevSeed (CLI)', () => {
     expect(await rowCounts()).toEqual(before);
   });
 
-  it('--email tài khoản có sẵn: tài khoản đó làm Owner của BTC demo, không tạo tài khoản mới, không đổi đồng ý NĐ 13; chưa có số và mật khẩu thì được bổ sung, mật khẩu có sẵn giữ nguyên', async () => {
+  it('--email tài khoản có sẵn: tài khoản đó làm Owner của BTC demo, không tạo tài khoản mới, không đổi đồng ý NĐ 13; chưa có số thì được bổ sung số, KHÔNG đặt mật khẩu demo (chỉ cảnh báo)', async () => {
     const email = newEmail();
     const existing = (
       await db.orm.execute<{ id: string }>(sql`INSERT INTO users (email) VALUES (${email}) RETURNING id`)
@@ -566,15 +566,17 @@ describe('runDevSeed (CLI)', () => {
     ).rows[0]!;
     expect(user.consented_at).toBeNull();
     expect(io.lines.join('\n')).toContain(email);
-    // Tài khoản cũ (đăng nhập bằng mã email trước đây) chưa có số và mật khẩu: seed bổ sung để đăng nhập được.
-    const login = (
-      await db.orm.execute<{ phone: string | null; password: string }>(sql`
-        SELECT u.phone, a.password FROM users u JOIN accounts a ON a.user_id = u.id AND a.provider_id = 'credential'
-        WHERE u.id = ${existing.id}`)
-    ).rows;
-    expect(login).toHaveLength(1);
-    expect(login[0]!.phone).toBe(seedPhoneFor(email));
-    expect(await verifyPassword({ hash: login[0]!.password, password: DEV_SEED_PASSWORD })).toBe(true);
+    // Tài khoản có sẵn chưa có mật khẩu: seed bổ sung số đăng nhập nhưng KHÔNG đặt mật khẩu demo (mật khẩu demo công khai
+    // sẽ mở được tài khoản thật), chỉ in cảnh báo.
+    const row = (await db.orm.execute<{ phone: string | null }>(sql`SELECT phone FROM users WHERE id = ${existing.id}`)).rows[0]!;
+    expect(row.phone).toBe(seedPhoneFor(email));
+    const credential = await db.orm.execute(
+      sql`SELECT 1 FROM accounts WHERE user_id = ${existing.id} AND provider_id = 'credential'`,
+    );
+    expect(credential.rows).toHaveLength(0);
+    const out = io.lines.join('\n');
+    expect(out).toContain('Cảnh báo');
+    expect(out).not.toContain(DEV_SEED_PASSWORD);
   });
 
   it('--email tài khoản đã có mật khẩu riêng: seed không ghi đè mật khẩu', async () => {

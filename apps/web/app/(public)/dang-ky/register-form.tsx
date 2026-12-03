@@ -65,6 +65,8 @@ export function RegisterForm() {
   const [values, setValues] = useState<Values>({ name: '', phone: '', email: '', address: '', password: '', repeat: '' });
   const [consent, setConsent] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
+  // Banner chung cho `VALIDATION_FAILED` mà không issue nào khớp ô nào (api và form lệch nhau): không im lặng.
+  const [unmatched, setUnmatched] = useState<string | null>(null);
 
   const focusFirst = (found: Errors) => {
     const first = FIELD_ORDER.find((f) => found[f]);
@@ -79,6 +81,7 @@ export function RegisterForm() {
       router.replace(organizationDashboardPath(organizationId));
     },
     onError: (error) => {
+      setUnmatched(null);
       if (hasErrorCode(error, ErrorCode.VALIDATION_FAILED)) {
         const found: Errors = {};
         for (const path of serverIssueFields(error)) {
@@ -87,6 +90,8 @@ export function RegisterForm() {
         if (Object.keys(found).length > 0) {
           setErrors(found);
           focusFirst(found);
+        } else {
+          setUnmatched(registerFailure(error).message);
         }
         return;
       }
@@ -102,6 +107,7 @@ export function RegisterForm() {
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (create.isPending || create.isSuccess) return;
+    setUnmatched(null);
     const parsed = RegisterRequest.safeParse({ ...values, consent });
     const found: Errors = {};
     if (!parsed.success) {
@@ -132,7 +138,7 @@ export function RegisterForm() {
   // Lỗi không thuộc ô nào (giới hạn đăng ký, mạng, 5xx…): banner. Lỗi theo ô đã hiện tại ô.
   const failure = create.error ? registerFailure(create.error) : null;
   const bannerMessage =
-    failure && !failure.field && !hasErrorCode(create.error, ErrorCode.VALIDATION_FAILED) ? failure.message : null;
+    unmatched ?? (failure && !failure.field && !hasErrorCode(create.error, ErrorCode.VALIDATION_FAILED) ? failure.message : null);
   const pending = create.isPending || create.isSuccess;
 
   const text = (
@@ -153,7 +159,7 @@ export function RegisterForm() {
   );
 
   return (
-    <form noValidate onSubmit={submit} className="flex flex-col gap-section">
+    <form method="post" noValidate onSubmit={submit} className="flex flex-col gap-section">
       {text('name', 'Tên ban tổ chức', {
         autoComplete: 'organization',
         autoFocus: true,
@@ -234,7 +240,7 @@ export function RegisterForm() {
         <FieldError id={errorIdOf('consent')} message={errors.consent} />
       </div>
 
-      {bannerMessage ? <StatusBanner tone="danger" title="Chưa đăng ký được" description={bannerMessage} /> : null}
+      {bannerMessage ? <StatusBanner role="alert" tone="danger" title="Chưa đăng ký được" description={bannerMessage} /> : null}
 
       <Button type="submit" className="w-full" loading={pending}>
         Đăng ký

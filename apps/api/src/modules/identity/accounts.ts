@@ -175,7 +175,7 @@ async function insertUser(
  * `account-phone:<số>` như `createAccount` rồi mới kiểm (nếu người gọi đã lấy khóa này sớm hơn, xem `lockLoginPhone`, thì
  * lấy lại là vô hại), nên không đua với một đăng ký bằng đúng số đó. Trả `false` khi số đã là số đăng nhập của chính
  * `userId` (không gì đổi). Số khác với số hiện tại thì chạy `beforeChange` (vd. đòi xác nhận lại bằng mật khẩu; ném lỗi thì
- * không gì đổi) TRƯỚC khi kiểm số có chủ, để người chưa xác nhận không dò được số nào đã có tài khoản. Số đã là số đăng
+ * không gì đổi) TRƯỚC khi kiểm số có chủ (và sau khi khóa dòng `users` của người gọi), để người chưa xác nhận không dò được số nào đã có tài khoản. Số đã là số đăng
  * nhập của tài khoản KHÁC → `PHONE_IN_USE`. Gọi trong transaction của người gọi.
  */
 export async function setLoginPhone(
@@ -185,7 +185,10 @@ export async function setLoginPhone(
   beforeChange?: () => Promise<void>,
 ): Promise<boolean> {
   await lockPhone(tx, phone);
-  const [self] = await tx.select({ phone: users.phone }).from(users).where(eq(users.id, userId));
+  // Khóa dòng `users` của chính người dùng TRƯỚC `beforeChange` (tiêu lần xác nhận lại, tức khóa dòng `reauth_grants`): đổi
+  // và đặt lại mật khẩu khóa `users` rồi mới xóa phiên (kéo theo xóa `reauth_grants`), nên cả hai đường cùng đi
+  // users → reauth_grants, không chờ nhau.
+  const [self] = await tx.select({ phone: users.phone }).from(users).where(eq(users.id, userId)).for('update');
   if (self?.phone === phone) return false;
   if (beforeChange) await beforeChange();
   const [holder] = await tx.select({ id: users.id }).from(users).where(and(eq(users.phone, phone), ne(users.id, userId)));

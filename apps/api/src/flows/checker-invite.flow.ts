@@ -72,6 +72,8 @@ export async function acceptCheckerInvite(db: Database, userId: string, token: s
  * tài khoản để token sai không tốn một lần băm mật khẩu. Khóa Sự kiện `FOR SHARE` cho tới hết `tx`.
  */
 export async function assertCheckerInviteUsable(tx: Tx, token: string): Promise<void> {
+  // Cố ý khóa Sự kiện (`FOR SHARE`) TRƯỚC mọi khóa advisory của đăng ký (`createAccount`): hai đường đăng ký người được
+  // mời đều lấy khóa dòng lời mời / Sự kiện rồi mới tới khóa advisory, nên không đảo thứ tự khi sửa.
   const invite = await checkerInviteByToken(tx, token);
   if (!invite) throw checkerInviteInvalid();
   const event = await lockCheckinEventByIdForShare(tx, invite.eventId);

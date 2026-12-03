@@ -488,7 +488,7 @@ describe('POST …/events/:eventId/cancel', () => {
       .toContainEqual({ type: 'event_checkins_changed' });
     await overviewStream.waitForMessages(1, 2_000);
 
-    // GET /v1/me/orders/:code của cả 5 Đơn (và Đơn hết hạn, đã hoàn) → event_cancelled, không Vé.
+    // GET /v1/orders/:code?k= (mã truy cập) của cả 5 Đơn (và Đơn hết hạn, đã hoàn) → event_cancelled, không Vé.
     for (const placed of [...ac, rich.expired, rich.refunded]) {
       expect(await view(placed), placed.code).toMatchObject({ buyerStatus: 'event_cancelled', tickets: [] });
     }

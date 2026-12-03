@@ -70,9 +70,10 @@ export async function fetchBuyerOrder(code: string, signal?: AbortSignal): Promi
   }
 }
 
-/** Đường SSE của Đơn theo mã truy cập đã nhớ (Trang Đơn chỉ mở khi đã có mã). */
-export function orderLivePath(code: string): string {
-  return guestOrderLiveApiPath(code, orderAccessOf(code) ?? '');
+/** Đường SSE của Đơn theo mã truy cập đã nhớ; chưa có mã thì `null` (không mở stream, không dựng `?k=` rỗng). */
+export function orderLivePath(code: string): string | null {
+  const token = orderAccessOf(code);
+  return token === null ? null : guestOrderLiveApiPath(code, token);
 }
 
 /**

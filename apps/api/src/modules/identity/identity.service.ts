@@ -71,7 +71,7 @@ export class IdentityService {
       // phiên mới được ghi sau đó, nên không bị xóa. Đặt lại khóa dòng `users` FOR UPDATE; ở đây lấy FOR SHARE (chờ lần
       // đặt lại đang chạy xong) rồi đọc lại mật khẩu: đổi so với trước khi kiểm thì hủy phiên vừa cấp. Lần đặt lại
       // chưa bắt đầu thì xóa phiên này sau khi chạy (phiên đã commit). Hai nhánh đó phủ kín mọi thứ tự.
-      if (!(await this.credentialUnchanged(account.userId, hashBefore))) {
+      if (!parsed || !(await this.credentialUnchanged(account.userId, hashBefore, parsed))) {
         await this.db.orm.delete(sessions).where(eq(sessions.token, response.token ?? ''));
         throw new AppError(ErrorCode.INVALID_CREDENTIALS, 'Số điện thoại, email hoặc mật khẩu chưa đúng.');
       }
@@ -121,10 +121,25 @@ export class IdentityService {
     return { headers };
   }
 
-  /** Mật khẩu của tài khoản còn y như `expected`, đọc dưới khóa `FOR SHARE` của dòng `users` (xem `signInWithPassword`). */
-  private credentialUnchanged(userId: string, expected: string | null): Promise<boolean> {
+  /**
+   * Mật khẩu của tài khoản còn y như `expected` VÀ `identifier` đã dùng để tra còn là số điện thoại / email hiện tại của
+   * tài khoản, đọc dưới khóa `FOR SHARE` của dòng `users` (xem `signInWithPassword`). Đổi số đăng nhập (Owner đổi số liên
+   * hệ) giữa lúc kiểm mật khẩu và cấp phiên không đổi mật khẩu, nên chỉ so mật khẩu thì phiên vẫn sống: lệch → sai thông tin.
+   */
+  private credentialUnchanged(
+    userId: string,
+    expected: string | null,
+    identifier: { kind: 'email' | 'phone'; value: string },
+  ): Promise<boolean> {
     return this.db.transaction(async (tx) => {
-      await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for('share');
+      const [row] = await tx
+        .select({ email: users.email, phone: users.phone })
+        .from(users)
+        .where(eq(users.id, userId))
+        .for('share');
+      if (!row) return false;
+      const current = identifier.kind === 'email' ? row.email : row.phone;
+      if (current !== identifier.value) return false;
       return (await credentialHashOf(tx, userId)) === expected;
     });
   }

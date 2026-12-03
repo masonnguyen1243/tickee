@@ -1,14 +1,15 @@
 import type { Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
-import { apiError, EMAIL, mockIdentityApi, PASSWORD, PHONE, type Call } from './identity-mock';
-import { mockOrganizerApi, ORG_ID } from './organizer-mock';
+import { apiError, EMAIL, me, mockIdentityApi, PASSWORD, PHONE, unauthenticated, type Call } from './identity-mock';
+import { mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
 
 /* Đăng ký BTC (`/dang-ky`) với API giả bằng `page.route` (xem `identity-mock.ts`). */
 
 const NAME = 'CLB Cờ Vua Quận 3';
 const registerCalls = (calls: Call[]) => calls.filter((c) => c.path === '/identity/register');
 const created = () => ({ status: 201, body: { organizationId: ORG_ID } });
+const CONSENTED = '2026-10-29T01:02:03.000Z';
 
 const nameField = (page: Page) => page.getByLabel('Tên ban tổ chức', { exact: true });
 const phoneField = (page: Page) => page.getByLabel('Số điện thoại', { exact: true });
@@ -34,14 +35,26 @@ async function describedText(page: Page, field: ReturnType<typeof nameField>): P
 }
 
 test('đăng ký hợp lệ: gửi đủ trường đã chuẩn hóa, consent true, rồi vào dashboard của BTC vừa tạo', async ({ page }) => {
-  const calls = await mockIdentityApi(page, { 'POST /identity/register': created });
-  await mockOrganizerApi(page);
+  // Trước khi đăng ký chưa có phiên (401); đăng ký xong có phiên đã đồng ý NĐ 13: dashboard phải dựng được (không chỉ đổi URL).
+  let registered = false;
+  const calls = await mockIdentityApi(page, {
+    'POST /identity/register': () => {
+      registered = true;
+      return created();
+    },
+    'GET /identity/me': () => (registered ? me(CONSENTED) : unauthenticated()),
+  });
+  await mockOrganizerApi(page, {
+    [`GET /orgs/${ORG_ID}`]: () => organization(),
+    'GET /me/memberships': () => ({ status: 200, body: [{ organizationId: ORG_ID, name: NAME, role: 'owner' }] }),
+  });
   await page.goto('/dang-ky');
   await fillValid(page);
   await emailField(page).fill(' An.Nguyen@Vidu.vn ');
   await addressField(page).fill('12 Lê Lợi, Quận 1');
   await submitButton(page).click();
   await page.waitForURL(`**/btc/${ORG_ID}`);
+  await expect(page.getByRole('heading', { level: 1, name: NAME, exact: true })).toBeVisible();
   expect(registerCalls(calls).map((c) => c.body)).toEqual([
     {
       name: NAME,
@@ -213,6 +226,25 @@ test('EMAIL_IN_USE: báo tại ô email', async ({ page }) => {
   await expect(phoneField(page)).not.toHaveAttribute('aria-invalid', 'true');
 });
 
+test('VALIDATION_FAILED không khớp ô nào (vd. invalid_union không path): banner chung, không im lặng, dữ liệu còn nguyên', async ({ page }) => {
+  await mockIdentityApi(page, {
+    'POST /identity/register': () => apiError(400, 'VALIDATION_FAILED', { issues: [{ path: '', code: 'invalid_union' }] }),
+  });
+  await page.goto('/dang-ky');
+  await fillValid(page);
+  await submitButton(page).click();
+  const banner = page.locator('[data-slot="status-banner"]');
+  await expect(banner).toContainText('Chưa đăng ký được');
+  await expect(banner).toContainText('Lỗi giả lập');
+  await expect(nameField(page)).toHaveValue(NAME);
+  await expect(nameField(page)).not.toHaveAttribute('aria-invalid', 'true');
+  // Gửi lại: banner cũ biến mất khi bắt đầu lần gửi mới.
+  await passwordField(page).fill('Matkhau@456');
+  await repeatField(page).fill('Matkhau@456');
+  await submitButton(page).click();
+  await expect(banner).toContainText('Chưa đăng ký được');
+});
+
 test('REGISTER_RATE_LIMITED: banner kèm thời gian chờ, nút đăng ký dùng lại được', async ({ page }) => {
   let limited = true;
   const calls = await mockIdentityApi(page, {
@@ -237,6 +269,8 @@ test('lỗi máy chủ: banner với lời của api, dữ liệu còn nguyên',
   await fillValid(page);
   await submitButton(page).click();
   await expect(page.locator('[data-slot="status-banner"]')).toContainText('Chưa đăng ký được');
+  // Banner lỗi là vùng `alert` để trình đọc màn hình đọc ngay.
+  await expect(page.getByRole('alert').filter({ hasText: 'Chưa đăng ký được' })).toBeVisible();
   await expect(nameField(page)).toHaveValue(NAME);
 });
 

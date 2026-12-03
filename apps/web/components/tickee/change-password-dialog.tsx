@@ -61,7 +61,7 @@ function ChangePasswordForm({ onDone, onCancel }: { onDone: () => void; onCancel
     setErrors((e) => (e[key] || e.form ? { ...e, [key]: undefined, form: undefined } : e));
 
   return (
-    <form noValidate onSubmit={submit} data-slot="change-password" className="flex flex-col gap-stack">
+    <form method="post" noValidate onSubmit={submit} data-slot="change-password" className="flex flex-col gap-stack">
       <PasswordField
         id={currentId}
         name="current-password"

@@ -583,6 +583,22 @@ test('tạo tài khoản CTV: số điện thoại đã có tài khoản → l�
   await expect(nameField(page)).toHaveValue('Phạm Dũng');
 });
 
+test('tạo tài khoản CTV: email đã có tài khoản → lỗi tại ô email kèm link "Đăng nhập" quay lại trang lời mời, href không chứa token', async ({
+  page,
+}) => {
+  await openRegistration(page, () => apiError(409, 'EMAIL_IN_USE'));
+  await fillRegistration(page, { email: 'dung.pham@vidu.vn' });
+  await submitButton(page).click();
+  await expect(emailField(page)).toHaveAttribute('aria-invalid', 'true');
+  // Trong form (header cũng có link "Đăng nhập" của menu tài khoản).
+  const signIn = page.getByRole('form', { name: 'Tạo tài khoản' }).getByRole('link', { name: 'Đăng nhập', exact: true });
+  await expect(signIn).toBeVisible();
+  const href = (await signIn.getAttribute('href'))!;
+  expect(href).toBe(`/dang-nhap${LOGIN_RETURN}`);
+  expect(href).not.toContain(TOKEN);
+  await expect(nameField(page)).toHaveValue('Phạm Dũng');
+});
+
 test('tạo tài khoản CTV: link hết hạn giữa chừng → màn "Link mời đã hết hạn.", token bị bỏ', async ({ page }) => {
   await openRegistration(page, () => apiError(404, 'CHECKER_INVITE_INVALID'));
   await fillRegistration(page);

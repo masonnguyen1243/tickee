@@ -26,7 +26,7 @@ type PasswordFieldProps = {
 };
 
 /**
- * Ô mật khẩu có nút hiện/ẩn (tên truy cập "Hiện mật khẩu"/"Ẩn mật khẩu", `aria-pressed`). Lỗi gắn bằng
+ * Ô mật khẩu có nút hiện/ẩn (tên truy cập đổi theo trạng thái: "Hiện mật khẩu"/"Ẩn mật khẩu"; không dùng `aria-pressed` cùng lúc để khỏi đọc hai lần). Lỗi gắn bằng
  * `aria-describedby` (`${id}-error`). Mặc định ẩn; nút không lấy focus khỏi ô khi bấm bằng chuột.
  */
 export function PasswordField({
@@ -69,7 +69,6 @@ export function PasswordField({
           variant="ghost"
           size="icon"
           aria-label={visible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-          aria-pressed={visible}
           onClick={() => setVisible((v) => !v)}
           className="absolute top-1/2 right-1 -translate-y-1/2"
         >

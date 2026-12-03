@@ -104,6 +104,8 @@ export interface DevSeedResult {
   phone: string | null;
   /** Phần đã thêm hoặc đổi, theo thứ tự; rỗng là không đổi gì. */
   changes: string[];
+  /** Cảnh báo (vd. tài khoản có sẵn không có mật khẩu: seed không đặt mật khẩu demo cho tài khoản không phải do nó tạo). */
+  warnings: string[];
 }
 
 /**
@@ -116,6 +118,8 @@ export async function seedDevData(db: Database, { secretBox, email }: DevSeedOpt
     // Hai lần seed cùng lúc: lần sau chờ lần trước commit rồi thấy dữ liệu đã có.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('tickee:dev-seed'))`);
     const changes: string[] = [];
+    const warnings: string[] = [];
+    let created = false;
 
     let [user] = await tx.select({ id: users.id, phone: users.phone }).from(users).where(eq(users.email, email));
     // Số đăng nhập của seed, nếu chưa thuộc tài khoản nào khác (users.phone duy nhất).
@@ -134,6 +138,7 @@ export async function seedDevData(db: Database, { secretBox, email }: DevSeedOpt
         })
         .returning({ id: users.id, phone: users.phone });
       if (!user) throw new Error('INSERT users không trả về dòng nào');
+      created = true;
       changes.push(`Tài khoản ${email} (đã đồng ý NĐ 13${user.phone ? `, số điện thoại ${user.phone}` : ''})`);
     } else if (user.phone === null && phoneFree) {
       await tx.update(users).set({ phone: wanted, updatedAt: sql`now()` }).where(eq(users.id, user.id));
@@ -143,15 +148,23 @@ export async function seedDevData(db: Database, { secretBox, email }: DevSeedOpt
     const userId = user.id;
     const phone = user.phone;
 
-    // Mật khẩu: chỉ đặt cho tài khoản chưa có dòng `credential` (tài khoản mới, hoặc tài khoản cũ đăng nhập bằng mã
-    // email trước đây); tài khoản đã có mật khẩu giữ nguyên.
+    // Mật khẩu demo (công khai trong mã nguồn): CHỈ đặt cho dòng `users` do chính lần chạy này tạo. Tài khoản có sẵn mà
+    // chưa có mật khẩu thì bỏ qua và cảnh báo (đặt mật khẩu công khai lên tài khoản thật là mở cửa cho người khác); tài khoản
+    // đã có mật khẩu giữ nguyên.
     const [credential] = await tx
       .select({ id: accounts.id })
       .from(accounts)
       .where(and(eq(accounts.userId, userId), eq(accounts.providerId, 'credential')));
     if (!credential) {
-      await setPasswordWithDefaultHash(tx, userId, DEV_SEED_PASSWORD);
-      changes.push(`Mật khẩu đăng nhập của ${email} (mật khẩu demo của seed)`);
+      if (created) {
+        await setPasswordWithDefaultHash(tx, userId, DEV_SEED_PASSWORD);
+        changes.push(`Mật khẩu đăng nhập của ${email} (mật khẩu demo của seed)`);
+      } else {
+        warnings.push(
+          `Tài khoản ${email} có sẵn nhưng chưa có mật khẩu: seed KHÔNG đặt mật khẩu demo cho tài khoản không do nó tạo. ` +
+            'Đặt mật khẩu bằng "Quên mật khẩu" trên trang đăng nhập (hoặc CLI account:reset-password).',
+        );
+      }
     }
 
     const [found] = await tx
@@ -269,7 +282,7 @@ export async function seedDevData(db: Database, { secretBox, email }: DevSeedOpt
       changes.push(`Tài khoản nhận tiền mặc định ${account.bankName} ••••${accountLast4}`);
     }
 
-    return { userId, organizationId, phone, changes };
+    return { userId, organizationId, phone, changes, warnings };
   });
 }
 
@@ -406,6 +419,8 @@ export async function runDevSeed(
     io.out('Đã seed dữ liệu dev:');
     for (const change of result.changes) io.out(`  + ${change}`);
   }
+  for (const warning of result.warnings) io.out(`Cảnh báo: ${warning}`);
+  if (result.warnings.length > 0) return 0;
   io.out(
     `Đăng nhập ${webOrigin}/dang-nhap bằng ${result.phone ? `số điện thoại ${result.phone} hoặc ` : ''}email ${email}, ` +
       `mật khẩu ${DEV_SEED_PASSWORD} (mật khẩu demo của seed; tài khoản đã có mật khẩu riêng thì dùng mật khẩu đó).`,

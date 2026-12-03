@@ -33,6 +33,21 @@ const signInReq = (identifier: string, password: string, ip: string) =>
   h.http.post('/v1/identity/sign-in').set('x-forwarded-for', ip).send({ identifier, password });
 const errorOf = (body: unknown) => ErrorResponse.parse(body).error;
 
+/**
+ * Dời thời gian về quá khứ `minutes` phút cho các lượt thử của `column` = `hmac` và khóa tương ứng (`sign_in_locks`
+ * giữ `locked_until`, nên cũng phải lùi cùng để mô phỏng thời gian trôi).
+ */
+async function ageSignIn(column: 'identifier_hmac' | 'ip_hmac', hmac: string, minutes: number): Promise<void> {
+  await h.db.pool.query(
+    `UPDATE sign_in_attempts SET created_at = created_at - make_interval(mins => $2) WHERE ${column} = $1`,
+    [hmac, minutes],
+  );
+  await h.db.pool.query(`UPDATE sign_in_locks SET locked_until = locked_until - make_interval(mins => $2) WHERE key_hmac = $1`, [
+    hmac,
+    minutes,
+  ]);
+}
+
 const authOf = (): Auth => h.app.get<AuthService<Auth>>(AuthService).instance;
 async function accountWith(input: { phone: string | null; email: string | null; name?: string }) {
   return h.db.transaction((tx) =>
@@ -172,9 +187,7 @@ describe('khóa', () => {
     for (let i = 0; i < 5; i++) await signInReq(user.email, 'Sai-mat-khau1', ip);
     await signInReq(user.email, TEST_PASSWORD, ip).expect(429);
     const hmac = h.app.get(SignInRateLimiter).identifierHmac(`email:${user.email}`);
-    await h.db.orm.execute(
-      sql`UPDATE sign_in_attempts SET created_at = created_at - interval '16 minutes' WHERE identifier_hmac = ${hmac}`,
-    );
+    await ageSignIn('identifier_hmac', hmac, 16);
     await signInReq(user.email, TEST_PASSWORD, ip).expect(200);
   });
 
@@ -183,24 +196,18 @@ describe('khóa', () => {
     const ip = uniqueIp();
     for (let i = 0; i < 4; i++) await signInReq(user.email, 'Sai-mat-khau1', ip).expect(401);
     const hmac = h.app.get(SignInRateLimiter).identifierHmac(`email:${user.email}`);
-    await h.db.orm.execute(
-      sql`UPDATE sign_in_attempts SET created_at = created_at - interval '14 minutes' WHERE identifier_hmac = ${hmac}`,
-    );
+    await ageSignIn('identifier_hmac', hmac, 14);
     const fifth = await signInReq(user.email, 'Sai-mat-khau1', ip);
     expect(errorOf(fifth.body).code).toBe('SIGN_IN_LOCKED');
     expect(SignInLockedDetails.parse(errorOf(fifth.body).details).retryAfterSeconds).toBeGreaterThan(15 * 60 - 10);
     // 10 phút sau lượt thứ 5: còn khóa khoảng 5 phút.
-    await h.db.orm.execute(
-      sql`UPDATE sign_in_attempts SET created_at = created_at - interval '10 minutes' WHERE identifier_hmac = ${hmac}`,
-    );
+    await ageSignIn('identifier_hmac', hmac, 10);
     const still = await signInReq(user.email, TEST_PASSWORD, ip);
     expect(still.status).toBe(429);
     const left = SignInLockedDetails.parse(errorOf(still.body).details).retryAfterSeconds;
     expect(left).toBeGreaterThan(4 * 60);
     expect(left).toBeLessThanOrEqual(5 * 60 + 5);
-    await h.db.orm.execute(
-      sql`UPDATE sign_in_attempts SET created_at = created_at - interval '6 minutes' WHERE identifier_hmac = ${hmac}`,
-    );
+    await ageSignIn('identifier_hmac', hmac, 6);
     await signInReq(user.email, TEST_PASSWORD, ip).expect(200);
   });
 
@@ -215,15 +222,11 @@ describe('khóa', () => {
     const thirtieth = await signInReq(newEmail(), 'Sai-mat-khau1', ip);
     expect(errorOf(thirtieth.body).code).toBe('SIGN_IN_LOCKED');
     expect(SignInLockedDetails.parse(errorOf(thirtieth.body).details).retryAfterSeconds).toBeGreaterThan(15 * 60 - 10);
-    await h.db.orm.execute(
-      sql`UPDATE sign_in_attempts SET created_at = created_at - interval '10 minutes' WHERE ip_hmac = ${ipHmac}`,
-    );
+    await ageSignIn('ip_hmac', ipHmac, 10);
     const still = await signInReq(user.email, TEST_PASSWORD, ip);
     expect(still.status).toBe(429);
     expect(SignInLockedDetails.parse(errorOf(still.body).details).retryAfterSeconds).toBeGreaterThan(4 * 60);
-    await h.db.orm.execute(
-      sql`UPDATE sign_in_attempts SET created_at = created_at - interval '6 minutes' WHERE ip_hmac = ${ipHmac}`,
-    );
+    await ageSignIn('ip_hmac', ipHmac, 6);
     await signInReq(user.email, TEST_PASSWORD, ip).expect(200);
   });
 
@@ -284,5 +287,35 @@ describe('Me và userContacts', () => {
     const res = await h.http.post('/v1/identity/consent').set('cookie', cookie).expect(200);
     expect(Me.parse(res.body)).toMatchObject({ email: null, phone });
     expect(res.text).not.toContain(INTERNAL_EMAIL_DOMAIN);
+  });
+});
+
+describe('đổi số đăng nhập giữa lúc đăng nhập', () => {
+  it.each([
+    ['số điện thoại', 'phone'],
+    ['email', 'email'],
+  ] as const)('%s đổi sau khi mật khẩu được kiểm: phiên vừa cấp bị hủy, INVALID_CREDENTIALS, không phiên nào sống sót', async (_label, kind) => {
+    const phone = newPhone();
+    const email = newEmail();
+    const { userId } = await accountWith({ phone, email });
+    const api = authOf().api as unknown as { signInEmail: (...args: unknown[]) => Promise<unknown> };
+    const original = api.signInEmail.bind(api);
+    // Mô phỏng: kiểm mật khẩu xong, rồi (đổi số liên hệ của Owner) identifier đã dùng không còn là của tài khoản này, mật khẩu
+    // thì không đổi nên chỉ so mật khẩu không đủ.
+    const spy = vi.spyOn(api, 'signInEmail').mockImplementation(async (...args: unknown[]) => {
+      const result = await original(...args);
+      if (kind === 'phone') await h.db.pool.query('UPDATE users SET phone = $2 WHERE id = $1', [userId, newPhone()]);
+      else await h.db.pool.query('UPDATE users SET email = $2 WHERE id = $1', [userId, newEmail()]);
+      return result;
+    });
+    try {
+      const res = await signInReq(kind === 'phone' ? phone : email, TEST_PASSWORD, uniqueIp());
+      expect(res.status).toBe(401);
+      expect(errorOf(res.body).code).toBe('INVALID_CREDENTIALS');
+      expect(res.headers['set-cookie']).toBeUndefined();
+      expect((await h.db.pool.query('SELECT 1 FROM sessions WHERE user_id = $1', [userId])).rowCount).toBe(0);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

@@ -235,6 +235,8 @@ test('tạo tài khoản: email của lời mời hiện chỉ đọc, gửi tok
   const invitedEmail = page.getByLabel('Email của lời mời', { exact: true });
   await expect(invitedEmail).toHaveValue(MASKED_EMAIL);
   await expect(invitedEmail).toHaveAttribute('readonly', '');
+  // Email đã che (không phải địa chỉ thật): không để trình duyệt gợi ý hay lưu.
+  await expect(invitedEmail).toHaveAttribute('autocomplete', 'off');
   // Không có ô email để nhập.
   await expect(page.getByLabel('Email (không bắt buộc)')).toHaveCount(0);
 

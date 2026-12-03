@@ -604,6 +604,45 @@ test('đổi số liên hệ: đóng hộp xác nhận thì không lưu, không 
   expect(calls.filter((c) => c.method === 'PUT' && c.path === `/orgs/${ORG_ID}/contact-phone`)).toHaveLength(1);
 });
 
+test('đổi số liên hệ khi api trả 200 ngay (không cần xác nhận lại, vd. Owner nhiều BTC): không hiện hộp mật khẩu, không gọi /identity/reauth', async ({
+  page,
+}) => {
+  const { calls, state, identityCalls, reauthHeaders } = await openPage(page, {
+    initial: { merchant: 'phone_required', phoneNeedsReauth: false },
+  });
+  await page.getByLabel('Số điện thoại', { exact: true }).fill('0901234567');
+  await page.getByRole('button', { name: 'Lưu', exact: true }).click();
+  await expect(linkButton(page)).toBeVisible();
+  await expect(reauthDialog(page)).toHaveCount(0);
+  expect(state.merchant).toBe('ready');
+  expect(calls.filter((c) => c.method === 'PUT' && c.path === `/orgs/${ORG_ID}/contact-phone`)).toHaveLength(1);
+  expect(reauthHeaders).toEqual([null]);
+  expect(identityCalls.filter((c) => c.path === '/identity/reauth')).toHaveLength(0);
+});
+
+test('hộp xác nhận lại: mật khẩu không đạt quy tắc đặt mới (abc12345) vẫn được gửi; sai thì xóa ô, bị khóa thì giữ ô', async ({
+  page,
+}) => {
+  const { identityCalls } = await openPage(page, { initial: { merchant: 'phone_required' } });
+  await page.getByLabel('Số điện thoại', { exact: true }).fill('0901234567');
+  await page.getByRole('button', { name: 'Lưu', exact: true }).click();
+  const field = reauthDialog(page).getByLabel('Mật khẩu', { exact: true });
+  await field.fill('abc12345');
+  await reauthDialog(page).getByRole('button', { name: 'Xác nhận', exact: true }).click();
+  await expect(reauthDialog(page).getByText('Mật khẩu chưa đúng.')).toBeVisible();
+  expect(identityCalls.filter((c) => c.path === '/identity/reauth').map((c) => c.body)).toEqual([{ password: 'abc12345' }]);
+  await expect(field).toHaveValue('');
+});
+
+test('hộp xác nhận lại bị khóa (REAUTH_LOCKED): ô mật khẩu được giữ nguyên, không xóa', async ({ page }) => {
+  await openPage(page, { initial: { merchant: 'phone_required' }, reauthLockedFor: 900 });
+  await page.getByLabel('Số điện thoại', { exact: true }).fill('0901234567');
+  await page.getByRole('button', { name: 'Lưu', exact: true }).click();
+  await passReauth(page);
+  await expect(reauthDialog(page).getByText('Bạn đã nhập sai mật khẩu quá nhiều lần. Thử lại sau 15 phút.')).toBeVisible();
+  await expect(reauthDialog(page).getByLabel('Mật khẩu', { exact: true })).toHaveValue(PASSWORD);
+});
+
 test('số đã là số đăng nhập của tài khoản khác (PHONE_IN_USE): báo tại ô', async ({ page }) => {
   await openPage(page, { initial: { merchant: 'phone_required', loginPhones: ['0933333333'] } });
   await page.getByLabel('Số điện thoại', { exact: true }).fill('0933333333');

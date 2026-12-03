@@ -6,7 +6,7 @@ import Link from 'next/link';
 
 import { Button } from '@/components/ui/button';
 import { fetchMe, ME_QUERY_KEY } from '@/lib/auth/api';
-import { REGISTER_PATH } from '@/lib/auth/return-to';
+import { ORGANIZATIONS_PATH, REGISTER_PATH } from '@/lib/auth/return-to';
 import { fetchMemberships, MEMBERSHIPS_QUERY_KEY } from '@/lib/organizer/api';
 
 const JOIN_LABEL = 'Bắt đầu bán vé';
@@ -33,7 +33,7 @@ export function LandingCta({ className }: { className?: string }) {
       href = organizationDashboardPath(firstOrganization.organizationId);
       label = 'Vào dashboard';
     } else {
-      href = '/btc';
+      href = ORGANIZATIONS_PATH;
     }
   }
 

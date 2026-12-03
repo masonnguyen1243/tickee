@@ -117,6 +117,9 @@ export async function registerInvited(
 ): Promise<InvitedRegistrationResult> {
   const created = await withRegisterLimit(deps.identity, ip, () =>
     deps.db.transaction(async (tx): Promise<{ userId: string; response: RegisterInvitedResponse }> => {
+      // Thứ tự khóa CỐ Ý: khóa dòng lời mời (Admin: `invitedEmailOf`) hoặc dòng Sự kiện (CTV: `assertCheckerInviteUsable`)
+      // TRƯỚC, khóa advisory (đếm giới hạn, `createAccount`) SAU. Lời mời Admin của BTC cũng khóa dòng BTC rồi mới tới dòng
+      // lời mời (`MembersService.invite`, `FOR NO KEY UPDATE` để không chặn kiểm khóa ngoại khi chèn `members`): đừng đảo thứ tự.
       if ('invitationToken' in input) {
         const email = await deps.organizer.invitedEmailOf(tx, input.invitationToken);
         const { userId } = await deps.identity.createAccount(tx, {

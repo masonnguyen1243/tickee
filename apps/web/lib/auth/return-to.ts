@@ -8,6 +8,7 @@ export {
   DEFAULT_RETURN_TO,
   FORGOT_PASSWORD_PATH,
   LOGIN_PATH,
+  ORGANIZATIONS_PATH,
   REGISTER_PATH,
   safeReturnTo,
 } from '@tickee/contracts';

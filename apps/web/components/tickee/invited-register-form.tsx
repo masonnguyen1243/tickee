@@ -68,6 +68,8 @@ export function InvitedRegisterForm({ mode, returnTo, onRegistered, onFailure, o
   const [errors, setErrors] = useState<Errors>({});
   const [resolution, setResolution] = useState<EmailInUseResolution | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
+  // CTV nhập email đã có tài khoản: chỉ đường đăng nhập (quay lại trang lời mời, token không lên URL).
+  const [emailTaken, setEmailTaken] = useState(false);
 
   const focusFirst = (found: Errors) => {
     const first = FIELD_ORDER.find((f) => found[f]);
@@ -80,6 +82,7 @@ export function InvitedRegisterForm({ mode, returnTo, onRegistered, onFailure, o
     onError: (error) => {
       setResolution(null);
       setBanner(null);
+      setEmailTaken(false);
       if (hasErrorCode(error, ErrorCode.EMAIL_IN_USE) && mode.kind === 'admin') {
         const parsed = EmailInUseDetails.safeParse(error.details);
         if (parsed.success) {
@@ -106,6 +109,7 @@ export function InvitedRegisterForm({ mode, returnTo, onRegistered, onFailure, o
       if (failure.field === 'phone' || (failure.field === 'email' && mode.kind === 'checker')) {
         const found = { [failure.field]: failure.message };
         setErrors(found);
+        setEmailTaken(failure.field === 'email');
         focusFirst(found);
         return;
       }
@@ -133,6 +137,7 @@ export function InvitedRegisterForm({ mode, returnTo, onRegistered, onFailure, o
     setErrors(found);
     setResolution(null);
     setBanner(null);
+    setEmailTaken(false);
     if (Object.keys(found).length > 0 || !phone.success) {
       create.reset();
       focusFirst(found);
@@ -153,7 +158,7 @@ export function InvitedRegisterForm({ mode, returnTo, onRegistered, onFailure, o
 
   const pending = create.isPending || create.isSuccess;
   return (
-    <form noValidate onSubmit={submit} aria-label="Tạo tài khoản" className="flex flex-col gap-section">
+    <form method="post" noValidate onSubmit={submit} aria-label="Tạo tài khoản" className="flex flex-col gap-section">
       {mode.kind === 'admin' ? (
         <TextField
           id={`${ids}-invited-email`}
@@ -163,6 +168,7 @@ export function InvitedRegisterForm({ mode, returnTo, onRegistered, onFailure, o
           onChange={() => undefined}
           readOnly
           type="text"
+          autoComplete="off"
           hint="Email này sẽ gắn vào tài khoản của bạn."
         />
       ) : null}
@@ -268,7 +274,16 @@ export function InvitedRegisterForm({ mode, returnTo, onRegistered, onFailure, o
       </div>
 
       {resolution ? <EmailInUseNotice resolution={resolution} returnTo={returnTo} /> : null}
-      {banner ? <StatusBanner tone="danger" title="Chưa tạo được tài khoản" description={banner} /> : null}
+      {emailTaken ? (
+        <p className="text-meta text-muted-foreground">
+          Email này đã có tài khoản?{' '}
+          <Link href={withReturnTo(LOGIN_PATH, returnTo)} className="text-label text-brand-text underline underline-offset-4">
+            Đăng nhập
+          </Link>{' '}
+          để nhận lời mời.
+        </p>
+      ) : null}
+      {banner ? <StatusBanner role="alert" tone="danger" title="Chưa tạo được tài khoản" description={banner} /> : null}
 
       <div className="flex flex-col gap-stack sm:flex-row">
         <Button type="submit" className="w-full sm:w-auto" loading={pending}>

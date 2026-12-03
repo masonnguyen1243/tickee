@@ -25,7 +25,7 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['list'], ['github']] : 'list',
-  // Đăng nhập OTP qua Mailpit, IPN thật và email Vé của worker: dài hơn mặc định 30 giây.
+  // Đăng nhập bằng mật khẩu, IPN thật và email Vé của worker: dài hơn mặc định 30 giây.
   timeout: 90_000,
   use: {
     baseURL: WEB_ORIGIN,

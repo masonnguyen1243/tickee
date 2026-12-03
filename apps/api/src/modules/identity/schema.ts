@@ -146,6 +146,16 @@ export const signInAttempts = pgTable(
 );
 
 /**
+ * Khóa đăng nhập đang có hiệu lực: một dòng cho mỗi `identifier` (HMAC của `identifier:<khóa>`) hoặc IP (HMAC của
+ * `ip:<ip>`) đã chạm ngưỡng, `locked_until` là thời điểm được thử lại. Ghi dưới khóa advisory của bộ đếm; KHÔNG viết lại
+ * `created_at` của `sign_in_attempts` (hai lượt UPDATE chéo từng gây deadlock). Chỉ lưu HMAC.
+ */
+export const signInLocks = pgTable('sign_in_locks', {
+  keyHmac: text('key_hmac').primaryKey(),
+  lockedUntil: timestamptz('locked_until').notNull(),
+});
+
+/**
  * Lần đăng ký thành công theo IP (`POST /v1/identity/register`): quá `REGISTER_LIMITS.perIp` lần trong `windowSeconds` thì
  * IP đó bị chặn đăng ký. Chỉ lưu HMAC của IP; dòng được nhả (xóa) khi đăng ký bị từ chối vì trùng.
  */

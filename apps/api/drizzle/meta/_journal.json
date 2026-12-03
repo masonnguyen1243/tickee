@@ -386,6 +386,13 @@
       "when": 1796281196283,
       "tag": "0054_drop_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1796292645778,
+      "tag": "0055_sign_in_locks",
+      "breakpoints": true
     }
   ]
 }

@@ -15,7 +15,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api/errors";
 import { hasErrorCode } from "@/lib/auth/api";
-import { LOGIN_PATH, withReturnTo } from "@/lib/auth/return-to";
+import { LOGIN_PATH, ORGANIZATIONS_PATH, withReturnTo } from "@/lib/auth/return-to";
 import {
   fetchMemberships,
   fetchOrganization,
@@ -228,7 +228,7 @@ export function DashboardShell({
         (m) => m.organizationId.toLowerCase() !== orgId.toLowerCase(),
       );
       // Không còn BTC nào: trạng thái "chưa thuộc ban tổ chức nào" ở `/btc`.
-      target = next ? organizationDashboardPath(next.organizationId) : '/btc';
+      target = next ? organizationDashboardPath(next.organizationId) : ORGANIZATIONS_PATH;
     } catch {
       // Không tải được danh sách: về trang chủ.
     }

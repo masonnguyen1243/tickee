@@ -15,6 +15,7 @@ import {
   registerAttempts,
   sessions,
   signInAttempts,
+  signInLocks,
   verifications,
 } from './schema.js';
 
@@ -31,6 +32,7 @@ export const PURGE_EXPIRED_CRON = '*/10 * * * *';
  *   không còn code nào ghi bảng này, vẫn dọn để dữ liệu cũ không nằm lại);
  * - session hết hạn hơn 24 giờ (chứa IP, user agent);
  * - mã đặt lại mật khẩu hết hạn hơn 24 giờ (mã vừa hết hạn được giữ để người dùng nhận `OTP_EXPIRED`);
+ * - khóa đăng nhập đã hết hạn (`sign_in_locks`);
  * - lượt nhập mật khẩu ở bước xác nhận lại ra khỏi cửa sổ khóa 15 phút;
  * - lần xác nhận lại đã hết hạn (đã dùng hay chưa, không còn tiêu được);
  * - mã xác nhận lại qua email còn sót từ trước (bảng `reauth_codes` đã ngừng dùng).
@@ -42,6 +44,7 @@ export async function purgeExpired(db: Database): Promise<void> {
     .delete(otpVerifyFailures)
     .where(lt(otpVerifyFailures.createdAt, sql`now() - make_interval(secs => ${OTP_FAILURE_WINDOW_SECONDS})`));
   await db.orm.delete(signInAttempts).where(lt(signInAttempts.createdAt, sql`now() - interval '15 minutes'`));
+  await db.orm.delete(signInLocks).where(lt(signInLocks.lockedUntil, sql`now()`));
   await db.orm.delete(registerAttempts).where(lt(registerAttempts.createdAt, sql`now() - interval '1 hour'`));
   await db.orm.delete(verifications).where(lt(verifications.expiresAt, sql`now() - interval '24 hours'`));
   await db.orm.delete(sessions).where(lt(sessions.expiresAt, sql`now() - interval '24 hours'`));

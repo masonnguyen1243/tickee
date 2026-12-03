@@ -1,12 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ErrorCode, type SignInLockedDetails } from '@tickee/contracts';
-import { eq, inArray } from 'drizzle-orm';
+import { and, count, eq, gt, inArray, sql } from 'drizzle-orm';
 import { DATABASE, type Database, type DbExecutor, type Tx } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
-import { advisoryLock, hmacHex, hmacKeyOf, lockWindowAtLatest, retryAfterSeconds } from '../../platform/rate-limit/index.js';
+import { advisoryLock, hmacHex, hmacKeyOf } from '../../platform/rate-limit/index.js';
 import { IDENTITY_CONFIG, type IdentityConfig } from './identity.config.js';
 import { realEmailOf } from './internal-email.js';
-import { signInAttempts, users } from './schema.js';
+import { signInAttempts, signInLocks, users } from './schema.js';
 
 /** Giới hạn đăng nhập bằng mật khẩu (spec 6.7), cùng một cửa sổ 15 phút. */
 export const SIGN_IN_LIMITS = {
@@ -32,19 +32,21 @@ export async function clearSignInLockouts(
   db: DbExecutor,
   secret: string,
   subject: { email: string | null; phone: string | null },
-): Promise<void> {
+): Promise<number> {
   const key = signInHmacKey(secret);
   const hmacs: string[] = [];
   if (subject.email) hmacs.push(hmacHex(key, `identifier:${signInLimiterKey('email', subject.email.trim().toLowerCase())}`));
   if (subject.phone) hmacs.push(hmacHex(key, `identifier:${signInLimiterKey('phone', subject.phone)}`));
-  if (hmacs.length === 0) return;
+  if (hmacs.length === 0) return 0;
   await db.delete(signInAttempts).where(inArray(signInAttempts.identifierHmac, hmacs));
+  const removed = await db.delete(signInLocks).where(inArray(signInLocks.keyHmac, hmacs)).returning({ key: signInLocks.keyHmac });
+  return removed.length;
 }
 
-/** Như `clearSignInLockouts`, đọc email thật và số điện thoại từ dòng `users` của `userId` (cho CLI). */
-export async function clearSignInLockoutsOfUser(db: DbExecutor, secret: string, userId: string): Promise<void> {
+/** Như `clearSignInLockouts`, đọc email thật và số điện thoại từ dòng `users` của `userId` (cho CLI). Trả số dòng khóa đã xóa. */
+export async function clearSignInLockoutsOfUser(db: DbExecutor, secret: string, userId: string): Promise<number> {
   const [row] = await db.select({ email: users.email, phone: users.phone }).from(users).where(eq(users.id, userId));
-  if (row) await clearSignInLockouts(db, secret, { email: realEmailOf(row.email), phone: row.phone });
+  return row ? clearSignInLockouts(db, secret, { email: realEmailOf(row.email), phone: row.phone }) : 0;
 }
 
 /**
@@ -87,20 +89,22 @@ export class SignInRateLimiter {
       const retryAfter = await this.retryAfter(tx, identifierHmac, ipHmac);
       if (retryAfter !== null) throw signInLocked(retryAfter);
       await tx.insert(signInAttempts).values({ identifierHmac, ipHmac });
-      // Lượt này làm `identifier` (hoặc IP) đủ ngưỡng: khóa 15 phút tính từ lượt này, không từ lượt đầu (`lockWindowAtLatest`).
-      const t = signInAttempts;
-      for (const [match, limit] of [
-        [eq(t.identifierHmac, identifierHmac), SIGN_IN_LIMITS.perIdentifier],
-        [eq(t.ipHmac, ipHmac), SIGN_IN_LIMITS.perIp],
+      // Lượt này làm `identifier` (hoặc IP) đủ ngưỡng: ghi khóa 15 phút tính từ lượt này. Không viết lại `created_at`
+      // của các lượt thử (hai UPDATE chéo từng deadlock, và làm mới cửa sổ của identifier khác cùng IP).
+      for (const [keyHmac, match, limit] of [
+        [identifierHmac, eq(signInAttempts.identifierHmac, identifierHmac), SIGN_IN_LIMITS.perIdentifier],
+        [ipHmac, eq(signInAttempts.ipHmac, ipHmac), SIGN_IN_LIMITS.perIp],
       ] as const) {
-        await lockWindowAtLatest(tx, {
-          table: t,
-          createdAt: t.createdAt,
-          createdAtKey: 'createdAt',
-          match,
-          limit,
-          windowSeconds: SIGN_IN_LIMITS.windowSeconds,
-        });
+        const [row] = await tx
+          .select({ n: count() })
+          .from(signInAttempts)
+          .where(and(match, gt(signInAttempts.createdAt, sql`now() - make_interval(secs => ${SIGN_IN_LIMITS.windowSeconds})`)));
+        if ((row?.n ?? 0) < limit) continue;
+        const lockedUntil = sql`now() + make_interval(secs => ${SIGN_IN_LIMITS.windowSeconds})`;
+        await tx
+          .insert(signInLocks)
+          .values({ keyHmac, lockedUntil })
+          .onConflictDoUpdate({ target: signInLocks.keyHmac, set: { lockedUntil } });
       }
     });
   }
@@ -118,23 +122,25 @@ export class SignInRateLimiter {
 
   /** Đăng nhập đúng: xóa bộ đếm của `identifier`. */
   async clear(identifier: string): Promise<void> {
-    await this.db.orm.delete(signInAttempts).where(eq(signInAttempts.identifierHmac, this.identifierHmac(identifier)));
+    const identifierHmac = this.identifierHmac(identifier);
+    await this.db.transaction(async (tx) => {
+      await tx.delete(signInAttempts).where(eq(signInAttempts.identifierHmac, identifierHmac));
+      await tx.delete(signInLocks).where(eq(signInLocks.keyHmac, identifierHmac));
+    });
   }
 
   /** Xóa bộ đếm theo `identifier` của một tài khoản trong `tx` (xem `clearSignInLockouts`). */
-  clearAccount(tx: Tx, subject: { email: string | null; phone: string | null }): Promise<void> {
-    return clearSignInLockouts(tx, this.secret, subject);
+  async clearAccount(tx: Tx, subject: { email: string | null; phone: string | null }): Promise<void> {
+    await clearSignInLockouts(tx, this.secret, subject);
   }
 
-  private retryAfter(tx: Tx, identifierHmac: string, ipHmac: string): Promise<number | null> {
-    const t = signInAttempts;
-    return retryAfterSeconds(tx, {
-      createdAt: t.createdAt,
-      rules: [
-        { match: eq(t.identifierHmac, identifierHmac), limit: SIGN_IN_LIMITS.perIdentifier, windowSeconds: SIGN_IN_LIMITS.windowSeconds },
-        { match: eq(t.ipHmac, ipHmac), limit: SIGN_IN_LIMITS.perIp, windowSeconds: SIGN_IN_LIMITS.windowSeconds },
-      ],
-    });
+  /** Số giây còn phải chờ theo khóa dài nhất đang hiệu lực (theo `identifier` hoặc IP), tối thiểu 1; không khóa → `null`. */
+  private async retryAfter(tx: Tx, identifierHmac: string, ipHmac: string): Promise<number | null> {
+    const [row] = await tx
+      .select({ seconds: sql<number>`ceil(extract(epoch FROM max(${signInLocks.lockedUntil}) - now()))::int` })
+      .from(signInLocks)
+      .where(and(inArray(signInLocks.keyHmac, [identifierHmac, ipHmac]), gt(signInLocks.lockedUntil, sql`now()`)));
+    return row?.seconds == null ? null : Math.max(1, row.seconds);
   }
 }
 

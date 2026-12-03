@@ -188,6 +188,27 @@ describe('register-invited: lời mời Admin', () => {
     expect(await totals()).toEqual(mid);
   });
 
+  it('mật khẩu thiếu chữ hoa → 400 VALIDATION_FAILED, details.issues có path `password` (lỗi theo ô, không phải invalid_union)', async () => {
+    const { token } = await adminInvite(newEmail());
+    const res = await registerInvited(person({ invitationToken: token, password: 'matkhau@123' }));
+    expect(res.status).toBe(400);
+    const paths = (errorOf(res.body).details as { issues: { path: string; code: string }[] }).issues;
+    expect(paths.map((i) => i.path)).toContain('password');
+    expect(paths.map((i) => i.code)).not.toContain('invalid_union');
+    // Nhánh CTV cũng vậy.
+    const checker = await registerInvited(person({ checkerInviteToken: 'bat-ky', password: 'matkhau@123' }));
+    expect(checker.status).toBe(400);
+    expect((errorOf(checker.body).details as { issues: { path: string }[] }).issues.map((i) => i.path)).toContain('password');
+    // Thiếu đồng ý: cả hai nhánh union cùng lỗi theo ô nên Zod gộp thành `invalid_union` không path nếu không chọn nhánh trước.
+    for (const tokenKey of ['invitationToken', 'checkerInviteToken']) {
+      const body = Object.fromEntries(Object.entries(person({ [tokenKey]: 'bat-ky' })).filter(([k]) => k !== 'consent'));
+      const noConsent = await registerInvited(body);
+      expect(noConsent.status).toBe(400);
+      const issues = (errorOf(noConsent.body).details as { issues: { path: string; code: string }[] }).issues;
+      expect(issues).toEqual([expect.objectContaining({ path: 'consent' })]);
+    }
+  });
+
   it('hai yêu cầu đồng thời cùng token → đúng một tài khoản và một thành viên (bên thua không để lại tài khoản)', async () => {
     const { token } = await adminInvite(newEmail());
     const before = await totals();
@@ -198,6 +219,24 @@ describe('register-invited: lời mời Admin', () => {
     expect([a.status, b.status].sort()).toEqual([201, 409]);
     const after = await totals();
     expect(after).toEqual({ ...before, users: before.users + 1, accounts: before.accounts + 1, members: before.members + 1 });
+  });
+
+  it('đăng ký bằng lời mời đồng thời với việc Owner gửi lại lời mời cùng email (nhiều vòng): không bên nào nhận 500 / deadlock', async () => {
+    // `invite()` khóa dòng BTC rồi thu hồi lời mời cũ; `registerInvited` khóa dòng lời mời rồi chèn `members` (kiểm khóa
+    // ngoại đọc dòng BTC). Nếu `invite()` giữ `FOR UPDATE`, hai bên chờ nhau → 40P01. Lệch pha tăng dần để trúng cửa sổ.
+    for (let i = 0; i < 16; i++) {
+      const org = (await createOrg(h, owner, { name: `Đua ${i}` })).id as string;
+      const email = newEmail();
+      const { token } = await adminInvite(email, org);
+      const resend = async () => {
+        await new Promise((r) => setTimeout(r, i * 15));
+        return h.http.post(`/v1/orgs/${org}/invitations`).set('cookie', owner.cookie).send({ email });
+      };
+      const [reg, again] = await Promise.all([registerInvited(person({ invitationToken: token })), resend()]);
+      expect([201, 404, 409], reg.text).toContain(reg.status);
+      // Gửi lại sau khi đăng ký đã nhận lời mời → 409 (đã là thành viên): hợp lệ; chỉ 5xx (deadlock) là lỗi.
+      expect([201, 409], again.text).toContain(again.status);
+    }
   });
 });
 

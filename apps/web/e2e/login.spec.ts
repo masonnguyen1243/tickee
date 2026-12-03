@@ -37,6 +37,9 @@ test('trang đăng nhập: ô số điện thoại hoặc email + mật khẩu, 
   await openLogin(page);
   const identifier = page.getByLabel('Số điện thoại hoặc email');
   await expect(identifier).toHaveAttribute('autocomplete', 'username');
+  await expect(identifier).toHaveAttribute('inputmode', 'email');
+  await expect(identifier).toHaveAttribute('autocapitalize', 'none');
+  await expect(identifier).toHaveAttribute('autocorrect', 'off');
   const password = page.getByLabel('Mật khẩu', { exact: true });
   await expect(password).toHaveAttribute('autocomplete', 'current-password');
   await expect(password).toHaveAttribute('type', 'password');
@@ -59,6 +62,8 @@ test('nút hiện/ẩn mật khẩu có tên truy cập và đổi kiểu ô', a
   await password.fill(PASSWORD);
   await page.getByRole('button', { name: 'Hiện mật khẩu' }).click();
   await expect(password).toHaveAttribute('type', 'text');
+  // Tên đổi theo trạng thái là đủ: không thêm `aria-pressed` (sẽ bị đọc hai lần).
+  await expect(page.getByRole('button', { name: 'Ẩn mật khẩu' })).not.toHaveAttribute('aria-pressed', /.*/);
   await page.getByRole('button', { name: 'Ẩn mật khẩu' }).click();
   await expect(password).toHaveAttribute('type', 'password');
 });
@@ -116,6 +121,27 @@ test('INVALID_CREDENTIALS: một thông báo chung, ô mật khẩu được xó
     await page.evaluate((ids) => ids.split(' ').map((id) => document.getElementById(id)?.textContent ?? ''), describedBy!),
   ).toContain('Số điện thoại, email hoặc mật khẩu chưa đúng.');
   expect(page.url()).toContain('/dang-nhap');
+});
+
+test('mật khẩu không đạt quy tắc đặt mới (abc12345) vẫn được gửi: quy tắc chỉ áp khi đặt mật khẩu mới', async ({ page }) => {
+  const calls = await mockIdentityApi(page, { 'POST /identity/sign-in': () => apiError(401, 'INVALID_CREDENTIALS') });
+  await openLogin(page);
+  await fillAndSubmit(page, PHONE, 'abc12345');
+  await expect(page.getByText('Số điện thoại, email hoặc mật khẩu chưa đúng.')).toBeVisible();
+  expect(signInCalls(calls).map((c) => c.body)).toEqual([{ identifier: PHONE, password: 'abc12345' }]);
+});
+
+test('chỉ INVALID_CREDENTIALS mới xóa ô mật khẩu: bị khóa hay lỗi máy chủ thì giữ nguyên để thử lại', async ({ page }) => {
+  let reply = apiError(429, 'SIGN_IN_LOCKED', { retryAfterSeconds: 900 });
+  await mockIdentityApi(page, { 'POST /identity/sign-in': () => reply });
+  await openLogin(page);
+  await fillAndSubmit(page);
+  await expect(page.getByText('Bạn đã đăng nhập sai quá nhiều lần. Thử lại sau 15 phút.')).toBeVisible();
+  await expect(page.getByLabel('Mật khẩu', { exact: true })).toHaveValue(PASSWORD);
+  reply = apiError(500, 'INTERNAL_ERROR');
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Lỗi giả lập' })).toBeVisible();
+  await expect(page.getByLabel('Mật khẩu', { exact: true })).toHaveValue(PASSWORD);
 });
 
 test('SIGN_IN_LOCKED: thông báo kèm thời gian chờ', async ({ page }) => {

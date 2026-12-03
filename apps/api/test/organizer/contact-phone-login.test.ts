@@ -239,3 +239,27 @@ describe('đổi số đăng nhập phải xác nhận lại bằng mật khẩu
     }
   });
 });
+
+describe('đua với đổi mật khẩu', () => {
+  it('đổi số liên hệ (tiêu lần xác nhận lại) đồng thời với đổi mật khẩu từ phiên khác (nhiều vòng, lệch pha tăng dần): không 500 / deadlock', async () => {
+    // Đổi mật khẩu khóa dòng `users` rồi hủy các phiên khác (xóa lần xác nhận của phiên đó theo khóa ngoại); đổi số tiêu
+    // lần xác nhận rồi mới ghi `users`. Nếu hai bên khóa theo hai thứ tự khác nhau thì chờ nhau (40P01).
+    for (let i = 0; i < 14; i++) {
+      const o = await registerOwner();
+      const second = sessionCookie((await signInWith(o.phone).expect(200)).headers['set-cookie']);
+      const token = await reauthToken(h, o);
+      const change = h.http
+        .post('/v1/identity/password')
+        .set('cookie', second)
+        .send({ currentPassword: TEST_PASSWORD, newPassword: 'Matkhau@456' });
+      const rename = async () => {
+        await new Promise((r) => setTimeout(r, 60 + i * 20));
+        return put(o.cookie, o.orgId, uniquePhone(), token);
+      };
+      const [changed, renamed] = await Promise.all([change, rename()]);
+      expect(changed.status, changed.text).toBe(204);
+      // Phiên đổi số bị hủy giữa chừng thì 401; chỉ 5xx là lỗi.
+      expect([200, 401, 403], renamed.text).toContain(renamed.status);
+    }
+  });
+});

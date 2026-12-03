@@ -11,11 +11,15 @@ import { messageOf } from '@/lib/api/message-of';
 
 const RetryAfter = z.object({ retryAfterSeconds: z.number().int().positive() });
 
-/** Thời gian chờ để đọc cho người dùng: dưới 1 phút tính giây, dưới 1 giờ tính phút, còn lại tính giờ (làm tròn lên). */
+/**
+ * Thời gian chờ để đọc cho người dùng: dưới 1 phút tính giây; từ 1 phút tính phút (làm tròn lên), tới dưới 60 phút;
+ * từ 60 phút tính giờ (làm tròn lên). Làm tròn lên theo phút TRƯỚC rồi mới quy đổi nên 3599 giây là "1 giờ", không "60 phút".
+ */
 export function waitText(seconds: number): string {
   if (seconds < 60) return `${Math.max(1, Math.ceil(seconds))} giây`;
-  if (seconds < 3600) return `${Math.ceil(seconds / 60)} phút`;
-  return `${Math.ceil(seconds / 3600)} giờ`;
+  const minutes = Math.ceil(seconds / 60);
+  if (minutes < 60) return `${minutes} phút`;
+  return `${Math.ceil(minutes / 60)} giờ`;
 }
 
 /** `details.retryAfterSeconds` của các lỗi khóa/giới hạn; thiếu hoặc sai dạng → `null`. */

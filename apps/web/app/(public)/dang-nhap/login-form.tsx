@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { parseSignInIdentifier } from '@tickee/contracts';
+import { ErrorCode, parseSignInIdentifier } from '@tickee/contracts';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useId, useState, type FormEvent } from 'react';
@@ -12,7 +12,7 @@ import { StatusBanner } from '@/components/tickee/status-banner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { signIn } from '@/lib/auth/api';
+import { hasErrorCode, signIn } from '@/lib/auth/api';
 import { signInMessage } from '@/lib/auth/form-errors';
 import { CONSENT_PATH, FORGOT_PASSWORD_PATH, REGISTER_PATH, withReturnTo } from '@/lib/auth/return-to';
 
@@ -48,7 +48,8 @@ export function LoginForm({ returnTo, passwordWasReset = false }: LoginFormProps
       router.replace(consentRequired ? withReturnTo(CONSENT_PATH, returnTo) : returnTo);
     },
     onError: (error) => {
-      setPassword('');
+      // Chỉ xóa ô khi mật khẩu sai; lỗi mạng, khóa hay lỗi khác giữ nguyên để người dùng thử lại không phải gõ lại.
+      if (hasErrorCode(error, ErrorCode.INVALID_CREDENTIALS)) setPassword('');
       setFormError(signInMessage(error));
     },
   });
@@ -86,7 +87,7 @@ export function LoginForm({ returnTo, passwordWasReset = false }: LoginFormProps
         />
       ) : null}
 
-      <form noValidate onSubmit={submit} className="flex flex-col gap-section">
+      <form method="post" noValidate onSubmit={submit} className="flex flex-col gap-section">
         <div className="flex flex-col gap-stack">
           <Label htmlFor={identifierId}>Số điện thoại hoặc email</Label>
           <Input

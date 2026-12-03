@@ -210,7 +210,9 @@ async function runResetPassword(args: ParsedArgs, config: MigrateConfig, io: Adm
       await setPasswordWithDefaultHash(tx, targetUserId, password);
       await revokeAllSessions(tx, targetUserId);
       // Xóa khóa đăng nhập theo email thật và số điện thoại, để chủ tài khoản đăng nhập được ngay bằng mật khẩu tạm.
-      if (config.BETTER_AUTH_SECRET) await clearSignInLockoutsOfUser(tx, config.BETTER_AUTH_SECRET, targetUserId);
+      const clearedLocks = config.BETTER_AUTH_SECRET
+        ? await clearSignInLockoutsOfUser(tx, config.BETTER_AUTH_SECRET, targetUserId)
+        : 0;
       await audit.record(tx, {
         actorUserId,
         organizationId: null,
@@ -218,7 +220,7 @@ async function runResetPassword(args: ParsedArgs, config: MigrateConfig, io: Adm
         target: { type: 'user', id: targetUserId },
         changedFields: ['password'],
       });
-      return { ok: true } as const;
+      return { ok: true, clearedLocks } as const;
     });
     if ('missing' in status) {
       io.err(`Không có Tài khoản Tickee nào với ${status.missing}. Không đổi gì.`);
@@ -227,6 +229,9 @@ async function runResetPassword(args: ParsedArgs, config: MigrateConfig, io: Adm
     io.out(`Đã đặt mật khẩu tạm cho tài khoản số ${phone} và hủy mọi phiên đăng nhập của tài khoản.`);
     if (!config.BETTER_AUTH_SECRET) {
       io.out('Chưa xóa khóa đăng nhập (thiếu BETTER_AUTH_SECRET trong môi trường): nếu tài khoản đang bị khóa thì đợi tối đa 15 phút.');
+    } else {
+      io.out(`Đã xóa ${status.clearedLocks} khóa đăng nhập của tài khoản.`);
+      io.out('Nếu BETTER_AUTH_SECRET của CLI khác máy chủ, khóa đăng nhập có thể còn tới 15 phút.');
     }
     io.out(`Mật khẩu tạm: ${password}`);
     io.out('Gửi mật khẩu này cho chủ tài khoản qua kênh an toàn và dặn họ đổi ngay sau khi đăng nhập.');
