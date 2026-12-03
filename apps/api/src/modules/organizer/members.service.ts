@@ -176,6 +176,11 @@ export class MembersService {
         });
       }
 
+      // Kiểm lại sau khi thu hồi: `FOR NO KEY UPDATE` cho phép `registerInvited` commit dòng `members` trong lúc UPDATE ở
+      // trên chờ dòng lời mời; lần kiểm đầu khi ấy chưa thấy thành viên mới, và sẽ gửi lời mời cho người vừa tham gia.
+      const joinedId = await findUserIdByEmail(tx, email);
+      if (joinedId && (await this.isMember(tx, ctx.organizationId, joinedId))) throw alreadyMember();
+
       const [created] = await tx
         .insert(inv)
         .values({

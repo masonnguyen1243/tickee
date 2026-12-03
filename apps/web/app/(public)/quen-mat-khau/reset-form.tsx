@@ -78,7 +78,6 @@ export function ResetForm({ returnTo }: ResetFormProps) {
     onSuccess: (data, address) => {
       setStep({ kind: 'code', email: address, resendAt: Date.now() + data.resendAfterSeconds * 1000 });
       setCodeFailure(null);
-      setCode('');
     },
     onError: (error) => {
       const message = resetRequestMessage(error);
@@ -129,6 +128,8 @@ export function ResetForm({ returnTo }: ResetFormProps) {
   const resend = () => {
     if (step.kind !== 'code' || send.isPending) return;
     setCodeFailure(null);
+    // Xóa mã cũ ngay lúc bấm, không chờ api trả lời: mã người dùng gõ trong lúc chờ không bị xóa mất.
+    setCode('');
     send.mutate(step.email);
   };
 

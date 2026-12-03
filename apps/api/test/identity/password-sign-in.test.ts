@@ -250,6 +250,18 @@ describe('khóa', () => {
     await signInReq(user.email, TEST_PASSWORD, uniqueIp()).expect(200);
   });
 
+  it('lượt thứ 30 từ một IP là đăng nhập ĐÚNG: không khóa IP (ngưỡng IP chỉ tính lượt sai)', async () => {
+    const user = await signUp(h);
+    const other = await signUp(h);
+    const ip = uniqueIp();
+    for (let i = 0; i < 29; i++) await signInReq(newEmail(), 'Sai-mat-khau1', ip).expect(401);
+    await signInReq(user.email, TEST_PASSWORD, ip).expect(200);
+    // Người khác cùng IP vẫn đăng nhập được; một lượt sai nữa (thứ 30) mới khóa.
+    await signInReq(other.email, TEST_PASSWORD, ip).expect(200);
+    const thirtieth = await signInReq(newEmail(), 'Sai-mat-khau1', ip);
+    expect(thirtieth.status).toBe(429);
+  });
+
   it('đăng nhập đúng xóa bộ đếm của identifier', async () => {
     const user = await signUp(h);
     const ip = uniqueIp();

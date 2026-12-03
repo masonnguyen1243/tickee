@@ -120,12 +120,29 @@ export class SignInRateLimiter {
     return retryAfter === null ? null : signInLocked(retryAfter);
   }
 
-  /** Đăng nhập đúng: xóa bộ đếm của `identifier`. */
-  async clear(identifier: string): Promise<void> {
-    const identifierHmac = this.identifierHmac(identifier);
+  /**
+   * Đăng nhập đúng: xóa bộ đếm và khóa của `identifier`. Lượt đúng này đã được `reserve` ghi trước khi kiểm mật khẩu, nên
+   * nó có thể vừa đưa IP chạm ngưỡng và ghi khóa IP; ngưỡng IP chỉ tính lượt SAI, nên đếm lại sau khi xóa và gỡ khóa IP
+   * nếu còn dưới ngưỡng. Cùng thứ tự khóa advisory với `reserve` (`identifier` rồi IP).
+   */
+  async clear(input: { identifier: string; ip: string }): Promise<void> {
+    const identifierHmac = this.identifierHmac(input.identifier);
+    const ipHmac = this.ipHmac(input.ip);
     await this.db.transaction(async (tx) => {
+      await advisoryLock(tx, `sign-in:${identifierHmac}`);
+      await advisoryLock(tx, `sign-in-ip:${ipHmac}`);
       await tx.delete(signInAttempts).where(eq(signInAttempts.identifierHmac, identifierHmac));
       await tx.delete(signInLocks).where(eq(signInLocks.keyHmac, identifierHmac));
+      const [row] = await tx
+        .select({ n: count() })
+        .from(signInAttempts)
+        .where(
+          and(
+            eq(signInAttempts.ipHmac, ipHmac),
+            gt(signInAttempts.createdAt, sql`now() - make_interval(secs => ${SIGN_IN_LIMITS.windowSeconds})`),
+          ),
+        );
+      if ((row?.n ?? 0) < SIGN_IN_LIMITS.perIp) await tx.delete(signInLocks).where(eq(signInLocks.keyHmac, ipHmac));
     });
   }
 

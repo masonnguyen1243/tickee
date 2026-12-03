@@ -163,7 +163,7 @@ test('mã hết hạn hoặc hết lượt: báo và có nút "Gửi mã mới" 
   await expect(page.getByText('Mã đã hết hạn.')).toBeVisible();
   await page.getByRole('button', { name: 'Gửi mã mới' }).click();
   await expect.poll(() => requests(calls).length).toBe(2);
-  // Lỗi cũ chỉ mất khi api trả lời xong (cũng là lúc ô mã được xóa): chờ rồi mới nhập tiếp.
+  // Lỗi cũ và mã cũ được xóa ngay lúc bấm; mã gõ trong lúc api chưa trả lời không bị xóa.
   await expect(page.getByText('Mã đã hết hạn.')).toHaveCount(0);
   await expect(codeField(page)).toHaveValue('');
 

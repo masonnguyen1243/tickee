@@ -75,7 +75,7 @@ export class IdentityService {
         await this.db.orm.delete(sessions).where(eq(sessions.token, response.token ?? ''));
         throw new AppError(ErrorCode.INVALID_CREDENTIALS, 'Số điện thoại, email hoặc mật khẩu chưa đúng.');
       }
-      await this.signInLimiter.clear(limiterKey);
+      await this.signInLimiter.clear({ identifier: limiterKey, ip });
       const user = response.user as typeof response.user & Pick<AuthSession['user'], 'consentedAt'>;
       return { consentRequired: !user.consentedAt, headers };
     } catch (err) {
