@@ -351,6 +351,13 @@
       "when": 1796202722303,
       "tag": "0049_merchant_proof",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1796265232651,
+      "tag": "0050_merchant_claim",
+      "breakpoints": true
     }
   ]
 }

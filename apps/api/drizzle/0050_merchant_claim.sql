@@ -1,0 +1,1 @@
+ALTER TABLE "organizations" ADD COLUMN "tingee_merchant_claim_until" timestamp with time zone;

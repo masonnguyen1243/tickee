@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ErrorResponse } from '@tickee/contracts';
 import pg from 'pg';
 import { sql } from 'drizzle-orm';
+import { OpsAlerts } from '../../src/platform/alerts/index.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   isCreatedByUs,
@@ -9,6 +10,7 @@ import {
   MerchantProvisioner,
   merchantCodeOf,
 } from '../../src/modules/organizer/merchant-provisioning.js';
+import { MERCHANT_CLAIM_TTL_SECONDS, PROVIDER_PHASE_BUDGET_MS } from '../../src/modules/organizer/merchant-provisioning.js';
 import { merchantIdOf, organizationOfMerchant } from '../../src/modules/organizer/index.js';
 import {
   HttpTingeeMasterClient,
@@ -107,6 +109,23 @@ async function rowOf(orgId: string): Promise<OrgRow> {
 const OLD = () => new Date(Date.now() - 24 * 3_600_000);
 let seq = 7_000_000_000 + Math.floor(Math.random() * 1_000_000_000);
 const nextMerchantId = () => (seq += 1);
+type ClaimState = 'none' | 'held' | 'expired';
+async function claimState(orgId: string): Promise<ClaimState> {
+  const rows = await h.db.orm.execute<{ s: ClaimState }>(
+    sql`SELECT CASE WHEN tingee_merchant_claim_until IS NULL THEN 'none'
+                    WHEN tingee_merchant_claim_until > now() THEN 'held' ELSE 'expired' END AS s
+        FROM organizations WHERE id = ${orgId}`,
+  );
+  return rows.rows[0]!.s;
+}
+const expireClaim = (orgId: string) =>
+  h.db.orm.execute(sql`UPDATE organizations SET tingee_merchant_claim_until = now() - interval '1 second' WHERE id = ${orgId}`);
+const holdClaim = (orgId: string) =>
+  h.db.orm.execute(sql`UPDATE organizations SET tingee_merchant_claim_until = now() + interval '1 hour' WHERE id = ${orgId}`);
+const waitFor = async (check: () => boolean) => {
+  for (let i = 0; i < 200 && !check(); i += 1) await new Promise((r) => setTimeout(r, 25));
+  expect(check()).toBe(true);
+};
 const createCalls = () => fake.calls(TINGEE_MERCHANT_CREATE_PATH);
 const count = async (query: ReturnType<typeof sql>) => Number((await h.db.orm.execute<{ n: string }>(query)).rows[0]!.n);
 const conflictAudits = (orgId: string) =>
@@ -203,7 +222,13 @@ describe('MerchantProvisioner.ensure', () => {
     fake.master.replies.push({ code: '9999', message: 'lỗi', httpStatus: 500 });
     expect(await provisioner.ensure(orgId)).toBe('pending');
     expect(await rowOf(orgId)).toMatchObject({ state: 'none', merchant_id: null, conflict_id: null, since: null });
+    // Lỗi sau khi yêu cầu tạo đã gửi: quyền gọi giữ tới khi tự hết hạn (lần thử ngay sau đó không tạo thêm merchant).
+    expect(await claimState(orgId)).toBe('held');
+    expect(await provisioner.ensure(orgId)).toBe('pending');
+    expect(createCalls()).toHaveLength(1);
+    await expireClaim(orgId);
     expect(await provisioner.ensure(orgId)).toBe('ready');
+    expect(await claimState(orgId)).toBe('none');
   });
 
   it('createMerchant xong mà findMerchant lỗi → pending, không ghi gì', async () => {
@@ -241,6 +266,8 @@ describe('MerchantProvisioner.ensure', () => {
     const orgId = await insertOrg(phone);
     const results = await Promise.all([provisioner.ensure(orgId), provisioner.ensure(orgId)]);
     expect(results).toEqual(['ready', 'ready']);
+    // Nhà cung cấp không chống trùng khi hai lời gọi tạo đồng thời: chỉ một yêu cầu được gửi.
+    expect(createCalls()).toHaveLength(1);
     expect([...fake.master.merchants.values()].filter((m) => m.phoneNumber === phone)).toHaveLength(1);
     const row = await rowOf(orgId);
     expect(row.state).toBe('ready');
@@ -568,5 +595,90 @@ describe('merchant/create gửi gì', () => {
             || (SELECT coalesce(string_agg(to_jsonb(m)::text, ' '), '') FROM ops_alert_marks m) AS t`,
     );
     expect(dump.rows[0]!.t).not.toContain(password);
+  });
+});
+
+describe('mỗi BTC chỉ một lời gọi tạo merchant tại một thời điểm', () => {
+  it('TTL của quyền gọi lớn hơn thời gian tối đa của phần gọi nhà cung cấp', () => {
+    expect(MERCHANT_CLAIM_TTL_SECONDS * 1000).toBeGreaterThan(PROVIDER_PHASE_BUDGET_MS);
+  });
+
+  it('hai tiến trình (hai MerchantProvisioner) đồng thời → đúng một yêu cầu tạo; một ready, một pending; sau đó ready', async () => {
+    const other = new MerchantProvisioner(h.db, master, h.app.get(OpsAlerts, { strict: false }));
+    const orgId = await insertOrg(uniquePhone());
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    // Giữ lời gọi đầu bên trong yêu cầu tới nhà cung cấp để hai lần gọi chắc chắn chồng nhau.
+    master.afterCreate = () => gate;
+    const first = provisioner.ensure(orgId);
+    await waitFor(() => createCalls().length === 1);
+    const second = await other.ensure(orgId);
+    expect(second).toBe('pending');
+    release();
+    expect(await first).toBe('ready');
+    expect(createCalls()).toHaveLength(1);
+    expect(await other.ensure(orgId)).toBe('ready');
+    expect(await provisioner.ensure(orgId)).toBe('ready');
+    expect(createCalls()).toHaveLength(1);
+    expect((await rowOf(orgId)).state).toBe('ready');
+    expect(await claimState(orgId)).toBe('none');
+  });
+
+  it('quyền đã hết hạn → ensure tiếp tục (một yêu cầu tạo); quyền còn hạn do nơi khác giữ → pending, không gọi', async () => {
+    const orgId = await insertOrg(uniquePhone());
+    await holdClaim(orgId);
+    expect(await provisioner.ensure(orgId)).toBe('pending');
+    expect(createCalls()).toHaveLength(0);
+    expect(await claimState(orgId)).toBe('held');
+    await expireClaim(orgId);
+    expect(await provisioner.ensure(orgId)).toBe('ready');
+    expect(createCalls()).toHaveLength(1);
+    expect(await claimState(orgId)).toBe('none');
+  });
+
+  it('ghi kết quả conflict cũng nhả quyền', async () => {
+    const phone = uniquePhone();
+    fake.master.addMerchant({ phoneNumber: phone, code: 'CU', creationTime: OLD() });
+    const orgId = await insertOrg(phone);
+    expect(await provisioner.ensure(orgId)).toBe('conflict');
+    expect(await claimState(orgId)).toBe('none');
+  });
+
+  it('đổi SĐT khi đang giữ quyền → xóa quyền, mở lại ngay với số mới (một yêu cầu tạo, đúng số mới)', async () => {
+    const owner = await signUp(h);
+    fake.master.replies.push({ code: '9999', message: 'lỗi', httpStatus: 500 });
+    const orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'BTC quyền', contactPhone: uniquePhone() }).expect(201)).body.id as string;
+    expect(await claimState(orgId)).toBe('held');
+    const before = createCalls().length;
+    const newPhone = uniquePhone();
+    await h.http.put(`/v1/orgs/${orgId}/contact-phone`).set('cookie', owner.cookie).send({ contactPhone: newPhone }).expect(200);
+    expect(createCalls()).toHaveLength(before + 1);
+    expect(createCalls().at(-1)!.body).toMatchObject({ phoneNumber: newPhone });
+    expect(await rowOf(orgId)).toMatchObject({ state: 'ready', phone: newPhone });
+    expect(await claimState(orgId)).toBe('none');
+  });
+
+  it('SĐT đổi trong lúc đang gọi nhà cung cấp → bỏ kết quả và không xóa quyền của lần mở mới', async () => {
+    const orgId = await insertOrg(uniquePhone());
+    const other = uniquePhone();
+    master.afterCreate = async () => {
+      await h.db.orm.execute(
+        sql`UPDATE organizations SET contact_phone = ${other}, tingee_merchant_claim_until = now() + interval '1 hour' WHERE id = ${orgId}`,
+      );
+    };
+    expect(await provisioner.ensure(orgId)).toBe('pending');
+    expect(await claimState(orgId)).toBe('held');
+  });
+
+  it('HTTP: hai GET payout-account đồng thời cho BTC mới có SĐT → đúng một yêu cầu tạo', async () => {
+    const owner = await signUp(h);
+    const orgId = await insertOrg(uniquePhone());
+    await h.db.orm.execute(sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${owner.userId}, 'owner')`);
+    master.afterCreate = () => new Promise((resolve) => setTimeout(resolve, 400));
+    const get = () => h.http.get(`/v1/orgs/${orgId}/payout-account`).set('cookie', owner.cookie);
+    const [a, b] = await Promise.all([get(), get()]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    expect(createCalls()).toHaveLength(1);
+    expect((await rowOf(orgId)).state).toBe('ready');
   });
 });

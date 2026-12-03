@@ -202,6 +202,7 @@ export class OrganizerService {
               ? {
                   tingeeMerchantId: null,
                   tingeeConflictMerchantId: null,
+                  tingeeMerchantClaimUntil: null,
                   tingeeMerchantState: 'none' as const,
                   tingeeMerchantConflictSince: null,
                 }

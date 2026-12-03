@@ -1,10 +1,10 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { and, eq, ne } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { OpsAlertKind, OpsAlerts } from '../../platform/alerts/index.js';
 import { audit } from '../../platform/audit/index.js';
 import { DATABASE, uniqueViolation, type Database, type DbExecutor, type Tx } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
-import { TINGEE_MASTER, type TingeeMasterClient } from '../tingee/index.js';
+import { TINGEE_MASTER, TINGEE_TIMEOUT_MS, type TingeeMasterClient } from '../tingee/index.js';
 import { READY_PHONE_KEY } from './contact-phone.js';
 import { lockOrganizationById } from './organization-lock.js';
 import { organizations } from './schema.js';
@@ -33,6 +33,19 @@ export const ENSURE_REQUEST_BUDGET_MS = 4_000;
  * cũ hơn lúc bắt đầu gọi tạo quá chừng này (cho lệch đồng hồ giữa hai bên).
  */
 export const MERCHANT_CREATION_SKEW_MS = 120_000;
+
+/**
+ * Thời gian tối đa phần gọi nhà cung cấp của một lần `ensure` (create + tra cứu, kể cả quét lại không lọc): bốn lần
+ * timeout của một lời gọi. Quá mốc này `ensure` bỏ cuộc (pending), nên không bao giờ ghi kết quả sau khi quyền gọi đã hết hạn.
+ */
+export const PROVIDER_PHASE_BUDGET_MS = 4 * TINGEE_TIMEOUT_MS;
+
+/**
+ * Quyền gọi `merchant/create` (cột `tingee_merchant_claim_until`) sống chừng này giây: lớn hơn `PROVIDER_PHASE_BUDGET_MS`
+ * cộng 30 giây dự phòng (ghi DB, lệch đồng hồ giữa tiến trình), nên khi quyền hết hạn thì lần gọi trước chắc chắn đã xong
+ * hoặc đã bỏ cuộc. Tiến trình chết giữa chừng chỉ chặn thử lại tối đa chừng này.
+ */
+export const MERCHANT_CLAIM_TTL_SECONDS = Math.ceil((PROVIDER_PHASE_BUDGET_MS + 30_000) / 1000);
 
 const MERCHANT_ID_KEY = 'organizations_tingee_merchant_id_key';
 
@@ -72,13 +85,33 @@ export class MerchantProvisioner {
     @Inject(OpsAlerts) private readonly alerts: OpsAlerts,
   ) {}
 
+  /** Mỗi BTC một lần `ensure` đang chạy trong tiến trình này; lần gọi trùng chờ và nhận cùng kết quả. */
+  private readonly inflight = new Map<string, Promise<EnsureResult>>();
+
   /**
    * Đảm bảo BTC có merchant con. Không có SĐT → `phone_required`. Đã `ready`/`conflict` → trả luôn, không gọi nhà cung
-   * cấp. Ngược lại: gọi `createMerchant` rồi `findMerchant` NGOÀI transaction, sau đó ghi kết quả trong một transaction
-   * ngắn có khóa BTC, kiểm lại BTC vẫn `none` và SĐT không đổi (không thì bỏ kết quả, trả trạng thái hiện tại). Lỗi
-   * nhà cung cấp (mạng, quá giờ, mã lỗi) → `pending`, không đổi DB. Không bao giờ ném.
+   * cấp. Ngược lại: giành quyền gọi (UPDATE nguyên tử `tingee_merchant_claim_until`, chặn cả tiến trình khác; nhà cung
+   * cấp không chống trùng khi hai `merchant/create` chạy đồng thời), gọi `createMerchant` rồi `findMerchant` NGOÀI
+   * transaction, sau đó ghi kết quả trong một transaction ngắn có khóa BTC (nhả quyền), kiểm lại BTC vẫn `none` và SĐT
+   * không đổi (không thì bỏ kết quả, trả trạng thái hiện tại). Quyền đang do nơi khác giữ → `pending`, không gọi nhà cung
+   * cấp. Lỗi nhà cung cấp (mạng, quá giờ, mã lỗi) → `pending`, không đổi trạng thái BTC. Không bao giờ ném.
+   *
+   * Quy tắc nhả quyền: đã ghi kết quả thì nhả; lỗi SAU KHI yêu cầu `merchant/create` đã gửi (kể cả quá giờ mơ hồ, nhà cung
+   * cấp có thể đã tạo) thì để quyền tự hết hạn, để lần thử ngay sau đó không tạo thêm merchant; lỗi TRƯỚC khi gửi thì nhả
+   * ngay. Kết quả bị bỏ vì SĐT đổi: không đụng quyền (lúc đổi SĐT đã xóa quyền cũ, và quyền hiện có có thể là của lần
+   * mở mới).
    */
-  async ensure(organizationId: string): Promise<EnsureResult> {
+  ensure(organizationId: string): Promise<EnsureResult> {
+    const running = this.inflight.get(organizationId);
+    if (running) return running;
+    const task = this.ensureOnce(organizationId).finally(() => {
+      this.inflight.delete(organizationId);
+    });
+    this.inflight.set(organizationId, task);
+    return task;
+  }
+
+  private async ensureOnce(organizationId: string): Promise<EnsureResult> {
     try {
       return await this.run(organizationId);
     } catch (err) {
@@ -100,37 +133,84 @@ export class MerchantProvisioner {
     }
   }
 
-  private async run(organizationId: string): Promise<EnsureResult> {
+  /** Giành quyền gọi nhà cung cấp và đọc dữ liệu cần thiết trong một câu UPDATE; không có dòng → `null`. */
+  private async claim(organizationId: string) {
     const [org] = await this.db.orm
-      .select({
+      .update(organizations)
+      .set({ tingeeMerchantClaimUntil: sql`now() + make_interval(secs => ${MERCHANT_CLAIM_TTL_SECONDS})` })
+      .where(
+        and(
+          eq(organizations.id, organizationId),
+          eq(organizations.tingeeMerchantState, 'none'),
+          isNotNull(organizations.contactPhone),
+          or(isNull(organizations.tingeeMerchantClaimUntil), lt(organizations.tingeeMerchantClaimUntil, sql`now()`)),
+        ),
+      )
+      .returning({
         name: organizations.name,
         phone: organizations.contactPhone,
         address: organizations.contactAddress,
-        state: organizations.tingeeMerchantState,
-      })
-      .from(organizations)
-      .where(eq(organizations.id, organizationId));
-    if (!org) return 'pending';
-    if (!org.phone) return 'phone_required';
-    if (org.state !== 'none') return org.state;
+      });
+    return org ?? null;
+  }
+
+  private async releaseClaim(organizationId: string, phone: string): Promise<void> {
+    // Chỉ nhả khi BTC vẫn còn đúng số đã giành quyền: số đã đổi thì quyền hiện tại là của lần mở khác.
+    await this.db.orm
+      .update(organizations)
+      .set({ tingeeMerchantClaimUntil: null })
+      .where(and(eq(organizations.id, organizationId), eq(organizations.contactPhone, phone)));
+  }
+
+  private async run(organizationId: string): Promise<EnsureResult> {
+    const claimed = await this.claim(organizationId);
+    if (!claimed || !claimed.phone) {
+      const [org] = await this.db.orm
+        .select({ phone: organizations.contactPhone, state: organizations.tingeeMerchantState })
+        .from(organizations)
+        .where(eq(organizations.id, organizationId));
+      if (!org) return 'pending';
+      if (org.state !== 'none') return org.state;
+      if (!org.phone) return 'phone_required';
+      // Nơi khác đang giữ quyền gọi: không gọi nhà cung cấp lần nữa.
+      return 'pending';
+    }
+    const org = { name: claimed.name, phone: claimed.phone, address: claimed.address };
 
     const code = merchantCodeOf(organizationId);
     let merchantId: number;
     let info: Awaited<ReturnType<TingeeMasterClient['findMerchant']>>;
     const startedAt = Date.now();
+    let createSent = false;
     try {
       // Không gửi email của BTC: email đã dùng ở merchant khác làm nhà cung cấp từ chối tạo, mãi không mở được.
-      merchantId = await this.master.createMerchant({
-        name: org.name,
-        phoneNumber: org.phone,
-        fullAddress: org.address ?? undefined,
-        code,
+      const provider = (async () => {
+        createSent = true;
+        const id = await this.master.createMerchant({
+          name: org.name,
+          phoneNumber: org.phone,
+          fullAddress: org.address ?? undefined,
+          code,
+        });
+        return { id, info: await this.master.findMerchant(id, { filter: org.phone }) };
+      })();
+      provider.catch(() => undefined); // lần chạy quá hạn có thể lỗi muộn
+      let timer: NodeJS.Timeout | undefined;
+      const deadline = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Quá thời gian gọi nhà cung cấp')), PROVIDER_PHASE_BUDGET_MS);
       });
-      info = await this.master.findMerchant(merchantId, { filter: org.phone });
+      try {
+        const result = await Promise.race([provider, deadline]);
+        merchantId = result.id;
+        info = result.info;
+      } finally {
+        clearTimeout(timer);
+      }
     } catch (err) {
       // Lỗi của client Master là lỗi miền dành cho luồng khác (thông điệp có thể nêu key hay tên nhà cung cấp): chỉ log
       // mã, không lan ra người gọi.
       this.logger.warn({ organizationId, error: errorSummary(err) }, 'Nhà cung cấp chưa trả lời; để pending');
+      if (!createSent) await this.releaseClaim(organizationId, org.phone);
       return 'pending';
     }
 
@@ -140,7 +220,7 @@ export class MerchantProvisioner {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
         const commit = await this.db.transaction((tx) =>
-          this.commit(tx, { organizationId, phone: org.phone!, name: org.name, code, merchantId, info, startedAt, noReady }),
+          this.commit(tx, { organizationId, phone: org.phone, name: org.name, code, merchantId, info, startedAt, noReady }),
         );
         if (commit.conflictSince) await this.raiseConflict(organizationId, commit.conflictSince);
         return commit.result;
@@ -196,6 +276,7 @@ export class MerchantProvisioner {
             tingeeConflictMerchantId: null,
             tingeeMerchantState: 'ready',
             tingeeMerchantConflictSince: null,
+            tingeeMerchantClaimUntil: null,
           })
           .where(eq(organizations.id, organizationId));
         return { result: 'ready', conflictSince: null };
@@ -209,6 +290,7 @@ export class MerchantProvisioner {
         tingeeConflictMerchantId: merchantId,
         tingeeMerchantState: 'conflict',
         tingeeMerchantConflictSince: since,
+        tingeeMerchantClaimUntil: null,
       })
       .where(eq(organizations.id, organizationId));
     await audit.record(tx, {

@@ -19,6 +19,11 @@ export const organizations = pgTable(
       .notNull()
       .default('none'),
     tingeeMerchantConflictSince: timestamptz('tingee_merchant_conflict_since'),
+    /**
+     * Quyền gọi `merchant/create` cho BTC đang được một tiến trình giữ tới mốc này (nhà cung cấp không chống trùng khi hai
+     * lời gọi tạo đồng thời). `NULL` hoặc đã qua mốc = chưa ai giữ. Xem `merchant-provisioning.ts`.
+     */
+    tingeeMerchantClaimUntil: timestamptz('tingee_merchant_claim_until'),
     tingeeShopId: bigint('tingee_shop_id', { mode: 'number' }),
     /**
      * Merchant mà BTC từng chắc chắn sở hữu theo mô hình key riêng của BTC (bằng chứng cũ, gắn với MERCHANT chứ không gắn
