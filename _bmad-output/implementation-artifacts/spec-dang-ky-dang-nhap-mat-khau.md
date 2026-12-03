@@ -34,11 +34,11 @@ Các mục còn lại trong tài liệu này là lựa chọn của người vi�
 
 **Ngoài phạm vi**
 
-- Xác minh số điện thoại (chưa có kênh SMS). Email không bị bắt xác minh lúc đăng ký; xác minh là bước tự nguyện sau đó (mục 6.5).
+- Xác minh số điện thoại (chưa có kênh SMS) và xác minh email. Chủ sản phẩm quyết định tạm bỏ qua xác minh email (03/12).
 - Tài khoản đã có (người được mời) mở BTC riêng của mình. **[tự quyết]** Chưa hỗ trợ trong đợt này.
 - Đổi các trường của form thanh toán. Form hiện đã thu tên, số điện thoại, email, tuổi, giới tính và các câu hỏi do BTC tự đặt.
 - Trang gửi báo cáo sự kiện của người mua (`/e/[slug]/report`) hiện đòi đăng nhập. Đợt này giữ nguyên, nên trên thực tế chỉ người có tài khoản mới gửi được. Cần một quyết định riêng sau.
-- Đổi số điện thoại hoặc email đăng nhập sau khi đăng ký.
+- Đổi email đăng nhập sau khi đăng ký.
 
 **Điều phải tránh**
 
@@ -75,7 +75,7 @@ Các mục còn lại trong tài liệu này là lựa chọn của người vi�
   - **Tài khoản đăng nhập được:** có mật khẩu (`accounts` với `provider_id = 'credential'`).
   - **Dòng người mua:** tạo bởi `findOrCreateUserByEmail`, không mật khẩu, không số điện thoại, không bao giờ có phiên. Chỉ là khóa nội bộ cho đơn và vé.
   - **Tài khoản cũ** từng đăng nhập bằng mã email: không mật khẩu cho tới khi đặt lại (mục 6.5).
-- Mật khẩu: 8 đến 128 ký tự, không quy tắc thành phần **[tự quyết]**. Băm bằng mặc định của Better Auth.
+- Mật khẩu (quyết định của chủ sản phẩm): 8 đến 128 ký tự, bắt buộc có ít nhất một chữ in hoa và một ký tự đặc biệt (ký tự không phải chữ, không phải số, không phải khoảng trắng). Một schema `Password` duy nhất trong `packages/contracts` dùng cho đăng ký, đặt lại và đổi mật khẩu, ở cả API và form web; form hiện rõ quy tắc. Đăng nhập và xác nhận lại không áp quy tắc này lên mật khẩu nhập vào. Băm bằng mặc định của Better Auth.
 
 ### 6.2 Đăng ký BTC
 
@@ -87,7 +87,7 @@ Các bước:
 
 1. Giới hạn tần suất theo IP (mục 6.7).
 2. Từ chối `PHONE_IN_USE` nếu số điện thoại đã thuộc một tài khoản (`users.phone`, có chỉ mục duy nhất làm chốt chặn khi hai yêu cầu đua nhau) hoặc không qua `assertPhoneFree` (số của một BTC đã có merchant `ready`). Số chỉ trùng với số liên hệ của một BTC cũ chưa `ready` thì vẫn cho đăng ký; merchant khi đó đi theo luật `conflict` sẵn có. Từ chối `EMAIL_IN_USE` nếu email đã thuộc một tài khoản đăng nhập được hoặc một tài khoản cũ.
-3. Nếu email trùng một **dòng người mua**: dùng lại chính dòng đó (gắn tên, số điện thoại, mật khẩu) và đặt `email_verified = false`. An toàn vì sau đợt này phiên đăng nhập không còn mở được đơn hay vé nào (mục 6.8). Ngược lại tạo dòng mới, cũng với `email_verified = false`.
+3. Nếu email trùng một **dòng người mua**: dùng lại chính dòng đó (gắn tên, số điện thoại, mật khẩu). An toàn vì sau đợt này phiên đăng nhập không còn mở được đơn hay vé nào (mục 6.8). Ngược lại tạo dòng mới.
 4. Trong cùng một transaction với bước tạo hoặc nâng cấp tài khoản: tạo BTC (`name`, `contactPhone = phone`, `contactEmail = email`, `contactAddress = address`), thêm Owner, ghi audit `organization.created`, đặt `consented_at`. Tên tài khoản (`users.name`) bằng tên ban tổ chức **[tự quyết]**.
 5. Sau khi commit: cấp phiên (cookie), rồi `merchants.ensureWithin(orgId)`. Merchant lỗi, chậm hoặc `conflict` không làm hỏng đăng ký; trang Tài khoản nhận tiền hiện trạng thái như hiện nay.
 6. Trả `201` với `{ organizationId }`; web chuyển tới trang tổng quan của BTC.
@@ -96,7 +96,9 @@ Dữ liệu gửi Tingee khi tạo merchant không đổi: `name`, `phoneNumber`
 
 Hai yêu cầu đăng ký cùng số điện thoại hoặc cùng email chạy đồng thời: ràng buộc duy nhất trong DB giữ một bên thắng, bên thua nhận `PHONE_IN_USE` hoặc `EMAIL_IN_USE`, không lỗi 500.
 
-`POST /v1/orgs` và `OrganizerService.createOrganization` bị gỡ; phần tạo BTC chuyển thành một hàm nhận `tx` để đăng ký gọi. Ba điểm thử lại merchant còn lại giữ nguyên (tổng quan tài khoản nhận tiền, tạo phiên liên kết, đổi số liên hệ). Số liên hệ của BTC và số đăng nhập của Owner là hai giá trị riêng sau lúc đăng ký: đổi số liên hệ không đổi số đăng nhập.
+`POST /v1/orgs` và `OrganizerService.createOrganization` bị gỡ; phần tạo BTC chuyển thành một hàm nhận `tx` để đăng ký gọi. Ba điểm thử lại merchant còn lại giữ nguyên (tổng quan tài khoản nhận tiền, tạo phiên liên kết, đổi số liên hệ).
+
+**Số liên hệ của BTC và số đăng nhập của Owner là một** (quyết định của chủ sản phẩm). `PUT /v1/orgs/:orgId/contact-phone` đổi cả `organizations.contact_phone` lẫn `users.phone` của Owner trong cùng một transaction, rồi mở lại merchant như hiện nay; số mới đã thuộc tài khoản khác thì từ chối `PHONE_IN_USE`. Từ lần đăng nhập sau Owner dùng số mới. Ngoại lệ duy nhất: Owner cũ đang giữ nhiều BTC (dữ liệu trước đợt này) thì chỉ đổi số liên hệ của BTC, số đăng nhập giữ nguyên. Trang Tài khoản nhận tiền ghi rõ dưới form đổi số: "Số này cũng là số đăng nhập của bạn".
 
 Web: `(public)/dang-ky` với form
 
@@ -122,18 +124,17 @@ Web: `(public)/dang-nhap` có ô "Số điện thoại hoặc email", ô mật k
 
 ### 6.4 Người được mời
 
-- **Admin của BTC:** trang `loi-moi-btc` khi chưa đăng nhập hiện hai lựa chọn: đăng nhập, hoặc tạo tài khoản. Tạo tài khoản là `POST /v1/identity/register-invited` với `{ invitationToken, name, phone, password, consent: true }`; email lấy từ lời mời, không cho nhập. Token lời mời chỉ nằm trong thư gửi tới email đó nên chứng minh được quyền sở hữu email. Email của lời mời đã có tài khoản đăng nhập được thì từ chối và bảo đăng nhập; thuộc một tài khoản cũ chưa có mật khẩu thì từ chối và bảo dùng "Quên mật khẩu"; thuộc một dòng người mua thì dùng lại dòng đó. Tạo xong thì cấp phiên, đặt `email_verified = true` và nhận lời mời luôn.
-- **Tài khoản đã đăng nhập nhưng không có email** (đăng ký chỉ bằng số điện thoại) mở link mời Admin: vì token chứng minh quyền sở hữu email, việc nhận lời mời gắn email của lời mời vào tài khoản (`email_verified = true`) nếu email đó chưa thuộc tài khoản nào khác, rồi nhận như thường **[tự quyết]**. Tài khoản đã có email khác với email lời mời vẫn bị `InvitationEmailMismatch` như hiện nay.
+- **Admin của BTC:** trang `loi-moi-btc` khi chưa đăng nhập hiện hai lựa chọn: đăng nhập, hoặc tạo tài khoản. Tạo tài khoản là `POST /v1/identity/register-invited` với `{ invitationToken, name, phone, password, consent: true }`; email lấy từ lời mời, không cho nhập. Token lời mời chỉ nằm trong thư gửi tới email đó nên chứng minh được quyền sở hữu email. Email của lời mời đã có tài khoản đăng nhập được thì từ chối và bảo đăng nhập; thuộc một tài khoản cũ chưa có mật khẩu thì từ chối và bảo dùng "Quên mật khẩu"; thuộc một dòng người mua thì dùng lại dòng đó. Tạo xong thì cấp phiên và nhận lời mời luôn.
+- **Tài khoản đã đăng nhập nhưng không có email** (đăng ký chỉ bằng số điện thoại) mở link mời Admin: vì token chứng minh quyền sở hữu email, việc nhận lời mời gắn email của lời mời vào tài khoản nếu email đó chưa thuộc tài khoản nào khác, rồi nhận như thường **[tự quyết]**. Tài khoản đã có email khác với email lời mời vẫn bị `InvitationEmailMismatch` như hiện nay.
 - **Cộng tác viên soát vé:** trang `loi-moi-ctv` khi chưa đăng nhập cũng có lựa chọn tạo tài khoản: `POST /v1/identity/register-invited` với `{ checkerInviteToken, name, phone, email?, password, consent: true }`. Email trùng tài khoản đã có thì xử lý như bước 2 và 3 mục 6.2. Tạo xong thì cấp phiên và nhận lời mời soát vé luôn. Endpoint chỉ chạy khi token hợp lệ và còn hạn; không có đăng ký tự do cho tài khoản không phải BTC.
 - Cả hai: tên và số điện thoại bắt buộc, không tạo BTC, không gọi Tingee.
 
 ### 6.5 Quên mật khẩu và đổi mật khẩu
 
-- **Chỉ email đã xác minh mới đặt lại được mật khẩu** **[tự quyết]**. Lý do: email không bị kiểm lúc đăng ký, nên nếu ai gõ nhầm email, chủ thật của địa chỉ đó sẽ chiếm được tài khoản cùng BTC và tài khoản nhận tiền qua "Quên mật khẩu". Email được coi là đã xác minh khi: tài khoản cũ từng đăng nhập bằng mã email, tài khoản tạo qua lời mời Admin, hoặc người dùng đã làm bước xác minh dưới đây.
-- Xác minh email (đã đăng nhập): `POST /v1/identity/email-verification` gửi mã 6 số tới email của tài khoản, `POST /v1/identity/email-verification/confirm` với `{ code }` đặt `email_verified = true`. Cùng thời hạn, số lần sai và giới hạn gửi như mã đặt lại. Web: sau khi đăng ký có email, và trong menu tài khoản khi email chưa xác minh, hiện dòng nhắc "Xác minh email để tự lấy lại mật khẩu" kèm nút gửi mã. Không chặn việc gì khi chưa xác minh.
-- `POST /v1/identity/password-reset` với `{ email }`: nếu email thuộc một tài khoản có `email_verified = true` (đăng nhập được hoặc tài khoản cũ, không tính dòng người mua) thì gửi mã 6 số, hết hạn 300 giây, tối đa 5 lần nhập sai. Luôn trả cùng một phản hồi dù email có tài khoản hay không. Dùng lại giới hạn gửi mã hiện có (`OtpRateLimiter`).
+- Không có bước xác minh email (quyết định của chủ sản phẩm, tạm thời). Rủi ro đã biết và được chấp nhận: người đăng ký gõ nhầm email thì chủ thật của địa chỉ đó đặt lại được mật khẩu và chiếm tài khoản.
+- `POST /v1/identity/password-reset` với `{ email }`: nếu email thuộc một tài khoản (đăng nhập được hoặc tài khoản cũ, không tính dòng người mua) thì gửi mã 6 số, hết hạn 300 giây, tối đa 5 lần nhập sai. Luôn trả cùng một phản hồi dù email có tài khoản hay không. Dùng lại giới hạn gửi mã hiện có (`OtpRateLimiter`).
 - `POST /v1/identity/password-reset/confirm` với `{ email, code, newPassword }`: đúng thì đặt mật khẩu, hủy mọi phiên của tài khoản, không tự đăng nhập. Đây cũng là cách tài khoản cũ đặt mật khẩu lần đầu; tài khoản cũ không có dòng `accounts` nào nên bước này phải tạo dòng credential chứ không chỉ cập nhật.
-- Tài khoản không có email hoặc email chưa xác minh: CLI `account:reset-password <số điện thoại>` (chạy bằng quyền như `admin:grant`) in ra một mật khẩu tạm và hủy mọi phiên **[tự quyết]**. Không làm trang quản trị cho việc này trong đợt này.
+- Tài khoản không có email: CLI `account:reset-password <số điện thoại>` (chạy bằng quyền như `admin:grant`) in ra một mật khẩu tạm và hủy mọi phiên **[tự quyết]**. Không làm trang quản trị cho việc này trong đợt này.
 - `POST /v1/identity/password` (đã đăng nhập) với `{ currentPassword, newPassword }`: đổi mật khẩu, hủy các phiên khác. Web đặt trong menu tài khoản.
 - Web: `(public)/quen-mat-khau` hai bước (nhập email, rồi nhập mã và mật khẩu mới), có dòng hướng dẫn liên hệ hỗ trợ cho người không đăng ký email.
 
@@ -171,7 +172,6 @@ Migration:
 - Với mỗi tài khoản đang là Owner của đúng một BTC có số liên hệ, và số đó không trùng Owner nào khác: chép số liên hệ vào `users.phone`, và nếu `users.name` rỗng thì chép tên BTC.
 - Không tạo mật khẩu cho ai. Tài khoản cũ đặt mật khẩu qua "Quên mật khẩu".
 - Xóa mọi dòng `sessions`: phiên mở bằng mã email không có mật khẩu để xác nhận lại, nên mọi người đăng nhập lại sau khi triển khai.
-- Dòng người mua (không phiên, không là thành viên BTC nào, không là cộng tác viên) giữ nguyên `email_verified`; giá trị đó không còn ý nghĩa với chúng.
 
 Tài khoản đang là Owner của nhiều BTC vẫn chạy như cũ; quy tắc một tài khoản một BTC chỉ áp cho đăng ký mới. Chuyển quyền Owner giữ nguyên cách chạy.
 
@@ -196,9 +196,10 @@ API (Vitest trên Postgres thật, Tingee giả):
 - Đăng ký bằng email của một dòng người mua: dùng lại dòng đó, và phiên mới không đọc được đơn của dòng đó qua bất kỳ đường nào.
 - Đăng nhập bằng số điện thoại (kể cả dạng `+84`, có khoảng trắng), bằng email (hoa thường), sai mật khẩu, tài khoản không mật khẩu, địa chỉ nội bộ: ba trường hợp thất bại cho cùng mã lỗi và thông báo.
 - Khóa sau 5 lần sai; mở lại sau 15 phút.
-- Đặt lại mật khẩu: phản hồi giống nhau cho email có tài khoản, không có tài khoản và chưa xác minh; email chưa xác minh không nhận mã; tài khoản cũ không có dòng `accounts` đặt được mật khẩu rồi đăng nhập được; mã sai, hết hạn, quá số lần; phiên cũ bị hủy.
+- Mật khẩu thiếu chữ in hoa, thiếu ký tự đặc biệt, ngắn hơn 8 bị từ chối ở đăng ký, đặt lại và đổi mật khẩu.
+- Đổi số liên hệ của BTC: Owner đăng nhập được bằng số mới, không đăng nhập được bằng số cũ; số mới thuộc tài khoản khác thì bị từ chối và không gì đổi.
+- Đặt lại mật khẩu: phản hồi giống nhau cho email có và không có tài khoản; tài khoản cũ không có dòng `accounts` đặt được mật khẩu rồi đăng nhập được; mã sai, hết hạn, quá số lần; phiên cũ bị hủy.
 - Xác nhận lại bằng mật khẩu đúng và sai; các thao tác nhạy cảm hiện có vẫn qua.
-- Xác minh email: mã đúng đặt cờ, sau đó đặt lại mật khẩu chạy được.
 - Tài khoản không email nhận lời mời Admin: email của lời mời được gắn vào tài khoản; email đó đã thuộc tài khoản khác thì từ chối.
 - Người được mời: tạo tài khoản bằng token Admin (email lấy từ lời mời) và token cộng tác viên; token sai hoặc hết hạn bị từ chối; không có BTC hay lời gọi Tingee nào sinh ra.
 - Các đường `/v1/me/orders/*`, `/v1/me/tickets/*`, `/v1/identity/otp*`, `/v1/orgs` (POST) trả 404.
