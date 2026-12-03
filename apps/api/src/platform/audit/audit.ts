@@ -31,6 +31,11 @@ export type AuditAction =
   | 'platform_admin.granted'
   /** CLI thu cờ Quản trị Tingee (actor: tài khoản `--by`; đối tượng: tài khoản bị thu). */
   | 'platform_admin.revoked'
+  /**
+   * CLI `account:reset-password` đặt mật khẩu tạm cho một tài khoản và hủy mọi session (actor: tài khoản `--by`; đối
+   * tượng: tài khoản được đặt lại; `changedFields: ['password']`, không bao giờ ghi mật khẩu).
+   */
+  | 'account.password_reset'
   /** Quản trị Tingee đọc dữ liệu nhiều BTC qua `platformAdminScope` (một dòng mỗi request đọc). */
   | 'platform_admin.read'
   /**

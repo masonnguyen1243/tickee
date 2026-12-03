@@ -23,6 +23,11 @@ export const ErrorCode = {
   INVALID_CREDENTIALS: 'INVALID_CREDENTIALS',
   /** Đăng nhập sai quá nhiều lần (theo `identifier` hoặc theo IP); `details.retryAfterSeconds`. */
   SIGN_IN_LOCKED: 'SIGN_IN_LOCKED',
+  /**
+   * Nhập sai mật khẩu quá nhiều lần ở bước xác nhận lại hoặc đổi mật khẩu: khóa tài khoản 15 phút;
+   * `details.retryAfterSeconds` (`ReauthLockedDetails`).
+   */
+  REAUTH_LOCKED: 'REAUTH_LOCKED',
   /** Số điện thoại đã là số đăng nhập của tài khoản khác. */
   PHONE_IN_USE: 'PHONE_IN_USE',
   /** Email đã thuộc tài khoản khác. */

@@ -25,6 +25,12 @@ export async function findUserIdByEmail(db: DbExecutor, email: string): Promise<
   return row?.id ?? null;
 }
 
+/** Id tài khoản có số điện thoại đăng nhập `phone` (đã chuẩn hóa như `ContactPhone`), hoặc `null`. */
+export async function findUserIdByPhone(db: DbExecutor, phone: string): Promise<string | null> {
+  const [row] = await db.select({ id: users.id }).from(users).where(eq(users.phone, phone));
+  return row?.id ?? null;
+}
+
 /**
  * Tài khoản Tickee của email `email` (đã chuẩn hóa chữ thường), tạo mới nếu chưa có (mua vé không đăng nhập: Đơn và Vé
  * gắn với tài khoản của email Người mua nhập, nên sau này đăng nhập bằng email đó là thấy Vé). Tài khoản tạo ở đây chưa

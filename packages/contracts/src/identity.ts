@@ -184,11 +184,15 @@ export function safeReturnTo(raw: unknown): string {
  */
 export const REAUTH_HEADER = 'x-reauth-token';
 
-/** Lần xác nhận lại hiệu lực chừng này giây và dùng một lần; mã xác nhận qua email cũng hết hạn sau chừng này giây. */
+/** Lần xác nhận lại hiệu lực chừng này giây và dùng một lần. */
 export const REAUTH_TTL_SECONDS = 300;
 
-/** Cách xác nhận lại: mã 6 số gửi qua email của tài khoản. */
+/**
+ * Cách xác nhận lại: nhập mật khẩu của tài khoản (`PASSWORD`, từ khi đăng nhập bằng mật khẩu). `EMAIL_OTP` (mã gửi qua
+ * email, đã bỏ) chỉ còn để phía web cũ vẫn đọc được; API không còn trả giá trị này.
+ */
 export const ReauthMethod = {
+  PASSWORD: 'password',
   EMAIL_OTP: 'email_otp',
 } as const;
 export type ReauthMethod = (typeof ReauthMethod)[keyof typeof ReauthMethod];
@@ -198,9 +202,10 @@ export const ReauthRequiredDetails = z.object({ method: z.enum(ReauthMethod) });
 export type ReauthRequiredDetails = z.infer<typeof ReauthRequiredDetails>;
 
 /**
- * `POST /v1/identity/reauth`: mã vừa gửi qua email.
+ * `POST /v1/identity/reauth`: mật khẩu hiện tại của tài khoản. Không áp quy tắc `Password` (mật khẩu cũ có thể không đạt
+ * quy tắc mới); chỉ chặn chuỗi rỗng và quá dài.
  */
-export const ReauthRequest = z.object({ code: OtpCode });
+export const ReauthRequest = z.object({ password: z.string().min(1).max(PASSWORD_MAX) });
 export type ReauthRequest = z.input<typeof ReauthRequest>;
 
 /**
@@ -214,8 +219,41 @@ export const ReauthGrant = z.object({
 export type ReauthGrant = z.infer<typeof ReauthGrant>;
 
 /**
- * `POST /v1/identity/reauth/email-code`: gửi mã 6 số "Mã xác nhận" tới email của tài khoản,
- * cùng giới hạn gửi với mã đăng nhập.
+ * Đã bỏ cùng `POST /v1/identity/reauth/email-code`; giữ kiểu này tới khi hộp thoại xác nhận lại của web chuyển sang mật
+ * khẩu (Task 6).
  */
 export const ReauthEmailCodeResponse = SendOtpResponse;
 export type ReauthEmailCodeResponse = SendOtpResponse;
+
+/** Xác nhận lại sai quá 5 lần liên tiếp: khóa xác nhận lại và đổi mật khẩu của tài khoản chừng này giây. */
+export const REAUTH_LOCK_SECONDS = 15 * 60;
+/** Số lần sai liên tiếp tới khi khóa. */
+export const REAUTH_MAX_FAILURES = 5;
+
+/** `details` của lỗi `REAUTH_LOCKED`. */
+export const ReauthLockedDetails = z.object({ retryAfterSeconds: z.number().int().positive() });
+export type ReauthLockedDetails = z.infer<typeof ReauthLockedDetails>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Đặt lại và đổi mật khẩu
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Mã đặt lại mật khẩu: 6 số (`OTP_LENGTH`), hết hạn sau chừng này giây, tối đa `OTP_MAX_ATTEMPTS` lần nhập sai. */
+export const PASSWORD_RESET_TTL_SECONDS = 300;
+
+/** `POST /v1/identity/password-reset`: luôn 200 `PasswordResetResponse` dù email có tài khoản hay không. */
+export const PasswordResetRequest = z.object({ email: EmailAddress });
+export type PasswordResetRequest = z.input<typeof PasswordResetRequest>;
+export const PasswordResetResponse = SendOtpResponse;
+export type PasswordResetResponse = SendOtpResponse;
+
+/** `POST /v1/identity/password-reset/confirm` (204). Mật khẩu mới được kiểm trước khi mã bị tiêu. */
+export const PasswordResetConfirmRequest = z.object({ email: EmailAddress, code: OtpCode, newPassword: Password });
+export type PasswordResetConfirmRequest = z.input<typeof PasswordResetConfirmRequest>;
+
+/** `POST /v1/identity/password` (204): đổi mật khẩu khi đã đăng nhập. */
+export const ChangePasswordRequest = z.object({
+  currentPassword: z.string().min(1).max(PASSWORD_MAX),
+  newPassword: Password,
+});
+export type ChangePasswordRequest = z.input<typeof ChangePasswordRequest>;

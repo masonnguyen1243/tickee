@@ -13,9 +13,11 @@ import { IdentityController } from './identity.controller.js';
 import { IdentityService } from './identity.service.js';
 import { OtpRateLimiter } from './otp-rate-limit.js';
 import { RegisterRateLimiter } from './register-rate-limit.js';
+import { PasswordService } from './password-reset.js';
 import { PlatformAdminGuard } from './platform-admin.guard.js';
 import { ReauthController } from './reauth.controller.js';
 import { ReauthService } from './reauth.service.js';
+import { ReauthRateLimiter } from './reauth-rate-limit.js';
 import { SignInRateLimiter } from './sign-in-rate-limit.js';
 import { SessionGuard } from './session.guard.js';
 import { SignInOtpStore } from './sign-in-otp-store.js';
@@ -88,6 +90,8 @@ export class IdentityModule {
         { provide: IDENTITY_CONFIG, useValue: config },
         OtpRateLimiter,
         SignInRateLimiter,
+        ReauthRateLimiter,
+        PasswordService,
         RegisterRateLimiter,
         SignInOtpStore,
         IdentityService,

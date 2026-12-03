@@ -174,6 +174,8 @@ export const googleStartEvents = pgTable(
 );
 
 /**
+ * ĐÃ NGỪNG DÙNG từ khi xác nhận lại bằng mật khẩu: không còn code nào ghi vào bảng này (giữ định nghĩa để drizzle-kit
+ * không sinh migration xóa bảng; janitor vẫn dọn dòng còn sót).
  * Mã xác nhận lại qua email (Story 2.13): mỗi user tối đa một mã đang chờ (gửi mã mới thì thay mã cũ), hết hạn sau `REAUTH_TTL_SECONDS`, tối đa `OTP_MAX_ATTEMPTS` lần nhập sai. Chỉ lưu HMAC của mã (gắn với user);
  * dùng đúng thì xóa dòng.
  */
@@ -185,6 +187,37 @@ export const reauthCodes = pgTable('reauth_codes', {
   attempts: integer('attempts').notNull().default(0),
   expiresAt: timestamptz('expires_at').notNull(),
 });
+
+/**
+ * Mã đặt lại mật khẩu (spec 6.5): mỗi email tối đa một mã đang chờ (xin mã mới thì thay mã cũ), hết hạn sau
+ * `PASSWORD_RESET_TTL_SECONDS`, tối đa `OTP_MAX_ATTEMPTS` lần nhập sai. Khóa theo HMAC của email (không lưu email thô);
+ * `code_hash` là HMAC của mã gắn với email, không bao giờ lưu mã. Email KHÔNG có tài khoản đặt lại được (không có tài
+ * khoản, dòng người mua) vẫn có một dòng "mồi" (`user_id` NULL, `code_hash` ngẫu nhiên không ai biết, không gửi thư) để
+ * bước xác nhận trả lỗi y hệt email thật, nên không dùng làm công cụ dò email nào có tài khoản. Dùng đúng thì xóa dòng.
+ */
+export const passwordResetCodes = pgTable('password_reset_codes', {
+  emailHmac: text('email_hmac').primaryKey(),
+  userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
+  codeHash: text('code_hash').notNull(),
+  attempts: integer('attempts').notNull().default(0),
+  expiresAt: timestamptz('expires_at').notNull(),
+});
+
+/**
+ * Lượt nhập mật khẩu ở bước xác nhận lại hoặc đổi mật khẩu (mỗi dòng một lượt còn trong cửa sổ 15 phút; đúng thì xóa các
+ * dòng của user). Quá `REAUTH_MAX_FAILURES` lượt thì tài khoản bị khóa tới khi lượt cũ nhất rời cửa sổ.
+ */
+export const reauthAttempts = pgTable(
+  'reauth_attempts',
+  {
+    id: id(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+  },
+  (t) => [index('reauth_attempts_user_id_created_at_idx').on(t.userId, t.createdAt)],
+);
 
 /**
  * Lần xác nhận lại đã cấp (Story 2.13): gắn user và session, hết hạn sau `REAUTH_TTL_SECONDS`, dùng một lần

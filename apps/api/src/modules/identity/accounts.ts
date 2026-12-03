@@ -1,11 +1,12 @@
 import { ErrorCode, PASSWORD_MAX, PASSWORD_MIN } from '@tickee/contracts';
+import { hashPassword as defaultHashPassword } from 'better-auth/crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import type { DbExecutor, Tx } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
 import { advisoryLock } from '../../platform/rate-limit/index.js';
 import type { Auth } from './auth.js';
 import { isInternalEmail, newInternalEmail } from './internal-email.js';
-import { accounts, users } from './schema.js';
+import { accounts, sessions, users } from './schema.js';
 
 /** `provider_id` của dòng `accounts` giữ mật khẩu (tên do Better Auth quy định). */
 const CREDENTIAL_PROVIDER = 'credential';
@@ -125,9 +126,8 @@ async function insertUser(
   return created.id;
 }
 
-/** Đặt (hoặc thay) mật khẩu của tài khoản; tạo dòng `accounts` `credential` nếu chưa có (tài khoản cũ đăng nhập bằng mã). */
-export async function setPassword(tx: Tx, auth: Auth, userId: string, password: string): Promise<void> {
-  const passwordHash = await hashPassword(auth, password);
+/** Ghi hash vào dòng `accounts` `credential` của user; tạo dòng nếu chưa có. */
+async function upsertCredential(tx: Tx, userId: string, passwordHash: string): Promise<void> {
   await tx
     .insert(accounts)
     .values({ userId, accountId: userId, providerId: CREDENTIAL_PROVIDER, password: passwordHash })
@@ -135,6 +135,26 @@ export async function setPassword(tx: Tx, auth: Auth, userId: string, password: 
       target: [accounts.providerId, accounts.accountId],
       set: { password: passwordHash, updatedAt: sql`now()` },
     });
+}
+
+/** Đặt (hoặc thay) mật khẩu của tài khoản; tạo dòng `accounts` `credential` nếu chưa có (tài khoản cũ đăng nhập bằng mã). */
+export async function setPassword(tx: Tx, auth: Auth, userId: string, password: string): Promise<void> {
+  await upsertCredential(tx, userId, await hashPassword(auth, password));
+}
+
+/**
+ * Như `setPassword` nhưng không cần dựng Better Auth: dùng đúng hàm băm mặc định của nó (`better-auth/crypto`, cùng hàm
+ * `auth.$context.password.hash` dùng khi không cấu hình `emailAndPassword.password.hash`; test khóa sự trùng này). Cho CLI
+ * `account:reset-password`, nơi không có cấu hình Better Auth.
+ */
+export async function setPasswordWithDefaultHash(tx: Tx, userId: string, password: string): Promise<void> {
+  assertPasswordLength(password);
+  await upsertCredential(tx, userId, await defaultHashPassword(password));
+}
+
+/** Hủy MỌI session của tài khoản (kèm các lần xác nhận lại gắn session đó, theo khóa ngoại `ON DELETE CASCADE`). */
+export async function revokeAllSessions(tx: Tx, userId: string): Promise<void> {
+  await tx.delete(sessions).where(eq(sessions.userId, userId));
 }
 
 /**

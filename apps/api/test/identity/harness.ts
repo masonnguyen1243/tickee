@@ -185,14 +185,10 @@ export async function signUpPhoneOnly(h: Harness): Promise<{ cookie: string; use
 }
 
 /**
- * Một lần xác nhận lại (Story 2.13) cho session `user.cookie`: xin mã qua email rồi nhập mã đó (xóa bộ đếm gửi OTP
- * trước, như `signIn`). Gọi tuần tự: hai lần xin mã email song song cho cùng tài khoản thì mã sau thay mã trước.
+ * Một lần xác nhận lại (Story 2.13) cho session `user.cookie`: nhập mật khẩu `TEST_PASSWORD` của tài khoản test.
  */
-export async function reauthToken(h: Harness, user: { cookie: string; email: string }): Promise<string> {
-  await h.db.orm.execute(sql`DELETE FROM otp_send_events`);
-  await h.http.post('/v1/identity/reauth/email-code').set('cookie', user.cookie).expect(200);
-  const code = h.email.lastCodeFor(user.email);
-  const res = await h.http.post('/v1/identity/reauth').set('cookie', user.cookie).send({ code });
+export async function reauthToken(h: Harness, user: { cookie: string; email?: string }): Promise<string> {
+  const res = await h.http.post('/v1/identity/reauth').set('cookie', user.cookie).send({ password: TEST_PASSWORD });
   if (res.status !== 200) throw new Error(`Xác nhận lại thất bại: ${res.status} ${res.text}`);
   return ReauthGrant.parse(res.body).reauthToken;
 }

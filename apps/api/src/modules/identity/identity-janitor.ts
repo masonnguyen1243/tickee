@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger, Module, type OnApplicationBootstrap } from '@nestjs/common';
-import { JobQueue, OTP_FAILURE_WINDOW_SECONDS } from '@tickee/contracts';
+import { JobQueue, OTP_FAILURE_WINDOW_SECONDS, REAUTH_LOCK_SECONDS } from '@tickee/contracts';
 import { lt, sql } from 'drizzle-orm';
 import type { PgBoss } from 'pg-boss';
 import { DATABASE, type Database } from '../../platform/db/index.js';
@@ -8,6 +8,8 @@ import {
   googleStartEvents,
   otpSendEvents,
   otpVerifyFailures,
+  passwordResetCodes,
+  reauthAttempts,
   reauthCodes,
   reauthGrants,
   registerAttempts,
@@ -28,8 +30,10 @@ export const PURGE_EXPIRED_CRON = '*/10 * * * *';
  * - verification hết hạn hơn 24 giờ (`identifier` chứa email dạng rõ; state OAuth `auth-state:*`) — verification vừa
  *   hết hạn được giữ để người dùng vẫn nhận `OTP_EXPIRED` (vì vậy không bỏ `verification.disableCleanup`);
  * - session hết hạn hơn 24 giờ (chứa IP, user agent);
- * - mã xác nhận lại qua email hết hạn hơn 24 giờ (mã vừa hết hạn được giữ để người dùng nhận `OTP_EXPIRED`) và lần xác
- *   nhận lại đã hết hạn (đã dùng hay chưa, không còn tiêu được).
+ * - mã đặt lại mật khẩu hết hạn hơn 24 giờ (mã vừa hết hạn được giữ để người dùng nhận `OTP_EXPIRED`);
+ * - lượt nhập mật khẩu ở bước xác nhận lại ra khỏi cửa sổ khóa 15 phút;
+ * - lần xác nhận lại đã hết hạn (đã dùng hay chưa, không còn tiêu được);
+ * - mã xác nhận lại qua email còn sót từ trước (bảng `reauth_codes` đã ngừng dùng).
  */
 export async function purgeExpired(db: Database): Promise<void> {
   await db.orm.delete(otpSendEvents).where(lt(otpSendEvents.createdAt, sql`now() - interval '1 hour'`));
@@ -41,6 +45,12 @@ export async function purgeExpired(db: Database): Promise<void> {
   await db.orm.delete(registerAttempts).where(lt(registerAttempts.createdAt, sql`now() - interval '1 hour'`));
   await db.orm.delete(verifications).where(lt(verifications.expiresAt, sql`now() - interval '24 hours'`));
   await db.orm.delete(sessions).where(lt(sessions.expiresAt, sql`now() - interval '24 hours'`));
+  await db.orm
+    .delete(passwordResetCodes)
+    .where(lt(passwordResetCodes.expiresAt, sql`now() - interval '24 hours'`));
+  await db.orm
+    .delete(reauthAttempts)
+    .where(lt(reauthAttempts.createdAt, sql`now() - make_interval(secs => ${REAUTH_LOCK_SECONDS})`));
   await db.orm.delete(reauthCodes).where(lt(reauthCodes.expiresAt, sql`now() - interval '24 hours'`));
   await db.orm.delete(reauthGrants).where(lt(reauthGrants.expiresAt, sql`now()`));
 }

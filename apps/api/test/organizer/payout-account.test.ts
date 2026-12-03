@@ -892,7 +892,7 @@ describe('xác nhận lại và email cảnh báo (Story 2.13-a)', () => {
     }
   });
 
-  it('thiếu xác nhận → 403 REAUTH_REQUIRED {method: email_otp} (kể cả id lạ), không đổi gì, không có job', async () => {
+  it('thiếu xác nhận → 403 REAUTH_REQUIRED {method: password} (kể cả id lạ), không đổi gì, không có job', async () => {
     const before = await overview();
     const auditCount = (await audits()).length;
     for (const res of [
@@ -903,7 +903,7 @@ describe('xác nhận lại và email cảnh báo (Story 2.13-a)', () => {
       await unlink(randomUUID(), { token: null }),
     ]) {
       const error = expectError(res, 403, 'REAUTH_REQUIRED');
-      expect(error.details).toEqual({ method: 'email_otp' });
+      expect(error.details).toEqual({ method: 'password' });
     }
     expect(await overview()).toEqual(before);
     expect((await audits()).length).toBe(auditCount);
@@ -983,7 +983,7 @@ describe('xác nhận lại và email cảnh báo (Story 2.13-a)', () => {
     for (const accountNumber of accountNumbers) expect(payloads).not.toContain(accountNumber);
   });
 
-  it('Owner BTC khác: thiếu xác nhận → REAUTH_REQUIRED {method: email_otp}; lần xác nhận của tài khoản khác không dùng được; của chính mình → hủy được', async () => {
+  it('Owner BTC khác: thiếu xác nhận → REAUTH_REQUIRED {method: password}; lần xác nhận của tài khoản khác không dùng được; của chính mình → hủy được', async () => {
     const otherOwner = await signUp(h);
     const org = (await h.http.post('/v1/orgs').set('cookie', otherOwner.cookie).send({ contactPhone: uniquePhone(), name: 'CLB khác' }).expect(201))
       .body.id as string;
@@ -1000,7 +1000,7 @@ describe('xác nhận lại và email cảnh báo (Story 2.13-a)', () => {
       return tracked(token ? req.set(REAUTH_HEADER, token) : req);
     };
     const error = expectError(await remove(), 403, 'REAUTH_REQUIRED');
-    expect(error.details).toEqual({ method: 'email_otp' });
+    expect(error.details).toEqual({ method: 'password' });
     // Lần xác nhận của Owner BTC khác (session khác) không dùng được ở đây.
     expectError(await remove(await reauthToken(h, owner)), 403, 'REAUTH_REQUIRED');
 
@@ -1286,7 +1286,7 @@ describe('đổi key Tingee (Story 2.13-b)', () => {
       for (const token of [null, 'khong-phai-token', used, expired, otherSession]) {
         for (const res of [await begin({ token }), await preview(OTHER, { token }), await replace(OTHER, otherVcb, { token })]) {
           const error = expectError(res, 403, 'REAUTH_REQUIRED');
-          expect(error.details).toEqual({ method: 'email_otp' });
+          expect(error.details).toEqual({ method: 'password' });
         }
       }
       expect(fake.requests).toHaveLength(0);

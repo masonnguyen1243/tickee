@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
+import { Password } from '@tickee/contracts';
+import { verifyPassword } from 'better-auth/crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TICKET_QR_KEY_MISSING_ALERT } from '../src/modules/ticketing/index.js';
 import { Database } from '../src/platform/db/index.js';
@@ -557,5 +559,120 @@ describe('CLI admin:grant / admin:revoke (tiến trình thật, role tickee_migr
     expect(output).toContain('42501');
     expect(await flagOf(user.id)).toBe(false);
     expect(await audits(user.id)).toEqual([]);
+  });
+});
+
+describe('CLI account:reset-password (tiến trình thật, role tickee_migrator)', () => {
+  let db: Database;
+
+  beforeAll(() => {
+    if (!existsSync(ADMIN_CLI)) throw new Error(`Thiếu ${ADMIN_CLI}: chạy build trước (pnpm turbo test tự làm)`);
+    db = new Database({ connectionString: databaseUrl(), max: 1 });
+  });
+  afterAll(async () => {
+    await db.close();
+  });
+
+  const cli = (
+    args: readonly string[],
+    env: Record<string, string> = { NODE_ENV: 'test', MIGRATION_DATABASE_URL: migrationDatabaseUrl() },
+  ) => run(env, ADMIN_CLI, ['reset-password', ...args]);
+
+  const phoneOf = (): string => `08${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
+
+  /** Tài khoản có số điện thoại; `withPassword` = đã có dòng credential, `sessions` = số session đang mở. */
+  async function createUser(options: { withPassword?: boolean; sessions?: number } = {}) {
+    const email = `cli-${randomUUID()}@vidu.vn`;
+    const phone = phoneOf();
+    const { rows } = await db.pool.query<{ id: string }>(
+      'INSERT INTO users (email, phone, name, email_verified) VALUES ($1, $2, $3, true) RETURNING id',
+      [email, phone, 'Người Dùng Cli'],
+    );
+    const id = rows[0]!.id;
+    if (options.withPassword) {
+      await db.pool.query(
+        `INSERT INTO accounts (user_id, account_id, provider_id, password) VALUES ($1::uuid, $1::text, 'credential', 'hash-cu')`,
+        [id],
+      );
+    }
+    for (let i = 0; i < (options.sessions ?? 0); i++) {
+      await db.pool.query(`INSERT INTO sessions (user_id, token, expires_at) VALUES ($1, $2, now() + interval '1 day')`, [
+        id,
+        `cli-${randomUUID()}`,
+      ]);
+    }
+    return { id, email, phone };
+  }
+
+  const passwordIn = (output: string): string => {
+    const match = output.match(/Mật khẩu tạm: (\S+)/);
+    if (!match) throw new Error(`Không thấy mật khẩu trong output: ${output}`);
+    return match[1]!;
+  };
+  const credentialOf = async (userId: string) =>
+    (await db.pool.query<{ password: string }>(`SELECT password FROM accounts WHERE user_id = $1 AND provider_id = 'credential'`, [userId])).rows[0]?.password;
+  const sessionCount = async (userId: string) =>
+    (await db.pool.query('SELECT 1 FROM sessions WHERE user_id = $1', [userId])).rows.length;
+  const audits = async (targetId: string) =>
+    (
+      await db.pool.query<{ action: string; actor_user_id: string; organization_id: string | null; changed_fields: string[]; row: string }>(
+        `SELECT action, actor_user_id, organization_id, changed_fields, audit_events::text AS row FROM audit_events WHERE target_id = $1 AND action = 'account.password_reset'`,
+        [targetId],
+      )
+    ).rows;
+
+  it('số có tài khoản (đã có mật khẩu, nhiều phiên): in mật khẩu tạm hợp lệ, đặt đúng mật khẩu đó, hủy mọi phiên, audit không chứa mật khẩu', async () => {
+    const operator = await createUser();
+    const target = await createUser({ withPassword: true, sessions: 2 });
+    const res = await cli([target.phone, '--by', operator.email]);
+    expect(res.code, res.output).toBe(0);
+    const password = passwordIn(res.output);
+    expect(Password.safeParse(password).success).toBe(true);
+    expect(await verifyPassword({ hash: (await credentialOf(target.id))!, password })).toBe(true);
+    expect(await sessionCount(target.id)).toBe(0);
+    const rows = await audits(target.id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ actor_user_id: operator.id, organization_id: null, changed_fields: ['password'] });
+    expect(rows[0]!.row).not.toContain(password);
+    // Người vận hành không bị đụng tới.
+    expect(await credentialOf(operator.id)).toBeUndefined();
+  });
+
+  it('tài khoản cũ chưa có dòng credential: tạo dòng mới; mỗi lần chạy sinh mật khẩu khác nhau; số viết +84 vẫn khớp', async () => {
+    const operator = await createUser();
+    const target = await createUser();
+    expect(await credentialOf(target.id)).toBeUndefined();
+    const first = passwordIn((await cli([target.phone, '--by', operator.email])).output);
+    expect(await verifyPassword({ hash: (await credentialOf(target.id))!, password: first })).toBe(true);
+    const second = passwordIn((await cli([`+84${target.phone.slice(1)}`, '--by', operator.email])).output);
+    expect(second).not.toBe(first);
+    expect(await verifyPassword({ hash: (await credentialOf(target.id))!, password: second })).toBe(true);
+    expect(await audits(target.id)).toHaveLength(2);
+  });
+
+  it.each([
+    ['số không tồn tại', (u: { email: string }) => [phoneOf(), '--by', u.email]],
+    ['--by không tồn tại', (u: { email: string; phone: string }) => [u.phone, '--by', `khong-co-${randomUUID()}@vidu.vn`]],
+    ['thiếu --by', (u: { phone: string }) => [u.phone]],
+    ['thiếu số', (u: { email: string }) => ['--by', u.email]],
+    ['số sai dạng', (u: { email: string }) => ['12345', '--by', u.email]],
+  ])('%s → thoát ≠ 0, không đổi gì, không audit, không in mật khẩu', async (_name, argsOf) => {
+    const user = await createUser({ withPassword: true, sessions: 1 });
+    const before = await credentialOf(user.id);
+    const { code, output } = await cli(argsOf(user));
+    expect(code, output).not.toBe(0);
+    expect(output).not.toContain('Mật khẩu tạm:');
+    expect(await credentialOf(user.id)).toBe(before);
+    expect(await sessionCount(user.id)).toBe(1);
+    expect(await audits(user.id)).toEqual([]);
+  });
+
+  it('chạy bằng DATABASE_URL của tickee_app hoặc thiếu MIGRATION_DATABASE_URL → thoát ≠ 0, không đổi gì', async () => {
+    const user = await createUser({ withPassword: true });
+    const before = await credentialOf(user.id);
+    const missing = await cli([user.phone, '--by', user.email], { NODE_ENV: 'test' });
+    expect(missing.code).not.toBe(0);
+    expect(missing.output).toContain('MIGRATION_DATABASE_URL');
+    expect(await credentialOf(user.id)).toBe(before);
   });
 });

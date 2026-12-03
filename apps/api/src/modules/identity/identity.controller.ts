@@ -1,11 +1,15 @@
 import { Body, Controller, Get, HttpCode, Inject, Post, Req, Res } from '@nestjs/common';
 import { AllowAnonymous } from '@thallesp/nestjs-better-auth';
 import {
+  ChangePasswordRequest,
+  PasswordResetConfirmRequest,
+  PasswordResetRequest,
   SendOtpRequest,
   SignInRequest,
   type SignInResponse,
   VerifyOtpRequest,
   type Me,
+  type PasswordResetResponse,
   type SendOtpResponse,
   type VerifyOtpResponse,
 } from '@tickee/contracts';
@@ -15,12 +19,16 @@ import { clientIp, parseRequest } from '../../platform/http/index.js';
 import { ConsentExempt } from './consent.guard.js';
 import { forwardSetCookies } from './cookies.js';
 import { IdentityService } from './identity.service.js';
+import { PasswordService } from './password-reset.js';
 import type { RequestWithSession } from './session.guard.js';
 
 /** Endpoint Tài khoản của web, dưới `/v1/identity`. */
 @Controller('identity')
 export class IdentityController {
-  constructor(@Inject(IdentityService) private readonly identity: IdentityService) {}
+  constructor(
+    @Inject(IdentityService) private readonly identity: IdentityService,
+    @Inject(PasswordService) private readonly passwords: PasswordService,
+  ) {}
 
   /** Gửi mã OTP 6 số qua email. */
   @Post('otp')
@@ -64,6 +72,32 @@ export class IdentityController {
     );
     forwardSetCookies(headers, res);
     return { consentRequired };
+  }
+
+  /** Quên mật khẩu: gửi mã 6 số tới email (nếu có tài khoản); luôn trả cùng một phản hồi. */
+  @Post('password-reset')
+  @HttpCode(200)
+  @AllowAnonymous()
+  requestPasswordReset(@Body() body: unknown, @Req() req: RequestWithSession): Promise<PasswordResetResponse> {
+    const { email } = parseRequest(PasswordResetRequest, body);
+    return this.passwords.request(email, clientIp(req));
+  }
+
+  /** Nhập mã và mật khẩu mới: đặt mật khẩu, hủy mọi session, không tự đăng nhập. */
+  @Post('password-reset/confirm')
+  @HttpCode(204)
+  @AllowAnonymous()
+  async confirmPasswordReset(@Body() body: unknown): Promise<void> {
+    const { email, code, newPassword } = parseRequest(PasswordResetConfirmRequest, body);
+    await this.passwords.confirm(email, code, newPassword);
+  }
+
+  /** Đổi mật khẩu khi đã đăng nhập; hủy các session khác. */
+  @Post('password')
+  @HttpCode(204)
+  async changePassword(@Body() body: unknown, @Req() req: RequestWithSession): Promise<void> {
+    const { currentPassword, newPassword } = parseRequest(ChangePasswordRequest, body);
+    await this.passwords.change(req.session!, currentPassword, newPassword);
   }
 
   @Get('me')

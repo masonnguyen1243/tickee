@@ -27,7 +27,8 @@
     "google:fake": "tsc -p test/google-fake/tsconfig.json && node --env-file-if-exists=../../.env node_modules/.cache/google-fake/test/google-fake/main.js",
     "e2e:stack": "tsc -p test/e2e-stack/tsconfig.json && node node_modules/.cache/e2e-stack/test/e2e-stack/main.js",
     "admin:grant": "node --env-file-if-exists=../../.env dist/roles/admin-cli.js grant",
-    "admin:revoke": "node --env-file-if-exists=../../.env dist/roles/admin-cli.js revoke"
+    "admin:revoke": "node --env-file-if-exists=../../.env dist/roles/admin-cli.js revoke",
+    "account:reset-password": "node --env-file-if-exists=../../.env dist/roles/admin-cli.js reset-password"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1158.0",

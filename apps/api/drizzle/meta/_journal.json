@@ -372,6 +372,13 @@
       "when": 1796270150348,
       "tag": "0052_register_attempts",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1796271451851,
+      "tag": "0053_password_reset",
+      "breakpoints": true
     }
   ]
 }

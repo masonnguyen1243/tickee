@@ -514,7 +514,7 @@ describe('chuyển quyền Owner', () => {
 
     const missing = await transfer(admin.memberId);
     expectError(missing, 403, 'REAUTH_REQUIRED');
-    expect(errorOf(missing).details).toEqual({ method: 'email_otp' });
+    expect(errorOf(missing).details).toEqual({ method: 'password' });
 
     const used = await reauthToken(h, owner);
     await h.db.pool.query('UPDATE reauth_grants SET used_at = now() WHERE token_hash = $1', [

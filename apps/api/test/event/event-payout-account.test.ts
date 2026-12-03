@@ -156,7 +156,7 @@ describe('PUT payout-account của Sự kiện', () => {
 
   it('thiếu xác nhận lại → 403 REAUTH_REQUIRED, không đổi gì', async () => {
     const error = errorOf(await put({ payoutAccountId: accountB }, { token: null }), 403, 'REAUTH_REQUIRED');
-    expect(error.details).toEqual({ method: 'email_otp' });
+    expect(error.details).toEqual({ method: 'password' });
     errorOf(await put({ payoutAccountId: accountB }, { token: 'khong-phai-token' }), 403, 'REAUTH_REQUIRED');
     expect(await storedAccount()).toBeNull();
     expect(await jobs()).toEqual([]);

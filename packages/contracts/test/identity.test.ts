@@ -52,16 +52,29 @@ describe('xác nhận lại (Story 2.13)', () => {
     expect(ErrorCode.REAUTH_REQUIRED).toBe('REAUTH_REQUIRED');
   });
 
-  it('ReauthRequest: mã email đúng 6 chữ số', () => {
-    expect(identity.ReauthRequest.parse({ code: '012345' })).toEqual({ code: '012345' });
-    for (const code of ['12345', '1234567', 'ABCDE-FGH23', 'ABCDEFGH23', 123456]) {
-      expect(identity.ReauthRequest.safeParse({ code }).success, String(code)).toBe(false);
+  it('ReauthRequest: mật khẩu không rỗng, không quá dài, không áp quy tắc mật khẩu mới', () => {
+    expect(identity.ReauthRequest.parse({ password: 'matkhaucu' })).toEqual({ password: 'matkhaucu' });
+    for (const password of ['', 'a'.repeat(identity.PASSWORD_MAX + 1), 123456, undefined]) {
+      expect(identity.ReauthRequest.safeParse({ password }).success, String(password)).toBe(false);
     }
   });
 
-  it('ReauthRequiredDetails: method chỉ là email_otp', () => {
-    expect(identity.ReauthRequiredDetails.parse({ method: 'email_otp' })).toEqual({ method: 'email_otp' });
+  it('ReauthRequiredDetails: method là password (email_otp chỉ để web cũ còn đọc được)', () => {
+    expect(identity.ReauthRequiredDetails.parse({ method: 'password' })).toEqual({ method: 'password' });
     expect(identity.ReauthRequiredDetails.safeParse({ method: 'khac' }).success).toBe(false);
+  });
+
+  it('đặt lại và đổi mật khẩu: mật khẩu mới phải đạt Password, mã 6 số', () => {
+    const ok = { email: ' A@Vidu.vn ', code: '012345', newPassword: 'Matkhau@123' };
+    expect(identity.PasswordResetConfirmRequest.parse(ok).email).toBe('a@vidu.vn');
+    for (const bad of [{ code: '12345' }, { newPassword: 'yeu' }, { newPassword: 'matkhau@123' }]) {
+      expect(identity.PasswordResetConfirmRequest.safeParse({ ...ok, ...bad }).success, JSON.stringify(bad)).toBe(false);
+    }
+    expect(identity.PasswordResetRequest.safeParse({ email: 'khong-phai-email' }).success).toBe(false);
+    expect(identity.ChangePasswordRequest.safeParse({ currentPassword: 'cu', newPassword: 'Matkhau@123' }).success).toBe(true);
+    expect(identity.ChangePasswordRequest.safeParse({ currentPassword: '', newPassword: 'Matkhau@123' }).success).toBe(false);
+    expect(identity.ChangePasswordRequest.safeParse({ currentPassword: 'cu', newPassword: 'yeu' }).success).toBe(false);
+    expect(ErrorCode.REAUTH_LOCKED).toBe('REAUTH_LOCKED');
   });
 
   it('ReauthGrant: token và hạn ISO 8601', () => {
