@@ -12,6 +12,7 @@ import {
 import { sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { uniquePhone } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import {
   buyerInput,
@@ -253,6 +254,9 @@ describe('GET /v1/orgs/:orgId/events/:eventId/checkers', () => {
     const third = await checkerOf(sale);
     await h.db.orm.execute(sql`UPDATE users SET name = '  Trần Thị Bình  ' WHERE id = ${second.userId}`);
     await h.db.orm.execute(sql`UPDATE users SET name = '   ' WHERE id = ${third.userId}`);
+    // Số đăng nhập có trong danh sách (hiện thay email khi CTV không có email).
+    const secondPhone = uniquePhone();
+    await h.db.orm.execute(sql`UPDATE users SET phone = ${secondPhone} WHERE id = ${second.userId}`);
     // Tài khoản không còn: `checkers.user_id` không có FK tới `users`.
     const ghostId = randomUUID();
     await h.db.orm.execute(
@@ -270,10 +274,11 @@ describe('GET /v1/orgs/:orgId/events/:eventId/checkers', () => {
     );
     expect(checkers.map((c) => c.id)).toEqual(rows.map((r) => r.id));
     expect(checkers.slice(0, 3).map((c) => c.id)).toEqual(ids);
-    const active = (i: number, name: string | null, email: string | null) => ({
+    const active = (i: number, name: string | null, email: string | null, phone: string | null = null) => ({
       id: rows[i]!.id,
       name,
       email,
+      phone,
       acceptedAt: toEventIso(rows[i]!.created_at),
       status: 'active',
       revokedAt: null,
@@ -283,11 +288,12 @@ describe('GET /v1/orgs/:orgId/events/:eventId/checkers', () => {
         id: ids[0],
         name: null,
         email: first.email,
+        phone: null,
         acceptedAt: toEventIso(rows[0]!.created_at),
         status: 'revoked',
         revokedAt: toEventIso(rows[0]!.revoked_at!),
       },
-      active(1, 'Trần Thị Bình', second.email),
+      active(1, 'Trần Thị Bình', second.email, secondPhone),
       active(2, null, third.email),
       active(3, null, null),
     ]);

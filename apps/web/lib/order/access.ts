@@ -1,8 +1,8 @@
 import { ORDER_ACCESS_TOKEN_PATTERN, ORDER_CODE_PATTERN } from '@tickee/contracts';
 
 /*
- * Mã truy cập Đơn ở trình duyệt (mua vé không đăng nhập). Trang Đơn nhận mã từ link (`/orders/:code?k=…`) hoặc từ lần
- * tạo Đơn vừa xong, ghi vào đây; các hàm gọi api của Đơn (`lib/order/api.ts`) đọc lại để đi đường không cần đăng nhập.
+ * Mã truy cập Đơn ở trình duyệt (người mua không đăng nhập). Trang Đơn nhận mã từ link (`/orders/:code?k=…`) hoặc từ lần
+ * tạo Đơn vừa xong, ghi vào đây; các hàm gọi api của Đơn (`lib/order/api.ts`) đọc lại: đây là cách duy nhất để đọc Đơn.
  * Giữ trong bộ nhớ của tab và `localStorage` (vài Đơn gần nhất) để tải lại trang, quay về từ trang thanh toán hay bấm
  * "Gửi Đơn" lần nữa khi còn Đơn chờ vẫn mở được Đơn. Chỉ có mã Đơn và mã truy cập, không có thông tin Người mua.
  */
@@ -55,7 +55,7 @@ export function rememberOrderAccess(code: string, token: string | null | undefin
   }
 }
 
-/** Quên mã truy cập của Đơn `code` (api báo mã không dùng được): lần mở sau đọc Đơn bằng phiên đăng nhập. */
+/** Quên mã truy cập của Đơn `code` (api báo mã không dùng được): lần mở sau không có mã, Trang Đơn hướng về link trong email. */
 export function forgetOrderAccess(code: string): void {
   load();
   if (!memory.delete(code) || typeof window === 'undefined') return;
@@ -66,7 +66,7 @@ export function forgetOrderAccess(code: string): void {
   }
 }
 
-/** Mã truy cập đã nhớ của Đơn `code`; không có → `null` (Đơn đọc bằng phiên đăng nhập). */
+/** Mã truy cập đã nhớ của Đơn `code`; không có → `null`. */
 export function orderAccessOf(code: string): string | null {
   load();
   return memory.get(code) ?? null;

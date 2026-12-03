@@ -369,6 +369,8 @@ test('đăng nhập bằng tài khoản khác trong cùng tab (không đăng xu�
   await page.waitForURL('**/chinh-sach-du-lieu');
 
   await page.getByRole('button', { name: `Tài khoản: ${OTHER_EMAIL}` }).click();
-  await expect(page.getByRole('menuitem', { name: 'Tạo BTC' })).toBeVisible();
+  // Chưa thuộc BTC nào: không có "Dashboard BTC" của người trước, và không có mục tạo BTC.
+  await expect(page.getByRole('menuitem', { name: 'Đổi mật khẩu' })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: 'Dashboard BTC' })).toHaveCount(0);
+  await expect(page.getByRole('menuitem', { name: /Tạo BTC/ })).toHaveCount(0);
 });

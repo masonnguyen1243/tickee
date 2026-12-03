@@ -235,10 +235,8 @@ export const ErrorCode = {
    */
   SHARED_TICKET_NOT_FOUND: 'SHARED_TICKET_NOT_FOUND',
   /**
-   * Không tìm thấy Vé của chính Người mua (cùng lỗi để không lộ Vé nào có thật). Tạo lại link chia sẻ (Story 3.8): id sai
-   * dạng, không tồn tại, Vé của người khác, Vé đã hủy, Sự kiện đã hủy, hoặc đã quá `effective_end_at`. Chi tiết Vé
-   * (`GET /v1/me/tickets/:ticketId`, Story 3.9): chỉ id sai dạng, không tồn tại hoặc Vé của người khác (Vé đã hủy hay đã
-   * sang lịch sử vẫn trả `200`, không có QR).
+   * Không tìm thấy Vé của chính Người mua (cùng lỗi để không lộ Vé nào có thật). (Đường tạo lại link chia sẻ và chi tiết Vé
+   * theo tài khoản đã bỏ cùng phần Người mua đăng nhập.)
    */
   TICKET_NOT_FOUND: 'TICKET_NOT_FOUND',
   /**

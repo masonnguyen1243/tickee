@@ -65,7 +65,7 @@ export class OrdersController {
     return this.orders.byAccessToken(code, token);
   }
 
-  /** `GET /v1/orders/:code/live?k=`: stream SSE của Đơn theo mã truy cập (như `GET /v1/me/orders/:code/live`). */
+  /** `GET /v1/orders/:code/live?k=`: stream SSE của Đơn theo mã truy cập. */
   @Get('orders/:code/live')
   @Public()
   async accessLive(

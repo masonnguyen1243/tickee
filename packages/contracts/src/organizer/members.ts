@@ -37,8 +37,11 @@ export const OrganizationMember = z.object({
   id: z.uuid(),
   userId: z.uuid(),
   role: roleSchema,
+  /** Email thật; rỗng với tài khoản đăng ký chỉ bằng số điện thoại. */
   email: z.string(),
-  /** Tên hiển thị (Google); rỗng với tài khoản đăng nhập OTP. */
+  /** Số điện thoại đăng nhập; `null` với tài khoản cũ chưa có số. Hiện thay email khi không có email. */
+  phone: z.string().nullable(),
+  /** Tên hiển thị; có thể rỗng với tài khoản cũ. */
   name: z.string(),
   joinedAt: z.iso.datetime(),
 });
@@ -58,8 +61,12 @@ export type MemberList = z.infer<typeof MemberList>;
 export const InvitationTokenRequest = z.object({ token: z.string().min(1).max(256) });
 export type InvitationTokenRequest = z.input<typeof InvitationTokenRequest>;
 
-/** `POST /v1/org-invitations/preview` (công khai): lời mời còn dùng được thì trả tên BTC. */
-export const InvitationPreview = z.object({ organizationName: z.string() });
+/**
+ * `POST /v1/org-invitations/preview` (công khai): lời mời còn dùng được thì trả tên BTC và email của lời mời đã che
+ * (vd. `a***@vidu.vn`, cùng dạng với `InvitationEmailMismatchDetails`) để trang tạo tài khoản cho biết email nào sẽ gắn
+ * vào tài khoản mới.
+ */
+export const InvitationPreview = z.object({ organizationName: z.string(), maskedEmail: z.string() });
 export type InvitationPreview = z.infer<typeof InvitationPreview>;
 
 /** `POST /v1/org-invitations/accept`: tài khoản đang đăng nhập đã là Admin của BTC. Nhận lại lần nữa vẫn trả kết quả này. */

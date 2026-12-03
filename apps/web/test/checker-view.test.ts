@@ -34,6 +34,7 @@ const checker = (overrides: Partial<CheckerListItem> = {}): CheckerListItem => (
   id: '019a3b2c-0d00-7abc-8def-000000000001',
   name: 'Trần Thị Bình',
   email: 'binh@vidu.vn',
+  phone: '0901234567',
   acceptedAt: '2026-11-22T10:04:00+07:00',
   status: 'active',
   revokedAt: null,
@@ -51,7 +52,7 @@ describe('checkerRowView', () => {
   it('CTV active có tên: tên, email ở dòng phụ, "Nhận lúc" giờ Việt Nam, "Đang hoạt động" success, "Thu hồi" bấm được', () => {
     expect(checkerRowView(checker(), OPEN)).toEqual({
       label: 'Trần Thị Bình',
-      email: 'binh@vidu.vn',
+      contact: 'binh@vidu.vn',
       accepted: 'Nhận lúc 10:04 22/11/2026',
       badge: { label: 'Đang hoạt động', tone: 'success' },
       action: 'revoke',
@@ -69,14 +70,23 @@ describe('checkerRowView', () => {
   it('không có tên (tài khoản OTP): dòng chính là email, không lặp email ở dòng phụ', () => {
     const view = checkerRowView(checker({ name: null }), OPEN);
     expect(view.label).toBe('binh@vidu.vn');
-    expect(view.email).toBeNull();
+    expect(view.contact).toBeNull();
+  });
+
+  it('không có email: tên ở dòng chính, số điện thoại ở dòng phụ; không tên không email: số điện thoại ở dòng chính', () => {
+    const named = checkerRowView(checker({ email: null }), OPEN);
+    expect(named.label).toBe('Trần Thị Bình');
+    expect(named.contact).toBe('0901234567');
+    const bare = checkerRowView(checker({ name: null, email: null }), OPEN);
+    expect(bare.label).toBe('0901234567');
+    expect(bare.contact).toBeNull();
   });
 
   it('tài khoản không còn: "Tài khoản đã xóa", không email', () => {
-    const view = checkerRowView(checker({ name: null, email: null }), OPEN);
+    const view = checkerRowView(checker({ name: null, email: null, phone: null }), OPEN);
     expect(view.label).toBe(DELETED_ACCOUNT);
     expect(DELETED_ACCOUNT).toBe('Tài khoản đã xóa');
-    expect(view.email).toBeNull();
+    expect(view.contact).toBeNull();
   });
 
   it('CTV đã thu hồi: "Đã thu hồi" neutral, "Khôi phục"; Sự kiện đã kết thúc → tắt kèm lý do', () => {
@@ -113,10 +123,11 @@ describe('checkerRowView', () => {
 });
 
 describe('checkerName và checkerDialogView', () => {
-  it('tên gọi: tên, không có thì email, tài khoản không còn thì "CTV này"', () => {
+  it('tên gọi: tên, không có thì email, rồi số điện thoại, tài khoản không còn thì "CTV này"', () => {
     expect(checkerName(checker())).toBe('Trần Thị Bình');
     expect(checkerName(checker({ name: null }))).toBe('binh@vidu.vn');
-    expect(checkerName(checker({ name: null, email: null }))).toBe('CTV này');
+    expect(checkerName(checker({ name: null, email: null }))).toBe('0901234567');
+    expect(checkerName(checker({ name: null, email: null, phone: null }))).toBe('CTV này');
   });
 
   it('thu hồi: tiêu đề, hậu quả, nút destructive "Thu hồi", toast', () => {

@@ -121,6 +121,7 @@ export class MembersService {
         userId: m.userId,
         role: m.role,
         email: contacts.get(m.userId)?.email ?? '',
+        phone: contacts.get(m.userId)?.phone ?? null,
         name: contacts.get(m.userId)?.name ?? '',
         joinedAt: m.createdAt.toISOString(),
       })),
@@ -262,11 +263,12 @@ export class MembersService {
     });
   }
 
-  /** Xem trước lời mời (route công khai): còn dùng được thì trả tên BTC, không thì lỗi nêu lý do. */
+  /** Xem trước lời mời (route công khai): còn dùng được thì trả tên BTC và email lời mời đã che, không thì lỗi nêu lý do. */
   async preview(token: string): Promise<InvitationPreview> {
     const [row] = await this.db.orm
       .select({
         organizationName: organizations.name,
+        email: inv.email,
         acceptedAt: inv.acceptedAt,
         revokedAt: inv.revokedAt,
         expired: sql<boolean>`${inv.expiresAt} <= now()`,
@@ -277,7 +279,7 @@ export class MembersService {
     if (!row || row.revokedAt) throw invitationInvalid();
     if (row.acceptedAt) throw invitationUsed();
     if (row.expired) throw invitationExpired();
-    return { organizationName: row.organizationName };
+    return { organizationName: row.organizationName, maskedEmail: maskEmail(row.email) };
   }
 
   /**

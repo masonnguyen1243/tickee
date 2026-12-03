@@ -275,7 +275,7 @@ const PAGES_WITH_HEADER: { name: string; path: string; signedIn: boolean; before
     before: (page) => page.getByRole('link', { name: 'Đăng nhập' }),
   },
   { name: 'đăng nhập', path: '/dang-nhap', signedIn: false, before: wordmark },
-  { name: 'tạo BTC', path: '/tao-btc', signedIn: true, before: accountButton },
+  { name: 'chính sách dữ liệu', path: '/chinh-sach-du-lieu', signedIn: true, before: accountButton },
   { name: 'dashboard BTC', path: `/btc/${ORG_ID}`, signedIn: true, before: accountButton },
   { name: 'trang 404', path: '/khong-co-trang-nay', signedIn: false, before: wordmark },
 ];

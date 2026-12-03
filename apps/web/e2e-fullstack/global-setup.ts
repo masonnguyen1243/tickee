@@ -1,12 +1,11 @@
 import { request, type APIResponse } from '@playwright/test';
-import type { EventDetail, Membership, TicketTypeDetail, VerifyOtpResponse } from '@tickee/contracts';
+import type { EventDetail, Membership, SignInResponse, TicketTypeDetail } from '@tickee/contracts';
 
-import { API_ORIGIN, ORGANIZER_EMAIL, saveTestEvent, type TestEvent } from './env';
-import { Mailbox } from './mailpit';
+import { API_ORIGIN, ORGANIZER_EMAIL, ORGANIZER_PASSWORD, saveTestEvent, type TestEvent } from './env';
 
 /*
  * Chạy sau khi stack và web đã lên (Playwright dựng `webServer` trước global setup). BTC demo của `db:seed` tạo Sự kiện
- * có phí qua API thật, đúng các bước của BTC: đăng nhập OTP (mã đọc ở Mailpit), tạo Sự kiện nháp, đặt chính sách hoàn
+ * có phí qua API thật, đúng các bước của BTC: đăng nhập bằng email và mật khẩu demo của seed, tạo Sự kiện nháp, đặt chính sách hoàn
  * vé, thêm Hạng vé có phí, rồi "Mở bán". Không tạo gì bằng SQL. DB `tickee_e2e` tạo lại mỗi lượt nên mọi tên cố định.
  */
 
@@ -29,14 +28,11 @@ function vnIso(time: number): string {
 export default async function globalSetup(): Promise<void> {
   const api = await request.newContext({ baseURL: API_ORIGIN });
   try {
-    const mailbox = await Mailbox.open(ORGANIZER_EMAIL);
-    await body(await api.post('/v1/identity/otp', { data: { email: ORGANIZER_EMAIL } }), 'Gửi mã OTP cho BTC demo');
-    const otp = await mailbox.otp();
-    const verified = await body<VerifyOtpResponse>(
-      await api.post('/v1/identity/otp/verify', { data: { email: ORGANIZER_EMAIL, otp } }),
-      'Xác minh mã OTP của BTC demo',
+    const signedIn = await body<SignInResponse>(
+      await api.post('/v1/identity/sign-in', { data: { identifier: ORGANIZER_EMAIL, password: ORGANIZER_PASSWORD } }),
+      'Đăng nhập BTC demo',
     );
-    if (verified.consentRequired) throw new Error('BTC demo chưa đồng ý NĐ 13: db:seed của stack không chạy?');
+    if (signedIn.consentRequired) throw new Error('BTC demo chưa đồng ý NĐ 13: db:seed của stack không chạy?');
 
     const memberships = await body<Membership[]>(await api.get('/v1/me/memberships'), 'Đọc BTC của BTC demo');
     const organization = memberships.find((m) => m.name === DEMO_ORGANIZATION_NAME && m.role === 'owner');

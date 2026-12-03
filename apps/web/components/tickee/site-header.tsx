@@ -6,7 +6,7 @@ import { ThemeToggle } from './theme-toggle';
 import { Wordmark } from './wordmark';
 
 /**
- * Header dùng chung (trang công khai, `/tao-btc`, nội dung dashboard): wordmark về trang chủ, menu tài khoản và nút
+ * Header dùng chung (trang công khai, `/btc`, nội dung dashboard): wordmark về trang chủ, menu tài khoản và nút
  * chuyển giao diện (cả khách cũng thấy). Nút nằm sát mép phải để không xê dịch khi menu tài khoản tải xong và đổi rộng.
  */
 export function SiteHeader() {

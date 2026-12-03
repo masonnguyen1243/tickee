@@ -1,12 +1,13 @@
 'use client';
 
-import { skipToken, useMutation, useQuery } from '@tanstack/react-query';
-import { CHECKER_INVITE_PATH, checkinScanPath, ErrorCode } from '@tickee/contracts';
+import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { CHECKER_INVITE_PATH, checkinScanPath, ErrorCode, type RegisterInvitedResponse } from '@tickee/contracts';
 import { Link2Off, ScanLine, UserRoundX, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 
+import { InvitedRegisterForm } from '@/components/tickee/invited-register-form';
 import { StatusBanner } from '@/components/tickee/status-banner';
 import { Button } from '@/components/ui/button';
 import { messageOf } from '@/lib/api/message-of';
@@ -85,13 +86,18 @@ function useCheckerInviteToken(): string | null | undefined {
 
 /**
  * Nhận lời mời CTV soát vé (FR-26, UX-DR27, UX-DR33). Xem trước công khai: tên Sự kiện, tên BTC, "Nhận soát vé". Chưa
- * đăng nhập → nút sang đăng nhập (quay lại đây, bấm "Nhận soát vé" lần nữa); đã đăng nhập → gọi accept → Màn quét.
+ * đăng nhập → "Đăng nhập" (quay lại đây, bấm "Nhận soát vé") hoặc "Tạo tài khoản" (form, xong thì vào thẳng Màn quét); đã đăng nhập → gọi accept → Màn quét.
  * Người đã quét được Sự kiện (CTV `active`, Owner/Admin) được xem trước trả `scanEventId` → vào thẳng Màn quét, không
  * gọi accept. Token bị bỏ khỏi tab khi nhận xong, khi vào thẳng Màn quét, khi link hỏng và khi CTV đã bị thu hồi.
  */
 export function CheckerInviteAcceptance() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const token = useCheckerInviteToken();
+  // Chưa đăng nhập: chọn "Đăng nhập" hoặc "Tạo tài khoản" (form). `registered`: đã tạo xong, đang vào Màn quét.
+  const [creating, setCreating] = useState(false);
+  const [registered, setRegistered] = useState(false);
+  const [registerError, setRegisterError] = useState<unknown>(null);
 
   const me = useQuery({ queryKey: ME_QUERY_KEY, queryFn: ({ signal }) => fetchMe(signal) });
   const preview = useQuery({
@@ -129,14 +135,34 @@ export function CheckerInviteAcceptance() {
     router.replace(checkinScanPath(scanEventId));
   }, [scanEventId, router]);
 
+  const onRegisterFailure = (error: unknown) => {
+    // Link hết hạn hay đã thu hồi giữa chừng: bỏ token khỏi tab như các đường nhận khác.
+    if (hasErrorCode(error, ErrorCode.CHECKER_INVITE_INVALID)) forgetCheckerInviteToken();
+    setRegisterError(error);
+  };
+
+  const onRegistered = async (result: RegisterInvitedResponse) => {
+    if (!('eventId' in result)) return;
+    setRegistered(true);
+    forgetCheckerInviteToken();
+    // Phiên mới: tải lại `me` cho Màn quét.
+    await queryClient.resetQueries({ queryKey: ME_QUERY_KEY });
+    router.replace(checkinScanPath(result.eventId));
+  };
+
   const previewInvalid = hasErrorCode(preview.error, ErrorCode.CHECKER_INVITE_INVALID);
   useEffect(() => {
     if (previewInvalid) forgetCheckerInviteToken();
   }, [previewInvalid]);
 
-  if (token === undefined) return <Loading />;
+  if (token === undefined || registered) return <Loading />;
 
-  if (token === null || previewInvalid || hasErrorCode(accept.error, ErrorCode.CHECKER_INVITE_INVALID)) {
+  if (
+    token === null ||
+    previewInvalid ||
+    hasErrorCode(accept.error, ErrorCode.CHECKER_INVITE_INVALID) ||
+    hasErrorCode(registerError, ErrorCode.CHECKER_INVITE_INVALID)
+  ) {
     return <Screen icon={Link2Off} title={INVALID_TITLE} description={INVALID_DESCRIPTION} />;
   }
 
@@ -181,11 +207,29 @@ export function CheckerInviteAcceptance() {
   const organizer = <p data-slot="checker-invite-organization">BTC: {organizationName}</p>;
 
   if (signedOut || !me.data) {
+    if (creating) {
+      return (
+        <Screen icon={ScanLine} title={title} description={organizer}>
+          <InvitedRegisterForm
+            mode={{ kind: 'checker', token }}
+            returnTo={CHECKER_INVITE_PATH}
+            onRegistered={onRegistered}
+            onFailure={onRegisterFailure}
+            onCancel={() => setCreating(false)}
+          />
+        </Screen>
+      );
+    }
     return (
       <Screen icon={ScanLine} title={title} description={organizer}>
-        <Button asChild className="w-full sm:w-auto sm:self-start">
-          <Link href={LOGIN_TO_ACCEPT}>Nhận soát vé</Link>
-        </Button>
+        <div className="flex flex-col gap-stack sm:flex-row">
+          <Button asChild className="w-full sm:w-auto">
+            <Link href={LOGIN_TO_ACCEPT}>Đăng nhập</Link>
+          </Button>
+          <Button type="button" variant="secondary" className="w-full sm:w-auto" onClick={() => setCreating(true)}>
+            Tạo tài khoản
+          </Button>
+        </div>
       </Screen>
     );
   }

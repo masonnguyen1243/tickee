@@ -162,7 +162,7 @@ và nêu tên biến thiếu.
   - `TINGEE_CREDENTIAL_KEYS`: api không giải mã được Secret Token Tingee đã lưu (`SecretBoxError`). Đơn có phí báo "Chưa
     tạo được link thanh toán", IPN của BTC đó trả 500, trang Tài khoản nhận tiền không đọc được danh sách tài khoản.
   - `TICKET_QR_KEYS`: Mã QR của Vé đã phát (trong email, ảnh chụp) không còn khớp chữ ký; link chia sẻ đang hiện trên
-    Trang Đơn và Chi tiết Vé trả 404 tới khi chủ Vé bấm "Tạo lại link".
+    Trang Đơn và link chia sẻ Vé trả 404.
 
   Sửa ở local (api và worker chỉ đọc khóa lúc khởi động: sửa `.env` xong thì khởi động lại `pnpm dev`):
   - Cách đầy đủ: khôi phục giá trị cũ của phiên bản đó.
@@ -171,7 +171,7 @@ và nêu tên biến thiếu.
     hiện hành, tức việc tạo link thanh toán mới. api kiểm chữ ký IPN bằng mọi credential của BTC, kể cả credential đã
     thay (vẫn giữ ciphertext cũ): còn dòng nào của BTC không giải mã được thì IPN của BTC đó vẫn trả 500. Khi đó dựng
     lại DB local: `docker compose down -v`, rồi `pnpm dev` và `pnpm db:seed`.
-  - Với `TICKET_QR_KEYS` thì seed không sửa gì: Vé local đã phát dùng "Tạo lại link", hoặc mua Vé mới.
+  - Với `TICKET_QR_KEYS` thì seed không sửa gì: mua Vé mới.
 
 ### Dữ liệu dev (`pnpm db:seed`)
 
@@ -298,13 +298,14 @@ Các giới hạn dưới đây đếm trong bảng của DB (không có biến 
 cách xóa dòng trong bảng đếm của DB `tickee`:
 
 ```sh
-docker compose exec postgres psql -U postgres -d tickee -c "DELETE FROM otp_send_events; DELETE FROM otp_verify_failures"
+docker compose exec postgres psql -U postgres -d tickee -c "DELETE FROM sign_in_attempts; DELETE FROM register_attempts"
 ```
 
 | Giới hạn | Bảng đếm | Gỡ ở local (`-c "…"`) |
 |---|---|---|
-| Gửi mã OTP: 1 lần mỗi 60 giây và 5 lần mỗi giờ cho mỗi email, 20 lần mỗi giờ cho mỗi IP | `otp_send_events` | `DELETE FROM otp_send_events` |
-| Nhập sai mã OTP quá 15 lần trong 24 giờ: email bị khóa cả gửi lẫn xác minh (`OTP_LOCKED`) | `otp_verify_failures` | `DELETE FROM otp_verify_failures` |
+| Đăng nhập sai: 5 lần mỗi số điện thoại hoặc email và 30 lần mỗi IP trong 15 phút (`SIGN_IN_LOCKED`) | `sign_in_attempts` | `DELETE FROM sign_in_attempts` |
+| Đăng ký: 5 lần mỗi IP trong 1 giờ (`REGISTER_RATE_LIMITED`) | `register_attempts` | `DELETE FROM register_attempts` |
+| Mã đặt lại mật khẩu: 1 lần mỗi 60 giây và 5 lần mỗi giờ cho mỗi email, 20 lần mỗi giờ cho mỗi IP; nhập sai mã quá 15 lần trong 24 giờ thì khóa email (`OTP_LOCKED`) | `otp_send_events`, `otp_verify_failures` | `DELETE FROM otp_send_events; DELETE FROM otp_verify_failures` |
 | Tạo Đơn: 10 lần mỗi tài khoản và 600 lần mỗi IP trong 10 phút (`ORDER_RATE_LIMITED`) | `order_create_attempts` | `DELETE FROM order_create_attempts` |
 | Tra check-in: 60 lần mỗi tài khoản và 600 lần mỗi IP trong 10 phút | `checkin_lookup_attempts` | `DELETE FROM checkin_lookup_attempts` |
 | Presign ảnh Sự kiện: 50 lần mỗi BTC và 100 lần mỗi tài khoản trong 24 giờ (`EVENT_IMAGE_RATE_LIMITED`) | `event_image_presigns` | `DELETE FROM event_image_presigns` |
@@ -411,22 +412,25 @@ thì api enqueue job `event.revalidate-public-page`; worker gọi `POST <WEB_ORI
 
 Không có worker hoặc web thiếu biến (route trả 503) thì job retry 3 lần rồi bỏ; trang vẫn tự làm mới sau 30 giây.
 
-### Đăng nhập bằng mã OTP ở local
+### Đăng ký và đăng nhập ở local
+
+Đăng nhập bằng số điện thoại (hoặc email) và mật khẩu; không còn mã đăng nhập qua email, người mua vé không có tài khoản.
 
 1. Chạy docker compose và `pnpm dev` như trên. `.env` cần các biến đăng nhập/email của `.env.example`
    (`BETTER_AUTH_SECRET`, `API_PUBLIC_URL`, `WEB_ORIGIN`, `SMTP_URL`, `EMAIL_FROM`); thiếu thì api dừng và nêu tên biến.
-2. Mở `http://localhost:3000/dang-nhap`, nhập email bất kỳ rồi bấm "Gửi mã".
-3. Lấy mã 6 số trong Mailpit: `http://localhost:8025` (mọi email gửi ra ở local đều nằm ở đây, không tới hộp thư thật).
-4. Nhập mã. Tài khoản mới phải qua màn đồng ý NĐ 13 (`/dong-y`) rồi mới về trang `returnTo`.
+2. Tài khoản mới: mở `http://localhost:3000/dang-ky` (tạo tài khoản, BTC và merchant con trong một bước). Hoặc `pnpm
+   db:seed` rồi đăng nhập `btc.demo@tickee.local` / `Demo@12345` ở `http://localhost:3000/dang-nhap` (seed in cách đăng nhập).
+3. Quên mật khẩu (`/quen-mat-khau`) gửi mã 6 số qua email, xem trong Mailpit `http://localhost:8025` (mọi email gửi ra ở
+   local đều nằm ở đây). Tài khoản không có email, hoặc người dùng không tự lấy lại được mật khẩu: đặt mật khẩu tạm bằng CLI
+   `pnpm --filter @tickee/api account:reset-password <số điện thoại> --by <email người chạy>` (in mật khẩu tạm, hủy mọi phiên).
+4. Tài khoản mới phải qua màn đồng ý NĐ 13 (`/dong-y`) khi đăng nhập lần đầu mà chưa đồng ý; đăng ký qua form đã đồng ý sẵn.
 
-Giới hạn gửi mã: 1 lần/60 giây và 5 lần/giờ mỗi email, 20 lần/giờ mỗi IP. Nhập sai quá 15 lần trong 24 giờ thì email
-bị khóa cả gửi lẫn xác minh (`OTP_LOCKED`). Muốn thử lại ngay ở local:
-`psql postgresql://tickee_migrator:tickee_migrator@localhost:5432/tickee -c 'DELETE FROM otp_send_events; DELETE FROM otp_verify_failures'`.
+Muốn thử lại ngay khi chạm giới hạn ở local: xóa dòng trong bảng đếm, xem bảng "Giới hạn" ở trên.
 
 ### Google Sheets
 
 Owner/Admin nối một Sự kiện với một Google Sheet ở tab Cài đặt › "Google Sheets" (Story 6.4): OAuth client riêng (đăng nhập
-chỉ còn email OTP), scope `drive.file` (Tickee chỉ đọc/ghi file do chính Tickee tạo; scope không nhạy cảm nên không cần Google thẩm
+bằng mật khẩu), scope `drive.file` (Tickee chỉ đọc/ghi file do chính Tickee tạo; scope không nhạy cảm nên không cần Google thẩm
 định app). Xong OAuth, worker tạo spreadsheet "Tickee · <tên Sự kiện>" trong Drive của người cấp, ghi hàng tiêu đề và
 mọi Đơn `paid`/`review`/`cancelled`/`refunded`, rồi kết nối chuyển "Đã kết nối". Refresh token lưu mã hóa bằng
 `GOOGLE_SHEETS_TOKEN_KEYS`. "Ngắt kết nối" xóa token, Sheet giữ nguyên trong Drive.
@@ -692,7 +696,7 @@ Vé, hay tách khóa link chia sẻ) chốt ở runbook của Story 9.1.
 pnpm typecheck                     # build + typecheck mọi package
 pnpm turbo lint:deps               # dependency-cruiser: ranh giới mô-đun (AD-10)
 pnpm test                          # build trước rồi chạy Vitest của mọi package
-pnpm turbo test --filter @tickee/api   # chỉ api: Vitest với Postgres thật (DB tickee_test, tự chạy migration; email OTP qua transport giả)
+pnpm turbo test --filter @tickee/api   # chỉ api: Vitest với Postgres thật (DB tickee_test, tự chạy migration; email qua transport giả)
 docker build -f apps/api/Dockerfile -t tickee-api:dev .
 pnpm --filter @tickee/contracts test   # Vitest: formatVnd
 
@@ -712,8 +716,8 @@ pnpm --filter @tickee/web test:e2e:fullstack   # đã có bản build: chạy th
 
 Bộ `apps/web/e2e-fullstack/` (config `apps/web/playwright.fullstack.config.ts`, Story 4.7-c) không giả lập gì: web chạy
 `next start` ở `localhost:3000`, api ở `localhost:3001`, kèm worker, Tingee fake và Mailpit. Hai luồng, mỗi luồng chạy
-trên `ios-webkit` và `android-chromium`: đăng nhập OTP (`/tickets` → mã từ Mailpit → "Đồng ý" → về `returnTo`, tải lại,
-đăng xuất), và Đơn có phí (Mua → đăng nhập → Gửi Đơn → trả trên trang của Tingee fake ở tab thứ hai → tab đầu tự sang
+trên `ios-webkit` và `android-chromium`: đăng ký và đăng nhập bằng mật khẩu (`/btc` → `/dang-nhap` → đăng ký qua `/dang-ky` → vào
+BTC, tải lại, đăng xuất, đăng nhập lại), và Đơn có phí mua không đăng nhập (Mua → Gửi Đơn → trả trên trang của Tingee fake ở tab thứ hai → tab đầu tự sang
 Thành công qua SSE trong ≤ 3 giây → email Vé). Sự kiện của test do BTC demo tạo và mở bán qua API thật lúc bắt đầu.
 
 - Điều kiện: `docker compose up -d postgres mailpit` (thiếu dịch vụ nào thì dừng trước khi chạy test và nêu tên dịch
@@ -762,14 +766,14 @@ Biến môi trường được kiểm bằng Zod theo vai khi khởi động; th
 | `DATABASE_URL`           | api, worker | role `tickee_app` (DML)        |
 | `MIGRATION_DATABASE_URL` | migrate     | role `tickee_migrator` (DDL); cả `pnpm db:seed`, `admin:grant`/`admin:revoke` |
 | `PORT`                   | api         | mặc định `3001`                |
-| `TRUST_PROXY_HOPS`       | api         | mặc định `0`; số proxy tin cậy trước api (vd. `1` sau load balancer) để `req.ip` là IP thật. Phải bằng **đúng** số proxy trước api: thấp hơn thì mọi người dùng chung giới hạn 20 OTP/giờ theo IP của LB và giới hạn IP của `/v1/admin/*` so IP của LB; **cao hơn** thì mục `X-Forwarded-For` do client tự gửi thành `req.ip`, ai cũng tự nhận được IP trong `ADMIN_ALLOWED_CIDRS` |
+| `TRUST_PROXY_HOPS`       | api         | mặc định `0`; số proxy tin cậy trước api (vd. `1` sau load balancer) để `req.ip` là IP thật. Phải bằng **đúng** số proxy trước api: thấp hơn thì mọi người dùng chung giới hạn theo IP của LB (đăng nhập, đăng ký, mã đặt lại mật khẩu) và giới hạn IP của `/v1/admin/*` so IP của LB; **cao hơn** thì mục `X-Forwarded-For` do client tự gửi thành `req.ip`, ai cũng tự nhận được IP trong `ADMIN_ALLOWED_CIDRS` |
 | `ADMIN_ALLOWED_CIDRS`    | api         | bắt buộc khi `NODE_ENV=production` (cả staging; thiếu hoặc sai thì api không khởi động); dải IP được gọi `/v1/admin/*`: CIDR IPv4/IPv6 cách nhau bằng dấu phẩy (`203.0.113.0/24,2001:db8::/32`; IP trần = `/32`/`/128`; không nhận `/0` hay dải IPv6 chồng lên `::ffff:0:0/96`). Có biến thì api log `info` số dải lúc khởi động; development/test để trống = không giới hạn, api log `warn`. Không bao giờ thêm dải nội bộ của LB/VPC (xem "Quản trị Tingee") |
-| `BETTER_AUTH_SECRET`     | api         | ≥ 32 ký tự; ký session/cookie và khóa gốc HMAC bộ đếm OTP |
+| `BETTER_AUTH_SECRET`     | api         | ≥ 32 ký tự; ký session/cookie và khóa gốc HMAC các bộ đếm đăng nhập, đăng ký, mã đặt lại mật khẩu |
 | `API_PUBLIC_URL`         | api         | origin công khai của api; Better Auth ở `/v1/auth`, URL IPN của BTC ở `/v1/payments/tingee/ipn/{ipnKey}`. Tingee fake (local) cũng đọc để biết URL IPN của BTC demo |
 | `WEB_ORIGIN`             | api, worker, web | api: origin duy nhất được CORS kèm cookie; worker: gốc link trong email (lời mời Admin `<WEB_ORIGIN>/loi-moi-btc#…`) và nơi gọi `<WEB_ORIGIN>/api/revalidate`; web: server-only, `metadataBase` cho `og:image` của `/e/{slug}`, bắt buộc và phải `https` khi web chạy thật (xem "Web chạy thật") |
 | `REVALIDATE_SECRET`      | worker, web | worker: bắt buộc, ≥ 32 ký tự; gửi `Authorization: Bearer …` tới `<WEB_ORIGIN>/api/revalidate`. web: server-only, cùng giá trị; thiếu thì route trả 503 (trang chỉ tự làm mới sau 30 giây). Web chạy thật thì bắt buộc, ≥ 32 ký tự, khác giá trị mẫu: sai thì server không khởi động và route trả 503. Sinh bằng `openssl rand -base64 32` |
 | `AUTH_COOKIE_DOMAIN`     | api         | tùy chọn; tên miền cha cho cookie session (vd. `tickee.vn`). Đặt thì phải là miền cha của host `API_PUBLIC_URL` và `WEB_ORIGIN` (mọi môi trường); bắt buộc ở production khi hai host khác nhau |
-| `SMTP_URL`, `EMAIL_FROM` | api, worker | api gửi email OTP và mã xác nhận lại; worker gửi email từ job (lời mời Admin); local là Mailpit `smtp://localhost:1025` |
+| `SMTP_URL`, `EMAIL_FROM` | api, worker | api gửi email mã đặt lại mật khẩu; worker gửi email từ job (lời mời Admin); local là Mailpit `smtp://localhost:1025` |
 | `GOOGLE_SHEETS_CLIENT_ID`, `GOOGLE_SHEETS_CLIENT_SECRET` | api, worker | bắt buộc (Story 6.4); OAuth client Google của Google Sheets (scope `drive.file`), redirect URI `<API_PUBLIC_URL>/v1/integrations/google-sheets/callback`. Secret: không log, không commit (xem "Google Sheets") |
 | `GOOGLE_SHEETS_TOKEN_KEYS` | api, worker | bắt buộc (Story 6.4); khóa AES-256-GCM mã hóa refresh token Google (và `code_verifier` PKCE đang chờ), cùng dạng `TINGEE_CREDENTIAL_KEYS` nhưng là khóa khác (dùng chung với `TINGEE_CREDENTIAL_KEYS` hay `TICKET_QR_KEYS` thì api/worker dừng, ở mọi môi trường). **Không bao giờ đổi giá trị của phiên bản đã dùng**: muốn đổi thì thêm `v<k+1>`. Sinh khóa: `openssl rand -base64 32` |
 | `GOOGLE_OAUTH_AUTHORIZE_URL`, `GOOGLE_OAUTH_TOKEN_URL`, `GOOGLE_SHEETS_API_URL` | api, worker | mặc định endpoint thật của Google (`https://accounts.google.com/o/oauth2/v2/auth`, `https://oauth2.googleapis.com/token`, `https://sheets.googleapis.com`); chỉ đặt khi trỏ vào Google fake (test, stack e2e). `NODE_ENV=production` bắt `https` |

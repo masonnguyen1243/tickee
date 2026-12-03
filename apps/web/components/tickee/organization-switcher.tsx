@@ -1,12 +1,11 @@
 'use client';
 
 import {
-  CREATE_ORGANIZATION_PATH,
   organizationDashboardPath,
   type Membership,
   type Organization,
 } from '@tickee/contracts';
-import { Check, ChevronsUpDown, Plus } from 'lucide-react';
+import { Check, ChevronsUpDown } from 'lucide-react';
 import Link from 'next/link';
 
 import {
@@ -14,7 +13,6 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { organizationInitial, roleLabel } from '@/lib/organizer/nav';
@@ -60,7 +58,7 @@ function switcherItems(organization: Organization, memberships: readonly Members
 
 /**
  * BTC switcher: liệt kê BTC của tài khoản (tên + vai), đánh dấu BTC hiện tại. Chọn một BTC → `/btc/{id}` (danh sách
- * Sự kiện của BTC đó); cuối danh sách là "Tạo BTC mới" → `/tao-btc`.
+ * Sự kiện của BTC đó). BTC chỉ được tạo cùng lúc đăng ký tài khoản nên không có mục tạo BTC.
  */
 export function OrganizationSwitcher({ organization, memberships, variant, onNavigate }: OrganizationSwitcherProps) {
   const role = roleLabel(organization.role);
@@ -127,13 +125,6 @@ export function OrganizationSwitcher({ organization, memberships, variant, onNav
             {memberships.isError ? 'Chưa tải được danh sách BTC.' : 'Đang tải danh sách BTC…'}
           </DropdownMenuItem>
         ) : null}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem asChild onSelect={onNavigate}>
-          <Link href={CREATE_ORGANIZATION_PATH}>
-            <Plus aria-hidden="true" />
-            Tạo BTC mới
-          </Link>
-        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

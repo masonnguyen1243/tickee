@@ -1,11 +1,8 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import {
-  CREATE_ORGANIZATION_PATH,
-  organizationDashboardPath,
-} from '@tickee/contracts';
-import { CircleUserRound, KeyRound, LayoutDashboard, LogOut, Plus } from 'lucide-react';
+import { organizationDashboardPath } from '@tickee/contracts';
+import { CircleUserRound, KeyRound, LayoutDashboard, LogOut } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
@@ -28,8 +25,9 @@ import { ChangePasswordDialog } from './change-password-dialog';
 
 /**
  * Menu tài khoản ở header. Chưa đăng nhập: link "Đăng nhập" (kèm `returnTo` là trang hiện tại).
- * Đã đăng nhập: email, lối vào dashboard ("Dashboard BTC" mở BTC đầu tiên, chưa
- * có BTC thì "Tạo BTC") và "Đăng xuất" (hủy session ở server, xóa cache, về trang chủ).
+ * Đã đăng nhập: tên gọi của tài khoản trên nút (email, không có thì số điện thoại), trong menu có tên, số điện thoại và email nếu có, lối vào dashboard ("Dashboard BTC" mở BTC
+ * đầu tiên; chưa thuộc BTC nào thì không có mục này), "Đổi mật khẩu" và "Đăng xuất" (hủy session ở server, xóa cache,
+ * về trang chủ).
  * Đặt trong `<Suspense>` vì dùng `useSearchParams`.
  */
 export function AccountMenu() {
@@ -45,6 +43,7 @@ export function AccountMenu() {
     enabled: Boolean(me.data?.consentedAt),
   });
   const firstOrganization = memberships.data?.[0];
+  const name = me.data?.name.trim() ?? '';
 
   const logout = useSignOut(() => {
     router.replace('/');
@@ -80,20 +79,26 @@ export function AccountMenu() {
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuLabel className="break-all">{accountLabel(me.data)}</DropdownMenuLabel>
+          <DropdownMenuLabel data-slot="account-identity" className="flex flex-col gap-0.5 break-all">
+            {name ? <span data-slot="account-name">{name}</span> : null}
+            {me.data.phone ? (
+              <span data-slot="account-phone" className="font-normal text-muted-foreground">
+                {me.data.phone}
+              </span>
+            ) : null}
+            {me.data.email ? (
+              <span data-slot="account-email" className="font-normal text-muted-foreground">
+                {me.data.email}
+              </span>
+            ) : null}
+            {!name && !me.data.phone && !me.data.email ? accountLabel(me.data) : null}
+          </DropdownMenuLabel>
           <DropdownMenuSeparator />
           {firstOrganization ? (
             <DropdownMenuItem asChild>
               <Link href={organizationDashboardPath(firstOrganization.organizationId)}>
                 <LayoutDashboard aria-hidden="true" />
                 Dashboard BTC
-              </Link>
-            </DropdownMenuItem>
-          ) : memberships.data ? (
-            <DropdownMenuItem asChild>
-              <Link href={CREATE_ORGANIZATION_PATH}>
-                <Plus aria-hidden="true" />
-                Tạo BTC
               </Link>
             </DropdownMenuItem>
           ) : null}

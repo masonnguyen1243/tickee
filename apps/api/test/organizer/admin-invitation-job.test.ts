@@ -193,7 +193,7 @@ describe('worker', () => {
 
     const token = tokenIn(workerEmail.sent.find((m) => m.to === to)?.text)!;
     const preview = await h.http.post('/v1/org-invitations/preview').send({ token }).expect(200);
-    expect(preview.body).toEqual({ organizationName: 'Giải Chạy <Bộ> & "Sáng"' });
+    expect(preview.body).toEqual({ organizationName: 'Giải Chạy <Bộ> & "Sáng"', maskedEmail: expect.stringMatching(/\*\*\*@/) });
   });
 
   it('gửi email lỗi → job sang trạng thái retry, lời mời chưa đánh dấu đã gửi', async () => {

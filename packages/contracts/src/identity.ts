@@ -7,7 +7,7 @@ import {
   isInternalEmailAddress,
 } from './organizer/organization.js';
 
-/** Thông số OTP email dùng chung web và api (AD-19). */
+/** Thông số mã email (đặt lại mật khẩu) dùng chung web và api (AD-19). */
 export const OTP_LENGTH = 6;
 export const OTP_MAX_ATTEMPTS = 5;
 export const OTP_RESEND_AFTER_SECONDS = 60;
@@ -25,19 +25,8 @@ export const EmailAddress = z
 
 export const OtpCode = z.string().regex(new RegExp(`^\\d{${OTP_LENGTH}}$`));
 
-/** `POST /v1/identity/otp` */
-export const SendOtpRequest = z.object({ email: EmailAddress });
-export type SendOtpRequest = z.input<typeof SendOtpRequest>;
-
-export const SendOtpResponse = z.object({ resendAfterSeconds: z.number().int().positive() });
-export type SendOtpResponse = z.infer<typeof SendOtpResponse>;
-
-/** `POST /v1/identity/otp/verify` — thành công thì API set cookie session. */
-export const VerifyOtpRequest = z.object({ email: EmailAddress, otp: OtpCode });
-export type VerifyOtpRequest = z.input<typeof VerifyOtpRequest>;
-
-export const VerifyOtpResponse = z.object({ consentRequired: z.boolean() });
-export type VerifyOtpResponse = z.infer<typeof VerifyOtpResponse>;
+/** Kết quả xin mã (đặt lại mật khẩu): chờ chừng này giây mới xin được mã mới. */
+const OtpResendResponse = z.object({ resendAfterSeconds: z.number().int().positive() });
 
 // ---------------------------------------------------------------------------------------------------------------
 // Mật khẩu và đăng nhập bằng mật khẩu
@@ -238,13 +227,9 @@ export const REAUTH_HEADER = 'x-reauth-token';
 /** Lần xác nhận lại hiệu lực chừng này giây và dùng một lần. */
 export const REAUTH_TTL_SECONDS = 300;
 
-/**
- * Cách xác nhận lại: nhập mật khẩu của tài khoản (`PASSWORD`, từ khi đăng nhập bằng mật khẩu). `EMAIL_OTP` (mã gửi qua
- * email, đã bỏ) chỉ còn để phía web cũ vẫn đọc được; API không còn trả giá trị này.
- */
+/** Cách xác nhận lại: nhập mật khẩu của tài khoản. */
 export const ReauthMethod = {
   PASSWORD: 'password',
-  EMAIL_OTP: 'email_otp',
 } as const;
 export type ReauthMethod = (typeof ReauthMethod)[keyof typeof ReauthMethod];
 
@@ -288,8 +273,8 @@ export const PASSWORD_RESET_TTL_SECONDS = 300;
 /** `POST /v1/identity/password-reset`: luôn 200 `PasswordResetResponse` dù email có tài khoản hay không. */
 export const PasswordResetRequest = z.object({ email: EmailAddress });
 export type PasswordResetRequest = z.input<typeof PasswordResetRequest>;
-export const PasswordResetResponse = SendOtpResponse;
-export type PasswordResetResponse = SendOtpResponse;
+export const PasswordResetResponse = OtpResendResponse;
+export type PasswordResetResponse = z.infer<typeof PasswordResetResponse>;
 
 /** `POST /v1/identity/password-reset/confirm` (204). Mật khẩu mới được kiểm trước khi mã bị tiêu. */
 export const PasswordResetConfirmRequest = z.object({ email: EmailAddress, code: OtpCode, newPassword: Password });

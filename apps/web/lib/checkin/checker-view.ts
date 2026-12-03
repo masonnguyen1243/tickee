@@ -49,15 +49,21 @@ export const CHECKER_ACTION_LABEL: Readonly<Record<CheckerAction, string>> = {
 export const checkerActionOf = (status: CheckerStatus): CheckerAction =>
   status === CheckerStatus.ACTIVE ? CheckerAction.REVOKE : CheckerAction.RESTORE;
 
-/** Tên gọi CTV trong hộp xác nhận và toast: tên, không có thì email, tài khoản không còn thì "CTV này". */
-export const checkerName = (checker: Pick<CheckerListItem, 'name' | 'email'>): string =>
-  checker.name ?? checker.email ?? 'CTV này';
+/**
+ * Tên gọi CTV trong hộp xác nhận và toast: tên, không có thì email, rồi số điện thoại (tài khoản không email), tài khoản
+ * không còn thì "CTV này".
+ */
+export const checkerName = (checker: Pick<CheckerListItem, 'name' | 'email' | 'phone'>): string =>
+  checker.name ?? checker.email ?? checker.phone ?? 'CTV này';
 
 export type CheckerRowView = {
-  /** Dòng chính: tên, không có thì email, tài khoản không còn thì `DELETED_ACCOUNT`. */
+  /** Dòng chính: tên, không có thì email, rồi số điện thoại, tài khoản không còn thì `DELETED_ACCOUNT`. */
   label: string;
-  /** Email ở dòng `text-meta`; `null` khi dòng chính đã là email, hoặc tài khoản không còn. */
-  email: string | null;
+  /**
+   * Dòng `text-meta` dưới tên: email, không có email thì số điện thoại; `null` khi dòng chính đã là liên hệ (không có
+   * tên) hoặc tài khoản không còn.
+   */
+  contact: string | null;
   /** "Nhận lúc HH:mm dd/MM/yyyy" (giờ Việt Nam). */
   accepted: string;
   badge: Badge;
@@ -89,8 +95,8 @@ const restoreDisabledReason = ({ cancelled, ended }: CheckerEventState): string 
 export function checkerRowView(checker: CheckerListItem, event: CheckerEventState): CheckerRowView {
   const action = checkerActionOf(checker.status);
   return {
-    label: checker.name ?? checker.email ?? DELETED_ACCOUNT,
-    email: checker.name !== null ? checker.email : null,
+    label: checker.name ?? checker.email ?? checker.phone ?? DELETED_ACCOUNT,
+    contact: checker.name !== null ? (checker.email ?? checker.phone) : null,
     accepted: `Nhận lúc ${formatVnDateTime(checker.acceptedAt)}`,
     badge: CHECKER_STATUS_BADGE[checker.status],
     action,

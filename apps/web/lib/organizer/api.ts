@@ -1,7 +1,6 @@
 import {
   AcceptedInvitation,
   BankLinkSession,
-  CreatedOrganization,
   InvitationPreview,
   MemberList,
   MembershipList,
@@ -10,7 +9,6 @@ import {
   paymentServiceCheckApiPath,
   PaymentServiceCheckResult,
   PayoutAccountOverview,
-  type CreateOrganizationRequest,
   type InviteAdminRequest,
   type SetContactPhoneRequest,
   type SyncPayoutAccountRequest,
@@ -29,9 +27,6 @@ export const membersQueryKey = (orgId: string) => ['organizer', 'members', orgId
 export const payoutAccountQueryKey = (orgId: string) => ['organizer', 'payout-account', orgId] as const;
 const json = (method: 'POST' | 'PUT', body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
 const orgPath = (orgId: string) => `/orgs/${encodeURIComponent(orgId)}`;
-
-export const createOrganization = (body: CreateOrganizationRequest) =>
-  apiRequest('/orgs', { schema: CreatedOrganization, init: json('POST', body) });
 
 export const fetchMemberships = (signal?: AbortSignal) =>
   apiRequest('/me/memberships', { schema: MembershipList, init: { signal } });
@@ -94,9 +89,15 @@ export const createBankLinkSession = (orgId: string) =>
 export const syncPayoutAccount = (orgId: string, body: SyncPayoutAccountRequest) =>
   apiRequest(`${orgPath(orgId)}/payout-account/sync`, { schema: PayoutAccountOverview, init: json('POST', body) });
 
-/** Lưu số điện thoại của BTC (mở tài khoản nhận tiền); trả BTC với số đã chuẩn hóa. */
-export const setContactPhone = (orgId: string, body: SetContactPhoneRequest) =>
-  apiRequest(`${orgPath(orgId)}/contact-phone`, { schema: Organization, init: json('PUT', body) });
+/**
+ * Lưu số điện thoại của BTC (mở tài khoản nhận tiền); trả BTC với số đã chuẩn hóa. Số liên hệ cũng là số đăng nhập của
+ * Owner nên khi số đổi thật api đòi lần xác nhận lại (`reauthToken`): gọi qua `withReauth`.
+ */
+export const setContactPhone = (orgId: string, body: SetContactPhoneRequest, reauthToken?: string) =>
+  apiRequest(`${orgPath(orgId)}/contact-phone`, {
+    schema: Organization,
+    init: withReauthHeader(json('PUT', body), reauthToken),
+  });
 
 /**
  * Hủy liên kết một tài khoản nhận tiền (Tickee ngừng dùng, không gọi nhà cung cấp); trả tổng quan mới. Cần lần xác nhận lại

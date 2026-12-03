@@ -32,7 +32,7 @@ import { paymentLinkBlock } from './sellability.js';
 
 /*
  * Bảo đảm link thanh toán Gateway cho một Đơn có phí (Story 3.4, AD-4, AD-5, AD-6). Một hàm cho hai điểm vào: tạo Đơn
- * (`POST /v1/events/:slug/orders`, kể cả gửi lại cùng khóa) và thử lại (`POST /v1/me/orders/:code/payment-link`).
+ * (`POST /v1/events/:slug/orders`, kể cả gửi lại cùng khóa) và thử lại (`POST /v1/orders/:code/payment-link?k=…`).
  *
  * Một lần gọi tại một thời điểm: trước khi gọi Tingee, CAS giành "lượt" (`payment_link_attempt_at`) với điều kiện Đơn
  * `pending`, chưa có link, còn lượt và còn hạn (TX1 đặt sẵn lượt cho lần gọi đầu). Chỉ kết quả rõ ràng mới trả lượt;

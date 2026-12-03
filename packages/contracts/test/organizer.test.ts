@@ -9,7 +9,9 @@ import {
   InvitationTokenRequest,
   InviteAdminRequest,
   maskEmail,
+  InvitationPreview,
   MemberList,
+  OrganizationMember,
   ORGANIZATION_INVITATION_DAILY_LIMIT,
   ORGANIZATION_INVITATION_PATH,
   ORGANIZATION_INVITATION_TTL_DAYS,
@@ -190,12 +192,22 @@ describe('mời Admin (Story 2.4)', () => {
   it('danh sách thành viên kèm lời mời đang chờ', () => {
     const id = '019a3b2c-5678-7abc-8def-0123456789ab';
     const at = '2026-11-02T01:02:03.000Z';
-    expect(
-      MemberList.parse({
-        members: [{ id, userId: id, role: 'owner', email: 'a@vidu.vn', name: '', joinedAt: at }],
-        invitations: [{ id, email: 'b@vidu.vn', expiresAt: at, expired: false, createdAt: at }],
-      }).invitations,
-    ).toHaveLength(1);
+    const list = MemberList.parse({
+      members: [
+        { id, userId: id, role: 'owner', email: 'a@vidu.vn', phone: '0901234567', name: '', joinedAt: at },
+        { id, userId: id, role: 'admin', email: '', phone: '0912345678', name: 'Bình', joinedAt: at },
+      ],
+      invitations: [{ id, email: 'b@vidu.vn', expiresAt: at, expired: false, createdAt: at }],
+    });
+    expect(list.invitations).toHaveLength(1);
+    // Tài khoản không email hiện bằng số điện thoại; tài khoản cũ có thể chưa có số.
+    expect(list.members[1]).toMatchObject({ email: '', phone: '0912345678' });
+    expect(OrganizationMember.parse({ ...list.members[0], phone: null }).phone).toBeNull();
+    expect(OrganizationMember.safeParse({ ...list.members[0], phone: undefined }).success).toBe(false);
+    expect(InvitationPreview.parse({ organizationName: 'CLB', maskedEmail: 'a***@vidu.vn' })).toEqual({
+      organizationName: 'CLB',
+      maskedEmail: 'a***@vidu.vn',
+    });
   });
 
   it.each([

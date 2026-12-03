@@ -26,6 +26,7 @@ export async function listCheckers(db: Database, ctx: AccessContext, eventId: st
         id: row.id,
         name: contact?.name.trim() || null,
         email: contact?.email ?? null,
+        phone: contact?.phone ?? null,
         acceptedAt: toEventIso(row.acceptedAt),
         status: row.status,
         revokedAt: row.revokedAt ? toEventIso(row.revokedAt) : null,

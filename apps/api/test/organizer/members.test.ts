@@ -141,7 +141,7 @@ describe('mời Admin', () => {
 
     const list = await listMembers();
     expect(list.members).toEqual([
-      expect.objectContaining({ userId: owner.userId, role: 'owner', email: owner.email }),
+      expect.objectContaining({ userId: owner.userId, role: 'owner', email: owner.email, phone: expect.toBeOneOf([null, expect.any(String)]) }),
     ]);
     expect(list.invitations[0]).toEqual(invitation);
 
@@ -232,6 +232,15 @@ describe('mời Admin', () => {
   });
 });
 
+describe('danh sách thành viên', () => {
+  it('mỗi thành viên kèm số điện thoại đăng nhập (web hiện thay email khi không có email)', async () => {
+    const phone = uniquePhone();
+    await h.db.pool.query('UPDATE users SET phone = $1 WHERE id = $2', [phone, owner.userId]);
+    const list = await listMembers();
+    expect(list.members.find((m) => m.userId === owner.userId)).toMatchObject({ phone });
+  });
+});
+
 describe('thu hồi lời mời', () => {
   it('204: rời danh sách chờ, link → INVITATION_INVALID; thu hồi lại, id lạ, id sai dạng, đã nhận → 404', async () => {
     const email = newEmail();
@@ -276,9 +285,12 @@ describe('thu hồi lời mời', () => {
 
 describe('xem trước lời mời (công khai)', () => {
   it('còn hiệu lực → tên BTC, không cần đăng nhập', async () => {
-    const { token } = await inviteAndDeliver(newEmail());
+    const email = newEmail();
+    const { token } = await inviteAndDeliver(email);
     const res = await preview(token).expect(200);
-    expect(res.body).toEqual({ organizationName: 'CLB Cờ Vua Quận 3' });
+    expect(res.body).toEqual({ organizationName: 'CLB Cờ Vua Quận 3', maskedEmail: expect.stringMatching(/^.\*\*\*@/) });
+    // Không lộ email đầy đủ.
+    expect(JSON.stringify(res.body)).not.toContain(email);
   });
 
   it('hết hạn → 410 INVITATION_EXPIRED; đã dùng → 409 INVITATION_USED; token sai → 404 INVITATION_INVALID; thiếu → 400', async () => {

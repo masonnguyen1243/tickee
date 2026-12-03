@@ -6,8 +6,8 @@ import {
   PASSWORD_MIN,
   Password,
   RegisterRequest,
-  SendOtpRequest,
-  VerifyOtpRequest,
+  EmailAddress,
+  OtpCode,
   parseSignInIdentifier,
 } from '../src/identity.js';
 import { ErrorCode } from '../src/errors.js';
@@ -15,11 +15,11 @@ import { INTERNAL_EMAIL_DOMAIN } from '../src/organizer/organization.js';
 
 describe('schema identity', () => {
   it('email được chuẩn hóa: bỏ khoảng trắng, chữ thường', () => {
-    expect(SendOtpRequest.parse({ email: '  An.Nguyen@Example.VN ' })).toEqual({ email: 'an.nguyen@example.vn' });
+    expect(EmailAddress.parse('  An.Nguyen@Example.VN ')).toBe('an.nguyen@example.vn');
   });
 
   it.each(['', 'khong-phai-email', 'a@', '@b.vn'])('email sai dạng "%s" bị từ chối', (email) => {
-    expect(SendOtpRequest.safeParse({ email }).success).toBe(false);
+    expect(EmailAddress.safeParse(email).success).toBe(false);
   });
 
   it.each([
@@ -28,8 +28,8 @@ describe('schema identity', () => {
     ['1234567', false],
     ['12a456', false],
     [' 123456', false],
-  ])('mã OTP "%s" hợp lệ: %s', (otp, ok) => {
-    expect(VerifyOtpRequest.safeParse({ email: 'a@b.vn', otp }).success).toBe(ok);
+  ])('mã 6 số "%s" hợp lệ: %s', (otp, ok) => {
+    expect(OtpCode.safeParse(otp).success).toBe(ok);
   });
 
   it('Me: consentedAt là ISO 8601 hoặc null', () => {
@@ -149,11 +149,11 @@ describe('RegisterRequest', () => {
     }
   });
 
-  it('email thuộc miền nội bộ bị từ chối (đăng ký, đăng nhập bằng mã, email liên hệ)', () => {
+  it('email thuộc miền nội bộ bị từ chối (đăng ký, quên mật khẩu, email liên hệ)', () => {
     const internal = `u-1@${INTERNAL_EMAIL_DOMAIN}`;
     expect(RegisterRequest.safeParse({ ...valid, email: internal }).success).toBe(false);
     expect(RegisterRequest.safeParse({ ...valid, email: internal.toUpperCase() }).success).toBe(false);
-    expect(SendOtpRequest.safeParse({ email: internal }).success).toBe(false);
+    expect(EmailAddress.safeParse(internal).success).toBe(false);
     expect(parseSignInIdentifier(internal)).toBeNull();
     expect(RegisterRequest.safeParse({ ...valid, email: `u-1@${INTERNAL_EMAIL_DOMAIN}.vn` }).success).toBe(true);
   });

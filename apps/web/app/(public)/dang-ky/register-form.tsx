@@ -16,9 +16,9 @@ import { FieldError } from '@/components/tickee/field-error';
 import { PasswordField } from '@/components/tickee/password-field';
 import { PasswordRules } from '@/components/tickee/password-rules';
 import { StatusBanner } from '@/components/tickee/status-banner';
+import { TextField } from '@/components/tickee/text-field';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { hasErrorCode, register } from '@/lib/auth/api';
 import { registerFailure, serverIssueFields, type RegisterField } from '@/lib/auth/form-errors';
@@ -138,28 +138,18 @@ export function RegisterForm() {
   const text = (
     field: 'name' | 'phone' | 'email' | 'address',
     label: string,
-    props: ComponentProps<typeof Input>,
-    hint?: string,
+    props: Omit<ComponentProps<typeof TextField>, 'id' | 'label' | 'value' | 'onChange' | 'error'>,
   ) => (
-    <div className="flex flex-col gap-stack">
-      <Label htmlFor={idOf(field)}>{label}</Label>
-      {hint ? (
-        <p id={`${idOf(field)}-hint`} className="text-meta text-muted-foreground">
-          {hint}
-        </p>
-      ) : null}
-      <Input
-        id={idOf(field)}
-        name={field}
-        value={values[field]}
-        onChange={(event) => update(field)(event.target.value)}
-        aria-invalid={errors[field] ? true : undefined}
-        aria-describedby={`${hint ? `${idOf(field)}-hint ` : ''}${errorIdOf(field)}`}
-        readOnly={create.isPending}
-        {...props}
-      />
-      <FieldError id={errorIdOf(field)} message={errors[field]} />
-    </div>
+    <TextField
+      id={idOf(field)}
+      name={field}
+      label={label}
+      value={values[field]}
+      onChange={update(field)}
+      error={errors[field]}
+      readOnly={create.isPending}
+      {...props}
+    />
   );
 
   return (
@@ -170,31 +160,23 @@ export function RegisterForm() {
         placeholder: 'vd. CLB Cờ Vua Quận 3',
         'aria-required': true,
       })}
-      {text(
-        'phone',
-        'Số điện thoại',
-        {
-          type: 'tel',
-          inputMode: 'tel',
-          autoComplete: 'tel',
-          placeholder: '0901 234 567',
-          'aria-required': true,
-        },
-        'Dùng để đăng nhập và để mở tài khoản nhận tiền của BTC.',
-      )}
-      {text(
-        'email',
-        'Email (không bắt buộc)',
-        {
-          type: 'email',
-          inputMode: 'email',
-          autoComplete: 'email',
-          autoCapitalize: 'none',
-          spellCheck: false,
-          placeholder: 'ban@vidu.vn',
-        },
-        'Nên nhập email để tự lấy lại mật khẩu.',
-      )}
+      {text('phone', 'Số điện thoại', {
+        type: 'tel',
+        inputMode: 'tel',
+        autoComplete: 'tel',
+        placeholder: '0901 234 567',
+        'aria-required': true,
+        hint: 'Dùng để đăng nhập và để mở tài khoản nhận tiền của BTC.',
+      })}
+      {text('email', 'Email (không bắt buộc)', {
+        type: 'email',
+        inputMode: 'email',
+        autoComplete: 'email',
+        autoCapitalize: 'none',
+        spellCheck: false,
+        placeholder: 'ban@vidu.vn',
+        hint: 'Nên nhập email để tự lấy lại mật khẩu.',
+      })}
       {text('address', 'Địa chỉ (không bắt buộc)', { autoComplete: 'street-address' })}
 
       <div className="flex flex-col gap-stack">

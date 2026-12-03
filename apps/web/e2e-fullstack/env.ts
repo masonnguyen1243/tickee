@@ -33,8 +33,10 @@ export const WEB_SERVER_ENV = {
   REVALIDATE_SECRET: required('REVALIDATE_SECRET'),
 };
 
-/** BTC demo mà `db:seed` của stack tạo (có tài khoản nhận tiền trỏ vào Tingee fake). */
+/** BTC demo mà `db:seed` của stack tạo (có tài khoản nhận tiền trỏ vào Tingee fake). Đăng nhập bằng email + mật khẩu demo. */
 export const ORGANIZER_EMAIL = 'btc.demo@tickee.local';
+/** Mật khẩu demo của `db:seed` (`DEV_SEED_PASSWORD` ở `apps/api/test/dev-seed/seed.ts`); chỉ có nghĩa với DB `tickee_e2e`. */
+export const ORGANIZER_PASSWORD = 'Demo@12345';
 
 /** Sự kiện có phí mà `global-setup.ts` tạo và mở bán qua API thật; chuyển sang worker bằng biến môi trường. */
 export type TestEvent = { slug: string; name: string; tierName: string };

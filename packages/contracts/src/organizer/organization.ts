@@ -92,8 +92,6 @@ export type Membership = z.infer<typeof Membership>;
 export const MembershipList = z.array(Membership);
 export type MembershipList = z.infer<typeof MembershipList>;
 
-/** Màn tạo BTC của web. */
-export const CREATE_ORGANIZATION_PATH = '/tao-btc';
 /** Trang đích dashboard của một BTC. */
 export const organizationDashboardPath = (organizationId: string): string => `/btc/${organizationId}`;
 

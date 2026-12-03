@@ -5,7 +5,7 @@ import { fetchBuyerOrder, orderLivePath, retryPaymentLink } from '@/lib/order/ap
 
 /*
  * Mua vé không đăng nhập: mã truy cập Đơn nhớ ở trình duyệt (`lib/order/access.ts`, bộ nhớ của tab + `localStorage`) và
- * việc chọn đường api theo mã đó (`lib/order/api.ts`: có mã → `/v1/orders/:code…?k=`, không → `/v1/me/orders/:code…`).
+ * đường api duy nhất theo mã đó (`lib/order/api.ts`: `/v1/orders/:code…?k=`; không có mã thì không gọi api).
  */
 
 const STORAGE_KEY = 'tickee:order-access';
@@ -203,27 +203,24 @@ describe('đường api của Đơn theo mã truy cập (lib/order/api.ts)', () 
     fetchMock.mockReset();
   });
 
-  it('không có mã: đường của phiên đăng nhập /v1/me/orders/:code (GET, SSE, payment-link)', async () => {
-    expect(orderLivePath(CODE)).toBe(`/me/orders/${CODE}/live`);
+  it('không có mã: không gọi api, coi như không tìm thấy Đơn (GET và thử lại link)', async () => {
     await expect(fetchBuyerOrder(CODE)).rejects.toMatchObject({ code: 'ORDER_NOT_FOUND' });
     await expect(retryPaymentLink(CODE)).rejects.toMatchObject({ code: 'ORDER_NOT_FOUND' });
-    const [get, post] = fetchMock.mock.calls;
-    expect(get![0]).toBe(`http://api.test/v1/me/orders/${CODE}`);
-    expect(get![1]?.method).toBeUndefined();
-    expect(get![1]?.referrerPolicy).toBeUndefined();
-    expect(post![0]).toBe(`http://api.test/v1/me/orders/${CODE}/payment-link`);
-    expect(post![1]?.method).toBe('POST');
+    expect(fetchMock).not.toHaveBeenCalled();
+    // Không còn đường theo phiên đăng nhập: đường SSE cũng chỉ theo mã.
+    expect(orderLivePath(CODE)).not.toContain('/me/');
   });
 
-  it('mã đã nhớ bị api từ chối (404): quên mã, lần tải sau đi đường phiên đăng nhập; lỗi khác thì giữ mã', async () => {
+  it('mã đã nhớ bị api từ chối (404): quên mã, lần tải sau không gọi api nữa; lỗi khác thì giữ mã', async () => {
     rememberOrderAccess(CODE, TOKEN);
     fetchMock.mockImplementationOnce(() => Promise.resolve(new Response('{}', { status: 500 })));
     await expect(fetchBuyerOrder(CODE)).rejects.toBeDefined();
     expect(orderAccessOf(CODE)).toBe(TOKEN);
     await expect(fetchBuyerOrder(CODE)).rejects.toMatchObject({ code: 'ORDER_NOT_FOUND' });
     expect(orderAccessOf(CODE)).toBeNull();
+    const calls = fetchMock.mock.calls.length;
     await expect(fetchBuyerOrder(CODE)).rejects.toMatchObject({ code: 'ORDER_NOT_FOUND' });
-    expect(fetchMock.mock.calls.at(-1)![0]).toBe(`http://api.test/v1/me/orders/${CODE}`);
+    expect(fetchMock.mock.calls).toHaveLength(calls);
   });
 
   it('có mã đã nhớ: đường /v1/orders/:code…?k=<mã>; GET không gửi Referer (mã nằm trên URL)', async () => {
@@ -241,8 +238,7 @@ describe('đường api của Đơn theo mã truy cập (lib/order/api.ts)', () 
 
   it('mã của Đơn này không dùng cho Đơn khác', async () => {
     rememberOrderAccess(CODE, TOKEN);
-    expect(orderLivePath(OTHER)).toBe(`/me/orders/${OTHER}/live`);
     await expect(fetchBuyerOrder(OTHER)).rejects.toMatchObject({ code: 'ORDER_NOT_FOUND' });
-    expect(fetchMock.mock.calls[0]![0]).toBe(`http://api.test/v1/me/orders/${OTHER}`);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

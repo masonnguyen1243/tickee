@@ -56,6 +56,7 @@ async function openDashboard(
             userId: USER_ID,
             role: 'owner',
             email: EMAIL,
+            phone: null,
             name: '',
             joinedAt: '2026-10-29T01:02:03.000Z',
           },
@@ -136,14 +137,14 @@ test.describe('desktop ≥ lg', () => {
     await openDashboard(page, { path: `${base}/don-hang` });
     await switcher(sidebar(page)).click();
     const items = page.getByRole('menu').getByRole('menuitem');
-    await expect(items).toHaveCount(3);
+    // Không có mục "Tạo BTC": BTC chỉ được tạo cùng lúc đăng ký tài khoản.
+    await expect(items).toHaveCount(2);
     await expect(items.nth(0)).toContainText(ORG_NAME);
     await expect(items.nth(0)).toContainText('Owner');
     await expect(items.nth(0)).toHaveAttribute('aria-current', 'true');
     await expect(items.nth(1)).toContainText(OTHER_NAME);
     await expect(items.nth(1)).toContainText('Admin');
     await expect(items.nth(1)).not.toHaveAttribute('aria-current', /.*/);
-    await expect(items.nth(2)).toHaveText('Tạo BTC mới');
 
     await items.nth(1).click();
     await page.waitForURL(`**/btc/${OTHER_ORG_ID}`);
@@ -153,12 +154,10 @@ test.describe('desktop ≥ lg', () => {
     await expect(sidebar(page).getByRole('link', { name: 'Sự kiện', exact: true })).toHaveAttribute('aria-current', 'page');
   });
 
-  test('"Tạo BTC mới" ở cuối switcher → /tao-btc', async ({ page }) => {
+  test('switcher không còn mục "Tạo BTC"', async ({ page }) => {
     await openDashboard(page);
     await switcher(sidebar(page)).click();
-    await page.getByRole('menuitem', { name: 'Tạo BTC mới' }).click();
-    await page.waitForURL('**/tao-btc');
-    await expect(page.getByRole('heading', { name: 'Tạo BTC' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: /Tạo BTC/ })).toHaveCount(0);
   });
 
   const RECONCILE: [string, Handler][] = [

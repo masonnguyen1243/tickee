@@ -165,7 +165,7 @@ function useReviewBadgeCount(
  * (Story 4.3), cập nhật theo stream cấp BTC của dải banner.
  * 401 → đăng nhập kèm `returnTo` là trang hiện tại; `NOT_A_MEMBER` khi mở BTC → `empty-state`, không render điều
  * hướng. `NOT_A_MEMBER` sau khi BTC đã tải (bị xóa giữa phiên) → `Dialog` không đóng được, "Đồng ý" chuyển sang BTC
- * đầu tiên còn lại, không còn BTC nào thì về trang chủ.
+ * đầu tiên còn lại, không còn BTC nào thì sang `/btc` (trạng thái rỗng).
  */
 export function DashboardShell({
   orgId,
@@ -213,7 +213,7 @@ export function DashboardShell({
       });
   }, [removed, orgId, queryClient]);
 
-  /** "Đồng ý": tải lại danh sách BTC (đã không còn BTC này) rồi sang BTC đầu tiên, không còn thì về trang chủ. */
+  /** "Đồng ý": tải lại danh sách BTC (đã không còn BTC này) rồi sang BTC đầu tiên, không còn thì sang `/btc` (trạng thái rỗng). */
   const leave = async () => {
     if (leaving) return;
     setLeavingFrom(orgId);
@@ -227,7 +227,8 @@ export function DashboardShell({
       const next = list.find(
         (m) => m.organizationId.toLowerCase() !== orgId.toLowerCase(),
       );
-      if (next) target = organizationDashboardPath(next.organizationId);
+      // Không còn BTC nào: trạng thái "chưa thuộc ban tổ chức nào" ở `/btc`.
+      target = next ? organizationDashboardPath(next.organizationId) : '/btc';
     } catch {
       // Không tải được danh sách: về trang chủ.
     }

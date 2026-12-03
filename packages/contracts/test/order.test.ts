@@ -9,8 +9,6 @@ import {
   BuyerEmail,
   BuyerOrderPayment,
   BuyerOrderView,
-  buyerOrderApiPath,
-  buyerOrderLiveApiPath,
   BuyerPhone,
   BuyerTicket,
   CreateOrderRequest,
@@ -36,7 +34,6 @@ import {
   PAYMENT_LINK_ERRORS,
   PAYMENT_LINK_GRACE_SECONDS,
   PAYMENT_LINK_MINUTES,
-  paymentLinkApiPath,
   TICKET_QR_PATTERN,
 } from '../src/order.js';
 import { PII_COLUMNS, PII_KEYS } from '../src/pii.js';
@@ -432,11 +429,6 @@ describe('Thanh toán (Story 3.4)', () => {
   it('link 15 phút, chừa 5 phút trước khi hết hạn (c); đường dẫn thử lại; mã lỗi tài khoản chưa được cho phép', () => {
     expect(PAYMENT_LINK_MINUTES).toBe(15);
     expect(PAYMENT_LINK_GRACE_SECONDS).toBe(300);
-    expect(buyerOrderApiPath('TK8F3Q2AXM')).toBe('/me/orders/TK8F3Q2AXM');
-    expect(paymentLinkApiPath('TK8F3Q2AXM')).toBe('/me/orders/TK8F3Q2AXM/payment-link');
-    expect(paymentLinkApiPath('a/b')).toBe('/me/orders/a%2Fb/payment-link');
-    expect(buyerOrderLiveApiPath('TK8F3Q2AXM')).toBe('/me/orders/TK8F3Q2AXM/live');
-    expect(buyerOrderLiveApiPath('a/b')).toBe('/me/orders/a%2Fb/live');
     expect(ErrorCode.PAYMENT_ACCOUNT_NOT_ALLOWED).toBe('PAYMENT_ACCOUNT_NOT_ALLOWED');
   });
 });

@@ -24,7 +24,7 @@ export type OrderRateLimitConfig = Pick<OrderingConfig, 'BETTER_AUTH_SECRET'>;
 /**
  * Giới hạn tốc độ tạo Đơn (Story 3.2, AD-31) đếm trong Postgres: tối đa `perUser` lần mỗi tài khoản và `perIp` lần mỗi
  * IP trong cửa sổ trượt `windowSeconds`. Đếm mọi lần thử tới được TX1 (kể cả lần hết chỗ) và mọi lần thử lại tạo link
- * thanh toán cho Đơn đã có (Story 3.4: `POST /v1/me/orders/:code/payment-link`, hay gửi lại cùng `Idempotency-Key` khi
+ * thanh toán cho Đơn đã có (Story 3.4: `POST /v1/orders/:code/payment-link?k=…`, hay gửi lại cùng `Idempotency-Key` khi
  * Đơn chưa có link mà còn lượt); không đếm lần bị chặn sớm (payload sai, Đơn chờ đã có) hay lần trả lại Đơn cũ không
  * cần tạo link. Bảng chỉ có HMAC của IP.
  *

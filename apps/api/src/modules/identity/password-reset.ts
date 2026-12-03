@@ -40,8 +40,7 @@ type ConfirmOutcome = { done: true } | { error: AppError; countFailure: boolean 
  * Đặt lại mật khẩu bằng mã gửi qua email (spec 6.5) và đổi mật khẩu khi đã đăng nhập.
  *
  * Cách hiện thực mã: bảng riêng `password_reset_codes` theo mẫu `reauth_codes` (không dùng `forget-password` của Better
- * Auth: nó trả phản hồi và lỗi tùy ý của thư viện, không cho kiểm mật khẩu mới trước khi tiêu mã, và để plugin `emailOTP`
- * mở thêm đường tạo tài khoản). Mã 6 số, 300 giây, tối đa 5 lần sai, chỉ lưu HMAC (khóa tách miền), xin mã mới thì thay
+ * Auth: nó trả phản hồi và lỗi tùy ý của thư viện và không cho kiểm mật khẩu mới trước khi tiêu mã). Mã 6 số, 300 giây, tối đa 5 lần sai, chỉ lưu HMAC (khóa tách miền), xin mã mới thì thay
  * mã cũ. Giới hạn gửi và khóa sai theo ngày dùng `OtpRateLimiter`.
  *
  * Không lộ email nào có tài khoản: `request` luôn trả cùng một phản hồi; email không đặt lại được (không có tài khoản,

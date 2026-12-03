@@ -2,11 +2,13 @@ import {
   ErrorCode,
   Me,
   PasswordResetResponse,
+  RegisterInvitedResponse,
   RegisterResponse,
   SignInResponse,
   type ChangePasswordRequest,
   type PasswordResetConfirmRequest,
   type PasswordResetRequest,
+  type RegisterInvitedRequest,
   type RegisterRequest,
   type SignInRequest,
 } from '@tickee/contracts';
@@ -27,6 +29,13 @@ export const signIn = (body: SignInRequest) =>
 /** Đăng ký: tạo tài khoản, BTC và merchant con trong một bước; thành công thì api set cookie phiên. */
 export const register = (body: RegisterRequest) =>
   apiRequest('/identity/register', { schema: RegisterResponse, init: json(body) });
+
+/**
+ * Người được mời tạo tài khoản ngay trên trang lời mời (không tạo BTC); thành công thì api set cookie phiên và nhận lời
+ * mời luôn. Token chỉ đi trong body, không bao giờ trong URL.
+ */
+export const registerInvited = (body: RegisterInvitedRequest) =>
+  apiRequest('/identity/register-invited', { schema: RegisterInvitedResponse, init: json(body) });
 
 /** Xin mã đặt lại mật khẩu: luôn 200 dù email có tài khoản hay không. */
 export const requestPasswordReset = (body: PasswordResetRequest) =>

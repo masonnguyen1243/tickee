@@ -96,6 +96,10 @@ type State = {
   syncProviderFailures: number;
   /** Số điện thoại đã có BTC khác dùng (dạng `0xxxxxxxxx`). */
   takenPhones: string[];
+  /** Số đã là số đăng nhập của tài khoản khác (`PHONE_IN_USE`). */
+  loginPhones: string[];
+  /** Đổi số liên hệ đòi xác nhận lại (như api khi số đổi cũng đổi số đăng nhập của Owner); mặc định có. */
+  phoneNeedsReauth: boolean;
   /** Trạng thái merchant sau khi lưu số điện thoại thành công. */
   merchantAfterPhone: Merchant;
   /** Hủy liên kết (đã qua xác nhận lại) lỗi hệ thống 503. */
@@ -179,6 +183,8 @@ async function openPage(
     scriptOk: true,
     syncProviderFailures: 0,
     takenPhones: [],
+    loginPhones: [],
+    phoneNeedsReauth: true,
     merchantAfterPhone: 'ready',
     unlinkFailure: false,
     paymentService: ACTIVE_SERVICE,
@@ -205,10 +211,10 @@ async function openPage(
   // Xác nhận lại như api (Story 2.13-a): mỗi token dùng một lần; `reauthHeaders` ghi header của mọi lần gọi thao tác.
   const issued = new Set<string>();
   const reauthHeaders: (string | null)[] = [];
-  const reauthGranted = (request: Request) => {
+  const reauthGranted = (request: Request, required = reauth) => {
     const token = request.headers()['x-reauth-token'] ?? null;
     reauthHeaders.push(token);
-    if (!reauth) return true;
+    if (!required) return true;
     if (!token || !issued.has(token)) return false;
     issued.delete(token);
     return true;
@@ -314,6 +320,9 @@ async function openPage(
     },
     [`PUT /orgs/${ORG_ID}/contact-phone`]: (request) => {
       const { contactPhone } = request.postDataJSON() as { contactPhone: string };
+      // Như api: số liên hệ cũng là số đăng nhập của Owner, đổi thật thì đòi lần xác nhận lại (dùng một lần).
+      if (!reauthGranted(request, state.phoneNeedsReauth)) return reauthRequired();
+      if (state.loginPhones.includes(contactPhone)) return apiError(409, 'PHONE_IN_USE');
       if (state.takenPhones.includes(contactPhone)) return apiError(409, 'CONTACT_PHONE_IN_USE');
       state.merchant = state.merchantAfterPhone;
       return organization({ role, contactPhone });
@@ -538,15 +547,69 @@ test('phone_required: form một ô; sai dạng báo tại ô không gọi api; 
 
   await input.fill('0912 345 678');
   await page.getByRole('button', { name: 'Lưu', exact: true }).click();
+  await passReauth(page);
   await expect(page.getByText('Số điện thoại này đã được một BTC khác dùng.')).toBeVisible();
-  expect(puts().map((c) => c.body)).toEqual([{ contactPhone: '0912345678' }]);
+  expect(puts().map((c) => c.body)).toEqual([{ contactPhone: '0912345678' }, { contactPhone: '0912345678' }]);
 
   await input.fill('+84 901 234 567');
   await page.getByRole('button', { name: 'Lưu', exact: true }).click();
+  await passReauth(page);
   await expect(linkButton(page)).toBeVisible();
   expect(puts().at(-1)!.body).toEqual({ contactPhone: '0901234567' });
   expect(state.merchant).toBe('ready');
   await expect(page.getByText('Nhập số điện thoại của BTC để mở tài khoản nhận tiền.')).toHaveCount(0);
+});
+
+test('form số liên hệ: dòng "Số này cũng là số đăng nhập của bạn" dưới ô, gắn vào ô bằng aria-describedby', async ({ page }) => {
+  await openPage(page, { initial: { merchant: 'phone_required' } });
+  const input = page.getByLabel('Số điện thoại', { exact: true });
+  const note = page.locator('[data-slot="contact-phone-login-note"]');
+  await expect(note).toHaveText('Số này cũng là số đăng nhập của bạn');
+  expect(await input.getAttribute('aria-describedby')).toContain((await note.getAttribute('id'))!);
+});
+
+test('đổi số liên hệ cần xác nhận lại: gọi lần đầu không kèm grant, hỏi mật khẩu, rồi gọi lại đúng một lần kèm grant', async ({
+  page,
+}) => {
+  const { calls, state, reauthHeaders, issued } = await openPage(page, { initial: { merchant: 'phone_required' } });
+  const puts = () => calls.filter((c) => c.method === 'PUT' && c.path === `/orgs/${ORG_ID}/contact-phone`);
+  await page.getByLabel('Số điện thoại', { exact: true }).fill('0901234567');
+  await page.getByRole('button', { name: 'Lưu', exact: true }).click();
+  await expect(reauthDialog(page)).toBeVisible();
+  // Chưa lưu gì khi chưa xác nhận.
+  expect(state.merchant).toBe('phone_required');
+  expect(reauthHeaders).toEqual([null]);
+  await passReauth(page);
+  await expect(linkButton(page)).toBeVisible();
+  expect(puts().map((c) => c.body)).toEqual([{ contactPhone: '0901234567' }, { contactPhone: '0901234567' }]);
+  expect(reauthHeaders).toHaveLength(2);
+  expect(reauthHeaders[1]).toMatch(/^tok-/);
+  // Grant dùng một lần: đã tiêu.
+  expect(issued.size).toBe(0);
+});
+
+test('đổi số liên hệ: đóng hộp xác nhận thì không lưu, không báo lỗi; mật khẩu sai báo tại hộp, giữ form', async ({ page }) => {
+  const { calls, state } = await openPage(page, { initial: { merchant: 'phone_required' } });
+  const input = page.getByLabel('Số điện thoại', { exact: true });
+  await input.fill('0901234567');
+  await page.getByRole('button', { name: 'Lưu', exact: true }).click();
+  await reauthDialog(page).getByLabel('Mật khẩu', { exact: true }).fill('SaiMatkhau@1');
+  await reauthDialog(page).getByRole('button', { name: 'Xác nhận', exact: true }).click();
+  await expect(reauthDialog(page).getByText('Mật khẩu chưa đúng.')).toBeVisible();
+  await reauthDialog(page).getByRole('button', { name: /Hủy|Đóng/ }).first().click();
+  await expect(reauthDialog(page)).toHaveCount(0);
+  expect(state.merchant).toBe('phone_required');
+  await expect(input).toHaveValue('0901234567');
+  await expect(page.getByRole('alert').filter({ hasText: /\S/ })).toHaveCount(0);
+  expect(calls.filter((c) => c.method === 'PUT' && c.path === `/orgs/${ORG_ID}/contact-phone`)).toHaveLength(1);
+});
+
+test('số đã là số đăng nhập của tài khoản khác (PHONE_IN_USE): báo tại ô', async ({ page }) => {
+  await openPage(page, { initial: { merchant: 'phone_required', loginPhones: ['0933333333'] } });
+  await page.getByLabel('Số điện thoại', { exact: true }).fill('0933333333');
+  await page.getByRole('button', { name: 'Lưu', exact: true }).click();
+  await passReauth(page);
+  await expect(page.getByText('Số điện thoại này đã có tài khoản khác. Hãy dùng số khác.')).toBeVisible();
 });
 
 test('conflict: câu giải thích, form "Đổi số điện thoại", không có nút liên kết; đổi số xong → hết conflict', async ({ page }) => {
@@ -560,6 +623,7 @@ test('conflict: câu giải thích, form "Đổi số điện thoại", không c
   await expect(addButton(page)).toHaveCount(0);
   await page.getByLabel('Đổi số điện thoại', { exact: true }).fill('0987654321');
   await page.getByRole('button', { name: 'Lưu', exact: true }).click();
+  await passReauth(page);
   await expect(linkButton(page)).toBeVisible();
   expect(calls.filter((c) => c.path === `/orgs/${ORG_ID}/payout-account/link-session`)).toHaveLength(0);
 });
