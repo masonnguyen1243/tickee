@@ -191,3 +191,13 @@ describe('RegisterInvitedRequest (Task 4)', () => {
     }
   });
 });
+
+describe('EmailInUseDetails', () => {
+  it('chỉ nhận hai cách giải quyết', () => {
+    expect(identity.EmailInUseDetails.parse({ resolution: 'sign_in' })).toEqual({ resolution: 'sign_in' });
+    expect(identity.EmailInUseDetails.parse({ resolution: 'reset_password' })).toEqual({ resolution: 'reset_password' });
+    for (const bad of [{}, { resolution: 'x' }, { resolution: 'sign_in', email: 'a@b.vn' }, null]) {
+      expect(identity.EmailInUseDetails.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+    }
+  });
+});

@@ -54,25 +54,16 @@ function translate(err: unknown): unknown {
   return phoneInUseFromUnique(uniqueViolation(err)) ?? err;
 }
 
-/** Lần thất bại tính vào hạn mức thất bại của IP: mọi lỗi 4xx của nghiệp vụ (trùng số/email, lỗi lời mời…). */
-const countsAsFailure = (err: unknown): boolean => err instanceof AppError && err.status >= 400 && err.status < 500;
-
 /**
- * Giới hạn IP dùng chung cho cả hai endpoint đăng ký: giữ một chỗ thành công TRƯỚC khi làm gì (quá hạn mức thành công hay
- * thất bại → `REGISTER_RATE_LIMITED`); `work` lỗi thì nhả chỗ (không tính vào hạn mức thành công) và, nếu là lỗi nghiệp vụ
- * 4xx, ghi một lần thất bại (hạn mức thất bại, chặn dò số/email/token không giới hạn). Lỗi đã dịch được ném lại.
+ * Giới hạn IP dùng chung cho cả hai endpoint đăng ký (`IdentityRegistrationPort.withinLimits`); lỗi của `work` được dịch
+ * trước (`translate`) để lần thất bại được tính theo mã lỗi đăng ký. Lỗi đã dịch được ném lại.
  */
-async function withRegisterLimit<T>(identity: IdentityRegistrationPort, ip: string, work: () => Promise<T>): Promise<T> {
-  const slot = await identity.limiter.consume(ip);
-  try {
-    return await work();
-  } catch (err) {
-    const translated = translate(err);
-    await identity.limiter.release(slot);
-    if (countsAsFailure(translated)) await identity.limiter.recordFailure(ip);
-    throw translated;
-  }
-}
+const withRegisterLimit = <T>(identity: IdentityRegistrationPort, ip: string, work: () => Promise<T>): Promise<T> =>
+  identity.withinLimits(ip, () =>
+    work().catch((err: unknown) => {
+      throw translate(err);
+    }),
+  );
 
 /**
  * Đăng ký (spec 6.2): giới hạn IP → một transaction (tài khoản + BTC + Owner + audit) → commit → cấp session → mở merchant
@@ -101,6 +92,7 @@ export async function registerOrganizer(
         contactEmail: input.email,
         contactAddress: input.address,
       });
+      await deps.identity.sealNewAccount(tx, userId);
       return { userId, organizationId: org.id };
     }),
   );
@@ -133,8 +125,11 @@ export async function registerInvited(
           email,
           password: input.password,
           consented: true,
+          // Người gọi đã chứng minh có token lời mời của email này: gợi ý đăng nhập hay quên mật khẩu không lộ thêm gì.
+          explainEmailInUse: true,
         });
         const accepted = await deps.organizer.acceptInvitation(tx, { id: userId, email }, input.invitationToken);
+        await deps.identity.sealNewAccount(tx, userId);
         return { userId, response: { organizationId: accepted.organizationId } };
       }
       await assertCheckerInviteUsable(tx, input.checkerInviteToken);
@@ -146,6 +141,7 @@ export async function registerInvited(
         consented: true,
       });
       const accepted = await acceptCheckerInviteWithin(tx, userId, input.checkerInviteToken);
+      await deps.identity.sealNewAccount(tx, userId);
       return { userId, response: { eventId: accepted.eventId } };
     }),
   );

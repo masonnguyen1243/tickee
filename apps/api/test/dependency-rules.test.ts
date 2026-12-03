@@ -1,4 +1,6 @@
 import { spawnSync } from 'node:child_process';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
@@ -38,5 +40,29 @@ describe('dependency-cruiser (AD-10, AD-25)', () => {
     expect(output).toMatch(/better-auth-only-in-identity: src\/platform\/auth-leak\.ts → .*better-auth/);
     expect(output).toMatch(/better-auth-only-in-identity: src\/modules\/organizer\/auth-guard\.ts → .*@thallesp\/nestjs-better-auth/);
     expect(output).not.toContain('src/modules/identity/auth.ts');
+  });
+
+  /*
+   * dependency-cruiser chỉ nhìn được file, không nhìn được tên được import từ `identity/index.ts`. Các hàm ghi tài khoản
+   * (`attachEmail`, `setLoginPhone`, `lockLoginPhone`) vẫn xuất ở đó vì đường gọi là hàm tự do trong transaction của người
+   * gọi; test này khóa người gọi: chỉ `identity` và `organizer` (xem chú thích ở `identity/index.ts`).
+   */
+  it('hàm ghi tài khoản của identity chỉ được gọi từ identity và organizer', () => {
+    const srcRoot = join(apiRoot, 'src');
+    const guarded = /\b(attachEmail|setLoginPhone|lockLoginPhone|revokeOtherSessions)\b/;
+    const allowed = /^modules\/(identity|organizer)\//;
+    const offenders: string[] = [];
+    const walk = (dir: string): void => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (entry.name.endsWith('.ts')) {
+          const rel = relative(srcRoot, full).split('\\').join('/');
+          if (!allowed.test(rel) && guarded.test(readFileSync(full, 'utf8'))) offenders.push(rel);
+        }
+      }
+    };
+    walk(srcRoot);
+    expect(offenders).toEqual([]);
   });
 });

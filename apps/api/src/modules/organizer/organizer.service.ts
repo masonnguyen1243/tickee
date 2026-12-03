@@ -14,7 +14,14 @@ import { orgScope, type AccessContext } from '../../platform/access/index.js';
 import { audit } from '../../platform/audit/index.js';
 import { DATABASE, uniqueViolation, type Database, type DbExecutor, type Tx } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
-import { setLoginPhone, userContacts } from '../identity/index.js';
+import {
+  consumeReauth,
+  lockLoginPhone,
+  revokeOtherSessions,
+  setLoginPhone,
+  userContacts,
+  type ReauthProof,
+} from '../identity/index.js';
 import { assertPhoneFree, contactPhoneInUse, READY_PHONE_KEY } from './contact-phone.js';
 import { MerchantProvisioner } from './merchant-provisioning.js';
 import { members, organizations } from './schema.js';
@@ -178,13 +185,23 @@ export class OrganizerService {
    * advisory của số đó nên không đua với một đăng ký bằng số này); số đã là số đăng nhập của tài khoản khác →
    * `PHONE_IN_USE`, không gì đổi. Ngoại lệ: Owner đang giữ nhiều BTC (dữ liệu trước đợt này) chỉ đổi số liên hệ của BTC
    * này, số đăng nhập giữ nguyên.
+   *
+   * Đổi số đăng nhập là thao tác nhạy cảm như đổi nơi nhận tiền: ngay khi số đăng nhập SẼ đổi thật, transaction tiêu một lần
+   * xác nhận lại của session (`consumeReauth`; thiếu → `REAUTH_REQUIRED`, rollback nên không gì đổi và nhà cung cấp không bị
+   * gọi), hủy MỌI session khác của Owner (thiết bị khác phải đăng nhập lại bằng số mới) và ghi audit cấp tài khoản
+   * `account.login_phone_changed` (chỉ tên trường, không ghi số). Số đăng nhập không đổi (Owner nhiều BTC, cùng số) thì
+   * không cần xác nhận lại.
+   *
+   * Thứ tự khóa toàn cục: số điện thoại → email → dòng. Khóa advisory của số mới được lấy TRƯỚC khi khóa dòng `organizations`
+   * (đăng ký người được mời giữ khóa số rồi mới ghi `members`, cần khóa dòng BTC; đi ngược thì deadlock).
    */
-  async setContactPhone(ctx: AccessContext, input: SetContactPhoneRequest): Promise<Organization> {
+  async setContactPhone(ctx: AccessContext, input: SetContactPhoneRequest, reauth: ReauthProof): Promise<Organization> {
     const phone = input.contactPhone;
     // Cần mở lại merchant con sau commit: BTC chưa `ready` (`none`/`conflict`) mà số đã đổi (hoặc nhập lại số khi còn `none`).
     let reprovision = false;
     try {
       await this.db.transaction(async (tx) => {
+        await lockLoginPhone(tx, phone);
         const [current] = await tx
           .select({ contactPhone: organizations.contactPhone, state: organizations.tingeeMerchantState })
           .from(organizations)
@@ -199,7 +216,21 @@ export class OrganizerService {
           .select({ n: count() })
           .from(members)
           .where(and(eq(members.userId, ctx.userId), eq(members.role, Role.OWNER)));
-        if ((owned?.n ?? 0) <= 1) await setLoginPhone(tx, ctx.userId, phone);
+        if ((owned?.n ?? 0) <= 1) {
+          const loginChanged = await setLoginPhone(tx, ctx.userId, phone, () =>
+            consumeReauth(tx, { userId: ctx.userId, ...reauth }),
+          );
+          if (loginChanged) {
+            await revokeOtherSessions(tx, ctx.userId, reauth.sessionId);
+            await audit.record(tx, {
+              actorUserId: ctx.userId,
+              organizationId: null,
+              action: 'account.login_phone_changed',
+              target: { type: 'user', id: ctx.userId },
+              changedFields: ['phone'],
+            });
+          }
+        }
         await assertPhoneFree(tx, { phone, exceptOrganizationId: ctx.organizationId });
         // BTC `ready`: chỉ đổi số trong Tickee (merchant đã được chứng minh). Chưa `ready`: merchant cũ gắn với số cũ nên
         // bỏ, về `none` để `ensure` mở theo số mới.

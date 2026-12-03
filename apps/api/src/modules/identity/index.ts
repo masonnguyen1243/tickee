@@ -1,9 +1,19 @@
 // Mô-đun `identity`: API công khai cho mô-đun khác chỉ xuất từ file này (AD-10).
+/*
+ * Hàm ghi tài khoản `attachEmail`, `setLoginPhone`, `lockLoginPhone`, `revokeOtherSessions`: CHỈ `organizer` được gọi
+ * (đổi số liên hệ đồng thời là đổi số đăng nhập của Owner; nhận lời mời Admin gắn email của lời mời). Giữ hàm tự do vì
+ * chúng chạy trong transaction của người gọi cùng khóa dòng của BTC, nên không qua cổng (cổng sẽ phải đi qua DI chỉ để
+ * bọc một lời gọi). Người gọi được khóa bằng test trong `test/dependency-rules.test.ts` (dependency-cruiser chỉ nhìn
+ * được file, không nhìn được tên import). Thêm người gọi mới phải sửa test đó và cân nhắc lại thứ tự khóa (xem
+ * `lockLoginPhone`).
+ */
 export {
   attachEmail,
   createAccount,
   findAccountByIdentifier,
+  lockLoginPhone,
   revokeAllSessions,
+  revokeOtherSessions,
   setLoginPhone,
   setPassword,
   setPasswordWithDefaultHash,
@@ -14,7 +24,6 @@ export type { Auth } from './auth.js';
 export { realEmailOf } from './internal-email.js';
 export { clearSignInLockoutsOfUser } from './sign-in-rate-limit.js';
 export { IdentityRegistrationPort, IdentityRegistrationPortModule } from './registration-port.js';
-export type { RegisterRateLimiter } from './register-rate-limit.js';
 export { ConsentExempt } from './consent.guard.js';
 export { forwardSetCookies } from './cookies.js';
 export { IdentityJanitorModule } from './identity-janitor.js';

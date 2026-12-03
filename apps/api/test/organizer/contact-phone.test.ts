@@ -1,9 +1,9 @@
 import { randomInt } from 'node:crypto';
-import { ErrorResponse, Organization, Role } from '@tickee/contracts';
+import { ErrorResponse, Organization, REAUTH_HEADER, Role } from '@tickee/contracts';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { uniquePhone } from '../helpers.js';
-import { createHarness, signUp, type Harness } from '../identity/harness.js';
+import { createHarness, reauthToken, signUp, type Harness } from '../identity/harness.js';
 import { createOrg } from './org-fixtures.js';
 
 /*
@@ -38,8 +38,11 @@ const setState = (orgId: string, state: 'ready' | 'conflict') =>
       ? sql`UPDATE organizations SET tingee_merchant_state = 'ready', tingee_merchant_id = ${9_000_000_000 + randomInt(0, 1_000_000_000)} WHERE id = ${orgId}`
       : sql`UPDATE organizations SET tingee_merchant_state = 'conflict' WHERE id = ${orgId}`,
   );
-const put = (cookie: string, orgId: string, body: unknown) =>
-  h.http.put(`/v1/orgs/${orgId}/contact-phone`).set('cookie', cookie).send(body as object);
+/** Luôn kèm xác nhận lại (Owner đổi số đăng nhập cần; Admin bị chặn quyền trước đó nên header vô hại). */
+const put = async (cookie: string, orgId: string, body: unknown) => {
+  const token = await reauthToken(h, { cookie });
+  return h.http.put(`/v1/orgs/${orgId}/contact-phone`).set('cookie', cookie).set(REAUTH_HEADER, token).send(body as object);
+};
 const auditCount = async (orgId: string) =>
   (
     await h.db.orm.execute<{ n: string }>(
@@ -60,7 +63,8 @@ describe('PUT /v1/orgs/:orgId/contact-phone', () => {
   it('Owner → 200 trả Organization, số chuẩn hóa, audit không chứa số', async () => {
     const o = await newOrg();
     const fresh = uniquePhone();
-    const res = await put(o.owner.cookie, o.orgId, { contactPhone: `+84${fresh.slice(1)}` }).expect(200);
+    const res = await put(o.owner.cookie, o.orgId, { contactPhone: `+84${fresh.slice(1)}` });
+    expect(res.status).toBe(200);
     expect(Organization.parse(res.body)).toMatchObject({ id: o.orgId, role: 'owner', contactPhone: fresh });
     const audits = await h.db.orm.execute<Record<string, unknown>>(
       sql`SELECT * FROM audit_events WHERE organization_id = ${o.orgId} AND action = 'organization.contact_phone_changed'`,
@@ -73,7 +77,7 @@ describe('PUT /v1/orgs/:orgId/contact-phone', () => {
 
   it('cùng số → 200, không audit', async () => {
     const o = await newOrg();
-    await put(o.owner.cookie, o.orgId, { contactPhone: o.phone }).expect(200);
+    expect((await put(o.owner.cookie, o.orgId, { contactPhone: o.phone })).status).toBe(200);
     expect(await auditCount(o.orgId)).toBe('0');
   });
 
@@ -104,13 +108,13 @@ describe('PUT /v1/orgs/:orgId/contact-phone', () => {
     const other = await newOrg();
     await setState(other.orgId, 'conflict');
     const o = await newOrg();
-    await put(o.owner.cookie, o.orgId, { contactPhone: other.phone }).expect(200);
+    expect((await put(o.owner.cookie, o.orgId, { contactPhone: other.phone })).status).toBe(200);
   });
 
   it('BTC ready đổi sang số của chính mình (dạng khác) không bị coi là trùng', async () => {
     const o = await newOrg();
     await setState(o.orgId, 'ready');
-    await put(o.owner.cookie, o.orgId, { contactPhone: `+84${o.phone.slice(1)}` }).expect(200);
+    expect((await put(o.owner.cookie, o.orgId, { contactPhone: `+84${o.phone.slice(1)}` })).status).toBe(200);
   });
 
   it('unique index một phần chặn hai BTC ready cùng số khi chèn thẳng', async () => {

@@ -36,6 +36,12 @@ export type AuditAction =
    * tượng: tài khoản được đặt lại; `changedFields: ['password']`, không bao giờ ghi mật khẩu).
    */
   | 'account.password_reset'
+  /**
+   * Owner đổi số đăng nhập của chính mình (qua đổi SĐT liên hệ của BTC duy nhất, đã xác nhận lại bằng mật khẩu; actor và đối
+   * tượng: tài khoản đó; `changedFields: ['phone']`, không bao giờ ghi số). Mọi session khác của tài khoản bị hủy cùng
+   * transaction. Không thuộc BTC nào (`organizationId: null`, như `account.password_reset`).
+   */
+  | 'account.login_phone_changed'
   /** Quản trị Tingee đọc dữ liệu nhiều BTC qua `platformAdminScope` (một dòng mỗi request đọc). */
   | 'platform_admin.read'
   /**

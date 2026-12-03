@@ -150,6 +150,14 @@ export type RegisterInvitedResponse = z.infer<typeof RegisterInvitedResponse>;
 export const RegisterRateLimitedDetails = z.object({ retryAfterSeconds: z.number().int().positive() });
 export type RegisterRateLimitedDetails = z.infer<typeof RegisterRateLimitedDetails>;
 
+/**
+ * `details` của lỗi `EMAIL_IN_USE` CHỈ ở `register-invited` với lời mời Admin (người gọi đã chứng minh sở hữu token của
+ * lời mời nên gợi ý không lộ thêm gì): `sign_in` = email có tài khoản đăng nhập được, hãy đăng nhập; `reset_password` =
+ * tài khoản cũ chưa có mật khẩu, hãy dùng "Quên mật khẩu". `POST /v1/identity/register` công khai không bao giờ kèm.
+ */
+export const EmailInUseDetails = z.strictObject({ resolution: z.enum(['sign_in', 'reset_password']) });
+export type EmailInUseDetails = z.infer<typeof EmailInUseDetails>;
+
 /** `details` của lỗi `SIGN_IN_LOCKED`. */
 export const SignInLockedDetails = z.object({ retryAfterSeconds: z.number().int().positive() });
 export type SignInLockedDetails = z.infer<typeof SignInLockedDetails>;

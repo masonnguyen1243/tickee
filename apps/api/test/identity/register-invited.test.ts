@@ -1,4 +1,4 @@
-import { CreatedCheckerInvite, ErrorResponse, EventDetail, Me, Role } from '@tickee/contracts';
+import { CreatedCheckerInvite, EmailInUseDetails, ErrorResponse, EventDetail, Me, Role } from '@tickee/contracts';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { sendAdminInvitation } from '../../src/modules/organizer/invitation-jobs.js';
@@ -117,6 +117,8 @@ describe('register-invited: lời mời Admin', () => {
     const res = await registerInvited(person({ invitationToken: token }));
     expect(res.status).toBe(409);
     expect(errorOf(res.body).code).toBe('EMAIL_IN_USE');
+    // Có tài khoản đăng nhập được → gợi ý đăng nhập (người gọi đã chứng minh có token lời mời).
+    expect(EmailInUseDetails.parse(errorOf(res.body).details)).toEqual({ resolution: 'sign_in' });
     expect(res.headers['set-cookie']).toBeUndefined();
     expect(await totals()).toEqual(before);
     // Người đó đăng nhập rồi nhận lời mời bằng endpoint sẵn có.
@@ -133,6 +135,8 @@ describe('register-invited: lời mời Admin', () => {
     const res = await registerInvited(person({ invitationToken: token }));
     expect(res.status).toBe(409);
     expect(errorOf(res.body).code).toBe('EMAIL_IN_USE');
+    // Tài khoản cũ chưa có mật khẩu → gợi ý "Quên mật khẩu".
+    expect(EmailInUseDetails.parse(errorOf(res.body).details)).toEqual({ resolution: 'reset_password' });
     expect(await totals()).toEqual(before);
   });
 
@@ -243,6 +247,8 @@ describe('register-invited: lời mời CTV', () => {
     const dup = await registerInvited(person({ checkerInviteToken: invite.token, email }));
     expect(dup.status).toBe(409);
     expect(errorOf(dup.body).code).toBe('EMAIL_IN_USE');
+    // CTV tự nhập email (chưa chứng minh sở hữu): không gợi ý gì thêm.
+    expect(errorOf(dup.body).details).toBeNull();
     expect(await totals()).toEqual(before);
   });
 

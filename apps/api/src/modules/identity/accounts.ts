@@ -1,4 +1,4 @@
-import { ErrorCode, PASSWORD_MAX, PASSWORD_MIN } from '@tickee/contracts';
+import { ErrorCode, PASSWORD_MAX, PASSWORD_MIN, type EmailInUseDetails } from '@tickee/contracts';
 import { hashPassword as defaultHashPassword } from 'better-auth/crypto';
 import { and, eq, ne, sql } from 'drizzle-orm';
 import { uniqueViolation, type DbExecutor, type Tx } from '../../platform/db/index.js';
@@ -20,6 +20,11 @@ export interface CreateAccountInput {
   password: string;
   /** Đã đồng ý NĐ 13 ngay lúc đăng ký. */
   consented: boolean;
+  /**
+   * Email trùng thì kèm `details.resolution` (đăng nhập hay quên mật khẩu). CHỈ bật khi người gọi đã chứng minh sở hữu
+   * email (token lời mời Admin); đăng ký công khai không bao giờ bật, để không lộ email đã có tài khoản hay chưa.
+   */
+  explainEmailInUse?: boolean;
 }
 
 /**
@@ -57,14 +62,35 @@ async function hashPassword(auth: Auth, password: string): Promise<string> {
   return (await auth.$context).password.hash(password);
 }
 
-/** Khóa advisory "số điện thoại đăng nhập": mọi đường ghi `users.phone` lấy khóa này trước khi kiểm và ghi. */
-const lockPhone = (tx: Tx, phone: string): Promise<void> => advisoryLock(tx, `account-phone:${phone}`);
+/**
+ * Khóa advisory "số điện thoại đăng nhập": mọi đường ghi `users.phone` lấy khóa này trước khi kiểm và ghi.
+ * THỨ TỰ KHÓA TOÀN CỤC: số điện thoại → email → dòng (`organizations`, `members`, `users`...). Người lấy khóa advisory sau
+ * khi đã giữ khóa dòng sẽ đua ngược với người đi đúng thứ tự (deadlock 40P01 → 500), nên `lockLoginPhone` phải được gọi
+ * TRƯỚC khi khóa bất kỳ dòng nào trong transaction.
+ */
+export const lockLoginPhone = (tx: Tx, phone: string): Promise<void> => advisoryLock(tx, `account-phone:${phone}`);
+const lockPhone = lockLoginPhone;
 /** Khóa advisory "email tài khoản". Khi lấy cả hai: số điện thoại trước, email sau. */
 const lockEmail = (tx: Tx, email: string): Promise<void> => advisoryLock(tx, `account-email:${email}`);
 
 const phoneInUse = (): AppError =>
   new AppError(ErrorCode.PHONE_IN_USE, 'Số điện thoại này đã được dùng cho một tài khoản.');
-const emailInUse = (): AppError => new AppError(ErrorCode.EMAIL_IN_USE, 'Email này đã được dùng cho một tài khoản.');
+const emailInUse = (details?: EmailInUseDetails): AppError =>
+  new AppError(ErrorCode.EMAIL_IN_USE, 'Email này đã được dùng cho một tài khoản.', details ? { details } : undefined);
+
+/**
+ * `EMAIL_IN_USE` cho dòng `holderId` đang giữ email: kèm gợi ý khi `explain` (xem `CreateAccountInput.explainEmailInUse`).
+ * Có dòng `accounts` `credential` → đăng nhập được (`sign_in`); không → tài khoản cũ chưa có mật khẩu (`reset_password`).
+ */
+async function emailInUseFor(tx: Tx, holderId: string | null, explain: boolean | undefined): Promise<AppError> {
+  if (!explain || !holderId) return emailInUse();
+  const [credential] = await tx
+    .select({ id: accounts.id })
+    .from(accounts)
+    .where(and(eq(accounts.userId, holderId), eq(accounts.providerId, CREDENTIAL_PROVIDER)))
+    .limit(1);
+  return emailInUse({ resolution: credential ? 'sign_in' : 'reset_password' });
+}
 
 /**
  * Tạo tài khoản đăng nhập được (`users` + `accounts` `credential`) trong transaction của người gọi, bằng hàm băm của
@@ -96,7 +122,7 @@ export async function createAccount(tx: Tx, auth: Auth, input: CreateAccountInpu
       .where(eq(users.email, input.email))
       .for('update');
     if (existing) {
-      if (!(await isBuyerRow(tx, existing.id))) throw emailInUse();
+      if (!(await isBuyerRow(tx, existing.id))) throw await emailInUseFor(tx, existing.id, input.explainEmailInUse);
       reuseId = existing.id;
     }
   }
@@ -136,17 +162,32 @@ async function insertUser(
     // Chỉ nuốt xung đột email (đã kiểm dưới khóa nên hiếm); xung đột khác (vd. `users.phone`) vẫn là lỗi unique để lớp trên dịch.
     .onConflictDoNothing({ target: users.email })
     .returning({ id: users.id });
-  if (!created) throw emailInUse();
+  if (!created) {
+    // Xung đột hiếm (đã kiểm dưới khóa): tìm lại dòng đang giữ email để gợi ý đúng khi được phép.
+    const [holder] = await tx.select({ id: users.id }).from(users).where(eq(users.email, email));
+    throw await emailInUseFor(tx, holder?.id ?? null, input.explainEmailInUse);
+  }
   return created.id;
 }
 
 /**
  * Đặt số điện thoại đăng nhập của `userId` (Owner đổi số liên hệ của BTC duy nhất của mình). Lấy khóa advisory
- * `account-phone:<số>` như `createAccount` rồi mới kiểm, nên không đua với một đăng ký bằng đúng số đó. Số đã là số đăng
+ * `account-phone:<số>` như `createAccount` rồi mới kiểm (nếu người gọi đã lấy khóa này sớm hơn, xem `lockLoginPhone`, thì
+ * lấy lại là vô hại), nên không đua với một đăng ký bằng đúng số đó. Trả `false` khi số đã là số đăng nhập của chính
+ * `userId` (không gì đổi). Số khác với số hiện tại thì chạy `beforeChange` (vd. đòi xác nhận lại bằng mật khẩu; ném lỗi thì
+ * không gì đổi) TRƯỚC khi kiểm số có chủ, để người chưa xác nhận không dò được số nào đã có tài khoản. Số đã là số đăng
  * nhập của tài khoản KHÁC → `PHONE_IN_USE`. Gọi trong transaction của người gọi.
  */
-export async function setLoginPhone(tx: Tx, userId: string, phone: string): Promise<void> {
+export async function setLoginPhone(
+  tx: Tx,
+  userId: string,
+  phone: string,
+  beforeChange?: () => Promise<void>,
+): Promise<boolean> {
   await lockPhone(tx, phone);
+  const [self] = await tx.select({ phone: users.phone }).from(users).where(eq(users.id, userId));
+  if (self?.phone === phone) return false;
+  if (beforeChange) await beforeChange();
   const [holder] = await tx.select({ id: users.id }).from(users).where(and(eq(users.phone, phone), ne(users.id, userId)));
   if (holder) throw phoneInUse();
   try {
@@ -155,6 +196,7 @@ export async function setLoginPhone(tx: Tx, userId: string, phone: string): Prom
     if (uniqueViolation(err) === 'users_phone_key') throw phoneInUse();
     throw err;
   }
+  return true;
 }
 
 /**
@@ -177,6 +219,18 @@ export async function attachEmail(tx: Tx, userId: string, email: string): Promis
     if (uniqueViolation(err) === 'users_email_unique') throw emailInUse();
     throw err;
   }
+}
+
+/**
+ * Đóng dấu "vừa tạo" ở CUỐI transaction đăng ký: `accounts.created_at` mặc định là lúc BẮT ĐẦU transaction, nên transaction
+ * chờ khóa lâu sẽ làm tài khoản vừa commit đã "quá cũ" để `issueSessionForNewAccount` cấp phiên. Đặt lại bằng đồng hồ thật
+ * (`clock_timestamp()`) ngay trước commit nên cửa sổ 60 giây tính từ lúc commit, không phải lúc bắt đầu.
+ */
+export async function sealNewAccount(tx: Tx, userId: string): Promise<void> {
+  await tx
+    .update(accounts)
+    .set({ createdAt: sql`clock_timestamp()` })
+    .where(and(eq(accounts.userId, userId), eq(accounts.providerId, CREDENTIAL_PROVIDER)));
 }
 
 /** Ghi hash vào dòng `accounts` `credential` của user; tạo dòng nếu chưa có. */
@@ -217,6 +271,14 @@ export async function credentialHashOf(db: DbExecutor, userId: string): Promise<
 /** Hủy MỌI session của tài khoản (kèm các lần xác nhận lại gắn session đó, theo khóa ngoại `ON DELETE CASCADE`). */
 export async function revokeAllSessions(tx: Tx, userId: string): Promise<void> {
   await tx.delete(sessions).where(eq(sessions.userId, userId));
+}
+
+/**
+ * Hủy mọi session của tài khoản TRỪ session `keepSessionId` (đang gọi); các lần xác nhận lại gắn session bị hủy mất theo
+ * khóa ngoại `ON DELETE CASCADE`. Dùng khi đổi số đăng nhập: thiết bị khác phải đăng nhập lại bằng số mới.
+ */
+export async function revokeOtherSessions(tx: Tx, userId: string, keepSessionId: string): Promise<void> {
+  await tx.delete(sessions).where(and(eq(sessions.userId, userId), ne(sessions.id, keepSessionId)));
 }
 
 /**

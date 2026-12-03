@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { Controller, Inject } from '@nestjs/common';
-import { ErrorResponse, Me, RegisterRateLimitedDetails, RegisterResponse } from '@tickee/contracts';
+import { ErrorCode, ErrorResponse, Me, RegisterRateLimitedDetails, RegisterResponse } from '@tickee/contracts';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthService } from '@thallesp/nestjs-better-auth';
 import { createAccount, findOrCreateUserByEmail, IdentityRegistrationPort } from '../../src/modules/identity/index.js';
 import { IdentityService } from '../../src/modules/identity/identity.service.js';
 import type { Auth } from '../../src/modules/identity/auth.js';
+import { AppError } from '../../src/platform/http/index.js';
 import { MerchantProvisioner } from '../../src/modules/organizer/merchant-provisioning.js';
 import { OrganizerService } from '../../src/modules/organizer/organizer.service.js';
 import { OrganizerRegistrationPort } from '../../src/modules/organizer/index.js';
@@ -288,7 +289,20 @@ describe('từ chối', () => {
     const res = await register(validBody({ email: email.toUpperCase() }));
     expect(res.status).toBe(409);
     expect(errorOf(res.body).code).toBe('EMAIL_IN_USE');
+    // Endpoint công khai không bao giờ gợi ý tài khoản có đăng nhập được hay không.
+    expect(errorOf(res.body).details).toBeNull();
     expect(await totals()).toEqual(before);
+  });
+
+  it('trùng email của tài khoản cũ không mật khẩu → cũng 409 EMAIL_IN_USE không kèm details', async () => {
+    const email = newEmail();
+    await h.db.orm.execute(
+      sql`INSERT INTO users (name, email, email_verified, consented_at) VALUES ('Cũ', ${email}, true, now())`,
+    );
+    const res = await register(validBody({ email }));
+    expect(res.status).toBe(409);
+    expect(errorOf(res.body).code).toBe('EMAIL_IN_USE');
+    expect(errorOf(res.body).details).toBeNull();
   });
 });
 
@@ -496,6 +510,26 @@ describe('phạm vi của IdentityModule và cấp phiên (B2)', () => {
     expect(h.app.get(OrganizerRegistrationPort)).toBeDefined();
   });
 
+  it('cổng chỉ lộ withinLimits, không lộ bộ đếm hay HMAC; lỗi 4xx của work ghi một lần thất bại, thành công thì giữ chỗ', async () => {
+    const port = h.app.get(IdentityRegistrationPort);
+    expect((port as unknown as { limiter?: unknown }).limiter).toBeUndefined();
+    expect(typeof port.withinLimits).toBe('function');
+    const ip = uniqueIp();
+    const hmacs = h.app.get(RegisterRateLimiter);
+    const countOf = async (key: string) =>
+      Number((await h.db.orm.execute<{ n: string }>(sql`SELECT count(*)::text AS n FROM register_attempts WHERE ip_hmac = ${key}`)).rows[0]!.n);
+    await expect(port.withinLimits(ip, async () => 'ok')).resolves.toBe('ok');
+    expect(await countOf(hmacs.ipHmac(ip))).toBe(1);
+    const err = new AppError(ErrorCode.PHONE_IN_USE, 'x');
+    await expect(port.withinLimits(ip, async () => Promise.reject(err))).rejects.toBe(err);
+    expect(await countOf(hmacs.ipHmac(ip))).toBe(1);
+    expect(await countOf(hmacs.failureHmac(ip))).toBe(1);
+    // Lỗi không phải 4xx nghiệp vụ: nhả chỗ nhưng không tính thất bại.
+    await expect(port.withinLimits(ip, async () => Promise.reject(new Error('boom')))).rejects.toThrow('boom');
+    expect(await countOf(hmacs.ipHmac(ip))).toBe(1);
+    expect(await countOf(hmacs.failureHmac(ip))).toBe(1);
+  });
+
   it('cấp phiên cho tài khoản cũ hoặc đã có phiên đều bị từ chối', async () => {
     const port = h.app.get(IdentityRegistrationPort);
     // Tài khoản đã đăng ký xong (đã có phiên).
@@ -514,6 +548,36 @@ describe('phạm vi của IdentityModule và cấp phiên (B2)', () => {
     const ok = await port.issueSession(fresh.userId, TEST_PASSWORD, {});
     expect(ok.headers.get('set-cookie')).toContain('session_token');
     await expect(port.issueSession(fresh.userId, TEST_PASSWORD, {})).rejects.toThrow();
+  });
+
+  it('transaction đăng ký chờ khóa lâu (created_at = lúc bắt đầu transaction, đã quá 60 giây) vẫn cấp được phiên sau commit', async () => {
+    const port = h.app.get(IdentityRegistrationPort);
+    // `sealNewAccount` đóng dấu thời điểm ở CUỐI transaction; không đóng dấu thì tài khoản "quá cũ" (xem test trên).
+    const sealed = await h.db.transaction(async (tx) => {
+      const acc = await port.createAccount(tx, { name: 'Chờ lâu', phone: uniquePhone(), email: null, password: TEST_PASSWORD, consented: true });
+      await tx.execute(sql`UPDATE accounts SET created_at = now() - interval '2 minutes' WHERE user_id = ${acc.userId}`);
+      await port.sealNewAccount(tx, acc.userId);
+      return acc;
+    });
+    expect((await port.issueSession(sealed.userId, TEST_PASSWORD, {})).headers.get('set-cookie')).toContain('session_token');
+    // Đóng dấu không mở đường cho tài khoản đã có phiên.
+    await expect(port.issueSession(sealed.userId, TEST_PASSWORD, {})).rejects.toThrow();
+  });
+
+  it('POST /register: transaction chờ lâu vẫn trả 201 kèm cookie phiên dùng được', async () => {
+    const port = h.app.get(IdentityRegistrationPort);
+    const create = port.createAccount.bind(port);
+    const spy = vi.spyOn(port, 'createAccount').mockImplementation(async (tx, input) => {
+      const acc = await create(tx, input);
+      await tx.execute(sql`UPDATE accounts SET created_at = now() - interval '5 minutes' WHERE user_id = ${acc.userId}`);
+      return acc;
+    });
+    try {
+      const res = await register(validBody()).expect(201);
+      await h.http.get('/v1/identity/me').set('cookie', sessionCookie(res.headers['set-cookie'])).expect(200);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

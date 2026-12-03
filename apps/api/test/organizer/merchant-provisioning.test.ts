@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { ErrorResponse } from '@tickee/contracts';
+import { ErrorResponse, REAUTH_HEADER } from '@tickee/contracts';
 import pg from 'pg';
 import { sql } from 'drizzle-orm';
 import { OpsAlerts } from '../../src/platform/alerts/index.js';
@@ -20,7 +20,7 @@ import {
   type MasterMerchantInput,
 } from '../../src/modules/tingee/index.js';
 import { databaseUrl, TEST_MASTER, uniquePhone } from '../helpers.js';
-import { createHarness, signUp, type Harness } from '../identity/harness.js';
+import { createHarness, reauthToken, signUp, type Harness } from '../identity/harness.js';
 import { startTingeeFake, type TingeeFake } from '../tingee-fake/server.js';
 import { createOrg } from './org-fixtures.js';
 
@@ -408,7 +408,8 @@ describe('tạo BTC và đổi SĐT qua API', () => {
     expect(await rowOf(orgId)).toMatchObject({ state: 'conflict', merchant_id: null, conflict_id: String(existing.merchantId) });
     const newPhone = uniquePhone();
     const before = createCalls().length;
-    await h.http.put(`/v1/orgs/${orgId}/contact-phone`).set('cookie', owner.cookie).send({ contactPhone: newPhone }).expect(200);
+    const token = await reauthToken(h, owner);
+    await h.http.put(`/v1/orgs/${orgId}/contact-phone`).set('cookie', owner.cookie).set(REAUTH_HEADER, token).send({ contactPhone: newPhone }).expect(200);
     const row = await rowOf(orgId);
     expect(row.state).toBe('ready');
     expect(row.merchant_id).not.toBe(String(existing.merchantId));
@@ -425,7 +426,8 @@ describe('tạo BTC và đổi SĐT qua API', () => {
     expect(before.state).toBe('ready');
     const calls = createCalls().length;
     const newPhone = uniquePhone();
-    await h.http.put(`/v1/orgs/${orgId}/contact-phone`).set('cookie', owner.cookie).send({ contactPhone: newPhone }).expect(200);
+    const token = await reauthToken(h, owner);
+    await h.http.put(`/v1/orgs/${orgId}/contact-phone`).set('cookie', owner.cookie).set(REAUTH_HEADER, token).send({ contactPhone: newPhone }).expect(200);
     expect(await rowOf(orgId)).toMatchObject({ state: 'ready', merchant_id: before.merchant_id, phone: newPhone });
     expect(createCalls()).toHaveLength(calls);
   });
@@ -435,7 +437,8 @@ describe('tạo BTC và đổi SĐT qua API', () => {
     fake.master.replies.push({ code: '9999', message: 'lỗi', httpStatus: 500 });
     const orgId = (await createOrg(h, owner, { name: 'BTC G' })).id as string;
     expect((await rowOf(orgId)).state).toBe('none');
-    const res = await h.http.put(`/v1/orgs/${orgId}/contact-phone`).set('cookie', owner.cookie).send({ contactPhone: uniquePhone() });
+    const token = await reauthToken(h, owner);
+    const res = await h.http.put(`/v1/orgs/${orgId}/contact-phone`).set('cookie', owner.cookie).set(REAUTH_HEADER, token).send({ contactPhone: uniquePhone() });
     expect(res.status).toBe(200);
     expect((await rowOf(orgId)).state).toBe('ready');
   });
@@ -447,7 +450,8 @@ describe('tạo BTC và đổi SĐT qua API', () => {
     const orgId = (await createOrg(h, owner, { name: 'BTC J', contactPhone: oldPhone })).id as string;
     expect((await rowOf(orgId)).conflict_id).not.toBeNull();
     fake.master.replies.push({ code: '9999', message: 'lỗi', httpStatus: 500 });
-    await h.http.put(`/v1/orgs/${orgId}/contact-phone`).set('cookie', owner.cookie).send({ contactPhone: uniquePhone() }).expect(200);
+    const token = await reauthToken(h, owner);
+    await h.http.put(`/v1/orgs/${orgId}/contact-phone`).set('cookie', owner.cookie).set(REAUTH_HEADER, token).send({ contactPhone: uniquePhone() }).expect(200);
     expect(await rowOf(orgId)).toMatchObject({ state: 'none', merchant_id: null, conflict_id: null, since: null });
   });
 
@@ -459,7 +463,8 @@ describe('tạo BTC và đổi SĐT qua API', () => {
     await h.db.orm.execute(sql`UPDATE organizations SET tingee_verified_merchant_id = ${nextMerchantId()} WHERE id = ${orgId}`);
     const victimPhone = uniquePhone();
     const victim = fake.master.addMerchant({ phoneNumber: victimPhone, code: 'CUA-NAN-NHAN', creationTime: OLD() });
-    await h.http.put(`/v1/orgs/${orgId}/contact-phone`).set('cookie', owner.cookie).send({ contactPhone: victimPhone }).expect(200);
+    const token = await reauthToken(h, owner);
+    await h.http.put(`/v1/orgs/${orgId}/contact-phone`).set('cookie', owner.cookie).set(REAUTH_HEADER, token).send({ contactPhone: victimPhone }).expect(200);
     expect(await rowOf(orgId)).toMatchObject({ state: 'conflict', merchant_id: null, conflict_id: String(victim.merchantId) });
     expect(await merchantIdOf(h.db.orm, orgId)).toBeNull();
   });
@@ -469,7 +474,8 @@ describe('tạo BTC và đổi SĐT qua API', () => {
     const phone = uniquePhone();
     await createOrg(h, owner, { name: 'BTC H', contactPhone: phone });
     const orgId = (await createOrg(h, owner, { name: 'BTC I' })).id as string;
-    const res = await h.http.put(`/v1/orgs/${orgId}/contact-phone`).set('cookie', owner.cookie).send({ contactPhone: phone });
+    const token = await reauthToken(h, owner);
+    const res = await h.http.put(`/v1/orgs/${orgId}/contact-phone`).set('cookie', owner.cookie).set(REAUTH_HEADER, token).send({ contactPhone: phone });
     expect(res.status).toBe(409);
     expect(errorOf(res.body).code).toBe('CONTACT_PHONE_IN_USE');
   });
@@ -650,7 +656,8 @@ describe('mỗi BTC chỉ một lời gọi tạo merchant tại một thời đ
     expect(await claimState(orgId)).toBe('held');
     const before = createCalls().length;
     const newPhone = uniquePhone();
-    await h.http.put(`/v1/orgs/${orgId}/contact-phone`).set('cookie', owner.cookie).send({ contactPhone: newPhone }).expect(200);
+    const token = await reauthToken(h, owner);
+    await h.http.put(`/v1/orgs/${orgId}/contact-phone`).set('cookie', owner.cookie).set(REAUTH_HEADER, token).send({ contactPhone: newPhone }).expect(200);
     expect(createCalls()).toHaveLength(before + 1);
     expect(createCalls().at(-1)!.body).toMatchObject({ phoneNumber: newPhone });
     expect(await rowOf(orgId)).toMatchObject({ state: 'ready', phone: newPhone });
