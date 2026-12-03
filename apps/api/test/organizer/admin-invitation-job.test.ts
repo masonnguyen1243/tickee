@@ -14,8 +14,9 @@ import { buildAdminInvitationEmail } from '../../src/modules/organizer/invitatio
 import { EMAIL_TRANSPORT } from '../../src/platform/email/index.js';
 import { BOSS } from '../../src/platform/jobs/index.js';
 import { WorkerModule } from '../../src/worker.module.js';
-import { TEST_WEB_ORIGIN, workerConfig, uniquePhone } from '../helpers.js';
+import { TEST_WEB_ORIGIN, workerConfig } from '../helpers.js';
 import { createHarness, FakeEmailTransport, newEmail, signUp, type Harness } from '../identity/harness.js';
+import { createOrg } from './org-fixtures.js';
 
 /*
  * Job `organizer.send-admin-invitation` (Story 2.4): worker sinh token, lưu hash, gửi email chứa link; idempotent;
@@ -39,8 +40,7 @@ afterAll(async () => {
   await h.close();
 });
 beforeEach(async () => {
-  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: 'Giải Chạy <Bộ> & "Sáng"' }).expect(201))
-    .body.id as string;
+  orgId = (await createOrg(h, owner, { name: 'Giải Chạy <Bộ> & "Sáng"' })).id as string;
   email = new FakeEmailTransport();
 });
 

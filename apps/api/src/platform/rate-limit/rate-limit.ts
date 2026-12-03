@@ -1,6 +1,6 @@
 import { createHmac, hkdfSync } from 'node:crypto';
-import { and, desc, gt, sql, type SQL } from 'drizzle-orm';
-import type { PgColumn } from 'drizzle-orm/pg-core';
+import { and, count, desc, gt, sql, type SQL } from 'drizzle-orm';
+import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { dbNow, type Tx } from '../db/index.js';
 
 /*
@@ -64,4 +64,26 @@ export async function retryAfterSeconds(
   if (allowedAt.length === 0) return null;
   const now = (await dbNow(tx)).getTime();
   return Math.max(1, Math.ceil((Math.max(...allowedAt) - now) / 1000));
+}
+
+/**
+ * Khóa kiểu "chạm ngưỡng thì khóa `windowSeconds` giây tính từ lượt chạm ngưỡng" (đăng nhập, xác nhận lại mật khẩu), trên
+ * nền cửa sổ trượt của `retryAfterSeconds`. Cửa sổ trượt thuần chỉ khóa tới khi lượt CŨ NHẤT ra khỏi cửa sổ: năm lượt
+ * sai rải trong 14 phút chỉ khóa ~1 phút, và lượt cũ rời cửa sổ giữa chừng làm khóa tự mở sớm. Hàm này gọi NGAY SAU khi
+ * ghi lượt mới (cùng `tx`, dưới khóa advisory của bộ đếm): nếu số dòng khớp `match` trong cửa sổ đã đạt `limit`, kéo mọi
+ * dòng đó về `now()` (giờ bắt đầu `tx`, cùng mốc với dòng vừa ghi). Cả loạt rời cửa sổ cùng lúc, nên `retryAfterSeconds`
+ * trả đúng `windowSeconds` tính từ lượt chạm ngưỡng và khóa không mở sớm. Bộ đếm chỉ lưu HMAC nên việc ghi lại mốc thời
+ * gian không làm mất thông tin nào đáng giữ. `createdAtKey`: tên thuộc tính của cột trong định nghĩa bảng drizzle.
+ * @returns `true` nếu lượt vừa ghi làm chạm ngưỡng.
+ */
+export async function lockWindowAtLatest(
+  tx: Tx,
+  input: { table: PgTable; createdAt: PgColumn; createdAtKey: string; match: SQL; limit: number; windowSeconds: number },
+): Promise<boolean> {
+  const { table, createdAt, createdAtKey, match, limit, windowSeconds } = input;
+  const inWindow = and(match, gt(createdAt, sql`now() - make_interval(secs => ${windowSeconds})`));
+  const [row] = await tx.select({ n: count() }).from(table).where(inWindow);
+  if ((row?.n ?? 0) < limit) return false;
+  await tx.update(table).set({ [createdAtKey]: sql`now()` }).where(inWindow);
+  return true;
 }

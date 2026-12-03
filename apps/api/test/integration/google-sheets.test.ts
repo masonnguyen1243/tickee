@@ -11,9 +11,10 @@ import {
 } from '@tickee/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { parseCredentialKeys, SecretBox } from '../../src/platform/crypto/index.js';
-import { TEST_GOOGLE_SHEETS_TOKEN_KEYS, TEST_WEB_ORIGIN, testCredentialKey, uniquePhone } from '../helpers.js';
+import { TEST_GOOGLE_SHEETS_TOKEN_KEYS, TEST_WEB_ORIGIN, testCredentialKey } from '../helpers.js';
 import { startGoogleFake, type GoogleFake } from '../google-fake/server.js';
 import { createHarness, signIn, signUp, type Harness } from '../identity/harness.js';
+import { createOrg } from '../organizer/org-fixtures.js';
 
 /*
  * Story 6.4: kết nối Google Sheets — `GET`/`POST …/connect`/`DELETE …/google-sheets` (Owner, Admin) và callback OAuth
@@ -54,7 +55,7 @@ beforeAll(async () => {
   });
   owner = await signUp(h);
   admin = await signUp(h);
-  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: 'CLB Cờ Tướng' }).expect(201)).body.id;
+  orgId = (await createOrg(h, owner, { name: 'CLB Cờ Tướng' })).id;
   await h.db.pool.query('INSERT INTO members (organization_id, user_id, role) VALUES ($1, $2, $3)', [
     orgId,
     admin.userId,
@@ -199,7 +200,7 @@ describe('bắt đầu kết nối', () => {
 
   it('Sự kiện của BTC khác qua đường BTC mình → 404 EVENT_NOT_FOUND; BTC không phải của mình → 403 NOT_A_MEMBER', async () => {
     const other = await signUp(h);
-    const otherOrg = (await h.http.post('/v1/orgs').set('cookie', other.cookie).send({ contactPhone: uniquePhone(), name: 'BTC khác' }).expect(201)).body
+    const otherOrg = (await createOrg(h, other, { name: 'BTC khác' }))
       .id as string;
     const otherEvent = await newEvent(otherOrg, other.cookie);
     for (const [method, path] of [

@@ -4,7 +4,7 @@ import { JobQueue } from '@tickee/contracts';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { TingeeCredential } from '../../src/modules/tingee/index.js';
-import { apiConfig, TEST_REVALIDATE_SECRET, uniquePhone } from '../helpers.js';
+import { apiConfig, TEST_REVALIDATE_SECRET } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { ipnKeyOf, linkPayoutAccount, resetPaymentService } from '../ordering/order-fixtures.js';
 import { startOtlpReceiver, type OtlpReceiver, type ReceivedSpan } from '../otlp-receiver.js';
@@ -21,6 +21,7 @@ import {
   type Proc,
 } from '../process.js';
 import { ACCOUNTS_PATH, fakeAccount, startTingeeFake, type TingeeFake } from '../tingee-fake/server.js';
+import { createOrg } from '../organizer/org-fixtures.js';
 
 /*
  * Story 4.6-a, process test: `dist/main.js` thật cho vai api và worker, xuất OTLP/HTTP (JSON) tới receiver giả. Một
@@ -130,7 +131,7 @@ describe('OpenTelemetry bật: api và worker xuất trace + metrics (tiến tr�
     const owner = await signUp(h);
     ownerCookie = owner.cookie;
     ownerEmail = owner.email;
-    orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: 'CLB Quan sát' }).expect(201)).body
+    orgId = (await createOrg(h, owner, { name: 'CLB Quan sát' }))
       .id as string;
     await linkPayoutAccount({ h, owner, orgId }, MAIN_CREDENTIAL, {
       vaAccountNumber: String(account.vaAccountNumber),

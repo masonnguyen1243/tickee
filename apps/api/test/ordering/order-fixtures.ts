@@ -1,6 +1,17 @@
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
-import { BuyerOrderView, EventDetail, FormQuestion, IDEMPOTENCY_KEY_HEADER, TicketTypeDetail } from '@tickee/contracts';
+import {
+  BuyerOrderView,
+  EventDetail,
+  FormQuestion,
+  guestOrderApiPath,
+  guestOrderLiveApiPath,
+  guestPaymentLinkApiPath,
+  IDEMPOTENCY_KEY_HEADER,
+  TicketTypeDetail,
+} from '@tickee/contracts';
 import { sql } from 'drizzle-orm';
+import type { Response } from 'supertest';
+import { expect } from 'vitest';
 import {
   CreateLinkError,
   TINGEE_MASTER,
@@ -8,9 +19,10 @@ import {
   type TingeeMasterClient,
 } from '../../src/modules/tingee/index.js';
 import { parseCredentialKeys, SecretBox } from '../../src/platform/crypto/index.js';
-import { TEST_CREDENTIAL_KEYS, uniquePhone } from '../helpers.js';
+import { TEST_CREDENTIAL_KEYS } from '../helpers.js';
 import { signUp, type Harness } from '../identity/harness.js';
 import { fakeAccount, type TingeeFake } from '../tingee-fake/server.js';
+import { createOrg } from '../organizer/org-fixtures.js';
 
 /*
  * Dựng dữ liệu cho test tạo Đơn (Story 3.2): một Owner, BTC có tài khoản nhận tiền mặc định
@@ -161,12 +173,8 @@ export async function paidReadyOrg(
 ): Promise<PaidOrg> {
   const owner = await signUp(h);
   const orgId = (
-    await h.http
-      .post('/v1/orgs')
-      .set('cookie', owner.cookie)
-      .send({ name: options.name ?? 'CLB ABC', contactPhone: uniquePhone() })
-      .expect(201)
-  ).body.id as string;
+    await createOrg(h, owner, { name: options.name ?? 'CLB ABC' })
+  ).id as string;
   const org = { h, owner, orgId };
   const linked = await linkPayoutAccount(org, options.credential ?? TEST_CREDENTIAL, options.payout, { fake: options.fake });
   return { ...org, merchantId: linked.merchantId, payoutAccountId: linked.payoutAccountId };
@@ -259,12 +267,60 @@ export async function eventOnSale(
 
 export const ordersPath = (slug: string) => `/v1/events/${slug}/orders`;
 
-/** Gửi Đơn. `key` mặc định là uuid mới; `null` = không gửi header. */
-export function postOrder(h: Harness, buyer: User, slug: string, body: unknown, key: string | null = randomUUID()) {
-  const req = h.http.post(ordersPath(slug)).set('cookie', buyer.cookie);
+/**
+ * Gửi Đơn như Người mua không đăng nhập: không cookie (checkout bỏ qua session), Người mua là email trong form. Body có
+ * `buyer` mà thiếu `email` thì được điền email của `buyer` (tài khoản test), nên Đơn thuộc đúng `buyer.userId`. `key` mặc
+ * định là uuid mới; `null` = không gửi header.
+ */
+export function postOrder(h: Harness, buyer: Pick<User, 'email'>, slug: string, body: unknown, key: string | null = randomUUID()) {
+  const req = h.http.post(ordersPath(slug));
   if (key !== null) req.set(IDEMPOTENCY_KEY_HEADER, key);
-  return req.send(body as object);
+  return req.send(withBuyerEmail(body, buyer.email) as object);
 }
+
+function withBuyerEmail(body: unknown, email: string): unknown {
+  if (typeof body !== 'object' || body === null || !('buyer' in body)) return body;
+  const buyer = (body as { buyer: unknown }).buyer;
+  if (typeof buyer !== 'object' || buyer === null || 'email' in buyer) return body;
+  return { ...body, buyer: { ...buyer, email } };
+}
+
+/** Mã truy cập (`k`) của Đơn, đọc thẳng DB (test không có đường nào khác tới Đơn của người mua). */
+export async function accessTokenOf(h: Harness, code: string): Promise<string> {
+  const { rows } = await h.db.pool.query<{ access_token: string | null }>('SELECT access_token FROM orders WHERE code = $1', [code]);
+  return rows[0]?.access_token ?? 'x'.repeat(22);
+}
+
+/** `GET /v1/orders/:code?k=`: Đơn theo mã truy cập (cách duy nhất người mua đọc Đơn). Trả response thô. */
+export async function getOrder(h: Harness, code: string): Promise<Response> {
+  return h.http.get(`/v1${guestOrderApiPath(code, await accessTokenOf(h, code))}`);
+}
+
+/** Như `getOrder`, khẳng định 200 và parse `BuyerOrderView`. */
+export async function viewOrder(h: Harness, code: string): Promise<BuyerOrderView> {
+  const res = await getOrder(h, code);
+  expect(res.status, res.text).toBe(200);
+  return BuyerOrderView.parse(res.body);
+}
+
+/**
+ * `POST /v1/orders/:code/payment-link?k=`: thử tạo lại link thanh toán. `await` trả response thô; `.expect(status)` khẳng
+ * định mã trạng thái rồi trả response (cùng cách dùng với supertest, vì mã truy cập phải đọc từ DB trước khi gọi).
+ */
+export function retryLink(h: Harness, code: string): Promise<Response> & { expect(status: number): Promise<Response> } {
+  const call = accessTokenOf(h, code).then((token) => h.http.post(`/v1${guestPaymentLinkApiPath(code, token)}`).send() as unknown as Promise<Response>);
+  return Object.assign(call, {
+    async expect(status: number): Promise<Response> {
+      const res = await call;
+      expect(res.status, res.text).toBe(status);
+      return res;
+    },
+  });
+}
+
+/** Đường SSE `GET /v1/orders/:code/live?k=` của Đơn. */
+export const liveOrderPath = async (h: Harness, code: string): Promise<string> =>
+  `/v1${guestOrderLiveApiPath(code, await accessTokenOf(h, code))}`;
 
 export const buyerInput = { name: 'Nguyễn Văn An', phone: '0912 345 678', gender: 'male', age: 30 } as const;
 

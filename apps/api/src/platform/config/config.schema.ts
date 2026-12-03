@@ -533,6 +533,11 @@ export const migrateConfigSchema = z.object({
   APP_ROLE: z.literal('migrate'),
   ...common,
   MIGRATION_DATABASE_URL: postgresUrl,
+  /**
+   * Khóa gốc HMAC của bộ đếm đăng nhập (cùng giá trị với vai api). Tùy chọn: chỉ CLI `account:reset-password` đọc, để xóa
+   * khóa đăng nhập của tài khoản vừa đặt lại; không có thì CLI vẫn chạy và nhắc khóa tự hết sau 15 phút.
+   */
+  BETTER_AUTH_SECRET: z.string().min(32).optional(),
 });
 
 export const roleSchemas = {

@@ -4,14 +4,10 @@ import {
   ChangePasswordRequest,
   PasswordResetConfirmRequest,
   PasswordResetRequest,
-  SendOtpRequest,
   SignInRequest,
   type SignInResponse,
-  VerifyOtpRequest,
   type Me,
   type PasswordResetResponse,
-  type SendOtpResponse,
-  type VerifyOtpResponse,
 } from '@tickee/contracts';
 import { fromNodeHeaders } from 'better-auth/node';
 import type { Response } from 'express';
@@ -29,30 +25,6 @@ export class IdentityController {
     @Inject(IdentityService) private readonly identity: IdentityService,
     @Inject(PasswordService) private readonly passwords: PasswordService,
   ) {}
-
-  /** Gửi mã OTP 6 số qua email. */
-  @Post('otp')
-  @HttpCode(200)
-  @AllowAnonymous()
-  sendOtp(@Body() body: unknown, @Req() req: RequestWithSession): Promise<SendOtpResponse> {
-    const { email } = parseRequest(SendOtpRequest, body);
-    return this.identity.sendSignInCode(email, clientIp(req));
-  }
-
-  /** Xác minh mã; đúng thì set cookie session. */
-  @Post('otp/verify')
-  @HttpCode(200)
-  @AllowAnonymous()
-  async verifyOtp(
-    @Body() body: unknown,
-    @Req() req: RequestWithSession,
-    @Res({ passthrough: true }) res: Response,
-  ): Promise<VerifyOtpResponse> {
-    const { email, otp } = parseRequest(VerifyOtpRequest, body);
-    const { consentRequired, headers } = await this.identity.signInWithCode(email, otp, fromNodeHeaders(req.headers));
-    forwardSetCookies(headers, res);
-    return { consentRequired };
-  }
 
   /** Đăng nhập bằng số điện thoại hoặc email và mật khẩu; đúng thì set cookie session. */
   @Post('sign-in')

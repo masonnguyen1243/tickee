@@ -5,6 +5,7 @@ import { TINGEE_MASTER, TINGEE_MERCHANT_CREATE_PATH, HttpTingeeMasterClient } fr
 import { TEST_MASTER, uniquePhone } from '../helpers.js';
 import { createHarness, sessionCookie, signUpPhoneOnly, TEST_PASSWORD, uniqueIp, type Harness } from '../identity/harness.js';
 import { startTingeeFake, type TingeeFake } from '../tingee-fake/server.js';
+import { createOrg } from './org-fixtures.js';
 
 /*
  * Số liên hệ của BTC là số đăng nhập của Owner (Task 4): `PUT /v1/orgs/:orgId/contact-phone` đổi cả `users.phone` trong
@@ -85,7 +86,7 @@ describe('số liên hệ = số đăng nhập', () => {
 
   it('Owner giữ hai BTC → chỉ số liên hệ của BTC đó đổi, số đăng nhập giữ nguyên', async () => {
     const o = await registerOwner();
-    await h.http.post('/v1/orgs').set('cookie', o.cookie).send({ name: 'BTC thứ hai', contactPhone: uniquePhone() }).expect(201);
+    await createOrg(h, o, { name: 'BTC thứ hai' });
     const fresh = uniquePhone();
     await put(o.cookie, o.orgId, fresh).expect(200);
     expect(await contactPhoneOf(o.orgId)).toBe(fresh);

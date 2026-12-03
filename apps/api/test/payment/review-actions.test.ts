@@ -30,15 +30,16 @@ import {
   inventory,
   ipnKeyOf,
   orderBody,
+  type Org,
   paidReadyOrg,
   parseOrder,
+  type PayoutSpec,
   postOrder,
   resetOrderRateLimit,
-  type Org,
-  type PayoutSpec,
   type SaleEvent,
   type TierSpec,
   type User,
+  viewOrder,
 } from '../ordering/order-fixtures.js';
 import { sleep } from '../platform/sse-client.js';
 import {
@@ -436,9 +437,7 @@ describe('Duyệt tay phát Vé', () => {
     );
 
     // Người mua thấy Đơn đã thanh toán kèm Vé.
-    const view = parseOrder(
-      (await h.http.get(`/v1/me/orders/${placed.code}`).set('cookie', placed.buyer.cookie).expect(200)).body,
-    );
+    const view = (await viewOrder(h, placed.code));
     expect(view.buyerStatus).toBe('paid');
     expect(view.tickets).toHaveLength(2);
 
@@ -579,7 +578,7 @@ describe('Từ chối và Đã hoàn tay', () => {
     expect((await signalsAfter(org.orgId, before, 3)).sort()).toEqual(
       [RealtimeTopic.EVENT_ORDERS_CHANGED, RealtimeTopic.ORDER_CHANGED, RealtimeTopic.ORG_REVIEW_ITEMS_CHANGED].sort(),
     );
-    const view = parseOrder((await h.http.get(`/v1/me/orders/${placed.code}`).set('cookie', placed.buyer.cookie).expect(200)).body);
+    const view = (await viewOrder(h, placed.code));
     expect(view).toMatchObject({ buyerStatus: 'cancelled_by_organizer', tickets: [] });
     expect(view.organizer.name).toBe('CLB Cầu lông Phú Nhuận');
 
@@ -607,7 +606,7 @@ describe('Từ chối và Đã hoàn tay', () => {
     expect((await signalsAfter(org.orgId, before, 3)).sort()).toEqual(
       [RealtimeTopic.EVENT_ORDERS_CHANGED, RealtimeTopic.ORDER_CHANGED, RealtimeTopic.ORG_REVIEW_ITEMS_CHANGED].sort(),
     );
-    expect((await h.http.get(`/v1/me/orders/${placed.code}`).set('cookie', placed.buyer.cookie).expect(200)).body).toMatchObject(
+    expect((await viewOrder(h, placed.code))).toMatchObject(
       { buyerStatus: 'cancelled_by_organizer' },
     );
     // Email báo hủy không gửi lần hai.
@@ -1049,7 +1048,7 @@ describe('Ghép với Đơn (Story 4.4-b)', () => {
     );
 
     // Người mua thấy Đơn đã thanh toán kèm Vé.
-    const view = parseOrder((await h.http.get(`/v1/me/orders/${placed.code}`).set('cookie', placed.buyer.cookie).expect(200)).body);
+    const view = (await viewOrder(h, placed.code));
     expect(view.buyerStatus).toBe('paid');
     expect(view.tickets).toHaveLength(2);
 

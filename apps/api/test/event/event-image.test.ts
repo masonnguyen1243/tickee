@@ -16,7 +16,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { PublicPageQueues } from '../../src/modules/event/index.js';
 import { EventChangeEmailQueues } from '../../src/modules/ordering/index.js';
 import { BOSS } from '../../src/platform/jobs/index.js';
-import { TEST_S3_BUCKET, TEST_S3_ENDPOINT, TEST_S3_PUBLIC_BASE_URL, uniquePhone } from '../helpers.js';
+import { TEST_S3_BUCKET, TEST_S3_ENDPOINT, TEST_S3_PUBLIC_BASE_URL } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import {
   EVENT_DRAFT,
@@ -27,6 +27,7 @@ import {
   type Org,
   type User,
 } from '../ordering/order-fixtures.js';
+import { createOrg } from '../organizer/org-fixtures.js';
 
 /*
  * Story 4.8-a: ảnh Sự kiện trên object storage tương thích S3. `POST /v1/orgs/:orgId/event-images` cấp presigned PUT
@@ -47,15 +48,14 @@ beforeAll(async () => {
   boss = h.app.get<PgBoss>(BOSS);
   await Promise.all([h.app.get(PublicPageQueues).ready(), h.app.get(EventChangeEmailQueues).ready()]);
   const owner = await signUp(h);
-  const orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: 'CLB Chạy Bộ' }).expect(201))
-    .body.id as string;
+  const orgId = (await createOrg(h, owner, { name: 'CLB Chạy Bộ' })).id as string;
   org = { h, owner, orgId };
   admin = await signUp(h);
   await h.db.orm.execute(
     sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,
   );
   ownerB = await signUp(h);
-  orgB = (await h.http.post('/v1/orgs').set('cookie', ownerB.cookie).send({ contactPhone: uniquePhone(), name: 'BTC B' }).expect(201)).body
+  orgB = (await createOrg(h, ownerB, { name: 'BTC B' }))
     .id as string;
 });
 beforeEach(async () => {

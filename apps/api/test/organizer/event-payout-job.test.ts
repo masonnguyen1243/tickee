@@ -14,8 +14,9 @@ import {
 import { EMAIL_TRANSPORT } from '../../src/platform/email/index.js';
 import { BOSS, childJobId } from '../../src/platform/jobs/index.js';
 import { WorkerModule } from '../../src/worker.module.js';
-import { workerConfig, uniquePhone } from '../helpers.js';
+import { workerConfig } from '../helpers.js';
 import { createHarness, FakeEmailTransport, reauthToken, signUp, type Harness, signUpPhoneOnly } from '../identity/harness.js';
+import { createOrg } from './org-fixtures.js';
 
 /*
  * Job `organizer.notify-event-payout-changed`: đổi tài khoản nhận tiền của Sự kiện → worker gửi Owner và mọi Admin một
@@ -51,7 +52,7 @@ afterAll(async () => {
 beforeEach(async () => {
   email = new FakeEmailTransport();
   seq += 1;
-  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: `CLB ${seq}` }).expect(201)).body.id;
+  orgId = (await createOrg(h, owner, { name: `CLB ${seq}` })).id;
   for (const admin of admins) {
     await h.db.orm.execute(
       sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,

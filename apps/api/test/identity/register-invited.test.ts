@@ -7,6 +7,7 @@ import { Database } from '../../src/platform/db/index.js';
 import { migrationDatabaseUrl, TEST_MASTER, TEST_WEB_ORIGIN, uniquePhone } from '../helpers.js';
 import { startTingeeFake, type TingeeFake } from '../tingee-fake/server.js';
 import { createHarness, newEmail, sessionCookie, signUp, signUpPhoneOnly, TEST_PASSWORD, uniqueIp, type Harness } from './harness.js';
+import { createOrg } from '../organizer/org-fixtures.js';
 
 /*
  * `POST /v1/identity/register-invited` (Task 4): người được mời (Admin hoặc CTV) tạo tài khoản ngay trên trang lời mời.
@@ -31,8 +32,8 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   orgId = (
-    await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'CLB Cờ Vua', contactPhone: uniquePhone() }).expect(201)
-  ).body.id as string;
+    await createOrg(h, owner, { name: 'CLB Cờ Vua' })
+  ).id as string;
   fake.reset();
   fake.master.replies.length = 0;
   fake.master.merchants.clear();

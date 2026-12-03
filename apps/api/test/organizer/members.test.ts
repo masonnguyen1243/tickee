@@ -33,6 +33,7 @@ import {
   signUp,
   type Harness,
 } from '../identity/harness.js';
+import { createOrg } from './org-fixtures.js';
 
 /*
  * Story 2.4: Owner mời Admin bằng email (job pg-boss gửi email), thu hồi, xóa Admin; người được mời xem trước và nhận
@@ -53,7 +54,7 @@ beforeAll(async () => {
 });
 // BTC mới cho mỗi test: giới hạn 20 lời mời / 24 giờ tính theo BTC.
 beforeEach(async () => {
-  orgId = await createOrg(owner.cookie, 'CLB Cờ Vua Quận 3');
+  orgId = await newOrgId(owner, 'CLB Cờ Vua Quận 3');
 });
 afterAll(async () => {
   await h.close();
@@ -69,8 +70,8 @@ function expectError(res: Response, status: number, code: string) {
   expect(errorOf(res).code).toBe(code);
 }
 
-async function createOrg(cookie: string, name = 'BTC kiểm thành viên'): Promise<string> {
-  return (await h.http.post('/v1/orgs').set('cookie', cookie).send({ name, contactPhone: uniquePhone() }).expect(201)).body.id as string;
+async function newOrgId(user: { userId: string }, name = 'BTC kiểm thành viên'): Promise<string> {
+  return (await createOrg(h, user, { name })).id;
 }
 
 const invite = (cookie: string, email: unknown, org = orgId) =>
@@ -198,7 +199,7 @@ describe('mời Admin', () => {
   });
 
   it(`tối đa ${ORGANIZATION_INVITATION_DAILY_LIMIT} lời mời mới mỗi BTC trong 24 giờ (kể cả đã thu hồi) → 429; quá 24 giờ thì không tính`, async () => {
-    const org = await createOrg(owner.cookie);
+    const org = await newOrgId(owner);
     const created: OrganizationInvitation[] = [];
     for (let i = 0; i < ORGANIZATION_INVITATION_DAILY_LIMIT; i += 1) created.push(await invited(newEmail(), org));
     await h.http.delete(`/v1/orgs/${org}/invitations/${created[0]!.id}`).set('cookie', owner.cookie).expect(204);
@@ -262,7 +263,7 @@ describe('thu hồi lời mời', () => {
 
   it('lời mời của BTC khác qua đường dẫn BTC này → 404 (orgScope)', async () => {
     const otherOwner = await signUp(h);
-    const otherOrg = await createOrg(otherOwner.cookie);
+    const otherOrg = await newOrgId(otherOwner);
     const other = await invited(newEmail(), otherOrg, otherOwner.cookie);
     expectError(
       await h.http.delete(`/v1/orgs/${orgId}/invitations/${other.id}`).set('cookie', owner.cookie),
@@ -409,7 +410,7 @@ describe('xóa Admin', () => {
 
   it('thành viên của BTC khác qua đường dẫn BTC này → 404 (orgScope)', async () => {
     const otherOwner = await signUp(h);
-    const otherOrg = await createOrg(otherOwner.cookie);
+    const otherOrg = await newOrgId(otherOwner);
     const email = newEmail();
     const { token } = await inviteAndDeliver(email, otherOrg, otherOwner.cookie);
     const otherAdmin = await signUp(h, email);
@@ -542,7 +543,7 @@ describe('chuyển quyền Owner', () => {
     const removed = await addAdmin();
     await h.http.delete(`/v1/orgs/${orgId}/members/${removed.memberId}`).set('cookie', owner.cookie).expect(204);
     const otherOwner = await signUp(h);
-    const otherOrg = await createOrg(otherOwner.cookie);
+    const otherOrg = await newOrgId(otherOwner);
     const foreignAdmin = await addAdmin(otherOrg, otherOwner.cookie);
     const [ownerRow] = await memberRows(orgId, owner.userId);
     const before = await rolesOf();
@@ -719,7 +720,7 @@ describe('xóa Admin (Story 6.6): kết nối Google Sheets người đó cấp 
     const granter = await newAdmin();
     const here = await connectionFor(await newEvent(), granter.userId);
     const otherOwner = await signUp(h);
-    const otherOrg = await createOrg(otherOwner.cookie, 'BTC khác của người cấp');
+    const otherOrg = await newOrgId(otherOwner, 'BTC khác của người cấp');
     await h.db.pool.query('INSERT INTO members (organization_id, user_id, role) VALUES ($1, $2, $3)', [
       otherOrg,
       granter.userId,
@@ -753,7 +754,7 @@ describe('xóa Admin (Story 6.6): kết nối Google Sheets người đó cấp 
   it('xóa Admin là CTV: dòng active ở 2 Sự kiện → revoked (người xóa, lúc xóa) + audit checker.revoked; dòng đã revoked giữ người và lúc thu hồi cũ; sau đó bị chặn ở route check-in', async () => {
     const ctv = await newAdmin();
     const otherOwner = await signUp(h);
-    const otherOrg = await createOrg(otherOwner.cookie, 'BTC khác của CTV');
+    const otherOrg = await newOrgId(otherOwner, 'BTC khác của CTV');
     const otherEvent = (
       await h.http.post(`/v1/orgs/${otherOrg}/events`).set('cookie', otherOwner.cookie).send(draft).expect(201)
     ).body.id as string;

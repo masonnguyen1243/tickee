@@ -42,16 +42,18 @@ import {
   ipnKeyOf,
   linkPayoutAccount,
   orderBody,
+  type Org,
+  type PaidOrg,
   paidReadyOrg,
   parseOrder,
   paymentServiceOf,
+  type PayoutSpec,
   postOrder,
   resetOrderRateLimit,
   resetPaymentService,
-  type Org,
-  type PaidOrg,
-  type PayoutSpec,
+  retryLink,
   type User,
+  viewOrder,
 } from './order-fixtures.js';
 
 /*
@@ -218,8 +220,7 @@ async function place(quantity = 2, owner: Org = org, eventPayoutAccountId: strin
   };
 }
 
-const retry = (buyer: User, code: string) =>
-  h.http.post(`/v1/me/orders/${code}/payment-link`).set('cookie', buyer.cookie).send();
+const retry = (_buyer: User, code: string) => retryLink(h, code);
 
 interface LinkRow {
   id: string;
@@ -317,7 +318,7 @@ describe('tạo link khi gửi Đơn', () => {
     expect(await inventory(h, placed.tierId)).toEqual({ capacity: 5, sold: 0, held: 2 });
     await expectInventoryConsistent(placed.eventId);
     // GET trả cùng link; không log checkout URL hay tên chủ tài khoản.
-    const again = parseOrder((await h.http.get(`/v1/me/orders/${order.code}`).set('cookie', placed.buyer.cookie).expect(200)).body);
+    const again = (await viewOrder(h, order.code));
     expect(again.payment?.checkoutUrl).toBe(order.payment!.checkoutUrl);
     expect(h.logs.text).not.toContain(order.payment!.checkoutUrl!);
     expect(h.logs.text).not.toContain(TEST_MASTER.secretToken);
@@ -591,17 +592,23 @@ describe('gửi lại cùng khóa', () => {
   });
 });
 
-describe('POST /v1/me/orders/:code/payment-link', () => {
-  it('Đơn của người khác hoặc mã sai → 404 ORDER_NOT_FOUND; không gọi Tingee', async () => {
+describe('POST /v1/orders/:code/payment-link?k=', () => {
+  it('thiếu hoặc sai mã truy cập, mã Đơn lạ hoặc sai dạng → 404 ORDER_NOT_FOUND; không gọi Tingee', async () => {
     fake.master.replies = [{ code: '1006' }];
     const placed = await place(1);
-    const stranger = await signUp(h);
-    const res = await retry(stranger, placed.order.code).expect(404);
-    expect(errorOf(res.body).code).toBe('ORDER_NOT_FOUND');
-    expect(errorOf((await retry(stranger, 'TKKHNGC0XX').expect(404)).body).code).toBe('ORDER_NOT_FOUND');
-    expect(errorOf((await retry(stranger, 'abc').expect(404)).body).code).toBe('ORDER_NOT_FOUND');
+    const token = placed.order.accessToken!;
+    for (const path of [
+      `/v1/orders/${placed.order.code}/payment-link`,
+      `/v1/orders/${placed.order.code}/payment-link?k=${'x'.repeat(22)}`,
+      `/v1/orders/TKKHNGC0XX/payment-link?k=${token}`,
+      `/v1/orders/abc/payment-link?k=${token}`,
+    ]) {
+      // Cookie của chính chủ Đơn không thay được mã truy cập.
+      const res = await h.http.post(path).set('cookie', placed.buyer.cookie).send().expect(404);
+      expect(errorOf(res.body).code).toBe('ORDER_NOT_FOUND');
+    }
     expect(linkCalls()).toHaveLength(1);
-    expect(parseOrder((await h.http.get(`/v1/me/orders/${placed.order.code}`).set('cookie', placed.buyer.cookie)).body).payment?.checkoutUrl).toBeNull();
+    expect((await viewOrder(h, placed.order.code)).payment?.checkoutUrl).toBeNull();
   });
 
   it('Đơn không đủ điều kiện (đã có link; quá hạn Giữ chỗ) → 200 Đơn hiện tại, không gọi Tingee', async () => {
@@ -617,10 +624,6 @@ describe('POST /v1/me/orders/:code/payment-link', () => {
       payment: { checkoutUrl: null },
     });
     expect(linkCalls()).toHaveLength(2);
-  });
-
-  it('chưa đăng nhập → 401', async () => {
-    await h.http.post('/v1/me/orders/TK8F3Q2AXM/payment-link').send().expect(401);
   });
 
   it('thử lại liên tục sau 1006 → tính vào giới hạn tốc độ tạo Đơn; quá giới hạn → 429, không gọi Tingee thêm', async () => {
@@ -780,8 +783,7 @@ describe('chốt link theo sellability (E3-2)', () => {
     const placed = await place(2);
     expect(placed.order.payment?.checkoutUrl).not.toBeNull();
     await endEvent(placed.eventId);
-    const get = () => h.http.get(`/v1/me/orders/${placed.order.code}`).set('cookie', placed.buyer.cookie).expect(200);
-    const order = parseOrder((await get()).body);
+    const order = await viewOrder(h, placed.order.code);
     expect(order).toMatchObject({
       buyerStatus: 'awaiting_payment',
       event: { ended: true },
@@ -806,16 +808,14 @@ describe('chốt link theo sellability (E3-2)', () => {
     expect(linkCalls()).toHaveLength(1);
     // Hết hạn sau đó: vẫn không có URL.
     await h.db.orm.execute(sql`UPDATE orders SET expires_at = now() - interval '1 second' WHERE code = ${placed.order.code}`);
-    expect(parseOrder((await get()).body)).toMatchObject({ buyerStatus: 'confirming', payment: { checkoutUrl: null } });
+    expect(await viewOrder(h, placed.order.code)).toMatchObject({ buyerStatus: 'confirming', payment: { checkoutUrl: null } });
     await expectInvariants(h, placed.eventId);
   });
 
   it('Trang Đơn khi Ẩn: Đơn pending có link → checkoutUrl vẫn có (AC 3.6: tiền về cho Đơn pending vẫn phát Vé)', async () => {
     const placed = await place(2);
     await h.http.post(`${eventsPath(org, placed.eventId)}/hide`).set('cookie', org.owner.cookie).expect(200);
-    const order = parseOrder(
-      (await h.http.get(`/v1/me/orders/${placed.order.code}`).set('cookie', placed.buyer.cookie).expect(200)).body,
-    );
+    const order = (await viewOrder(h, placed.order.code));
     expect(order).toMatchObject({ buyerStatus: 'awaiting_payment', event: { ended: false } });
     expect(order.payment?.checkoutUrl).toBe(placed.order.payment!.checkoutUrl);
     expect(linkCalls()).toHaveLength(1);
@@ -897,7 +897,7 @@ describe('hết hạn (c): Đơn đã có link', () => {
     expect(await expireOrder(h.db, id, 'link')).toBe('skipped');
     await expectInventoryConsistent(placed.eventId);
     // Đơn hết hạn không còn trả checkout URL.
-    const order = parseOrder((await h.http.get(`/v1/me/orders/${placed.order.code}`).set('cookie', placed.buyer.cookie)).body);
+    const order = (await viewOrder(h, placed.order.code));
     expect(order).toMatchObject({ buyerStatus: 'expired', payment: { checkoutUrl: null } });
   });
 
@@ -1060,7 +1060,7 @@ describe('tài khoản nhận tiền theo Sự kiện', () => {
       expect(placed.order.payment).toMatchObject({ checkoutUrl: null, linkError: 'provider_error' });
       expect((await linkRow(placed.order.code)).payout_account_id).toBeNull();
       expect(placed.order.payment!.recipient).toMatchObject(B_RECIPIENT);
-      const again = parseOrder((await h.http.get(`/v1/me/orders/${placed.order.code}`).set('cookie', placed.buyer.cookie).expect(200)).body);
+      const again = (await viewOrder(h, placed.order.code));
       expect(again.payment!.recipient).toMatchObject(B_RECIPIENT);
       const retried = parseOrder((await retry(placed.buyer, placed.order.code).expect(200)).body);
       expect(retried.payment!.recipient).toMatchObject(B_RECIPIENT);
@@ -1088,7 +1088,7 @@ describe('tài khoản nhận tiền theo Sự kiện', () => {
       const placed = await place(1, own, bId);
       expect((await linkRow(placed.order.code)).payout_account_id).toBe(bId);
       const read = async () =>
-        parseOrder((await h.http.get(`/v1/me/orders/${placed.order.code}`).set('cookie', placed.buyer.cookie).expect(200)).body);
+        (await viewOrder(h, placed.order.code));
       await h.db.pool.query(`UPDATE events SET payout_account_id = $1 WHERE id = $2`, [aId, placed.eventId]);
       expect((await read()).payment!.recipient).toMatchObject(B_RECIPIENT);
       await h.db.pool.query(`UPDATE payout_accounts SET retired_at = now() WHERE id = $1`, [bId]);
@@ -1146,7 +1146,7 @@ describe('đổi tài khoản nhận tiền giữa hai Đơn', () => {
     expect((await linkRow(b.code)).payout_account_id).toBe(payoutAccountId);
     expect((await linkRow(a.code)).payout_account_id).toBe(rowA.payout_account_id);
     expect(b.payment?.recipient).toMatchObject({ accountName: 'TRAN THI BINH', bankName: 'MB Bank' });
-    const againA = parseOrder((await h.http.get(`/v1/me/orders/${a.code}`).set('cookie', buyerA.cookie).expect(200)).body);
+    const againA = (await viewOrder(h, a.code));
     expect(againA.payment?.recipient).toEqual({
       organizationName: 'CLB Bơi lội',
       accountName: 'NGUYEN VAN TUAN',

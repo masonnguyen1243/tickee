@@ -28,12 +28,13 @@ import { createHarness, FakeEmailTransport, signUp, type Harness } from '../iden
 import {
   eventOnSale,
   orderBody,
+  type Org,
   paidReadyOrg,
   parseOrder,
   postOrder,
   rejectingTingee,
   resetOrderRateLimit,
-  type Org,
+  viewOrder,
 } from '../ordering/order-fixtures.js';
 
 /*
@@ -144,9 +145,7 @@ describe('khóa của Vé có trên instance', () => {
     const { buyer, order } = await freeTickets(hOld, 2);
     // Trang Đơn chỉ trả Vé một lần (response tạo Đơn đã dùng): trả lại lượt để đọc trên app có v1 + v2.
     await hOld.db.pool.query('UPDATE orders SET tickets_shown_at = NULL WHERE code = $1', [order.code]);
-    const page = parseOrder(
-      (await hBoth.http.get(`/v1/me/orders/${order.code}`).set('cookie', buyer.cookie).expect(200)).body,
-    );
+    const page = (await viewOrder(hBoth, order.code));
     expect(page.tickets.map(({ qr, shareToken }) => ({ qr, shareToken }))).toEqual(
       order.tickets.map(({ qr, shareToken }) => ({ qr, shareToken })),
     );

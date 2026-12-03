@@ -8,11 +8,13 @@ import {
   eventOnSale,
   inventory,
   orderBody,
+  type Org,
   paidReadyOrg,
   parseOrder,
   postOrder,
   resetOrderRateLimit,
-  type Org,
+  retryLink,
+  viewOrder,
 } from './order-fixtures.js';
 
 /*
@@ -67,7 +69,7 @@ async function orderWithoutLink() {
   return { buyer, slug: sale.event.slug, tierId, key, body, order };
 }
 
-const retry = (cookie: string, code: string) => h.http.post(`/v1/me/orders/${code}/payment-link`).set('cookie', cookie).send();
+const retry = (_cookie: string, code: string) => retryLink(h, code);
 
 describe('thử lại song song', () => {
   it('hai request thử lại cùng lúc → đúng một lời gọi create-link; cả hai 200', async () => {
@@ -79,7 +81,7 @@ describe('thử lại song song', () => {
     for (const r of results) expect(parseOrder(r.body)).toMatchObject({ code: order.code, buyerStatus: 'awaiting_payment' });
     // Một bên trả link; bên thua lượt trả Đơn hiện tại (chưa có link). Đọc lại thì có link.
     expect(results.filter((r) => parseOrder(r.body).payment?.checkoutUrl).length).toBeGreaterThanOrEqual(1);
-    const again = parseOrder((await h.http.get(`/v1/me/orders/${order.code}`).set('cookie', buyer.cookie).expect(200)).body);
+    const again = (await viewOrder(h, order.code));
     expect(again.payment?.checkoutUrl).toContain(`/checkout/${order.code}`);
     expect(await inventory(h, tierId)).toMatchObject({ held: 2 });
   });

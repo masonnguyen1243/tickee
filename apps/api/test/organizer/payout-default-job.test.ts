@@ -17,8 +17,9 @@ import {
 import { EMAIL_TRANSPORT } from '../../src/platform/email/index.js';
 import { BOSS, childJobId } from '../../src/platform/jobs/index.js';
 import { WorkerModule } from '../../src/worker.module.js';
-import { workerConfig, uniquePhone } from '../helpers.js';
+import { workerConfig } from '../helpers.js';
 import { createHarness, FakeEmailTransport, reauthToken, signUp, type Harness, signUpPhoneOnly } from '../identity/harness.js';
+import { createOrg } from './org-fixtures.js';
 
 /*
  * Job `organizer.notify-default-payout-changed` (Story 2.13-a, 2.13-b): mỗi lần tài khoản nhận tiền mặc định đổi (kể
@@ -67,7 +68,7 @@ beforeEach(async () => {
   orgSeq += 1;
   orgSuffix = `${RUN}-${orgSeq}`;
   orgName = `${ORG_NAME} ${orgSuffix}`;
-  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: orgName }).expect(201)).body
+  orgId = (await createOrg(h, owner, { name: orgName }))
     .id as string;
   for (const admin of admins) {
     await h.db.orm.execute(

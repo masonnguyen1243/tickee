@@ -8,6 +8,7 @@ import { sign, tingeeTimestamp } from '../../src/modules/tingee/signing.js';
 import { TEST_MASTER, uniquePhone } from '../helpers.js';
 import { signUp, type Harness } from '../identity/harness.js';
 import type { TingeeFake } from '../tingee-fake/server.js';
+import { createOrg } from './org-fixtures.js';
 
 /*
  * Dùng chung cho test Bank Link (API và webhook): BTC với trạng thái merchant định sẵn bằng SQL (không phụ thuộc việc mở
@@ -27,12 +28,8 @@ export interface BankLinkOrg {
 export async function bankLinkOrg(h: Harness, fake: TingeeFake, kind: MerchantKind = 'ready'): Promise<BankLinkOrg> {
   const owner = await signUp(h);
   const admin = await signUp(h);
-  const created = await h.http
-    .post('/v1/orgs')
-    .set('cookie', owner.cookie)
-    .send({ contactPhone: uniquePhone(), name: 'CLB Bank Link' })
-    .expect(201);
-  const orgId = created.body.id as string;
+  const created = await createOrg(h, owner, { name: 'CLB Bank Link' });
+  const orgId = created.id;
   await h.db.orm.execute(
     sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,
   );

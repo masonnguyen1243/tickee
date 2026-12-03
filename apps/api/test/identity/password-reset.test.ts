@@ -6,14 +6,18 @@ import {
   PasswordResetResponse,
   REAUTH_MAX_FAILURES,
 } from '@tickee/contracts';
+import { AuthService } from '@thallesp/nestjs-better-auth';
 import { sql } from 'drizzle-orm';
 import type { Response } from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createAccount } from '../../src/modules/identity/accounts.js';
+import type { Auth } from '../../src/modules/identity/auth.js';
 import { findOrCreateUserByEmail } from '../../src/modules/identity/index.js';
 import { PasswordService } from '../../src/modules/identity/password-reset.js';
 import {
   createHarness,
   newEmail,
+  newPhone,
   signIn,
   signUp,
   signUpPhoneOnly,
@@ -391,5 +395,82 @@ describe('POST /v1/identity/password (đổi mật khẩu)', () => {
       401,
       'UNAUTHENTICATED',
     );
+  });
+});
+
+describe('đặt lại mật khẩu và khóa đăng nhập', () => {
+  const authOf = (): Auth => h.app.get<AuthService<Auth>>(AuthService).instance;
+  const wrongSignIn = async (identifier: string, times: number) => {
+    for (let i = 0; i < times; i++) await signInRaw(identifier, 'Sai-mat-khau1');
+  };
+
+  it('xóa khóa đăng nhập của email VÀ số điện thoại của tài khoản: đặt lại xong đăng nhập được ngay; khóa của người khác còn nguyên', async () => {
+    const email = newEmail();
+    const phone = newPhone();
+    await h.db.transaction((tx) =>
+      createAccount(tx, authOf(), { name: 'Chủ Khóa', phone, email, password: TEST_PASSWORD, consented: true }),
+    );
+    const bystander = await signUp(h);
+    await wrongSignIn(bystander.email, 5);
+    await wrongSignIn(email, 5);
+    await wrongSignIn(phone, 5);
+    expectError(await signInRaw(email, TEST_PASSWORD), 429, 'SIGN_IN_LOCKED');
+    expectError(await signInRaw(phone, TEST_PASSWORD), 429, 'SIGN_IN_LOCKED');
+
+    await requestOk(email);
+    const res = await confirmReset({ email, code: h.email.lastCodeFor(email), newPassword: NEW_PASSWORD });
+    expect(res.status, res.text).toBe(204);
+    expect((await signInRaw(email, NEW_PASSWORD)).status).toBe(200);
+    expect((await signInRaw(phone, NEW_PASSWORD)).status).toBe(200);
+    // Chỉ khóa của tài khoản này được xóa.
+    expectError(await signInRaw(bystander.email, TEST_PASSWORD), 429, 'SIGN_IN_LOCKED');
+  });
+
+  it('xác nhận khóa dòng users (FOR UPDATE) trước khi đổi mật khẩu và xóa phiên: chờ transaction đang giữ dòng đó', async () => {
+    const user = await signUp(h);
+    await requestOk(user.email);
+    const code = h.email.lastCodeFor(user.email);
+    const client = await h.db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE', [user.userId]);
+      let finished = false;
+      const pending = confirmReset({ email: user.email, code, newPassword: NEW_PASSWORD }).then((r) => {
+        finished = true;
+        return r;
+      });
+      await new Promise((r) => setTimeout(r, 600));
+      expect(finished).toBe(false);
+      await client.query('COMMIT');
+      expect((await pending).status).toBe(204);
+    } finally {
+      client.release();
+    }
+  });
+
+  it('đăng nhập đang chạy khi mật khẩu bị đổi: phiên vừa cấp bằng mật khẩu cũ bị hủy, không có phiên nào sống sót', async () => {
+    const user = await signUp(h);
+    const api = h.app.get<AuthService<Auth>>(AuthService).api as unknown as {
+      signInEmail: (...args: unknown[]) => Promise<unknown>;
+    };
+    const original = api.signInEmail.bind(api);
+    // Mô phỏng kết cục của cuộc đua "kiểm mật khẩu cũ xong → đặt lại commit → mới tạo phiên": phiên được tạo, rồi mật
+    // khẩu đổi mà phiên đó không bị xóa (lệnh xóa phiên của lần đặt lại đã chạy trước khi dòng phiên tồn tại).
+    const spy = vi.spyOn(api, 'signInEmail').mockImplementation(async (...args: unknown[]) => {
+      const result = await original(...args);
+      await h.db.pool.query(`UPDATE accounts SET password = password || 'x' WHERE user_id = $1 AND provider_id = 'credential'`, [
+        user.userId,
+      ]);
+      return result;
+    });
+    try {
+      const before = (await h.db.pool.query('SELECT 1 FROM sessions WHERE user_id = $1', [user.userId])).rowCount;
+      const res = await signInRaw(user.email, TEST_PASSWORD);
+      expectError(res, 401, 'INVALID_CREDENTIALS');
+      expect(res.headers['set-cookie']).toBeUndefined();
+      expect((await h.db.pool.query('SELECT 1 FROM sessions WHERE user_id = $1', [user.userId])).rowCount).toBe(before);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

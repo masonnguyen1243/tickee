@@ -6,19 +6,15 @@ import {
   toEventIso,
   type BuyerTicket,
   type SharedTicketView,
-  type TicketShareLink,
 } from '@tickee/contracts';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
 import { OpsAlerts } from '../../platform/alerts/index.js';
-import { audit } from '../../platform/audit/index.js';
-import type { Database, DbExecutor, Tx } from '../../platform/db/index.js';
+import type { DbExecutor, Tx } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
 import { eventOpenForTickets, ticketEventById } from '../event/index.js';
 import { signTicketQr, TICKET_QR_KEYS, TicketQrKeys } from './qr.js';
 import { tickets } from './schema.js';
 import { hashShareToken, shareTokenOf } from './share-token.js';
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Một câu cho mọi lý do link chia sẻ không mở được (không lộ lý do nào). */
 const sharedTicketNotFound = () =>
@@ -62,9 +58,6 @@ export interface IssuedTicket {
  * của chính nó (AD-1): Đơn `paid`, Vé (kèm hash link chia sẻ), audit và phễu cùng commit hoặc cùng rollback. `ticketing`
  * không import `ordering`.
  */
-/** Một câu cho mọi lý do không trả Vé của chính Người mua (không lộ Vé nào có thật). */
-const ticketNotFound = () => new AppError(ErrorCode.TICKET_NOT_FOUND, 'Không tìm thấy Vé này.');
-
 @Injectable()
 export class TicketsService {
   private readonly logger = new Logger('TicketsService');
@@ -210,49 +203,5 @@ export class TicketsService {
       status: row.checkedInAt === null ? SharedTicketStatus.VALID : SharedTicketStatus.CHECKED_IN,
       qr: signTicketQr(this.keys, row.id, row.qrKeyVersion),
     };
-  }
-
-  /**
-   * `POST /v1/me/tickets/:ticketId/share-link` (chủ Vé, `buyerScope`): "Tạo lại link". Một transaction: khóa Vé của
-   * chính `userId` → kiểm Vé `valid`, Sự kiện chưa hủy, đồng hồ DB chưa quá `effective_end_at` → một `UPDATE` tăng
-   * `share_version` và ghi hash của token mới (CAS theo phiên bản cũ) → audit `ticket.share_link_regenerated`. Link cũ
-   * 404 ngay khi commit; Mã QR vé không đổi. Id sai dạng, Vé không có, của người khác, đã hủy hay quá hạn → `404
-   * TICKET_NOT_FOUND`.
-   */
-  async regenerateShareLink(db: Database, userId: string, ticketId: string): Promise<TicketShareLink> {
-    if (!UUID.test(ticketId)) throw ticketNotFound();
-    return db.transaction(async (tx) => {
-      const [row] = await tx
-        .select({
-          id: tickets.id,
-          eventId: tickets.eventId,
-          organizationId: tickets.organizationId,
-          status: tickets.status,
-          qrKeyVersion: tickets.qrKeyVersion,
-          shareVersion: tickets.shareVersion,
-        })
-        .from(tickets)
-        .where(and(eq(tickets.id, ticketId.toLowerCase()), eq(tickets.userId, userId)))
-        .for('no key update');
-      if (!row || row.status !== 'valid') throw ticketNotFound();
-      if (!eventOpenForTickets(await ticketEventById(tx, row.eventId))) throw ticketNotFound();
-
-      const shareVersion = row.shareVersion + 1;
-      const shareToken = shareTokenOf(this.keys, row.id, row.qrKeyVersion, shareVersion);
-      const [updated] = await tx
-        .update(tickets)
-        .set({ shareVersion, shareTokenHash: hashShareToken(shareToken) })
-        .where(and(eq(tickets.id, row.id), eq(tickets.shareVersion, row.shareVersion)))
-        .returning({ id: tickets.id });
-      // Vé đã khóa nên CAS không thể thua; 0 dòng là lỗi lập trình → ném, cả `tx` rollback.
-      if (!updated) throw new Error('Tạo lại link chia sẻ: CAS share_version thua dù đã khóa Vé');
-      await audit.record(tx, {
-        actorUserId: userId,
-        organizationId: row.organizationId,
-        action: 'ticket.share_link_regenerated',
-        target: { type: 'ticket', id: row.id },
-      });
-      return { shareToken };
-    });
   }
 }

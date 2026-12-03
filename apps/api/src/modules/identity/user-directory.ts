@@ -38,11 +38,12 @@ export async function findUserIdByPhone(db: DbExecutor, phone: string): Promise<
  * gắn với tài khoản của email Người mua nhập, nên sau này đăng nhập bằng email đó là thấy Vé). Tài khoản tạo ở đây chưa
  * đồng ý NĐ 13 và không có session nào được cấp.
  *
- * `email_verified` đặt `true` dù chưa ai chứng minh sở hữu email: Tickee không có mật khẩu, mọi cách đăng nhập (mã OTP gửi
- * tới email) tự chứng minh quyền sở hữu email ở chính lần đăng nhập, nên cờ này
- * không mở quyền gì cho người nhập email của người khác. Để `false` thì Better Auth coi là tài khoản "chưa chứng minh":
- * đăng nhập OTP lỗi 500 (nó chèn id không phải uuid vào `verifications`, vì Tickee dùng id do DB sinh). Hai request cùng email đua nhau: unique của
- * `users.email` giữ một dòng, bên thua đọc lại dòng đó.
+ * `email_verified` đặt `true` chỉ vì Better Auth muốn thế: dòng người mua không bao giờ đăng nhập (người mua không có
+ * phiên, spec 6.8), nên cờ này không có nghĩa gì với quyền truy cập và không chứng minh ai sở hữu email. Quyền đọc Đơn
+ * là mã truy cập `k` của Đơn; đăng ký bằng email của dòng này (`createAccount`) dùng lại dòng nhưng phiên mới không mở
+ * được Đơn hay Vé nào của nó. `signInEmail` của Better Auth không đòi email đã xác minh (không bật
+ * `requireEmailVerification`), nên giữ `true` cũng không chặn đường đăng nhập mật khẩu của dòng được nâng cấp. Hai request
+ * cùng email đua nhau: unique của `users.email` giữ một dòng, bên thua đọc lại dòng đó.
  */
 export async function findOrCreateUserByEmail(db: DbExecutor, email: string): Promise<string> {
   // Địa chỉ nội bộ là của tài khoản không email; một Đơn mang nó sẽ gắn vào tài khoản đó. Chặn ở đây dù contracts đã chặn.

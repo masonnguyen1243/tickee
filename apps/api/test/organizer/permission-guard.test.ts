@@ -4,9 +4,10 @@ import { ErrorResponse, Permission, Role } from '@tickee/contracts';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RequirePermission } from '../../src/platform/access/index.js';
-import { createHarness, newEmail, sessionCookie, signUp, type Harness } from '../identity/harness.js';
+import { createHarness, newEmail, signIn, signUp, type Harness } from '../identity/harness.js';
 import { EventsTestController, OwnerOnlyTestController } from './test-controllers.js';
 import { uniquePhone } from '../helpers.js';
+import { createOrg } from './org-fixtures.js';
 
 /** Cấu hình sai: `@RequirePermission` trên route không có `:orgId`. */
 @Controller('test-missing-org-param')
@@ -31,8 +32,8 @@ beforeAll(async () => {
   owner = await signUp(h);
   admin = await signUp(h);
   outsider = await signUp(h);
-  const res = await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: 'BTC kiểm guard' }).expect(201);
-  orgId = res.body.id as string;
+  const res = await createOrg(h, owner, { name: 'BTC kiểm guard' });
+  orgId = res.id;
   // Story 2.4 mới có luồng mời Admin: chèn trực tiếp.
   await h.db.orm.execute(
     sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,
@@ -112,14 +113,9 @@ describe('PermissionGuard', () => {
   });
 
   it('chưa đồng ý NĐ 13 → 403 CONSENT_REQUIRED (guard đồng ý chạy trước guard quyền)', async () => {
-    const email = newEmail();
-    await h.db.orm.execute(sql`DELETE FROM otp_send_events`);
-    await h.http.post('/v1/identity/otp').send({ email }).expect(200);
-    const verified = await h.http
-      .post('/v1/identity/otp/verify')
-      .send({ email, otp: h.email.lastCodeFor(email) })
-      .expect(200);
-    const res = await h.http.get(`/v1/orgs/${orgId}`).set('cookie', sessionCookie(verified.headers['set-cookie']));
+    // Tài khoản mới tạo chưa đồng ý NĐ 13; `signIn` đăng nhập bằng mật khẩu nhưng không gọi consent.
+    const cookie = await signIn(h, newEmail());
+    const res = await h.http.get(`/v1/orgs/${orgId}`).set('cookie', cookie);
     expect(res.status).toBe(403);
     expect(errorOf(res.body).code).toBe('CONSENT_REQUIRED');
   });

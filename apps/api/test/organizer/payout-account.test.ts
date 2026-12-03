@@ -26,7 +26,7 @@ import {
 import { parseCredentialKeys, SecretBox } from '../../src/platform/crypto/index.js';
 import { BOSS } from '../../src/platform/jobs/index.js';
 import { REALTIME_CHANNEL } from '../../src/platform/realtime/index.js';
-import { databaseUrl, TEST_CREDENTIAL_KEYS, TEST_WEB_ORIGIN, testCredentialKey, uniquePhone } from '../helpers.js';
+import { databaseUrl, TEST_CREDENTIAL_KEYS, TEST_WEB_ORIGIN, testCredentialKey } from '../helpers.js';
 import {
   createHarness,
   reauthToken,
@@ -35,6 +35,7 @@ import {
   type Harness,
 } from '../identity/harness.js';
 import { fakeAccount, startTingeeFake, type FakeAccount, type TingeeFake } from '../tingee-fake/server.js';
+import { createOrg } from './org-fixtures.js';
 
 /*
  * Story 2.6: BTC kết nối API key Tingee của mình, thêm một hay nhiều tài khoản nhận tiền, đặt mặc định và hủy liên
@@ -137,7 +138,7 @@ beforeEach(async () => {
   inactive = trackedAccount({ bankName: 'BIDV', bankBin: '970418', status: 'inactive' });
   fake.merchant(MAIN.clientId).accounts = [mb, vietin, inactive];
   fake.merchant(OTHER.clientId).accounts = [trackedAccount({ bankName: 'Vietcombank', bankBin: '970436' })];
-  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: 'CLB Cờ Vua' }).expect(201)).body
+  orgId = (await createOrg(h, owner, { name: 'CLB Cờ Vua' }))
     .id as string;
   await h.db.orm.execute(
     sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,
@@ -746,8 +747,7 @@ describe('nhiều tài khoản: thêm, hủy liên kết, đặt mặc định',
     }
 
     // Tài khoản của một BTC khác (cùng Owner): không hủy, không đặt mặc định được qua BTC này.
-    const otherOrg = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: 'CLB Khác' }).expect(201))
-      .body.id as string;
+    const otherOrg = (await createOrg(h, owner, { name: 'CLB Khác' })).id as string;
     expectOk(await tracked(h.http.post(`${base(otherOrg)}/credential`).set('cookie', owner.cookie).send(OTHER)));
     const otherVa = String(fake.merchant(OTHER.clientId).accounts[0]!.vaAccountNumber);
     const otherAccount = PayoutAccount.parse(
@@ -985,8 +985,7 @@ describe('xác nhận lại và email cảnh báo (Story 2.13-a)', () => {
 
   it('Owner BTC khác: thiếu xác nhận → REAUTH_REQUIRED {method: password}; lần xác nhận của tài khoản khác không dùng được; của chính mình → hủy được', async () => {
     const otherOwner = await signUp(h);
-    const org = (await h.http.post('/v1/orgs').set('cookie', otherOwner.cookie).send({ contactPhone: uniquePhone(), name: 'CLB khác' }).expect(201))
-      .body.id as string;
+    const org = (await createOrg(h, otherOwner, { name: 'CLB khác' })).id as string;
     expectOk(await tracked(h.http.post(`${base(org)}/credential`).set('cookie', otherOwner.cookie).send(MAIN)));
     const account = PayoutAccount.parse(
       expectOk(

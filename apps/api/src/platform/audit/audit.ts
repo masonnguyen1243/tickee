@@ -198,8 +198,8 @@ export type AuditAction =
    */
   | 'payment_event.match'
   /**
-   * Chủ Vé bấm "Tạo lại link" chia sẻ Vé (Story 3.8, AD-29; actor: chủ Vé; đối tượng: Vé): link cũ chết ngay, Mã QR vé
-   * không đổi. Không ghi token hay hash.
+   * Chủ Vé bấm "Tạo lại link" chia sẻ Vé (Story 3.8, AD-29; actor: chủ Vé; đối tượng: Vé). KHÔNG còn code nào ghi (đường
+   * này đã gỡ cùng phiên của người mua); giữ trong union vì dòng cũ trong `audit_events` còn mang giá trị này.
    */
   | 'ticket.share_link_regenerated'
   /**

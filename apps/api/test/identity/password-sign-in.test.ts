@@ -178,6 +178,55 @@ describe('khóa', () => {
     await signInReq(user.email, TEST_PASSWORD, ip).expect(200);
   });
 
+  it('khóa identifier tính 15 phút từ lượt thứ 5, không từ lượt đầu (4 lượt cách đây 14 phút)', async () => {
+    const user = await signUp(h);
+    const ip = uniqueIp();
+    for (let i = 0; i < 4; i++) await signInReq(user.email, 'Sai-mat-khau1', ip).expect(401);
+    const hmac = h.app.get(SignInRateLimiter).identifierHmac(`email:${user.email}`);
+    await h.db.orm.execute(
+      sql`UPDATE sign_in_attempts SET created_at = created_at - interval '14 minutes' WHERE identifier_hmac = ${hmac}`,
+    );
+    const fifth = await signInReq(user.email, 'Sai-mat-khau1', ip);
+    expect(errorOf(fifth.body).code).toBe('SIGN_IN_LOCKED');
+    expect(SignInLockedDetails.parse(errorOf(fifth.body).details).retryAfterSeconds).toBeGreaterThan(15 * 60 - 10);
+    // 10 phút sau lượt thứ 5: còn khóa khoảng 5 phút.
+    await h.db.orm.execute(
+      sql`UPDATE sign_in_attempts SET created_at = created_at - interval '10 minutes' WHERE identifier_hmac = ${hmac}`,
+    );
+    const still = await signInReq(user.email, TEST_PASSWORD, ip);
+    expect(still.status).toBe(429);
+    const left = SignInLockedDetails.parse(errorOf(still.body).details).retryAfterSeconds;
+    expect(left).toBeGreaterThan(4 * 60);
+    expect(left).toBeLessThanOrEqual(5 * 60 + 5);
+    await h.db.orm.execute(
+      sql`UPDATE sign_in_attempts SET created_at = created_at - interval '6 minutes' WHERE identifier_hmac = ${hmac}`,
+    );
+    await signInReq(user.email, TEST_PASSWORD, ip).expect(200);
+  });
+
+  it('chặn IP tính 15 phút từ lượt thứ 30, không từ lượt đầu (29 lượt cách đây 14 phút)', async () => {
+    const user = await signUp(h);
+    const ip = uniqueIp();
+    const ipHmac = h.app.get(SignInRateLimiter).ipHmac(ip);
+    // 29 lượt trải trong 14 phút (khác identifier, nên khóa theo identifier không chạm).
+    await h.db.orm.execute(sql`
+      INSERT INTO sign_in_attempts (identifier_hmac, ip_hmac, created_at)
+      SELECT 'ip-fill-' || g::text, ${ipHmac}, now() - make_interval(secs => 840 - g * 10) FROM generate_series(1, 29) g`);
+    const thirtieth = await signInReq(newEmail(), 'Sai-mat-khau1', ip);
+    expect(errorOf(thirtieth.body).code).toBe('SIGN_IN_LOCKED');
+    expect(SignInLockedDetails.parse(errorOf(thirtieth.body).details).retryAfterSeconds).toBeGreaterThan(15 * 60 - 10);
+    await h.db.orm.execute(
+      sql`UPDATE sign_in_attempts SET created_at = created_at - interval '10 minutes' WHERE ip_hmac = ${ipHmac}`,
+    );
+    const still = await signInReq(user.email, TEST_PASSWORD, ip);
+    expect(still.status).toBe(429);
+    expect(SignInLockedDetails.parse(errorOf(still.body).details).retryAfterSeconds).toBeGreaterThan(4 * 60);
+    await h.db.orm.execute(
+      sql`UPDATE sign_in_attempts SET created_at = created_at - interval '6 minutes' WHERE ip_hmac = ${ipHmac}`,
+    );
+    await signInReq(user.email, TEST_PASSWORD, ip).expect(200);
+  });
+
   it('30 lần sai từ một IP (identifier khác nhau) → chặn IP đó 15 phút, kể cả đúng mật khẩu', async () => {
     const user = await signUp(h);
     const ip = uniqueIp();

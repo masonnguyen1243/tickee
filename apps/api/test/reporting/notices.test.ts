@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { signUpPlatformAdmin } from '../admin/platform-admin.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { uniquePhone } from '../helpers.js';
+import { createOrg } from '../organizer/org-fixtures.js';
 
 /*
  * Story 2.5: `reporting.notices(scope)` qua `GET /v1/orgs/:orgId/notices` — dải banner trạng thái cho Owner và Admin.
@@ -23,7 +24,7 @@ beforeAll(async () => {
   platformAdmin = await signUpPlatformAdmin(h);
 });
 beforeEach(async () => {
-  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: 'CLB Cờ Vua' }).expect(201)).body
+  orgId = (await createOrg(h, owner, { name: 'CLB Cờ Vua' }))
     .id as string;
   await h.db.orm.execute(
     sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,

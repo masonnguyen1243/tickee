@@ -28,6 +28,7 @@ import { DATABASE, type Database } from '../../src/platform/db/index.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { signUpPlatformAdmin } from './platform-admin.js';
 import { uniquePhone } from '../helpers.js';
+import { createOrg } from '../organizer/org-fixtures.js';
 
 /*
  * Story 7.4-a: mục Báo cáo của Quản trị Tingee (`GET /v1/admin/event-reports`, `GET /v1/admin/event-reports/:eventId`,
@@ -58,7 +59,7 @@ beforeAll(async () => {
   admin = await signUpPlatformAdmin(h);
   owner = await signUp(h);
   orgName = `BTC bị báo cáo ${randomUUID().slice(0, 8)}`;
-  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: orgName }).expect(201)).body.id as string;
+  orgId = (await createOrg(h, owner, { name: orgName })).id as string;
 });
 afterAll(async () => {
   await h.close();
@@ -239,7 +240,7 @@ describe('danh sách nhóm', () => {
 
   it('khóa Sự kiện và BTC hiện ở nhóm và chi tiết (nhật ký của cả hai, mới trước); khóa không tự đóng báo cáo (vẫn Chờ xử lý)', async () => {
     // BTC riêng: nhật ký khóa BTC hiện ở chi tiết mọi nhóm của BTC đó.
-    const locked = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: 'BTC bị khóa' }).expect(201)).body
+    const locked = (await createOrg(h, owner, { name: 'BTC bị khóa' }))
       .id as string;
     const event = await newEvent('published', locked);
     await report(event);

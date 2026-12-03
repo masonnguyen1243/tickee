@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { BOSS } from '../../src/platform/jobs/index.js';
 import { createHarness, reauthToken, signUp, type Harness } from '../identity/harness.js';
 import { uniquePhone } from '../helpers.js';
+import { createOrg } from '../organizer/org-fixtures.js';
 
 /*
  * Owner đổi tài khoản nhận tiền của Sự kiện (`PUT /v1/orgs/:orgId/events/:eventId/payout-account`): chỉ Owner, cần xác
@@ -54,8 +55,8 @@ beforeAll(async () => {
   owner = await signUp(h);
   admin = await signUp(h);
   ownerB = await signUp(h);
-  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: 'CLB Chạy Bộ' }).expect(201)).body.id;
-  orgB = (await h.http.post('/v1/orgs').set('cookie', ownerB.cookie).send({ contactPhone: uniquePhone(), name: 'BTC B' }).expect(201)).body.id;
+  orgId = (await createOrg(h, owner, { name: 'CLB Chạy Bộ' })).id;
+  orgB = (await createOrg(h, ownerB, { name: 'BTC B' })).id;
   await h.db.orm.execute(
     sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,
   );

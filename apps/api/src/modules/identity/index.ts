@@ -12,6 +12,7 @@ export {
 } from './accounts.js';
 export type { Auth } from './auth.js';
 export { realEmailOf } from './internal-email.js';
+export { clearSignInLockoutsOfUser } from './sign-in-rate-limit.js';
 export { IdentityRegistrationPort, IdentityRegistrationPortModule } from './registration-port.js';
 export type { RegisterRateLimiter } from './register-rate-limit.js';
 export { ConsentExempt } from './consent.guard.js';

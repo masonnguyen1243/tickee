@@ -87,13 +87,13 @@ export const verifications = pgTable(
   {
     id: id(),
     identifier: text('identifier').notNull(),
-    /** OTP: `"<hash SHA-256 của mã>:<số lần nhập sai>"`. */
+    /** Giá trị Better Auth lưu (đăng nhập bằng mã email đã gỡ; bảng giữ nguyên, không còn ai ghi). */
     value: text('value').notNull(),
     expiresAt: timestamptz('expires_at').notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  // Unique: khi gửi mã mới (rotate), plugin emailOTP chỉ xóa mã cũ khi insert bị lỗi trùng.
+  // Unique theo `identifier` (giữ nguyên từ thời đăng nhập bằng mã email).
   (t) => [uniqueIndex('verifications_identifier_key').on(t.identifier)],
 );
 

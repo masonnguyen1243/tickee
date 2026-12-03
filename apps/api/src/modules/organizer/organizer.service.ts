@@ -129,7 +129,7 @@ export async function lockMemberRole(tx: Tx, userId: string, organizationId: str
   return row?.role ?? null;
 }
 
-/** Body `POST /v1/orgs` sau khi qua schema (tên đã trim, liên hệ trống → `null`). */
+/** Body tạo BTC (`CreateOrganizationRequest`) sau khi qua schema (tên đã trim, liên hệ trống → `null`). */
 export type CreateOrganizationInput = z.output<typeof CreateOrganizationRequest>;
 
 /**
@@ -171,17 +171,6 @@ export class OrganizerService {
     @Inject(DATABASE) private readonly db: Database,
     @Inject(MerchantProvisioner) private readonly merchants: MerchantProvisioner,
   ) {}
-
-  /**
-   * Tạo BTC, người tạo thành Owner, ghi audit — một transaction (`createOrganizationFor`). Người đã thuộc BTC khác vẫn
-   * tạo được. Mở merchant con SAU khi BTC đã commit: lỗi hay chậm không làm hỏng việc tạo BTC (`pending`, thử lại khi
-   * đổi SĐT).
-   */
-  async createOrganization(userId: string, input: CreateOrganizationInput): Promise<CreatedOrganization> {
-    const created = await this.db.transaction((tx) => createOrganizationFor(tx, userId, input));
-    await this.merchants.ensureWithin(created.id);
-    return created;
-  }
 
   /**
    * Đổi SĐT liên hệ (Owner). Cùng số → trả nguyên trạng, không audit. Audit chỉ ghi tên trường, không bao giờ ghi số.

@@ -18,11 +18,12 @@ import { hmacHex, hmacKeyOf } from '../../platform/rate-limit/index.js';
 import { isBuyerRow, revokeAllSessions, setPassword } from './accounts.js';
 import type { Auth, AuthSession } from './auth.js';
 import { IDENTITY_CONFIG, type IdentityConfig } from './identity.config.js';
-import { isInternalEmail } from './internal-email.js';
+import { isInternalEmail, realEmailOf } from './internal-email.js';
 import { OtpRateLimiter } from './otp-rate-limit.js';
 import { buildPasswordResetEmail } from './password-reset-email.js';
 import { verifyOwnPassword } from './reauth.service.js';
 import { ReauthRateLimiter } from './reauth-rate-limit.js';
+import { SignInRateLimiter } from './sign-in-rate-limit.js';
 import { passwordResetCodes, sessions, users } from './schema.js';
 
 const codeExpired = () => new AppError(ErrorCode.OTP_EXPIRED, 'Mã đã hết hạn.');
@@ -56,6 +57,7 @@ export class PasswordService {
     @Inject(AuthService) private readonly auth: AuthService<Auth>,
     @Inject(OtpRateLimiter) private readonly otpLimiter: OtpRateLimiter,
     @Inject(ReauthRateLimiter) private readonly reauthLimiter: ReauthRateLimiter,
+    @Inject(SignInRateLimiter) private readonly signInLimiter: SignInRateLimiter,
     @Inject(DATABASE) private readonly db: Database,
     @Inject(EMAIL_TRANSPORT) private readonly email: EmailTransport,
     @Inject(IDENTITY_CONFIG) config: IdentityConfig,
@@ -162,8 +164,18 @@ export class PasswordService {
         await tx.update(passwordResetCodes).set({ attempts }).where(eq(passwordResetCodes.emailHmac, emailHmac));
         return { error: codeInvalid(OTP_MAX_ATTEMPTS - attempts), countFailure: true };
       }
+      // Khóa dòng `users` TRƯỚC khi đổi mật khẩu và xóa phiên: đăng nhập đang chạy (`signInWithPassword`) lấy FOR SHARE
+      // dòng này sau khi `signInEmail` tạo phiên nên chờ ở đây, rồi thấy mật khẩu đã đổi và hủy phiên của nó.
+      const [account] = await tx
+        .select({ email: users.email, phone: users.phone })
+        .from(users)
+        .where(eq(users.id, row.userId))
+        .for('update');
+      if (!account) return { error: attemptsExceeded(), countFailure: false };
       await setPassword(tx, this.auth.instance, row.userId, newPassword);
       await revokeAllSessions(tx, row.userId);
+      // Người tự khóa mình (5 lần sai) đăng nhập được ngay sau khi đặt lại: xóa bộ đếm theo email thật và số điện thoại.
+      await this.signInLimiter.clearAccount(tx, { email: realEmailOf(account.email), phone: account.phone });
       await tx.delete(passwordResetCodes).where(eq(passwordResetCodes.emailHmac, emailHmac));
       return { done: true };
     });
@@ -180,6 +192,8 @@ export class PasswordService {
     const userId = session.user.id;
     await verifyOwnPassword({ auth: this.auth.instance, limiter: this.reauthLimiter, db: this.db }, userId, currentPassword);
     await this.db.transaction(async (tx) => {
+      // Cùng khóa dòng `users` với `confirm`: đăng nhập chạy song song chờ rồi hủy phiên cấp bằng mật khẩu cũ.
+      await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for('update');
       await setPassword(tx, this.auth.instance, userId, newPassword);
       await tx.delete(sessions).where(and(eq(sessions.userId, userId), ne(sessions.id, session.session.id)));
     });

@@ -16,13 +16,14 @@ import {
   ipnKeyOf,
   linkPayoutAccount,
   orderBody,
+  type Org,
   paidReadyOrg,
   parseOrder,
+  type PayoutSpec,
   postOrder,
   resetOrderRateLimit,
-  type Org,
-  type PayoutSpec,
   type User,
+  viewOrder,
 } from '../ordering/order-fixtures.js';
 import { fakeAccount, fakeIpnPayload, signIpn, startTingeeFake, type FakeIpnPayload, type TingeeFake } from '../tingee-fake/server.js';
 import { ACK_TEXT, expectInvariants, ipnPath, orderState, paymentEventsOf, postIpn, reviewItemsOf } from './ipn-fixtures.js';
@@ -212,7 +213,7 @@ describe('IPN đúng', () => {
 
     // Trang Đơn của Người mua thấy Thành công kèm Vé.
     const order = BuyerOrderView.parse(
-      (await h.http.get(`/v1/me/orders/${placed.code}`).set('cookie', placed.buyer.cookie).expect(200)).body,
+      (await viewOrder(h, placed.code)),
     );
     expect(order.buyerStatus).toBe('paid');
     expect(order.tickets).toHaveLength(2);

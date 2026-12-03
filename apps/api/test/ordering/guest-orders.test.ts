@@ -41,14 +41,15 @@ import {
   orderBody,
   ordersOfEvent,
   ordersPath,
+  type Org,
   paidReadyOrg,
   parseOrder,
+  type PayoutSpec,
   postOrder,
   resetOrderRateLimit,
   resetPaymentService,
-  type Org,
-  type PayoutSpec,
   type SaleEvent,
+  viewOrder,
 } from './order-fixtures.js';
 
 /*
@@ -407,7 +408,7 @@ describe('đặt Đơn không đăng nhập', () => {
     await guestPost(sale.event.slug, guestBody(tier.id, 1, newEmail())).expect(201);
   });
 
-  it('email của tài khoản đã có (đã xác minh): Đơn gắn vào tài khoản đó, không tạo tài khoản mới, không đổi tài khoản; chủ tài khoản thấy Đơn ở /v1/me/orders', async () => {
+  it('email của tài khoản đã có (đã xác minh): Đơn gắn vào tài khoản đó, không tạo tài khoản mới, không đổi tài khoản; Đơn đọc được theo mã truy cập', async () => {
     const existing = await signUp(h);
     const sale = await freeEvent();
     const [before] = await usersFor(existing.email);
@@ -420,39 +421,9 @@ describe('đặt Đơn không đăng nhập', () => {
     expect(await usersFor(existing.email)).toEqual([before]);
     expect(await sessionCount(existing.userId)).toBe(sessionsBefore);
 
-    const mine = parseOrder((await h.http.get(`/v1/me/orders/${order.code}`).set('cookie', existing.cookie).expect(200)).body);
+    const mine = (await viewOrder(h, order.code));
     expect(mine.code).toBe(order.code);
     expect(mine.accessToken).toBe(order.accessToken);
-  });
-});
-
-describe('đặt Đơn khi đang đăng nhập', () => {
-  it('body gửi email khác email tài khoản: Đơn vẫn thuộc tài khoản của session, buyer_email là email đã nhập, không tạo tài khoản cho email đó; email Vé gửi tới email đã nhập', async () => {
-    const buyer = await signUp(h);
-    const other = newEmail();
-    const sale = await freeEvent();
-    const res = await postOrder(h, buyer, sale.event.slug, guestBody(sale.tiers[0]!.id, 2, other)).expect(201);
-    const order = parseOrder(res.body);
-    expect(order.buyer.email).toBe(other);
-
-    const row = await buyerRow(order.code);
-    expect(row).toMatchObject({ user_id: buyer.userId, buyer_email: other });
-    expect(await usersFor(other)).toEqual([]);
-    // Chủ Đơn là tài khoản đăng nhập: đọc được bằng session, và Vé thuộc tài khoản đó.
-    await h.http.get(`/v1/me/orders/${order.code}`).set('cookie', buyer.cookie).expect(200);
-    expect(await ticketOwnersOf(row.id)).toEqual([buyer.userId, buyer.userId]);
-
-    const sent = (await sendTicketsEmail(row.id)).sent;
-    expect(sent.map((m) => m.to)).toEqual([other]);
-  });
-
-  it('body không gửi email → buyer_email là email tài khoản', async () => {
-    const buyer = await signUp(h);
-    const sale = await freeEvent();
-    const res = await postOrder(h, buyer, sale.event.slug, guestBody(sale.tiers[0]!.id, 1, undefined)).expect(201);
-    const order = parseOrder(res.body);
-    expect(order.buyer.email).toBe(buyer.email);
-    expect(await buyerRow(order.code)).toMatchObject({ user_id: buyer.userId, buyer_email: buyer.email });
   });
 });
 
@@ -530,7 +501,7 @@ describe('Đơn có phí không đăng nhập (Tingee fake)', () => {
     await byToken(code, placed.token).expect(200);
   });
 
-  it('Đơn chưa có mã truy cập (Đơn cũ, access_token NULL) → 404 ORDER_NOT_FOUND với mọi k; chủ Đơn đăng nhập vẫn đọc được, accessToken null', async () => {
+  it('Đơn chưa có mã truy cập (Đơn cũ, access_token NULL) → 404 ORDER_NOT_FOUND với mọi k, và không còn đường nào khác (phiên của chủ Đơn không đọc được)', async () => {
     const buyer = await signUp(h);
     const sale = await freeEvent();
     const order = parseOrder(
@@ -550,9 +521,9 @@ describe('Đơn có phí không đăng nhập (Tingee fake)', () => {
       expectOrderNotFound(await h.http.get(`/v1/orders/${order.code}`).query({ k }), k);
     }
     expectOrderNotFound(await h.http.get(`/v1/orders/${order.code}`));
-    const mine = parseOrder((await h.http.get(`/v1/me/orders/${order.code}`).set('cookie', buyer.cookie).expect(200)).body);
-    expect(mine.accessToken).toBeNull();
-    expect(mine.buyerStatus).toBe('paid');
+    // Người mua không có phiên: không có đường đọc theo tài khoản, kể cả với cookie của chủ Đơn.
+    expectOrderNotFound(await h.http.get(`/v1/orders/${order.code}`).set('cookie', buyer.cookie));
+    expect((await h.http.get(`/v1/me/orders/${order.code}`).set('cookie', buyer.cookie)).status).toBe(404);
   });
 
   it('SSE theo mã truy cập: IPN đúng tiền → stream nhận order_changed; stream của Đơn khác không nhận', async () => {
@@ -639,15 +610,12 @@ describe('sau khi mua không đăng nhập', () => {
     expect(message.text).toContain('Người mua: ');
   });
 
-  it('Người mua không đăng nhập sau đó đăng nhập OTP bằng đúng email → cùng tài khoản (đã xác minh), Đơn và Vé thuộc tài khoản đó, đọc được ở /v1/me/orders', async () => {
+  it('Người mua không đăng nhập sau đó đăng ký tài khoản bằng đúng email → cùng tài khoản (đã xác minh), Đơn và Vé thuộc tài khoản đó; phiên mới không đọc được Đơn nếu thiếu mã truy cập', async () => {
     const email = newEmail();
     const free = await freeEvent();
     const freeOrder = parseOrder((await guestPost(free.event.slug, guestBody(free.tiers[0]!.id, 2, email)).expect(201)).body);
     const [guestUser] = await usersFor(email);
     expect(guestUser).toMatchObject({ email_verified: true, consented_at: null });
-
-    // Chưa đăng nhập thì route của tài khoản vẫn cần session.
-    await h.http.get(`/v1/me/orders/${freeOrder.code}`).expect(401);
 
     const signedIn = await signUp(h, email);
     expect(signedIn.userId).toBe(guestUser!.id);
@@ -662,12 +630,10 @@ describe('sau khi mua không đăng nhập', () => {
       [freeOrder.code],
     );
     expect(owners.rows.map((r) => r.user_id)).toEqual([guestUser!.id, guestUser!.id]);
-    // Vé đã được trả một lần ở response tạo Đơn: route của tài khoản đọc được Đơn nhưng không trả Vé nữa.
-    const mine = parseOrder((await h.http.get(`/v1/me/orders/${freeOrder.code}`).set('cookie', signedIn.cookie).expect(200)).body);
+    // Đăng nhập bằng đúng email đó không mở được Đơn: chỉ mã truy cập mới đọc được. Vé đã được trả một lần ở response tạo Đơn.
+    expectOrderNotFound(await h.http.get(`/v1/orders/${freeOrder.code}`).set('cookie', signedIn.cookie));
+    const mine = await viewOrder(h, freeOrder.code);
     expect(mine).toMatchObject({ code: freeOrder.code, buyerStatus: 'paid', tickets: [], ticketsShown: true });
-    // Tài khoản khác đăng nhập không thấy Đơn này qua route của tài khoản (mã truy cập là đường riêng).
-    const stranger = await signUp(h);
-    expectOrderNotFound(await h.http.get(`/v1/me/orders/${freeOrder.code}`).set('cookie', stranger.cookie));
   });
 
   it('BTC xem chi tiết Đơn: buyerGender, buyerAge và email Người mua không đăng nhập đã nhập; Đơn cũ (NULL) → null', async () => {

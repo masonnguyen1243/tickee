@@ -11,7 +11,7 @@ import {
   type CheckoutForm,
   type PendingOrderExistsDetails,
 } from '@tickee/contracts';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { PgBoss } from 'pg-boss';
 import { DATABASE, uniqueViolation, type Database } from '../../platform/db/index.js';
 import { AppError, idempotencyKeyOf, parseRequest } from '../../platform/http/index.js';
@@ -36,9 +36,9 @@ import { orders } from './schema.js';
  * Tingee ngoài transaction rồi TX2 gắn link. Đơn tổng 0đ (Story 3.3): bán ngay trong TX1 rồi `markPaid` nguồn `free`,
  * nên request trả Đơn `paid` kèm Vé.
  *
- * Không cần đăng nhập: Người mua là tài khoản của session nếu có, không thì tài khoản của email nhập ở Checkout (tra
- * hoặc tạo qua `identity`, không cấp session). Đơn mang mã truy cập (`access_token`): Trang Đơn, stream và thử lại link
- * đọc được bằng mã Đơn + mã truy cập (`byAccess`), song song với các route `/v1/me/orders/…` của tài khoản đăng nhập.
+ * Người mua không đăng nhập và không có phiên (spec 6.8): Người mua là tài khoản của email nhập ở Checkout (tra hoặc
+ * tạo qua `identity`, không cấp session). Đơn mang mã truy cập (`access_token`): Trang Đơn, stream và thử lại link chỉ
+ * đọc được bằng mã Đơn + mã truy cập (`accessOrder`).
  *
  * Tạo Đơn: kiểm khóa chống trùng và payload → tra Đơn theo `(user_id, Idempotency-Key)` (có → 200 Đơn cũ) → hết hạn Đơn
  * chờ cũ đã quá hạn (transaction riêng, cùng hàm với job) → Đơn chờ khác còn hạn → 409 (cùng khóa → 200) → queue sẵn
@@ -47,7 +47,7 @@ import { orders } from './schema.js';
  * hay hai Đơn chờ đua nhau) → đọc lại: trả Đơn của bên thắng hoặc 409. Mọi lần trả Đơn đã có (cùng khóa) cũng đi qua
  * hàm bảo đảm link: Đơn chưa có link mà còn lượt thì thử tạo link.
  *
- * File này chỉ điều phối request: form checkout, tạo Đơn, tra Đơn của Người mua, thử lại link. Phần còn lại:
+ * File này chỉ điều phối request: form checkout, tạo Đơn, tra Đơn theo mã truy cập, thử lại link. Phần còn lại:
  * - TX1 (`placeOrder`) cùng luật bán, trần Vé miễn phí, INSERT Đơn và lỗi chỉ TX1 dùng: `place-order.ts`.
  * - Read model `BuyerOrderView` của Trang Đơn (`buyerOrderView`): `order-view.ts`.
  * - Hàm bảo đảm link: `payment-link.ts`; hết hạn Đơn: `order-jobs.ts`; `markPaid`: `mark-paid.ts`.
@@ -86,31 +86,14 @@ export class OrdersService {
   ) {}
 
   /**
-   * `GET /v1/events/:slug/checkout`: câu hỏi riêng theo thứ tự và phần tự điền. Tên và SĐT lấy từ Đơn gần nhất của chính
-   * Người mua; chưa có Đơn nào thì tên của tài khoản (nếu có), SĐT `null`. Email luôn là email tài khoản. Slug lạ hoặc
-   * Sự kiện nháp → `404 EVENT_NOT_FOUND`.
+   * `GET /v1/events/:slug/checkout`: câu hỏi riêng theo thứ tự; phần người mua luôn trống. Không có phiên nào ở đây (Người
+   * mua không đăng nhập) và không tra Đơn theo email người lạ gõ vào, nên không tự điền gì. Slug lạ hoặc Sự kiện nháp →
+   * `404 EVENT_NOT_FOUND`.
    */
-  async checkoutForm(buyer: Buyer | null, slug: string): Promise<CheckoutForm> {
+  async checkoutForm(slug: string): Promise<CheckoutForm> {
     const event = await publicEventBySlug(this.db.orm, slug);
     const questions = await buyerFormQuestions(this.db.orm, event.id);
-    // Không đăng nhập: không tự điền gì (không tra Đơn theo email người lạ nhập).
-    if (!buyer) return { questions, buyer: { name: '', phone: null, email: '', gender: null, age: null } };
-    const [last] = await this.db.orm
-      .select({ name: orders.buyerName, phone: orders.buyerPhone, gender: orders.buyerGender, age: orders.buyerAge })
-      .from(orders)
-      .where(eq(orders.userId, buyer.id))
-      .orderBy(desc(orders.createdAt), desc(orders.id))
-      .limit(1);
-    return {
-      questions,
-      buyer: {
-        name: last?.name ?? buyer.name ?? '',
-        phone: last?.phone ?? null,
-        email: buyer.email,
-        gender: last?.gender ?? null,
-        age: last?.age ?? null,
-      },
-    };
+    return { questions, buyer: { name: '', phone: null, email: '', gender: null, age: null } };
   }
 
   /**
@@ -119,7 +102,6 @@ export class OrdersService {
    * (timeout 5 giây), nên Đơn trả về có thể đã `expired` (Tingee báo tạm ngừng hoặc kết quả mơ hồ).
    */
   async create(
-    sessionBuyer: Buyer | null,
     ip: string,
     slug: string,
     rawKey: unknown,
@@ -128,7 +110,8 @@ export class OrdersService {
     // Lưu chữ thường: cùng uuid khác hoa/thường là một khóa.
     const key = idempotencyKeyOf(rawKey).toLowerCase();
     const request = parseRequest(CreateOrderRequest, body);
-    const buyer = sessionBuyer ?? (await this.guestBuyer(request.buyer.email));
+    // Người mua luôn là email nhập trong form (tài khoản tra hoặc tạo qua `identity`, không cấp session).
+    const buyer = await this.guestBuyer(request.buyer.email);
     const existing = await this.byKey(buyer.id, key);
     if (existing) return { order: await this.withPaymentLink(existing, ip), created: false };
 
@@ -175,29 +158,6 @@ export class OrdersService {
     return { order: await this.view(row), created: true };
   }
 
-  /** `GET /v1/me/orders/:code`: Đơn của chính Người mua. Mã sai dạng, không có hoặc của người khác → `404 ORDER_NOT_FOUND`. */
-  async mine(buyer: Buyer, code: string): Promise<BuyerOrderView> {
-    return this.view(await this.ownOrder(buyer, code));
-  }
-
-  /**
-   * Id Đơn cho stream `GET /v1/me/orders/:code/live` (Story 3.7): cùng phép sở hữu với `mine` (mã sai dạng, không có
-   * hoặc của người khác → `404 ORDER_NOT_FOUND`, không mở stream).
-   */
-  async liveOrderId(buyer: Buyer, code: string): Promise<string> {
-    return (await this.ownOrder(buyer, code)).id;
-  }
-
-  /**
-   * `POST /v1/me/orders/:code/payment-link` (Story 3.4): thử tạo lại link cho cùng Đơn sau khi Tingee từ chối rõ ràng.
-   * Đơn đủ điều kiện (`pending`, chưa có link, còn lượt, còn hạn) → hàm bảo đảm link (tính vào giới hạn tốc độ tạo Đơn);
-   * không đủ → không gọi Tingee. Trả `BuyerOrderView` hiện tại. Đơn của người khác hay mã sai → `404 ORDER_NOT_FOUND`;
-   * quá giới hạn tốc độ → `429 ORDER_RATE_LIMITED`, không gọi Tingee.
-   */
-  async retryPaymentLink(buyer: Buyer, ip: string, code: string): Promise<BuyerOrderView> {
-    return this.withPaymentLink(await this.ownOrder(buyer, code), ip);
-  }
-
   /** `GET /v1/orders/:code?k=`: Đơn theo mã truy cập, không cần đăng nhập. Sai mã → `404 ORDER_NOT_FOUND`. */
   async byAccessToken(code: string, token: unknown): Promise<BuyerOrderView> {
     return this.view(await this.accessOrder(code, token));
@@ -208,13 +168,17 @@ export class OrdersService {
     return (await this.accessOrder(code, token)).id;
   }
 
-  /** `POST /v1/orders/:code/payment-link?k=`: như `retryPaymentLink`, theo mã truy cập. */
+  /**
+   * `POST /v1/orders/:code/payment-link?k=` (Story 3.4): thử tạo lại link cho cùng Đơn sau khi Tingee từ chối rõ ràng. Đơn đủ
+   * điều kiện (`pending`, chưa có link, còn lượt, còn hạn) → hàm bảo đảm link (tính vào giới hạn tốc độ tạo Đơn); không đủ
+   * → không gọi Tingee. Trả `BuyerOrderView` hiện tại; quá giới hạn tốc độ → `429 ORDER_RATE_LIMITED`.
+   */
   async retryPaymentLinkByAccessToken(ip: string, code: string, token: unknown): Promise<BuyerOrderView> {
     return this.withPaymentLink(await this.accessOrder(code, token), ip);
   }
 
   /**
-   * Người mua không đăng nhập: tài khoản của email nhập ở Checkout (tạo nếu chưa có). Thiếu email → `400
+   * Người mua: tài khoản của email nhập ở Checkout (tạo nếu chưa có). Thiếu email → `400
    * VALIDATION_FAILED` tại `buyer.email`.
    */
   private async guestBuyer(email: string | undefined): Promise<Buyer> {
@@ -239,17 +203,6 @@ export class OrdersService {
     const expected = Buffer.from(row.accessToken, 'utf8');
     const given = Buffer.from(token, 'utf8');
     if (expected.length !== given.length || !timingSafeEqual(expected, given)) throw orderNotFound();
-    return row;
-  }
-
-  /** Đơn của chính Người mua theo mã. Mã sai dạng, không có hoặc của người khác → `404 ORDER_NOT_FOUND`. */
-  private async ownOrder(buyer: Buyer, code: string): Promise<OrderRow> {
-    if (!ORDER_CODE_PATTERN.test(code)) throw orderNotFound();
-    const [row] = await this.db.orm
-      .select()
-      .from(orders)
-      .where(and(eq(orders.code, code), eq(orders.userId, buyer.id)));
-    if (!row) throw orderNotFound();
     return row;
   }
 

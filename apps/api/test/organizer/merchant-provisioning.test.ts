@@ -22,6 +22,7 @@ import {
 import { databaseUrl, TEST_MASTER, uniquePhone } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { startTingeeFake, type TingeeFake } from '../tingee-fake/server.js';
+import { createOrg } from './org-fixtures.js';
 
 /*
  * Mở merchant con cho BTC (Task 3 đợt 2): `MerchantProvisioner.ensure` trên Postgres thật và Tingee fake chế độ Master.
@@ -376,36 +377,34 @@ describe('MerchantProvisioner.ensure', () => {
 describe('tạo BTC và đổi SĐT qua API', () => {
   const errorOf = (body: unknown) => ErrorResponse.parse(body).error;
 
-  it('tạo BTC khi Tingee lỗi hoặc treo → vẫn 201, BTC ở trạng thái none (pending)', async () => {
+  it('tạo BTC khi Tingee lỗi hoặc treo → vẫn tạo được, BTC ở trạng thái none (pending)', async () => {
     const owner = await signUp(h);
     fake.master.replies.push({ code: '9999', message: 'lỗi', httpStatus: 500 });
-    const failed = await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'BTC A', contactPhone: uniquePhone() });
-    expect(failed.status).toBe(201);
-    expect((await rowOf(failed.body.id)).state).toBe('none');
+    const failed = await createOrg(h, owner, { name: 'BTC A' });
+    expect((await rowOf(failed.id)).state).toBe('none');
 
     fake.master.replies.push('hang');
     const started = Date.now();
-    const hung = await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'BTC B', contactPhone: uniquePhone() });
-    expect(hung.status).toBe(201);
+    const hung = await createOrg(h, owner, { name: 'BTC B' });
     expect(Date.now() - started).toBeLessThan(6_000);
-    expect((await rowOf(hung.body.id)).state).toBe('none');
+    expect((await rowOf(hung.id)).state).toBe('none');
   });
 
   it('tạo BTC khi Tingee ổn → ready ngay; trùng merchant có sẵn → conflict', async () => {
     const owner = await signUp(h);
-    const ok = await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'BTC C', contactPhone: uniquePhone() }).expect(201);
-    expect((await rowOf(ok.body.id)).state).toBe('ready');
+    const ok = await createOrg(h, owner, { name: 'BTC C' });
+    expect((await rowOf(ok.id)).state).toBe('ready');
     const phone = uniquePhone();
     fake.master.addMerchant({ phoneNumber: phone, code: 'CUA-NGUOI-KHAC', creationTime: OLD() });
-    const clash = await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'BTC D', contactPhone: phone }).expect(201);
-    expect((await rowOf(clash.body.id)).state).toBe('conflict');
+    const clash = await createOrg(h, owner, { name: 'BTC D', contactPhone: phone });
+    expect((await rowOf(clash.id)).state).toBe('conflict');
   });
 
   it('đổi SĐT khi conflict → xóa id cũ, gọi createMerchant với số mới, ready với id mới', async () => {
     const owner = await signUp(h);
     const oldPhone = uniquePhone();
     const existing = fake.master.addMerchant({ phoneNumber: oldPhone, code: 'CU', creationTime: OLD() });
-    const orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'BTC E', contactPhone: oldPhone }).expect(201)).body.id as string;
+    const orgId = (await createOrg(h, owner, { name: 'BTC E', contactPhone: oldPhone })).id as string;
     expect(await rowOf(orgId)).toMatchObject({ state: 'conflict', merchant_id: null, conflict_id: String(existing.merchantId) });
     const newPhone = uniquePhone();
     const before = createCalls().length;
@@ -421,7 +420,7 @@ describe('tạo BTC và đổi SĐT qua API', () => {
 
   it('đổi SĐT khi ready → chỉ đổi số, không gọi Tingee', async () => {
     const owner = await signUp(h);
-    const orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'BTC F', contactPhone: uniquePhone() }).expect(201)).body.id as string;
+    const orgId = (await createOrg(h, owner, { name: 'BTC F' })).id as string;
     const before = await rowOf(orgId);
     expect(before.state).toBe('ready');
     const calls = createCalls().length;
@@ -434,7 +433,7 @@ describe('tạo BTC và đổi SĐT qua API', () => {
   it('đổi SĐT khi none (Tingee lỗi lần đầu) → thử lại với số mới', async () => {
     const owner = await signUp(h);
     fake.master.replies.push({ code: '9999', message: 'lỗi', httpStatus: 500 });
-    const orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'BTC G', contactPhone: uniquePhone() }).expect(201)).body.id as string;
+    const orgId = (await createOrg(h, owner, { name: 'BTC G' })).id as string;
     expect((await rowOf(orgId)).state).toBe('none');
     const res = await h.http.put(`/v1/orgs/${orgId}/contact-phone`).set('cookie', owner.cookie).send({ contactPhone: uniquePhone() });
     expect(res.status).toBe(200);
@@ -445,7 +444,7 @@ describe('tạo BTC và đổi SĐT qua API', () => {
     const owner = await signUp(h);
     const oldPhone = uniquePhone();
     fake.master.addMerchant({ phoneNumber: oldPhone, code: 'CU', creationTime: OLD() });
-    const orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'BTC J', contactPhone: oldPhone }).expect(201)).body.id as string;
+    const orgId = (await createOrg(h, owner, { name: 'BTC J', contactPhone: oldPhone })).id as string;
     expect((await rowOf(orgId)).conflict_id).not.toBeNull();
     fake.master.replies.push({ code: '9999', message: 'lỗi', httpStatus: 500 });
     await h.http.put(`/v1/orgs/${orgId}/contact-phone`).set('cookie', owner.cookie).send({ contactPhone: uniquePhone() }).expect(200);
@@ -456,7 +455,7 @@ describe('tạo BTC và đổi SĐT qua API', () => {
     const owner = await signUp(h);
     const oldPhone = uniquePhone();
     fake.master.addMerchant({ phoneNumber: oldPhone, code: 'CU', creationTime: OLD() });
-    const orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'BTC K', contactPhone: oldPhone }).expect(201)).body.id as string;
+    const orgId = (await createOrg(h, owner, { name: 'BTC K', contactPhone: oldPhone })).id as string;
     await h.db.orm.execute(sql`UPDATE organizations SET tingee_verified_merchant_id = ${nextMerchantId()} WHERE id = ${orgId}`);
     const victimPhone = uniquePhone();
     const victim = fake.master.addMerchant({ phoneNumber: victimPhone, code: 'CUA-NAN-NHAN', creationTime: OLD() });
@@ -468,8 +467,8 @@ describe('tạo BTC và đổi SĐT qua API', () => {
   it('đổi sang số của BTC ready khác vẫn 409 CONTACT_PHONE_IN_USE', async () => {
     const owner = await signUp(h);
     const phone = uniquePhone();
-    await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'BTC H', contactPhone: phone }).expect(201);
-    const orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'BTC I', contactPhone: uniquePhone() }).expect(201)).body.id as string;
+    await createOrg(h, owner, { name: 'BTC H', contactPhone: phone });
+    const orgId = (await createOrg(h, owner, { name: 'BTC I' })).id as string;
     const res = await h.http.put(`/v1/orgs/${orgId}/contact-phone`).set('cookie', owner.cookie).send({ contactPhone: phone });
     expect(res.status).toBe(409);
     expect(errorOf(res.body).code).toBe('CONTACT_PHONE_IN_USE');
@@ -647,7 +646,7 @@ describe('mỗi BTC chỉ một lời gọi tạo merchant tại một thời đ
   it('đổi SĐT khi đang giữ quyền → xóa quyền, mở lại ngay với số mới (một yêu cầu tạo, đúng số mới)', async () => {
     const owner = await signUp(h);
     fake.master.replies.push({ code: '9999', message: 'lỗi', httpStatus: 500 });
-    const orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'BTC quyền', contactPhone: uniquePhone() }).expect(201)).body.id as string;
+    const orgId = (await createOrg(h, owner, { name: 'BTC quyền' })).id as string;
     expect(await claimState(orgId)).toBe('held');
     const before = createCalls().length;
     const newPhone = uniquePhone();

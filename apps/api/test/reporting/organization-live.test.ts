@@ -8,6 +8,7 @@ import { TEST_WEB_ORIGIN, uniquePhone } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { resetPaymentService } from '../ordering/order-fixtures.js';
 import { listen, openSse, sleep, type SseClient } from '../platform/sse-client.js';
+import { createOrg } from '../organizer/org-fixtures.js';
 
 /*
  * Story 4.2-b: stream SSE cấp BTC `GET /v1/orgs/:orgId/live` (`reporting`, `org.read`) trên Postgres thật, server HTTP
@@ -25,8 +26,7 @@ let orgA: string;
 let orgB: string;
 const streams: SseClient[] = [];
 
-const createOrg = async (cookie: string, name: string): Promise<string> =>
-  (await h.http.post('/v1/orgs').set('cookie', cookie).send({ name, contactPhone: uniquePhone() }).expect(201)).body.id as string;
+const newOrgId = async (user: { userId: string }, name: string): Promise<string> => (await createOrg(h, user, { name })).id;
 
 beforeAll(async () => {
   h = await createHarness();
@@ -34,8 +34,8 @@ beforeAll(async () => {
   owner = await signUp(h);
   admin = await signUp(h);
   platformAdmin = await signUpPlatformAdmin(h);
-  orgA = await createOrg(owner.cookie, 'CLB Cờ Tướng Quận 5');
-  orgB = await createOrg((await signUp(h)).cookie, 'CLB Bóng bàn Quận 1');
+  orgA = await newOrgId(owner, 'CLB Cờ Tướng Quận 5');
+  orgB = await newOrgId(await signUp(h), 'CLB Bóng bàn Quận 1');
   await h.db.orm.execute(
     sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgA}, ${admin.userId}, ${Role.ADMIN})`,
   );
@@ -105,7 +105,7 @@ describe('GET /v1/orgs/:orgId/live: chỉ tín hiệu của BTC này', () => {
     const adminStream = await live(orgA, admin.cookie);
     const upperStream = await live(orgA.toUpperCase(), owner.cookie);
     const otherOwner = await signUp(h);
-    const orgC = await createOrg(otherOwner.cookie, 'CLB Cầu lông Quận 2');
+    const orgC = await newOrgId(otherOwner, 'CLB Cầu lông Quận 2');
     const streamC = await live(orgC, otherOwner.cookie);
     expect(upperStream.status).toBe(200);
 
@@ -140,7 +140,7 @@ describe('GET /v1/orgs/:orgId/live: chỉ tín hiệu của BTC này', () => {
     const ownerStream = await live(orgA, owner.cookie);
     const adminStream = await live(orgA, admin.cookie);
     const otherOwner = await signUp(h);
-    const orgC = await createOrg(otherOwner.cookie, 'CLB Bơi lội Quận 7');
+    const orgC = await newOrgId(otherOwner, 'CLB Bơi lội Quận 7');
     const streamC = await live(orgC, otherOwner.cookie);
 
     await h.db.transaction((tx) => realtime.notifyOrganization(tx, RealtimeTopic.ORG_REVIEW_ITEMS_CHANGED, orgA));

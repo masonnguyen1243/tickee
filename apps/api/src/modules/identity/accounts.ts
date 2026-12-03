@@ -205,6 +205,15 @@ export async function setPasswordWithDefaultHash(tx: Tx, userId: string, passwor
   await upsertCredential(tx, userId, await defaultHashPassword(password));
 }
 
+/** Hash mật khẩu hiện tại của tài khoản (`null` nếu chưa có dòng `credential`). Chỉ để so sánh, không ra khỏi `identity`. */
+export async function credentialHashOf(db: DbExecutor, userId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ password: accounts.password })
+    .from(accounts)
+    .where(and(eq(accounts.userId, userId), eq(accounts.providerId, CREDENTIAL_PROVIDER)));
+  return row?.password ?? null;
+}
+
 /** Hủy MỌI session của tài khoản (kèm các lần xác nhận lại gắn session đó, theo khóa ngoại `ON DELETE CASCADE`). */
 export async function revokeAllSessions(tx: Tx, userId: string): Promise<void> {
   await tx.delete(sessions).where(eq(sessions.userId, userId));

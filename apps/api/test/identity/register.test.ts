@@ -147,6 +147,87 @@ describe('đăng ký hợp lệ', () => {
   });
 });
 
+describe('quy tắc dữ liệu của BTC khi đăng ký (chuyển từ POST /v1/orgs đã gỡ)', () => {
+  const rowsOf = async (userId: string) => ({
+    members: (
+      await h.db.orm.execute<{ organization_id: string; role: string }>(
+        sql`SELECT organization_id, role FROM members WHERE user_id = ${userId}`,
+      )
+    ).rows,
+    audits: (await h.db.orm.execute<Record<string, unknown>>(sql`SELECT * FROM audit_events WHERE actor_user_id = ${userId}`))
+      .rows,
+  });
+
+  it('đúng một dòng audit organization.created, không chứa tên, số, email hay địa chỉ; log không có kênh liên hệ', async () => {
+    const plain = uniquePhone();
+    const spaced = `${plain.slice(0, 4)} ${plain.slice(4, 7)} ${plain.slice(7)}`;
+    const body = validBody({ phone: spaced, address: `99 Nguyễn Huệ ${randomUUID().slice(0, 8)}` });
+    const res = await register(body).expect(201);
+    const { organizationId } = RegisterResponse.parse(res.body);
+    const userId = (await h.db.orm.execute<{ id: string }>(sql`SELECT id FROM users WHERE phone = ${plain}`)).rows[0]!.id;
+    const { members, audits } = await rowsOf(userId);
+    expect(members).toEqual([{ organization_id: organizationId, role: 'owner' }]);
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({
+      actor_user_id: userId,
+      organization_id: organizationId,
+      action: 'organization.created',
+      target_type: 'organization',
+      target_id: organizationId,
+      changed_fields: ['name'],
+    });
+    const auditText = JSON.stringify(audits);
+    for (const value of [body.name as string, plain, spaced, body.email as string, body.address as string]) {
+      expect(auditText).not.toContain(value);
+    }
+    expect(auditText).not.toContain('contact');
+    for (const value of [plain, spaced, body.email as string, body.address as string]) {
+      expect(h.logs.text).not.toContain(value);
+    }
+  });
+
+  it('+84… lưu thành 0…; tên và địa chỉ bị cắt khoảng trắng; email viết hoa lưu chữ thường', async () => {
+    const phone = uniquePhone();
+    const email = newEmail();
+    const res = await register(
+      validBody({ phone: `+84${phone.slice(1)}`, name: '  CLB Cầu Lông  ', address: '  12 Lê Lợi  ', email: email.toUpperCase() }),
+    ).expect(201);
+    const { organizationId } = RegisterResponse.parse(res.body);
+    const org = (
+      await h.db.orm.execute<Record<string, unknown>>(
+        sql`SELECT name, contact_phone, contact_email, contact_address FROM organizations WHERE id = ${organizationId}`,
+      )
+    ).rows;
+    expect(org).toEqual([
+      { name: 'CLB Cầu Lông', contact_phone: phone, contact_email: email, contact_address: '12 Lê Lợi' },
+    ]);
+  });
+
+  it.each([
+    ['tên rỗng', { name: '' }, 'name'],
+    ['tên toàn khoảng trắng', { name: '    ' }, 'name'],
+    ['tên > 100 ký tự sau trim', { name: ` ${'a'.repeat(101)} ` }, 'name'],
+    ['thiếu tên', { name: undefined }, 'name'],
+    ['thiếu SĐT', { phone: undefined }, 'phone'],
+    ['SĐT rỗng', { phone: '' }, 'phone'],
+    ['SĐT "123"', { phone: '123' }, 'phone'],
+    ['email hỏng', { email: 'khong-phai-email' }, 'email'],
+    ['địa chỉ > 500 ký tự', { address: 'a'.repeat(501) }, 'address'],
+  ])('%s → 400 VALIDATION_FAILED tại đúng trường, không ghi DB', async (_label, override, field) => {
+    const before = await totals();
+    const res = await register(validBody(override));
+    expect(res.status).toBe(400);
+    const error = errorOf(res.body);
+    expect(error.code).toBe('VALIDATION_FAILED');
+    expect((error.details as { issues: { path: string }[] }).issues.map((i) => i.path)).toContain(field);
+    expect(await totals()).toEqual(before);
+  });
+
+  it('tên đúng 100 ký tự sau trim → 201', async () => {
+    await register(validBody({ name: ` ${'b'.repeat(100)} ` })).expect(201);
+  });
+});
+
 describe('từ chối', () => {
   it('thiếu consent, consent false, mật khẩu yếu, email nội bộ → 400, không tạo gì', async () => {
     const before = await totals();
@@ -240,9 +321,28 @@ describe('dòng người mua và đua nhau', () => {
     const cookie = sessionCookie(res.headers['set-cookie']);
     const me = Me.parse((await h.http.get('/v1/identity/me').set('cookie', cookie).expect(200)).body);
     expect(me.id).toBe(buyerId);
-    // Đơn vẫn của dòng đó. Việc phiên mới không đọc được đơn kiểm ở Task 6 (mục 6.8 của spec).
+    // Đơn vẫn của dòng đó.
     const orderOwner = await h.db.orm.execute<{ user_id: string }>(sql`SELECT user_id FROM orders WHERE id = ${order.id}`);
     expect(orderOwner.rows[0]!.user_id).toBe(buyerId);
+
+    // Phiên mới (cùng users.id với người mua) không đọc được Đơn đó bằng bất kỳ đường nào thiếu mã `k` (mục 6.8).
+    const token = 'AbCdEfGhIjKlMnOpQrStUv';
+    await h.db.orm.execute(sql`UPDATE orders SET access_token = ${token} WHERE id = ${order.id}`);
+    await h.db.orm.execute(sql`UPDATE events SET status = 'published' WHERE id = ${event.id}`);
+    const unreadable = async (method: 'get' | 'post', path: string) => {
+      const res = await h.http[method](path).set('cookie', cookie);
+      expect(res.status, `${method.toUpperCase()} ${path}`).toBe(404);
+    };
+    await unreadable('get', `/v1/me/orders/${order.code}`);
+    await unreadable('get', `/v1/me/orders/${order.code}/live`);
+    await unreadable('post', `/v1/me/orders/${order.code}/payment-link`);
+    await unreadable('get', `/v1/orders/${order.code}`);
+    await unreadable('get', `/v1/orders/${order.code}?k=${'x'.repeat(22)}`);
+    await unreadable('get', `/v1/orders/${order.code}/live`);
+    await unreadable('post', `/v1/orders/${order.code}/payment-link`);
+    // Chỉ mã `k` mở được Đơn, có hay không có phiên.
+    await h.http.get(`/v1/orders/${order.code}?k=${token}`).set('cookie', cookie).expect(200);
+    await h.http.get(`/v1/orders/${order.code}?k=${token}`).expect(200);
   });
 
   it('hai POST đồng thời cùng số → một 201 và một 409 PHONE_IN_USE; một BTC, một lời gọi tạo merchant', async () => {

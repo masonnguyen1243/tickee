@@ -12,8 +12,9 @@ import { sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Database } from '../../src/platform/db/index.js';
-import { migrationDatabaseUrl, uniquePhone } from '../helpers.js';
+import { migrationDatabaseUrl } from '../helpers.js';
 import { createHarness, newEmail, signIn, signUp, type Harness } from '../identity/harness.js';
+import { createOrg } from '../organizer/org-fixtures.js';
 
 /*
  * Story 5.2-a: xem trước và nhận lời mời CTV (`POST /v1/checkin/invites/{preview,accept}`) trên Postgres thật. Mỗi test
@@ -44,7 +45,7 @@ beforeAll(async () => {
   admin = await signUp(h);
 });
 beforeEach(async () => {
-  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: ORG_NAME }).expect(201)).body.id as string;
+  orgId = (await createOrg(h, owner, { name: ORG_NAME })).id as string;
   await h.db.orm.execute(
     sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,
   );

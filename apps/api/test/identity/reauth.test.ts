@@ -129,6 +129,29 @@ describe('xác nhận bằng mật khẩu', () => {
     expect((await confirm(user.cookie, TEST_PASSWORD)).status).toBe(200);
   });
 
+  it('khóa tính 15 phút từ lượt sai THỨ 5, không từ lượt đầu: 4 lượt cách đây 14 phút rồi lượt thứ 5 → khóa gần đủ 15 phút', async () => {
+    const user = await signUp(h);
+    for (let i = 1; i < REAUTH_MAX_FAILURES; i++) expectError(await confirm(user.cookie, WRONG), 401, 'INVALID_CREDENTIALS');
+    await h.db.orm.execute(
+      sql`UPDATE reauth_attempts SET created_at = created_at - interval '14 minutes' WHERE user_id = ${user.userId}`,
+    );
+    const locked = expectError(await confirm(user.cookie, WRONG), 429, 'REAUTH_LOCKED');
+    expect((locked.details as { retryAfterSeconds: number }).retryAfterSeconds).toBeGreaterThan(REAUTH_LOCK_SECONDS - 10);
+    // 10 phút sau lượt thứ 5: còn khóa (khoảng 5 phút), dù 4 lượt đầu đã cũ hơn 15 phút.
+    await h.db.orm.execute(
+      sql`UPDATE reauth_attempts SET created_at = created_at - interval '10 minutes' WHERE user_id = ${user.userId}`,
+    );
+    const still = expectError(await confirm(user.cookie, TEST_PASSWORD), 429, 'REAUTH_LOCKED');
+    const left = (still.details as { retryAfterSeconds: number }).retryAfterSeconds;
+    expect(left).toBeGreaterThan(4 * 60);
+    expect(left).toBeLessThanOrEqual(5 * 60 + 5);
+    // Quá 15 phút kể từ lượt thứ 5 thì mở lại.
+    await h.db.orm.execute(
+      sql`UPDATE reauth_attempts SET created_at = created_at - interval '6 minutes' WHERE user_id = ${user.userId}`,
+    );
+    expect((await confirm(user.cookie, TEST_PASSWORD)).status).toBe(200);
+  });
+
   it('mật khẩu đúng xóa bộ đếm sai: sai 4 lần, đúng, rồi sai 4 lần nữa vẫn chưa khóa', async () => {
     const user = await signUp(h);
     for (let i = 1; i < REAUTH_MAX_FAILURES; i++) await confirm(user.cookie, WRONG);

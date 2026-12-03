@@ -53,17 +53,20 @@ import { createHarness, FakeEmailTransport, signUp, type Harness } from '../iden
 import {
   eventOnSale,
   eventsPath,
+  getOrder,
   inventory,
   ipnKeyOf,
+  liveOrderPath,
   orderBody,
+  type Org,
   paidReadyOrg,
   parseOrder,
+  type PayoutSpec,
   postOrder,
   resetOrderRateLimit,
-  type Org,
-  type PayoutSpec,
   type SaleEvent,
   type User,
+  viewOrder,
 } from '../ordering/order-fixtures.js';
 import { orderState, postIpn } from '../payment/ipn-fixtures.js';
 import { listen, openSse, sleep, type SseClient } from '../platform/sse-client.js';
@@ -201,7 +204,8 @@ async function act(itemId: string, action: ReviewAction): Promise<void> {
 
 /** Vé của Đơn đã `paid` qua Trang Đơn (kèm Mã QR vé). */
 async function ticketsOf(placed: Placed): Promise<BuyerTicket[]> {
-  const res = await h.http.get(`/v1/me/orders/${placed.code}`).set('cookie', placed.buyer.cookie).expect(200);
+  const res = await getOrder(h, placed.code);
+    expect(res.status, res.text).toBe(200);
   return parseOrder(res.body).tickets;
 }
 
@@ -361,7 +365,7 @@ async function cancelError(eventId: string, status: number) {
 }
 
 const view = async (placed: Pick<Placed, 'code' | 'buyer'>) =>
-  parseOrder((await h.http.get(`/v1/me/orders/${placed.code}`).set('cookie', placed.buyer.cookie).expect(200)).body);
+  (await viewOrder(h, placed.code));
 
 async function previewOf(eventId: string, cookie = org.owner.cookie): Promise<EventCancelPreview> {
   const res = await h.http.get(`/v1/orgs/${org.orgId}/events/${eventId}/cancel-preview`).set('cookie', cookie);
@@ -401,7 +405,7 @@ describe('POST …/events/:eventId/cancel', () => {
     const rich = await richEvent();
     const { sale } = rich;
     const ac = [rich.paid, rich.free, rich.paidAgain, rich.pending, rich.review];
-    const orderStream = await live(`/v1/me/orders/${rich.paid.code}/live`, rich.paid.buyer.cookie);
+    const orderStream = await live(await liveOrderPath(h, rich.paid.code), rich.paid.buyer.cookie);
     const checkinStream = await live(`/v1/checkin/events/${sale.event.id}/live`, org.owner.cookie);
     const overviewStream = await live(`/v1/orgs/${org.orgId}/events/${sale.event.id}/overview/live`, org.owner.cookie);
     const revalidatesBefore = (await revalidateJobsOf(sale.event.slug)).length;

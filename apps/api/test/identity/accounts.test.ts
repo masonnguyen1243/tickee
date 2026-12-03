@@ -18,6 +18,7 @@ import { isInternalEmail, newInternalEmail, realEmailOf } from '../../src/module
 import { AppError } from '../../src/platform/http/index.js';
 import { migrationDatabaseUrl, uniquePhone } from '../helpers.js';
 import { createHarness, newEmail, newPhone, signUp, TEST_PASSWORD, type Harness } from './harness.js';
+import { createOrg } from '../organizer/org-fixtures.js';
 
 let h: Harness;
 beforeAll(async () => {
@@ -252,8 +253,7 @@ describe('dùng lại dòng người mua (isBuyerRow)', () => {
 
   it('là thành viên BTC → không phải dòng người mua', async () => {
     const owner = await signUp(h);
-    const orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'CLB A', contactPhone: uniquePhone() }).expect(201))
-      .body.id as string;
+    const orgId = (await createOrg(h, owner, { name: 'CLB A' })).id as string;
     await notBuyer(async (userId) => {
       await h.db.orm.execute(sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${userId}, 'admin')`);
     });
@@ -261,8 +261,7 @@ describe('dùng lại dòng người mua (isBuyerRow)', () => {
 
   it('là CTV của một Sự kiện → không phải dòng người mua', async () => {
     const owner = await signUp(h);
-    const orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'CLB B', contactPhone: uniquePhone() }).expect(201))
-      .body.id as string;
+    const orgId = (await createOrg(h, owner, { name: 'CLB B' })).id as string;
     const eventId = (
       await h.http
         .post(`/v1/orgs/${orgId}/events`)
@@ -326,7 +325,7 @@ describe('migration 0051: chép số liên hệ của BTC thành số đăng nh�
   async function ownerWithOrg(name: string, userName: string): Promise<{ userId: string; orgId: string; phone: string }> {
     const owner = await signUp(h);
     const phone = uniquePhone();
-    const orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name, contactPhone: phone }).expect(201)).body
+    const orgId = (await createOrg(h, owner, { name, contactPhone: phone }))
       .id as string;
     await h.db.orm.execute(sql`UPDATE users SET name = ${userName} WHERE id = ${owner.userId}`);
     return { userId: owner.userId, orgId, phone };
@@ -354,5 +353,24 @@ describe('migration 0051: chép số liên hệ của BTC thành số đăng nh�
     expect(await rowOf(multi.userId)).toMatchObject({ phone: null, name: '' });
     expect(await rowOf(dup.userId)).toMatchObject({ phone: null, name: '' });
     expect(await rowOf(dupOther.userId)).toMatchObject({ phone: null, name: '' });
+  });
+});
+
+describe('migration 0054: xóa mọi phiên đăng nhập', () => {
+  it('là migration dữ liệu duy nhất một câu lệnh `DELETE FROM sessions` (không điều kiện, không đổi cấu trúc), nằm sau 0053 trong journal', () => {
+    const sqlText = readFileSync(new URL('../../drizzle/0054_drop_sessions.sql', import.meta.url), 'utf8');
+    const statements = sqlText
+      .split('\n')
+      .filter((line) => !line.trim().startsWith('--'))
+      .join('\n')
+      .split(';')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    expect(statements).toEqual(['DELETE FROM "sessions"']);
+    const journal = JSON.parse(readFileSync(new URL('../../drizzle/meta/_journal.json', import.meta.url), 'utf8')) as {
+      entries: { tag: string }[];
+    };
+    const tags = journal.entries.map((e) => e.tag);
+    expect(tags.indexOf('0054_drop_sessions')).toBe(tags.indexOf('0053_password_reset') + 1);
   });
 });

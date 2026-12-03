@@ -10,11 +10,12 @@ import {
   inventory,
   ipnKeyOf,
   orderBody,
+  type Org,
   paidReadyOrg,
   parseOrder,
   postOrder,
   resetOrderRateLimit,
-  type Org,
+  viewOrder,
 } from '../ordering/order-fixtures.js';
 import { fakeAccount, startTingeeFake, type TingeeFake } from '../tingee-fake/server.js';
 import { ACK_TEXT, expectInvariants, orderState, paymentEventsOf } from './ipn-fixtures.js';
@@ -125,7 +126,7 @@ describe('trang thanh toán giả → IPN tới api thật', () => {
     expect(await inventory(h, placed.tierId)).toEqual({ capacity: 5, sold: 2, held: 0 });
     // Trang Đơn (poll) thấy Thành công kèm Vé.
     const order = BuyerOrderView.parse(
-      (await h.http.get(`/v1/me/orders/${placed.code}`).set('cookie', placed.buyer.cookie).expect(200)).body,
+      (await viewOrder(h, placed.code)),
     );
     expect(order.buyerStatus).toBe('paid');
     expect(order.tickets).toHaveLength(2);

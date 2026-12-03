@@ -56,15 +56,16 @@ import {
   ipnKeyOf,
   linkPayoutAccount,
   orderBody,
+  type Org,
+  type PaidOrg,
   paidReadyOrg,
   parseOrder,
   paymentServiceOf,
+  type PayoutSpec,
   postOrder,
   resetOrderRateLimit,
   resetPaymentService,
-  type Org,
-  type PaidOrg,
-  type PayoutSpec,
+  retryLink,
   type User,
 } from '../ordering/order-fixtures.js';
 import { expectInvariants, orderState, postIpn } from '../payment/ipn-fixtures.js';
@@ -601,7 +602,7 @@ describe('BTC đang bị ngắt', () => {
     expect(parseOrder(free.body).buyerStatus).toBe('paid');
 
     // AC: chốt E3-2 (`sellability`) hết hạn Đơn, không gọi Tingee.
-    const retried = await h.http.post(`/v1/me/orders/${waiting.code}/payment-link`).set('cookie', waiting.buyer.cookie).send();
+    const retried = await retryLink(h, waiting.code);
     expect(retried.status).toBe(200);
     expect(parseOrder(retried.body)).toMatchObject({
       buyerStatus: 'expired',

@@ -27,8 +27,8 @@ export const PURGE_EXPIRED_CRON = '*/10 * * * *';
  * - lần nhập sai ra khỏi cửa sổ 24 giờ;
  * - lượt đăng nhập bằng mật khẩu ra khỏi cửa sổ 15 phút;
  * - lần đăng ký thành công ra khỏi cửa sổ một giờ;
- * - verification hết hạn hơn 24 giờ (`identifier` chứa email dạng rõ; state OAuth `auth-state:*`) — verification vừa
- *   hết hạn được giữ để người dùng vẫn nhận `OTP_EXPIRED` (vì vậy không bỏ `verification.disableCleanup`);
+ * - verification hết hạn hơn 24 giờ (dòng còn sót từ thời đăng nhập bằng mã email, `identifier` chứa email dạng rõ;
+ *   không còn code nào ghi bảng này, vẫn dọn để dữ liệu cũ không nằm lại);
  * - session hết hạn hơn 24 giờ (chứa IP, user agent);
  * - mã đặt lại mật khẩu hết hạn hơn 24 giờ (mã vừa hết hạn được giữ để người dùng nhận `OTP_EXPIRED`);
  * - lượt nhập mật khẩu ở bước xác nhận lại ra khỏi cửa sổ khóa 15 phút;

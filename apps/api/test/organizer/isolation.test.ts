@@ -17,6 +17,7 @@ import {
 } from './routes.js';
 import { EventsTestController, OwnerOnlyTestController } from './test-controllers.js';
 import { uniquePhone } from '../helpers.js';
+import { createOrg } from './org-fixtures.js';
 
 /*
  * Bộ test cách ly (AD-27): tự tìm mọi route có `@RequirePermission` rồi gọi chéo BTC bằng cookie Owner BTC A trên
@@ -51,8 +52,8 @@ beforeAll(async () => {
   routes = discoverRoutes(h.app);
   ownerA = await signUp(h);
   const ownerB = await signUp(h);
-  orgA = (await h.http.post('/v1/orgs').set('cookie', ownerA.cookie).send({ contactPhone: uniquePhone(), name: 'BTC A' }).expect(201)).body.id;
-  orgB = (await h.http.post('/v1/orgs').set('cookie', ownerB.cookie).send({ contactPhone: uniquePhone(), name: 'BTC B' }).expect(201)).body.id;
+  orgA = (await createOrg(h, ownerA, { name: 'BTC A' })).id;
+  orgB = (await createOrg(h, ownerB, { name: 'BTC B' })).id;
   eventA = (await h.http.post(`/v1/orgs/${orgA}/events`).set('cookie', ownerA.cookie).send(draft).expect(201)).body.id;
   eventB = (await h.http.post(`/v1/orgs/${orgB}/events`).set('cookie', ownerB.cookie).send(draft).expect(201)).body.id;
 });

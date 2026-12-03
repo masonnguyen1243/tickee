@@ -6,6 +6,7 @@ import { EVENT_SLUG_SUFFIX } from '../../src/modules/event/index.js';
 import { randomSlugSuffix } from '../../src/modules/event/event.service.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { uniquePhone } from '../helpers.js';
+import { createOrg } from '../organizer/org-fixtures.js';
 
 /*
  * Story 2.7: Owner và Admin tạo, sửa, đọc Sự kiện nháp trên Postgres thật. Giờ nhận và trả ISO 8601 có offset +07:00;
@@ -45,8 +46,8 @@ beforeAll(async () => {
   owner = await signUp(h);
   admin = await signUp(h);
   ownerB = await signUp(h);
-  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: 'CLB Chạy Bộ' }).expect(201)).body.id;
-  orgB = (await h.http.post('/v1/orgs').set('cookie', ownerB.cookie).send({ contactPhone: uniquePhone(), name: 'BTC B' }).expect(201)).body.id;
+  orgId = (await createOrg(h, owner, { name: 'CLB Chạy Bộ' })).id;
+  orgB = (await createOrg(h, ownerB, { name: 'BTC B' })).id;
   await h.db.orm.execute(
     sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,
   );

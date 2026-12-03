@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { ErrorResponse, SharedTicketView, TicketShareLink, type BuyerOrderView } from '@tickee/contracts';
+import { ErrorResponse, SharedTicketView, type BuyerOrderView } from '@tickee/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { shareTokenOf, TicketQrKeys, verifyTicketQr } from '../../src/modules/ticketing/index.js';
 import { SHARE_KEY_LABEL } from '../../src/modules/ticketing/share-token.js';
@@ -9,13 +9,14 @@ import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import {
   eventOnSale,
   orderBody,
+  type Org,
   paidReadyOrg,
   parseOrder,
   postOrder,
   rejectingTingee,
   resetOrderRateLimit,
-  type Org,
   type User,
+  viewOrder,
 } from '../ordering/order-fixtures.js';
 
 /*
@@ -61,10 +62,6 @@ async function freeTickets(quantity = 2): Promise<Placed> {
 }
 
 const shared = (token: string) => h.http.get(`/v1/shared-tickets/${token}`);
-const regenerate = (user: User | null, ticketId: string) => {
-  const req = h.http.post(`/v1/me/tickets/${ticketId}/share-link`);
-  return user ? req.set('cookie', user.cookie) : req;
-};
 
 async function ticketRow(id: string) {
   const { rows } = await h.db.pool.query<{
@@ -124,7 +121,7 @@ describe('token link chia sẻ (HMAC, AD-29)', () => {
     const { buyer, order } = await freeTickets(1);
     // Trang Đơn chỉ trả Vé một lần: trả lại lượt để đọc lần hai.
     await h.db.pool.query('UPDATE orders SET tickets_shown_at = NULL WHERE code = $1', [order.code]);
-    const again = parseOrder((await h.http.get(`/v1/me/orders/${order.code}`).set('cookie', buyer.cookie).expect(200)).body);
+    const again = (await viewOrder(h, order.code));
     expect(again.tickets.map((t) => t.shareToken)).toEqual(order.tickets.map((t) => t.shareToken));
   });
 });
@@ -197,13 +194,13 @@ describe('GET /v1/shared-tickets/:token', () => {
     await expectNotFound(ended.order.tickets[0]!.shareToken, 'quá effective_end_at');
   });
 
-  it('Vé phát trước 3.8 (hash NULL) → link 404 tới khi chủ Vé tạo lại', async () => {
-    const { buyer, order } = await freeTickets(1);
+  it('Vé phát trước 3.8 (hash NULL) → link 404 (người mua không còn phiên nên không còn đường tạo lại link)', async () => {
+    const { order } = await freeTickets(1);
     const ticket = order.tickets[0]!;
     await h.db.pool.query('UPDATE tickets SET share_token_hash = NULL WHERE id = $1', [ticket.id]);
     await expectNotFound(ticket.shareToken, 'chưa có hash');
-    const { shareToken } = TicketShareLink.parse((await regenerate(buyer, ticket.id).expect(200)).body);
-    await shared(shareToken).expect(200);
+    const res = await h.http.post(`/v1/me/tickets/${ticket.id}/share-link`);
+    expect(res.status).toBe(404);
   });
 
   it('log request che token trong đường dẫn; token không xuất hiện ở log nào', async () => {
@@ -224,75 +221,7 @@ describe('GET /v1/shared-tickets/:token', () => {
   });
 });
 
-describe('POST /v1/me/tickets/:ticketId/share-link', () => {
-  it('chủ Vé tạo lại → 200 token mới; link cũ 404 ngay, link mới mở được; QR không đổi; share_version 2; audit; Trang Đơn trả token mới', async () => {
-    const { buyer, order } = await freeTickets(2);
-    const [ticket, sibling] = order.tickets as [BuyerOrderView['tickets'][0], BuyerOrderView['tickets'][0]];
-    const res = await regenerate(buyer, ticket.id).expect(200);
-    expect(res.headers['cache-control']).toBe('no-store');
-    const { shareToken } = TicketShareLink.parse(res.body);
-    expect(shareToken).not.toBe(ticket.shareToken);
-    expect(shareToken).toBe(shareTokenOf(qrKeys, ticket.id, 1, 2));
-
-    await expectNotFound(ticket.shareToken, 'link cũ');
-    const view = SharedTicketView.parse((await shared(shareToken).expect(200)).body);
-    expect(view).toMatchObject({ seq: 1, count: 2, qr: ticket.qr });
-    // Vé khác của Đơn không bị ảnh hưởng.
-    await shared(sibling.shareToken).expect(200);
-
-    expect(await ticketRow(ticket.id)).toMatchObject({ share_version: 2, share_token_hash: sha256(shareToken) });
-    expect(await auditRows(ticket.id)).toEqual([
-      {
-        action: 'ticket.share_link_regenerated',
-        actor_user_id: buyer.userId,
-        organization_id: org.orgId,
-        target_type: 'ticket',
-      },
-    ]);
-    // Trang Đơn chỉ trả Vé một lần: trả lại lượt để thấy token mới trên Trang Đơn.
-    await h.db.pool.query('UPDATE orders SET tickets_shown_at = NULL WHERE code = $1', [order.code]);
-    const reloaded = parseOrder((await h.http.get(`/v1/me/orders/${order.code}`).set('cookie', buyer.cookie).expect(200)).body);
-    expect(reloaded.tickets.map((t) => [t.shareToken, t.qr])).toEqual([
-      [shareToken, ticket.qr],
-      [sibling.shareToken, sibling.qr],
-    ]);
-
-    // Tạo lại lần nữa: link thứ hai cũng chết.
-    const third = TicketShareLink.parse((await regenerate(buyer, ticket.id).expect(200)).body).shareToken;
-    await expectNotFound(shareToken, 'link thứ hai');
-    await shared(third).expect(200);
-  });
-
-  it('Vé của người khác, id lạ, id sai dạng → 404 TICKET_NOT_FOUND, không đổi gì; chưa đăng nhập → 401', async () => {
-    const { order } = await freeTickets(1);
-    const ticket = order.tickets[0]!;
-    const before = await ticketRow(ticket.id);
-    const stranger = await signUp(h);
-    for (const id of [ticket.id, '019a3b2c-0b00-7abc-8def-0000000000ff', 'khong-phai-uuid']) {
-      const res = await regenerate(stranger, id).expect(404);
-      expect(errorOf(res.body).code, id).toBe('TICKET_NOT_FOUND');
-    }
-    expect(errorOf((await regenerate(null, ticket.id).expect(401)).body).code).toBe('UNAUTHENTICATED');
-    expect(await ticketRow(ticket.id)).toEqual(before);
-    expect(await auditRows(ticket.id)).toEqual([]);
-    await shared(ticket.shareToken).expect(200);
-  });
-
-  it('Vé đã hủy, Sự kiện đã hủy, quá effective_end_at → 404 TICKET_NOT_FOUND', async () => {
-    const cancelledTicket = await freeTickets(1);
-    await h.db.pool.query("UPDATE tickets SET status = 'cancelled' WHERE id = $1", [cancelledTicket.order.tickets[0]!.id]);
-    const cancelledEvent = await freeTickets(1);
-    await h.db.pool.query("UPDATE events SET status = 'cancelled' WHERE id = $1", [cancelledEvent.eventId]);
-    const ended = await freeTickets(1);
-    await h.db.pool.query("UPDATE events SET effective_end_at = now() - interval '1 second' WHERE id = $1", [ended.eventId]);
-    for (const placed of [cancelledTicket, cancelledEvent, ended]) {
-      const ticket = placed.order.tickets[0]!;
-      const res = await regenerate(placed.buyer, ticket.id).expect(404);
-      expect(errorOf(res.body).code).toBe('TICKET_NOT_FOUND');
-      expect((await ticketRow(ticket.id)).share_version).toBe(1);
-    }
-  });
-
+describe('bảng tickets: cột link chia sẻ', () => {
   it('tickee_app ghi được share_version, share_token_hash; DB chặn hash sai dạng, share_version < 1, hash trùng', async () => {
     const { order } = await freeTickets(2);
     const [a, b] = order.tickets as [BuyerOrderView['tickets'][0], BuyerOrderView['tickets'][0]];

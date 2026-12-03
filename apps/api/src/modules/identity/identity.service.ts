@@ -1,27 +1,22 @@
 import type { IncomingHttpHeaders } from 'node:http';
 import { Inject, Injectable } from '@nestjs/common';
 import { AuthService } from '@thallesp/nestjs-better-auth';
-import {
-  ErrorCode,
-  OTP_RESEND_AFTER_SECONDS,
-  parseSignInIdentifier,
-  type Me,
-  type OtpInvalidDetails,
-  type SendOtpResponse,
-} from '@tickee/contracts';
+import { ErrorCode, parseSignInIdentifier, type Me } from '@tickee/contracts';
 import { isAPIError } from 'better-auth/api';
 import { fromNodeHeaders } from 'better-auth/node';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { DATABASE, type Database, type Tx } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
 import type { Auth, AuthSession } from './auth.js';
-import { createAccount, findAccountByIdentifier, type CreateAccountInput } from './accounts.js';
+import {
+  createAccount,
+  credentialHashOf,
+  findAccountByIdentifier,
+  type CreateAccountInput,
+} from './accounts.js';
 import { realEmailOf } from './internal-email.js';
-import { otpDelivery, type OtpDeliveryState } from './otp-delivery.js';
-import { OtpRateLimiter } from './otp-rate-limit.js';
-import { users } from './schema.js';
-import { SignInRateLimiter } from './sign-in-rate-limit.js';
-import { SignInOtpStore } from './sign-in-otp-store.js';
+import { sessions, users } from './schema.js';
+import { SignInRateLimiter, signInLimiterKey } from './sign-in-rate-limit.js';
 
 /** Tài khoản chỉ được cấp phiên "vừa đăng ký" trong chừng này giây sau khi dòng mật khẩu được tạo. */
 export const NEW_ACCOUNT_SESSION_WINDOW_SECONDS = 60;
@@ -32,68 +27,14 @@ export interface SignInResult {
   headers: Headers;
 }
 
-/** Luồng đăng nhập OTP email bọc quanh `auth.api.*` (web không gọi thẳng endpoint OTP của Better Auth). */
+/** Luồng đăng nhập bằng mật khẩu bọc quanh `auth.api.*` (web không gọi thẳng endpoint của Better Auth). */
 @Injectable()
 export class IdentityService {
   constructor(
     @Inject(AuthService) private readonly auth: AuthService<Auth>,
-    @Inject(OtpRateLimiter) private readonly rateLimiter: OtpRateLimiter,
-    @Inject(SignInOtpStore) private readonly otpStore: SignInOtpStore,
     @Inject(SignInRateLimiter) private readonly signInLimiter: SignInRateLimiter,
     @Inject(DATABASE) private readonly db: Database,
   ) {}
-
-  /** Đếm giới hạn trong Postgres trước, rồi mới để Better Auth tạo (rotate) mã và gửi email. */
-  async sendSignInCode(email: string, ip: string): Promise<SendOtpResponse> {
-    const eventId = await this.rateLimiter.consume({ email, ip });
-    const delivery: OtpDeliveryState = {};
-    try {
-      await otpDelivery.run(delivery, () => this.auth.api.sendVerificationOTP({ body: { email, type: 'sign-in' } }));
-    } catch (err) {
-      await this.rateLimiter.release(eventId);
-      throw err;
-    }
-    if (delivery.failure) {
-      await this.rateLimiter.release(eventId);
-      // Better Auth đã lưu mã mới (0 lần sai) dù email không đi: xóa đi, nếu không mỗi vòng "gửi → 503" lại cho
-      // thêm 5 lần đoán mà không tốn lượt gửi.
-      await this.otpStore.delete(email);
-      // Không gắn `cause`: lỗi SMTP có thể chứa địa chỉ email, mà ErrorFilter log `cause` của lỗi 5xx.
-      throw new AppError(ErrorCode.SERVICE_UNAVAILABLE, 'Chưa gửi được email. Vui lòng thử lại sau ít phút.');
-    }
-    return { resendAfterSeconds: OTP_RESEND_AFTER_SECONDS };
-  }
-
-  /**
-   * Xác minh mã; user chỉ được tạo ở lần xác minh đúng đầu tiên (`signInEmailOTP`). Email đang bị khóa theo ngày
-   * thì từ chối trước khi tới Better Auth; mỗi lần đoán sai một mã đang tồn tại được ghi lại để tính ngưỡng khóa.
-   */
-  async signInWithCode(email: string, otp: string, requestHeaders: Headers): Promise<SignInResult> {
-    await this.rateLimiter.assertVerifyAllowed(email);
-    // Chỉ đếm lần sai khi có mã để đoán: nếu không, ai biết email cũng khóa được người đó 24 giờ chỉ bằng
-    // 16 request verify mà không cần gửi mã nào.
-    const hadCode = await this.otpStore.has(email);
-    try {
-      const { headers, response } = await this.auth.api.signInEmailOTP({
-        body: { email, otp },
-        headers: requestHeaders,
-        returnHeaders: true,
-      });
-      // Kiểu trả về của endpoint plugin không gồm additionalFields, nhưng giá trị runtime có `consentedAt`.
-      const user = response.user as typeof response.user & Pick<AuthSession['user'], 'consentedAt'>;
-      return { consentRequired: !user.consentedAt, headers };
-    } catch (err) {
-      const mapped = await this.mapOtpError(err, email);
-      if (
-        hadCode &&
-        mapped instanceof AppError &&
-        (mapped.code === ErrorCode.OTP_INVALID || mapped.code === ErrorCode.OTP_ATTEMPTS_EXCEEDED)
-      ) {
-        throw (await this.rateLimiter.recordVerifyFailure(email)) ?? mapped;
-      }
-      throw mapped;
-    }
-  }
 
   /**
    * Đăng nhập bằng số điện thoại hoặc email và mật khẩu. Mọi thất bại (không có tài khoản, không có mật khẩu, sai mật
@@ -109,7 +50,7 @@ export class IdentityService {
   ): Promise<SignInResult> {
     const parsed = parseSignInIdentifier(identifier);
     // Khóa theo dạng đã chuẩn hóa (`0912…` và `+84 912…` là một); identifier sai dạng khóa theo chuỗi gõ vào.
-    const limiterKey = parsed ? `${parsed.kind}:${parsed.value}` : `raw:${identifier.trim().toLowerCase()}`;
+    const limiterKey = parsed ? signInLimiterKey(parsed.kind, parsed.value) : `raw:${identifier.trim().toLowerCase()}`;
     await this.signInLimiter.reserve({ identifier: limiterKey, ip });
 
     const account = parsed ? await findAccountByIdentifier(this.db.orm, parsed) : null;
@@ -118,12 +59,22 @@ export class IdentityService {
       await (await this.auth.instance.$context).password.hash(password);
       throw await this.invalidCredentials(limiterKey, ip);
     }
+    // Mật khẩu hiện tại TRƯỚC khi `signInEmail` kiểm và tạo phiên; dùng để phát hiện đặt lại mật khẩu chen vào giữa.
+    const hashBefore = await credentialHashOf(this.db.orm, account.userId);
     try {
       const { headers, response } = await this.auth.api.signInEmail({
         body: { email: account.email, password },
         headers: requestHeaders,
         returnHeaders: true,
       });
+      // Đua với đặt lại/đổi mật khẩu: kiểm mật khẩu cũ xong, lần đặt lại commit (đổi mật khẩu, xóa mọi phiên), rồi dòng
+      // phiên mới được ghi sau đó, nên không bị xóa. Đặt lại khóa dòng `users` FOR UPDATE; ở đây lấy FOR SHARE (chờ lần
+      // đặt lại đang chạy xong) rồi đọc lại mật khẩu: đổi so với trước khi kiểm thì hủy phiên vừa cấp. Lần đặt lại
+      // chưa bắt đầu thì xóa phiên này sau khi chạy (phiên đã commit). Hai nhánh đó phủ kín mọi thứ tự.
+      if (!(await this.credentialUnchanged(account.userId, hashBefore))) {
+        await this.db.orm.delete(sessions).where(eq(sessions.token, response.token ?? ''));
+        throw new AppError(ErrorCode.INVALID_CREDENTIALS, 'Số điện thoại, email hoặc mật khẩu chưa đúng.');
+      }
       await this.signInLimiter.clear(limiterKey);
       const user = response.user as typeof response.user & Pick<AuthSession['user'], 'consentedAt'>;
       return { consentRequired: !user.consentedAt, headers };
@@ -168,6 +119,14 @@ export class IdentityService {
       returnHeaders: true,
     });
     return { headers };
+  }
+
+  /** Mật khẩu của tài khoản còn y như `expected`, đọc dưới khóa `FOR SHARE` của dòng `users` (xem `signInWithPassword`). */
+  private credentialUnchanged(userId: string, expected: string | null): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for('share');
+      return (await credentialHashOf(tx, userId)) === expected;
+    });
   }
 
   private async invalidCredentials(limiterKey: string, ip: string): Promise<AppError> {
@@ -218,27 +177,4 @@ export class IdentityService {
       consentedAt: consentedAt ? new Date(consentedAt).toISOString() : null,
     };
   }
-
-  private async mapOtpError(err: unknown, email: string): Promise<unknown> {
-    if (!isAPIError(err)) return err;
-    const code = (err.body as { code?: string } | undefined)?.code;
-    switch (code) {
-      case 'OTP_EXPIRED':
-        return new AppError(ErrorCode.OTP_EXPIRED, 'Mã đã hết hạn.');
-      case 'TOO_MANY_ATTEMPTS':
-        return attemptsExceeded();
-      case 'INVALID_OTP': {
-        // Better Auth đã ghi lại lần sai vào phần `:attempts`; còn 0 lượt (lần sai thứ 5) hoặc không còn mã → hết hiệu lực.
-        const remaining = await this.otpStore.remainingAttempts(email);
-        if (remaining <= 0) return attemptsExceeded();
-        const details: OtpInvalidDetails = { remainingAttempts: remaining };
-        return new AppError(ErrorCode.OTP_INVALID, `Mã chưa đúng, còn ${remaining} lần.`, { details });
-      }
-      default:
-        return err;
-    }
-  }
 }
-
-const attemptsExceeded = (): AppError =>
-  new AppError(ErrorCode.OTP_ATTEMPTS_EXCEEDED, 'Mã đã hết hiệu lực. Hãy gửi mã mới.');

@@ -3,7 +3,7 @@ import { ErrorCode, REAUTH_LOCK_SECONDS, REAUTH_MAX_FAILURES, type ReauthLockedD
 import { eq } from 'drizzle-orm';
 import { DATABASE, type Database, type Tx } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
-import { advisoryLock, retryAfterSeconds } from '../../platform/rate-limit/index.js';
+import { advisoryLock, lockWindowAtLatest, retryAfterSeconds } from '../../platform/rate-limit/index.js';
 import { reauthAttempts } from './schema.js';
 
 /**
@@ -26,6 +26,15 @@ export class ReauthRateLimiter {
       const retryAfter = await this.retryAfter(tx, userId);
       if (retryAfter !== null) throw reauthLocked(retryAfter);
       await tx.insert(reauthAttempts).values({ userId });
+      // Lượt này làm đủ ngưỡng: khóa REAUTH_LOCK_SECONDS giây tính từ lượt này (không từ lượt đầu), xem `lockWindowAtLatest`.
+      await lockWindowAtLatest(tx, {
+        table: reauthAttempts,
+        createdAt: reauthAttempts.createdAt,
+        createdAtKey: 'createdAt',
+        match: eq(reauthAttempts.userId, userId),
+        limit: REAUTH_MAX_FAILURES,
+        windowSeconds: REAUTH_LOCK_SECONDS,
+      });
     });
   }
 

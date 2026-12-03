@@ -204,7 +204,7 @@ Seed chỉ kiểm BTC demo của `--email` đang chạy (mặc định `btc.demo
 khác thì chạy `pnpm db:seed --email <email Owner>`, còn lại sửa như "Hai bẫy của `.env` local". Seed không kiểm hay sửa
 credential đã thay (`retired_at`). Thông báo của seed không in ciphertext, Secret Token hay chuỗi kết nối.
 
-Xong thì in email đăng nhập: đăng nhập OTP ở `http://localhost:3000/dang-nhap` (mã ở Mailpit), tạo Sự kiện có Hạng vé có
+Xong thì in cách đăng nhập: số điện thoại (hoặc email) và mật khẩu demo `Demo@12345` ở `http://localhost:3000/dang-nhap`. Tài khoản mới có số điện thoại suy ra từ email; tài khoản có sẵn chưa có số hay mật khẩu thì được bổ sung, mật khẩu có sẵn không bị ghi đè. Tạo Sự kiện có Hạng vé có
 phí rồi bấm "Mở bán" được ngay. Chạy lại không tạo trùng (báo "Không đổi" khi mọi thứ đã đủ và key còn giải mã được);
 tài khoản nhận tiền đã hủy liên kết thì seed thêm lại. Seed chạy bằng `tickee_migrator`
 (`MIGRATION_DATABASE_URL` trong `.env`), không gọi Tingee, không ghi audit, và từ chối chạy khi `NODE_ENV=production`. Key
@@ -234,7 +234,7 @@ lúc hết hạn, rồi 30 phút, 2 giờ, 24 giờ sau hết hạn. Muốn th�
 cổng) rồi bấm "Đã thanh toán (giả lập)" (trang giả báo lỗi gửi IPN); khoảng 2 phút sau worker tra fake, Đơn thành
 `paid` và Trang Đơn hiện Vé.
 
-Với BTC demo của `pnpm db:seed` thì không cần cấu hình gì thêm: đăng nhập bằng email BTC demo, tạo Sự kiện có Hạng vé có
+Với BTC demo của `pnpm db:seed` thì không cần cấu hình gì thêm: đăng nhập bằng tài khoản BTC demo, tạo Sự kiện có Hạng vé có
 phí, bấm "Mở bán", mua Vé rồi bấm "Đã thanh toán (giả lập)". Seed gán cho BTC demo khóa cố định `SEED_IPN_KEY`, nên fake
 điền sẵn `{API_PUBLIC_URL}/v1/payments/tingee/ipn/{SEED_IPN_KEY}` (`API_PUBLIC_URL` đọc từ `.env`, in ra khi fake khởi
 động).

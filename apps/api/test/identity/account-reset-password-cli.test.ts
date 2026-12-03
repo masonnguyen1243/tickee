@@ -1,8 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createAccount } from '../../src/modules/identity/accounts.js';
+import type { Auth } from '../../src/modules/identity/auth.js';
+import { AuthService } from '@thallesp/nestjs-better-auth';
 import { generateTemporaryPassword, runAdminCli } from '../../src/roles/admin-cli.js';
 import { Password } from '@tickee/contracts';
-import { migrationDatabaseUrl } from '../helpers.js';
-import { createHarness, signUp, signUpPhoneOnly, uniqueIp, type Harness } from './harness.js';
+import { apiConfig, migrationDatabaseUrl } from '../helpers.js';
+import { createHarness, newEmail, newPhone, signUp, signUpPhoneOnly, TEST_PASSWORD, uniqueIp, type Harness } from './harness.js';
 
 /*
  * `account:reset-password` (chạy trong tiến trình test): mật khẩu in ra đăng nhập được qua API thật, tức hàm băm CLI dùng
@@ -20,7 +23,9 @@ afterAll(async () => {
 async function runCli(args: string[]): Promise<{ code: number; out: string; err: string }> {
   const out: string[] = [];
   const err: string[] = [];
-  const code = await runAdminCli(args, { NODE_ENV: 'test', MIGRATION_DATABASE_URL: migrationDatabaseUrl() }, {
+  // BETTER_AUTH_SECRET: cùng khóa gốc HMAC với api, để xóa được khóa đăng nhập của tài khoản (xem `runResetPassword`).
+  const env = { NODE_ENV: 'test', MIGRATION_DATABASE_URL: migrationDatabaseUrl(), BETTER_AUTH_SECRET: apiConfig().BETTER_AUTH_SECRET };
+  const code = await runAdminCli(args, env, {
     out: (l) => out.push(l),
     err: (l) => err.push(l),
   });
@@ -40,6 +45,25 @@ describe('account:reset-password', () => {
     expect(old.status).toBe(401);
     const fresh = await h.http.post('/v1/identity/sign-in').set('x-forwarded-for', uniqueIp()).send({ identifier: target.phone, password });
     expect(fresh.status, fresh.text).toBe(200);
+  });
+
+  it('xóa khóa đăng nhập của số điện thoại và email thật của tài khoản: đăng nhập được ngay bằng mật khẩu tạm', async () => {
+    const operator = await signUp(h);
+    const email = newEmail();
+    const phone = newPhone();
+    const auth = h.app.get<AuthService<Auth>>(AuthService).instance;
+    await h.db.transaction((tx) => createAccount(tx, auth, { name: 'Chủ Khóa', phone, email, password: TEST_PASSWORD, consented: true }));
+    const attempt = (identifier: string, password: string) =>
+      h.http.post('/v1/identity/sign-in').set('x-forwarded-for', uniqueIp()).send({ identifier, password });
+    for (const identifier of [email, phone]) for (let i = 0; i < 5; i++) await attempt(identifier, 'Sai-mat-khau1');
+    expect((await attempt(phone, TEST_PASSWORD)).status).toBe(429);
+    expect((await attempt(email, TEST_PASSWORD)).status).toBe(429);
+
+    const { code, out } = await runCli(['reset-password', phone, '--by', operator.email]);
+    expect(code, out).toBe(0);
+    const password = out.match(/Mật khẩu tạm: (\S+)/)![1]!;
+    expect((await attempt(phone, password)).status).toBe(200);
+    expect((await attempt(email, password)).status).toBe(200);
   });
 
   it('generateTemporaryPassword: luôn đạt Password, đủ độ dài, không lặp', () => {

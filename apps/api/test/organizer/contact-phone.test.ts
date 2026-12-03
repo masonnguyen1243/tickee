@@ -4,6 +4,7 @@ import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { uniquePhone } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
+import { createOrg } from './org-fixtures.js';
 
 /*
  * `PUT /v1/orgs/:orgId/contact-phone` và `assertPhoneFree`: chỉ BTC `ready` giữ số; số lưu dạng chuẩn hóa; audit không
@@ -24,8 +25,8 @@ async function newOrg(phone = uniquePhone()) {
   const owner = await signUp(h);
   const admin = await signUp(h);
   const orgId = (
-    await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'BTC đổi số', contactPhone: phone }).expect(201)
-  ).body.id as string;
+    await createOrg(h, owner, { name: 'BTC đổi số', contactPhone: phone })
+  ).id as string;
   await h.db.orm.execute(
     sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,
   );

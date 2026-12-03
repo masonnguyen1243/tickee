@@ -18,8 +18,9 @@ import {
 import { EMAIL_TRANSPORT } from '../../src/platform/email/index.js';
 import { BOSS, childJobId, fanOut } from '../../src/platform/jobs/index.js';
 import { WorkerModule } from '../../src/worker.module.js';
-import { workerConfig, uniquePhone } from '../helpers.js';
+import { workerConfig } from '../helpers.js';
 import { createHarness, FakeEmailTransport, reauthToken, signUp, type Harness, signUpPhoneOnly } from '../identity/harness.js';
+import { createOrg } from './org-fixtures.js';
 
 /*
  * Job `organizer.notify-ownership-transferred` (Story 2.14): sau khi Owner chuyển quyền cho một Admin, worker gửi email
@@ -62,7 +63,7 @@ beforeEach(async () => {
   email = new FakeEmailTransport();
   orgSeq += 1;
   orgName = `${ORG_NAME} ${orgSeq}`;
-  orgId = (await h.http.post('/v1/orgs').set('cookie', previous.cookie).send({ contactPhone: uniquePhone(), name: orgName }).expect(201)).body
+  orgId = (await createOrg(h, previous, { name: orgName }))
     .id as string;
   for (const admin of [next, other]) {
     await h.db.orm.execute(

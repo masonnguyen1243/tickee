@@ -13,15 +13,16 @@ import {
   inventory,
   ipnKeyOf,
   orderBody,
+  type Org,
   paidReadyOrg,
   parseOrder,
+  type PayoutSpec,
   postOrder,
   resetOrderRateLimit,
-  type Org,
-  type PayoutSpec,
   type SaleEvent,
   type TierSpec,
   type User,
+  viewOrder,
 } from '../ordering/order-fixtures.js';
 import { sleep } from '../platform/sse-client.js';
 import { fakeAccount, fakeIpnPayload, signIpn, startTingeeFake, type FakeIpnPayload, type TingeeFake } from '../tingee-fake/server.js';
@@ -297,7 +298,7 @@ describe('Matrix: lệch tiền', () => {
     await expectInvariants(h, placed.eventId);
 
     const order = BuyerOrderView.parse(
-      (await h.http.get(`/v1/me/orders/${placed.code}`).set('cookie', placed.buyer.cookie).expect(200)).body,
+      (await viewOrder(h, placed.code)),
     );
     expect(order).toMatchObject({ buyerStatus: 'under_review', tickets: [] });
   });
@@ -338,7 +339,7 @@ describe('Matrix: tiền về muộn', () => {
     );
     expect(funnel.rows.map((r) => r.type)).toEqual(['order_created', 'paid']);
     const order = BuyerOrderView.parse(
-      (await h.http.get(`/v1/me/orders/${placed.code}`).set('cookie', placed.buyer.cookie).expect(200)).body,
+      (await viewOrder(h, placed.code)),
     );
     expect(order.tickets).toHaveLength(3);
     await expectInvariants(h, placed.eventId);

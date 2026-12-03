@@ -4,7 +4,6 @@ import { APP_GUARD } from '@nestjs/core';
 import { AuthModule } from '@thallesp/nestjs-better-auth';
 import { TINGEE_BANK_LINK_WEBHOOK_PATH, TINGEE_IPN_PATH } from '@tickee/contracts';
 import { DATABASE, type Database } from '../../platform/db/index.js';
-import { EMAIL_TRANSPORT, type EmailTransport } from '../../platform/email/index.js';
 import { authHttpGate } from './auth-http-gate.js';
 import { createAuth } from './auth.js';
 import { ConsentGuard } from './consent.guard.js';
@@ -21,7 +20,6 @@ import { ReauthService } from './reauth.service.js';
 import { ReauthRateLimiter } from './reauth-rate-limit.js';
 import { SignInRateLimiter } from './sign-in-rate-limit.js';
 import { SessionGuard } from './session.guard.js';
-import { SignInOtpStore } from './sign-in-otp-store.js';
 
 /**
  * Đường dẫn của request (Express giữ `originalUrl` khi middleware mount theo path), bỏ query, chữ thường. Lấy `pathname`
@@ -69,9 +67,9 @@ export class IdentityModule {
         AuthModule.forRootAsync({
           // Thay bằng SessionGuard của Tickee (dạng lỗi chuẩn, chuyển tiếp cookie gia hạn session).
           disableGlobalAuthGuard: true,
-          inject: [DATABASE, EMAIL_TRANSPORT],
-          useFactory: (db: Database, emailTransport: EmailTransport) => ({
-            auth: createAuth(config, db, emailTransport),
+          inject: [DATABASE],
+          useFactory: (db: Database) => ({
+            auth: createAuth(config, db),
             // CORS do configureApiApp bật cho WEB_ORIGIN, áp cho cả /v1/auth/*.
             disableTrustedOriginsCors: true,
             // Handler HTTP của Better Auth chỉ mở các đường dẫn trong AUTH_HTTP_ALLOWLIST.
@@ -93,7 +91,6 @@ export class IdentityModule {
         ReauthRateLimiter,
         PasswordService,
         RegisterRateLimiter,
-        SignInOtpStore,
         IdentityService,
         IdentityRegistrationAdapter,
         ReauthService,

@@ -4,6 +4,7 @@ import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { ContactPhone, EmailAddress, Password } from '@tickee/contracts';
 import {
+  clearSignInLockoutsOfUser,
   findUserIdByEmail,
   findUserIdByPhone,
   revokeAllSessions,
@@ -208,6 +209,8 @@ async function runResetPassword(args: ParsedArgs, config: MigrateConfig, io: Adm
       if (!targetUserId) return { missing: phone } as const;
       await setPasswordWithDefaultHash(tx, targetUserId, password);
       await revokeAllSessions(tx, targetUserId);
+      // Xóa khóa đăng nhập theo email thật và số điện thoại, để chủ tài khoản đăng nhập được ngay bằng mật khẩu tạm.
+      if (config.BETTER_AUTH_SECRET) await clearSignInLockoutsOfUser(tx, config.BETTER_AUTH_SECRET, targetUserId);
       await audit.record(tx, {
         actorUserId,
         organizationId: null,
@@ -222,6 +225,9 @@ async function runResetPassword(args: ParsedArgs, config: MigrateConfig, io: Adm
       return 1;
     }
     io.out(`Đã đặt mật khẩu tạm cho tài khoản số ${phone} và hủy mọi phiên đăng nhập của tài khoản.`);
+    if (!config.BETTER_AUTH_SECRET) {
+      io.out('Chưa xóa khóa đăng nhập (thiếu BETTER_AUTH_SECRET trong môi trường): nếu tài khoản đang bị khóa thì đợi tối đa 15 phút.');
+    }
     io.out(`Mật khẩu tạm: ${password}`);
     io.out('Gửi mật khẩu này cho chủ tài khoản qua kênh an toàn và dặn họ đổi ngay sau khi đăng nhập.');
     return 0;

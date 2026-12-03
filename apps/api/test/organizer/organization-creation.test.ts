@@ -2,7 +2,6 @@ import { randomInt } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
 import {
   CreatedOrganization,
-  ErrorResponse,
   MembershipList,
   Organization,
   Role,
@@ -14,6 +13,7 @@ import { Database } from '../../src/platform/db/index.js';
 import { runMigrations } from '../../src/roles/migrate.js';
 import { databaseUrl, migrationDatabaseUrl, uniquePhone } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
+import { createOrg } from './org-fixtures.js';
 
 let h: Harness;
 
@@ -24,15 +24,13 @@ afterAll(async () => {
   await h.close();
 });
 
-const errorOf = (body: unknown) => ErrorResponse.parse(body).error;
-/** Gửi kèm một SĐT duy nhất khi test không nêu `contactPhone` (SĐT bắt buộc); test nêu thì giữ nguyên. */
-const create = (cookie: string, body: Record<string, unknown>) =>
-  h.http
-    .post('/v1/orgs')
-    .set('cookie', cookie)
-    .send({ contactPhone: uniquePhone(), ...body });
-/** Gửi đúng body, không thêm gì. */
-const createRaw = (cookie: string, body: unknown) => h.http.post('/v1/orgs').set('cookie', cookie).send(body as object);
+/*
+ * `POST /v1/orgs` đã gỡ: BTC chỉ ra đời cùng tài khoản (`POST /v1/identity/register`, xem `identity/register.test.ts`, nơi giữ
+ * các quy tắc dữ liệu của form) và qua `createOrganizationFor` (hàm mà đăng ký gọi; test dùng fixture `createOrg`). File này
+ * giữ các quy tắc còn sống của hàm đó (Owner, audit không giá trị, số ready trùng, chuẩn hóa) và của BTC đã có (đọc, ràng
+ * buộc DB).
+ */
+const rejection = (promise: Promise<unknown>) => promise.then(() => null, (err: unknown) => err as { code?: string });
 const insertOrg = async (state: 'none' | 'ready' | 'conflict', phone: string) =>
   (
     await h.db.orm.execute<{ id: string }>(
@@ -51,17 +49,15 @@ async function rowsFor(userId: string) {
   return { members: members.rows, audits: audits.rows };
 }
 
-describe('POST /v1/orgs — tạo BTC', () => {
-  it('201 {id, name, role: owner}; tạo organizations + members(owner) + đúng 1 dòng audit không chứa giá trị', async () => {
+describe('createOrganizationFor (qua fixture createOrg) — tạo BTC', () => {
+  it('trả {id, name, role: owner}; tạo organizations + members(owner) + đúng 1 dòng audit không chứa giá trị', async () => {
     const user = await signUp(h);
     const phone = '0901 234 567';
     const contactEmail = `lien-he-${randomUUID()}@vidu.vn`;
     const name = `CLB Cờ Vua ${randomUUID()}`;
-    const res = await create(user.cookie, { name: `  ${name}  `, contactPhone: phone, contactEmail });
-    expect(res.status).toBe(201);
-    expect(Object.keys(res.body).sort()).toEqual(['id', 'name', 'role']);
-    const created = CreatedOrganization.parse(res.body);
-    expect(created).toEqual({ id: created.id, name, role: 'owner' });
+    const created = await createOrg(h, user, { name: `  ${name}  `, contactPhone: phone, contactEmail });
+    expect(Object.keys(created).sort()).toEqual(['id', 'name', 'role']);
+    expect(CreatedOrganization.parse(created)).toEqual({ id: created.id, name, role: 'owner' });
 
     const org = await h.db.orm.execute<{ name: string; contact_phone: string; contact_email: string }>(
       sql`SELECT name, contact_phone, contact_email FROM organizations WHERE id = ${created.id}`,
@@ -82,20 +78,12 @@ describe('POST /v1/orgs — tạo BTC', () => {
     const auditText = JSON.stringify(audits);
     for (const value of [name, '0901234567', phone, contactEmail]) expect(auditText).not.toContain(value);
     expect(auditText).not.toContain('contact');
-
-    // Log của luồng tạo BTC không có kênh liên hệ.
-    for (const value of ['0901234567', phone, contactEmail]) expect(h.logs.text).not.toContain(value);
   });
 
-  it('bỏ trống email và địa chỉ vẫn hợp lệ → lưu null; SĐT vẫn được lưu', async () => {
+  it('bỏ trống email và địa chỉ → lưu null; SĐT được lưu, +84901234567 thành 0901234567', async () => {
     const user = await signUp(h);
-    const res = await create(user.cookie, {
-      name: 'BTC không liên hệ',
-      contactPhone: '0901234567',
-      contactEmail: '',
-      contactAddress: '  ',
-    }).expect(201);
-    const org = await h.http.get(`/v1/orgs/${res.body.id}`).set('cookie', user.cookie).expect(200);
+    const created = await createOrg(h, user, { contactPhone: '+84901234567', contactEmail: '', contactAddress: '  ' });
+    const org = await h.http.get(`/v1/orgs/${created.id}`).set('cookie', user.cookie).expect(200);
     expect(Organization.parse(org.body)).toMatchObject({
       contactPhone: '0901234567',
       contactEmail: null,
@@ -103,45 +91,13 @@ describe('POST /v1/orgs — tạo BTC', () => {
     });
   });
 
-  it('địa chỉ được lưu sau trim; > 500 ký tự → 400 tại contactAddress', async () => {
-    const user = await signUp(h);
-    const res = await create(user.cookie, { name: 'BTC có địa chỉ', contactAddress: '  12 Lê Lợi, Quận 1  ' }).expect(201);
-    const org = await h.http.get(`/v1/orgs/${res.body.id}`).set('cookie', user.cookie).expect(200);
-    expect(Organization.parse(org.body).contactAddress).toBe('12 Lê Lợi, Quận 1');
-    const bad = await create(user.cookie, { name: 'BTC địa chỉ dài', contactAddress: 'a'.repeat(501) });
-    expect(bad.status).toBe(400);
-    expect((errorOf(bad.body).details as { issues: { path: string }[] }).issues.map((i) => i.path)).toContain('contactAddress');
-  });
-
-  it('thiếu hoặc rỗng SĐT → 400 VALIDATION_FAILED tại contactPhone, không tạo BTC', async () => {
-    const user = await signUp(h);
-    for (const body of [{ name: 'BTC thiếu số' }, { name: 'BTC số rỗng', contactPhone: '' }]) {
-      const res = await createRaw(user.cookie, body);
-      expect(res.status).toBe(400);
-      const error = errorOf(res.body);
-      expect(error.code).toBe('VALIDATION_FAILED');
-      expect((error.details as { issues: { path: string }[] }).issues.map((i) => i.path)).toContain('contactPhone');
-    }
-    expect((await rowsFor(user.userId)).members).toEqual([]);
-  });
-
-  it('+84901234567 được lưu thành 0901234567', async () => {
-    const user = await signUp(h);
-    const res = await create(user.cookie, { name: 'BTC +84', contactPhone: '+84901234567' }).expect(201);
-    const org = await h.db.orm.execute<{ contact_phone: string }>(
-      sql`SELECT contact_phone FROM organizations WHERE id = ${res.body.id}`,
-    );
-    expect(org.rows).toEqual([{ contact_phone: '0901234567' }]);
-  });
-
-  it('BTC khác đang ready với cùng số (cả hai dạng) → 409 CONTACT_PHONE_IN_USE, không tạo BTC', async () => {
+  it('BTC khác đang ready với cùng số (cả hai dạng) → CONTACT_PHONE_IN_USE, không tạo BTC, không audit', async () => {
     const user = await signUp(h);
     const phone = uniquePhone();
     await insertOrg('ready', phone);
     for (const sent of [phone, `+84${phone.slice(1)}`]) {
-      const res = await create(user.cookie, { name: 'BTC trùng số', contactPhone: sent });
-      expect(res.status).toBe(409);
-      expect(errorOf(res.body).code).toBe('CONTACT_PHONE_IN_USE');
+      const err = await rejection(createOrg(h, user, { name: 'BTC trùng số', contactPhone: sent }));
+      expect(err).toMatchObject({ code: 'CONTACT_PHONE_IN_USE' });
     }
     const { members, audits } = await rowsFor(user.userId);
     expect(members).toEqual([]);
@@ -154,69 +110,52 @@ describe('POST /v1/orgs — tạo BTC', () => {
     const b = uniquePhone();
     await insertOrg('conflict', a);
     await insertOrg('none', b);
-    await create(user.cookie, { name: 'BTC số conflict', contactPhone: a }).expect(201);
-    await create(user.cookie, { name: 'BTC số none', contactPhone: b }).expect(201);
+    await createOrg(h, user, { name: 'BTC số conflict', contactPhone: a });
+    await createOrg(h, user, { name: 'BTC số none', contactPhone: b });
   });
 
-  it('đã là Owner ở BTC X vẫn tạo được BTC mới, thành Owner BTC mới', async () => {
+  it('dữ liệu hỏng (tên rỗng/dài, SĐT sai, email hỏng) bị schema từ chối trước khi chạm DB: không BTC, không audit', async () => {
     const user = await signUp(h);
-    const x = (await create(user.cookie, { name: 'BTC X' }).expect(201)).body.id as string;
-    const y = (await create(user.cookie, { name: 'BTC Y' }).expect(201)).body.id as string;
+    for (const input of [
+      { name: '' },
+      { name: '    ' },
+      { name: ` ${'a'.repeat(101)} ` },
+      { contactPhone: '123' },
+      { contactEmail: 'khong-phai-email' },
+      { contactAddress: 'a'.repeat(501) },
+    ]) {
+      await expect(createOrg(h, user, input)).rejects.toThrow();
+    }
+    const { members, audits } = await rowsFor(user.userId);
+    expect(members).toEqual([]);
+    expect(audits).toEqual([]);
+    await createOrg(h, user, { name: ` ${'b'.repeat(100)} ` });
+  });
+
+  it('dữ liệu cũ vẫn dựng được: đã là Owner ở BTC X vẫn có thêm BTC Y (Owner cả hai), đã là Admin ở BTC khác vẫn có BTC của mình', async () => {
+    const user = await signUp(h);
+    const x = (await createOrg(h, user, { name: 'BTC X' })).id;
+    const y = (await createOrg(h, user, { name: 'BTC Y' })).id;
     expect(x).not.toBe(y);
     const { members } = await rowsFor(user.userId);
     expect(members).toEqual([
       { organization_id: x, role: 'owner' },
       { organization_id: y, role: 'owner' },
     ]);
-  });
 
-  it('đã là Admin ở BTC khác vẫn tạo được BTC mới', async () => {
-    const owner = await signUp(h);
-    const user = await signUp(h);
-    const other = (await create(owner.cookie, { name: 'BTC của người khác' }).expect(201)).body.id as string;
+    const admin = await signUp(h);
     await h.db.orm.execute(
-      sql`INSERT INTO members (organization_id, user_id, role) VALUES (${other}, ${user.userId}, ${Role.ADMIN})`,
+      sql`INSERT INTO members (organization_id, user_id, role) VALUES (${x}, ${admin.userId}, ${Role.ADMIN})`,
     );
-    const res = await create(user.cookie, { name: 'BTC của tôi' }).expect(201);
-    expect(res.body.role).toBe('owner');
-  });
-
-  it.each([
-    ['tên rỗng', { name: '' }, 'name'],
-    ['tên toàn khoảng trắng', { name: '    ' }, 'name'],
-    ['tên > 100 ký tự sau trim', { name: ` ${'a'.repeat(101)} ` }, 'name'],
-    ['thiếu tên', {}, 'name'],
-    ['SĐT "123"', { name: 'BTC', contactPhone: '123' }, 'contactPhone'],
-    ['email hỏng', { name: 'BTC', contactEmail: 'khong-phai-email' }, 'contactEmail'],
-  ])('%s → 400 VALIDATION_FAILED tại đúng trường, không ghi DB', async (_label, body, field) => {
-    const user = await signUp(h);
-    const res = await create(user.cookie, body);
-    expect(res.status).toBe(400);
-    const error = errorOf(res.body);
-    expect(error.code).toBe('VALIDATION_FAILED');
-    expect((error.details as { issues: { path: string }[] }).issues.map((i) => i.path)).toContain(field);
-    const { members, audits } = await rowsFor(user.userId);
-    expect(members).toEqual([]);
-    expect(audits).toEqual([]);
-  });
-
-  it('tên đúng 100 ký tự sau trim → 201', async () => {
-    const user = await signUp(h);
-    await create(user.cookie, { name: ` ${'b'.repeat(100)} ` }).expect(201);
-  });
-
-  it('chưa đăng nhập → 401 UNAUTHENTICATED', async () => {
-    const res = await h.http.post('/v1/orgs').send({ name: 'BTC', contactPhone: uniquePhone() });
-    expect(res.status).toBe(401);
-    expect(errorOf(res.body).code).toBe('UNAUTHENTICATED');
+    expect((await createOrg(h, admin, { name: 'BTC của tôi' })).role).toBe('owner');
   });
 });
 
 describe('GET /v1/me/memberships và GET /v1/orgs/:orgId', () => {
   it('memberships theo created_at tăng, không có kênh liên hệ', async () => {
     const user = await signUp(h);
-    const first = (await create(user.cookie, { name: 'Thứ nhất', contactPhone: '0901234567' }).expect(201)).body.id;
-    const second = (await create(user.cookie, { name: 'Thứ hai', contactEmail: 'a@vidu.vn' }).expect(201)).body.id;
+    const first = (await createOrg(h, user, { name: 'Thứ nhất', contactPhone: '0901234567' })).id;
+    const second = (await createOrg(h, user, { name: 'Thứ hai', contactEmail: 'a@vidu.vn' })).id;
     const res = await h.http.get('/v1/me/memberships').set('cookie', user.cookie).expect(200);
     expect(MembershipList.parse(res.body)).toEqual(res.body);
     expect(res.body).toEqual([
@@ -232,9 +171,7 @@ describe('GET /v1/me/memberships và GET /v1/orgs/:orgId', () => {
 
   it('GET /v1/orgs/:orgId trả kênh liên hệ', async () => {
     const user = await signUp(h);
-    const id = (
-      await create(user.cookie, { name: 'BTC', contactPhone: '+84 901 234 567', contactEmail: 'LH@Vidu.vn' }).expect(201)
-    ).body.id;
+    const id = (await createOrg(h, user, { name: 'BTC', contactPhone: '+84 901 234 567', contactEmail: 'LH@Vidu.vn' })).id;
     const res = await h.http.get(`/v1/orgs/${id}`).set('cookie', user.cookie).expect(200);
     expect(Organization.parse(res.body)).toEqual({
       id,
@@ -254,7 +191,7 @@ describe('ràng buộc DB', () => {
   it('Owner thứ hai cho cùng BTC (chèn trực tiếp) bị unique index từ chối', async () => {
     const a = await signUp(h);
     const b = await signUp(h);
-    const id = (await create(a.cookie, { name: 'BTC một Owner' }).expect(201)).body.id;
+    const id = (await createOrg(h, a, { name: 'BTC một Owner' })).id;
     await expect(
       h.db.pool.query(`INSERT INTO members (organization_id, user_id, role) VALUES ($1, $2, 'owner')`, [id, b.userId]),
     ).rejects.toSatisfy((err) => pgCode(err) === '23505');

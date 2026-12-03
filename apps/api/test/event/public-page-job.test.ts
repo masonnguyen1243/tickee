@@ -17,8 +17,9 @@ import {
 } from '../../src/modules/event/public-page-jobs.js';
 import { BOSS } from '../../src/platform/jobs/index.js';
 import { WorkerModule } from '../../src/worker.module.js';
-import { TEST_REVALIDATE_SECRET, workerConfig, uniquePhone } from '../helpers.js';
+import { TEST_REVALIDATE_SECRET, workerConfig } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
+import { createOrg } from '../organizer/org-fixtures.js';
 
 /*
  * Story 2.11-c: ghi làm đổi phần tĩnh của Sự kiện đã mở bán enqueue `event.revalidate-public-page` (payload `{ slug }`)
@@ -44,7 +45,7 @@ beforeAll(async () => {
   boss = h.app.get<PgBoss>(BOSS);
   await h.app.get(PublicPageQueues).ready();
   owner = await signUp(h);
-  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ contactPhone: uniquePhone(), name: 'CLB Chạy Bộ' }).expect(201)).body
+  orgId = (await createOrg(h, owner, { name: 'CLB Chạy Bộ' }))
     .id as string;
 });
 afterAll(async () => {
