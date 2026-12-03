@@ -5,11 +5,13 @@ import {
   PASSWORD_MAX,
   PASSWORD_MIN,
   Password,
+  RegisterRequest,
   SendOtpRequest,
   VerifyOtpRequest,
   parseSignInIdentifier,
 } from '../src/identity.js';
 import { ErrorCode } from '../src/errors.js';
+import { INTERNAL_EMAIL_DOMAIN } from '../src/organizer/organization.js';
 
 describe('schema identity', () => {
   it('email được chuẩn hóa: bỏ khoảng trắng, chữ thường', () => {
@@ -102,5 +104,44 @@ describe('parseSignInIdentifier', () => {
     ['12345', null],
   ])('"%s"', (raw, expected) => {
     expect(parseSignInIdentifier(raw)).toEqual(expected);
+  });
+});
+
+describe('RegisterRequest', () => {
+  const valid = { name: ' CLB Cờ Vua ', phone: '+84 912 345 678', password: 'Matkhau@123', consent: true };
+
+  it('chuẩn hóa: tên bỏ khoảng trắng, số về 0xxxxxxxxx, email/địa chỉ trống thành null', () => {
+    expect(RegisterRequest.parse({ ...valid, email: '  ', address: '' })).toEqual({
+      name: 'CLB Cờ Vua',
+      phone: '0912345678',
+      email: null,
+      address: null,
+      password: 'Matkhau@123',
+      consent: true,
+    });
+    expect(RegisterRequest.parse({ ...valid, email: ' An@Vidu.VN ', address: ' 12 Lê Lợi ' })).toMatchObject({
+      email: 'an@vidu.vn',
+      address: '12 Lê Lợi',
+    });
+  });
+
+  it('thiếu consent, consent khác true, mật khẩu yếu hoặc số sai đều bị từ chối', () => {
+    for (const bad of [
+      { ...valid, consent: undefined },
+      { ...valid, consent: false },
+      { ...valid, password: 'matkhauyeu' },
+      { ...valid, phone: '12345' },
+    ]) {
+      expect(RegisterRequest.safeParse(bad).success).toBe(false);
+    }
+  });
+
+  it('email thuộc miền nội bộ bị từ chối (đăng ký, đăng nhập bằng mã, email liên hệ)', () => {
+    const internal = `u-1@${INTERNAL_EMAIL_DOMAIN}`;
+    expect(RegisterRequest.safeParse({ ...valid, email: internal }).success).toBe(false);
+    expect(RegisterRequest.safeParse({ ...valid, email: internal.toUpperCase() }).success).toBe(false);
+    expect(SendOtpRequest.safeParse({ email: internal }).success).toBe(false);
+    expect(parseSignInIdentifier(internal)).toBeNull();
+    expect(RegisterRequest.safeParse({ ...valid, email: `u-1@${INTERNAL_EMAIL_DOMAIN}.vn` }).success).toBe(true);
   });
 });

@@ -1,3 +1,4 @@
+import type { IncomingHttpHeaders } from 'node:http';
 import { Inject, Injectable } from '@nestjs/common';
 import { AuthService } from '@thallesp/nestjs-better-auth';
 import {
@@ -9,11 +10,12 @@ import {
   type SendOtpResponse,
 } from '@tickee/contracts';
 import { isAPIError } from 'better-auth/api';
+import { fromNodeHeaders } from 'better-auth/node';
 import { and, eq, isNull, sql } from 'drizzle-orm';
-import { DATABASE, type Database } from '../../platform/db/index.js';
+import { DATABASE, type Database, type Tx } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
 import type { Auth, AuthSession } from './auth.js';
-import { findAccountByIdentifier } from './accounts.js';
+import { createAccount, findAccountByIdentifier, type CreateAccountInput } from './accounts.js';
 import { realEmailOf } from './internal-email.js';
 import { otpDelivery, type OtpDeliveryState } from './otp-delivery.js';
 import { OtpRateLimiter } from './otp-rate-limit.js';
@@ -127,6 +129,31 @@ export class IdentityService {
       if (isAPIError(err)) throw await this.invalidCredentials(limiterKey, ip);
       throw err;
     }
+  }
+
+  /** Tạo tài khoản đăng nhập được trong transaction `tx` của người gọi (đăng ký ở `flows`; Better Auth không rời `identity`). */
+  createAccount(tx: Tx, input: CreateAccountInput): Promise<{ userId: string }> {
+    return createAccount(tx, this.auth.instance, input);
+  }
+
+  /**
+   * Cấp session cho tài khoản VỪA tạo bằng `createAccount` (đã commit), qua `signInEmail` phía server với đúng mật khẩu
+   * vừa đặt. Không đếm vào khóa đăng nhập: người gọi đã qua giới hạn đăng ký. Không có tài khoản với `userId` → ném lỗi
+   * thường (lỗi lập trình, không phải thông tin sai).
+   */
+  async issueSessionForNewAccount(
+    userId: string,
+    password: string,
+    requestHeaders: IncomingHttpHeaders,
+  ): Promise<{ headers: Headers }> {
+    const [row] = await this.db.orm.select({ email: users.email }).from(users).where(eq(users.id, userId));
+    if (!row) throw new Error('Không có tài khoản để cấp phiên');
+    const { headers } = await this.auth.api.signInEmail({
+      body: { email: row.email, password },
+      headers: fromNodeHeaders(requestHeaders),
+      returnHeaders: true,
+    });
+    return { headers };
   }
 
   private async invalidCredentials(limiterKey: string, ip: string): Promise<AppError> {

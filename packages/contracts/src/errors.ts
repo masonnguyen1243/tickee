@@ -27,6 +27,8 @@ export const ErrorCode = {
   PHONE_IN_USE: 'PHONE_IN_USE',
   /** Email đã thuộc tài khoản khác. */
   EMAIL_IN_USE: 'EMAIL_IN_USE',
+  /** Đăng ký quá nhiều lần từ một IP trong một giờ; `details.retryAfterSeconds`. */
+  REGISTER_RATE_LIMITED: 'REGISTER_RATE_LIMITED',
   /**
    * Người gọi không là thành viên BTC trong đường dẫn. Trả cả khi BTC không tồn tại hoặc `orgId` sai dạng,
    * để không lộ BTC nào có thật. Route CTV (`/v1/checkin/events/:eventId/…`, Story 5.2): người gọi không phải Owner/Admin

@@ -52,6 +52,8 @@ async function seed(): Promise<Seeded> {
     (${`cu-${tag}`}, now() - interval '61 minutes'), (${`moi-${tag}`}, now() - interval '59 minutes')`);
   await db.orm.execute(sql`INSERT INTO otp_verify_failures (email_hmac, created_at) VALUES
     (${`cu-${tag}`}, now() - interval '25 hours'), (${`moi-${tag}`}, now() - interval '23 hours')`);
+  await db.orm.execute(sql`INSERT INTO register_attempts (ip_hmac, created_at) VALUES
+    (${`cu-${tag}`}, now() - interval '61 minutes'), (${`moi-${tag}`}, now() - interval '59 minutes')`);
   // Verification vừa hết hạn (< 24 giờ) phải còn để người dùng nhận OTP_EXPIRED.
   await db.orm.execute(sql`INSERT INTO verifications (identifier, value, expires_at) VALUES
     (${`cu-${tag}`}, 'x:0', now() - interval '25 hours'), (${`moi-${tag}`}, 'x:0', now() - interval '23 hours')`);
@@ -80,6 +82,9 @@ async function remaining({ tag, userId }: Seeded): Promise<Record<string, string
     googleStartEvents: await pick(
       sql`SELECT ip_hmac AS k FROM google_start_events WHERE ip_hmac IN (${`cu-${tag}`}, ${`moi-${tag}`})`,
     ),
+    registerAttempts: await pick(
+      sql`SELECT ip_hmac AS k FROM register_attempts WHERE ip_hmac IN (${`cu-${tag}`}, ${`moi-${tag}`})`,
+    ),
     otpVerifyFailures: await pick(
       sql`SELECT email_hmac AS k FROM otp_verify_failures WHERE email_hmac IN (${`cu-${tag}`}, ${`moi-${tag}`})`,
     ),
@@ -97,6 +102,7 @@ async function remaining({ tag, userId }: Seeded): Promise<Record<string, string
 const ONLY_FRESH = {
   otpSendEvents: ['moi'],
   googleStartEvents: ['moi'],
+  registerAttempts: ['moi'],
   otpVerifyFailures: ['moi'],
   verifications: ['moi'],
   sessions: ['moi'],

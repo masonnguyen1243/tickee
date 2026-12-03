@@ -1,10 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { INTERNAL_EMAIL_DOMAIN } from '@tickee/contracts';
 
-/**
- * Miền của địa chỉ nội bộ: `.invalid` là miền dành riêng (RFC 2606), không bao giờ gửi được thư. Tài khoản đăng ký
- * không email mang địa chỉ `u-<uuid>@no-email.tickee.invalid` để cột `users.email` (bắt buộc, duy nhất) vẫn có giá trị.
- */
-export const INTERNAL_EMAIL_DOMAIN = 'no-email.tickee.invalid';
+export { INTERNAL_EMAIL_DOMAIN };
 
 /** Địa chỉ nội bộ mới, ngẫu nhiên, không đoán được. */
 export const newInternalEmail = (): string => `u-${randomUUID()}@${INTERNAL_EMAIL_DOMAIN}`;

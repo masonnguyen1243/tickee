@@ -80,7 +80,7 @@ export async function createHarness(overrides: Partial<ApiConfig> = {}, options:
   const logs = new LogCapture();
   const email = new FakeEmailTransport();
   let builder = Test.createTestingModule({
-    imports: [ApiModule.forRoot(apiConfig(overrides), { destination: logs }), ...(options.imports ?? [])],
+    imports: [ApiModule.forRoot(apiConfig({ TRUST_PROXY_HOPS: 1, ...overrides }), { destination: logs }), ...(options.imports ?? [])],
     controllers: [ProtectedController, ...(options.controllers ?? [])],
   })
     .overrideProvider(EMAIL_TRANSPORT)
@@ -127,9 +127,19 @@ export const newPhone = (): string => `09${String(randomInt(0, 100_000_000)).pad
 
 const authOf = (h: Harness): Auth => h.app.get<AuthService<Auth>>(AuthService).instance;
 
+let ipSeq = 0;
+/**
+ * IP riêng cho từng lần gọi (header `X-Forwarded-For`; harness mặc định `TRUST_PROXY_HOPS=1` nên API tin header này),
+ * để các hàm trợ giúp không dồn vào một bộ đếm theo IP. Bộ test tự đặt `TRUST_PROXY_HOPS` khác 1 thì header bị bỏ qua.
+ */
+export const uniqueIp = (): string => `172.${randomInt(16, 32)}.${randomInt(0, 256)}.${(ipSeq = (ipSeq + 1) % 250) + 1}`;
+
 /** Đăng nhập bằng mật khẩu `TEST_PASSWORD` → cookie session (không gọi consent). */
 async function signInWithPassword(h: Harness, identifier: string): Promise<string> {
-  const res = await h.http.post('/v1/identity/sign-in').send({ identifier, password: TEST_PASSWORD });
+  const res = await h.http
+    .post('/v1/identity/sign-in')
+    .set('x-forwarded-for', uniqueIp())
+    .send({ identifier, password: TEST_PASSWORD });
   if (res.status !== 200) throw new Error(`Đăng nhập thất bại: ${res.status} ${res.text}`);
   return sessionCookie(res.headers['set-cookie']);
 }

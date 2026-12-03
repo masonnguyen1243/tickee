@@ -225,16 +225,25 @@ describe('POST /v1/identity/otp — gửi mã', () => {
     }
   });
 
-  it('TRUST_PROXY_HOPS=0 (mặc định): X-Forwarded-For do client gửi bị bỏ qua', async () => {
-    for (let i = 0; i < 20; i++) {
-      await h.http
+  it('TRUST_PROXY_HOPS=0: X-Forwarded-For do client gửi bị bỏ qua', async () => {
+    // Harness mặc định tin một hop; ở đây tắt hẳn để kiểm cấu hình mặc định của API (không đặt TRUST_PROXY_HOPS).
+    const direct = await createHarness({ TRUST_PROXY_HOPS: 0 });
+    try {
+      for (let i = 0; i < 20; i++) {
+        await direct.http
+          .post('/v1/identity/otp')
+          .set('x-forwarded-for', `203.0.113.${i + 1}`)
+          .send({ email: newEmail() })
+          .expect(200);
+      }
+      const res = await direct.http
         .post('/v1/identity/otp')
-        .set('x-forwarded-for', `203.0.113.${i + 1}`)
-        .send({ email: newEmail() })
-        .expect(200);
+        .set('x-forwarded-for', '198.51.100.7')
+        .send({ email: newEmail() });
+      expect(res.status).toBe(429);
+    } finally {
+      await direct.close();
     }
-    const res = await h.http.post('/v1/identity/otp').set('x-forwarded-for', '198.51.100.7').send({ email: newEmail() });
-    expect(res.status).toBe(429);
   });
 
   it('gửi song song cho các email khác nhau từ cùng IP không vượt 20 lần mỗi giờ', async () => {

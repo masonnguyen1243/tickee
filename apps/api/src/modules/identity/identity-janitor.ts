@@ -10,6 +10,7 @@ import {
   otpVerifyFailures,
   reauthCodes,
   reauthGrants,
+  registerAttempts,
   sessions,
   signInAttempts,
   verifications,
@@ -23,6 +24,7 @@ export const PURGE_EXPIRED_CRON = '*/10 * * * *';
  * - lần gửi OTP (và dòng `google_start_events` còn sót từ thời đăng nhập Google, bảng giữ nguyên) đã ra khỏi cửa sổ một giờ;
  * - lần nhập sai ra khỏi cửa sổ 24 giờ;
  * - lượt đăng nhập bằng mật khẩu ra khỏi cửa sổ 15 phút;
+ * - lần đăng ký thành công ra khỏi cửa sổ một giờ;
  * - verification hết hạn hơn 24 giờ (`identifier` chứa email dạng rõ; state OAuth `auth-state:*`) — verification vừa
  *   hết hạn được giữ để người dùng vẫn nhận `OTP_EXPIRED` (vì vậy không bỏ `verification.disableCleanup`);
  * - session hết hạn hơn 24 giờ (chứa IP, user agent);
@@ -36,6 +38,7 @@ export async function purgeExpired(db: Database): Promise<void> {
     .delete(otpVerifyFailures)
     .where(lt(otpVerifyFailures.createdAt, sql`now() - make_interval(secs => ${OTP_FAILURE_WINDOW_SECONDS})`));
   await db.orm.delete(signInAttempts).where(lt(signInAttempts.createdAt, sql`now() - interval '15 minutes'`));
+  await db.orm.delete(registerAttempts).where(lt(registerAttempts.createdAt, sql`now() - interval '1 hour'`));
   await db.orm.delete(verifications).where(lt(verifications.expiresAt, sql`now() - interval '24 hours'`));
   await db.orm.delete(sessions).where(lt(sessions.expiresAt, sql`now() - interval '24 hours'`));
   await db.orm.delete(reauthCodes).where(lt(reauthCodes.expiresAt, sql`now() - interval '24 hours'`));

@@ -12,6 +12,7 @@ import { IDENTITY_CONFIG, type IdentityConfig } from './identity.config.js';
 import { IdentityController } from './identity.controller.js';
 import { IdentityService } from './identity.service.js';
 import { OtpRateLimiter } from './otp-rate-limit.js';
+import { RegisterRateLimiter } from './register-rate-limit.js';
 import { PlatformAdminGuard } from './platform-admin.guard.js';
 import { ReauthController } from './reauth.controller.js';
 import { ReauthService } from './reauth.service.js';
@@ -60,6 +61,8 @@ export class IdentityModule {
   static forRoot(config: IdentityConfig): DynamicModule {
     return {
       module: IdentityModule,
+      // Toàn cục: `flows` (đăng ký) cần `IdentityService` và `RegisterRateLimiter` mà không import lớp của `identity`.
+      global: true,
       imports: [
         AuthModule.forRootAsync({
           // Thay bằng SessionGuard của Tickee (dạng lỗi chuẩn, chuyển tiếp cookie gia hạn session).
@@ -85,6 +88,7 @@ export class IdentityModule {
         { provide: IDENTITY_CONFIG, useValue: config },
         OtpRateLimiter,
         SignInRateLimiter,
+        RegisterRateLimiter,
         SignInOtpStore,
         IdentityService,
         ReauthService,
@@ -92,6 +96,7 @@ export class IdentityModule {
         { provide: APP_GUARD, useClass: ConsentGuard },
         { provide: APP_GUARD, useClass: PlatformAdminGuard },
       ],
+      exports: [IdentityService, RegisterRateLimiter],
     };
   }
 }

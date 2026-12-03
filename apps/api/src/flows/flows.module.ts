@@ -13,6 +13,7 @@ import { EventEditController } from './event-edit.controller.js';
 import { EventPayoutController } from './event-payout.controller.js';
 import { MemberRemovalController } from './member-removal.controller.js';
 import { ModerationController } from './moderation.controller.js';
+import { RegistrationController } from './registration.controller.js';
 import { TicketTypesController } from './ticket-types.controller.js';
 
 /**
@@ -24,7 +25,8 @@ import { TicketTypesController } from './ticket-types.controller.js';
  * toàn cục `TICKET_QR_KEYS`), `identity` và `organizer` (tên, vai người quét trước). Tra tay và check-in tay (Story 5.5)
  * ghép `ordering` (Đơn khớp SĐT/email), `ticketing` và bộ đếm tra tay của `checkin` (`CheckinLookupRateLimiter`, toàn
  * cục từ `CheckinLookupLimitModule`). Danh sách CTV của Sự kiện (Story 5.6) ghép `checkin`, `event` và `identity` (tên,
- * email). `SheetRowChangedQueues` tạo queue `sheet_row_changed` (Story 6.5) mà hai luồng check-in enqueue vào. Xóa Admin
+ * email). Đăng ký (`POST /v1/identity/register`) ghép `identity` (tài khoản, session, giới hạn IP) và `organizer` (BTC,
+ * merchant con). `SheetRowChangedQueues` tạo queue `sheet_row_changed` (Story 6.5) mà hai luồng check-in enqueue vào. Xóa Admin
  * (Story 6.6) ghép `organizer`, `checkin` (thu hồi CTV) và `integration` (kết nối Google Sheets người đó cấp chuyển mất
  * quyền); `SheetRevocationQueues` tạo queue email mất quyền mà luồng này enqueue vào. Hủy Sự kiện (Story 7.1) ghép `event`,
  * `ordering` và `ticketing`; `EventCancelledQueues` tạo queue job gốc `ordering.event-cancelled` mà lệnh hủy enqueue vào.
@@ -46,6 +48,7 @@ import { TicketTypesController } from './ticket-types.controller.js';
     CheckinLookupController,
     MemberRemovalController,
     ModerationController,
+    RegistrationController,
   ],
   providers: [
     EventChangeEmailQueues,

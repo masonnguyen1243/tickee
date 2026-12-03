@@ -1,5 +1,5 @@
 import { AuthService } from '@thallesp/nestjs-better-auth';
-import { ErrorCode } from '@tickee/contracts';
+import { ErrorCode, PASSWORD_MAX, PASSWORD_MIN } from '@tickee/contracts';
 import { sql } from 'drizzle-orm';
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
@@ -93,6 +93,32 @@ describe('createAccount', () => {
     const row = await rowOf(userId);
     expect(isInternalEmail(row.email)).toBe(true);
     expect(row.consented_at).toBeNull();
+  });
+
+  it('email thuộc miền nội bộ → 400 VALIDATION_FAILED, không để lại dòng nào', async () => {
+    const internal = newInternalEmail();
+    for (const email of [internal, internal.toUpperCase()]) {
+      const err = await failureOf(create({ email }));
+      expect(err.code).toBe(ErrorCode.VALIDATION_FAILED);
+      expect(err.status).toBe(400);
+    }
+    const { rows } = await h.db.orm.execute<{ n: string }>(
+      sql`SELECT count(*)::text AS n FROM users WHERE email = ${internal}`,
+    );
+    expect(rows[0]!.n).toBe('0');
+  });
+
+  it('mật khẩu ngắn hơn PASSWORD_MIN hoặc dài hơn PASSWORD_MAX → ném trước khi băm, không để lại dòng nào', async () => {
+    for (const password of ['Aa@1', 'A@'.repeat(PASSWORD_MAX / 2) + 'x']) {
+      const data = input({ password });
+      const err = await failureOf(create({ ...data }));
+      expect(err.code).toBe(ErrorCode.VALIDATION_FAILED);
+      const { rows } = await h.db.orm.execute<{ n: string }>(sql`SELECT count(*)::text AS n FROM users WHERE email = ${data.email}`);
+      expect(rows[0]!.n).toBe('0');
+    }
+    // Đúng biên thì qua.
+    await create({ password: 'A@' + 'a'.repeat(PASSWORD_MIN - 2) });
+    await create({ password: 'A@' + 'a'.repeat(PASSWORD_MAX - 2) });
   });
 
   it('trùng số điện thoại → PHONE_IN_USE, không để lại dòng nào', async () => {
@@ -258,6 +284,15 @@ describe('dùng lại dòng người mua (isBuyerRow)', () => {
 });
 
 describe('setPassword, verifyPassword, findAccountByIdentifier', () => {
+  it('setPassword ném khi mật khẩu ngoài khoảng PASSWORD_MIN..PASSWORD_MAX, mật khẩu cũ giữ nguyên', async () => {
+    const { userId } = await create();
+    for (const password of ['Aa@1', 'A@'.repeat(PASSWORD_MAX / 2) + 'x']) {
+      const err = await failureOf(h.db.transaction((tx) => setPassword(tx, auth(), userId, password)));
+      expect(err.code).toBe(ErrorCode.VALIDATION_FAILED);
+    }
+    expect(await verifyPassword(h.db.orm, auth(), userId, TEST_PASSWORD)).toBe(true);
+  });
+
   it('tài khoản cũ không có dòng accounts: setPassword tạo dòng credential, đổi tiếp thì thay mật khẩu', async () => {
     const userId = await findOrCreateUserByEmail(h.db.orm, newEmail());
     expect(await verifyPassword(h.db.orm, auth(), userId, TEST_PASSWORD)).toBe(false);

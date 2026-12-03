@@ -146,6 +146,20 @@ export const signInAttempts = pgTable(
 );
 
 /**
+ * Lần đăng ký thành công theo IP (`POST /v1/identity/register`): quá `REGISTER_LIMITS.perIp` lần trong `windowSeconds` thì
+ * IP đó bị chặn đăng ký. Chỉ lưu HMAC của IP; dòng được nhả (xóa) khi đăng ký bị từ chối vì trùng.
+ */
+export const registerAttempts = pgTable(
+  'register_attempts',
+  {
+    id: id(),
+    ipHmac: text('ip_hmac').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('register_attempts_ip_hmac_created_at_idx').on(t.ipHmac, t.createdAt)],
+);
+
+/**
  * Dữ liệu cũ của đăng nhập Google (đã bỏ): lần bắt đầu giới hạn theo IP, chỉ lưu HMAC của IP. Không còn ghi; giữ bảng
  * để không phải migration, `IdentityJanitor` vẫn dọn dòng còn sót.
  */

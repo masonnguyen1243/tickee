@@ -50,6 +50,8 @@ export class OrganizerModule {
   static forRoot(config: OrganizerConfig): DynamicModule {
     return {
       module: OrganizerModule,
+      // Toàn cục: `flows` (đăng ký) mở merchant con của BTC vừa tạo qua `MerchantProvisioner`.
+      global: true,
       controllers: [
         OrganizationsController,
         MembershipsController,
@@ -89,6 +91,7 @@ export class OrganizerModule {
         { provide: ACCESS_RESOLVER, useClass: MemberAccessResolver },
         { provide: APP_GUARD, useClass: PermissionGuard },
       ],
+      exports: [MerchantProvisioner],
     };
   }
 }

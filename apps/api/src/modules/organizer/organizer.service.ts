@@ -132,6 +132,39 @@ export async function lockMemberRole(tx: Tx, userId: string, organizationId: str
 /** Body `POST /v1/orgs` sau khi qua schema (tên đã trim, liên hệ trống → `null`). */
 export type CreateOrganizationInput = z.output<typeof CreateOrganizationRequest>;
 
+/**
+ * Tạo BTC, thêm `userId` làm Owner và ghi audit `organization.created` trong transaction `tx` của người gọi (đăng ký
+ * tạo cả tài khoản trong cùng transaction). Không gọi Tingee: người gọi mở merchant con (`MerchantProvisioner.ensureWithin`)
+ * SAU khi commit. SĐT đã thuộc BTC `ready` khác → `CONTACT_PHONE_IN_USE`. Audit chỉ ghi tên trường `name` (không giá trị;
+ * kênh liên hệ không bao giờ vào audit).
+ */
+export async function createOrganizationFor(
+  tx: Tx,
+  userId: string,
+  input: CreateOrganizationInput,
+): Promise<CreatedOrganization> {
+  await assertPhoneFree(tx, { phone: input.contactPhone });
+  const [org] = await tx
+    .insert(organizations)
+    .values({
+      name: input.name,
+      contactPhone: input.contactPhone,
+      contactEmail: input.contactEmail,
+      contactAddress: input.contactAddress,
+    })
+    .returning({ id: organizations.id, name: organizations.name });
+  if (!org) throw new Error('INSERT organizations không trả về dòng nào');
+  await tx.insert(members).values({ organizationId: org.id, userId, role: Role.OWNER });
+  await audit.record(tx, {
+    actorUserId: userId,
+    organizationId: org.id,
+    action: 'organization.created',
+    target: { type: 'organization', id: org.id },
+    changedFields: ['name'],
+  });
+  return { id: org.id, name: org.name, role: Role.OWNER };
+}
+
 @Injectable()
 export class OrganizerService {
   constructor(
@@ -140,33 +173,12 @@ export class OrganizerService {
   ) {}
 
   /**
-   * Tạo BTC, người tạo thành Owner, ghi audit — một transaction. Người đã thuộc BTC khác vẫn tạo được.
-   * Audit chỉ ghi tên trường `name` (không giá trị; kênh liên hệ không bao giờ vào audit).
+   * Tạo BTC, người tạo thành Owner, ghi audit — một transaction (`createOrganizationFor`). Người đã thuộc BTC khác vẫn
+   * tạo được. Mở merchant con SAU khi BTC đã commit: lỗi hay chậm không làm hỏng việc tạo BTC (`pending`, thử lại khi
+   * đổi SĐT).
    */
   async createOrganization(userId: string, input: CreateOrganizationInput): Promise<CreatedOrganization> {
-    const created = await this.db.transaction(async (tx) => {
-      await assertPhoneFree(tx, { phone: input.contactPhone });
-      const [org] = await tx
-        .insert(organizations)
-        .values({
-          name: input.name,
-          contactPhone: input.contactPhone,
-          contactEmail: input.contactEmail,
-          contactAddress: input.contactAddress,
-        })
-        .returning({ id: organizations.id, name: organizations.name });
-      if (!org) throw new Error('INSERT organizations không trả về dòng nào');
-      await tx.insert(members).values({ organizationId: org.id, userId, role: Role.OWNER });
-      await audit.record(tx, {
-        actorUserId: userId,
-        organizationId: org.id,
-        action: 'organization.created',
-        target: { type: 'organization', id: org.id },
-        changedFields: ['name'],
-      });
-      return { id: org.id, name: org.name, role: Role.OWNER };
-    });
-    // Mở merchant con SAU khi BTC đã commit: lỗi hay chậm không làm hỏng việc tạo BTC (`pending`, thử lại khi đổi SĐT).
+    const created = await this.db.transaction((tx) => createOrganizationFor(tx, userId, input));
     await this.merchants.ensureWithin(created.id);
     return created;
   }

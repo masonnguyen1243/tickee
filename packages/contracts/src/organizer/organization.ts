@@ -20,8 +20,21 @@ export const ContactPhone = z
   .transform((s) => s.replace(/[\s.-]+/g, '').replace(/^\+84/, '0'))
   .pipe(z.string().regex(CONTACT_PHONE_PATTERN));
 
-/** Email liên hệ BTC: bỏ khoảng trắng hai đầu, chữ thường. */
-export const ContactEmail = z.string().trim().toLowerCase().pipe(z.email().max(254));
+/**
+ * Miền của địa chỉ nội bộ mà tài khoản đăng ký không email mang (`users.email` bắt buộc). `.invalid` là miền dành riêng
+ * (RFC 2606), không bao giờ gửi được thư. Không email nhập vào nào được thuộc miền này.
+ */
+export const INTERNAL_EMAIL_DOMAIN = 'no-email.tickee.invalid';
+export const isInternalEmailAddress = (email: string): boolean =>
+  email.trim().toLowerCase().endsWith(`@${INTERNAL_EMAIL_DOMAIN}`);
+
+/** Email liên hệ BTC: bỏ khoảng trắng hai đầu, chữ thường; không nhận địa chỉ thuộc miền nội bộ. */
+export const ContactEmail = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .pipe(z.email().max(254))
+  .refine((email) => !isInternalEmailAddress(email), 'Email không hợp lệ.');
 
 /** Ô liên hệ tùy chọn: thiếu, `null` hoặc chuỗi trống (chỉ khoảng trắng) đều là "không có" → `null`. */
 const optionalContact = <S extends z.ZodType<string, string>>(schema: S) =>

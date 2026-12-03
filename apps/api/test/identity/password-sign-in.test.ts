@@ -181,10 +181,16 @@ describe('khóa', () => {
   it('30 lần sai từ một IP (identifier khác nhau) → chặn IP đó 15 phút, kể cả đúng mật khẩu', async () => {
     const user = await signUp(h);
     const ip = uniqueIp();
-    for (let i = 0; i < 30; i++) {
+    // Mỗi lượt dùng một identifier riêng nên khóa theo identifier không chạm; 29 lượt sai đầu đều là sai thông tin.
+    for (let i = 0; i < 29; i++) {
       const res = await signInReq(newEmail(), 'Sai-mat-khau1', ip);
-      expect(res.status === 401 || res.status === 429).toBe(true);
+      expect(res.status).toBe(401);
+      expect(errorOf(res.body).code).toBe('INVALID_CREDENTIALS');
     }
+    // Lượt sai thứ 30 đưa IP tới ngưỡng: trả khóa ngay (xem `lockedAfterFailure`).
+    const thirtieth = await signInReq(newEmail(), 'Sai-mat-khau1', ip);
+    expect(thirtieth.status).toBe(429);
+    expect(errorOf(thirtieth.body).code).toBe('SIGN_IN_LOCKED');
     const blocked = await signInReq(user.email, TEST_PASSWORD, ip);
     expect(blocked.status).toBe(429);
     expect(errorOf(blocked.body).code).toBe('SIGN_IN_LOCKED');

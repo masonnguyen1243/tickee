@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { ContactPhone } from './organizer/organization.js';
+import {
+  ContactAddress,
+  ContactEmail,
+  ContactPhone,
+  OrganizationName,
+  isInternalEmailAddress,
+} from './organizer/organization.js';
 
 /** Thông số OTP email dùng chung web và api (AD-19). */
 export const OTP_LENGTH = 6;
@@ -10,7 +16,12 @@ export const OTP_DAILY_FAILURE_LIMIT = 15;
 export const OTP_FAILURE_WINDOW_SECONDS = 24 * 60 * 60;
 
 /** Email chuẩn hóa: bỏ khoảng trắng hai đầu, chữ thường. */
-export const EmailAddress = z.string().trim().toLowerCase().pipe(z.email().max(254));
+export const EmailAddress = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .pipe(z.email().max(254))
+  .refine((email) => !isInternalEmailAddress(email), 'Email không hợp lệ.');
 
 export const OtpCode = z.string().regex(new RegExp(`^\\d{${OTP_LENGTH}}$`));
 
@@ -72,6 +83,33 @@ export function parseSignInIdentifier(
   const phone = ContactPhone.safeParse(raw);
   return phone.success ? { kind: 'phone', value: phone.data } : null;
 }
+
+/**
+ * `POST /v1/identity/register`: tạo tài khoản, BTC (Owner) và merchant con trong một bước. `phone` là số đăng nhập và
+ * cũng là số liên hệ của BTC; `email` tùy chọn; `consent` bắt buộc là `true` (đồng ý NĐ 13).
+ */
+export const RegisterRequest = z.object({
+  name: OrganizationName,
+  phone: ContactPhone,
+  email: z
+    .union([z.string().regex(/^\s*$/).transform(() => null), ContactEmail])
+    .nullish()
+    .transform((v) => v ?? null),
+  address: z
+    .union([z.string().regex(/^\s*$/).transform(() => null), ContactAddress])
+    .nullish()
+    .transform((v) => v ?? null),
+  password: Password,
+  consent: z.literal(true),
+});
+export type RegisterRequest = z.input<typeof RegisterRequest>;
+
+export const RegisterResponse = z.object({ organizationId: z.uuid() });
+export type RegisterResponse = z.infer<typeof RegisterResponse>;
+
+/** `details` của lỗi `REGISTER_RATE_LIMITED`. */
+export const RegisterRateLimitedDetails = z.object({ retryAfterSeconds: z.number().int().positive() });
+export type RegisterRateLimitedDetails = z.infer<typeof RegisterRateLimitedDetails>;
 
 /** `details` của lỗi `SIGN_IN_LOCKED`. */
 export const SignInLockedDetails = z.object({ retryAfterSeconds: z.number().int().positive() });

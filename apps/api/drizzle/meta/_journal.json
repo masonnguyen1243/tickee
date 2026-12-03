@@ -365,6 +365,13 @@
       "when": 1796268286192,
       "tag": "0051_password_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1796270150348,
+      "tag": "0052_register_attempts",
+      "breakpoints": true
     }
   ]
 }

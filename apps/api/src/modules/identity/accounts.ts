@@ -1,4 +1,4 @@
-import { ErrorCode } from '@tickee/contracts';
+import { ErrorCode, PASSWORD_MAX, PASSWORD_MIN } from '@tickee/contracts';
 import { and, eq, sql } from 'drizzle-orm';
 import type { DbExecutor, Tx } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
@@ -41,7 +41,18 @@ export async function isBuyerRow(tx: Tx, userId: string): Promise<boolean> {
   return result.rows.length > 0;
 }
 
+/**
+ * Chặn mật khẩu ngoài khoảng cho phép trước khi băm (lớp phòng thủ thứ hai: người gọi vẫn phải kiểm bằng `Password`).
+ * Chỉ kiểm độ dài; chữ in hoa và ký tự đặc biệt do `Password` ở contracts áp.
+ */
+function assertPasswordLength(password: string): void {
+  if (password.length < PASSWORD_MIN || password.length > PASSWORD_MAX) {
+    throw new AppError(ErrorCode.VALIDATION_FAILED, `Mật khẩu phải từ ${PASSWORD_MIN} đến ${PASSWORD_MAX} ký tự.`);
+  }
+}
+
 async function hashPassword(auth: Auth, password: string): Promise<string> {
+  assertPasswordLength(password);
   return (await auth.$context).password.hash(password);
 }
 
@@ -52,6 +63,10 @@ async function hashPassword(auth: Auth, password: string): Promise<string> {
  * đồng thời cùng số hay cùng email xếp hàng: bên sau thấy dòng của bên trước và nhận lỗi, không bao giờ lỗi unique 500.
  */
 export async function createAccount(tx: Tx, auth: Auth, input: CreateAccountInput): Promise<{ userId: string }> {
+  // Email thuộc miền nội bộ chỉ do `newInternalEmail` tạo; không ai được đăng ký bằng nó (sẽ bị dịch thành "không email").
+  if (input.email && isInternalEmail(input.email)) {
+    throw new AppError(ErrorCode.VALIDATION_FAILED, 'Email không hợp lệ.');
+  }
   const passwordHash = await hashPassword(auth, input.password);
   if (input.phone) await advisoryLock(tx, `account-phone:${input.phone}`);
   if (input.email) await advisoryLock(tx, `account-email:${input.email}`);
