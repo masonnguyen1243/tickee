@@ -1,4 +1,4 @@
-import { LOGIN_PATH, OTP_LENGTH, OTP_MAX_ATTEMPTS } from '@tickee/contracts';
+import { LOGIN_PATH, OTP_LENGTH, OTP_MAX_ATTEMPTS, PASSWORD_MAX, PASSWORD_MIN } from '@tickee/contracts';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { emailOTP } from 'better-auth/plugins/email-otp';
@@ -29,8 +29,14 @@ export function createAuth(config: IdentityConfig, db: Database, emailTransport:
       additionalFields: {
         // Chỉ `POST /v1/identity/consent` ghi cột này; client không tự đặt được.
         consentedAt: { type: 'date', required: false, input: false },
+        // Số điện thoại đăng nhập; chỉ `accounts.ts` ghi, client không tự đặt được.
+        phone: { type: 'string', required: false, input: false },
       },
     },
+    // Chỉ để `signInEmail` (gọi phía server trong `IdentityService`) và hàm băm có hiệu lực; không `/v1/auth/*` nào mở
+    // ra ngoài. Quy tắc mật khẩu mới (chữ in hoa, ký tự đặc biệt) do schema `Password` của contracts áp ở API.
+    // `autoSignIn: false`: không đường nào tự cấp phiên sau khi tạo tài khoản.
+    emailAndPassword: { enabled: true, minPasswordLength: PASSWORD_MIN, maxPasswordLength: PASSWORD_MAX, autoSignIn: false },
     // Không bật `session.cookieCache` hay `secondaryStorage`: session bị hủy bằng cách xóa dòng `sessions`, nên mỗi
     // request phải đọc session từ DB.
     // Lỗi do Better Auth tự xử lý về màn đăng nhập của web, không về `/v1/auth/error` (đã bị cổng HTTP chặn).

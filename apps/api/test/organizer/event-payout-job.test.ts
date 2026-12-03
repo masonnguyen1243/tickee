@@ -15,7 +15,7 @@ import { EMAIL_TRANSPORT } from '../../src/platform/email/index.js';
 import { BOSS, childJobId } from '../../src/platform/jobs/index.js';
 import { WorkerModule } from '../../src/worker.module.js';
 import { workerConfig, uniquePhone } from '../helpers.js';
-import { createHarness, FakeEmailTransport, reauthToken, signUp, type Harness } from '../identity/harness.js';
+import { createHarness, FakeEmailTransport, reauthToken, signUp, type Harness, signUpPhoneOnly } from '../identity/harness.js';
 
 /*
  * Job `organizer.notify-event-payout-changed`: đổi tài khoản nhận tiền của Sự kiện → worker gửi Owner và mọi Admin một
@@ -122,6 +122,16 @@ describe('eventPayoutRecipients và sendEventPayoutChangedEmail', () => {
     expect(await eventPayoutRecipients(h.db, payload({ organizationId: randomUUID() }))).toBe('skipped');
     expect(await eventPayoutRecipients(h.db, payload({ nextAccountId: randomUUID() }))).toBe('skipped');
     expect(await sendEventPayoutChangedEmail(notifier(), payload(), randomUUID())).toBe('skipped');
+    expect(email.sent).toEqual([]);
+  });
+
+  it('Admin không email: job con skipped (kết thúc, không retry), không gửi gì cho người đó', async () => {
+    const phoneOnly = await signUpPhoneOnly(h);
+    await h.db.orm.execute(
+      sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${phoneOnly.userId}, ${Role.ADMIN})`,
+    );
+    expect(await eventPayoutRecipients(h.db, payload())).toContain(phoneOnly.userId);
+    expect(await sendEventPayoutChangedEmail(notifier(), payload(), phoneOnly.userId)).toBe('skipped');
     expect(email.sent).toEqual([]);
   });
 

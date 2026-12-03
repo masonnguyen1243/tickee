@@ -10,7 +10,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { StatusBanner } from '@/components/tickee/status-banner';
 import { Button } from '@/components/ui/button';
 import { messageOf } from '@/lib/api/message-of';
-import { fetchMe, hasErrorCode, ME_QUERY_KEY } from '@/lib/auth/api';
+import { accountLabel, fetchMe, hasErrorCode, ME_QUERY_KEY } from '@/lib/auth/api';
 import { tokenFromHash } from '@/lib/auth/hash-token';
 import { CONSENT_PATH, LOGIN_PATH, withReturnTo } from '@/lib/auth/return-to';
 import { acceptCheckerInvite, checkerInvitePreviewQueryKey, previewCheckerInvite } from '@/lib/checkin/api';
@@ -204,7 +204,7 @@ export function CheckerInviteAcceptance() {
       description={
         <>
           {organizer}
-          <p className="mt-2">Bạn đang đăng nhập bằng {me.data.email}.</p>
+          <p className="mt-2">Bạn đang đăng nhập bằng {accountLabel(me.data)}.</p>
         </>
       }
     >

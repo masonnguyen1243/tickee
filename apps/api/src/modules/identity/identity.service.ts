@@ -3,6 +3,7 @@ import { AuthService } from '@thallesp/nestjs-better-auth';
 import {
   ErrorCode,
   OTP_RESEND_AFTER_SECONDS,
+  parseSignInIdentifier,
   type Me,
   type OtpInvalidDetails,
   type SendOtpResponse,
@@ -12,9 +13,12 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 import { DATABASE, type Database } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
 import type { Auth, AuthSession } from './auth.js';
+import { findAccountByIdentifier } from './accounts.js';
+import { realEmailOf } from './internal-email.js';
 import { otpDelivery, type OtpDeliveryState } from './otp-delivery.js';
 import { OtpRateLimiter } from './otp-rate-limit.js';
 import { users } from './schema.js';
+import { SignInRateLimiter } from './sign-in-rate-limit.js';
 import { SignInOtpStore } from './sign-in-otp-store.js';
 
 export interface SignInResult {
@@ -30,6 +34,7 @@ export class IdentityService {
     @Inject(AuthService) private readonly auth: AuthService<Auth>,
     @Inject(OtpRateLimiter) private readonly rateLimiter: OtpRateLimiter,
     @Inject(SignInOtpStore) private readonly otpStore: SignInOtpStore,
+    @Inject(SignInRateLimiter) private readonly signInLimiter: SignInRateLimiter,
     @Inject(DATABASE) private readonly db: Database,
   ) {}
 
@@ -85,6 +90,52 @@ export class IdentityService {
     }
   }
 
+  /**
+   * Đăng nhập bằng số điện thoại hoặc email và mật khẩu. Mọi thất bại (không có tài khoản, không có mật khẩu, sai mật
+   * khẩu) là cùng một `INVALID_CREDENTIALS` và đều chạy đúng một lần băm; mọi lượt thử (kể cả `identifier` không tồn
+   * tại) được đếm vào khóa trước khi kiểm mật khẩu. Địa chỉ nội bộ không bao giờ khớp. Session do `signInEmail` của
+   * Better Auth cấp (gọi phía server, không qua HTTP).
+   */
+  async signInWithPassword(
+    identifier: string,
+    password: string,
+    ip: string,
+    requestHeaders: Headers,
+  ): Promise<SignInResult> {
+    const parsed = parseSignInIdentifier(identifier);
+    // Khóa theo dạng đã chuẩn hóa (`0912…` và `+84 912…` là một); identifier sai dạng khóa theo chuỗi gõ vào.
+    const limiterKey = parsed ? `${parsed.kind}:${parsed.value}` : `raw:${identifier.trim().toLowerCase()}`;
+    await this.signInLimiter.reserve({ identifier: limiterKey, ip });
+
+    const account = parsed ? await findAccountByIdentifier(this.db.orm, parsed) : null;
+    if (!account) {
+      // Chạy một lần băm để thời gian phản hồi không lộ việc tài khoản có tồn tại hay không.
+      await (await this.auth.instance.$context).password.hash(password);
+      throw await this.invalidCredentials(limiterKey, ip);
+    }
+    try {
+      const { headers, response } = await this.auth.api.signInEmail({
+        body: { email: account.email, password },
+        headers: requestHeaders,
+        returnHeaders: true,
+      });
+      await this.signInLimiter.clear(limiterKey);
+      const user = response.user as typeof response.user & Pick<AuthSession['user'], 'consentedAt'>;
+      return { consentRequired: !user.consentedAt, headers };
+    } catch (err) {
+      // `signInEmail` tự băm khi tài khoản không có mật khẩu; mọi lỗi nghiệp vụ của nó (sai mật khẩu, quá dài) là sai thông tin.
+      if (isAPIError(err)) throw await this.invalidCredentials(limiterKey, ip);
+      throw err;
+    }
+  }
+
+  private async invalidCredentials(limiterKey: string, ip: string): Promise<AppError> {
+    return (
+      (await this.signInLimiter.lockedAfterFailure({ identifier: limiterKey, ip })) ??
+      new AppError(ErrorCode.INVALID_CREDENTIALS, 'Số điện thoại, email hoặc mật khẩu chưa đúng.')
+    );
+  }
+
   async signOut(requestHeaders: Headers): Promise<Headers> {
     const { headers } = await this.auth.api.signOut({ headers: requestHeaders, returnHeaders: true });
     return headers;
@@ -100,6 +151,8 @@ export class IdentityService {
       .select({
         id: users.id,
         email: users.email,
+        phone: users.phone,
+        name: users.name,
         consentedAt: users.consentedAt,
       })
       .from(users)
@@ -107,7 +160,9 @@ export class IdentityService {
     if (!user) throw new AppError(ErrorCode.UNAUTHENTICATED, 'Bạn cần đăng nhập để tiếp tục.');
     return {
       id: user.id,
-      email: user.email,
+      email: realEmailOf(user.email),
+      phone: user.phone,
+      name: user.name,
       consentedAt: user.consentedAt?.toISOString() ?? null,
     };
   }
@@ -116,7 +171,9 @@ export class IdentityService {
     const consentedAt = session.user.consentedAt;
     return {
       id: session.user.id,
-      email: session.user.email,
+      email: realEmailOf(session.user.email),
+      phone: session.user.phone ?? null,
+      name: session.user.name,
       consentedAt: consentedAt ? new Date(consentedAt).toISOString() : null,
     };
   }

@@ -15,7 +15,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { StatusBanner } from '@/components/tickee/status-banner';
 import { Button } from '@/components/ui/button';
 import { ApiError } from '@/lib/api/errors';
-import { fetchMe, hasErrorCode, ME_QUERY_KEY } from '@/lib/auth/api';
+import { accountLabel, fetchMe, hasErrorCode, ME_QUERY_KEY } from '@/lib/auth/api';
 import { CONSENT_PATH, LOGIN_PATH, withReturnTo } from '@/lib/auth/return-to';
 import { useSignOut } from '@/lib/auth/use-sign-out';
 import { acceptInvitation, MEMBERSHIPS_QUERY_KEY, previewInvitation } from '@/lib/organizer/api';
@@ -151,7 +151,7 @@ export function InvitationAcceptance() {
         title={`Lời mời này gửi tới ${masked}.`}
         description={
           me.data
-            ? `Bạn đang đăng nhập bằng ${me.data.email}. Đăng xuất rồi đăng nhập bằng email nhận lời mời để nhận.`
+            ? `Bạn đang đăng nhập bằng ${accountLabel(me.data)}. Đăng xuất rồi đăng nhập bằng email nhận lời mời để nhận.`
             : 'Đăng xuất rồi đăng nhập bằng email nhận lời mời để nhận.'
         }
       >
@@ -219,7 +219,7 @@ export function InvitationAcceptance() {
       description={
         <>
           <p>{role}</p>
-          <p className="mt-2">Bạn đang đăng nhập bằng {me.data.email}.</p>
+          <p className="mt-2">Bạn đang đăng nhập bằng {accountLabel(me.data)}.</p>
         </>
       }
     >

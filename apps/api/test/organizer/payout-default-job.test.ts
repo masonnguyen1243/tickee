@@ -18,7 +18,7 @@ import { EMAIL_TRANSPORT } from '../../src/platform/email/index.js';
 import { BOSS, childJobId } from '../../src/platform/jobs/index.js';
 import { WorkerModule } from '../../src/worker.module.js';
 import { workerConfig, uniquePhone } from '../helpers.js';
-import { createHarness, FakeEmailTransport, reauthToken, signUp, type Harness } from '../identity/harness.js';
+import { createHarness, FakeEmailTransport, reauthToken, signUp, type Harness, signUpPhoneOnly } from '../identity/harness.js';
 
 /*
  * Job `organizer.notify-default-payout-changed` (Story 2.13-a, 2.13-b): mỗi lần tài khoản nhận tiền mặc định đổi (kể
@@ -199,6 +199,24 @@ describe('defaultPayoutRecipients (job gốc) và sendDefaultPayoutChangedEmail 
     expect(
       DefaultPayoutChangedPayload.safeParse(payload({ previousAccountId: null, nextAccountId: null })).success,
     ).toBe(false);
+  });
+
+  it('Admin không email: job con skipped (kết thúc, không retry), người khác vẫn nhận; tên người đổi không email thay cho email', async () => {
+    const phoneOnly = await signUpPhoneOnly(h);
+    await h.db.orm.execute(
+      sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${phoneOnly.userId}, ${Role.ADMIN})`,
+    );
+    expect(await defaultPayoutRecipients(h.db, payload())).toContain(phoneOnly.userId);
+    expect(await sendDefaultPayoutChangedEmail(notifier(), payload(), phoneOnly.userId)).toBe('skipped');
+    expect(email.sent).toEqual([]);
+    expect(await notifyAll(payload())).toBe(3);
+    expect(email.sent.map((m) => m.to)).toEqual(recipients());
+
+    // Người đổi là tài khoản không email: thư ghi tên, không bao giờ ghi địa chỉ nội bộ.
+    const byPhoneOnly = new FakeEmailTransport();
+    await sendDefaultPayoutChangedEmail({ db: h.db, email: byPhoneOnly }, payload({ actorUserId: phoneOnly.userId }), owner.userId);
+    expect(byPhoneOnly.sent[0]?.text).toContain('Người Dùng Test');
+    expect(`${byPhoneOnly.sent[0]?.text}${byPhoneOnly.sent[0]?.html}`).not.toContain('no-email.tickee.invalid');
   });
 
   it('BTC hay tài khoản không còn lúc job con chạy, hoặc người nhận không còn tài khoản → job con skipped', async () => {

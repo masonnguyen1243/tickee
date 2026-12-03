@@ -152,7 +152,7 @@ export async function sendDefaultPayoutChangedEmail(
   const message = buildDefaultPayoutChangedEmail({
     ...change,
     reason: payload.reason ?? 'default_changed',
-    actor: actor ? actor.name.trim() || actor.email : 'Không rõ',
+    actor: actor ? actor.name.trim() || actor.email || actor.phone || 'Không rõ' : 'Không rõ',
     changedAt: new Date(payload.changedAt),
   });
   try {

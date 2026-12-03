@@ -18,7 +18,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { fetchMe, ME_QUERY_KEY } from '@/lib/auth/api';
+import { accountLabel, fetchMe, ME_QUERY_KEY } from '@/lib/auth/api';
 import { LOGIN_PATH, withReturnTo } from '@/lib/auth/return-to';
 import { useSignOut } from '@/lib/auth/use-sign-out';
 import { fetchMemberships, MEMBERSHIPS_QUERY_KEY } from '@/lib/organizer/api';
@@ -68,14 +68,14 @@ export function AccountMenu() {
           variant="ghost"
           size="sm"
           className="max-w-[60vw] min-w-0 shrink font-medium [&>span]:min-w-0"
-          aria-label={`Tài khoản: ${me.data.email}`}
+          aria-label={`Tài khoản: ${accountLabel(me.data)}`}
         >
           <CircleUserRound aria-hidden="true" />
-          <span className="truncate">{me.data.email}</span>
+          <span className="truncate">{accountLabel(me.data)}</span>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuLabel className="break-all">{me.data.email}</DropdownMenuLabel>
+        <DropdownMenuLabel className="break-all">{accountLabel(me.data)}</DropdownMenuLabel>
         <DropdownMenuSeparator />
         {firstOrganization ? (
           <DropdownMenuItem asChild>

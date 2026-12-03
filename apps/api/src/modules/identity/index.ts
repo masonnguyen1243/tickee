@@ -1,4 +1,14 @@
 // Mô-đun `identity`: API công khai cho mô-đun khác chỉ xuất từ file này (AD-10).
+export {
+  createAccount,
+  findAccountByIdentifier,
+  isBuyerRow,
+  setPassword,
+  verifyPassword,
+  type CreateAccountInput,
+} from './accounts.js';
+export type { Auth } from './auth.js';
+export { INTERNAL_EMAIL_DOMAIN, newInternalEmail, realEmailOf } from './internal-email.js';
 export { ConsentExempt } from './consent.guard.js';
 export { IdentityJanitorModule } from './identity-janitor.js';
 export { IdentityModule } from './identity.module.js';

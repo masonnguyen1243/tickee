@@ -19,7 +19,7 @@ import { EMAIL_TRANSPORT } from '../../src/platform/email/index.js';
 import { BOSS, childJobId, fanOut } from '../../src/platform/jobs/index.js';
 import { WorkerModule } from '../../src/worker.module.js';
 import { workerConfig, uniquePhone } from '../helpers.js';
-import { createHarness, FakeEmailTransport, reauthToken, signUp, type Harness } from '../identity/harness.js';
+import { createHarness, FakeEmailTransport, reauthToken, signUp, type Harness, signUpPhoneOnly } from '../identity/harness.js';
 
 /*
  * Job `organizer.notify-ownership-transferred` (Story 2.14): sau khi Owner chuyển quyền cho một Admin, worker gửi email
@@ -147,6 +147,24 @@ describe('ownershipTransferRecipients (job gốc) và sendOwnershipTransferredEm
   it('người nhận không còn tài khoản → job con skipped', async () => {
     expect(await sendOwnershipTransferredEmail(notifier(), payload(), randomUUID())).toBe('skipped');
     expect(email.sent).toEqual([]);
+  });
+
+  it('người nhận không email: job con skipped (kết thúc, không retry); tên Owner không email thay cho email trong thư người khác', async () => {
+    const phoneOnly = await signUpPhoneOnly(h);
+    await h.db.orm.execute(
+      sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${phoneOnly.userId}, ${Role.ADMIN})`,
+    );
+    await applyTransfer();
+    expect(await ownershipTransferRecipients(h.db, payload())).toContain(phoneOnly.userId);
+    expect(await sendOwnershipTransferredEmail(notifier(), payload(), phoneOnly.userId)).toBe('skipped');
+    expect(email.sent).toEqual([]);
+    expect(await notifyAll(payload())).toBe(3);
+
+    // Owner mới là tài khoản không email: thư của người khác ghi tên (có tên), không ghi địa chỉ nội bộ.
+    const newOwnerEmail = new FakeEmailTransport();
+    await sendOwnershipTransferredEmail({ db: h.db, email: newOwnerEmail }, payload({ newOwnerUserId: phoneOnly.userId }), previous.userId);
+    expect(newOwnerEmail.sent[0]?.text).toContain('Người Dùng Test');
+    expect(`${newOwnerEmail.sent[0]?.text}${newOwnerEmail.sent[0]?.html}`).not.toContain('no-email.tickee.invalid');
   });
 
   it('SMTP lỗi → job con ném lỗi (pg-boss retry), lỗi chỉ có tên lớp, không chứa địa chỉ email', async () => {

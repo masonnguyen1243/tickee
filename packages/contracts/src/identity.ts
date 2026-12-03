@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ContactPhone } from './organizer/organization.js';
 
 /** Thông số OTP email dùng chung web và api (AD-19). */
 export const OTP_LENGTH = 6;
@@ -27,10 +28,63 @@ export type VerifyOtpRequest = z.input<typeof VerifyOtpRequest>;
 export const VerifyOtpResponse = z.object({ consentRequired: z.boolean() });
 export type VerifyOtpResponse = z.infer<typeof VerifyOtpResponse>;
 
+// ---------------------------------------------------------------------------------------------------------------
+// Mật khẩu và đăng nhập bằng mật khẩu
+// ---------------------------------------------------------------------------------------------------------------
+
+export const PASSWORD_MIN = 8;
+export const PASSWORD_MAX = 128;
+/** Thông báo hiện cho người dùng khi mật khẩu mới không đạt quy tắc. */
+export const PASSWORD_RULE_MESSAGE = `Mật khẩu từ ${PASSWORD_MIN} đến ${PASSWORD_MAX} ký tự, có ít nhất một chữ in hoa và một ký tự đặc biệt.`;
+
+/**
+ * Quy tắc mật khẩu MỚI (đăng ký, đặt lại, đổi): 8 đến 128 ký tự, ít nhất một chữ in hoa và một ký tự đặc biệt (không
+ * phải chữ, số hay khoảng trắng). Đăng nhập và xác nhận lại KHÔNG áp quy tắc này lên mật khẩu nhập vào.
+ */
+export const Password = z
+  .string()
+  .min(PASSWORD_MIN, PASSWORD_RULE_MESSAGE)
+  .max(PASSWORD_MAX, PASSWORD_RULE_MESSAGE)
+  .regex(/\p{Lu}/u, PASSWORD_RULE_MESSAGE)
+  .regex(/[^\p{L}\p{N}\s]/u, PASSWORD_RULE_MESSAGE);
+
+/** `POST /v1/identity/sign-in` — `identifier` là số điện thoại hoặc email. Mật khẩu không bị cắt hay chuẩn hóa. */
+export const SignInRequest = z.object({
+  identifier: z.string().min(1).max(254),
+  password: z.string().min(1).max(PASSWORD_MAX),
+});
+export type SignInRequest = z.input<typeof SignInRequest>;
+
+export const SignInResponse = z.object({ consentRequired: z.boolean() });
+export type SignInResponse = z.infer<typeof SignInResponse>;
+
+/**
+ * Phân loại `identifier`: có `@` thì là email (chuẩn hóa như `EmailAddress`), không thì là số điện thoại (chuẩn hóa
+ * như `ContactPhone`). Không hợp lệ → `null`.
+ */
+export function parseSignInIdentifier(
+  raw: string,
+): { kind: 'email'; value: string } | { kind: 'phone'; value: string } | null {
+  if (raw.includes('@')) {
+    const email = EmailAddress.safeParse(raw);
+    return email.success ? { kind: 'email', value: email.data } : null;
+  }
+  const phone = ContactPhone.safeParse(raw);
+  return phone.success ? { kind: 'phone', value: phone.data } : null;
+}
+
+/** `details` của lỗi `SIGN_IN_LOCKED`. */
+export const SignInLockedDetails = z.object({ retryAfterSeconds: z.number().int().positive() });
+export type SignInLockedDetails = z.infer<typeof SignInLockedDetails>;
+
 /** `GET /v1/identity/me`, cũng là kết quả của `POST /v1/identity/consent`. */
 export const Me = z.object({
   id: z.uuid(),
-  email: z.email(),
+  /** `null` với tài khoản đăng ký không có email. */
+  email: z.email().nullable(),
+  /** Số điện thoại đăng nhập (10 số, bắt đầu `0`); `null` với tài khoản cũ chưa có số. */
+  phone: z.string().nullable(),
+  name: z.string(),
   /** Thời điểm đồng ý NĐ 13 (ISO 8601); `null` = chưa đồng ý. */
   consentedAt: z.iso.datetime().nullable(),
 });

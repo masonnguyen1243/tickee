@@ -27,6 +27,10 @@ export const verifyOtp = (body: VerifyOtpRequest) =>
 
 export const fetchMe = (signal?: AbortSignal) => apiRequest('/identity/me', { schema: Me, init: { signal } });
 
+/** Tên gọi tài khoản để hiện cho người dùng: email, không có thì số điện thoại, không có nữa thì tên. */
+export const accountLabel = (me: Pick<Me, 'email' | 'phone' | 'name'>): string =>
+  me.email ?? me.phone ?? (me.name.trim() || 'tài khoản của bạn');
+
 export const giveConsent = () => apiRequest('/identity/consent', { schema: Me, init: { method: 'POST' } });
 
 /** 204 No Content. Session đã hết (401) cũng coi như đã đăng xuất. */

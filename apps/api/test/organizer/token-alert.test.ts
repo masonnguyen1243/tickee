@@ -41,7 +41,7 @@ import { BOSS } from '../../src/platform/jobs/index.js';
 import { REALTIME_CHANNEL } from '../../src/platform/realtime/index.js';
 import { WorkerModule } from '../../src/worker.module.js';
 import { apiConfig, databaseUrl, TEST_WEB_ORIGIN, workerConfig, uniquePhone } from '../helpers.js';
-import { createHarness, FakeEmailTransport, signUp, type Harness } from '../identity/harness.js';
+import { createHarness, FakeEmailTransport, signUp, type Harness, signUpPhoneOnly } from '../identity/harness.js';
 import { linkPayoutAccount, resetPaymentService, type Org, type User } from '../ordering/order-fixtures.js';
 import { fakeAccount, startTingeeFake, TOKEN_BALANCE_PATH, type TingeeFake } from '../tingee-fake/server.js';
 
@@ -699,6 +699,22 @@ describe('email cảnh báo Token', () => {
     await setThreshold(org, null);
     expect(await sendTokenAlertEmail(notifierFor(email), second)).toBe('skipped');
     expect(email.sent).toHaveLength(1);
+  });
+
+  it('Owner không email: job con skipped (kết thúc, không retry), không gửi gì', async () => {
+    const org = await newOrg();
+    await setThreshold(org, 500);
+    setAvailable(300);
+    await overviewOf(org, org.owner.cookie);
+    const [job] = await emailJobsOf(org.orgId);
+    const payload = TokenAlertEmailPayload.parse(job!.data);
+    const phoneOnly = await signUpPhoneOnly(h);
+    await h.db.orm.execute(
+      sql`UPDATE members SET user_id = ${phoneOnly.userId} WHERE organization_id = ${org.orgId} AND role = 'owner'`,
+    );
+    const email = new FakeEmailTransport();
+    expect(await sendTokenAlertEmail(notifierFor(email), payload)).toBe('skipped');
+    expect(email.sent).toEqual([]);
   });
 
   it('cấu hình queue: có retry (backoff) và dead-letter', async () => {

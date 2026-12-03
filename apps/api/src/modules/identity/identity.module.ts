@@ -15,6 +15,7 @@ import { OtpRateLimiter } from './otp-rate-limit.js';
 import { PlatformAdminGuard } from './platform-admin.guard.js';
 import { ReauthController } from './reauth.controller.js';
 import { ReauthService } from './reauth.service.js';
+import { SignInRateLimiter } from './sign-in-rate-limit.js';
 import { SessionGuard } from './session.guard.js';
 import { SignInOtpStore } from './sign-in-otp-store.js';
 
@@ -83,6 +84,7 @@ export class IdentityModule {
       providers: [
         { provide: IDENTITY_CONFIG, useValue: config },
         OtpRateLimiter,
+        SignInRateLimiter,
         SignInOtpStore,
         IdentityService,
         ReauthService,

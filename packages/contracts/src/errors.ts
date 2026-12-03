@@ -19,6 +19,14 @@ export const ErrorCode = {
   OTP_ATTEMPTS_EXCEEDED: 'OTP_ATTEMPTS_EXCEEDED',
   /** Email nhập sai mã quá nhiều lần trong 24 giờ: khóa cả gửi lẫn xác minh; `details.retryAfterSeconds`. */
   OTP_LOCKED: 'OTP_LOCKED',
+  /** Đăng nhập thất bại (không có tài khoản, không có mật khẩu hoặc sai mật khẩu: cùng một mã và một thông báo). */
+  INVALID_CREDENTIALS: 'INVALID_CREDENTIALS',
+  /** Đăng nhập sai quá nhiều lần (theo `identifier` hoặc theo IP); `details.retryAfterSeconds`. */
+  SIGN_IN_LOCKED: 'SIGN_IN_LOCKED',
+  /** Số điện thoại đã là số đăng nhập của tài khoản khác. */
+  PHONE_IN_USE: 'PHONE_IN_USE',
+  /** Email đã thuộc tài khoản khác. */
+  EMAIL_IN_USE: 'EMAIL_IN_USE',
   /**
    * Người gọi không là thành viên BTC trong đường dẫn. Trả cả khi BTC không tồn tại hoặc `orgId` sai dạng,
    * để không lộ BTC nào có thật. Route CTV (`/v1/checkin/events/:eventId/…`, Story 5.2): người gọi không phải Owner/Admin

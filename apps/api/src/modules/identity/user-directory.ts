@@ -1,11 +1,17 @@
 import { and, eq, inArray, ne } from 'drizzle-orm';
 import type { DbExecutor } from '../../platform/db/index.js';
+import { realEmailOf } from './internal-email.js';
 import { users } from './schema.js';
 
-/** Email và tên hiển thị của một tài khoản (đọc cho mô-đun khác, vd. danh sách thành viên BTC). */
+/**
+ * Email, số điện thoại và tên hiển thị của một tài khoản (đọc cho mô-đun khác, vd. danh sách thành viên BTC).
+ * `email` là email THẬT: tài khoản đăng ký không email có `null` (không bao giờ là địa chỉ nội bộ), và nơi gửi thư bỏ qua
+ * người nhận như vậy.
+ */
 export interface UserContact {
-  email: string;
-  /** Rỗng với tài khoản đăng nhập OTP. */
+  email: string | null;
+  phone: string | null;
+  /** Có thể rỗng với tài khoản cũ đăng nhập bằng mã email. */
   name: string;
 }
 
@@ -44,14 +50,14 @@ export async function findOrCreateUserByEmail(db: DbExecutor, email: string): Pr
   return raced;
 }
 
-/** Email và tên của các tài khoản theo id; id không tồn tại thì không có trong kết quả. */
+/** Email thật, số điện thoại và tên của các tài khoản theo id; id không tồn tại thì không có trong kết quả. */
 export async function userContacts(db: DbExecutor, ids: readonly string[]): Promise<Map<string, UserContact>> {
   if (ids.length === 0) return new Map();
   const rows = await db
-    .select({ id: users.id, email: users.email, name: users.name })
+    .select({ id: users.id, email: users.email, phone: users.phone, name: users.name })
     .from(users)
     .where(inArray(users.id, [...ids]));
-  return new Map(rows.map((r) => [r.id, { email: r.email, name: r.name }]));
+  return new Map(rows.map((r) => [r.id, { email: realEmailOf(r.email), phone: r.phone, name: r.name }]));
 }
 
 /**

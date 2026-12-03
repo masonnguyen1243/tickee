@@ -2,6 +2,8 @@ import { Body, Controller, Get, HttpCode, Inject, Post, Req, Res } from '@nestjs
 import { AllowAnonymous } from '@thallesp/nestjs-better-auth';
 import {
   SendOtpRequest,
+  SignInRequest,
+  type SignInResponse,
   VerifyOtpRequest,
   type Me,
   type SendOtpResponse,
@@ -40,6 +42,26 @@ export class IdentityController {
   ): Promise<VerifyOtpResponse> {
     const { email, otp } = parseRequest(VerifyOtpRequest, body);
     const { consentRequired, headers } = await this.identity.signInWithCode(email, otp, fromNodeHeaders(req.headers));
+    forwardSetCookies(headers, res);
+    return { consentRequired };
+  }
+
+  /** Đăng nhập bằng số điện thoại hoặc email và mật khẩu; đúng thì set cookie session. */
+  @Post('sign-in')
+  @HttpCode(200)
+  @AllowAnonymous()
+  async signIn(
+    @Body() body: unknown,
+    @Req() req: RequestWithSession,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<SignInResponse> {
+    const { identifier, password } = parseRequest(SignInRequest, body);
+    const { consentRequired, headers } = await this.identity.signInWithPassword(
+      identifier,
+      password,
+      clientIp(req),
+      fromNodeHeaders(req.headers),
+    );
     forwardSetCookies(headers, res);
     return { consentRequired };
   }

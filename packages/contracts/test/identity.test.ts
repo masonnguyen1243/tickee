@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import * as identity from '../src/identity.js';
-import { Me, SendOtpRequest, VerifyOtpRequest } from '../src/identity.js';
+import {
+  Me,
+  PASSWORD_MAX,
+  PASSWORD_MIN,
+  Password,
+  SendOtpRequest,
+  VerifyOtpRequest,
+  parseSignInIdentifier,
+} from '../src/identity.js';
 import { ErrorCode } from '../src/errors.js';
 
 describe('schema identity', () => {
@@ -23,10 +31,15 @@ describe('schema identity', () => {
   });
 
   it('Me: consentedAt là ISO 8601 hoặc null', () => {
-    const base = { id: '019a3b2c-1234-7abc-8def-0123456789ab', email: 'a@b.vn' };
+    const base = { id: '019a3b2c-1234-7abc-8def-0123456789ab', email: 'a@b.vn', phone: null, name: '' };
     expect(Me.safeParse({ ...base, consentedAt: null }).success).toBe(true);
     expect(Me.safeParse({ ...base, consentedAt: '2026-10-29T01:02:03.456Z' }).success).toBe(true);
     expect(Me.safeParse({ ...base, consentedAt: 'hôm qua' }).success).toBe(false);
+  });
+
+  it('Me: tài khoản không email có email null', () => {
+    const base = { id: '019a3b2c-1234-7abc-8def-0123456789ab', phone: '0912345678', name: 'An', consentedAt: null };
+    expect(Me.safeParse({ ...base, email: null }).success).toBe(true);
   });
 });
 
@@ -53,5 +66,41 @@ describe('xác nhận lại (Story 2.13)', () => {
     const grant = { reauthToken: 'abc', expiresAt: '2026-11-08T03:09:00.000Z' };
     expect(identity.ReauthGrant.parse(grant)).toEqual(grant);
     expect(identity.ReauthGrant.safeParse({ ...grant, reauthToken: '' }).success).toBe(false);
+  });
+});
+
+describe('Password', () => {
+  it.each(['Matkhau@123', 'Mật#khẩuĐ1', 'A!aaaaaa'])('"%s" hợp lệ', (value) => {
+    expect(Password.safeParse(value).success).toBe(true);
+  });
+
+  it.each([
+    ['thiếu chữ in hoa', 'matkhau@123'],
+    ['thiếu ký tự đặc biệt', 'Matkhau1234'],
+    ['khoảng trắng không là ký tự đặc biệt', 'Mat khau 123'],
+    ['7 ký tự', 'Matk@12'],
+    ['129 ký tự', `A@${'a'.repeat(127)}`],
+  ])('%s bị từ chối', (_label, value) => {
+    expect(Password.safeParse(value).success).toBe(false);
+  });
+
+  it('128 ký tự vẫn hợp lệ', () => {
+    expect(Password.safeParse(`A@${'a'.repeat(126)}`).success).toBe(true);
+    expect(PASSWORD_MAX).toBe(128);
+    expect(PASSWORD_MIN).toBe(8);
+  });
+});
+
+describe('parseSignInIdentifier', () => {
+  it.each([
+    ['+84 912 345 678', { kind: 'phone', value: '0912345678' }],
+    ['0912.345.678', { kind: 'phone', value: '0912345678' }],
+    ['0912-345-678', { kind: 'phone', value: '0912345678' }],
+    [' A@B.vn ', { kind: 'email', value: 'a@b.vn' }],
+    ['abc', null],
+    ['a@', null],
+    ['12345', null],
+  ])('"%s"', (raw, expected) => {
+    expect(parseSignInIdentifier(raw)).toEqual(expected);
   });
 });

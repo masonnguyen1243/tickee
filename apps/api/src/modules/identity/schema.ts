@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { boolean, index, integer, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { createdAt, id, timestamptz } from '../../platform/db/index.js';
 
@@ -9,24 +10,34 @@ import { createdAt, id, timestamptz } from '../../platform/db/index.js';
 
 const updatedAt = () => timestamptz('updated_at').notNull().defaultNow();
 
-export const users = pgTable('users', {
-  id: id(),
-  /** Để rỗng với đăng nhập OTP (trước đây có thể lấy từ Google). */
-  name: text('name').notNull().default(''),
-  email: text('email').notNull().unique(),
-  emailVerified: boolean('email_verified').notNull().default(false),
-  image: text('image'),
-  /** Thời điểm đồng ý xử lý dữ liệu cá nhân (NĐ 13/2023); `null` = chưa đồng ý. */
-  consentedAt: timestamptz('consented_at'),
-  /**
-   * Cờ Quản trị Tingee (AD-26). Chỉ CLI `admin:grant`/`admin:revoke` (role `tickee_migrator`) đổi. DB chặn UPDATE cột
-   * này từ `tickee_app` (`UPDATE_PROTECTED_COLUMNS`); INSERT thì DB không chặn, chỉ dựa vào việc Better Auth không khai
-   * báo trường nên không nhận từ input (user mới luôn mang mặc định `false`).
-   */
-  platformAdmin: boolean('platform_admin').notNull().default(false),
-  createdAt: createdAt(),
-  updatedAt: updatedAt(),
-});
+export const users = pgTable(
+  'users',
+  {
+    id: id(),
+    /** Để rỗng với đăng nhập OTP (trước đây có thể lấy từ Google). */
+    name: text('name').notNull().default(''),
+    /**
+     * Email đăng nhập. Tài khoản không nhập email mang địa chỉ nội bộ `@no-email.tickee.invalid` (`internal-email.ts`):
+     * chỉ `realEmailOf` được dịch nó thành `null`, địa chỉ này không ra khỏi `identity`.
+     */
+    email: text('email').notNull().unique(),
+    /** Số điện thoại đăng nhập, chuẩn hóa như `ContactPhone` (10 số, bắt đầu `0`); duy nhất khi khác `null`. */
+    phone: text('phone'),
+    emailVerified: boolean('email_verified').notNull().default(false),
+    image: text('image'),
+    /** Thời điểm đồng ý xử lý dữ liệu cá nhân (NĐ 13/2023); `null` = chưa đồng ý. */
+    consentedAt: timestamptz('consented_at'),
+    /**
+     * Cờ Quản trị Tingee (AD-26). Chỉ CLI `admin:grant`/`admin:revoke` (role `tickee_migrator`) đổi. DB chặn UPDATE cột
+     * này từ `tickee_app` (`UPDATE_PROTECTED_COLUMNS`); INSERT thì DB không chặn, chỉ dựa vào việc Better Auth không khai
+     * báo trường nên không nhận từ input (user mới luôn mang mặc định `false`).
+     */
+    platformAdmin: boolean('platform_admin').notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex('users_phone_key').on(t.phone).where(sql`${t.phone} IS NOT NULL`)],
+);
 
 export const sessions = pgTable(
   'sessions',
@@ -60,7 +71,7 @@ export const accounts = pgTable(
     accessTokenExpiresAt: timestamptz('access_token_expires_at'),
     refreshTokenExpiresAt: timestamptz('refresh_token_expires_at'),
     scope: text('scope'),
-    /** Better Auth bắt buộc có cột này trong schema; Tickee không bật đăng nhập mật khẩu nên luôn `null`. */
+    /** Hash mật khẩu (hàm băm của Better Auth) ở dòng `provider_id = 'credential'`; `null` ở các dòng khác. */
     password: text('password'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -113,6 +124,25 @@ export const otpVerifyFailures = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index('otp_verify_failures_email_hmac_created_at_idx').on(t.emailHmac, t.createdAt)],
+);
+
+/**
+ * Lần đăng nhập bằng mật khẩu (mỗi dòng là một lượt thử còn trong cửa sổ 15 phút; đăng nhập đúng thì xóa các dòng của
+ * `identifier` đó). Quá `SIGN_IN_*_LIMIT` lượt thì `identifier` hoặc IP bị khóa. Chỉ lưu HMAC, không lưu số điện thoại,
+ * email hay IP dạng rõ.
+ */
+export const signInAttempts = pgTable(
+  'sign_in_attempts',
+  {
+    id: id(),
+    identifierHmac: text('identifier_hmac').notNull(),
+    ipHmac: text('ip_hmac').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('sign_in_attempts_identifier_hmac_created_at_idx').on(t.identifierHmac, t.createdAt),
+    index('sign_in_attempts_ip_hmac_created_at_idx').on(t.ipHmac, t.createdAt),
+  ],
 );
 
 /**
