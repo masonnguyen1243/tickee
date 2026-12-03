@@ -1,16 +1,23 @@
-import { CONSENT_PATH, DEFAULT_RETURN_TO, LOGIN_PATH, safeReturnTo } from '@tickee/contracts';
+import { CONSENT_PATH, DEFAULT_RETURN_TO, FORGOT_PASSWORD_PATH, LOGIN_PATH, safeReturnTo } from '@tickee/contracts';
 
 import { NOTICE_PARAM, type NoticeCode } from '@/lib/notices';
 
 // `safeReturnTo` dùng chung với api.
-export { CONSENT_PATH, DEFAULT_RETURN_TO, LOGIN_PATH, safeReturnTo } from '@tickee/contracts';
+export {
+  CONSENT_PATH,
+  DEFAULT_RETURN_TO,
+  FORGOT_PASSWORD_PATH,
+  LOGIN_PATH,
+  REGISTER_PATH,
+  safeReturnTo,
+} from '@tickee/contracts';
 
 const PROBE_ORIGIN = 'http://tickee.invalid';
 
 /** Các màn trong luồng tài khoản nhận `?returnTo=`. */
-export type FlowPath = typeof LOGIN_PATH | typeof CONSENT_PATH;
+export type FlowPath = typeof LOGIN_PATH | typeof CONSENT_PATH | typeof FORGOT_PASSWORD_PATH;
 
-/** `/dang-nhap?returnTo=…` hoặc `/dong-y?returnTo=…` (bỏ tham số khi đích là trang chủ). */
+/** `/dang-nhap?returnTo=…`, `/dong-y?returnTo=…` hoặc `/quen-mat-khau?returnTo=…` (bỏ tham số khi đích là trang chủ). */
 export function withReturnTo(path: FlowPath, returnTo: string): string {
   const target = safeReturnTo(returnTo);
   return target === DEFAULT_RETURN_TO ? path : `${path}?returnTo=${encodeURIComponent(target)}`;

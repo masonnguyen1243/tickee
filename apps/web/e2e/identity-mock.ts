@@ -21,9 +21,16 @@ export const apiError = (status: number, code: string, details: unknown = null):
 });
 
 export const unauthenticated = (): Reply => apiError(401, 'UNAUTHENTICATED');
-export const me = (consentedAt: string | null): Reply => ({
+export const PHONE = '0901234567';
+export const PASSWORD = 'Matkhau@123';
+
+/** `GET /identity/me`; `account` ghi đè email/số/tên (vd. tài khoản không email: `{ email: null }`). */
+export const me = (
+  consentedAt: string | null,
+  account: Partial<{ email: string | null; phone: string | null; name: string }> = {},
+): Reply => ({
   status: 200,
-  body: { id: USER_ID, email: EMAIL, consentedAt },
+  body: { id: USER_ID, email: EMAIL, phone: PHONE, name: 'CLB Cờ Vua Quận 3', consentedAt, ...account },
 });
 
 export type MockIdentityOptions = {
@@ -67,3 +74,10 @@ export async function mockIdentityApi(
   return calls;
 }
 
+
+/** Điền ô và gửi form ở `/dang-nhap` (API giả cần có `'POST /identity/sign-in'`). */
+export async function signInThroughForm(page: Page, identifier = PHONE, password = PASSWORD): Promise<void> {
+  await page.getByLabel('Số điện thoại hoặc email').fill(identifier);
+  await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+}

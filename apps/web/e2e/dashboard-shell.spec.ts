@@ -2,7 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 
 import { checkinEvent, mockCheckinApi } from './checkin-mock';
 import { expect, test } from './fixtures';
-import { apiError, EMAIL, me, mockIdentityApi, unauthenticated, USER_ID, type Handler } from './identity-mock';
+import { apiError, EMAIL, me, mockIdentityApi, signInThroughForm, unauthenticated, USER_ID, type Handler } from './identity-mock';
 import { mockOrganizerApi, organization, ORG_ID, OTHER_ORG_ID, statusNotice } from './organizer-mock';
 
 /*
@@ -654,8 +654,7 @@ test('tải lại BTC ở nền bị 401 → đăng nhập; đăng nhập OTP xo
   let signedIn = true;
   await mockIdentityApi(page, {
     'GET /identity/me': () => (signedIn ? me(CONSENTED) : unauthenticated()),
-    'POST /identity/otp': () => ({ status: 200, body: { resendAfterSeconds: 60 } }),
-    'POST /identity/otp/verify': () => {
+    'POST /identity/sign-in': () => {
       signedIn = true;
       return { status: 200, body: { consentRequired: false } };
     },
@@ -672,9 +671,7 @@ test('tải lại BTC ở nền bị 401 → đăng nhập; đăng nhập OTP xo
   await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
   await page.waitForURL(`**/dang-nhap?returnTo=${encodeURIComponent(base)}`);
 
-  await page.getByLabel('Email').fill(EMAIL);
-  await page.getByRole('button', { name: 'Gửi mã' }).click();
-  await page.getByRole('group', { name: 'Mã đăng nhập 6 số' }).locator('input').first().fill('123456');
+  await signInThroughForm(page);
   await page.waitForURL(`**${base}`);
   await expect(page.getByRole('navigation', { name: 'Điều hướng BTC' })).toBeVisible();
   await expect(page.getByRole('heading', { name: ORG_NAME })).toBeVisible();

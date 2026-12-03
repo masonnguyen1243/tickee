@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
-import { apiError, EMAIL, me, mockIdentityApi, unauthenticated, type Call, type Reply } from './identity-mock';
+import { apiError, EMAIL, me, mockIdentityApi, signInThroughForm, unauthenticated, type Call, type Reply } from './identity-mock';
 import { mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
 
 /*
@@ -36,8 +36,7 @@ test('chưa đăng nhập: tên BTC + "Đăng nhập để nhận" → đăng nh
   let isMember = false;
   await mockIdentityApi(page, {
     'GET /identity/me': () => (signedIn ? me(CONSENTED) : unauthenticated()),
-    'POST /identity/otp': () => ({ status: 200, body: { resendAfterSeconds: 60 } }),
-    'POST /identity/otp/verify': () => {
+    'POST /identity/sign-in': () => {
       signedIn = true;
       return { status: 200, body: { consentRequired: false } };
     },
@@ -64,9 +63,7 @@ test('chưa đăng nhập: tên BTC + "Đăng nhập để nhận" → đăng nh
   await page.waitForURL((url) => url.pathname === '/dang-nhap');
   expect(new URL(page.url()).search).toBe(`?returnTo=${encodeURIComponent('/loi-moi-btc')}`);
 
-  await page.getByLabel('Email').fill(EMAIL);
-  await page.getByRole('button', { name: 'Gửi mã' }).click();
-  await page.getByRole('group', { name: 'Mã đăng nhập 6 số' }).locator('input').first().fill('123456');
+  await signInThroughForm(page);
   await page.waitForURL((url) => url.pathname === '/loi-moi-btc');
   await expect(page.getByRole('heading', { name: INVITED_TITLE })).toBeVisible();
   await expect(page.getByText(`Bạn đang đăng nhập bằng ${EMAIL}.`)).toBeVisible();

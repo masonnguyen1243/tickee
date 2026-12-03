@@ -17,7 +17,7 @@ import {
   notAMember,
 } from './checkin-mock';
 import { expect, test } from './fixtures';
-import { apiError, EMAIL, me, mockIdentityApi, unauthenticated, type Call, type Reply } from './identity-mock';
+import { apiError, EMAIL, me, mockIdentityApi, signInThroughForm, unauthenticated, type Call, type Reply } from './identity-mock';
 import { setVisibility } from './live-mock';
 import { mockOrganizerApi } from './organizer-mock';
 
@@ -80,8 +80,7 @@ test('chưa đăng nhập: tên Sự kiện + tên BTC + "Nhận soát vé" → 
   let isChecker = false;
   await mockIdentityApi(page, {
     'GET /identity/me': () => (loggedIn ? me(CONSENTED) : unauthenticated()),
-    'POST /identity/otp': () => ({ status: 200, body: { resendAfterSeconds: 60 } }),
-    'POST /identity/otp/verify': () => {
+    'POST /identity/sign-in': () => {
       loggedIn = true;
       return { status: 200, body: { consentRequired: false } };
     },
@@ -111,9 +110,7 @@ test('chưa đăng nhập: tên Sự kiện + tên BTC + "Nhận soát vé" → 
   expect(new URL(page.url()).search).toBe(LOGIN_RETURN);
   const previewsBeforeLogin = callsTo(calls, '/checkin/invites/preview').length;
 
-  await page.getByLabel('Email').fill(EMAIL);
-  await page.getByRole('button', { name: 'Gửi mã' }).click();
-  await page.getByRole('group', { name: 'Mã đăng nhập 6 số' }).locator('input').first().fill('123456');
+  await signInThroughForm(page);
   await page.waitForURL((url) => url.pathname === INVITE_PATH);
   // Quay lại: thấy lại màn xem trước (tải lại với phiên mới), phải bấm "Nhận soát vé" lần nữa (không tự nhận).
   await expect(page.getByRole('heading', { name: INVITED_TITLE })).toBeVisible();

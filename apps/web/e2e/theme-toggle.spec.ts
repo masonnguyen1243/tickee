@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 
 import { expect, test, waitForHydration } from './fixtures';
-import { me, mockIdentityApi, USER_ID } from './identity-mock';
+import { me, mockIdentityApi } from './identity-mock';
 import { mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
 
 /*
@@ -248,10 +248,7 @@ test('320px, đã đăng nhập với email dài: header không cuộn ngang, n�
   const email = 'nguyen.thi.thanh.huong.ban.to.chuc@vidu-rat-dai.vn';
   await page.setViewportSize({ width: 320, height: 640 });
   await mockIdentityApi(page, {
-    'GET /identity/me': () => ({
-      status: 200,
-      body: { id: USER_ID, email, consentedAt: '2026-10-29T01:02:03.000Z' },
-    }),
+    'GET /identity/me': () => me('2026-10-29T01:02:03.000Z', { email }),
   });
   await mockOrganizerApi(page);
   await page.goto('/');

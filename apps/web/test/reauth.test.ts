@@ -3,10 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/lib/api/errors';
 import {
   currentReauthPrompt,
-  forgetEmailCode,
   isReauthRequired,
-  lastEmailCode,
-  rememberEmailCodeSent,
   settleReauthPrompt,
   subscribeReauthPrompt,
   withReauth,
@@ -14,7 +11,7 @@ import {
 } from '@/lib/auth/reauth';
 
 const reauthRequired = () =>
-  new ApiError('REAUTH_REQUIRED', 'Bạn cần xác nhận lại để tiếp tục.', { method: 'email_otp' }, 403);
+  new ApiError('REAUTH_REQUIRED', 'Bạn cần xác nhận lại để tiếp tục.', { method: 'password' }, 403);
 
 /** Chờ `withReauth` mở dialog (yêu cầu mới) rồi trả yêu cầu đó. */
 async function nextPrompt() {
@@ -118,15 +115,5 @@ describe('withReauth', () => {
     const secondPrompt = currentReauthPrompt()!;
     settleReauthPrompt(secondPrompt.id, 'tok-moi');
     await expect(second).resolves.toBe('hai');
-  });
-});
-
-describe('mã email gần nhất (giữ qua các lần mở dialog)', () => {
-  it('gửi mã → mốc gửi lại và hạn 5 phút, còn dùng được; dùng/hết hiệu lực → không dùng được nhưng giữ mốc gửi lại', () => {
-    const sent = rememberEmailCodeSent(60, 1_000_000);
-    expect(sent).toEqual({ resendAt: 1_060_000, expiresAt: 1_300_000, usable: true });
-    expect(lastEmailCode()).toBe(sent);
-    forgetEmailCode();
-    expect(lastEmailCode()).toEqual({ resendAt: 1_060_000, expiresAt: 1_300_000, usable: false });
   });
 });

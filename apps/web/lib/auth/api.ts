@@ -1,13 +1,14 @@
 import {
   ErrorCode,
   Me,
-  OtpInvalidDetails,
-  OtpLockedDetails,
-  OtpRateLimitedDetails,
-  SendOtpResponse,
-  VerifyOtpResponse,
-  type SendOtpRequest,
-  type VerifyOtpRequest,
+  PasswordResetResponse,
+  RegisterResponse,
+  SignInResponse,
+  type ChangePasswordRequest,
+  type PasswordResetConfirmRequest,
+  type PasswordResetRequest,
+  type RegisterRequest,
+  type SignInRequest,
 } from '@tickee/contracts';
 import { z } from 'zod';
 
@@ -19,11 +20,25 @@ export const ME_QUERY_KEY = ['identity', 'me'] as const;
 
 const json = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) });
 
-export const sendOtp = (body: SendOtpRequest) =>
-  apiRequest('/identity/otp', { schema: SendOtpResponse, init: json(body) });
+/** Đăng nhập bằng số điện thoại hoặc email + mật khẩu; thành công thì api set cookie phiên. */
+export const signIn = (body: SignInRequest) =>
+  apiRequest('/identity/sign-in', { schema: SignInResponse, init: json(body) });
 
-export const verifyOtp = (body: VerifyOtpRequest) =>
-  apiRequest('/identity/otp/verify', { schema: VerifyOtpResponse, init: json(body) });
+/** Đăng ký: tạo tài khoản, BTC và merchant con trong một bước; thành công thì api set cookie phiên. */
+export const register = (body: RegisterRequest) =>
+  apiRequest('/identity/register', { schema: RegisterResponse, init: json(body) });
+
+/** Xin mã đặt lại mật khẩu: luôn 200 dù email có tài khoản hay không. */
+export const requestPasswordReset = (body: PasswordResetRequest) =>
+  apiRequest('/identity/password-reset', { schema: PasswordResetResponse, init: json(body) });
+
+/** 204: đặt mật khẩu mới bằng mã; api hủy mọi phiên, không tự đăng nhập. */
+export const confirmPasswordReset = (body: PasswordResetConfirmRequest) =>
+  apiRequest('/identity/password-reset/confirm', { schema: z.undefined(), init: json(body) });
+
+/** 204: đổi mật khẩu khi đã đăng nhập; api hủy các phiên khác. */
+export const changePassword = (body: ChangePasswordRequest) =>
+  apiRequest('/identity/password', { schema: z.undefined(), init: json(body) });
 
 export const fetchMe = (signal?: AbortSignal) => apiRequest('/identity/me', { schema: Me, init: { signal } });
 
@@ -44,23 +59,4 @@ export async function signOut(): Promise<void> {
 
 export function hasErrorCode(error: unknown, code: ErrorCode): error is ApiError {
   return error instanceof ApiError && error.code === code;
-}
-
-/** Số phút chờ trước khi gửi lại mã: làm tròn lên, tối thiểu 1. */
-export function retryAfterMinutes(error: ApiError): number {
-  const parsed = OtpRateLimitedDetails.safeParse(error.details);
-  const seconds = parsed.success ? parsed.data.retryAfterSeconds : 60;
-  return Math.max(1, Math.ceil(seconds / 60));
-}
-
-/** Số giờ chờ khi email bị khóa vì nhập sai quá nhiều lần: làm tròn lên, tối thiểu 1. */
-export function retryAfterHours(error: ApiError): number {
-  const parsed = OtpLockedDetails.safeParse(error.details);
-  const seconds = parsed.success ? parsed.data.retryAfterSeconds : 3600;
-  return Math.max(1, Math.ceil(seconds / 3600));
-}
-
-export function remainingAttempts(error: ApiError): number | null {
-  const parsed = OtpInvalidDetails.safeParse(error.details);
-  return parsed.success ? parsed.data.remainingAttempts : null;
 }

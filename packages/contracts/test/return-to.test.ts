@@ -43,6 +43,13 @@ describe('safeReturnTo — chỉ nhận đường dẫn nội bộ', () => {
     expect(safeReturnTo('/su-kien/../dang-nhap')).toBe('/');
   });
 
+  it.each(['/dang-ky', '/dang-ky?x=1', '/dang-ky/', '/quen-mat-khau', '/quen-mat-khau#a'])(
+    'màn đăng ký và quên mật khẩu không làm đích quay về: %j → /',
+    (raw) => {
+      expect(safeReturnTo(raw)).toBe('/');
+    },
+  );
+
   it('giữ nguyên đường dẫn có hash và query', () => {
     expect(safeReturnTo('/su-kien/giai-dau#ve?hang=vip')).toBe('/su-kien/giai-dau#ve?hang=vip');
   });

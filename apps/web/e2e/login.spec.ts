@@ -1,212 +1,178 @@
 import type { Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
-import { apiError, EMAIL, me, mockIdentityApi, unauthenticated, WEB_ORIGIN, type Call, type Reply } from './identity-mock';
+import {
+  apiError,
+  EMAIL,
+  me,
+  mockIdentityApi,
+  PASSWORD,
+  PHONE,
+  unauthenticated,
+  WEB_ORIGIN,
+  type Call,
+} from './identity-mock';
 import { mockOrganizerApi, ORG_ID } from './organizer-mock';
 
-/* Màn đăng nhập OTP và đồng ý NĐ 13 với API giả bằng `page.route` (xem `identity-mock.ts`). */
+/* Màn đăng nhập bằng mật khẩu và đồng ý NĐ 13 với API giả bằng `page.route` (xem `identity-mock.ts`). */
 
-const otpSent = (): Reply => ({ status: 200, body: { resendAfterSeconds: 60 } });
+const RETURN_TO = '/su-kien/a?x=1';
+const signInCalls = (calls: Call[]) => calls.filter((c) => c.path === '/identity/sign-in');
+const ok = () => ({ status: 200, body: { consentRequired: false } });
 
-const otpBoxes = (page: Page) => page.getByRole('group', { name: 'Mã đăng nhập 6 số' }).locator('input');
-
-async function requestCode(page: Page, returnTo = '/su-kien/a?x=1'): Promise<void> {
+async function openLogin(page: Page, returnTo = RETURN_TO): Promise<void> {
   await page.goto(`/dang-nhap?returnTo=${encodeURIComponent(returnTo)}`);
-  await page.getByLabel('Email').fill(EMAIL);
-  await page.getByRole('button', { name: 'Gửi mã' }).click();
-  await expect(page.getByText(`Mã đã gửi tới ${EMAIL}`)).toBeVisible();
 }
 
-/** Dán như người dùng bấm Dán: sự kiện `paste` có clipboardData vào ô đầu. */
-async function pasteCode(page: Page, code: string): Promise<void> {
-  await otpBoxes(page).first().evaluate((input, text) => {
-    const data = new DataTransfer();
-    data.setData('text/plain', text);
-    input.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
-  }, code);
+async function fillAndSubmit(page: Page, identifier = PHONE, password = PASSWORD): Promise<void> {
+  await page.getByLabel('Số điện thoại hoặc email').fill(identifier);
+  await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
 }
 
-const verifyCalls = (calls: Call[]) => calls.filter((c) => c.path === '/identity/otp/verify');
-
-test('trang đăng nhập chỉ có email OTP: không có nút hay chữ "Google"', async ({ page }) => {
+test('trang đăng nhập: ô số điện thoại hoặc email + mật khẩu, link Quên mật khẩu và Đăng ký, không còn ô mã 6 số', async ({
+  page,
+}) => {
   await mockIdentityApi(page);
-  await page.goto('/dang-nhap');
-  await expect(page.getByLabel('Email')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Gửi mã' })).toBeVisible();
+  await openLogin(page);
+  const identifier = page.getByLabel('Số điện thoại hoặc email');
+  await expect(identifier).toHaveAttribute('autocomplete', 'username');
+  const password = page.getByLabel('Mật khẩu', { exact: true });
+  await expect(password).toHaveAttribute('autocomplete', 'current-password');
+  await expect(password).toHaveAttribute('type', 'password');
+  await expect(page.getByRole('link', { name: 'Quên mật khẩu' })).toHaveAttribute(
+    'href',
+    `/quen-mat-khau?returnTo=${encodeURIComponent(RETURN_TO)}`,
+  );
+  await expect(page.getByRole('link', { name: 'Đăng ký' })).toHaveAttribute('href', '/dang-ky');
+  await expect(page.getByRole('group', { name: /Mã đăng nhập/ })).toHaveCount(0);
+  await expect(page.locator('[data-slot="otp-input"]')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Gửi mã' })).toHaveCount(0);
   await expect(page.locator('body')).not.toContainText(/google/i);
-  await expect(page.getByText('hoặc', { exact: true })).toHaveCount(0);
-  // Kể cả khi còn `?error=` cũ của luồng Google: không banner lỗi nào.
-  await page.goto('/dang-nhap?error=start_failed');
-  await expect(page.locator('[data-slot="status-banner"]')).toHaveCount(0);
-  await expect(page.locator('body')).not.toContainText(/google/i);
+  await expect(page.locator('body')).not.toContainText(/tingee/i);
 });
 
-test('ô mã: one-time-code, numeric; dán mã điền đủ 6 ô và tự gửi; xong về đúng returnTo', async ({ page }) => {
-  const calls = await mockIdentityApi(page, {
-    'POST /identity/otp': otpSent,
-    'POST /identity/otp/verify': () => ({ status: 200, body: { consentRequired: false } }),
-  });
-  await requestCode(page);
-  expect(calls.find((c) => c.path === '/identity/otp')?.body).toEqual({ email: EMAIL });
+test('nút hiện/ẩn mật khẩu có tên truy cập và đổi kiểu ô', async ({ page }) => {
+  await mockIdentityApi(page);
+  await openLogin(page);
+  const password = page.getByLabel('Mật khẩu', { exact: true });
+  await password.fill(PASSWORD);
+  await page.getByRole('button', { name: 'Hiện mật khẩu' }).click();
+  await expect(password).toHaveAttribute('type', 'text');
+  await page.getByRole('button', { name: 'Ẩn mật khẩu' }).click();
+  await expect(password).toHaveAttribute('type', 'password');
+});
 
-  const boxes = otpBoxes(page);
-  await expect(boxes).toHaveCount(6);
-  await expect(boxes.first()).toHaveAttribute('autocomplete', 'one-time-code');
-  for (const box of await boxes.all()) await expect(box).toHaveAttribute('inputmode', 'numeric');
-  await expect(page.getByText(/Gửi lại mã sau \d+ giây/)).toBeVisible();
-
-  await pasteCode(page, '12 34 56');
-  await expect(boxes.nth(5)).toHaveValue('6');
+test('đăng nhập đúng bằng số điện thoại: gửi số đã chuẩn hóa, về đúng returnTo; Enter gửi form', async ({ page }) => {
+  const calls = await mockIdentityApi(page, { 'POST /identity/sign-in': ok });
+  await openLogin(page);
+  await page.getByLabel('Số điện thoại hoặc email').fill('+84 901 234 567');
+  await page.getByLabel('Mật khẩu', { exact: true }).fill(PASSWORD);
+  await page.keyboard.press('Enter');
   await page.waitForURL('**/su-kien/a?x=1');
-  expect(verifyCalls(calls).map((c) => c.body)).toEqual([{ email: EMAIL, otp: '123456' }]);
+  expect(signInCalls(calls).map((c) => c.body)).toEqual([{ identifier: PHONE, password: PASSWORD }]);
 });
 
-test('trình duyệt tự điền mã vào ô đầu → điền đủ 6 ô và tự gửi', async ({ page }) => {
-  const calls = await mockIdentityApi(page, {
-    'POST /identity/otp': otpSent,
-    'POST /identity/otp/verify': () => ({ status: 200, body: { consentRequired: false } }),
-  });
-  await requestCode(page, '/');
-  await otpBoxes(page).first().fill('654321');
-  await expect.poll(() => verifyCalls(calls).map((c) => c.body)).toEqual([{ email: EMAIL, otp: '654321' }]);
+test('đăng nhập bằng email: gửi email chuẩn hóa (chữ thường)', async ({ page }) => {
+  const calls = await mockIdentityApi(page, { 'POST /identity/sign-in': ok });
+  await openLogin(page, '/');
+  await fillAndSubmit(page, ' An.Nguyen@Vidu.vn ');
   await page.waitForURL(`${WEB_ORIGIN}/`);
+  expect(signInCalls(calls).map((c) => c.body)).toEqual([{ identifier: EMAIL, password: PASSWORD }]);
 });
 
-test('Backspace ở ô trống lùi về ô trước và xóa số ở đó', async ({ page }) => {
-  const calls = await mockIdentityApi(page, { 'POST /identity/otp': otpSent });
-  await requestCode(page);
-  const boxes = otpBoxes(page);
-  await boxes.first().click();
-  await page.keyboard.type('123');
-  await expect(boxes.nth(3)).toBeFocused();
+test('thiếu ô hoặc sai dạng: báo tại ô, không gọi api', async ({ page }) => {
+  const calls = await mockIdentityApi(page, { 'POST /identity/sign-in': ok });
+  await openLogin(page);
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+  await expect(page.getByText('Nhập số điện thoại hoặc email.')).toBeVisible();
+  await expect(page.getByLabel('Số điện thoại hoặc email')).toHaveAttribute('aria-invalid', 'true');
 
-  await page.keyboard.press('Backspace');
-  await expect(boxes.nth(2)).toBeFocused();
-  await page.keyboard.press('Backspace');
-  await expect(boxes.nth(1)).toBeFocused();
+  await page.getByLabel('Số điện thoại hoặc email').fill('abc');
+  await page.getByLabel('Mật khẩu', { exact: true }).fill(PASSWORD);
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+  await expect(page.getByText('Số điện thoại hoặc email chưa đúng định dạng.')).toBeVisible();
 
-  const values = await boxes.evaluateAll((inputs) => inputs.map((i) => (i as HTMLInputElement).value));
-  expect(values).toEqual(['1', '', '', '', '', '']);
-  expect(verifyCalls(calls)).toHaveLength(0);
+  await page.getByLabel('Số điện thoại hoặc email').fill(PHONE);
+  await page.getByLabel('Mật khẩu', { exact: true }).fill('');
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+  await expect(page.getByText('Nhập mật khẩu.')).toBeVisible();
+  expect(signInCalls(calls)).toHaveLength(0);
 });
 
-test('gõ đè lên ô đã có số: chỉ giữ số mới, các ô khác không đổi', async ({ page }) => {
-  await mockIdentityApi(page, { 'POST /identity/otp': otpSent });
-  await requestCode(page);
-  const boxes = otpBoxes(page);
-  await boxes.first().click();
-  await page.keyboard.type('123');
-  await boxes.first().click();
-  await page.keyboard.press('End');
-  await page.keyboard.type('9');
-  const values = await boxes.evaluateAll((inputs) => inputs.map((i) => (i as HTMLInputElement).value));
-  expect(values).toEqual(['9', '2', '3', '', '', '']);
-});
-
-test('mã sai: "Mã chưa đúng, còn N lần", lỗi gắn vào ô bằng aria-describedby', async ({ page }) => {
-  await mockIdentityApi(page, {
-    'POST /identity/otp': otpSent,
-    'POST /identity/otp/verify': () => apiError(400, 'OTP_INVALID', { remainingAttempts: 4 }),
-  });
-  await requestCode(page);
-  const boxes = otpBoxes(page);
-  for (const [i, d] of [...'111111'].entries()) await boxes.nth(i).fill(d);
-
-  const error = page.getByText('Mã chưa đúng, còn 4 lần');
-  await expect(error).toBeVisible();
-  const describedBy = await boxes.first().getAttribute('aria-describedby');
+test('INVALID_CREDENTIALS: một thông báo chung, ô mật khẩu được xóa, dữ liệu đã nhập giữ nguyên', async ({ page }) => {
+  await mockIdentityApi(page, { 'POST /identity/sign-in': () => apiError(401, 'INVALID_CREDENTIALS') });
+  await openLogin(page);
+  await fillAndSubmit(page);
+  const message = page.getByText('Số điện thoại, email hoặc mật khẩu chưa đúng.');
+  await expect(message).toBeVisible();
+  await expect(message).toHaveCount(1);
+  await expect(page.getByLabel('Mật khẩu', { exact: true })).toHaveValue('');
+  await expect(page.getByLabel('Số điện thoại hoặc email')).toHaveValue(PHONE);
+  // Lỗi gắn vào cả hai ô bằng aria-describedby.
+  const describedBy = await page.getByLabel('Mật khẩu', { exact: true }).getAttribute('aria-describedby');
   expect(describedBy).toBeTruthy();
-  await expect(page.locator(`[id="${describedBy}"]`)).toContainText('Mã chưa đúng, còn 4 lần');
-  await expect(boxes.first()).toHaveAttribute('aria-invalid', 'true');
-  // Ô được xóa trắng để nhập lại, focus về ô đầu.
-  await expect(boxes.first()).toHaveValue('');
-  await expect(boxes.first()).toBeFocused();
+  expect(
+    await page.evaluate((ids) => ids.split(' ').map((id) => document.getElementById(id)?.textContent ?? ''), describedBy!),
+  ).toContain('Số điện thoại, email hoặc mật khẩu chưa đúng.');
+  expect(page.url()).toContain('/dang-nhap');
 });
 
-test('gửi mã quá giới hạn: "Thử lại sau {n} phút." (làm tròn lên)', async ({ page }) => {
+test('SIGN_IN_LOCKED: thông báo kèm thời gian chờ', async ({ page }) => {
   await mockIdentityApi(page, {
-    'POST /identity/otp': () => apiError(429, 'OTP_RATE_LIMITED', { retryAfterSeconds: 125 }),
+    'POST /identity/sign-in': () => apiError(429, 'SIGN_IN_LOCKED', { retryAfterSeconds: 900 }),
   });
-  await page.goto('/dang-nhap');
-  await page.getByLabel('Email').fill(EMAIL);
-  await page.getByRole('button', { name: 'Gửi mã' }).click();
-  await expect(page.getByText('Bạn đã yêu cầu quá nhiều mã. Thử lại sau 3 phút.')).toBeVisible();
-  await expect(page.getByLabel('Email')).toHaveAttribute('aria-invalid', 'true');
+  await openLogin(page);
+  await fillAndSubmit(page);
+  await expect(page.getByText('Bạn đã đăng nhập sai quá nhiều lần. Thử lại sau 15 phút.')).toBeVisible();
 });
 
-test('mã hết hạn: "Mã đã hết hạn" + "Gửi mã mới" gửi lại mã', async ({ page }) => {
+test('nút đăng nhập bận khi đang gửi: bấm lặp chỉ gửi một lần', async ({ page }) => {
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => (release = resolve));
   const calls = await mockIdentityApi(page, {
-    'POST /identity/otp': otpSent,
-    'POST /identity/otp/verify': () => apiError(400, 'OTP_EXPIRED'),
+    'POST /identity/sign-in': async () => {
+      await gate;
+      return ok();
+    },
   });
-  await requestCode(page);
-  await pasteCode(page, '123456');
-  await expect(page.getByText('Mã đã hết hạn')).toBeVisible();
-
-  await page.getByRole('button', { name: 'Gửi mã mới' }).click();
-  await expect.poll(() => calls.filter((c) => c.path === '/identity/otp').length).toBe(2);
-  await expect(page.getByText('Mã đã hết hạn')).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Xác nhận' })).toBeVisible();
+  await openLogin(page);
+  await fillAndSubmit(page);
+  // Khi bận, tên nút thành "Đăng nhập Đang xử lý": chọn theo loại nút.
+  const button = page.locator('form button[type="submit"]');
+  await expect(button).toHaveAttribute('aria-busy', 'true');
+  await button.click({ force: true });
+  await page.keyboard.press('Enter');
+  release();
+  await page.waitForURL('**/su-kien/a?x=1');
+  expect(signInCalls(calls)).toHaveLength(1);
 });
 
-test('gửi lại ở bước mã bị giới hạn: "Bạn đã yêu cầu quá nhiều mã. Thử lại sau n phút."', async ({ page }) => {
-  let sends = 0;
-  await mockIdentityApi(page, {
-    'POST /identity/otp': () => (++sends === 1 ? otpSent() : apiError(429, 'OTP_RATE_LIMITED', { retryAfterSeconds: 90 })),
-    'POST /identity/otp/verify': () => apiError(400, 'OTP_EXPIRED'),
-  });
-  await requestCode(page);
-  await pasteCode(page, '123456');
-  await page.getByRole('button', { name: 'Gửi mã mới' }).click();
-  await expect(page.getByText('Bạn đã yêu cầu quá nhiều mã. Thử lại sau 2 phút.')).toBeVisible();
-  expect(sends).toBe(2);
+test('vừa đặt lại mật khẩu (?reset=1): hiện thông báo thành công', async ({ page }) => {
+  await mockIdentityApi(page);
+  await page.goto('/dang-nhap?reset=1');
+  await expect(page.getByText('Đã đặt lại mật khẩu')).toBeVisible();
 });
 
-test('nhập sai quá nhiều lần trong ngày (OTP_LOCKED): thông báo theo giờ, không có "Gửi mã mới"', async ({ page }) => {
-  let sends = 0;
-  await mockIdentityApi(page, {
-    'POST /identity/otp': () => (++sends === 1 ? otpSent() : apiError(429, 'OTP_LOCKED', { retryAfterSeconds: 120 })),
-    'POST /identity/otp/verify': () => apiError(429, 'OTP_LOCKED', { retryAfterSeconds: 5000 }),
-  });
-  await requestCode(page);
-  await pasteCode(page, '123456');
-  await expect(page.getByText('Bạn đã nhập sai quá nhiều lần. Thử lại sau 2 giờ.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Gửi mã mới' })).toHaveCount(0);
-
-  // Bước email: gửi mã cũng bị khóa.
-  await page.getByRole('button', { name: 'Đổi email' }).click();
-  await page.getByRole('button', { name: 'Gửi mã' }).click();
-  await expect(page.getByText('Bạn đã nhập sai quá nhiều lần. Thử lại sau 1 giờ.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Gửi mã mới' })).toHaveCount(0);
-});
-
-test('hết lượt nhập: "Mã đã hết hiệu lực" + "Gửi mã mới"; "Đổi email" về bước email', async ({ page }) => {
-  await mockIdentityApi(page, {
-    'POST /identity/otp': otpSent,
-    'POST /identity/otp/verify': () => apiError(400, 'OTP_ATTEMPTS_EXCEEDED'),
-  });
-  await requestCode(page);
-  await pasteCode(page, '123456');
-  await expect(page.getByText('Mã đã hết hiệu lực')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Gửi mã mới' })).toBeVisible();
-
-  await page.getByRole('button', { name: 'Đổi email' }).click();
-  await expect(page.getByLabel('Email')).toHaveValue(EMAIL);
+test('returnTo không an toàn bị bỏ: đăng nhập xong về trang chủ', async ({ page }) => {
+  await mockIdentityApi(page, { 'POST /identity/sign-in': ok });
+  await page.goto(`/dang-nhap?returnTo=${encodeURIComponent('//evil.example/x')}`);
+  await fillAndSubmit(page);
+  await page.waitForURL(`${WEB_ORIGIN}/`);
 });
 
 test('tài khoản mới: sang màn đồng ý, "Đồng ý" ghi nhận rồi về returnTo', async ({ page }) => {
   let consentedAt: string | null = null;
   const calls = await mockIdentityApi(page, {
-    'POST /identity/otp': otpSent,
-    'POST /identity/otp/verify': () => ({ status: 200, body: { consentRequired: true } }),
+    'POST /identity/sign-in': () => ({ status: 200, body: { consentRequired: true } }),
     'GET /identity/me': () => me(consentedAt),
     'POST /identity/consent': () => {
       consentedAt = '2026-10-29T01:02:03.000Z';
       return me(consentedAt);
     },
   });
-  await requestCode(page);
-  await pasteCode(page, '123456');
+  await openLogin(page);
+  await fillAndSubmit(page);
 
   await page.waitForURL('**/dong-y?returnTo=*');
   expect(new URL(page.url()).searchParams.get('returnTo')).toBe('/su-kien/a?x=1');
@@ -336,17 +302,24 @@ test('menu tài khoản: "Đăng xuất" khi session đã hết (sign-out 401) v
   await expect(page.getByRole('link', { name: 'Đăng nhập' })).toBeVisible();
 });
 
-test('320px không cuộn ngang: đăng nhập (cả bước mã) và đồng ý', async ({ page }) => {
+test('320px không cuộn ngang: đăng nhập, đăng ký, quên mật khẩu (cả bước mã) và đồng ý', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 667 });
-  await mockIdentityApi(page, { 'POST /identity/otp': otpSent, 'GET /identity/me': () => me(null) });
+  await mockIdentityApi(page, {
+    'POST /identity/password-reset': () => ({ status: 200, body: { resendAfterSeconds: 60 } }),
+    'GET /identity/me': () => me(null),
+  });
   const overflow = () =>
     page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
   await page.goto('/dang-nhap');
   expect(await overflow()).toBeLessThanOrEqual(0);
+  await page.goto('/dang-ky');
+  await expect(page.getByLabel('Nhập lại mật khẩu')).toBeVisible();
+  expect(await overflow()).toBeLessThanOrEqual(0);
+  await page.goto('/quen-mat-khau');
   await page.getByLabel('Email').fill(EMAIL);
   await page.getByRole('button', { name: 'Gửi mã' }).click();
-  await expect(otpBoxes(page)).toHaveCount(6);
+  await expect(page.getByLabel('Mật khẩu mới', { exact: true })).toBeVisible();
   expect(await overflow()).toBeLessThanOrEqual(0);
 
   await page.goto('/dong-y');
@@ -354,7 +327,7 @@ test('320px không cuộn ngang: đăng nhập (cả bước mã) và đồng ý
   expect(await overflow()).toBeLessThanOrEqual(0);
 });
 
-test('đăng nhập OTP bằng tài khoản khác trong cùng tab (không đăng xuất): bỏ cache của tài khoản trước, menu không còn "Dashboard BTC" của người đó', async ({
+test('đăng nhập bằng tài khoản khác trong cùng tab (không đăng xuất): bỏ cache của tài khoản trước, menu không còn "Dashboard BTC" của người đó', async ({
   page,
 }) => {
   const OTHER_EMAIL = 'binh.tran@vidu.vn';
@@ -368,11 +341,12 @@ test('đăng nhập OTP bằng tài khoản khác trong cùng tab (không đăng
             body: {
               id: '019a3b2c-4321-7abc-8def-0123456789ab',
               email: OTHER_EMAIL,
+              phone: '0912345678',
+              name: 'Bình',
               consentedAt: '2026-10-29T01:02:03.000Z',
             },
           },
-    'POST /identity/otp': otpSent,
-    'POST /identity/otp/verify': () => {
+    'POST /identity/sign-in': () => {
       user = 'b';
       return { status: 200, body: { consentRequired: false } };
     },
@@ -391,9 +365,7 @@ test('đăng nhập OTP bằng tài khoản khác trong cùng tab (không đăng
   await page.keyboard.press('Escape');
   await expect(page.getByRole('menu')).toHaveCount(0);
 
-  await page.getByLabel('Email').fill(OTHER_EMAIL);
-  await page.getByRole('button', { name: 'Gửi mã' }).click();
-  await pasteCode(page, '123456');
+  await fillAndSubmit(page, OTHER_EMAIL);
   await page.waitForURL('**/chinh-sach-du-lieu');
 
   await page.getByRole('button', { name: `Tài khoản: ${OTHER_EMAIL}` }).click();

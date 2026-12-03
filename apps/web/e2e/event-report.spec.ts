@@ -2,7 +2,7 @@ import type { Page, Route } from '@playwright/test';
 
 import { PORT_PUBLIC_EVENT } from '../playwright.config';
 import { expect, test } from './fixtures';
-import { apiError, corsHeaders, EMAIL, me, mockIdentityApi, unauthenticated, type Handler, type Reply } from './identity-mock';
+import { apiError, corsHeaders, EMAIL, me, mockIdentityApi, signInThroughForm, unauthenticated, type Handler, type Reply } from './identity-mock';
 import { SLUG_BUY, SLUG_CANCELLED, SLUG_DRAFT, TIER_FREE_ID, TIER_PAID_ID } from './public-event-api';
 
 /*
@@ -47,8 +47,7 @@ async function mockAccount(page: Page, { signedIn }: { signedIn: boolean }) {
   const state = { signedIn };
   const handlers: Record<string, Handler> = {
     'GET /identity/me': () => (state.signedIn ? me(CONSENTED) : unauthenticated()),
-    'POST /identity/otp': (): Reply => ({ status: 200, body: { resendAfterSeconds: 60 } }),
-    'POST /identity/otp/verify': (): Reply => {
+    'POST /identity/sign-in': (): Reply => {
       state.signedIn = true;
       return { status: 200, body: { consentRequired: false } };
     },
@@ -107,10 +106,8 @@ async function fillForm(page: Page, reason: string, text: string): Promise<void>
   await description(page).fill(text);
 }
 
-async function signInWithOtp(page: Page): Promise<void> {
-  await page.getByLabel('Email').fill(EMAIL);
-  await page.getByRole('button', { name: 'Gửi mã' }).click();
-  await page.getByRole('group', { name: 'Mã đăng nhập 6 số' }).locator('input').first().fill('123456');
+async function signInWithPassword(page: Page): Promise<void> {
+  await signInThroughForm(page);
 }
 
 const horizontalOverflow = (page: Page) =>
@@ -175,7 +172,7 @@ test('chưa đăng nhập: bấm "Báo cáo Sự kiện" → đăng nhập OTP �
 
   await page.waitForURL('**/dang-nhap?returnTo=*');
   expect(new URL(page.url()).searchParams.get('returnTo')).toBe(REPORT_PATH);
-  await signInWithOtp(page);
+  await signInWithPassword(page);
 
   await page.waitForURL((url) => url.pathname === REPORT_PATH);
   await expect(reasonGroup(page)).toBeVisible();

@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
-import { apiError, EMAIL, me, mockIdentityApi, USER_ID, type Call, type Reply } from './identity-mock';
+import { apiError, EMAIL, me, mockIdentityApi, PASSWORD, USER_ID, type Call, type Reply } from './identity-mock';
 import { mockOrganizerApi, organization, ORG_ID, OTHER_ORG_ID } from './organizer-mock';
 
 /*
@@ -272,20 +272,19 @@ test('mở BTC lần đầu đã không có quyền: giữ empty-state, không c
 // Story 2.14: chuyển quyền Owner
 // ---------------------------------------------------------------------------------------------------------------
 
-const REAUTH_CODE = '123456';
 const TRANSFER_PATH = `/orgs/${ORG_ID}/members/${ADMIN_MEMBER_ID}/ownership-transfer`;
 const transferSection = (page: Page) =>
   page.getByRole('region', { name: 'Chuyển quyền Owner' });
 const transferDialog = (page: Page) => page.getByRole('dialog', { name: 'Chuyển quyền Owner?' });
 const reauthDialog = (page: Page) => page.getByRole('dialog', { name: 'Xác nhận để tiếp tục' });
-/** Qua dialog xác nhận lại: gửi mã tới email rồi nhập mã đúng. */
+/** Qua dialog xác nhận lại: nhập mật khẩu đúng rồi bấm Xác nhận. */
 async function confirmReauth(page: Page) {
-  await reauthDialog(page).getByRole('button', { name: `Gửi mã tới ${EMAIL}` }).click();
-  await reauthDialog(page).locator('[data-slot="otp-input"] input').first().fill(REAUTH_CODE);
+  await reauthDialog(page).getByLabel('Mật khẩu', { exact: true }).fill(PASSWORD);
+  await reauthDialog(page).getByRole('button', { name: 'Xác nhận', exact: true }).click();
 }
 
 /**
- * Trang Thành viên với API giả cho luồng chuyển quyền: xác nhận lại bằng mã email (mã đúng `123456`), POST
+ * Trang Thành viên với API giả cho luồng chuyển quyền: xác nhận lại bằng mật khẩu (`PASSWORD`), POST
  * chuyển quyền đòi header `x-reauth-token` (thiếu hay đã dùng → `REAUTH_REQUIRED`). Chuyển xong thì vai của người xem
  * thành `admin` ở mọi API. `transferReply` thay phản hồi sau khi đã qua xác nhận lại.
  */
@@ -304,10 +303,9 @@ async function openForTransfer(
   let grants = 0;
   await mockIdentityApi(page, {
     'GET /identity/me': () => me(CONSENTED),
-    'POST /identity/reauth/email-code': () => ({ status: 200, body: { resendAfterSeconds: 60 } }),
     'POST /identity/reauth': (request) => {
-      if ((request.postDataJSON() as { code: string }).code !== REAUTH_CODE) {
-        return apiError(400, 'OTP_INVALID', { remainingAttempts: 4 });
+      if ((request.postDataJSON() as { password: string }).password !== PASSWORD) {
+        return apiError(401, 'INVALID_CREDENTIALS');
       }
       grants += 1;
       const reauthToken = `tok-${grants}`;
@@ -323,7 +321,7 @@ async function openForTransfer(
     [`POST ${TRANSFER_PATH}`]: (request) => {
       const token = request.headers()['x-reauth-token'] ?? null;
       transferHeaders.push(token);
-      if (!token || !issued.has(token)) return apiError(403, 'REAUTH_REQUIRED', { method: 'email_otp' });
+      if (!token || !issued.has(token)) return apiError(403, 'REAUTH_REQUIRED', { method: 'password' });
       issued.delete(token);
       const custom = transferReply?.(() => {
         role = 'admin';

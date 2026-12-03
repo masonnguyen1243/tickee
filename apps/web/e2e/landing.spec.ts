@@ -1,7 +1,7 @@
 import { test as baseTest, type Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
-import { apiError, EMAIL, me, mockIdentityApi, unauthenticated, WEB_ORIGIN, type Call } from './identity-mock';
+import { apiError, EMAIL, me, mockIdentityApi, signInThroughForm, unauthenticated, WEB_ORIGIN, type Call } from './identity-mock';
 import { mockOrganizerApi, ORG_ID, OTHER_ORG_ID } from './organizer-mock';
 
 /* Landing BTC `/`: nội dung tĩnh và luật CTA (hero + cuối trang) theo `me` và memberships, với API giả. */
@@ -81,8 +81,7 @@ test('khách bấm CTA, đăng nhập OTP xong thì vào /tao-btc', async ({ pag
   let signedIn = false;
   await mockIdentityApi(page, {
     'GET /identity/me': () => (signedIn ? me(CONSENTED) : unauthenticated()),
-    'POST /identity/otp': () => ({ status: 200, body: { resendAfterSeconds: 60 } }),
-    'POST /identity/otp/verify': () => {
+    'POST /identity/sign-in': () => {
       signedIn = true;
       return { status: 200, body: { consentRequired: false } };
     },
@@ -91,10 +90,7 @@ test('khách bấm CTA, đăng nhập OTP xong thì vào /tao-btc', async ({ pag
   await page.goto('/');
   await joinCtas(page).first().click();
   await page.waitForURL(`**${LOGIN_HREF}`);
-  await page.getByLabel('Email').fill(EMAIL);
-  await page.getByRole('button', { name: 'Gửi mã' }).click();
-  await expect(page.getByText(`Mã đã gửi tới ${EMAIL}`)).toBeVisible();
-  await page.getByRole('group', { name: 'Mã đăng nhập 6 số' }).locator('input').first().fill('123456');
+  await signInThroughForm(page);
   await page.waitForURL(`${WEB_ORIGIN}/tao-btc`);
   await expect(page.getByRole('heading', { name: 'Tạo BTC' })).toBeVisible();
 });

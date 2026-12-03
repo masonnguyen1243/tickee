@@ -193,12 +193,16 @@ export const DEFAULT_RETURN_TO = '/';
 export const LOGIN_PATH = '/dang-nhap';
 /** Màn đồng ý NĐ 13 của web. */
 export const CONSENT_PATH = '/dong-y';
+/** Màn đăng ký BTC của web. */
+export const REGISTER_PATH = '/dang-ky';
+/** Màn quên mật khẩu của web. */
+export const FORGOT_PASSWORD_PATH = '/quen-mat-khau';
 
 // Ký tự điều khiển, khoảng trắng và dấu `\`: trình duyệt bỏ qua hoặc đổi `\` thành `/`, có thể biến `/\t/x` thành `//x`.
 const UNSAFE_RETURN_TO_CHARS = /[\u0000- \u007f\\]/;
 const PROBE_ORIGIN = 'http://tickee.invalid';
 /** Không quay về chính các màn trong luồng đăng nhập (tránh vòng lặp). */
-const FLOW_PATHS = [LOGIN_PATH, CONSENT_PATH];
+const FLOW_PATHS = [LOGIN_PATH, CONSENT_PATH, REGISTER_PATH, FORGOT_PASSWORD_PATH];
 
 /**
  * `returnTo` chỉ nhận đường dẫn nội bộ (chống open redirect): bắt đầu bằng `/`, không bắt đầu bằng `//` hoặc `/\`,
@@ -264,13 +268,6 @@ export const ReauthGrant = z.object({
   expiresAt: z.iso.datetime(),
 });
 export type ReauthGrant = z.infer<typeof ReauthGrant>;
-
-/**
- * Đã bỏ cùng `POST /v1/identity/reauth/email-code`; giữ kiểu này tới khi hộp thoại xác nhận lại của web chuyển sang mật
- * khẩu (Task 6).
- */
-export const ReauthEmailCodeResponse = SendOtpResponse;
-export type ReauthEmailCodeResponse = SendOtpResponse;
 
 /** Xác nhận lại sai quá 5 lần liên tiếp: khóa xác nhận lại và đổi mật khẩu của tài khoản chừng này giây. */
 export const REAUTH_LOCK_SECONDS = 15 * 60;

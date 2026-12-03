@@ -24,7 +24,7 @@ test.describe('theme sáng (prefers-color-scheme: light)', () => {
 
   test('chữ trong ô nhập (components/ui/input) dùng --foreground', async ({ page }) => {
     await page.goto('/dang-nhap');
-    await expect(page.getByLabel('Email')).toHaveCSS('color', 'rgb(28, 25, 23)');
+    await expect(page.getByLabel('Số điện thoại hoặc email')).toHaveCSS('color', 'rgb(28, 25, 23)');
   });
 });
 
@@ -46,7 +46,7 @@ test.describe('theme tối (prefers-color-scheme: dark)', () => {
   // `text-input` từng sinh thêm `color: var(--input)` (trùng nền `bg-muted`) và đè `text-foreground`: chữ vô hình.
   test('chữ trong ô nhập (components/ui/input) dùng --foreground', async ({ page }) => {
     await page.goto('/dang-nhap');
-    await expect(page.getByLabel('Email')).toHaveCSS('color', 'rgb(245, 242, 242)');
+    await expect(page.getByLabel('Số điện thoại hoặc email')).toHaveCSS('color', 'rgb(245, 242, 242)');
   });
 });
 

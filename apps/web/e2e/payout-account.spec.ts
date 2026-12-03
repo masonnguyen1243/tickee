@@ -1,7 +1,7 @@
 import type { Page, Request } from '@playwright/test';
 
 import { expect, test } from './fixtures';
-import { apiError, EMAIL, me, mockIdentityApi, WEB_ORIGIN, type Call, type Handler } from './identity-mock';
+import { apiError, me, mockIdentityApi, PASSWORD, WEB_ORIGIN, type Call, type Handler } from './identity-mock';
 import { fakeEventSource } from './live-mock';
 import {
   mockOrganizerApi,
@@ -123,7 +123,6 @@ const suspended = (reason: string, checkedAt: string | null = null): PaymentServ
 });
 
 /** Mã xác nhận lại (gửi qua email) đúng ở API giả. */
-const REAUTH_CODE = '123456';
 
 /** Script của SDK giả: `Setup` giữ callback, `Url.Open` ghi URL rồi gọi callback theo `window.__bankLink.outcome`. */
 const SDK_SCRIPT = `
@@ -161,16 +160,16 @@ async function openPage(
     initial = {},
     reauth = false,
     outcome = { kind: 'closed' },
-    resendAfterSeconds = 1,
+    reauthLockedFor = 0,
   }: {
     role?: string;
     initial?: Partial<State>;
-    /** Thao tác nhạy cảm đòi xác nhận lại (mã email); mặc định không đòi. */
+    /** Thao tác nhạy cảm đòi xác nhận lại (mật khẩu); mặc định không đòi. */
     reauth?: boolean;
     /** Kết quả ban đầu của cửa sổ liên kết giả (đổi giữa chừng bằng `setOutcome`). */
     outcome?: Outcome;
-    /** Api giả chặn gửi mã mới trong chừng này giây (mặc định ngắn để lần xác nhận kế tiếp không phải chờ). */
-    resendAfterSeconds?: number;
+    /** Api giả khóa xác nhận lại (`REAUTH_LOCKED`) trong chừng này giây; 0 = không khóa. */
+    reauthLockedFor?: number;
   } = {},
 ) {
   const state: State = {
@@ -214,7 +213,7 @@ async function openPage(
     issued.delete(token);
     return true;
   };
-  const reauthRequired = () => apiError(403, 'REAUTH_REQUIRED', { method: 'email_otp' });
+  const reauthRequired = () => apiError(403, 'REAUTH_REQUIRED', { method: 'password' });
   /** Như api (`resumeAfterDefaultChanged`): đổi hay hủy tài khoản mặc định tắt cờ khi VA mặc định bị nhà cung cấp từ chối. */
   const defaultChanged = () => {
     if (state.paymentService.reason === 'payout_account_not_allowed') state.paymentService = ACTIVE_SERVICE;
@@ -246,10 +245,10 @@ async function openPage(
   let grants = 0;
   const identityCalls = await mockIdentityApi(page, {
     'GET /identity/me': () => me(CONSENTED),
-    'POST /identity/reauth/email-code': () => ({ status: 200, body: { resendAfterSeconds } }),
     'POST /identity/reauth': (request) => {
-      if ((request.postDataJSON() as { code: string }).code !== REAUTH_CODE) {
-        return apiError(400, 'OTP_INVALID', { remainingAttempts: 4 });
+      if (reauthLockedFor > 0) return apiError(429, 'REAUTH_LOCKED', { retryAfterSeconds: reauthLockedFor });
+      if ((request.postDataJSON() as { password: string }).password !== PASSWORD) {
+        return apiError(401, 'INVALID_CREDENTIALS');
       }
       grants += 1;
       const reauthToken = `tok-${grants}`;
@@ -362,11 +361,10 @@ const accountRows = (page: Page) => page.locator('[data-slot="payout-account-row
 const accountRow = (page: Page, bankName: string) => accountRows(page).filter({ hasText: bankName });
 const unlinkDialog = (page: Page) => page.getByRole('dialog', { name: 'Hủy liên kết tài khoản này?' });
 const reauthDialog = (page: Page) => page.getByRole('dialog', { name: 'Xác nhận để tiếp tục' });
-const reauthBoxes = (page: Page) => reauthDialog(page).locator('[data-slot="otp-input"] input');
-/** Qua dialog xác nhận lại: gửi mã tới email (chờ hết thời gian chặn gửi lại nếu có) rồi nhập mã đúng. */
+/** Qua dialog xác nhận lại: nhập mật khẩu đúng rồi bấm Xác nhận. */
 async function passReauth(page: Page) {
-  await reauthDialog(page).getByRole('button', { name: `Gửi mã tới ${EMAIL}` }).click();
-  await reauthBoxes(page).first().fill(REAUTH_CODE);
+  await reauthDialog(page).getByLabel('Mật khẩu', { exact: true }).fill(PASSWORD);
+  await reauthDialog(page).getByRole('button', { name: 'Xác nhận', exact: true }).click();
 }
 const horizontalOverflow = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -786,51 +784,58 @@ test('Admin mở URL: "Chỉ Owner xem được mục này.", không gọi api t
   expect(calls.filter((c) => c.path.startsWith(`/orgs/${ORG_ID}/payout-account`))).toHaveLength(0);
 });
 
-test('xác nhận lại: "Đặt làm mặc định" mở dialog "Xác nhận để tiếp tục"; Hủy thì không đổi gì; mã sai báo tại ô; đúng → tự chạy tiếp', async ({
+test('xác nhận lại: "Đặt làm mặc định" mở dialog "Xác nhận để tiếp tục"; Hủy thì không đổi gì; mật khẩu sai báo tại ô; đúng → tự chạy tiếp', async ({
   page,
 }) => {
   const { calls, identityCalls, reauthHeaders } = await openPage(page, {
     initial: { accounts: [linkedAccount(MB), linkedAccount(ACB, 1, false)] },
     reauth: true,
   });
-  const emailCodes = () => identityCalls.filter((c) => c.path === '/identity/reauth/email-code');
   const defaults = () => posts(calls, `/${accountId(1)}/default`);
+  const password = () => reauthDialog(page).getByLabel('Mật khẩu', { exact: true });
 
   // Đóng dialog bằng "Hủy": thao tác không chạy, không báo lỗi.
   await accountRow(page, 'ACB').getByRole('button', { name: 'Đặt làm mặc định' }).click();
   await expect(reauthDialog(page)).toBeVisible();
-  await expect(reauthDialog(page).getByRole('button', { name: `Gửi mã tới ${EMAIL}` })).toBeVisible();
+  // Chỉ một ô mật khẩu: không còn gửi mã hay ô mã 6 số.
+  await expect(password()).toHaveAttribute('autocomplete', 'current-password');
+  await expect(reauthDialog(page).locator('input')).toHaveCount(1);
+  await expect(reauthDialog(page).locator('[data-slot="otp-input"]')).toHaveCount(0);
+  await expect(reauthDialog(page).getByRole('button', { name: /Gửi mã/ })).toHaveCount(0);
   await reauthDialog(page).getByRole('button', { name: 'Hủy', exact: true }).click();
   await expect(reauthDialog(page)).toBeHidden();
   await expect(accountRow(page, 'MB Bank').locator('[data-slot="status-badge"]')).toHaveText('Mặc định');
   await expect(page.getByText('Lỗi giả lập')).toHaveCount(0);
   expect(defaults()).toHaveLength(1);
-  expect(emailCodes()).toHaveLength(0);
+  expect(identityCalls.filter((c) => c.path === '/identity/reauth')).toHaveLength(0);
 
-  // Mã sai: báo tại ô, dialog vẫn mở; mã đúng: đặt mặc định chạy lại với lần xác nhận, không phải bấm lại.
+  // Mật khẩu sai: báo tại ô, ô được xóa, dialog vẫn mở; đúng: đặt mặc định chạy lại với lần xác nhận, không phải bấm lại.
   await accountRow(page, 'ACB').getByRole('button', { name: 'Đặt làm mặc định' }).click();
-  await reauthDialog(page).getByRole('button', { name: `Gửi mã tới ${EMAIL}` }).click();
-  await reauthBoxes(page).first().fill('000000');
-  await expect(reauthDialog(page).getByText('Mã chưa đúng, còn 4 lần.')).toBeVisible();
-  await reauthBoxes(page).first().fill(REAUTH_CODE);
+  await password().fill('Saimatkhau!1');
+  await page.keyboard.press('Enter');
+  await expect(reauthDialog(page).getByText('Mật khẩu chưa đúng.')).toBeVisible();
+  await expect(password()).toHaveValue('');
+  await expect(password()).toHaveAttribute('aria-invalid', 'true');
+  await expect(reauthDialog(page)).toBeVisible();
+  await password().fill(PASSWORD);
+  await page.keyboard.press('Enter');
   await expect(reauthDialog(page)).toBeHidden();
   await expect(accountRow(page, 'ACB').locator('[data-slot="status-badge"]')).toHaveText('Mặc định');
   await expect(page.getByText('ACB •••• 2222 là tài khoản mặc định.')).toBeVisible();
   expect(defaults()).toHaveLength(3);
   expect(reauthHeaders).toEqual([null, null, 'tok-1']);
   expect(identityCalls.filter((c) => c.path === '/identity/reauth').map((c) => c.body)).toEqual([
-    { code: '000000' },
-    { code: REAUTH_CODE },
+    { password: 'Saimatkhau!1' },
+    { password: PASSWORD },
   ]);
-  expect(emailCodes()).toHaveLength(1);
 
-  // Hủy liên kết: Dialog hủy liên kết đóng, dialog xác nhận hiện; mã đúng → hủy chạy tiếp mà không bấm lại.
+  // Hủy liên kết: Dialog hủy liên kết đóng, dialog xác nhận hiện; mật khẩu đúng → hủy chạy tiếp mà không bấm lại.
   await accountRow(page, 'MB Bank').getByRole('button', { name: 'Hủy liên kết' }).click();
   await unlinkDialog(page).getByRole('button', { name: 'Hủy liên kết' }).click();
   await expect(reauthDialog(page)).toBeVisible();
   await expect(unlinkDialog(page)).toHaveCount(0);
   // Form dựng lại cho yêu cầu mới: không còn lỗi cũ.
-  await expect(reauthDialog(page).getByText('Mã chưa đúng')).toHaveCount(0);
+  await expect(reauthDialog(page).getByText('Mật khẩu chưa đúng')).toHaveCount(0);
   await passReauth(page);
   await expect(reauthDialog(page)).toBeHidden();
   await expect(page.getByText('Đã hủy liên kết MB Bank •••• 4321.')).toBeVisible();
@@ -845,50 +850,22 @@ test('xác nhận lại: "Đặt làm mặc định" mở dialog "Xác nhận đ
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
 });
 
-test('xác nhận lại bằng mã email: "Gửi mã tới {email}" → nhập mã → thao tác tự chạy tiếp, cả đặt mặc định lẫn hủy liên kết', async ({
+test('xác nhận lại bị khóa (REAUTH_LOCKED): báo thời gian chờ tại ô, dialog vẫn mở, thao tác không chạy', async ({
   page,
 }) => {
-  const { identityCalls, reauthHeaders } = await openPage(page, {
+  const { calls, reauthHeaders } = await openPage(page, {
     initial: { accounts: [linkedAccount(MB), linkedAccount(ACB, 1, false)] },
     reauth: true,
-    // Ngắn để thấy đếm ngược ở lần xác nhận thứ hai mà test không phải chờ 60 giây.
-    resendAfterSeconds: 8,
+    reauthLockedFor: 900,
   });
-  const emailCodes = () => identityCalls.filter((c) => c.path === '/identity/reauth/email-code');
-
   await accountRow(page, 'ACB').getByRole('button', { name: 'Đặt làm mặc định' }).click();
-  const send = reauthDialog(page).getByRole('button', { name: `Gửi mã tới ${EMAIL}` });
-  await expect(send).toBeVisible();
-  // Chưa gửi thì chưa có ô nhập mã.
-  await expect(reauthBoxes(page)).toHaveCount(0);
-  expect(emailCodes()).toHaveLength(0);
-  await send.click();
-  await expect(reauthDialog(page).getByText(`Mã đã gửi tới ${EMAIL}`)).toBeVisible();
-  await expect(reauthDialog(page).getByText(/Gửi lại mã sau \d+ giây/)).toBeVisible();
-  await reauthBoxes(page).first().fill('111111');
-  await expect(reauthDialog(page).getByText('Mã chưa đúng, còn 4 lần.')).toBeVisible();
-  await reauthBoxes(page).first().fill(REAUTH_CODE);
-  await expect(reauthDialog(page)).toBeHidden();
-  await expect(accountRow(page, 'ACB').locator('[data-slot="status-badge"]')).toHaveText('Mặc định');
-  expect(emailCodes()).toHaveLength(1);
-
-  // Thao tác thứ hai ngay sau đó: mã cũ đã dùng, api còn chặn gửi lại → đếm ngược kèm lý do, nút gửi tắt tới hết giờ.
-  await accountRow(page, 'ACB').getByRole('button', { name: 'Hủy liên kết' }).click();
-  await unlinkDialog(page).getByRole('button', { name: 'Hủy liên kết' }).click();
-  await expect(unlinkDialog(page)).toHaveCount(0);
-  const resend = reauthDialog(page).getByRole('button', { name: `Gửi mã tới ${EMAIL}` });
-  await expect(reauthDialog(page).getByText(/Gửi được mã mới sau \d+ giây/)).toBeVisible();
-  await expect(resend).toBeDisabled();
-  await expect(reauthBoxes(page)).toHaveCount(0);
-  await expect(resend).toBeEnabled({ timeout: 12_000 });
-  await resend.click();
-  await reauthBoxes(page).first().fill(REAUTH_CODE);
-  await expect(reauthDialog(page)).toBeHidden();
-  await expect(page.getByText('Đã hủy liên kết ACB •••• 2222.')).toBeVisible();
-  await expect(accountRows(page)).toHaveCount(1);
-  await expect(accountRow(page, 'MB Bank').locator('[data-slot="status-badge"]')).toHaveText('Mặc định');
-  expect(emailCodes()).toHaveLength(2);
-  expect(reauthHeaders).toEqual([null, 'tok-1', null, 'tok-2']);
+  await passReauth(page);
+  await expect(
+    reauthDialog(page).getByText('Bạn đã nhập sai mật khẩu quá nhiều lần. Thử lại sau 15 phút.'),
+  ).toBeVisible();
+  await expect(reauthDialog(page)).toBeVisible();
+  expect(posts(calls, `/${accountId(1)}/default`)).toHaveLength(1);
+  expect(reauthHeaders).toEqual([null]);
 });
 
 test('hủy liên kết cần xác nhận lại: đóng dialog xác nhận → không hủy, không báo lỗi; xác nhận xong mà api lỗi → toast "Chưa hủy liên kết được."', async ({

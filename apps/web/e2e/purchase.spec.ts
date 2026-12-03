@@ -2,16 +2,7 @@ import type { Locator, Page, Route } from '@playwright/test';
 
 import { PORT_PUBLIC_EVENT } from '../playwright.config';
 import { expect, test } from './fixtures';
-import {
-  apiError,
-  corsHeaders,
-  EMAIL,
-  me,
-  mockIdentityApi,
-  unauthenticated,
-  type Handler,
-  type Reply,
-} from './identity-mock';
+import { apiError, corsHeaders, EMAIL, me, mockIdentityApi, signInThroughForm, unauthenticated, type Handler, type Reply } from './identity-mock';
 import {
   SLUG_BUY,
   SLUG_DRAFT,
@@ -318,8 +309,7 @@ async function mockAccount(page: Page, initial: { signedIn: boolean; consentRequ
       if (state.meFails) return apiError(500, 'INTERNAL_ERROR');
       return state.signedIn ? me(state.consentedAt) : unauthenticated();
     },
-    'POST /identity/otp': (): Reply => ({ status: 200, body: { resendAfterSeconds: 60 } }),
-    'POST /identity/otp/verify': (): Reply => {
+    'POST /identity/sign-in': (): Reply => {
       state.signedIn = true;
       return { status: 200, body: { consentRequired: state.consentedAt === null } };
     },
@@ -372,10 +362,8 @@ async function expectSummary(page: Page, lines: string[], count: number, total: 
   await expect(summary.locator('[data-slot="order-summary-total"]')).toHaveText(total);
 }
 
-async function signInWithOtp(page: Page): Promise<void> {
-  await page.getByLabel('Email').fill(EMAIL);
-  await page.getByRole('button', { name: 'Gửi mã' }).click();
-  await page.getByRole('group', { name: 'Mã đăng nhập 6 số' }).locator('input').first().fill('123456');
+async function signInWithPassword(page: Page): Promise<void> {
+  await signInThroughForm(page);
 }
 
 const switchTabAway = (page: Page) =>

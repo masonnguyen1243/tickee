@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import type { EventSaleReason } from '@tickee/contracts';
 
 import { expect, test } from './fixtures';
-import { apiError, me, mockIdentityApi, unauthenticated, type Call, type Handler, type Reply } from './identity-mock';
+import { apiError, me, mockIdentityApi, PASSWORD, unauthenticated, type Call, type Handler, type Reply } from './identity-mock';
 import { fakeEventSource } from './live-mock';
 import {
   EVENT_LOCKED_MESSAGE,
@@ -116,7 +116,6 @@ const BIDV_ID = '019a3b2c-0a02-7abc-8def-0123456789ab';
 const GONE_ID = '019a3b2c-0a03-7abc-8def-0123456789ab';
 const MB: PayoutAccountFake = { id: MB_ID, bankName: 'MB Bank', accountLast4: '1234', accountName: 'CLB CO VUA', isDefault: true };
 const BIDV: PayoutAccountFake = { id: BIDV_ID, bankName: 'BIDV', accountLast4: '6232', accountName: 'CLB CO VUA', isDefault: false };
-const REAUTH_CODE = '123456';
 
 const NOT_STARTED_MESSAGE = 'Sự kiện chưa bắt đầu — dùng Ẩn để dừng nhận Đơn.';
 /** Câu chữ "Kết thúc" (E3-2, C2). */
@@ -185,10 +184,9 @@ async function openApi(page: Page, initial: Partial<State> = {}): Promise<{ call
   const issued = new Set<string>();
   await mockIdentityApi(page, {
     'GET /identity/me': () => (state.signedOut ? unauthenticated() : me(CONSENTED)),
-    'POST /identity/reauth/email-code': () => ({ status: 200, body: { resendAfterSeconds: 60 } }),
     'POST /identity/reauth': (request) => {
-      if ((request.postDataJSON() as { code: string }).code !== REAUTH_CODE) {
-        return apiError(400, 'OTP_INVALID', { remainingAttempts: 4 });
+      if ((request.postDataJSON() as { password: string }).password !== PASSWORD) {
+        return apiError(401, 'INVALID_CREDENTIALS');
       }
       const reauthToken = `tok-${issued.size + 1}`;
       issued.add(reauthToken);
@@ -223,7 +221,7 @@ async function openApi(page: Page, initial: Partial<State> = {}): Promise<{ call
           },
     [`PUT ${eventPath}/payout-account`]: (request) => {
       const token = request.headers()['x-reauth-token'] ?? null;
-      if (!token || !issued.has(token)) return apiError(403, 'REAUTH_REQUIRED', { method: 'email_otp' });
+      if (!token || !issued.has(token)) return apiError(403, 'REAUTH_REQUIRED', { method: 'password' });
       issued.delete(token);
       if (state.role !== 'owner') return apiError(403, 'FORBIDDEN_ROLE');
       const { payoutAccountId } = request.postDataJSON() as { payoutAccountId: string | null };
@@ -344,11 +342,11 @@ const buyerCounts = (calls: Call[]) => calls.filter((c) => c.method === 'GET' &&
 const pendingCounts = (calls: Call[]) =>
   calls.filter((c) => c.method === 'GET' && c.path === `${eventPath}/pending-payment-count`);
 const saleGets = (calls: Call[]) => calls.filter((c) => c.method === 'GET' && c.path === SALE_STATUS_PATH);
-/** Qua dialog xác nhận lại: gửi mã tới email rồi nhập mã đúng. */
+/** Qua dialog xác nhận lại: nhập mật khẩu đúng rồi bấm Xác nhận. */
 async function confirmReauthDialog(page: Page) {
   const dialog = page.getByRole('dialog', { name: 'Xác nhận để tiếp tục' });
-  await dialog.getByRole('button', { name: /^Gửi mã tới / }).click();
-  await dialog.locator('[data-slot="otp-input"] input').first().fill(REAUTH_CODE);
+  await dialog.getByLabel('Mật khẩu', { exact: true }).fill(PASSWORD);
+  await dialog.getByRole('button', { name: 'Xác nhận', exact: true }).click();
 }
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true });
 const saveButton = (page: Page) => page.getByRole('button', { name: 'Lưu thay đổi' });
