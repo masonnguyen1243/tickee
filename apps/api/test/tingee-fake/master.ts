@@ -110,7 +110,14 @@ export interface FakeMaster {
    * `beforeAll`) và cấu hình URL.
    */
   reset(): void;
-  addMerchant(init?: { name?: string; phoneNumber?: string; code?: string | null; creationTime?: Date }): FakeMasterMerchant;
+  /** `merchantId` cố định (merchant demo của seed, dưới dải id tự sinh) hoặc bỏ trống để fake tự sinh. Id đã có → lỗi. */
+  addMerchant(init?: {
+    merchantId?: number;
+    name?: string;
+    phoneNumber?: string;
+    code?: string | null;
+    creationTime?: Date;
+  }): FakeMasterMerchant;
   /** Thêm tài khoản cho merchant con (mặc định `active`); gán `merchantAccountNumberId` nếu chưa có. */
   addAccount(merchantId: number, account?: FakeAccount): FakeAccount;
   /**
@@ -253,14 +260,15 @@ export function createFakeMaster(options: MasterOptions, ctx: MasterContext): Ma
       master.listingShape = 'docs';
     },
     addMerchant(init = {}) {
-      merchantSeq += 1;
+      const id = init.merchantId ?? (merchantSeq += 1);
+      if (merchants.has(id)) throw new Error(`Tingee fake: merchant con ${id} đã có`);
       const merchant: FakeMasterMerchant = {
-        merchantId: merchantSeq,
-        name: init.name ?? `Merchant ${merchantSeq}`,
-        phoneNumber: init.phoneNumber ?? `09${String(merchantSeq).padStart(8, '0')}`,
+        merchantId: id,
+        name: init.name ?? `Merchant ${id}`,
+        phoneNumber: init.phoneNumber ?? `09${String(id).padStart(8, '0')}`,
         email: null,
         address: null,
-        code: init.code === undefined ? `fake-${merchantSeq}` : init.code,
+        code: init.code === undefined ? `fake-${id}` : init.code,
         creationTime: (init.creationTime ?? new Date()).toISOString(),
         accounts: [],
       };

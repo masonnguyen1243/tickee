@@ -1,13 +1,19 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { EmailAddress, Role } from '@tickee/contracts';
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm';
 import { setPasswordWithDefaultHash } from '../../src/modules/identity/index.js';
 import { accounts, users } from '../../src/modules/identity/schema.js';
 import { members, organizations, payoutAccounts, tingeeCredentials } from '../../src/modules/organizer/schema.js';
 import { ConfigError, loadConfig, type MigrateConfig } from '../../src/platform/config/index.js';
 import { CredentialKeysError, parseCredentialKeys, SecretBox, SecretBoxError } from '../../src/platform/crypto/index.js';
 import { Database, type Tx } from '../../src/platform/db/index.js';
-import { SEED_IPN_KEY, SEED_MERCHANT, SEED_PAYOUT_ACCOUNT } from '../tingee-fake/demo-merchants.js';
+import {
+  SEED_IPN_KEY,
+  SEED_MASTER_ACCOUNT_NUMBER_ID,
+  SEED_MASTER_MERCHANT_ID,
+  SEED_MERCHANT,
+  SEED_PAYOUT_ACCOUNT,
+} from '../tingee-fake/demo-merchants.js';
 
 /*
  * Dữ liệu dev local (`pnpm db:seed`): một Tài khoản Tickee làm Owner của BTC demo có key Tingee
@@ -106,6 +112,8 @@ export interface DevSeedResult {
   changes: string[];
   /** Cảnh báo (vd. tài khoản có sẵn không có mật khẩu: seed không đặt mật khẩu demo cho tài khoản không phải do nó tạo). */
   warnings: string[];
+  /** Tài khoản có sẵn mà chưa có mật khẩu (seed không đặt mật khẩu demo): CLI không in cách đăng nhập bằng mật khẩu demo. */
+  passwordMissing: boolean;
 }
 
 /**
@@ -119,6 +127,7 @@ export async function seedDevData(db: Database, { secretBox, email }: DevSeedOpt
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('tickee:dev-seed'))`);
     const changes: string[] = [];
     const warnings: string[] = [];
+    let passwordMissing = false;
     let created = false;
 
     let [user] = await tx.select({ id: users.id, phone: users.phone }).from(users).where(eq(users.email, email));
@@ -160,6 +169,7 @@ export async function seedDevData(db: Database, { secretBox, email }: DevSeedOpt
         await setPasswordWithDefaultHash(tx, userId, DEV_SEED_PASSWORD);
         changes.push(`Mật khẩu đăng nhập của ${email} (mật khẩu demo của seed)`);
       } else {
+        passwordMissing = true;
         warnings.push(
           `Tài khoản ${email} có sẵn nhưng chưa có mật khẩu: seed KHÔNG đặt mật khẩu demo cho tài khoản không do nó tạo. ` +
             'Đặt mật khẩu bằng "Quên mật khẩu" trên trang đăng nhập (hoặc CLI account:reset-password).',
@@ -276,13 +286,57 @@ export async function seedDevData(db: Database, { secretBox, email }: DevSeedOpt
         accountLast4,
         accountName: account.accountName,
         tingeeShopId: account.shopId,
+        tingeeAccountNumberId: SEED_MASTER_ACCOUNT_NUMBER_ID,
         isDefault: true,
         createdBy: userId,
       });
       changes.push(`Tài khoản nhận tiền mặc định ${account.bankName} ••••${accountLast4}`);
     }
 
-    return { userId, organizationId, phone, changes, warnings };
+    // Merchant con (Master Merchant): link thanh toán tạo bằng key Master và `merchantId` của BTC, nên BTC demo phải
+    // `ready`. Dùng id cố định mà Tingee fake đăng ký sẵn lúc khởi động (`registerSeedMasterMerchant`). Chỉ gán khi BTC
+    // chưa có merchant (`none`), id còn trống và không BTC `ready` nào khác dùng cùng số liên hệ; không thì để nguyên và
+    // cảnh báo (BTC demo đó tự liên kết ngân hàng ở trang Tài khoản nhận tiền).
+    const [org] = await tx
+      .select({ state: organizations.tingeeMerchantState, contactPhone: organizations.contactPhone })
+      .from(organizations)
+      .where(eq(organizations.id, organizationId));
+    if (org?.state === 'none') {
+      const [holder] = await tx
+        .select({ id: organizations.id })
+        .from(organizations)
+        .where(eq(organizations.tingeeMerchantId, SEED_MASTER_MERCHANT_ID))
+        .limit(1);
+      const [samePhone] = org.contactPhone
+        ? await tx
+            .select({ id: organizations.id })
+            .from(organizations)
+            .where(
+              and(
+                eq(organizations.contactPhone, org.contactPhone),
+                eq(organizations.tingeeMerchantState, 'ready'),
+                ne(organizations.id, organizationId),
+              ),
+            )
+            .limit(1)
+        : [];
+      if (!holder && !samePhone) {
+        await tx
+          .update(organizations)
+          .set({ tingeeMerchantId: SEED_MASTER_MERCHANT_ID, tingeeMerchantState: 'ready' })
+          .where(eq(organizations.id, organizationId));
+        changes.push(`Merchant con demo ${SEED_MASTER_MERCHANT_ID} (sẵn sàng bán Vé có phí)`);
+      } else {
+        warnings.push(
+          holder
+            ? `Merchant con demo ${SEED_MASTER_MERCHANT_ID} đang thuộc BTC khác: BTC này chưa bán được Vé có phí cho tới khi ` +
+                'liên kết ngân hàng ở trang Tài khoản nhận tiền.'
+            : 'Số liên hệ của BTC này đã thuộc một BTC khác có merchant: BTC này chưa bán được Vé có phí.',
+        );
+      }
+    }
+
+    return { userId, organizationId, phone, changes, warnings, passwordMissing };
   });
 }
 
@@ -420,7 +474,7 @@ export async function runDevSeed(
     for (const change of result.changes) io.out(`  + ${change}`);
   }
   for (const warning of result.warnings) io.out(`Cảnh báo: ${warning}`);
-  if (result.warnings.length > 0) return 0;
+  if (result.passwordMissing) return 0;
   io.out(
     `Đăng nhập ${webOrigin}/dang-nhap bằng ${result.phone ? `số điện thoại ${result.phone} hoặc ` : ''}email ${email}, ` +
       `mật khẩu ${DEV_SEED_PASSWORD} (mật khẩu demo của seed; tài khoản đã có mật khẩu riêng thì dùng mật khẩu đó).`,

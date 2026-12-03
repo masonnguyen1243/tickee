@@ -1,4 +1,4 @@
-import { fakeDemoMerchants } from './demo-merchants.js';
+import { fakeDemoMerchants, registerSeedMasterMerchant } from './demo-merchants.js';
 import { startTingeeFake } from './server.js';
 
 /*
@@ -36,6 +36,8 @@ const fake = await startTingeeFake({
   host: '127.0.0.1',
   log: (line) => console.log(`[tingee-fake] ${line}`),
 });
+// Merchant con của BTC demo (`pnpm db:seed`): có sẵn sau mỗi lần fake khởi động.
+registerSeedMasterMerchant(fake);
 console.log(`[tingee-fake] chế độ Master: Client ID ${master.clientId} (merchant con theo merchantId; SDK ${fake.url}/js/tingee-bank-link.js)`);
 console.log(`[tingee-fake] đang nghe ${fake.url}. Merchant demo (Client ID / Secret Token):`);
 for (const merchant of merchants) {
