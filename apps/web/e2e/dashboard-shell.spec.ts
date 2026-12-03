@@ -41,11 +41,9 @@ async function openDashboard(
     [`GET /orgs/${ORG_ID}/payout-account`]: () => ({
       status: 200,
       body: {
-        credential: null,
+        merchant: 'ready',
         accounts: [],
-        canReplaceKey: true,
-        ipnUrl: null,
-        tingeePortalUrl: 'https://baas.tingee.vn',
+        platformPaused: false,
         paymentService: { status: 'active', reason: null, since: null, checkedAt: null },
       },
     }),
@@ -588,7 +586,8 @@ for (const [name, segment] of OWNER_ONLY_PAGES) {
 test('Owner mở URL chỉ Owner (Tài khoản nhận tiền): trang thật, không bị chặn', async ({ page }) => {
   await openDashboard(page, { path: `${base}/tai-khoan-nhan-tien` });
   await expect(page.getByRole('heading', { name: 'Tài khoản nhận tiền', level: 1 })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Kết nối tài khoản Tingee' })).toBeVisible();
+  await expect(page.getByText('BTC chưa liên kết tài khoản ngân hàng nào.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Liên kết tài khoản ngân hàng' })).toBeVisible();
   await expect(page.getByText('Sắp có', { exact: true })).toHaveCount(0);
   await expect(page.getByText('Chỉ Owner xem được mục này.')).toHaveCount(0);
 });

@@ -208,17 +208,16 @@ async function openApi(page: Page, initial: Partial<State> = {}): Promise<{ call
         : {
             status: 200,
             body: {
-              credential: null,
+              merchant: 'ready',
               accounts: (state.payoutAccounts ?? []).map((a) => ({
                 ...a,
                 vaAccountNumber: `VA${a.accountLast4}`,
                 bankBin: '970422',
                 accountType: 'VA',
+                blocked: false,
                 linkedAt: '2026-11-01T03:00:00.000Z',
               })),
-              canReplaceKey: false,
-              ipnUrl: null,
-              tingeePortalUrl: 'https://baas.tingee.vn',
+              platformPaused: false,
               paymentService: { status: 'active', reason: null, since: null, checkedAt: null },
             },
           },

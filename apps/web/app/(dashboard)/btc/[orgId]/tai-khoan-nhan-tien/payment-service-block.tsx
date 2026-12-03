@@ -4,7 +4,6 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   ErrorCode,
   formatVnDateTime,
-  PaymentServiceReason,
   PaymentServiceStatus,
   type PaymentServiceState,
   type PayoutAccountOverview,
@@ -13,7 +12,6 @@ import { useId } from 'react';
 import { toast } from 'sonner';
 
 import { StatusBadge } from '@/components/tickee/status-badge';
-import { TingeeLink } from '@/components/tickee/tingee-link';
 import { Button } from '@/components/ui/button';
 import { handledElsewhere } from '@/lib/api/handled-elsewhere';
 import { messageOf } from '@/lib/api/message-of';
@@ -29,25 +27,20 @@ import {
 } from '@/lib/organizer/payment-service';
 import { statusNoticesQueryKey } from '@/lib/reporting/api';
 
-import { cardClass, CHANGE_KEY, refreshOverview } from './shared';
+import { cardClass, refreshOverview } from './shared';
 
 type PaymentServiceBlockProps = {
   orgId: string;
   state: PaymentServiceState;
-  portalUrl: string;
-  /** "Đổi key Tingee" (luồng xác nhận lại + thay key của 2.13-b); không truyền khi luồng đó đang mở. */
-  onChangeKey?: () => void;
-  changeKeyPending: boolean;
 };
 
 /**
  * Khối "Dịch vụ thanh toán" đầu trang Tài khoản nhận tiền (Story 4.2-b, FR-15, UX-DR40), chỉ khi BTC `suspended`:
  * `status-badge` danger, lý do và hậu quả, "Từ {lúc ngắt}", lần kiểm tra gần nhất (giờ Việt Nam), hướng dẫn theo lý do
- * (kèm liên kết portal Tingee, hoặc "Đổi key Tingee" khi key không còn dùng được) và "Kiểm tra lại" (spinner, chặn bấm
- * lặp, toast theo `outcome`). Kết quả kiểm tra ghi thẳng vào tổng quan đã cache (dịch vụ về thì khối biến mất), rồi
+ * và "Kiểm tra lại" (spinner, chặn bấm lặp, toast theo `outcome`). Kết quả kiểm tra ghi thẳng vào tổng quan đã cache (dịch vụ về thì khối biến mất), rồi
  * tổng quan và dải banner tải lại.
  */
-export function PaymentServiceBlock({ orgId, state, portalUrl, onChangeKey, changeKeyPending }: PaymentServiceBlockProps) {
+export function PaymentServiceBlock({ orgId, state }: PaymentServiceBlockProps) {
   const titleId = useId();
   const queryClient = useQueryClient();
   const goToLogin = useGoToLogin();
@@ -82,13 +75,6 @@ export function PaymentServiceBlock({ orgId, state, portalUrl, onChangeKey, chan
   const { reason, since } = state;
   if (state.status !== PaymentServiceStatus.SUSPENDED || !reason || !since) return null;
 
-  let extra = null;
-  if (reason === PaymentServiceReason.TOKEN || reason === PaymentServiceReason.PAYOUT_ACCOUNT_NOT_ALLOWED) {
-    extra = <TingeeLink href={portalUrl}>Mở portal Tingee</TingeeLink>;
-  } else if (reason === PaymentServiceReason.GATEWAY_PERMISSION_MISSING) {
-    extra = <TingeeLink href={`${portalUrl}/api-credentials`}>Mở trang API key trên Tingee</TingeeLink>;
-  }
-
   return (
     <section aria-labelledby={titleId} data-slot="payment-service-block" className={cardClass}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -106,17 +92,11 @@ export function PaymentServiceBlock({ orgId, state, portalUrl, onChangeKey, chan
       </div>
       <p className="text-body" data-slot="payment-service-guide">
         {PAYMENT_SERVICE_GUIDE[reason]}
-        {extra ? <> {extra}</> : null}
       </p>
       <div className="flex flex-wrap gap-2">
         <Button type="button" loading={check.isPending} onClick={() => check.mutate()}>
           Kiểm tra lại
         </Button>
-        {reason === PaymentServiceReason.CREDENTIAL_INVALID && onChangeKey ? (
-          <Button type="button" variant="secondary" loading={changeKeyPending} onClick={onChangeKey}>
-            {CHANGE_KEY}
-          </Button>
-        ) : null}
       </div>
     </section>
   );

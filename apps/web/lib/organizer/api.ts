@@ -1,5 +1,6 @@
 import {
   AcceptedInvitation,
+  BankLinkSession,
   CreatedOrganization,
   InvitationPreview,
   MemberList,
@@ -8,15 +9,11 @@ import {
   OrganizationInvitation,
   paymentServiceCheckApiPath,
   PaymentServiceCheckResult,
-  PayoutAccount,
-  PayoutAccountOptions,
   PayoutAccountOverview,
-  TingeeKeyPreview,
-  type ConnectTingeeRequest,
   type CreateOrganizationRequest,
   type InviteAdminRequest,
-  type ReplaceTingeeKeyRequest,
-  type SelectPayoutAccountRequest,
+  type SetContactPhoneRequest,
+  type SyncPayoutAccountRequest,
 } from '@tickee/contracts';
 import { z } from 'zod';
 
@@ -28,15 +25,8 @@ export const MEMBERSHIPS_QUERY_KEY = ['organizer', 'memberships'] as const;
 export const organizationQueryKey = (orgId: string) => ['organizer', 'organization', orgId] as const;
 /** Thành viên + lời mời đang chờ của một BTC (chỉ Owner). */
 export const membersQueryKey = (orgId: string) => ['organizer', 'members', orgId] as const;
-/** Credential Tingee, các tài khoản nhận tiền hiện hành và URL IPN của một BTC (chỉ Owner; không gọi Tingee). */
+/** Trạng thái merchant và các tài khoản nhận tiền hiện hành của một BTC (chỉ Owner). */
 export const payoutAccountQueryKey = (orgId: string) => ['organizer', 'payout-account', orgId] as const;
-/**
- * Danh sách tài khoản đọc từ Tingee bằng credential `credentialId` (mỗi lần tải là một lời gọi Tingee). Nằm dưới
- * `payoutAccountQueryKey`: invalidate không `exact` ở khóa đó cũng làm mới danh sách.
- */
-export const payoutAccountOptionsQueryKey = (orgId: string, credentialId: string) =>
-  ['organizer', 'payout-account', orgId, 'options', credentialId] as const;
-
 const json = (method: 'POST' | 'PUT', body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
 const orgPath = (orgId: string) => `/orgs/${encodeURIComponent(orgId)}`;
 
@@ -96,20 +86,20 @@ export const fetchPayoutAccount = (orgId: string, signal?: AbortSignal) =>
 export const checkPaymentService = (orgId: string) =>
   apiRequest(paymentServiceCheckApiPath(orgId), { schema: PaymentServiceCheckResult, init: { method: 'POST' } });
 
+/** Phiên liên kết ngân hàng: `url` mở bằng SDK ở `scriptUrl` (`openBankLink`). Dùng nguyên văn, không lưu. */
+export const createBankLinkSession = (orgId: string) =>
+  apiRequest(`${orgPath(orgId)}/payout-account/link-session`, { schema: BankLinkSession, init: { method: 'POST' } });
 
-/** Kết nối API key Tingee của BTC: key đúng thì api lưu credential và trả danh sách tài khoản. */
-export const connectTingee = (orgId: string, body: ConnectTingeeRequest) =>
-  apiRequest(`${orgPath(orgId)}/payout-account/credential`, { schema: PayoutAccountOptions, init: json('POST', body) });
+/** Sau khi SDK báo thành công: api đọc lại tài khoản của BTC từ nhà cung cấp và trả tổng quan mới. */
+export const syncPayoutAccount = (orgId: string, body: SyncPayoutAccountRequest) =>
+  apiRequest(`${orgPath(orgId)}/payout-account/sync`, { schema: PayoutAccountOverview, init: json('POST', body) });
 
-export const fetchPayoutAccountOptions = (orgId: string, signal?: AbortSignal) =>
-  apiRequest(`${orgPath(orgId)}/payout-account/options`, { schema: PayoutAccountOptions, init: { signal } });
-
-/** Thêm một tài khoản trong danh sách làm tài khoản nhận tiền (tài khoản đầu tiên tự thành mặc định). */
-export const selectPayoutAccount = (orgId: string, body: SelectPayoutAccountRequest) =>
-  apiRequest(`${orgPath(orgId)}/payout-account`, { schema: PayoutAccount, init: json('POST', body) });
+/** Lưu số điện thoại của BTC (mở tài khoản nhận tiền); trả BTC với số đã chuẩn hóa. */
+export const setContactPhone = (orgId: string, body: SetContactPhoneRequest) =>
+  apiRequest(`${orgPath(orgId)}/contact-phone`, { schema: Organization, init: json('PUT', body) });
 
 /**
- * Hủy liên kết một tài khoản nhận tiền (Tickee ngừng dùng, không gọi Tingee); trả tổng quan mới. Cần lần xác nhận lại
+ * Hủy liên kết một tài khoản nhận tiền (Tickee ngừng dùng, không gọi nhà cung cấp); trả tổng quan mới. Cần lần xác nhận lại
  * (`reauthToken`, Story 2.13): gọi qua `withReauth`.
  */
 export const unlinkPayoutAccount = (orgId: string, accountId: string, reauthToken?: string) =>
@@ -123,31 +113,4 @@ export const setDefaultPayoutAccount = (orgId: string, accountId: string, reauth
   apiRequest(`${orgPath(orgId)}/payout-account/${encodeURIComponent(accountId)}/default`, {
     schema: PayoutAccountOverview,
     init: withReauthHeader({ method: 'POST' }, reauthToken),
-  });
-
-/**
- * Đổi key Tingee (Story 2.13-b), mỗi bước cần lần xác nhận lại (`reauthToken`): gọi qua `withReauth`. Bước 1 kiểm lần
- * xác nhận còn hiệu lực (không tiêu; 204 No Content).
- */
-export const beginTingeeKeyReplacement = (orgId: string, reauthToken?: string) =>
-  apiRequest(`${orgPath(orgId)}/payout-account/credential/replacement/begin`, {
-    schema: z.undefined(),
-    init: withReauthHeader({ method: 'POST' }, reauthToken),
-  });
-
-/** Bước 2: danh sách tài khoản của key mới; api không lưu gì, không tiêu lần xác nhận. */
-export const previewTingeeKeyReplacement = (orgId: string, body: ConnectTingeeRequest, reauthToken?: string) =>
-  apiRequest(`${orgPath(orgId)}/payout-account/credential/replacement/preview`, {
-    schema: TingeeKeyPreview,
-    init: withReauthHeader(json('POST', body), reauthToken),
-  });
-
-/**
- * Bước 3: lưu key mới và tài khoản đã chọn làm mặc định (mọi tài khoản hiện hành bị hủy liên kết); tiêu lần xác nhận;
- * trả tổng quan mới.
- */
-export const replaceTingeeKey = (orgId: string, body: ReplaceTingeeKeyRequest, reauthToken?: string) =>
-  apiRequest(`${orgPath(orgId)}/payout-account/credential/replacement`, {
-    schema: PayoutAccountOverview,
-    init: withReauthHeader(json('POST', body), reauthToken),
   });

@@ -1,35 +1,24 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ErrorCode, type PayoutAccount, type TingeeCredentialSummary } from '@tickee/contracts';
+import { ErrorCode, type PayoutAccount } from '@tickee/contracts';
 import { useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { ConfirmDialog } from '@/components/tickee/confirm-dialog';
 import { StatusBadge } from '@/components/tickee/status-badge';
-import { TingeeLink } from '@/components/tickee/tingee-link';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { handledElsewhere } from '@/lib/api/handled-elsewhere';
 import { messageOf } from '@/lib/api/message-of';
 import { hasErrorCode } from '@/lib/auth/api';
 import { isReauthRequired, withReauth } from '@/lib/auth/reauth';
 import { useGoToLogin } from '@/lib/auth/use-go-to-login';
-import { copyWithToast } from '@/lib/clipboard';
 import { eventsQueryKey, fetchEvents } from '@/lib/event/api';
 import { setDefaultPayoutAccount, unlinkPayoutAccount } from '@/lib/organizer/api';
 
-import { AccountChooser } from './account-chooser';
 import { affectedEventsSentence, orderEffectSentence, type AffectedState } from './affected-events';
-import {
-  accountLabel,
-  applyOverview,
-  cardClass,
-  CHANGE_KEY,
-  PORTAL_UNSELECT_HINT,
-  refreshOverview,
-} from './shared';
+import { LinkAccountButton } from './link-account-button';
+import { accountLabel, applyOverview, cardClass, refreshOverview } from './shared';
 
 function AccountRow({
   account,
@@ -44,11 +33,17 @@ function AccountRow({
 }) {
   const infoId = useId();
   return (
-    <li className="flex flex-col gap-3 py-3" data-slot="payout-account-row" data-default={account.isDefault}>
+    <li
+      className="flex flex-col gap-3 py-3"
+      data-slot="payout-account-row"
+      data-default={account.isDefault}
+      data-blocked={account.blocked || undefined}
+    >
       <div id={infoId} className="flex min-w-0 flex-col gap-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <p className="text-label">{account.bankName}</p>
           {account.isDefault ? <StatusBadge tone="neutral">Mặc định</StatusBadge> : null}
+          {account.blocked ? <StatusBadge tone="danger">Không nhận được tiền</StatusBadge> : null}
         </div>
         <p className="text-body tabular-nums">•••• {account.accountLast4}</p>
         <p className="text-meta break-words text-muted-foreground uppercase">{account.accountName}</p>
@@ -116,7 +111,7 @@ function UnlinkDialog({
     onSuccess: async (overview, target) => {
       onClose();
       await applyOverview(queryClient, orgId, overview);
-      toast.success(`Đã hủy liên kết ${accountLabel(target)}.`, { description: PORTAL_UNSELECT_HINT });
+      toast.success(`Đã hủy liên kết ${accountLabel(target)}.`);
     },
     onError: (error) => {
       // Đóng dialog xác nhận lại: không hủy gì, không báo lỗi.
@@ -171,10 +166,9 @@ function UnlinkDialog({
         <div className="flex flex-col gap-2 break-words" data-slot="unlink-consequences">
           {account ? (
             <>
-              <p>{[orderEffect, 'Tickee chỉ ngừng dùng tài khoản này, không xóa gì trên Tingee.'].filter(Boolean).join(' ')}</p>
+              <p>{[orderEffect, 'Tickee chỉ ngừng dùng tài khoản này, không xóa gì ở ngân hàng.'].filter(Boolean).join(' ')}</p>
               {affectedEvents ? <p>{affectedEvents}</p> : null}
               {consequence ? <p>{consequence}</p> : null}
-              <p>{PORTAL_UNSELECT_HINT}</p>
             </>
           ) : null}
         </div>
@@ -190,34 +184,18 @@ function UnlinkDialog({
 }
 
 /**
- * Đã liên kết: Client ID (che) + "Đổi key Tingee", danh sách tài khoản (mặc định, đặt mặc định, hủy liên kết), "Thêm
- * tài khoản", URL IPN để dán vào portal Tingee và checklist ba bước (bật quyền "Xác thực webhook" cho key đang kết
- * nối: Tingee chỉ lưu URL IPN khi xác thực được URL bằng key có quyền này).
+ * Thẻ tài khoản nhận tiền: danh sách tài khoản (mặc định, đặt mặc định, hủy liên kết) hoặc trạng thái trống, và nút liên
+ * kết ngân hàng khi merchant của BTC đã sẵn sàng (`canLink`). Đơn mới nhận tiền vào tài khoản mặc định.
  */
 export function LinkedView({
   orgId,
-  credential,
   accounts,
-  ipnUrl,
-  portalUrl,
-  adding,
-  onAdd,
-  onAddDone,
-  onChangeKey,
-  changeKeyPending,
+  canLink,
 }: {
   orgId: string;
-  credential: TingeeCredentialSummary | null;
   accounts: PayoutAccount[];
-  ipnUrl: string | null;
-  portalUrl: string;
-  adding: boolean;
-  onAdd: () => void;
-  onAddDone: () => void;
-  onChangeKey: () => void;
-  changeKeyPending: boolean;
+  canLink: boolean;
 }) {
-  const ipnInputId = useId();
   const queryClient = useQueryClient();
   const goToLogin = useGoToLogin();
   const [unlinkingId, setUnlinkingId] = useState<string | null>(null);
@@ -249,115 +227,33 @@ export function LinkedView({
   return (
     <>
       <section className={cardClass} data-slot="payout-account-card">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-title">Tài khoản nhận tiền</h2>
-          <StatusBadge tone="success">Đã liên kết</StatusBadge>
-        </div>
-        <p className="text-meta text-muted-foreground">
-          Đơn mới nhận tiền vào tài khoản mặc định (trừ Sự kiện đã chọn tài khoản riêng), chuyển thẳng qua Tingee. Tickee không giữ tiền của BTC.
-        </p>
-        {credential ? (
-          <div
-            className="flex flex-wrap items-center gap-x-3 gap-y-1 text-meta text-muted-foreground"
-            data-slot="tingee-key"
-          >
-            <span>
-              Key Tingee · Client ID <span className="tabular-nums">{credential.clientIdMasked}</span>
-            </span>
-            <Button type="button" variant="link" size="sm" loading={changeKeyPending} onClick={onChangeKey}>
-              {CHANGE_KEY}
-            </Button>
-          </div>
-        ) : null}
-        <ul className="flex flex-col divide-y divide-border" data-slot="payout-account-list">
-          {accounts.map((account) => (
-            <AccountRow
-              key={account.id}
-              account={account}
-              settingDefault={makeDefault.isPending && makeDefault.variables?.id === account.id}
-              onSetDefault={() => {
-                if (!makeDefault.isPending) makeDefault.mutate(account);
-              }}
-              onUnlink={() => setUnlinkingId(account.id)}
-            />
-          ))}
-        </ul>
-        {credential && !adding ? (
-          <Button type="button" variant="secondary" className="self-start" onClick={onAdd}>
-            Thêm tài khoản
-          </Button>
-        ) : null}
-      </section>
-      {credential && adding ? (
-        <AccountChooser
-          key={credential.id}
-          orgId={orgId}
-          credential={credential}
-          portalUrl={portalUrl}
-          linkedVas={new Set(accounts.map((a) => a.vaAccountNumber))}
-          adding
-          onChangeKey={onChangeKey}
-          changeKeyPending={changeKeyPending}
-          onLinked={onAddDone}
-          onClose={onAddDone}
-        />
-      ) : null}
-      <section className={cardClass} data-slot="tingee-setup">
         <div className="flex flex-col gap-1">
-          <h2 className="text-title">Cấu hình trên Tingee</h2>
+          <h2 className="text-title">Tài khoản nhận tiền</h2>
           <p className="text-meta text-muted-foreground">
-            Làm ba bước này trên portal Tingee để Tingee báo thanh toán về Tickee.
+            Đơn mới nhận tiền vào tài khoản mặc định (trừ Sự kiện đã chọn tài khoản riêng). Tickee không giữ tiền của
+            BTC.
           </p>
         </div>
-        {ipnUrl ? (
-          <div className="flex flex-col gap-2">
-            <Label htmlFor={ipnInputId}>URL IPN</Label>
-            <div className="flex items-center gap-2">
-              <Input
-                id={ipnInputId}
-                readOnly
-                value={ipnUrl}
-                spellCheck={false}
-                className="min-w-0 flex-1"
-                onFocus={(event) => event.currentTarget.select()}
+        {accounts.length === 0 ? (
+          <p className="text-body" data-slot="payout-account-empty">
+            BTC chưa liên kết tài khoản ngân hàng nào.
+          </p>
+        ) : (
+          <ul className="flex flex-col divide-y divide-border" data-slot="payout-account-list">
+            {accounts.map((account) => (
+              <AccountRow
+                key={account.id}
+                account={account}
+                settingDefault={makeDefault.isPending && makeDefault.variables?.id === account.id}
+                onSetDefault={() => {
+                  if (!makeDefault.isPending) makeDefault.mutate(account);
+                }}
+                onUnlink={() => setUnlinkingId(account.id)}
               />
-              <Button type="button" variant="secondary" onClick={() => void copyWithToast(ipnUrl)}>
-                Sao chép
-              </Button>
-            </div>
-          </div>
-        ) : null}
-        <ol className="flex list-decimal flex-col gap-2 pl-5 text-body" data-slot="tingee-setup-steps">
-          <li>
-            Ở mục <TingeeLink href={`${portalUrl}/api-credentials`}>API Credentials</TingeeLink>, bật quyền “Xác thực
-            webhook” cho key Tingee đang kết nối với Tickee
-            {credential ? (
-              <>
-                {' '}
-                (Client ID <span className="tabular-nums whitespace-nowrap">{credential.clientIdMasked}</span>)
-              </>
-            ) : null}
-            . Thiếu quyền này thì Tingee không lưu được URL IPN.
-          </li>
-          <li>
-            Mở <TingeeLink href={portalUrl}>portal Tingee</TingeeLink>, vào “Cấu hình thanh toán (Payment Gateway)” và
-            dán URL IPN vào ô “Đường dẫn IPN”.
-          </li>
-          <li>
-            Ở “Các Tài khoản cho phép thanh toán”, chọn{' '}
-            {accounts.length > 1 ? 'mọi tài khoản đã liên kết' : 'tài khoản'}{' '}
-            {accounts.map((account, index) => (
-              <span key={account.id}>
-                {index > 0 ? ', ' : null}
-                <span className="tabular-nums whitespace-nowrap">{accountLabel(account)}</span>
-              </span>
-            ))}{' '}
-            rồi lưu.
-          </li>
-        </ol>
-        <p className="text-meta text-muted-foreground">
-          Hủy liên kết tài khoản nào mà không dùng nữa thì bỏ chọn tài khoản đó ở “Các Tài khoản cho phép thanh toán”.
-        </p>
+            ))}
+          </ul>
+        )}
+        {canLink ? <LinkAccountButton orgId={orgId} hasAccounts={accounts.length > 0} /> : null}
       </section>
       <UnlinkDialog orgId={orgId} accountId={unlinkingId} accounts={accounts} onClose={() => setUnlinkingId(null)} />
     </>
