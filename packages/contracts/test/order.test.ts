@@ -6,6 +6,7 @@ import {
   answerIssues,
   answerSnapshot,
   BUYER_ORDER_STATUSES,
+  BuyerEmail,
   BuyerOrderPayment,
   BuyerOrderView,
   buyerOrderApiPath,
@@ -481,5 +482,13 @@ describe('ORDER_STATUS_LABEL (Story 6.3: badge của BTC và cột Trạng thái
       refunded: 'Đã hoàn tay',
       review: 'Cần xử lý',
     });
+  });
+});
+
+describe('BuyerEmail từ chối địa chỉ nội bộ (Task 4)', () => {
+  it('địa chỉ thuộc miền nội bộ không phải email Người mua, kể cả viết hoa', () => {
+    expect(BuyerEmail.safeParse('u-1@no-email.tickee.invalid').success).toBe(false);
+    expect(BuyerEmail.safeParse(' U-1@NO-EMAIL.Tickee.Invalid ').success).toBe(false);
+    expect(BuyerEmail.parse(' An@Vidu.VN ')).toBe('an@vidu.vn');
   });
 });

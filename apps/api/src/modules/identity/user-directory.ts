@@ -1,6 +1,8 @@
 import { and, eq, inArray, ne } from 'drizzle-orm';
 import type { DbExecutor } from '../../platform/db/index.js';
-import { realEmailOf } from './internal-email.js';
+import { ErrorCode } from '@tickee/contracts';
+import { AppError } from '../../platform/http/index.js';
+import { isInternalEmail, realEmailOf } from './internal-email.js';
 import { users } from './schema.js';
 
 /**
@@ -43,6 +45,8 @@ export async function findUserIdByPhone(db: DbExecutor, phone: string): Promise<
  * `users.email` giữ một dòng, bên thua đọc lại dòng đó.
  */
 export async function findOrCreateUserByEmail(db: DbExecutor, email: string): Promise<string> {
+  // Địa chỉ nội bộ là của tài khoản không email; một Đơn mang nó sẽ gắn vào tài khoản đó. Chặn ở đây dù contracts đã chặn.
+  if (isInternalEmail(email)) throw new AppError(ErrorCode.VALIDATION_FAILED, 'Email không hợp lệ.');
   const existing = await findUserIdByEmail(db, email);
   if (existing) return existing;
   const [created] = await db

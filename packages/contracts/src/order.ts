@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { TicketSelection } from './checkout.js';
 import { EventDateTime } from './event.js';
 import { FormQuestion, FormQuestionKind } from './form.js';
+import { isInternalEmailAddress } from './organizer/organization.js';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Đơn và Giữ chỗ (FR-12, FR-13, Story 3.2, AD-2, AD-4, AD-31)
@@ -107,7 +108,13 @@ export const BUYER_NAME_MAX = 100;
 export const BuyerName = z.string().trim().min(1).max(BUYER_NAME_MAX);
 
 /** Email Người mua nhập ở Checkout (chữ thường, bỏ khoảng trắng hai đầu): nơi nhận Vé và Mã QR vé. */
-export const BuyerEmail = z.string().trim().toLowerCase().pipe(z.email().max(254));
+export const BuyerEmail = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .pipe(z.email().max(254))
+  // Địa chỉ nội bộ của tài khoản không email không bao giờ là email Người mua (sẽ trùng dòng tài khoản đó).
+  .refine((email) => !isInternalEmailAddress(email), 'Email không hợp lệ.');
 
 /** Giới tính Người mua khai ở Checkout. */
 export const BuyerGender = {

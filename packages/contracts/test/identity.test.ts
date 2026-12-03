@@ -158,3 +158,36 @@ describe('RegisterRequest', () => {
     expect(RegisterRequest.safeParse({ ...valid, email: `u-1@${INTERNAL_EMAIL_DOMAIN}.vn` }).success).toBe(true);
   });
 });
+
+describe('RegisterInvitedRequest (Task 4)', () => {
+  const base = { name: '  An  ', phone: '0912 345 678', password: 'Matkhau@123', consent: true as const };
+
+  it('Admin: token lời mời, không email; tên được trim, số được chuẩn hóa', () => {
+    const parsed = identity.RegisterInvitedRequest.parse({ ...base, invitationToken: 'tok' });
+    expect(parsed).toEqual({ invitationToken: 'tok', name: 'An', phone: '0912345678', password: 'Matkhau@123', consent: true });
+    expect(identity.RegisterInvitedRequest.safeParse({ ...base, invitationToken: 'tok', email: 'a@b.vn' }).success).toBe(false);
+  });
+
+  it('CTV: email tùy chọn, trống thành null, nội bộ bị từ chối', () => {
+    const a = identity.RegisterInvitedRequest.parse({ ...base, checkerInviteToken: 'tok' });
+    expect(a).toMatchObject({ checkerInviteToken: 'tok', email: null });
+    expect(identity.RegisterInvitedRequest.parse({ ...base, checkerInviteToken: 'tok', email: ' A@Vidu.vn ' })).toMatchObject({
+      email: 'a@vidu.vn',
+    });
+    expect(identity.RegisterInvitedRequest.safeParse({ ...base, checkerInviteToken: 'tok', email: `u@${INTERNAL_EMAIL_DOMAIN}` }).success).toBe(false);
+  });
+
+  it('thiếu token, cả hai token, thiếu consent, tên rỗng, mật khẩu yếu đều bị từ chối', () => {
+    for (const body of [
+      base,
+      { ...base, invitationToken: 't', checkerInviteToken: 't' },
+      { ...base, invitationToken: 't', consent: undefined },
+      { ...base, invitationToken: 't', name: '   ' },
+      { ...base, invitationToken: 't', name: 'x'.repeat(101) },
+      { ...base, invitationToken: 't', password: 'yeu' },
+      { ...base, invitationToken: '' },
+    ]) {
+      expect(identity.RegisterInvitedRequest.safeParse(body).success, JSON.stringify(body)).toBe(false);
+    }
+  });
+});

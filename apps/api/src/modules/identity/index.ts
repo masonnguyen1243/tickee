@@ -1,8 +1,10 @@
 // Mô-đun `identity`: API công khai cho mô-đun khác chỉ xuất từ file này (AD-10).
 export {
+  attachEmail,
   createAccount,
   findAccountByIdentifier,
   revokeAllSessions,
+  setLoginPhone,
   setPassword,
   setPasswordWithDefaultHash,
   verifyPassword,
@@ -10,8 +12,8 @@ export {
 } from './accounts.js';
 export type { Auth } from './auth.js';
 export { realEmailOf } from './internal-email.js';
-export { IdentityService } from './identity.service.js';
-export { RegisterRateLimiter } from './register-rate-limit.js';
+export { IdentityRegistrationPort, IdentityRegistrationPortModule } from './registration-port.js';
+export type { RegisterRateLimiter } from './register-rate-limit.js';
 export { ConsentExempt } from './consent.guard.js';
 export { forwardSetCookies } from './cookies.js';
 export { IdentityJanitorModule } from './identity-janitor.js';

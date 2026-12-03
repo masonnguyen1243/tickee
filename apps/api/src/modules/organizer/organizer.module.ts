@@ -11,6 +11,7 @@ import { MembersService } from './members.service.js';
 import { MembershipsController } from './memberships.controller.js';
 import { OrganizationsController } from './organizations.controller.js';
 import { MerchantProvisioner } from './merchant-provisioning.js';
+import { OrganizerRegistrationAdapter } from './registration-port.js';
 import { OrganizerService } from './organizer.service.js';
 import { OwnershipTransferQueues } from './ownership-transfer-jobs.js';
 import { PaymentServiceController } from './payment-service.controller.js';
@@ -50,8 +51,7 @@ export class OrganizerModule {
   static forRoot(config: OrganizerConfig): DynamicModule {
     return {
       module: OrganizerModule,
-      // Toàn cục: `flows` (đăng ký) mở merchant con của BTC vừa tạo qua `MerchantProvisioner`.
-      global: true,
+      // Không toàn cục: `flows` chỉ dùng `OrganizerRegistrationPort` (xuất lại qua `OrganizerRegistrationPortModule`).
       controllers: [
         OrganizationsController,
         MembershipsController,
@@ -64,6 +64,7 @@ export class OrganizerModule {
       providers: [
         OrganizerService,
         MerchantProvisioner,
+        OrganizerRegistrationAdapter,
         MembersService,
         PayoutAccountService,
         BankLinkService,
@@ -91,7 +92,7 @@ export class OrganizerModule {
         { provide: ACCESS_RESOLVER, useClass: MemberAccessResolver },
         { provide: APP_GUARD, useClass: PermissionGuard },
       ],
-      exports: [MerchantProvisioner],
+      exports: [OrganizerRegistrationAdapter],
     };
   }
 }

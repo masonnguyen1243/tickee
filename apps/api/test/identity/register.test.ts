@@ -1,8 +1,15 @@
 import { randomUUID } from 'node:crypto';
+import { Controller, Inject } from '@nestjs/common';
 import { ErrorResponse, Me, RegisterRateLimitedDetails, RegisterResponse } from '@tickee/contracts';
 import { sql } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { findOrCreateUserByEmail } from '../../src/modules/identity/index.js';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuthService } from '@thallesp/nestjs-better-auth';
+import { createAccount, findOrCreateUserByEmail, IdentityRegistrationPort } from '../../src/modules/identity/index.js';
+import { IdentityService } from '../../src/modules/identity/identity.service.js';
+import type { Auth } from '../../src/modules/identity/auth.js';
+import { MerchantProvisioner } from '../../src/modules/organizer/merchant-provisioning.js';
+import { OrganizerService } from '../../src/modules/organizer/organizer.service.js';
+import { OrganizerRegistrationPort } from '../../src/modules/organizer/index.js';
 import { RegisterRateLimiter } from '../../src/modules/identity/register-rate-limit.js';
 import { TINGEE_MASTER, TINGEE_MERCHANT_CREATE_PATH, HttpTingeeMasterClient } from '../../src/modules/tingee/index.js';
 import { randomOrderCode } from '../../src/modules/ordering/order-code.js';
@@ -135,6 +142,8 @@ describe('đăng ký hợp lệ', () => {
       )
     ).rows;
     expect(org!.state).not.toBe('ready');
+    // Lời gọi tạo merchant thật sự đã tới Tingee giả (không phải lỗi sớm hơn): lỗi nằm ở nhà cung cấp.
+    expect(createCalls().length).toBeGreaterThanOrEqual(1);
   });
 });
 
@@ -292,5 +301,137 @@ describe('giới hạn theo IP', () => {
     );
     expect(rows.map((r) => r.row).join('\n')).not.toContain(ip);
     expect(h.app.get(RegisterRateLimiter).ipHmac(ip)).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
+
+describe('đua cùng email (B5)', () => {
+  it('hai POST đồng thời cùng email → đúng một 201, bên thua 409 EMAIL_IN_USE, một BTC', async () => {
+    const email = newEmail();
+    const before = await totals();
+    const [a, b] = await Promise.all([register(validBody({ email })), register(validBody({ email }))]);
+    expect([a.status, b.status].sort()).toEqual([201, 409]);
+    const loser = a.status === 409 ? a : b;
+    expect(errorOf(loser.body).code).toBe('EMAIL_IN_USE');
+    expect(loser.headers['set-cookie']).toBeUndefined();
+    const after = await totals();
+    expect(after).toEqual({ users: before.users + 1, orgs: before.orgs + 1, members: before.members + 1 });
+    expect(createCalls()).toHaveLength(1);
+  });
+});
+
+describe('giới hạn lần thất bại (B1)', () => {
+  it('30 lần bị từ chối (409) mỗi giờ mỗi IP; lần kế tiếp → 429 dù yêu cầu hợp lệ; IP khác vẫn đăng ký được', async () => {
+    const ip = uniqueIp();
+    const phone = uniquePhone();
+    await register(validBody({ phone }), ip).expect(201);
+    for (let i = 0; i < 29; i++) {
+      const res = await register(validBody({ phone }), ip);
+      expect(res.status).toBe(409);
+    }
+    // Lần thứ 30 vẫn được xử lý (và là lần thất bại thứ 30)…
+    expect((await register(validBody({ phone }), ip)).status).toBe(409);
+    // …từ lần sau bị chặn, kể cả yêu cầu hợp lệ.
+    const blocked = await register(validBody(), ip);
+    expect(blocked.status).toBe(429);
+    expect(errorOf(blocked.body).code).toBe('REGISTER_RATE_LIMITED');
+    expect(RegisterRateLimitedDetails.parse(errorOf(blocked.body).details).retryAfterSeconds).toBeGreaterThan(0);
+    await register(validBody()).expect(201);
+  });
+
+  it('lần thất bại không làm mất hạn mức 5 lần thành công, và chỉ lưu HMAC', async () => {
+    const ip = uniqueIp();
+    const phone = uniquePhone();
+    await register(validBody({ phone }), ip).expect(201);
+    for (let i = 0; i < 5; i++) expect((await register(validBody({ phone }), ip)).status).toBe(409);
+    for (let i = 0; i < 4; i++) await register(validBody(), ip).expect(201);
+    expect((await register(validBody(), ip)).status).toBe(429);
+    const { rows } = await h.db.orm.execute<{ row: string }>(sql`SELECT t::text AS row FROM register_attempts t`);
+    expect(rows.map((r) => r.row).join('\n')).not.toContain(ip);
+  });
+
+  it('createAccount kiểm số và email trùng TRƯỚC khi băm mật khẩu', async () => {
+    const auth = h.app.get<AuthService<Auth>>(AuthService).instance;
+    const ctx = await auth.$context;
+    const hash = vi.spyOn(ctx.password, 'hash');
+    try {
+      const phone = uniquePhone();
+      const email = newEmail();
+      await register(validBody({ phone, email })).expect(201);
+      hash.mockClear();
+      for (const input of [
+        { phone, email: newEmail() },
+        { phone: uniquePhone(), email },
+      ]) {
+        await expect(
+          h.db.transaction((tx) =>
+            createAccount(tx, auth, { name: 'X', phone: input.phone, email: input.email, password: TEST_PASSWORD, consented: true }),
+          ),
+        ).rejects.toMatchObject({ code: expect.stringMatching(/PHONE_IN_USE|EMAIL_IN_USE/) });
+      }
+      expect(hash).not.toHaveBeenCalled();
+    } finally {
+      hash.mockRestore();
+    }
+  });
+});
+
+describe('phạm vi của IdentityModule và cấp phiên (B2)', () => {
+  it('IdentityService, OrganizerService và MerchantProvisioner không tiêm được từ provider ngoài mô-đun; chỉ hai cổng đăng ký', async () => {
+    @Controller('probe-identity')
+    class ProbeIdentity {
+      constructor(@Inject(IdentityService) readonly service: IdentityService) {}
+    }
+    @Controller('probe-organizer')
+    class ProbeOrganizer {
+      constructor(@Inject(OrganizerService) readonly service: OrganizerService) {}
+    }
+    @Controller('probe-merchant')
+    class ProbeMerchant {
+      constructor(@Inject(MerchantProvisioner) readonly service: MerchantProvisioner) {}
+    }
+    for (const probe of [ProbeIdentity, ProbeOrganizer, ProbeMerchant]) {
+      await expect(createHarness({}, { controllers: [probe] }), probe.name).rejects.toThrow(/can't resolve dependencies/i);
+    }
+    expect(h.app.get(IdentityRegistrationPort)).toBeDefined();
+    expect(h.app.get(OrganizerRegistrationPort)).toBeDefined();
+  });
+
+  it('cấp phiên cho tài khoản cũ hoặc đã có phiên đều bị từ chối', async () => {
+    const port = h.app.get(IdentityRegistrationPort);
+    // Tài khoản đã đăng ký xong (đã có phiên).
+    const body = validBody();
+    const res = await register(body).expect(201);
+    const me = Me.parse((await h.http.get('/v1/identity/me').set('cookie', sessionCookie(res.headers['set-cookie'])).expect(200)).body);
+    await expect(port.issueSession(me.id, TEST_PASSWORD, {})).rejects.toThrow();
+    // Tài khoản tạo từ lâu (mật khẩu tạo cách đây hơn 60 giây), chưa có phiên.
+    const old = await signUpPhoneOnlyNoSession();
+    await expect(port.issueSession(old, TEST_PASSWORD, {})).rejects.toThrow();
+    // Tài khoản vừa tạo, chưa có phiên: được, một lần duy nhất.
+    const fresh = await h.db.transaction((tx) =>
+      port.createAccount(tx, { name: 'Mới', phone: uniquePhone(), email: null, password: TEST_PASSWORD, consented: true }),
+    );
+    await expect(port.issueSession(fresh.userId, 'Sai@matkhau1', {})).rejects.toThrow();
+    const ok = await port.issueSession(fresh.userId, TEST_PASSWORD, {});
+    expect(ok.headers.get('set-cookie')).toContain('session_token');
+    await expect(port.issueSession(fresh.userId, TEST_PASSWORD, {})).rejects.toThrow();
+  });
+});
+
+async function signUpPhoneOnlyNoSession(): Promise<string> {
+  const auth = h.app.get<AuthService<Auth>>(AuthService).instance;
+  const { userId } = await h.db.transaction((tx) =>
+    createAccount(tx, auth, { name: 'Cũ', phone: uniquePhone(), email: null, password: TEST_PASSWORD, consented: true }),
+  );
+  await h.db.orm.execute(sql`UPDATE accounts SET created_at = now() - interval '2 minutes' WHERE user_id = ${userId}`);
+  return userId;
+}
+
+describe('email nội bộ không phải email Người mua (B4)', () => {
+  it('findOrCreateUserByEmail từ chối địa chỉ nội bộ, không tạo dòng nào', async () => {
+    const internal = `u-${randomUUID()}@no-email.tickee.invalid`;
+    await expect(findOrCreateUserByEmail(h.db.orm, internal)).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+    await expect(findOrCreateUserByEmail(h.db.orm, internal.toUpperCase())).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+    const rows = await h.db.orm.execute(sql`SELECT 1 FROM users WHERE email = ${internal}`);
+    expect(rows.rows).toHaveLength(0);
   });
 });

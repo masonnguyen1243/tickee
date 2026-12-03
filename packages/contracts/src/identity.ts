@@ -107,6 +107,45 @@ export type RegisterRequest = z.input<typeof RegisterRequest>;
 export const RegisterResponse = z.object({ organizationId: z.uuid() });
 export type RegisterResponse = z.infer<typeof RegisterResponse>;
 
+/** Tên người được mời: bỏ khoảng trắng hai đầu, 1–100 ký tự. */
+export const INVITED_NAME_MAX = 100;
+const InvitedName = z.string().trim().min(1).max(INVITED_NAME_MAX);
+
+/**
+ * `POST /v1/identity/register-invited`: người được mời tạo tài khoản ngay trên trang lời mời, không tạo BTC. Hai dạng,
+ * phân biệt bằng trường token có mặt (một trong hai, không cả hai):
+ * - Admin: `invitationToken`; email lấy từ lời mời nên KHÔNG nhận `email` trong body;
+ * - CTV soát vé: `checkerInviteToken`; `email` tùy chọn.
+ */
+export const RegisterInvitedRequest = z.union([
+  z.strictObject({
+    invitationToken: z.string().min(1).max(256),
+    name: InvitedName,
+    phone: ContactPhone,
+    password: Password,
+    consent: z.literal(true),
+  }),
+  z.strictObject({
+    checkerInviteToken: z.string().min(1).max(256),
+    name: InvitedName,
+    phone: ContactPhone,
+    email: z
+      .union([z.string().regex(/^\s*$/).transform(() => null), ContactEmail])
+      .nullish()
+      .transform((v) => v ?? null),
+    password: Password,
+    consent: z.literal(true),
+  }),
+]);
+export type RegisterInvitedRequest = z.input<typeof RegisterInvitedRequest>;
+
+/** Kết quả `register-invited` (201): lời mời Admin trả BTC vừa vào, lời mời CTV trả Sự kiện được soát vé. */
+export const RegisterInvitedResponse = z.union([
+  z.object({ organizationId: z.uuid() }),
+  z.object({ eventId: z.uuid() }),
+]);
+export type RegisterInvitedResponse = z.infer<typeof RegisterInvitedResponse>;
+
 /** `details` của lỗi `REGISTER_RATE_LIMITED`. */
 export const RegisterRateLimitedDetails = z.object({ retryAfterSeconds: z.number().int().positive() });
 export type RegisterRateLimitedDetails = z.infer<typeof RegisterRateLimitedDetails>;

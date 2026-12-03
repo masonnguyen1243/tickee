@@ -8,13 +8,13 @@ import {
   type Organization,
   type SetContactPhoneRequest,
 } from '@tickee/contracts';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { orgScope, type AccessContext } from '../../platform/access/index.js';
 import { audit } from '../../platform/audit/index.js';
 import { DATABASE, uniqueViolation, type Database, type DbExecutor, type Tx } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
-import { userContacts } from '../identity/index.js';
+import { setLoginPhone, userContacts } from '../identity/index.js';
 import { assertPhoneFree, contactPhoneInUse, READY_PHONE_KEY } from './contact-phone.js';
 import { MerchantProvisioner } from './merchant-provisioning.js';
 import { members, organizations } from './schema.js';
@@ -185,6 +185,10 @@ export class OrganizerService {
 
   /**
    * Đổi SĐT liên hệ (Owner). Cùng số → trả nguyên trạng, không audit. Audit chỉ ghi tên trường, không bao giờ ghi số.
+   * Số liên hệ cũng là số đăng nhập của Owner: `users.phone` đổi trong cùng transaction (`setLoginPhone`, dưới khóa
+   * advisory của số đó nên không đua với một đăng ký bằng số này); số đã là số đăng nhập của tài khoản khác →
+   * `PHONE_IN_USE`, không gì đổi. Ngoại lệ: Owner đang giữ nhiều BTC (dữ liệu trước đợt này) chỉ đổi số liên hệ của BTC
+   * này, số đăng nhập giữ nguyên.
    */
   async setContactPhone(ctx: AccessContext, input: SetContactPhoneRequest): Promise<Organization> {
     const phone = input.contactPhone;
@@ -202,6 +206,11 @@ export class OrganizerService {
           reprovision = current.state === 'none';
           return;
         }
+        const [owned] = await tx
+          .select({ n: count() })
+          .from(members)
+          .where(and(eq(members.userId, ctx.userId), eq(members.role, Role.OWNER)));
+        if ((owned?.n ?? 0) <= 1) await setLoginPhone(tx, ctx.userId, phone);
         await assertPhoneFree(tx, { phone, exceptOrganizationId: ctx.organizationId });
         // BTC `ready`: chỉ đổi số trong Tickee (merchant đã được chứng minh). Chưa `ready`: merchant cũ gắn với số cũ nên
         // bỏ, về `none` để `ensure` mở theo số mới.

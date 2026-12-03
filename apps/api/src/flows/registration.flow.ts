@@ -1,27 +1,39 @@
 import type { IncomingHttpHeaders } from 'node:http';
-import { ErrorCode, type RegisterRequest } from '@tickee/contracts';
+import {
+  ErrorCode,
+  type RegisterInvitedRequest,
+  type RegisterInvitedResponse,
+  type RegisterRequest,
+} from '@tickee/contracts';
 import type { z } from 'zod';
-import type { IdentityService, RegisterRateLimiter } from '../modules/identity/index.js';
-import { createOrganizationFor, READY_PHONE_KEY, type MerchantProvisioner } from '../modules/organizer/index.js';
+import type { IdentityRegistrationPort } from '../modules/identity/index.js';
+import { READY_PHONE_KEY, type OrganizerRegistrationPort } from '../modules/organizer/index.js';
 import { uniqueViolation, type Database } from '../platform/db/index.js';
 import { AppError } from '../platform/http/index.js';
+import { acceptCheckerInviteWithin, assertCheckerInviteUsable } from './checker-invite.flow.js';
 
 /** Tên chỉ mục duy nhất một phần của `users.phone` (migration 0051). */
 const USERS_PHONE_KEY = 'users_phone_key';
 
 export interface RegistrationDeps {
   db: Database;
-  identity: IdentityService;
-  limiter: RegisterRateLimiter;
-  merchants: MerchantProvisioner;
+  identity: IdentityRegistrationPort;
+  organizer: OrganizerRegistrationPort;
 }
 
 /** Thân `POST /v1/identity/register` sau khi qua schema. */
 export type RegisterInput = z.output<typeof RegisterRequest>;
+/** Thân `POST /v1/identity/register-invited` sau khi qua schema (một trong hai dạng token). */
+export type RegisterInvitedInput = z.output<typeof RegisterInvitedRequest>;
 
 export interface RegistrationResult {
   organizationId: string;
   /** Header `set-cookie` của session mới; controller chuyển tiếp cho trình duyệt. */
+  headers: Headers;
+}
+
+export interface InvitedRegistrationResult {
+  response: RegisterInvitedResponse;
   headers: Headers;
 }
 
@@ -42,11 +54,31 @@ function translate(err: unknown): unknown {
   return phoneInUseFromUnique(uniqueViolation(err)) ?? err;
 }
 
+/** Lần thất bại tính vào hạn mức thất bại của IP: mọi lỗi 4xx của nghiệp vụ (trùng số/email, lỗi lời mời…). */
+const countsAsFailure = (err: unknown): boolean => err instanceof AppError && err.status >= 400 && err.status < 500;
+
+/**
+ * Giới hạn IP dùng chung cho cả hai endpoint đăng ký: giữ một chỗ thành công TRƯỚC khi làm gì (quá hạn mức thành công hay
+ * thất bại → `REGISTER_RATE_LIMITED`); `work` lỗi thì nhả chỗ (không tính vào hạn mức thành công) và, nếu là lỗi nghiệp vụ
+ * 4xx, ghi một lần thất bại (hạn mức thất bại, chặn dò số/email/token không giới hạn). Lỗi đã dịch được ném lại.
+ */
+async function withRegisterLimit<T>(identity: IdentityRegistrationPort, ip: string, work: () => Promise<T>): Promise<T> {
+  const slot = await identity.limiter.consume(ip);
+  try {
+    return await work();
+  } catch (err) {
+    const translated = translate(err);
+    await identity.limiter.release(slot);
+    if (countsAsFailure(translated)) await identity.limiter.recordFailure(ip);
+    throw translated;
+  }
+}
+
 /**
  * Đăng ký (spec 6.2): giới hạn IP → một transaction (tài khoản + BTC + Owner + audit) → commit → cấp session → mở merchant
- * con. Bên thua cuộc đua cùng số nhận `PHONE_IN_USE` và không tạo BTC hay gọi Tingee (mọi thứ nằm trong một transaction
- * nên rollback cùng nhau, và `ensureWithin` chỉ chạy sau commit). Chỉ đăng ký thành công mới được đếm vào giới hạn IP.
- * Merchant lỗi, chậm hay `conflict` không làm hỏng đăng ký (`ensureWithin` không bao giờ ném).
+ * con. Bên thua cuộc đua cùng số nhận `PHONE_IN_USE` và không tạo BTC hay gọi nhà cung cấp (mọi thứ nằm trong một
+ * transaction nên rollback cùng nhau, và `ensureMerchant` chỉ chạy sau commit). Chỉ đăng ký thành công mới được đếm vào
+ * hạn mức thành công. Merchant lỗi, chậm hay `conflict` không làm hỏng đăng ký (`ensureWithin` không bao giờ ném).
  */
 export async function registerOrganizer(
   deps: RegistrationDeps,
@@ -54,10 +86,8 @@ export async function registerOrganizer(
   ip: string,
   requestHeaders: IncomingHttpHeaders,
 ): Promise<RegistrationResult> {
-  const slot = await deps.limiter.consume(ip);
-  let created: { userId: string; organizationId: string };
-  try {
-    created = await deps.db.transaction(async (tx) => {
+  const created = await withRegisterLimit(deps.identity, ip, () =>
+    deps.db.transaction(async (tx) => {
       const { userId } = await deps.identity.createAccount(tx, {
         name: input.name,
         phone: input.phone,
@@ -65,19 +95,60 @@ export async function registerOrganizer(
         password: input.password,
         consented: true,
       });
-      const org = await createOrganizationFor(tx, userId, {
+      const org = await deps.organizer.createOrganizationFor(tx, userId, {
         name: input.name,
         contactPhone: input.phone,
         contactEmail: input.email,
         contactAddress: input.address,
       });
       return { userId, organizationId: org.id };
-    });
-  } catch (err) {
-    await deps.limiter.release(slot);
-    throw translate(err);
-  }
-  const { headers } = await deps.identity.issueSessionForNewAccount(created.userId, input.password, requestHeaders);
-  await deps.merchants.ensureWithin(created.organizationId);
+    }),
+  );
+  const { headers } = await deps.identity.issueSession(created.userId, input.password, requestHeaders);
+  await deps.organizer.ensureMerchant(created.organizationId);
   return { organizationId: created.organizationId, headers };
+}
+
+/**
+ * Người được mời tạo tài khoản ngay trên trang lời mời (spec 6.4). MỘT transaction gồm tạo tài khoản và nhận lời mời:
+ * lời mời sai, hết hạn, đã dùng hay thu hồi thì không tài khoản nào còn lại. Session cấp SAU commit. Không tạo BTC, không
+ * gọi nhà cung cấp thanh toán.
+ * - Admin (`invitationToken`): email lấy từ dòng lời mời, không bao giờ từ body. Email đó đã thuộc tài khoản đăng nhập được
+ *   hay tài khoản cũ không mật khẩu → `EMAIL_IN_USE`; thuộc dòng người mua → dùng lại dòng (`createAccount`).
+ * - CTV (`checkerInviteToken`): link kiểm trước khi băm mật khẩu; `email` tùy chọn theo luật của đăng ký.
+ */
+export async function registerInvited(
+  deps: RegistrationDeps,
+  input: RegisterInvitedInput,
+  ip: string,
+  requestHeaders: IncomingHttpHeaders,
+): Promise<InvitedRegistrationResult> {
+  const created = await withRegisterLimit(deps.identity, ip, () =>
+    deps.db.transaction(async (tx): Promise<{ userId: string; response: RegisterInvitedResponse }> => {
+      if ('invitationToken' in input) {
+        const email = await deps.organizer.invitedEmailOf(tx, input.invitationToken);
+        const { userId } = await deps.identity.createAccount(tx, {
+          name: input.name,
+          phone: input.phone,
+          email,
+          password: input.password,
+          consented: true,
+        });
+        const accepted = await deps.organizer.acceptInvitation(tx, { id: userId, email }, input.invitationToken);
+        return { userId, response: { organizationId: accepted.organizationId } };
+      }
+      await assertCheckerInviteUsable(tx, input.checkerInviteToken);
+      const { userId } = await deps.identity.createAccount(tx, {
+        name: input.name,
+        phone: input.phone,
+        email: input.email,
+        password: input.password,
+        consented: true,
+      });
+      const accepted = await acceptCheckerInviteWithin(tx, userId, input.checkerInviteToken);
+      return { userId, response: { eventId: accepted.eventId } };
+    }),
+  );
+  const { headers } = await deps.identity.issueSession(created.userId, input.password, requestHeaders);
+  return { response: created.response, headers };
 }

@@ -4,10 +4,10 @@ import { FlowsModule } from './flows/index.js';
 import { AdminModule } from './modules/admin/index.js';
 import { CheckinLookupLimitModule, CheckinModule } from './modules/checkin/index.js';
 import { EventModule } from './modules/event/index.js';
-import { IdentityModule } from './modules/identity/index.js';
+import { IdentityModule, IdentityRegistrationPortModule } from './modules/identity/index.js';
 import { IntegrationModule } from './modules/integration/index.js';
 import { OrderingModule } from './modules/ordering/index.js';
-import { OrganizerModule } from './modules/organizer/index.js';
+import { OrganizerModule, OrganizerRegistrationPortModule } from './modules/organizer/index.js';
 import { PaymentModule } from './modules/payment/index.js';
 import { ReportingModule } from './modules/reporting/index.js';
 import { TicketingModule, TicketingRoutesModule } from './modules/ticketing/index.js';
@@ -32,6 +32,9 @@ import { TelemetryModule } from './platform/telemetry/index.js';
 @Module({})
 export class ApiModule {
   static forRoot(config: ApiConfig, options: Pick<LoggingOptions, 'destination'> = {}): DynamicModule {
+    // Một thể hiện mỗi mô-đun, dùng chung với cổng toàn cục của nó (`…RegistrationPortModule.of`).
+    const identity = IdentityModule.forRoot(config);
+    const organizer = OrganizerModule.forRoot(config);
     return {
       module: ApiModule,
       imports: [
@@ -65,9 +68,11 @@ export class ApiModule {
           master: { clientId: config.TINGEE_MASTER_CLIENT_ID, secretToken: config.TINGEE_MASTER_SECRET_TOKEN },
           linkLatencyAlert: { p95Ms: config.OPS_ALERT_LINK_P95_MS, minSamples: config.OPS_ALERT_LINK_MIN_SAMPLES },
         }),
-        IdentityModule.forRoot(config),
+        identity,
+        IdentityRegistrationPortModule.of(identity),
         // Sau IdentityModule: PermissionGuard chạy sau SessionGuard, ConsentGuard và PlatformAdminGuard.
-        OrganizerModule.forRoot(config),
+        organizer,
+        OrganizerRegistrationPortModule.of(organizer),
         ReportingModule.forRoot(config),
         // Sự kiện (Story 2.7): route BTC dùng `PermissionGuard` toàn cục của OrganizerModule.
         EventModule,

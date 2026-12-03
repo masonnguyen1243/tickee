@@ -23,6 +23,9 @@ import { users } from './schema.js';
 import { SignInRateLimiter } from './sign-in-rate-limit.js';
 import { SignInOtpStore } from './sign-in-otp-store.js';
 
+/** Tài khoản chỉ được cấp phiên "vừa đăng ký" trong chừng này giây sau khi dòng mật khẩu được tạo. */
+export const NEW_ACCOUNT_SESSION_WINDOW_SECONDS = 60;
+
 export interface SignInResult {
   consentRequired: boolean;
   /** Header `set-cookie` của session mới, controller chuyển tiếp cho trình duyệt. */
@@ -138,16 +141,27 @@ export class IdentityService {
 
   /**
    * Cấp session cho tài khoản VỪA tạo bằng `createAccount` (đã commit), qua `signInEmail` phía server với đúng mật khẩu
-   * vừa đặt. Không đếm vào khóa đăng nhập: người gọi đã qua giới hạn đăng ký. Không có tài khoản với `userId` → ném lỗi
-   * thường (lỗi lập trình, không phải thông tin sai).
+   * vừa đặt. Không đếm vào khóa đăng nhập: người gọi đã qua giới hạn đăng ký, nên hàm này TỰ giới hạn phạm vi: chỉ cấp khi
+   * dòng `accounts` `credential` của tài khoản được tạo trong `NEW_ACCOUNT_SESSION_WINDOW_SECONDS` giây gần đây VÀ tài
+   * khoản chưa có session nào. Nhờ vậy nó không dùng được để thử mật khẩu hay mở phiên cho tài khoản có sẵn. Không đủ
+   * điều kiện → ném lỗi thường (lỗi lập trình, không phải thông tin sai).
    */
   async issueSessionForNewAccount(
     userId: string,
     password: string,
     requestHeaders: IncomingHttpHeaders,
   ): Promise<{ headers: Headers }> {
-    const [row] = await this.db.orm.select({ email: users.email }).from(users).where(eq(users.id, userId));
-    if (!row) throw new Error('Không có tài khoản để cấp phiên');
+    const { rows } = await this.db.orm.execute<{ email: string }>(sql`
+      SELECT u.email FROM users u
+      WHERE u.id = ${userId}
+        AND EXISTS (
+          SELECT 1 FROM accounts a
+          WHERE a.user_id = u.id AND a.provider_id = 'credential'
+            AND a.created_at > now() - make_interval(secs => ${NEW_ACCOUNT_SESSION_WINDOW_SECONDS})
+        )
+        AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = u.id)`);
+    const row = rows[0];
+    if (!row) throw new Error('Không có tài khoản mới để cấp phiên');
     const { headers } = await this.auth.api.signInEmail({
       body: { email: row.email, password },
       headers: fromNodeHeaders(requestHeaders),
