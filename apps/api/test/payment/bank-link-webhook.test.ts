@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { REAUTH_HEADER, TINGEE_BANK_LINK_WEBHOOK_PATH } from '@tickee/contracts';
+import { REAUTH_HEADER, TINGEE_BANK_LINK_WEBHOOK_PATH, TINGEE_IPN_PATH } from '@tickee/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { urlValidationToken } from '../../src/modules/tingee/index.js';
 import { TEST_MASTER } from '../helpers.js';
@@ -80,6 +80,52 @@ describe('chữ ký', () => {
     const account = fake.master.addAccount(org.merchantId!, fakeAccount());
     const res = await post(bankLinkWebhook({ merchantId: org.merchantId!, vaAccountNumber: account.vaAccountNumber }, { secret: 'tg-secret-main-Zx9Yw8Vu7' }));
     expectError(res, 401, 'IPN_SIGNATURE_INVALID');
+  });
+});
+
+describe('một URL cho mọi loại thông báo: webhook liên kết ngân hàng gửi tới đường IPN chung', () => {
+  const postToIpn = (webhook: { body: string; headers: Record<string, string> }) =>
+    h.http.post(TINGEE_IPN_PATH).set(webhook.headers).send(webhook.body);
+
+  it('đúng chữ ký Master → kích hoạt tài khoản như đường riêng (nhận diện bằng header hoặc body type); gửi lặp vẫn một dòng', async () => {
+    const org = await bankLinkOrg(h, fake);
+    const a = fake.master.addAccount(org.merchantId!, fakeAccount());
+    const b = fake.master.addAccount(org.merchantId!, fakeAccount());
+    const viaHeader = bankLinkWebhook({ merchantId: org.merchantId!, vaAccountNumber: a.vaAccountNumber, type: undefined });
+    const viaBody = bankLinkWebhook({ merchantId: org.merchantId!, vaAccountNumber: b.vaAccountNumber }, { webhookType: null });
+    for (const webhook of [viaHeader, viaHeader, viaBody]) {
+      const res = await postToIpn(webhook);
+      expect(res.status, res.text).toBe(200);
+      expect(res.body).toEqual(ACK);
+    }
+    expect((await accountRows(h, org.orgId)).map((r) => [r.va, r.isDefault])).toEqual([
+      [a.vaAccountNumber, true],
+      [b.vaAccountNumber, false],
+    ]);
+    // Không bị coi là IPN thanh toán: không có sự kiện thanh toán nào được lưu cho BTC.
+    const events = await h.db.pool.query('SELECT 1 FROM payment_events WHERE organization_id = $1', [org.orgId]);
+    expect(events.rowCount).toBe(0);
+  });
+
+  it('chữ ký sai → 401, không kích hoạt gì; VA của merchant khác và status khác success → ACK, không kích hoạt', async () => {
+    const org = await bankLinkOrg(h, fake);
+    const other = await bankLinkOrg(h, fake);
+    const mine = fake.master.addAccount(org.merchantId!, fakeAccount());
+    const theirs = fake.master.addAccount(other.merchantId!, fakeAccount());
+    expectError(
+      await postToIpn(bankLinkWebhook({ merchantId: org.merchantId!, vaAccountNumber: mine.vaAccountNumber }, { secret: 'sai-secret' })),
+      401,
+      'IPN_SIGNATURE_INVALID',
+    );
+    for (const fields of [
+      { merchantId: org.merchantId!, vaAccountNumber: theirs.vaAccountNumber },
+      { merchantId: org.merchantId!, vaAccountNumber: mine.vaAccountNumber, status: 'failed' },
+    ]) {
+      const res = await postToIpn(bankLinkWebhook(fields));
+      expect(res.status, res.text).toBe(200);
+      expect(res.body).toEqual(ACK);
+    }
+    expect(await accountRows(h, org.orgId)).toEqual([]);
   });
 });
 

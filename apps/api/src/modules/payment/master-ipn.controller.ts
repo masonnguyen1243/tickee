@@ -7,6 +7,7 @@ import { AppError, Public } from '../../platform/http/index.js';
 import { organizationOfMerchant } from '../organizer/index.js';
 import { TINGEE_MASTER, type TingeeMasterClient } from '../tingee/index.js';
 import { BANK_LINK_WEBHOOK_SETTINGS, type BankLinkWebhookSettings } from './bank-link-webhook.controller.js';
+import { BankLinkWebhookProcessor, isBankLinkWebhook } from './bank-link-webhook.processor.js';
 import { IPN_ACK, IPN_MAX_BODY_BYTES, isBalanceChangeWebhook, readRawBody } from './ipn.controller.js';
 import { IpnFailureMonitor, isServerError } from './ipn-failure-alert.js';
 import { PAYMENT_UNMATCHED_ALERT, IpnProcessor, TingeeIpn } from './ipn-processor.js';
@@ -89,6 +90,7 @@ export class MasterIpnController {
     @Inject(DATABASE) private readonly db: Database,
     @Inject(TINGEE_MASTER) private readonly master: TingeeMasterClient,
     @Inject(IpnProcessor) private readonly processor: IpnProcessor,
+    @Inject(BankLinkWebhookProcessor) private readonly bankLink: BankLinkWebhookProcessor,
     @Inject(IpnFailureMonitor) private readonly failures: IpnFailureMonitor,
     @Inject(OpsAlerts) private readonly alerts: OpsAlerts,
     @Inject(BANK_LINK_WEBHOOK_SETTINGS) private readonly settings: BankLinkWebhookSettings,
@@ -137,6 +139,13 @@ export class MasterIpnController {
       // hành; request ẩn danh sai chữ ký không được làm kêu hay làm tê liệt cảnh báo.
       if (headerOf(req, 'x-client-id') === this.settings.masterClientId) await this.failures.record('signature');
       throw new AppError(ErrorCode.IPN_SIGNATURE_INVALID, 'Chữ ký IPN không hợp lệ.');
+    }
+
+    // Một URL nhận mọi loại thông báo: webhook liên kết ngân hàng gửi về đây cũng được xử lý (chữ ký Master đã kiểm ở trên),
+    // như khi gửi tới đường riêng `/v1/payments/tingee/bank-link`.
+    if (isBankLinkWebhook(webhookType, parseJson(body))) {
+      await this.bankLink.process(parseJson(body), headerOf(req, 'x-request-timestamp'));
+      return IPN_ACK;
     }
 
     if (isBalanceChangeWebhook(webhookType)) {

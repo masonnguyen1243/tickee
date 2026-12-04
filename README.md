@@ -267,10 +267,13 @@ merchant con) cấu hình:
    Đối soát bù cũng tra bằng key Master). **Không đổi `API_PUBLIC_URL`** (lý do như bước 1 của mô hình cũ).
 2. `pnpm dev`, rồi `pnpm tunnel:ipn`; lấy URL công khai `<URL ngrok>` (`https://….ngrok-free.app`).
 3. Key Master phải bật quyền "Xác thực webhook" (portal › API Credentials): nhà cung cấp chỉ lưu URL khi xác thực được URL.
-4. "Đường dẫn IPN" (Cấu hình thanh toán / Payment Gateway) = `<URL ngrok>/v1/payments/tingee/ipn`; webhook liên kết ngân hàng
-   (bank-link) = `<URL ngrok>/v1/payments/tingee/bank-link`. Cả hai cấu hình kiểu chứng thực **API Credentials** bằng key
-   Master. Nhà cung cấp gửi request xác thực (`webhook-type: url-validation`); api trả `{plainToken, encryptedToken}` ký
-   bằng secret Master và chỉ khi request mang đúng `clientId` Master.
+4. **Một URL cho mọi loại thông báo:** `<URL ngrok>/v1/payments/tingee/ipn`. Khai URL này cho "Đường dẫn IPN" (Cấu hình
+   thanh toán / Payment Gateway) và, nếu portal có ô webhook riêng cho liên kết ngân hàng (bank-link), khai CÙNG URL đó:
+   api nhận diện webhook bank-link (header `webhook-type: bank-link` hoặc body `type: "bank-link"`) và xử lý như đường
+   riêng. Đường `/v1/payments/tingee/bank-link` vẫn còn nhưng không cần dùng; đừng khai nó làm "Đường dẫn IPN" (IPN thanh
+   toán gửi tới đó chỉ được ACK rồi bỏ qua). Kiểu chứng thực **API Credentials** bằng key Master. Nhà cung cấp gửi request
+   xác thực (`webhook-type: url-validation`); api trả `{plainToken, encryptedToken}` ký bằng secret Master và chỉ khi
+   request mang đúng `clientId` Master.
 5. IPN chung ký bằng secret Master (`x-request-timestamp`, `x-signature`), body có `merchantId` của merchant con; api tìm BTC
    theo `merchantId` (BTC phải `ready`). Hình dạng IPN thật của Master chưa quan sát được: khi api từ chối, `@tickee/api#dev`
    ghi một dòng warn `Từ chối IPN chung` với `reason` (`bad_signature`, `bad_timestamp`, `invalid_json`, `invalid_payload`,

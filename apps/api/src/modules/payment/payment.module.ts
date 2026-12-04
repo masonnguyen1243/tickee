@@ -11,6 +11,7 @@ import {
 import { IPN_SETTINGS, TingeeIpnController, type IpnSettings } from './ipn.controller.js';
 import { IPN_FAILURE_ALERT_SETTINGS, IpnFailureMonitor, type IpnFailureAlertSettings } from './ipn-failure-alert.js';
 import { IpnProcessor } from './ipn-processor.js';
+import { BankLinkWebhookProcessor } from './bank-link-webhook.processor.js';
 import { MasterIpnController } from './master-ipn.controller.js';
 import { OrderReviewItemsModule } from './order-review-items.js';
 import { PaymentServiceResumedWorker } from './payment-service-resumed-worker.js';
@@ -94,6 +95,7 @@ export class PaymentModule {
         // Webhook liên kết ngân hàng (một URL chung, ký bằng key Master); `DefaultPayoutQueues` để enqueue email đổi mặc định.
         { provide: BANK_LINK_WEBHOOK_SETTINGS, useValue: { masterClientId: config.TINGEE_MASTER_CLIENT_ID } satisfies BankLinkWebhookSettings },
         DefaultPayoutQueues,
+        BankLinkWebhookProcessor,
         ReviewActionsService,
       ],
     };
