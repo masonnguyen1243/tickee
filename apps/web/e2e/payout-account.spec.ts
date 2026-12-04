@@ -1323,3 +1323,58 @@ test('nhiều tài khoản: mặc định lên đầu kèm câu "Đơn mới nh�
   await expect(accountRows(page).nth(1)).not.toContainText('Đơn mới nhận tiền vào tài khoản này.');
   await expect(page.getByText('MBB', { exact: true })).toHaveCount(2); // chỉ còn ở ô biểu tượng (aria-hidden)
 });
+
+const MANY = () => [
+  linkedAccount({ ...MB, bankName: 'MBB', accountName: 'BUI NGOC CUONG', vaAccountNumber: 'VQR00099954088905', accountLast4: '3857' }, 0, false),
+  linkedAccount({ ...MB, bankName: 'MBB', accountName: 'BUI NGOC CUONG', vaAccountNumber: 'VQR00099933980475', accountLast4: '3857' }, 1, true),
+  linkedAccount({ ...ACB, accountName: 'CONG TY TNHH NAM NAM TEST', vaAccountNumber: '5474801884TEST', accountLast4: '6583' }, 2, false),
+];
+const filters = (page: Page) => page.locator('[data-slot="payout-account-filters"]');
+const chip = (page: Page, name: RegExp) => filters(page).getByRole('button', { name });
+const vaCodes = (page: Page) => accountRows(page).locator('[data-slot="payout-account-va"] code');
+
+test('bộ lọc: ô tìm lọc ngay khi gõ (không dấu, nhiều từ), đếm "n / tổng"; "Bỏ lọc" trả lại đủ danh sách', async ({ page }) => {
+  await openPage(page, { initial: { accounts: MANY() } });
+  await expect(accountRows(page)).toHaveCount(3);
+  const search = filters(page).getByRole('searchbox', { name: 'Tìm tài khoản' });
+  await search.fill('nam nam');
+  await expect(vaCodes(page)).toHaveText(['5474801884TEST']);
+  await expect(page.locator('[data-slot="payout-account-count"]')).toHaveText('1 / 3 tài khoản');
+  await search.fill('mb 8905');
+  await expect(vaCodes(page)).toHaveText(['VQR00099954088905']);
+  await search.fill('không có đâu');
+  await expect(page.locator('[data-slot="payout-account-no-match"]')).toContainText('Không có tài khoản nào khớp bộ lọc.');
+  await expect(accountRows(page)).toHaveCount(0);
+  await page.locator('[data-slot="payout-clear-filters"]').click();
+  await expect(accountRows(page)).toHaveCount(3);
+  await expect(search).toHaveValue('');
+  await expect(page.locator('[data-slot="payout-account-count"]')).toHaveText('3 tài khoản');
+});
+
+test('bộ lọc: chip trạng thái và chip ngân hàng (aria-pressed, có số đếm), kết hợp được; không có chip "Không nhận được tiền" khi không tài khoản nào bị chặn', async ({
+  page,
+}) => {
+  await openPage(page, { initial: { accounts: MANY() } });
+  await expect(chip(page, /^Tất cả 3$/)).toHaveAttribute('aria-pressed', 'true');
+  await expect(chip(page, /Không nhận được tiền/)).toHaveCount(0);
+  await chip(page, /^Mặc định 1$/).click();
+  await expect(vaCodes(page)).toHaveText(['VQR00099933980475']);
+  await chip(page, /^Không mặc định 2$/).click();
+  await expect(accountRows(page)).toHaveCount(2);
+  await chip(page, /^MB Bank 2$/).click();
+  await expect(chip(page, /^MB Bank 2$/)).toHaveAttribute('aria-pressed', 'true');
+  await expect(vaCodes(page)).toHaveText(['VQR00099954088905']);
+  // Bấm lại chip đang bật thì bỏ chip đó.
+  await chip(page, /^MB Bank 2$/).click();
+  await expect(accountRows(page)).toHaveCount(2);
+});
+
+test('bộ lọc chỉ hiện từ ba tài khoản; có tài khoản bị chặn thì có chip "Không nhận được tiền"', async ({ page }) => {
+  await openPage(page, { initial: { accounts: [linkedAccount(MB), linkedAccount(ACB, 1)] } });
+  await expect(accountRows(page)).toHaveCount(2);
+  await expect(filters(page)).toHaveCount(0);
+  await openPage(page, { initial: { accounts: [linkedAccount(MB), linkedAccount(ACB, 1), linkedAccount(VIETIN, 2)] } });
+  await chip(page, /^Không nhận được tiền 1$/).click();
+  await expect(accountRows(page)).toHaveCount(1);
+  await expect(accountRows(page).first()).toHaveAttribute('data-blocked', 'true');
+});
