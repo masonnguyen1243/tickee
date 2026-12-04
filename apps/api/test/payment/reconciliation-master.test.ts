@@ -148,13 +148,13 @@ describe('đối soát bằng key Master', () => {
     expect(await worker.reconcile(job.data, job.id)).toMatchObject({ result: 'retry', error: 'order_not_found', failures: 1 });
   });
 
-  it('key Master bị nhà cung cấp từ chối (mã 97) → dừng chuỗi, cảnh báo credential_invalid; secret không vào log', async () => {
+  it('key Master bị nhà cung cấp từ chối (mã 97) → KHÔNG dừng chuỗi: tra lại như lỗi tạm (sự cố nền tảng, không phải của BTC); secret không vào log', async () => {
     const placed = await place(a, 1);
-    // Nhà cung cấp trả mã 97 (sai chữ ký): key Master không còn dùng được.
+    // Nhà cung cấp trả mã 97 (sai chữ ký): key Master tạm không dùng được (đang xoay key, cấu hình lệch).
     fake.master.replies.push({ code: '97', message: 'Sai chữ ký' });
     const job = await jobOf(placed.orderId);
-    expect(await worker.reconcile(job.data, job.id)).toEqual({ result: 'stopped', reason: 'credential_invalid', error: null });
-    expect(alertsOf(placed.code)).toMatchObject([{ level: 50, reason: 'credential_invalid', organizationId: a.orgId }]);
+    expect(await worker.reconcile(job.data, job.id)).toMatchObject({ result: 'retry', error: 'master_key_rejected', failures: 1 });
+    expect(alertsOf(placed.code)).toEqual([]);
     expect(h.logs.text).not.toContain(TEST_MASTER.secretToken);
   });
 });

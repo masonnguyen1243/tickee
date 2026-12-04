@@ -83,16 +83,21 @@ export class BankLinkWebhookController {
   @Post()
   @HttpCode(200)
   async receive(@Req() req: IncomingMessage): Promise<BankLinkWebhookReply> {
+    const progress = { readingBody: false };
     try {
-      return await this.handle(req);
+      return await this.handle(req, progress);
     } catch (err) {
-      if (isServerError(err)) await this.failures.record('server_error');
+      // Client ngắt kết nối khi đang gửi body (endpoint công khai): không phải lỗi của Tickee, không đếm cho `ipn_failures`.
+      const clientGone = progress.readingBody && !req.complete;
+      if (isServerError(err) && !clientGone) await this.failures.record('server_error');
       throw err;
     }
   }
 
-  private async handle(req: IncomingMessage): Promise<BankLinkWebhookReply> {
+  private async handle(req: IncomingMessage, progress: { readingBody: boolean }): Promise<BankLinkWebhookReply> {
+    progress.readingBody = true;
     const rawBody = await readRawBody(req, IPN_MAX_BODY_BYTES);
+    progress.readingBody = false;
     const body = rawBody.toString('utf8');
     const webhookType = headerOf(req, 'webhook-type')?.trim().toLowerCase();
     const json = parseJson(body);

@@ -72,7 +72,11 @@ const bodyFieldNames = (json: unknown): string[] => (isRecord(json) ? namesForLo
  */
 export function positiveMerchantId(value: unknown): number | null {
   if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) return value;
-  if (typeof value === 'string' && /^[1-9]\d{0,15}$/.test(value.trim())) return Number(value);
+  if (typeof value === 'string' && /^[1-9]\d{0,15}$/.test(value.trim())) {
+    // Chuỗi 16 chữ số có thể vượt `MAX_SAFE_INTEGER`: `Number` làm tròn sang id của merchant khác.
+    const id = Number(value);
+    return Number.isSafeInteger(id) ? id : null;
+  }
   return null;
 }
 
@@ -100,16 +104,22 @@ export class MasterIpnController {
   @Post()
   @HttpCode(200)
   async receive(@Req() req: IncomingMessage): Promise<SharedIpnReply> {
+    const progress = { readingBody: false };
     try {
-      return await this.handle(req);
+      return await this.handle(req, progress);
     } catch (err) {
-      if (isServerError(err)) await this.failures.record('server_error');
+      // Lỗi stream khi đang đọc body mà request chưa nhận đủ: client ngắt kết nối, không phải lỗi của Tickee. Endpoint công
+      // khai: không đếm, kẻo người lạ ngắt kết nối giữa chừng làm kêu (hoặc làm tê liệt) cảnh báo `ipn_failures`.
+      const clientGone = progress.readingBody && !req.complete;
+      if (isServerError(err) && !clientGone) await this.failures.record('server_error');
       throw err;
     }
   }
 
-  private async handle(req: IncomingMessage): Promise<SharedIpnReply> {
+  private async handle(req: IncomingMessage, progress: { readingBody: boolean }): Promise<SharedIpnReply> {
+    progress.readingBody = true;
     const rawBody = await readRawBody(req, IPN_MAX_BODY_BYTES);
+    progress.readingBody = false;
     const body = rawBody.toString('utf8');
     const webhookType = headerOf(req, 'webhook-type');
 
