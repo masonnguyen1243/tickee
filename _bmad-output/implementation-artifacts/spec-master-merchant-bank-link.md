@@ -1,6 +1,6 @@
 # Tài khoản nhận tiền qua Master Merchant và Bank Link SDK
 
-Ngày: 2026-12-02. Trạng thái: chờ duyệt.
+Ngày: 2026-12-02. Trạng thái: đang làm. Đợt 1 và đợt 2 (Task 1 đến 6, Task 8) đã gộp vào `main` qua PR #134 (04/12/2026); còn Task 7, 9, 10, 11 của đợt 2. Kết quả thử UAT ở `tham-chieu-api-tingee-master-merchant.md`; việc hoãn ở `deferred-work.md`.
 
 Tài liệu này thay thế mô hình "mỗi BTC một key Tingee" (sprint-change-proposal-2026-11-03) và sửa AD-9 ("không để credential Tingee trong env").
 

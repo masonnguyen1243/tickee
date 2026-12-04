@@ -10,6 +10,8 @@
 
 **Spec:** `_bmad-output/implementation-artifacts/spec-dang-ky-dang-nhap-mat-khau.md`. Mỗi task đọc mục spec được nêu; spec là nguồn đúng khi kế hoạch im lặng.
 
+**Tiến độ (04/12/2026):** xong cả 7 task, đợt sửa API và đợt sửa cuối; đã gộp vào `main` qua PR #134. Các ô `- [ ]` bên dưới không được đánh dấu lúc làm. Việc hoãn: `deferred-work.md`.
+
 ## Global Constraints
 
 - Mật khẩu người dùng không gửi sang Tingee, không vào log, audit, payload job, thông báo lỗi.

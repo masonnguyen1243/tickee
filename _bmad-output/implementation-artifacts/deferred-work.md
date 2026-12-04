@@ -1580,3 +1580,117 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
 - source_spec: `_bmad-output/implementation-artifacts/spec-mua-ve-khong-dang-nhap-dashboard-btc-bo-closed-beta-2fa.md`
   summary: Thay đổi chưa qua vòng review của bmad-build (blind-hunter, edge-case-hunter) và chưa kiểm: e2e fullstack; Đơn có phí qua Tingee UAT sau thay đổi mã QR một lần; cả bộ e2e giả lập sau hai test chập chờn trên WebKit (`purchase.spec.ts`, `ticket-types.spec.ts`: lỗi trong lượt chạy chung, qua 3/3 lần khi chạy riêng).
   evidence: Mason yêu cầu "cứ làm luôn" (01/12/2026). Kết quả kiểm ở mục Verification của spec.
+
+## Deferred from: build of plan-master-merchant-dot-1-uat-va-tai-khoan-theo-su-kien.md (2026-12-02)
+
+Đã gộp vào `main` qua PR #134 (04/12/2026). Nguồn: review từng task và rà cả nhánh; các mục dưới đây reviewer xếp "hoãn được", chưa sửa.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-master-merchant-bank-link.md`
+  summary: Đăng nhập Google đã gỡ nhưng còn sót: bảng `google_start_events` và job dọn của nó (giữ lại để khỏi thêm migration), bộ máy allowlist của `auth-http-gate` nay rỗng. Cần một migration xóa bảng và dọn code chết.
+  evidence: Task 0 (commit `320185d`), ghi chú của reviewer.
+- source_spec: `_bmad-output/implementation-artifacts/spec-master-merchant-bank-link.md`
+  summary: Công cụ `tingee:probe` còn các điểm yếu nhỏ: base URL có path bị `new URL(path, base)` bỏ mất path; `listen` không kiểm khoảng cổng và không xử lý lỗi server; lỗi của Tingee in nguyên văn có thể kèm client id; `--expire` (5 đến 30) và `--order` không được kiểm phía client; chốt chặn môi trường production theo hostname chỉ cắt một dấu chấm cuối.
+  evidence: `apps/api/test/tingee-uat-probe/`. Công cụ chỉ dùng tay trên UAT, không nằm trong sản phẩm.
+- source_spec: `_bmad-output/implementation-artifacts/spec-master-merchant-bank-link.md`
+  summary: Tài khoản nhận tiền theo Sự kiện, phần API: đổi tài khoản không khóa dòng `payout_accounts` nên đua với hủy liên kết có thể lưu id đã hủy (tiền vẫn an toàn vì rơi về tài khoản mặc định); route đổi tài khoản thiếu trong danh sách route đòi xác nhận lại của `isolation.test.ts`; chưa có test cho tài khoản đã chọn thuộc BTC khác và tài khoản đã chọn bị thu hồi; payload job mang `actorUserId`/`changedAt` mà email không dùng; hai tên cho cùng một hàm (`eventPayoutAccountOf`, `payoutAccountOfEvent`).
+  evidence: Task 2, 3, 4 (commit `93e3920`, `1ff4a50`, `5ee6396`).
+- source_spec: `_bmad-output/implementation-artifacts/spec-master-merchant-bank-link.md`
+  summary: Sự kiện hoặc BTC đang bị khóa kiểm duyệt vẫn đổi được tài khoản nhận tiền. Quyết định có chủ ý (khóa để ngừng bán, không để chặn Owner sửa nơi nhận tiền), Mason đã được hỏi và không phản đối. Nếu đổi ý: thêm `assertEventUnlocked` và một test.
+  evidence: Ruling ở Task 4.
+- source_spec: `_bmad-output/implementation-artifacts/spec-master-merchant-bank-link.md`
+  summary: Mục "Tài khoản nhận tiền" ở Cài đặt Sự kiện biến mất không báo gì khi lời gọi tổng quan tài khoản lỗi hoặc đang tải (Owner tưởng không có mục này). Kèm các điểm nhỏ về trợ năng: `ul`/`li` bên trong `role=radiogroup`, không chuyển tiêu điểm sau khi lưu hoặc lỗi, không radio nào được chọn khi tổng quan đã cũ.
+  evidence: Task 5 (commit `c4853ad`), rà cả nhánh xếp hoãn. `apps/web/app/(dashboard)/btc/[orgId]/su-kien/[eventId]/event-payout-account.tsx`.
+- source_spec: `_bmad-output/implementation-artifacts/spec-master-merchant-bank-link.md`
+  summary: Khối người nhận hiện cho Người mua khi Đơn chưa có tài khoản được chụp lại tốn 3 lượt truy vấn (brief cho phép thêm 1). Chỉ xảy ra với Đơn có phí chưa có link.
+  evidence: Đợt sửa cuối đợt 1 (commit `78daf94`), `order-view.ts`.
+
+## Deferred from: build of plan-master-merchant-dot-2-merchant-con-bank-link-ipn-chung.md (2026-12-04)
+
+Đã gộp vào `main` qua PR #134 (04/12/2026): Task 1 đến 6, Task 8, sửa tạo trùng merchant, và các phần làm thêm theo yêu cầu của Mason (hiện mã VA, thẻ tài khoản, bộ lọc, chọn tài khoản ở trình tạo Sự kiện, một URL webhook). Chưa làm: Task 7, 9, 10, 11 và rà cả nhánh.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-master-merchant-bank-link.md`
+  summary: Task 7 (trạng thái dịch vụ ba cấp) chưa làm. Việc gom về Task 7: (1) thêm lại test cho nhánh `payoutTargetOf` lỗi DB trong `PaymentLinks.attempt`; (2) quyết định lỗi của key Master (92, 97, 1009, 1133) làm gì với Đơn của Người mua (hiện là `sales_paused`, kế hoạch nói `provider_error` kèm cảnh báo vận hành) và thêm test cho 402/2008/400 "Không đủ số dư"; (3) `credentialOf` nuốt lỗi DB nên mở cửa khi lỗi; (4) khối người nhận hiện cho Người mua bỏ qua trạng thái `ready`/bị khóa; (5) bỏ export `legacyPayoutTargetOf`, `PaymentLinkSettings.secretBox` không dùng; (6) `PaymentServiceBlock` và các banner trạng thái còn chữ "Tingee" và hướng dẫn "Đổi key Tingee"; `platformPaused` chưa hiện; (7) lỗi key Master ở các lời gọi khác `create-link` nổi lên thành `TINGEE_CREDENTIAL_INVALID`/`MERCHANT_SUSPENDED` với câu chữ nói về key của BTC.
+  evidence: Sổ ghi SDD đợt 2, mục "carry into Task 7" (review Task 1, 4, 6).
+- source_spec: `_bmad-output/implementation-artifacts/spec-master-merchant-bank-link.md`
+  summary: Task 9 (bỏ Token theo BTC, migration `0056`) chưa làm. API Token và job cảnh báo Token còn chạy dù không còn giao diện.
+  evidence: Kế hoạch đợt 2, mục "Đính chính sau phần đăng ký/đăng nhập bằng mật khẩu" (số migration đã dời).
+- source_spec: `_bmad-output/implementation-artifacts/spec-master-merchant-bank-link.md`
+  summary: Task 10 (cắt chuyển, migration `0057`) chưa làm. Còn sống tới lúc đó: đường IPN cũ `/v1/payments/tingee/ipn/:ipnKey` (BTC cũ còn credential tự ký được IPN cho Đơn của mình), bảng `tingee_credentials`, client theo từng BTC, `masterMerchantIds` trong Tingee giả, luồng chọn tài khoản cũ (logic kích hoạt đang lặp với Bank Link). Migration phải điền `tingee_verified_merchant_id` từ `payment_events.merchant_id`. Seed dev phải thôi gán merchant demo 20001 khi `.env` trỏ Tingee UAT thật (hiện làm trang "Tài khoản nhận tiền" của BTC demo báo chưa kết nối).
+  evidence: Sổ ghi SDD đợt 2 (RELEASE GATE ở Task 4, review Task 8 mục M6); `apps/api/test/dev-seed/seed.ts`.
+- source_spec: `_bmad-output/implementation-artifacts/spec-master-merchant-bank-link.md`
+  summary: Task 11 (hướng dẫn thử UAT) chưa viết. Các điều phải có trong đó vì chưa thử được trên UAT: webhook bank-link thật đi qua URL chung; IPN `expired`/`canceled`; Tingee gửi lại khi API lỗi; webhook gửi lại có ký lại với timestamp mới không (mới thì lượt gửi lại sau khi hủy liên kết vẫn liên kết lại được; cũ thì lượt gửi lại trễ hơn 10 phút bị 401); đồng hồ Tingee chạy trước; `url-validation` đòi `clientId` của Master và timestamp tính bằng mili giây; SDK thật có gọi `onClose` của cửa sổ cũ vào callback của lần mở mới không; `merchant/get-paging` có lúc nào trả `creationTime` không có múi giờ hoặc chuẩn hóa tên không (khi đó mọi BTC mới rơi vào `conflict`); Tingee có trả 402/2008 với HTTP 200 không.
+  evidence: Sổ ghi SDD đợt 2, các mục "UAT WATCH". Kết quả đã thử nằm ở `_bmad-output/implementation-artifacts/tham-chieu-api-tingee-master-merchant.md`.
+- source_spec: `_bmad-output/implementation-artifacts/spec-master-merchant-bank-link.md`
+  summary: Liên kết tài khoản ngân hàng không đòi xác nhận lại bằng mật khẩu. Tài khoản đầu tiên được liên kết trở thành nơi nhận tiền mặc định, nên phiên Owner bị chiếm trên một BTC chưa có tài khoản có thể liên kết ngân hàng của kẻ tấn công. Giống luồng chọn tài khoản cũ. Chờ Mason quyết định.
+  evidence: Review Task 5 (commit `e755561`), `apps/api/src/modules/organizer/bank-link.ts`.
+- source_spec: `_bmad-output/implementation-artifacts/spec-master-merchant-bank-link.md`
+  summary: `merchant/create` gửi một mật khẩu ngẫu nhiên rồi bỏ, trái câu "không gửi password" của spec. Lý do: tài liệu Tingee nói bỏ trống thì merchant nhận mật khẩu mặc định của nhà cung cấp. Cần Mason xác nhận và sửa spec.
+  evidence: Ruling ở Task 3; `merchant-provisioning.ts`.
+- source_spec: `_bmad-output/implementation-artifacts/spec-master-merchant-bank-link.md`
+  summary: Trạng thái merchant `pending` không có chỗ đổi số điện thoại (form chỉ có ở `phone_required` và `conflict`).
+  evidence: Phát hiện khi thử UAT 03/12/2026; Mason chỉ duyệt phần sửa tạo trùng merchant.
+- source_spec: `_bmad-output/implementation-artifacts/spec-master-merchant-bank-link.md`
+  summary: Merchant mồ côi 10114 trên Tingee UAT (tạo trùng trước khi có sửa lỗi `f2f0a4e`). Không xóa được qua API và code không được gọi `merchant/delete`; cần nhờ Tingee dọn nếu muốn.
+  evidence: Hai merchant tên "test", id 10114 và 10115, `creationTime` cách nhau 19 ms.
+- source_spec: `_bmad-output/implementation-artifacts/spec-master-merchant-bank-link.md`
+  summary: Chưa chặn liên kết trùng: liên kết cùng một tài khoản ngân hàng nhiều lần tạo nhiều VA, mỗi VA thành một dòng tài khoản nhận tiền.
+  evidence: Thấy trên UAT 04/12/2026 (hai VA cho cùng số tài khoản). `apps/api/src/modules/organizer/bank-link.ts`.
+- source_spec: `_bmad-output/implementation-artifacts/spec-master-merchant-bank-link.md`
+  summary: "Liên kết chưa xong" dù Tingee đã liên kết: đã vá bằng cách đồng bộ không kèm số VA và kích hoạt tài khoản mới trong 60 phút gần nhất (`activateRecent`), nhưng chưa xác định SDK thật báo gì khi đóng cửa sổ. Cửa sổ 60 phút là phỏng đoán; hai Owner cùng liên kết trong cửa sổ đó sẽ kích hoạt cả tài khoản của người kia (cùng BTC, nên chấp nhận được).
+  evidence: Commit `ddc30f1`; Mason xác nhận chạy được trên UAT 04/12/2026.
+- source_spec: `_bmad-output/implementation-artifacts/spec-master-merchant-bank-link.md`
+  summary: IPN chung, các mục rà soát còn mở: Đơn không ghi `merchantId` lúc tạo link (IPN tra BTC theo merchant rồi mới tra Đơn); đường `/v1/payments/tingee/bank-link` nhận nhầm IPN thanh toán thì chỉ ACK rồi bỏ; IPN mang `merchantId` không thuộc BTC nào chỉ phát cảnh báo vận hành, không lưu `payment_events`.
+  evidence: Review Task 8 (commit `599cb10`, sửa ở `232098b`), mục M5 và ruling đầu sổ ghi.
+- source_spec: `_bmad-output/implementation-artifacts/spec-master-merchant-bank-link.md`
+  summary: Trình tạo Sự kiện, bước 4: tài khoản nhận tiền đang chọn không tự lưu khi bấm "Mở bán"; Owner phải bấm lưu ở mục đó trước. Bộ lọc ở trang "Tài khoản nhận tiền" chỉ hiện từ 3 tài khoản (`MIN_ACCOUNTS_FOR_FILTERS`). Logo ngân hàng: Mason bảo tạm bỏ. Cả ba chờ Mason quyết định.
+  evidence: Commit `eec19a6`, `9148346`.
+- source_spec: `_bmad-output/implementation-artifacts/spec-master-merchant-bank-link.md`
+  summary: Các mục nhỏ của client Master và Tingee giả: `findMerchant` dừng khi một trang dưới 100 dòng dù `totalCount` lớn hơn (sai về phía an toàn: rơi vào `conflict`); `verifyWebhook` băm chuỗi đã giải mã utf8 thay vì byte thô; `fake.reset()` không xóa trạng thái Master; trang giả gửi `postMessage` với `targetOrigin '*'`; `shopOf` có thể gọi `ensureShop` hai lần đồng thời; provider `DefaultPayoutQueues` khai trùng trong `PaymentModule`; sau hạn 60 giây lời gọi `get-paging` nền không bị hủy; đổi số P→Q→P qua hai tiến trình trong một lời gọi nhà cung cấp vẫn có thể tạo trùng merchant.
+  evidence: Sổ ghi SDD đợt 2, các dòng "minor (deferred)" của Task 1, 3, 5 và sửa tạo trùng merchant.
+- source_spec: `_bmad-output/implementation-artifacts/spec-master-merchant-bank-link.md`
+  summary: Trang "Tài khoản nhận tiền" mới, test còn thiếu: rời trang khi cửa sổ liên kết đang mở thì cửa sổ còn đó; đồng bộ xong nhưng tổng quan chưa có VA (toast dự phòng); lỗi tải tổng quan; khung chờ.
+  evidence: Review Task 6 (commit `2d93ce9`).
+- source_spec: `_bmad-output/implementation-artifacts/spec-master-merchant-bank-link.md`
+  summary: Chưa chạy lại sau các thay đổi ngày 04/12/2026: toàn bộ e2e web và `e2e-fullstack` trên máy (lần chạy đủ gần nhất là trước Task 8 và các phần giao diện mới). Chưa có rà cả nhánh cho đợt 2. PR #134 gộp mọi thứ thành một commit lớn.
+  evidence: API 141 file, 2492/2492 qua trên commit cuối của PR; `e2e-fullstack` 4/4 ở `d48adbb`.
+- source_spec: `_bmad-output/implementation-artifacts/spec-master-merchant-bank-link.md`
+  summary: Test chập chờn giao E2-8: `event-image.spec.ts:348` ("giờ, rồi phút", android-chromium, đỏ khoảng 1/4 lần khi chạy lặp, chưa điều tra); `event-image.spec` có lần 429; `event-orders-export` trùng `orders_code_key`; `issuance-drop` "mốc mặc định là đồng hồ DB" đỏ một lần khi chạy cả bộ; `uniquePhone()` của fixture `createOrg` va số trong DB test dùng chung (`CONTACT_PHONE_IN_USE`).
+  evidence: Báo cáo Task 3, 5, 6 và đợt sửa cuối phần mật khẩu; mỗi test chạy riêng đều qua.
+
+## Deferred from: build of plan-dang-ky-dang-nhap-mat-khau.md (2026-12-04)
+
+Đã gộp vào `main` qua PR #134 (04/12/2026): 7 task, đợt sửa API, đợt sửa cuối (A1 đến A9, W1 đến W8) và sửa sau re-review.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-dang-ky-dang-nhap-mat-khau.md`
+  summary: Quên mật khẩu gửi mã tới email của tài khoản dù email chưa từng được xác minh (hệ quả của quyết định tạm bỏ xác minh email). Người gõ nhầm email lúc đăng ký trao quyền lấy lại tài khoản cho chủ địa chỉ đó.
+  evidence: Ruling đầu sổ ghi; quyết định của Mason 03/12/2026 ("bỏ xác minh email, tạm").
+- source_spec: `_bmad-output/implementation-artifacts/spec-dang-ky-dang-nhap-mat-khau.md`
+  summary: Tài khoản không có email quên mật khẩu thì chỉ còn CLI `account:reset-password` (người vận hành chạy tay). Chưa có trang quản trị cho việc này.
+  evidence: `apps/api/src/modules/roles/admin-cli.ts`.
+- source_spec: `_bmad-output/implementation-artifacts/spec-dang-ky-dang-nhap-mat-khau.md`
+  summary: Khóa đăng nhập tính theo chuỗi định danh, không theo tài khoản: một tài khoản có cả SĐT và email cho 10 lượt đoán mỗi 15 phút khi kẻ tấn công xoay IP; ai cũng khóa được nạn nhân bằng 5 request sai. Tương tự ở quên mật khẩu: kẻ lạ gửi 15 mã sai chặn nạn nhân lấy lại mật khẩu 24 giờ.
+  evidence: Review Task 1 và Task 3 (minor, chấp nhận). `apps/api/src/modules/identity/sign-in-rate-limit.ts`.
+- source_spec: `_bmad-output/implementation-artifacts/spec-dang-ky-dang-nhap-mat-khau.md`
+  summary: Không có thư báo khi mật khẩu bị đổi hoặc đặt lại. Đường quên mật khẩu lộ chênh lệch thời gian do gửi SMTP (đoán được email có tài khoản hay không).
+  evidence: Review Task 3, mục m4 và m7.
+- source_spec: `_bmad-output/implementation-artifacts/spec-dang-ky-dang-nhap-mat-khau.md`
+  summary: Tài khoản chỉ có SĐT được mời làm Admin tới một email đã từng mua Vé (trùng dòng người mua) thì bị từ chối 409, không nhận được lời mời. Chờ Mason quyết định có gộp dòng hay không.
+  evidence: Ruling ở review Task 4 (I2).
+- source_spec: `_bmad-output/implementation-artifacts/spec-dang-ky-dang-nhap-mat-khau.md`
+  summary: Trang báo cáo Sự kiện vẫn đòi đăng nhập trong khi Người mua không còn tài khoản, nên Người mua không gửi được báo cáo (Story 7.3). Chờ Mason quyết định mở cho người không đăng nhập.
+  evidence: Ruling đầu sổ ghi.
+- source_spec: `_bmad-output/implementation-artifacts/spec-dang-ky-dang-nhap-mat-khau.md`
+  summary: Người được mời (Admin, người soát vé) chưa mở được BTC riêng: một tài khoản một BTC và trang Tạo BTC đã gỡ. Owner cũ đang giữ nhiều BTC đổi số liên hệ thì số đăng nhập không đổi theo.
+  evidence: Ruling đầu sổ ghi.
+- source_spec: `_bmad-output/implementation-artifacts/spec-dang-ky-dang-nhap-mat-khau.md`
+  summary: Có sẵn từ trước: gõ email của người khác ở form thanh toán thấy `PENDING_ORDER_EXISTS` kèm mã Đơn đang chờ của người đó.
+  evidence: Review Task 5 (không phải hồi quy).
+- source_spec: `_bmad-output/implementation-artifacts/spec-dang-ky-dang-nhap-mat-khau.md`
+  summary: Triển khai: migration xóa mọi phiên và tài khoản cũ phải đặt mật khẩu qua Quên mật khẩu; triển khai cuốn chiếu để lại phiên OTP cũ sống tới khi hết bản cũ; nếu `BETTER_AUTH_SECRET` của máy chạy CLI khác máy chủ thì khóa đăng nhập còn tới 15 phút sau khi đặt lại mật khẩu. Cần ghi vào hướng dẫn triển khai (chưa có file).
+  evidence: Review Task 5 (M4), mục A6 của đợt sửa cuối.
+- source_spec: `_bmad-output/implementation-artifacts/spec-dang-ky-dang-nhap-mat-khau.md`
+  summary: Các mục nhỏ chấp nhận sau re-review: khóa đang chạm ngưỡng đúng lúc triển khai `sign_in_locks` được thêm một lượt; khóa có thể hết sớm vài mili giây; test quét `method="post"` chỉ bắt form nằm cùng file với ô mật khẩu; lỗi 500 nuốt `cause` của Postgres nên không đọc được `40P01` trong log; `password-sign-in.test.ts` dùng định danh cố định nên chạy lại liền nhau trong 15 phút thì một test nhận 429.
+  evidence: Sổ ghi phần mật khẩu, ruling M1, M2, M4; báo cáo đợt sửa cuối mục "Ngoài phạm vi".
+- source_spec: `_bmad-output/implementation-artifacts/spec-dang-ky-dang-nhap-mat-khau.md`
+  summary: Tài liệu kế hoạch chưa theo kịp cả hai thay đổi (Master Merchant và mật khẩu): `epics.md`, PRD, `ARCHITECTURE-SPINE.md` (AD-9 "không để credential Tingee trong env"), `EXPERIENCE.md`, `DESIGN.md` vẫn mô tả đăng nhập OTP/Google, trang Tạo BTC, nhập key Tingee theo BTC. Gộp vào lượt đối chiếu spec đã ghi ở mục 01/12/2026.
+  evidence: Làm trực tiếp theo yêu cầu của Mason, có `sprint-change-proposal-2026-12-02-master-merchant-bank-link.md` cho phần Master Merchant, chưa có cho phần mật khẩu.

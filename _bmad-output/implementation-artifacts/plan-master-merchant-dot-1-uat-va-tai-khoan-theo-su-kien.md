@@ -10,6 +10,8 @@
 
 **Spec:** `_bmad-output/implementation-artifacts/spec-master-merchant-bank-link.md` (mục 5.5, 5.6, 6).
 
+**Tiến độ (04/12/2026):** xong, đã gộp vào `main` qua PR #134. Các ô `- [ ]` bên dưới không được đánh dấu lúc làm. Task 1 bước 3 và 4 (thử UAT) đã làm ở đợt 2, kết quả ở `tham-chieu-api-tingee-master-merchant.md`. Việc hoãn: `deferred-work.md`.
+
 **Phạm vi của đợt này:** mục (a) và mục 6 của spec. Các mục (b) merchant con và key Master, (c) Bank Link, (d) IPN chung, (e) dọn luồng key/Token cũ, cùng việc chuyển "tài khoản không được phép" xuống cấp tài khoản (5.9), sẽ có kế hoạch riêng sau khi Task 1 có kết quả, vì câu 1 và câu 2 của mục 6 có thể làm đổi thiết kế.
 
 ## Global Constraints
