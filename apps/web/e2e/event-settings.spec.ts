@@ -210,7 +210,8 @@ async function openApi(page: Page, initial: Partial<State> = {}): Promise<{ call
               accounts: (state.payoutAccounts ?? []).map((a) => ({
                 ...a,
                 vaAccountNumber: `VA${a.accountLast4}`,
-                bankBin: '970422',
+                // BIN khớp tên ngân hàng (web hiện tên ngân hàng theo BIN).
+                bankBin: ({ ACB: '970416', BIDV: '970418' } as Record<string, string>)[a.bankName] ?? '970422',
                 accountType: 'VA',
                 blocked: false,
                 linkedAt: '2026-11-01T03:00:00.000Z',

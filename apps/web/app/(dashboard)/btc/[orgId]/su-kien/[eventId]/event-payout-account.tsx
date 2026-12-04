@@ -12,9 +12,10 @@ import { messageOf } from '@/lib/api/message-of';
 import { hasErrorCode } from '@/lib/auth/api';
 import { isReauthRequired, withReauth } from '@/lib/auth/reauth';
 import { useGoToLogin } from '@/lib/auth/use-go-to-login';
-import { setEventPayoutAccount } from '@/lib/event/api';
+import { fetchTicketTypes, setEventPayoutAccount, ticketTypesQueryKey } from '@/lib/event/api';
 import { isLockError } from '@/lib/event/lock';
 import { fetchPayoutAccount, payoutAccountQueryKey } from '@/lib/organizer/api';
+import { bankDisplayName } from '@/lib/organizer/bank-names';
 
 import { useEventSaved } from './use-event-saved';
 
@@ -35,10 +36,24 @@ const UNLINKED = 'Tài khoản đã chọn không còn liên kết. Sự kiện 
 const SAVED = 'Đã đổi tài khoản nhận tiền của Sự kiện.';
 const ACCOUNT_GONE = 'Tài khoản này không còn được liên kết. Chọn tài khoản khác.';
 
-const labelOf = (account: { bankName: string; accountLast4: string }) =>
-  `${account.bankName} •••• ${account.accountLast4}`;
+const labelOf = (account: { bankBin?: string; bankName: string; accountLast4: string }) =>
+  `${bankDisplayName(account)} •••• ${account.accountLast4}`;
 
 const sectionClass = 'flex min-w-0 flex-col gap-stack rounded-lg bg-card p-card-padding shadow-card';
+
+/**
+ * Mục này ở bước "Xem trước & mở bán" của trình tạo Sự kiện: Owner chọn tài khoản nhận tiền ngay trước khi mở bán. Chỉ
+ * hiện khi Sự kiện có Hạng vé có phí (vé miễn phí không cần tài khoản); BTC chỉ có một tài khoản thì `OwnerPicker` tự ẩn.
+ */
+export function WizardPayoutAccount({ orgId, event, role }: { orgId: string; event: EventDetail; role: Role }) {
+  const ticketTypes = useQuery({
+    queryKey: ticketTypesQueryKey(orgId, event.id),
+    queryFn: ({ signal }) => fetchTicketTypes(orgId, event.id, signal),
+    enabled: role === Role.OWNER,
+  });
+  if (role !== Role.OWNER || !ticketTypes.data?.some((type) => type.price > 0)) return null;
+  return <OwnerPicker orgId={orgId} event={event} />;
+}
 
 export function EventPayoutAccount({ orgId, event, role }: { orgId: string; event: EventDetail; role: Role }) {
   if (role === Role.OWNER) return <OwnerPicker orgId={orgId} event={event} />;
@@ -151,6 +166,10 @@ function OwnerPicker({ orgId, event }: { orgId: string; event: EventDetail }) {
             <>
               <span className="block text-label">{labelOf(account)}</span>
               <span className="block text-meta break-words text-muted-foreground uppercase">{account.accountName}</span>
+              {/* Mã VA phân biệt các tài khoản cùng ngân hàng, cùng số cuối (liên kết một tài khoản ngân hàng nhiều lần). */}
+              <span className="block text-meta break-all text-muted-foreground" data-slot="event-payout-account-va">
+                Mã VA <span className="font-mono text-foreground">{account.vaAccountNumber}</span>
+              </span>
             </>,
           ),
         )}
