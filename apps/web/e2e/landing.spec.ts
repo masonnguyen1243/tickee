@@ -1,13 +1,15 @@
 import { test as baseTest, type Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
-import { apiError, EMAIL, me, mockIdentityApi, unauthenticated, WEB_ORIGIN, type Call } from './identity-mock';
+import { apiError, me, mockIdentityApi, unauthenticated, WEB_ORIGIN, type Call } from './identity-mock';
 import { mockOrganizerApi, ORG_ID, OTHER_ORG_ID } from './organizer-mock';
 
 /* Landing BTC `/`: nội dung tĩnh và luật CTA (hero + cuối trang) theo `me` và memberships, với API giả. */
 
 const CONSENTED = '2026-10-29T01:02:03.000Z';
-const LOGIN_HREF = '/dang-nhap?returnTo=%2Ftao-btc';
+const REGISTER_HREF = '/dang-ky';
+/** Đã đăng nhập mà chưa có BTC: trạng thái "chưa thuộc ban tổ chức nào". */
+const NO_ORG_HREF = '/btc';
 
 const joinCtas = (page: Page) => page.getByRole('link', { name: 'Bắt đầu bán vé' });
 const dashboardCtas = (page: Page) => page.getByRole('link', { name: 'Vào dashboard' });
@@ -26,7 +28,7 @@ async function expectHrefs(page: Page, cta: (page: Page) => ReturnType<Page['get
 }
 
 /**
- * Giữ `check` đúng trong ~1,5 s. Lúc memberships đang tải CTA đã trỏ `/tao-btc` nên một assertion đơn lẻ qua ngay
+ * Giữ `check` đúng trong ~1,5 s. Lúc memberships đang tải CTA đã trỏ `/btc` nên một assertion đơn lẻ qua ngay
  * ở trạng thái pending; giữ một khoảng thì bắt được thay đổi hay lời gọi đến trễ. `check` dùng assertion không tự chờ.
  */
 async function holdSteady(page: Page, check: () => Promise<void> | void) {
@@ -53,7 +55,7 @@ function countResponses(page: Page, path: string): () => number {
   return () => count;
 }
 
-test('khách: hero có 4 value-tile, đúng một h1, 2 CTA "Bắt đầu bán vé" → đăng nhập kèm returnTo=/tao-btc', async ({
+test('khách: hero có 4 value-tile, đúng một h1, 2 CTA "Bắt đầu bán vé" → /dang-ky', async ({
   page,
 }) => {
   await mockIdentityApi(page, { 'GET /identity/me': unauthenticated });
@@ -71,53 +73,42 @@ test('khách: hero có 4 value-tile, đúng một h1, 2 CTA "Bắt đầu bán v
   await expect(page.getByRole('heading', { level: 2, name: 'Sẵn sàng mở bán Sự kiện tiếp theo?' })).toBeVisible();
   await expect(page.getByText(/Closed Beta/)).toHaveCount(0);
   await expect(headerLogin(page)).toBeVisible();
-  await expectHrefs(page, joinCtas, LOGIN_HREF);
+  await expectHrefs(page, joinCtas, REGISTER_HREF);
   await expect(page).toHaveTitle(/Bán vé sự kiện/);
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /^index, follow/);
   expect(membershipCalls(calls)).toHaveLength(0);
 });
 
-test('khách bấm CTA, đăng nhập OTP xong thì vào /tao-btc', async ({ page }) => {
-  let signedIn = false;
-  await mockIdentityApi(page, {
-    'GET /identity/me': () => (signedIn ? me(CONSENTED) : unauthenticated()),
-    'POST /identity/otp': () => ({ status: 200, body: { resendAfterSeconds: 60 } }),
-    'POST /identity/otp/verify': () => {
-      signedIn = true;
-      return { status: 200, body: { consentRequired: false } };
-    },
-  });
+test('khách bấm CTA: vào trang đăng ký, không có /tao-btc', async ({ page }) => {
+  await mockIdentityApi(page, { 'GET /identity/me': unauthenticated });
   await mockOrganizerApi(page);
   await page.goto('/');
   await joinCtas(page).first().click();
-  await page.waitForURL(`**${LOGIN_HREF}`);
-  await page.getByLabel('Email').fill(EMAIL);
-  await page.getByRole('button', { name: 'Gửi mã' }).click();
-  await expect(page.getByText(`Mã đã gửi tới ${EMAIL}`)).toBeVisible();
-  await page.getByRole('group', { name: 'Mã đăng nhập 6 số' }).locator('input').first().fill('123456');
-  await page.waitForURL(`${WEB_ORIGIN}/tao-btc`);
-  await expect(page.getByRole('heading', { name: 'Tạo BTC' })).toBeVisible();
+  await page.waitForURL(`${WEB_ORIGIN}/dang-ky`);
+  await expect(page.getByRole('heading', { name: 'Đăng ký', level: 1 })).toBeVisible();
+  const gone = await page.request.get('/tao-btc');
+  expect(gone.status()).toBe(404);
 });
 
-test('đã đăng nhập, chưa có BTC (memberships rỗng): CTA → /tao-btc', async ({ page }) => {
+test('đã đăng nhập, chưa có BTC (memberships rỗng): CTA → /btc', async ({ page }) => {
   await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED) });
   await mockOrganizerApi(page);
   const memberships = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/me/memberships'));
   await page.goto('/');
   await memberships;
-  await expectHrefs(page, joinCtas, '/tao-btc');
-  await holdSteady(page, () => expectJoinOnly(page, '/tao-btc'));
+  await expectHrefs(page, joinCtas, NO_ORG_HREF);
+  await holdSteady(page, () => expectJoinOnly(page, NO_ORG_HREF));
 });
 
-test('chưa đồng ý NĐ 13: không hỏi memberships, CTA → /tao-btc rồi sang /dong-y', async ({ page }) => {
+test('chưa đồng ý NĐ 13: không hỏi memberships, CTA → /btc rồi sang /dong-y', async ({ page }) => {
   await mockIdentityApi(page, { 'GET /identity/me': () => me(null) });
   const calls = await mockOrganizerApi(page);
   await page.goto('/');
-  await expectHrefs(page, joinCtas, '/tao-btc');
+  await expectHrefs(page, joinCtas, NO_ORG_HREF);
   // Giữ ở 0 trong một khoảng ngắn: bắt cả lời gọi đến trễ sau khi `me` đã về.
   await holdSteady(page, () => expect(membershipCalls(calls)).toHaveLength(0));
   await joinCtas(page).last().click();
-  await page.waitForURL('**/dong-y?returnTo=%2Ftao-btc');
+  await page.waitForURL('**/dong-y?returnTo=%2Fbtc');
 });
 
 test('đã thuộc BTC: 2 CTA "Vào dashboard" → BTC đầu tiên; dùng chung cache với menu tài khoản', async ({ page }) => {
@@ -149,19 +140,19 @@ test('me lỗi 5xx: giữ CTA mặc định (đăng nhập), không hiện lỗi
   await page.goto('/');
   await expect.poll(() => meCalls(identityCalls).length, { timeout: RETRY_TIMEOUT }).toBe(RETRY_ATTEMPTS);
   await expect(headerLogin(page)).toBeVisible({ timeout: RETRY_TIMEOUT });
-  await expectHrefs(page, joinCtas, LOGIN_HREF);
+  await expectHrefs(page, joinCtas, REGISTER_HREF);
   await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0);
 });
 
-test('memberships lỗi 5xx: CTA → /tao-btc, không hiện lỗi trên landing', async ({ page }) => {
+test('memberships lỗi 5xx: CTA → /btc, không hiện lỗi trên landing', async ({ page }) => {
   await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED) });
   const calls = await mockOrganizerApi(page, { 'GET /me/memberships': () => apiError(503, 'SERVICE_UNAVAILABLE') });
   const membershipResponses = countResponses(page, '/me/memberships');
   await page.goto('/');
   await expect.poll(() => membershipCalls(calls).length, { timeout: RETRY_TIMEOUT }).toBe(RETRY_ATTEMPTS);
   await expect.poll(membershipResponses, { timeout: RETRY_TIMEOUT }).toBe(RETRY_ATTEMPTS);
-  await expectHrefs(page, joinCtas, '/tao-btc');
-  await holdSteady(page, () => expectJoinOnly(page, '/tao-btc'));
+  await expectHrefs(page, joinCtas, NO_ORG_HREF);
+  await holdSteady(page, () => expectJoinOnly(page, NO_ORG_HREF));
   await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0);
 });
 
@@ -198,6 +189,6 @@ baseTest.describe('JS tắt', () => {
     await expect(page.locator('[data-slot="value-tile"]')).toHaveCount(4);
     await expect(page.getByRole('heading', { level: 2 })).toHaveCount(2);
     await expect(page.getByRole('link', { name: 'Xem cách hoạt động' })).toBeVisible();
-    await expectHrefs(page, joinCtas, LOGIN_HREF);
+    await expectHrefs(page, joinCtas, REGISTER_HREF);
   });
 });

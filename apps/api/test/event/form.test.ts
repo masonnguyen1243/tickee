@@ -3,6 +3,8 @@ import { EventDetail, EventForm, ErrorResponse, FormQuestion, Role } from '@tick
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
+import { uniquePhone } from '../helpers.js';
+import { createOrg } from '../organizer/org-fixtures.js';
 
 /*
  * Story 2.9: form mua vé (câu hỏi riêng) trên Postgres thật. Thêm/sửa/xóa từng câu và sắp thứ tự, mỗi lần ghi khóa dòng
@@ -36,8 +38,8 @@ beforeAll(async () => {
   owner = await signUp(h);
   admin = await signUp(h);
   ownerB = await signUp(h);
-  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'CLB Cầu Lông' }).expect(201)).body.id;
-  orgB = (await h.http.post('/v1/orgs').set('cookie', ownerB.cookie).send({ name: 'BTC B' }).expect(201)).body.id;
+  orgId = (await createOrg(h, owner, { name: 'CLB Cầu Lông' })).id;
+  orgB = (await createOrg(h, ownerB, { name: 'BTC B' })).id;
   await h.db.orm.execute(
     sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,
   );

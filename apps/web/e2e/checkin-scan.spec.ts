@@ -916,6 +916,8 @@ async function openViaScanTab(page: Page, scan?: CheckinHandler) {
     endsAt: startsAt,
     effectiveEndAt: future,
     imageUrl: null,
+    payoutAccountId: null,
+    payoutAccount: null,
   });
   await mockOrganizerApi(page, {
     [`GET /orgs/${ORG_ID}`]: () => organization({ role: 'owner' }),

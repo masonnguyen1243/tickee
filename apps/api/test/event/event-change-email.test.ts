@@ -34,7 +34,10 @@ import { EMAIL_TRANSPORT } from '../../src/platform/email/index.js';
 import { BOSS, childJobId } from '../../src/platform/jobs/index.js';
 import { OBJECT_STORAGE, type ObjectStorage } from '../../src/platform/storage/index.js';
 import { WorkerModule } from '../../src/worker.module.js';
-import { migrationDatabaseUrl, workerConfig } from '../helpers.js';
+import { migrationDatabaseUrl, uniquePhone, workerConfig } from '../helpers.js';
+
+// BTC của fixture đã `ready`: SĐT liên hệ phải duy nhất giữa các BTC `ready`.
+const ORG_PHONE = uniquePhone();
 import { createHarness, FakeEmailTransport, signUp, type Harness } from '../identity/harness.js';
 import {
   eventOnSale,
@@ -72,8 +75,8 @@ beforeAll(async () => {
   h = await createHarness({}, { overrides: [rejectingTingee] });
   org = await paidReadyOrg(h, { name: ORG_NAME });
   await h.db.pool.query(
-    "UPDATE organizations SET contact_phone = '0912345678', contact_email = 'btc@vidu.vn' WHERE id = $1",
-    [org.orgId],
+    "UPDATE organizations SET contact_phone = $2, contact_email = 'btc@vidu.vn' WHERE id = $1",
+    [org.orgId, ORG_PHONE],
   );
   admin = await signUp(h);
   await h.db.orm.execute(
@@ -449,7 +452,7 @@ describe('mẫu email', () => {
       startsAt,
       endsAt,
       venue: 'Sân A & B',
-      organizer: { name: 'CLB <X>', contactPhone: '0912345678', contactEmail: 'btc@vidu.vn' },
+      organizer: { name: 'CLB <X>', contactPhone: ORG_PHONE, contactEmail: 'btc@vidu.vn' },
     });
     expect(message.subject).toBe('Sự kiện đổi giờ hoặc địa điểm · Giải <Mùa thu>');
     const lines = [
@@ -458,7 +461,7 @@ describe('mẫu email', () => {
       'Địa điểm: Sân A & B',
       'Vé của bạn vẫn dùng được, không cần làm gì thêm.',
       'Liên hệ BTC: CLB <X>',
-      'SĐT: 0912345678',
+      `SĐT: ${ORG_PHONE}`,
       'Email: btc@vidu.vn',
     ];
     const positions = lines.map((line) => message.text.indexOf(line));
@@ -534,7 +537,7 @@ describe('worker', () => {
     expect(message.text).toContain(formatEventTimeRange(updated.startsAt, updated.endsAt));
     expect(message.text).toContain('Địa điểm: Sân A');
     expect(`${message.text}${message.html}`).not.toMatch(/Vé của tôi|\/tickets/);
-    expect(message.text).toContain('SĐT: 0912345678');
+    expect(message.text).toContain(`SĐT: ${ORG_PHONE}`);
 
     const rootId = eventChangeEmailJobId(sale.event.id, 1);
     await expect.poll(async () => (await workerBoss.getJobById(QUEUE, rootId))?.state, { timeout: 10_000 }).toBe('completed');

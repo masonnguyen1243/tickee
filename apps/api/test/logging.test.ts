@@ -52,6 +52,26 @@ describe('che PII trong log', () => {
     expect(raw).toContain('TK8F3Q2AXM');
   });
 
+  it('mật khẩu, identifier đăng nhập và token xác nhận lại bị che ở mọi độ sâu thường gặp, kể cả header x-reauth-token', () => {
+    const out = new LogCapture();
+    const log = pino(basePinoOptions('info'), out);
+    log.info(
+      {
+        body: { password: 'Bi-mat-1', currentPassword: 'Cu-mat-khau1', newPassword: 'Moi-mat-khau1', identifier: '0911222333' },
+        a: { b: { reauthToken: 'tok-xac-nhan' } },
+        req: { headers: { 'x-reauth-token': 'tok-header' } },
+      },
+      'đăng nhập',
+    );
+    const raw = out.text;
+    for (const v of ['Bi-mat-1', 'Cu-mat-khau1', 'Moi-mat-khau1', '0911222333', 'tok-xac-nhan', 'tok-header']) {
+      expect(raw).not.toContain(v);
+    }
+    expect(PII_KEYS).toEqual(
+      expect.arrayContaining(['password', 'currentPassword', 'newPassword', 'identifier', 'reauthToken', 'current_password']),
+    );
+  });
+
   it('khóa PII không chung chung (ipAddress, userAgent, contactPhone) vẫn che theo khóa ở độ sâu 0–2', () => {
     const out = new LogCapture();
     const log = pino(basePinoOptions('info'), out);

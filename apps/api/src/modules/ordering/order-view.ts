@@ -8,7 +8,7 @@ import {
 } from '@tickee/contracts';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { DbExecutor } from '../../platform/db/index.js';
-import { eventOpenForTickets, saleEventById } from '../event/index.js';
+import { eventOpenForTickets, eventPayoutAccountIdOf, saleEventById } from '../event/index.js';
 import { organizerContactOf, payoutRecipientOf } from '../organizer/index.js';
 import type { TicketsService } from '../ticketing/index.js';
 import { buyerStatusOf } from './buyer-status.js';
@@ -122,13 +122,16 @@ async function claimTicketsShown(db: DbExecutor, orderId: string): Promise<boole
 /**
  * Phần thanh toán của Đơn có phí (Đơn 0đ → `null`): checkout URL chỉ khi `pending`, đã có link và Sự kiện chưa kết thúc
  * (`eventEnded`, đồng hồ DB; E3-2: sau "Kết thúc" máy chủ thôi mời trả, link tự hết hạn); lý do lần tạo link gần nhất
- * thất bại; người nhận tiền theo tài khoản đã chụp (chưa chụp: tài khoản mặc định hiện tại).
+ * thất bại; người nhận tiền theo tài khoản đã chụp (chưa chụp: tài khoản link sẽ dùng, theo Sự kiện rồi mặc định).
  */
 async function paymentOf(row: OrderRow, db: DbExecutor, eventEnded: boolean): Promise<BuyerOrderPayment | null> {
   if (row.totalAmount === 0) return null;
+  // Chưa chụp tài khoản: người nhận theo đúng quy tắc của link (tài khoản Sự kiện đã chọn nếu còn liên kết, không thì mặc định).
+  const preferredAccountId = row.payoutAccountId === null ? await eventPayoutAccountIdOf(db, row.eventId) : null;
   const recipient = await payoutRecipientOf(db, {
     organizationId: row.organizationId,
     payoutAccountId: row.payoutAccountId,
+    preferredAccountId,
   });
   if (!recipient) throw new Error('Không đọc được BTC của Đơn');
   return {

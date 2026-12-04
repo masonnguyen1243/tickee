@@ -52,6 +52,10 @@ type State = {
   holdPublish?: Promise<void>;
   /** Vai của người xem ở BTC (mặc định Admin). */
   role: 'owner' | 'admin';
+  /** Giá các Hạng vé của Sự kiện (`GET …/ticket-types`); mặc định không có Hạng vé nào. */
+  ticketPrices?: number[];
+  /** Tài khoản nhận tiền đang liên kết của BTC (`GET …/payout-account`, chỉ Owner đọc được). */
+  payoutAccounts?: { id: string; bankName: string; bankBin: string; accountLast4: string; accountName: string; vaAccountNumber: string; isDefault: boolean }[];
   /** `GET /orgs/:id/notices`. */
   notices: unknown[];
   /** `reason` của `GET /orgs/:id/event-sale-status` khi Sự kiện đã mở bán (Story 4.2-c); nháp không có trong danh sách. */
@@ -76,6 +80,8 @@ const eventOf = (state: State) => ({
   refundPolicy: state.refundPolicy,
   imageKey: null,
   imageUrl: null,
+  payoutAccountId: null,
+  payoutAccount: null,
   maxTicketsPerOrder: 10,
   createdAt: '2026-11-03T03:00:00+07:00',
   updatedAt: '2026-11-03T03:00:00+07:00',
@@ -106,8 +112,8 @@ async function openApi(page: Page, initial: Partial<State> = {}): Promise<{ call
     'GET /me/memberships': () => ({ status: 200, body: [{ organizationId: ORG_ID, name: ORG_NAME, role: state.role }] }),
     [`GET /orgs/${ORG_ID}/notices`]: () => ({ status: 200, body: state.notices }),
     [`GET /orgs/${ORG_ID}/events`]: () => {
-      const { id, slug, name, status, startsAt, endsAt, effectiveEndAt, imageUrl } = eventOf(state);
-      return { status: 200, body: [{ id, slug, name, status, startsAt, endsAt, effectiveEndAt, imageUrl }] };
+      const { id, slug, name, status, startsAt, endsAt, effectiveEndAt, imageUrl, payoutAccountId } = eventOf(state);
+      return { status: 200, body: [{ id, slug, name, status, startsAt, endsAt, effectiveEndAt, imageUrl, payoutAccountId }] };
     },
     [`GET ${eventPath}`]: () => ({ status: 200, body: eventOf(state) }),
     [`GET ${SALE_STATUS_PATH}`]: () => ({
@@ -120,6 +126,40 @@ async function openApi(page: Page, initial: Partial<State> = {}): Promise<{ call
       state.refundPolicy = body.refundPolicy?.trim() ? body.refundPolicy.trim() : null;
       return { status: 200, body: eventOf(state) };
     },
+    [`GET ${eventPath}/ticket-types`]: () => ({
+      status: 200,
+      body: (state.ticketPrices ?? []).map((price, n) => ({
+        id: `019a3b2c-08${String(n).padStart(2, '0')}-7abc-8def-0123456789ab`,
+        eventId: EVENT_ID,
+        name: `Hạng ${n + 1}`,
+        description: null,
+        price,
+        capacity: 50,
+        saleStartsAt: null,
+        saleEndsAt: null,
+        sold: 0,
+        held: 0,
+        createdAt: '2026-11-03T03:00:00+07:00',
+        updatedAt: '2026-11-03T03:00:00+07:00',
+      })),
+    }),
+    [`GET /orgs/${ORG_ID}/payout-account`]: () =>
+      state.role !== 'owner'
+        ? apiError(403, 'FORBIDDEN_ROLE')
+        : {
+            status: 200,
+            body: {
+              merchant: 'ready',
+              accounts: (state.payoutAccounts ?? []).map((a) => ({
+                ...a,
+                accountType: 'personal-account',
+                blocked: false,
+                linkedAt: '2026-11-01T03:00:00.000Z',
+              })),
+              platformPaused: false,
+              paymentService: { status: 'active', reason: null, since: null, checkedAt: null },
+            },
+          },
     [`GET ${eventPath}/publish-readiness`]: async () => {
       if (state.holdReadiness) await state.holdReadiness;
       if (state.readinessFails) return apiError(500, 'INTERNAL_ERROR');
@@ -611,3 +651,51 @@ test('Sự kiện đã hủy: wizard thiet-lap chỉ đọc kèm banner hủy, b
   expect(calls.filter((c) => c.path.endsWith('/publish-readiness'))).toEqual([]);
 });
 
+
+const payoutId = (n: number) => `019a3b2c-03${String(n).padStart(2, '0')}-7abc-8def-0123456789ab`;
+const TWO_ACCOUNTS = [
+  { id: payoutId(0), bankName: 'MBB', bankBin: '970422', accountLast4: '3857', accountName: 'BUI NGOC CUONG', vaAccountNumber: 'VQR0001', isDefault: true },
+  { id: payoutId(1), bankName: 'MBB', bankBin: '970422', accountLast4: '3857', accountName: 'BUI NGOC CUONG', vaAccountNumber: 'VQR0002', isDefault: false },
+];
+const payoutPicker = (page: Page) => page.locator('[data-slot="event-payout-account"]');
+
+test('bước 4, Owner, Sự kiện có vé có phí, BTC có hai tài khoản: có mục chọn tài khoản nhận tiền, chọn sẵn mặc định, mỗi lựa chọn có tên ngân hàng đầy đủ và mã VA', async ({
+  page,
+}) => {
+  await openApi(page, { role: 'owner', codes: PAID_CONDITIONS, ticketPrices: [0, 150_000], payoutAccounts: TWO_ACCOUNTS });
+  await page.goto(`${base}/thiet-lap?buoc=4`);
+  const picker = payoutPicker(page);
+  await expect(picker.getByRole('heading', { name: 'Tài khoản nhận tiền' })).toBeVisible();
+  await expect(picker.getByRole('radio')).toHaveCount(3);
+  await expect(picker.getByRole('radio').first()).toBeChecked();
+  await expect(picker.getByText('Mặc định của BTC (MB Bank •••• 3857)')).toBeVisible();
+  await expect(picker.locator('[data-slot="event-payout-account-va"]')).toHaveText(['Mã VA VQR0001', 'Mã VA VQR0002']);
+  // Chưa đổi gì thì "Lưu" tắt; chọn tài khoản khác thì bật.
+  await expect(picker.getByRole('button', { name: 'Lưu' })).toBeDisabled();
+  await picker.getByRole('radio').nth(2).check();
+  await expect(picker.getByRole('button', { name: 'Lưu' })).toBeEnabled();
+  // Mục chọn nằm trước panel "Mở bán".
+  const order = await page.evaluate(() => {
+    const a = document.querySelector('[data-slot="event-payout-account"]')!;
+    const b = document.querySelector('[data-slot="publish-panel"]')!;
+    return a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING;
+  });
+  expect(order).toBeTruthy();
+});
+
+test('bước 4 không có mục chọn tài khoản khi: Sự kiện chỉ có vé miễn phí; BTC chỉ có một tài khoản; người xem là Admin', async ({ page }) => {
+  await openApi(page, { role: 'owner', ticketPrices: [0], payoutAccounts: TWO_ACCOUNTS });
+  await page.goto(`${base}/thiet-lap?buoc=4`);
+  await expect(panel(page)).toBeVisible();
+  await expect(payoutPicker(page)).toHaveCount(0);
+
+  await openApi(page, { role: 'owner', codes: PAID_CONDITIONS, ticketPrices: [150_000], payoutAccounts: TWO_ACCOUNTS.slice(0, 1) });
+  await page.goto(`${base}/thiet-lap?buoc=4`);
+  await expect(panel(page)).toBeVisible();
+  await expect(payoutPicker(page)).toHaveCount(0);
+
+  await openApi(page, { role: 'admin', codes: PAID_CONDITIONS, ticketPrices: [150_000], payoutAccounts: TWO_ACCOUNTS });
+  await page.goto(`${base}/thiet-lap?buoc=4`);
+  await expect(panel(page)).toBeVisible();
+  await expect(payoutPicker(page)).toHaveCount(0);
+});

@@ -27,9 +27,10 @@ export type LiveResourceOptions<T> = {
   queryFn: (signal: AbortSignal) => Promise<T>;
   /**
    * Đường SSE tương đối gốc `/v1` (vd. `buyerOrderLiveApiPath(code)`); mở kèm cookie phiên (`withCredentials`). Dạng hàm:
-   * tính theo dữ liệu hiện có (vd. `myTicketsLivePath`), stream mở lại mỗi khi kết quả đổi.
+   * tính theo dữ liệu hiện có (vd. `myTicketsLivePath`), stream mở lại mỗi khi kết quả đổi. `null`: chưa có đường hợp lệ
+   * (vd. Đơn chưa có mã truy cập), không mở stream; polling vẫn chạy.
    */
-  livePath: string | ((data: T | undefined) => string);
+  livePath: string | null | ((data: T | undefined) => string | null);
   /** Chu kỳ polling (ms) khi SSE chưa kết nối, theo dữ liệu hiện có; `false` = không polling. */
   pollInterval: (data: T | undefined) => number | false;
   /**
@@ -142,7 +143,7 @@ export function useLiveResource<T>({
   const hasData = query.data !== undefined;
   const path = typeof livePath === 'function' ? livePath(query.data) : livePath;
   useEffect(() => {
-    if (!enabled || !hasData || typeof EventSource === 'undefined') return;
+    if (!enabled || !hasData || path === null || typeof EventSource === 'undefined') return;
     const url = `${apiBaseUrl()}${path}`;
     let source: EventSource | null = null;
     let attempt = 0;

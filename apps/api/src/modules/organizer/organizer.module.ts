@@ -2,6 +2,7 @@ import { Module, type DynamicModule } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ACCESS_RESOLVER, PermissionGuard } from '../../platform/access/index.js';
 import type { ApiConfig } from '../../platform/config/index.js';
+import { BANK_LINK_SETTINGS, BankLinkService } from './bank-link.js';
 import { MemberAccessResolver } from './access-resolver.impl.js';
 import { AdminInvitationQueues } from './invitation-jobs.js';
 import { InvitationsController } from './invitations.controller.js';
@@ -9,6 +10,8 @@ import { MembersController } from './members.controller.js';
 import { MembersService } from './members.service.js';
 import { MembershipsController } from './memberships.controller.js';
 import { OrganizationsController } from './organizations.controller.js';
+import { MerchantProvisioner } from './merchant-provisioning.js';
+import { OrganizerRegistrationAdapter } from './registration-port.js';
 import { OrganizerService } from './organizer.service.js';
 import { OwnershipTransferQueues } from './ownership-transfer-jobs.js';
 import { PaymentServiceController } from './payment-service.controller.js';
@@ -30,7 +33,10 @@ import { TOKEN_SETTINGS, TokenReader, TokenService, tokenSettings } from './toke
  * Cấu hình của `organizer` (env vai api): gốc URL IPN, môi trường Tingee (link portal) và khóa mã hóa Secret Token
  * Tingee của BTC (Story 2.6).
  */
-export type OrganizerConfig = Pick<ApiConfig, 'API_PUBLIC_URL' | 'TINGEE_BASE_URL' | 'TINGEE_CREDENTIAL_KEYS'>;
+export type OrganizerConfig = Pick<
+  ApiConfig,
+  'API_PUBLIC_URL' | 'TINGEE_BASE_URL' | 'TINGEE_CREDENTIAL_KEYS' | 'TINGEE_BANK_LINK_REQUIRES_SHOP'
+>;
 
 /**
  * BTC và thành viên (FR-4). Cài cổng `AccessResolver` và đăng ký `PermissionGuard` làm guard toàn cục số 3 —
@@ -45,6 +51,7 @@ export class OrganizerModule {
   static forRoot(config: OrganizerConfig): DynamicModule {
     return {
       module: OrganizerModule,
+      // Không toàn cục: `flows` chỉ dùng `OrganizerRegistrationPort` (xuất lại qua `OrganizerRegistrationPortModule`).
       controllers: [
         OrganizationsController,
         MembershipsController,
@@ -56,8 +63,15 @@ export class OrganizerModule {
       ],
       providers: [
         OrganizerService,
+        MerchantProvisioner,
+        OrganizerRegistrationAdapter,
         MembersService,
         PayoutAccountService,
+        BankLinkService,
+        {
+          provide: BANK_LINK_SETTINGS,
+          useFactory: () => ({ baseUrl: config.TINGEE_BASE_URL, requiresShop: config.TINGEE_BANK_LINK_REQUIRES_SHOP }),
+        },
         { provide: PAYOUT_ACCOUNT_SETTINGS, useFactory: () => payoutAccountSettings(config) },
         AdminInvitationQueues,
         DefaultPayoutQueues,
@@ -78,6 +92,7 @@ export class OrganizerModule {
         { provide: ACCESS_RESOLVER, useClass: MemberAccessResolver },
         { provide: APP_GUARD, useClass: PermissionGuard },
       ],
+      exports: [OrganizerRegistrationAdapter],
     };
   }
 }

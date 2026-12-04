@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import type { SecretBox } from '../../platform/crypto/index.js';
 import type { DbExecutor } from '../../platform/db/index.js';
 import type { TingeeCredential } from '../tingee/index.js';
@@ -13,32 +13,106 @@ import { organizations, payoutAccounts, tingeeCredentials } from './schema.js';
 const pa = payoutAccounts;
 const cred = tingeeCredentials;
 
-/** Nơi nhận tiền của Đơn mới: tài khoản mặc định của BTC và credential (đã giải mã) để ký `create-link`. */
+/**
+ * Nơi nhận tiền của Đơn mới: tài khoản mà link của Đơn dùng (tài khoản Sự kiện đã chọn nếu còn liên kết, không thì tài
+ * khoản mặc định của BTC) và `merchantId` của BTC để Master ký `create-link`. Không còn credential theo BTC.
+ */
 export interface PayoutTarget {
   payoutAccountId: string;
+  /** `merchantId` của merchant con của BTC (`organizations.tingee_merchant_id`); BTC chỉ có target khi `ready`. */
+  merchantId: number;
   /** VA Tingee dùng để nhận tiền (`create-link` truyền số này). */
   vaAccountNumber: string;
+  /** Tên chủ tài khoản (PII). */
+  accountName: string | null;
+  bankName: string | null;
   /**
-   * `tingee_credentials.id` của credential hiện hành (Story 4.2): lời gọi bằng key này bị từ chối thì chỉ bật cờ dịch vụ
-   * thanh toán khi credential vẫn hiện hành lúc ghi (`suspendPaymentService`).
+   * Tài khoản đang bị Tingee chặn (`payout_accounts.blocked_at`): vẫn là tài khoản được chọn, KHÔNG tự chuyển sang tài
+   * khoản khác; bên gọi hết hạn Đơn `sales_paused`, không gọi Tingee.
    */
+  blocked: boolean;
+}
+
+/**
+ * Quy tắc DUY NHẤT chọn tài khoản cho link của Đơn mới (dùng cho cả `payoutTargetOf` và `payoutRecipientOf`, để người
+ * Người mua thấy và nơi tiền về không lệch nhau): trong các tài khoản còn liên kết (`retired_at IS NULL`) của BTC, lấy
+ * `preferredAccountId` nếu có, không thì tài khoản mặc định. Không điều kiện nào khác (kể cả `blocked_at`): không bao
+ * giờ chuyển sang tài khoản khác ngoài quy tắc này. Truy vấn gọi phải `from(pa)` rồi
+ * `.where(where).orderBy(...order).limit(1)`.
+ */
+function newOrderAccountRule(organizationId: string, preferredAccountId: string | null): { where: SQL; order: SQL[] } {
+  const chosen = preferredAccountId === null ? eq(pa.isDefault, true) : or(eq(pa.id, preferredAccountId), eq(pa.isDefault, true))!;
+  return {
+    where: and(eq(pa.organizationId, organizationId), isNull(pa.retiredAt), chosen)!,
+    // Tài khoản đã chọn đứng trước tài khoản mặc định.
+    order: preferredAccountId === null ? [] : [sql`${pa.id} = ${preferredAccountId} DESC`],
+  };
+}
+
+/**
+ * Nơi nhận tiền của Đơn mới của BTC `organizationId`: tài khoản `preferredAccountId` (tài khoản Sự kiện đã chọn) khi nó
+ * thuộc đúng BTC và còn liên kết (`retired_at IS NULL`); mọi trường hợp khác (không chọn, tài khoản đã hủy liên kết,
+ * thuộc BTC khác) → tài khoản mặc định hiện hành của BTC. Tài khoản đang `blocked_at` vẫn được chọn, trả `blocked: true`.
+ * BTC chưa `ready` (chưa có merchant con, hay đang `conflict`) hoặc không còn tài khoản mặc định → `null`: không bao
+ * giờ có link.
+ */
+export async function payoutTargetOf(
+  db: DbExecutor,
+  input: { organizationId: string; preferredAccountId: string | null },
+): Promise<PayoutTarget | null> {
+  const rule = newOrderAccountRule(input.organizationId, input.preferredAccountId);
+  const [row] = await db
+    .select({
+      payoutAccountId: pa.id,
+      merchantId: organizations.tingeeMerchantId,
+      vaAccountNumber: pa.vaAccountNumber,
+      accountName: pa.accountName,
+      bankName: pa.bankName,
+      blockedAt: pa.blockedAt,
+    })
+    .from(pa)
+    .innerJoin(
+      organizations,
+      and(
+        eq(organizations.id, pa.organizationId),
+        eq(organizations.tingeeMerchantState, 'ready'),
+        isNotNull(organizations.tingeeMerchantId),
+      ),
+    )
+    .where(rule.where)
+    .orderBy(...rule.order)
+    .limit(1);
+  if (!row || row.merchantId === null) return null;
+  return {
+    payoutAccountId: row.payoutAccountId,
+    merchantId: row.merchantId,
+    vaAccountNumber: row.vaAccountNumber,
+    accountName: row.accountName,
+    bankName: row.bankName,
+    blocked: row.blockedAt !== null,
+  };
+}
+
+/**
+ * Nơi nhận tiền theo credential của BTC (luồng key cũ). Chỉ còn cho dò dịch vụ (`payment-service-probe`) và đọc Token
+ * (`token.service`) cho tới khi Task 7 và Task 10 thay; `ordering` không dùng. Như `payoutTargetOf` cũ: tài khoản phải
+ * có credential hiện hành. Secret Token giải mã bằng `secretBox`; ciphertext hỏng hay thiếu khóa → ném `SecretBoxError`.
+ */
+export interface LegacyPayoutTarget {
+  payoutAccountId: string;
+  vaAccountNumber: string;
   credentialId: string;
   credential: TingeeCredential;
-  /** Tên chủ tài khoản (PII). */
   accountName: string;
   bankName: string;
 }
 
-/**
- * Tài khoản nhận tiền mặc định hiện hành của BTC cùng credential của nó (credential hiện hành: tài khoản mặc định luôn
- * thuộc credential hiện hành), Secret Token giải mã bằng `secretBox`. BTC không còn tài khoản mặc định (chưa liên kết,
- * hoặc đã hủy liên kết hết) → `null`. Ciphertext hỏng hay thiếu khóa giải mã → ném `SecretBoxError`.
- */
-export async function defaultPayoutTargetOf(
+export async function legacyPayoutTargetOf(
   db: DbExecutor,
   secretBox: SecretBox,
-  organizationId: string,
-): Promise<PayoutTarget | null> {
+  input: { organizationId: string; preferredAccountId: string | null },
+): Promise<LegacyPayoutTarget | null> {
+  const rule = newOrderAccountRule(input.organizationId, input.preferredAccountId);
   const [row] = await db
     .select({
       payoutAccountId: pa.id,
@@ -51,15 +125,9 @@ export async function defaultPayoutTargetOf(
     })
     .from(pa)
     .innerJoin(cred, eq(cred.id, pa.tingeeCredentialId))
-    .where(
-      and(
-        eq(pa.organizationId, organizationId),
-        eq(pa.isDefault, true),
-        isNull(pa.retiredAt),
-        eq(cred.organizationId, organizationId),
-        isNull(cred.retiredAt),
-      ),
-    );
+    .where(and(rule.where, eq(cred.organizationId, input.organizationId), isNull(cred.retiredAt)))
+    .orderBy(...rule.order)
+    .limit(1);
   if (!row) return null;
   return {
     payoutAccountId: row.payoutAccountId,
@@ -167,6 +235,21 @@ export async function payoutCredentialOf(
   return { clientId: row.clientId, secretToken: secretBox.open(row.secretTokenCiphertext) };
 }
 
+/**
+ * Nhãn một tài khoản nhận tiền của BTC `organizationId`, chỉ khi tài khoản còn liên kết (`retired_at IS NULL`).
+ * Tài khoản không có, đã hủy liên kết hoặc của BTC khác → `null`.
+ */
+export async function payoutAccountLabelOf(
+  db: DbExecutor,
+  input: { organizationId: string; payoutAccountId: string },
+): Promise<{ id: string; bankName: string; accountLast4: string; accountName: string } | null> {
+  const [row] = await db
+    .select({ id: pa.id, bankName: pa.bankName, accountLast4: pa.accountLast4, accountName: pa.accountName })
+    .from(pa)
+    .where(and(eq(pa.id, input.payoutAccountId), eq(pa.organizationId, input.organizationId), isNull(pa.retiredAt)));
+  return row ?? null;
+}
+
 /** Người nhận tiền hiện cho Người mua (`recipient-trust-block`). Không có credential hay VA. */
 export interface PayoutRecipient {
   organizationName: string;
@@ -177,23 +260,32 @@ export interface PayoutRecipient {
 
 /**
  * Người nhận tiền của một Đơn: tên BTC, và tên chủ tài khoản + ngân hàng của tài khoản `payoutAccountId` (tài khoản đã
- * chụp lúc gắn link, kể cả khi đã hủy liên kết sau đó); `payoutAccountId` `null` (chưa chụp) → tài khoản mặc định hiện
- * hành; không có tài khoản → hai trường đó `null`. BTC không tồn tại → `null`.
+ * chụp lúc gắn link, kể cả khi đã hủy liên kết sau đó). `payoutAccountId` `null` (chưa chụp) → tài khoản mà link sẽ dùng
+ * theo cùng quy tắc với `payoutTargetOf` (`preferredAccountId` nếu còn liên kết, không thì tài khoản mặc định); không
+ * giải mã gì. Không có tài khoản → hai trường đó `null`. BTC không tồn tại → `null`.
  */
 export async function payoutRecipientOf(
   db: DbExecutor,
-  input: { organizationId: string; payoutAccountId: string | null },
+  input: { organizationId: string; payoutAccountId: string | null; preferredAccountId: string | null },
 ): Promise<PayoutRecipient | null> {
-  const account =
-    input.payoutAccountId === null
-      ? and(eq(pa.organizationId, organizations.id), eq(pa.isDefault, true), isNull(pa.retiredAt))
-      : and(eq(pa.organizationId, organizations.id), eq(pa.id, input.payoutAccountId));
-  const [row] = await db
-    .select({ organizationName: organizations.name, accountName: pa.accountName, bankName: pa.bankName })
-    .from(organizations)
-    .leftJoin(pa, account ?? sql`false`)
-    .where(eq(organizations.id, input.organizationId))
+  const { organizationId, payoutAccountId } = input;
+  if (payoutAccountId !== null) {
+    const [row] = await db
+      .select({ organizationName: organizations.name, accountName: pa.accountName, bankName: pa.bankName })
+      .from(organizations)
+      .leftJoin(pa, and(eq(pa.organizationId, organizations.id), eq(pa.id, payoutAccountId)))
+      .where(eq(organizations.id, organizationId))
+      .limit(1);
+    return row ? { organizationName: row.organizationName, accountName: row.accountName, bankName: row.bankName } : null;
+  }
+  const rule = newOrderAccountRule(organizationId, input.preferredAccountId);
+  const [org] = await db.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, organizationId));
+  if (!org) return null;
+  const [account] = await db
+    .select({ accountName: pa.accountName, bankName: pa.bankName })
+    .from(pa)
+    .where(rule.where)
+    .orderBy(...rule.order)
     .limit(1);
-  if (!row) return null;
-  return { organizationName: row.organizationName, accountName: row.accountName, bankName: row.bankName };
+  return { organizationName: org.name, accountName: account?.accountName ?? null, bankName: account?.bankName ?? null };
 }

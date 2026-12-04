@@ -33,10 +33,10 @@ const apiEnv = {
   WEB_ORIGIN: 'https://tickee.vn',
   SMTP_URL: `smtp://user:${SECRET}@smtp.tickee.vn:587`,
   EMAIL_FROM: 'Tickee <no-reply@tickee.vn>',
-  GOOGLE_CLIENT_ID: '123-abc.apps.googleusercontent.com',
-  GOOGLE_CLIENT_SECRET: `GOCSPX-${SECRET}`,
   TINGEE_BASE_URL: 'https://uat-open-api.tingee.vn',
   TINGEE_CREDENTIAL_KEYS: `v1:${KEY_1}, v2:${KEY_2}`,
+  TINGEE_MASTER_CLIENT_ID: 'master-client-tickee',
+  TINGEE_MASTER_SECRET_TOKEN: `master-${SECRET}-secret`,
   TICKET_QR_KEYS: `v1:${QR_KEY_1},v2:${QR_KEY_2}`,
   GOOGLE_SHEETS_CLIENT_ID: '456-sheets.apps.googleusercontent.com',
   GOOGLE_SHEETS_CLIENT_SECRET: `GOCSPX-sheets-${SECRET}`,
@@ -57,6 +57,8 @@ const workerEnv = {
   REVALIDATE_SECRET: `${SECRET}-${'r'.repeat(32)}`,
   TINGEE_BASE_URL: apiEnv.TINGEE_BASE_URL,
   TINGEE_CREDENTIAL_KEYS: apiEnv.TINGEE_CREDENTIAL_KEYS,
+  TINGEE_MASTER_CLIENT_ID: apiEnv.TINGEE_MASTER_CLIENT_ID,
+  TINGEE_MASTER_SECRET_TOKEN: apiEnv.TINGEE_MASTER_SECRET_TOKEN,
   TICKET_QR_KEYS: apiEnv.TICKET_QR_KEYS,
   GOOGLE_SHEETS_CLIENT_ID: apiEnv.GOOGLE_SHEETS_CLIENT_ID,
   GOOGLE_SHEETS_CLIENT_SECRET: apiEnv.GOOGLE_SHEETS_CLIENT_SECRET,
@@ -312,8 +314,6 @@ describe('loadConfig', () => {
       'API_PUBLIC_URL',
       'BETTER_AUTH_SECRET',
       'EMAIL_FROM',
-      'GOOGLE_CLIENT_ID',
-      'GOOGLE_CLIENT_SECRET',
       'GOOGLE_SHEETS_CLIENT_ID',
       'GOOGLE_SHEETS_CLIENT_SECRET',
       'GOOGLE_SHEETS_TOKEN_KEYS',
@@ -327,6 +327,8 @@ describe('loadConfig', () => {
       'TICKET_QR_KEYS',
       'TINGEE_BASE_URL',
       'TINGEE_CREDENTIAL_KEYS',
+      'TINGEE_MASTER_CLIENT_ID',
+      'TINGEE_MASTER_SECRET_TOKEN',
       'WEB_ORIGIN',
     ]);
     expect(err.issues.every((i) => i.reason === 'thiếu')).toBe(true);
@@ -383,15 +385,39 @@ describe('loadConfig', () => {
     // Key Tingee là của từng BTC (lưu mã hóa trong DB): env Tingee chỉ còn URL, khóa mã hóa và cờ opt-in Tingee thật ở
     // development (E4-3), không phải credential.
     const tingeeKeys = Object.keys(loadConfig(apiEnv)).filter((k) => k.startsWith('TINGEE_'));
-    expect(tingeeKeys.sort()).toEqual(['TINGEE_ALLOW_REAL_IN_DEVELOPMENT', 'TINGEE_BASE_URL', 'TINGEE_CREDENTIAL_KEYS']);
-    // Worker thêm cờ Đối soát bù (Story 4.1), không phải credential.
-    const workerTingeeKeys = Object.keys(loadConfig(workerEnv)).filter((k) => k.startsWith('TINGEE_'));
-    expect(workerTingeeKeys.sort()).toEqual([
+    // Đợt 2: thêm key Master của nền tảng (không phải key của BTC), URL script và cờ Bank Link.
+    expect(tingeeKeys.sort()).toEqual([
       'TINGEE_ALLOW_REAL_IN_DEVELOPMENT',
+      'TINGEE_BANK_LINK_REQUIRES_SHOP',
       'TINGEE_BASE_URL',
       'TINGEE_CREDENTIAL_KEYS',
-      'TINGEE_ORDER_STATUS_QUERY',
+      'TINGEE_MASTER_CLIENT_ID',
+      'TINGEE_MASTER_SECRET_TOKEN',
     ]);
+    // Worker thêm cờ Đối soát bù (Story 4.1), không phải credential.
+    const workerTingeeKeys = Object.keys(loadConfig(workerEnv)).filter((k) => k.startsWith('TINGEE_'));
+    expect(workerTingeeKeys.sort()).toEqual([...tingeeKeys, 'TINGEE_ORDER_STATUS_QUERY'].sort());
+  });
+
+  it('key Master (đợt 2): bắt buộc ở api và worker; cờ Bank Link có mặc định; lỗi không in giá trị', () => {
+    for (const [role, env] of [
+      ['api', apiEnv],
+      ['worker', workerEnv],
+    ] as const) {
+      expect(loadConfig(env), role).toMatchObject({
+        TINGEE_MASTER_CLIENT_ID: 'master-client-tickee',
+        TINGEE_MASTER_SECRET_TOKEN: `master-${SECRET}-secret`,
+        TINGEE_BANK_LINK_REQUIRES_SHOP: false,
+      });
+      const missing = issuesOf({ ...env, TINGEE_MASTER_CLIENT_ID: '', TINGEE_MASTER_SECRET_TOKEN: undefined });
+      expect(missing.issues, role).toEqual([
+        { variable: 'TINGEE_MASTER_CLIENT_ID', reason: 'thiếu' },
+        { variable: 'TINGEE_MASTER_SECRET_TOKEN', reason: 'thiếu' },
+      ]);
+      expect(loadConfig({ ...env, TINGEE_BANK_LINK_REQUIRES_SHOP: 'true' }), role).toMatchObject({
+        TINGEE_BANK_LINK_REQUIRES_SHOP: true,
+      });
+    }
   });
 
   it('vai worker (Story 3.5): cần TINGEE_BASE_URL, TINGEE_CREDENTIAL_KEYS, TICKET_QR_KEYS như vai api; lỗi không in giá trị', () => {
@@ -473,17 +499,6 @@ describe('loadConfig', () => {
       expect(err.message).not.toContain(QR_KEY_2);
       expect(err.message).not.toContain(short);
     }
-  });
-
-  it('vai api: thiếu hoặc rỗng biến Google → dừng, chỉ nêu tên biến, không in giá trị', () => {
-    const err = issuesOf({ ...apiEnv, GOOGLE_CLIENT_ID: '', GOOGLE_CLIENT_SECRET: undefined });
-    expect(err.issues).toEqual([
-      { variable: 'GOOGLE_CLIENT_ID', reason: 'thiếu' },
-      { variable: 'GOOGLE_CLIENT_SECRET', reason: 'thiếu' },
-    ]);
-    const other = issuesOf({ ...apiEnv, GOOGLE_CLIENT_ID: undefined });
-    expect(other.message).toContain('GOOGLE_CLIENT_ID');
-    expect(other.message).not.toContain(SECRET);
   });
 
   it('Google Sheets (Story 6.4): client, secret, khóa bắt buộc ở cả api và worker; ba URL Google mặc định là endpoint thật', () => {
@@ -867,8 +882,6 @@ describe('siết cấu hình production (Story 4.7-b)', () => {
         'ADMIN_ALLOWED_CIDRS',
         'API_PUBLIC_URL',
         'BETTER_AUTH_SECRET',
-        'GOOGLE_CLIENT_ID',
-        'GOOGLE_CLIENT_SECRET',
         'GOOGLE_OAUTH_AUTHORIZE_URL',
         'GOOGLE_OAUTH_TOKEN_URL',
         'GOOGLE_SHEETS_API_URL',
@@ -882,6 +895,8 @@ describe('siết cấu hình production (Story 4.7-b)', () => {
         'TICKET_QR_KEYS',
         'TINGEE_BASE_URL',
         'TINGEE_CREDENTIAL_KEYS',
+        'TINGEE_MASTER_CLIENT_ID',
+        'TINGEE_MASTER_SECRET_TOKEN',
         'WEB_ORIGIN',
       ],
       // E4-3: `.env.example` để trống người nhận cảnh báo và bật Đối soát bù (hợp đồng tạm). E6-7: ba URL Google trỏ
@@ -898,6 +913,8 @@ describe('siết cấu hình production (Story 4.7-b)', () => {
         'TICKET_QR_KEYS',
         'TINGEE_BASE_URL',
         'TINGEE_CREDENTIAL_KEYS',
+        'TINGEE_MASTER_CLIENT_ID',
+        'TINGEE_MASTER_SECRET_TOKEN',
         'TINGEE_ORDER_STATUS_QUERY',
         'WEB_ORIGIN',
       ],

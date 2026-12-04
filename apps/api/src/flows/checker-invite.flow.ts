@@ -15,7 +15,7 @@ import {
 import { checkinEventById, lockCheckinEventByIdForShare, type CheckinEventDetail } from '../modules/event/index.js';
 import { memberRoleOf, organizationNameOf } from '../modules/organizer/index.js';
 import { audit } from '../platform/audit/index.js';
-import type { Database, DbExecutor } from '../platform/db/index.js';
+import type { Database, DbExecutor, Tx } from '../platform/db/index.js';
 
 /*
  * Nhận lời mời CTV (Story 5.2, FR-26, FR-29, AD-30). Ở flows vì cần cả `checkin` (link, `checkers`), `event` (Sự kiện của
@@ -60,37 +60,57 @@ export async function previewCheckerInvite(
 }
 
 /**
- * Nhận lời mời bằng tài khoản đang đăng nhập, một transaction: không link nào khớp hash → 404; khóa Sự kiện `FOR SHARE`
- * (mọi lệnh ghi của BTC lên Sự kiện chờ lần nhận này); Owner/Admin hoặc đã là CTV `active` → trả `eventId`, không ghi gì;
- * đang có dòng `revoked` → `403 CHECKER_REVOKED`; link không còn hiệu lực → 404; còn lại ghi dòng `active` kèm audit
- * `checker.joined`. Hai lần nhận song song của cùng người chỉ ra một dòng (lần sau đọc lại dòng của lần đầu).
+ * Nhận lời mời bằng tài khoản đang đăng nhập, một transaction (`acceptCheckerInviteWithin`).
  */
 export async function acceptCheckerInvite(db: Database, userId: string, token: string): Promise<AcceptedCheckerInvite> {
-  return db.transaction(async (tx) => {
-    const invite = await checkerInviteByToken(tx, token);
-    if (!invite) throw checkerInviteInvalid();
-    const event = await lockCheckinEventByIdForShare(tx, invite.eventId);
-    if (!event) throw checkerInviteInvalid();
-    const accepted: AcceptedCheckerInvite = { eventId: event.id };
+  return db.transaction((tx) => acceptCheckerInviteWithin(tx, userId, token));
+}
 
-    if (await organizerCanScan(tx, userId, event)) return accepted;
-    const status = await checkerStatusOf(tx, event, event.id, userId);
-    if (status === 'active') return accepted;
-    if (status === 'revoked') throw checkerRevoked();
-    if (!(await checkerInviteActive(tx, invite, event))) throw checkerInviteInvalid();
+/**
+ * Link `token` còn dùng được cho một người CHƯA có quyền gì (đăng ký người được mời, spec 6.4), trong `tx` của người gọi:
+ * không link nào khớp hash, Sự kiện không còn, hoặc link hết hiệu lực → `404 CHECKER_INVITE_INVALID`. Chạy trước khi tạo
+ * tài khoản để token sai không tốn một lần băm mật khẩu. Khóa Sự kiện `FOR SHARE` cho tới hết `tx`.
+ */
+export async function assertCheckerInviteUsable(tx: Tx, token: string): Promise<void> {
+  // Cố ý khóa Sự kiện (`FOR SHARE`) TRƯỚC mọi khóa advisory của đăng ký (`createAccount`): hai đường đăng ký người được
+  // mời đều lấy khóa dòng lời mời / Sự kiện rồi mới tới khóa advisory, nên không đảo thứ tự khi sửa.
+  const invite = await checkerInviteByToken(tx, token);
+  if (!invite) throw checkerInviteInvalid();
+  const event = await lockCheckinEventByIdForShare(tx, invite.eventId);
+  if (!event) throw checkerInviteInvalid();
+  if (!(await checkerInviteActive(tx, invite, event))) throw checkerInviteInvalid();
+}
 
-    const checker = await joinChecker(tx, event, event.id, userId);
-    if (!checker.joined) {
-      // Lần nhận song song khác đã ghi trước; bị thu hồi xen giữa thì không kích hoạt lại.
-      if (checker.status === 'revoked') throw checkerRevoked();
-      return accepted;
-    }
-    await audit.record(tx, {
-      actorUserId: userId,
-      organizationId: event.organizationId,
-      action: 'checker.joined',
-      target: { type: 'checker', id: checker.id },
-    });
+/**
+ * Nhận lời mời trong `tx` của người gọi: không link nào khớp hash → 404; khóa Sự kiện `FOR SHARE` (mọi lệnh ghi của BTC
+ * lên Sự kiện chờ lần nhận này); Owner/Admin hoặc đã là CTV `active` → trả `eventId`, không ghi gì; đang có dòng `revoked`
+ * → `403 CHECKER_REVOKED`; link không còn hiệu lực → 404; còn lại ghi dòng `active` kèm audit `checker.joined`. Hai lần
+ * nhận song song của cùng người chỉ ra một dòng (lần sau đọc lại dòng của lần đầu).
+ */
+export async function acceptCheckerInviteWithin(tx: Tx, userId: string, token: string): Promise<AcceptedCheckerInvite> {
+  const invite = await checkerInviteByToken(tx, token);
+  if (!invite) throw checkerInviteInvalid();
+  const event = await lockCheckinEventByIdForShare(tx, invite.eventId);
+  if (!event) throw checkerInviteInvalid();
+  const accepted: AcceptedCheckerInvite = { eventId: event.id };
+
+  if (await organizerCanScan(tx, userId, event)) return accepted;
+  const status = await checkerStatusOf(tx, event, event.id, userId);
+  if (status === 'active') return accepted;
+  if (status === 'revoked') throw checkerRevoked();
+  if (!(await checkerInviteActive(tx, invite, event))) throw checkerInviteInvalid();
+
+  const checker = await joinChecker(tx, event, event.id, userId);
+  if (!checker.joined) {
+    // Lần nhận song song khác đã ghi trước; bị thu hồi xen giữa thì không kích hoạt lại.
+    if (checker.status === 'revoked') throw checkerRevoked();
     return accepted;
+  }
+  await audit.record(tx, {
+    actorUserId: userId,
+    organizationId: event.organizationId,
+    action: 'checker.joined',
+    target: { type: 'checker', id: checker.id },
   });
+  return accepted;
 }

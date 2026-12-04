@@ -12,7 +12,9 @@ import {
   IpnFailureMonitor,
   type IpnFailureAlertSettings,
 } from '../../src/modules/payment/ipn-failure-alert.js';
+import { BankLinkWebhookController } from '../../src/modules/payment/bank-link-webhook.controller.js';
 import { TingeeIpnController } from '../../src/modules/payment/ipn.controller.js';
+import { MasterIpnController, positiveMerchantId } from '../../src/modules/payment/master-ipn.controller.js';
 import type { TingeeCredential } from '../../src/modules/tingee/index.js';
 import {
   OPS_ALERT_SETTINGS,
@@ -248,6 +250,32 @@ describe('luật ipn_failures (I/O Matrix)', () => {
     await new Promise((resolve) => consumed.once('end', resolve));
     await expect(controller.receive(ipnKey, consumed)).rejects.toThrow('Body IPN đã bị đọc trước handler');
     expect(monitor.counts()).toEqual({ failures: 1, signature: 0, invalid_body: 0, server_error: 1 });
+  });
+
+  it('merchantId dạng chuỗi vượt số nguyên an toàn bị từ chối (không làm tròn sang merchant khác)', () => {
+    expect(positiveMerchantId('10152')).toBe(10152);
+    expect(positiveMerchantId(10152)).toBe(10152);
+    expect(positiveMerchantId('9007199254740993')).toBeNull();
+    expect(positiveMerchantId('0123')).toBeNull();
+    expect(positiveMerchantId(-1)).toBeNull();
+  });
+
+  it('đường IPN chung và webhook bank-link (công khai, không khóa trên URL): client ngắt kết nối khi đang gửi body → không đếm', async () => {
+    const request = () =>
+      Object.assign(new Readable({ read() {} }), {
+        headers: { 'content-type': 'application/json', 'content-length': '1000' },
+        complete: false,
+      }) as unknown as IncomingMessage & Readable;
+    for (const controller of [h.app.get(MasterIpnController), h.app.get(BankLinkWebhookController)]) {
+      const aborted = request();
+      const pending = controller.receive(aborted);
+      aborted.push('{');
+      await expect.poll(() => aborted.listenerCount('error'), { timeout: 5_000, interval: 10 }).toBeGreaterThan(0);
+      aborted.destroy(Object.assign(new Error('aborted'), { code: 'ECONNRESET' }));
+      await expect(pending).rejects.toThrow('aborted');
+    }
+    expect(monitor.counts().failures).toBe(0);
+    expect(await ipnFailureJobs()).toEqual([]);
   });
 
   it('Còn lỗi sau khi báo: thêm IPN 401 trong cooldown → không gửi thêm (cả instance khác); hết cooldown mà vẫn lỗi → báo lại', async () => {

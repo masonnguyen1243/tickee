@@ -4,6 +4,7 @@ import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TEST_WEB_ORIGIN } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
+import { createOrg } from '../organizer/org-fixtures.js';
 
 /*
  * Story 3.1: phễu mua `POST /v1/events/:slug/funnel-events` trên Postgres thật, và `maxTicketsPerOrder` trong phần tĩnh
@@ -44,7 +45,7 @@ async function publishedEvent(): Promise<EventDetail> {
 beforeAll(async () => {
   h = await createHarness();
   owner = await signUp(h);
-  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'CLB Chạy Bộ' }).expect(201)).body
+  orgId = (await createOrg(h, owner, { name: 'CLB Chạy Bộ' }))
     .id as string;
   onSale = await publishedEvent();
 });

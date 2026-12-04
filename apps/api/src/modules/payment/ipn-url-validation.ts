@@ -96,3 +96,43 @@ export function answerUrlValidation(
   if (clientId !== null && clientId !== current.clientId) return { ok: false, reason: 'url_validation_client_mismatch' };
   return { ok: true, response: { plainToken, encryptedToken: urlValidationToken(current.secretToken, plainToken) } };
 }
+
+/** Lý do từ chối request xác thực URL của endpoint dùng key Master chung (chỉ để log). */
+export type SharedUrlValidationRejection =
+  | 'url_validation_invalid_body'
+  | 'url_validation_client_mismatch'
+  | 'url_validation_stale';
+
+export type SharedUrlValidationResult =
+  | { ok: true; plainToken: string }
+  | { ok: false; reason: SharedUrlValidationRejection };
+
+/** Lệch giờ tối đa (cả hai chiều) của `timestamp` trong request xác thực URL chung, như webhook (10 phút). */
+export const SHARED_URL_VALIDATION_MAX_SKEW_MS = 10 * 60 * 1000;
+
+const SharedUrlValidationBody = z.object({
+  plainToken: z.string().regex(PLAIN_TOKEN_PATTERN),
+  clientId: z.string().min(1).max(TINGEE_KEY_MAX_LENGTH),
+  timestamp: z.union([z.number(), z.string().regex(/^\d{1,16}$/).transform(Number)]),
+});
+
+/**
+ * Xác thực URL của endpoint CHUNG ký bằng key Master (webhook bank-link, IPN chung): endpoint công khai và không có đoạn
+ * đường dẫn bí mật theo BTC, nên chỉ ký `plainToken` khi request chứng minh là của nhà cung cấp cho đúng key Master: `clientId`
+ * CÓ và bằng `masterClientId`, `timestamp` (UNIX ms) CÓ và lệch `now` không quá 10 phút, `plainToken` đúng dạng. Thiếu hay sai
+ * bất kỳ điều nào → từ chối (người gọi trả 400, không kèm token). Hàm thuần; người gọi tự tính `encryptedToken`. Luồng IPN
+ * theo BTC (`answerUrlValidation`) giữ nguyên.
+ */
+export function answerSharedUrlValidation(
+  json: unknown,
+  settings: { masterClientId: string; now: number },
+): SharedUrlValidationResult {
+  const parsed = SharedUrlValidationBody.safeParse(json);
+  if (!parsed.success) return { ok: false, reason: 'url_validation_invalid_body' };
+  const { plainToken, clientId, timestamp } = parsed.data;
+  if (clientId !== settings.masterClientId) return { ok: false, reason: 'url_validation_client_mismatch' };
+  if (!Number.isFinite(timestamp) || Math.abs(settings.now - timestamp) > SHARED_URL_VALIDATION_MAX_SKEW_MS) {
+    return { ok: false, reason: 'url_validation_stale' };
+  }
+  return { ok: true, plainToken };
+}

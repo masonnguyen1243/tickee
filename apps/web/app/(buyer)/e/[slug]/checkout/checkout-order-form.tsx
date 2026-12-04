@@ -169,11 +169,11 @@ export function CheckoutOrderForm({ slug, organizationName, ticketTypes, items, 
     }
     if (hasErrorCode(error, ErrorCode.PENDING_ORDER_EXISTS)) {
       const parsed = PendingOrderExistsDetails.safeParse(details);
-      // Đơn chờ đó đặt từ máy này (còn nhớ mã truy cập) hoặc của tài khoản đang đăng nhập → mở lại; không thì chỉ báo,
-      // vì không có mã truy cập thì không mở được Đơn của email đó.
+      // Đơn chờ đó đặt từ máy này (còn nhớ mã truy cập) → mở lại; không thì chỉ báo, vì không có mã truy cập thì không
+      // mở được Đơn của email đó.
       const code = parsed.success ? parsed.data.code : null;
       const token = code ? orderAccessOf(code) : null;
-      if (code && (token || form.data?.buyer.email)) {
+      if (code && token) {
         toast.info('Bạn đang có một Đơn chờ thanh toán cho Sự kiện này.');
         leave(orderPath(code, token));
         return;

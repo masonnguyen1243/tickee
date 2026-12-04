@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { Writable } from 'node:stream';
 import type { ApiConfig, WorkerConfig } from '../src/platform/config/index.js';
 
@@ -17,6 +18,9 @@ export const migrationDatabaseUrl = (): string => {
 export const testCredentialKey = (version: number, fill: number): string =>
   `v${version}:${Buffer.alloc(32, fill).toString('base64')}`;
 export const TEST_CREDENTIAL_KEYS = testCredentialKey(1, 7);
+/** Key Master Merchant chỉ dùng trong test (cặp giả; Tingee fake chế độ Master nhận đúng cặp này). */
+export const TEST_MASTER = { clientId: 'test-master-client', secretToken: 'test-master-secret-0123456789' };
+
 /** Khóa ký Mã QR vé chỉ dùng trong test (cùng dạng, khác giá trị với `TEST_CREDENTIAL_KEYS`). */
 export const TEST_TICKET_QR_KEYS = testCredentialKey(1, 9);
 /** Khóa QR phiên bản 2 cho test xoay khóa (AD-29): ghép `${TEST_TICKET_QR_KEYS},${TEST_TICKET_QR_KEY_V2}` = đang xoay. */
@@ -51,13 +55,13 @@ export const apiConfig = (overrides: Partial<ApiConfig> = {}): ApiConfig => ({
   // Không có SMTP trong test: test thay EMAIL_TRANSPORT bằng transport giả; cổng 1 để lỡ gọi thật thì lỗi ngay.
   SMTP_URL: 'smtp://127.0.0.1:1',
   EMAIL_FROM: 'Tickee <no-reply@tickee.test>',
-  // OAuth client giả: test chặn `fetch` tới token endpoint của Google, không gọi Google thật.
-  GOOGLE_CLIENT_ID: 'test-client-id.apps.googleusercontent.com',
-  GOOGLE_CLIENT_SECRET: 'test-only-google-client-secret',
   // Không bao giờ gọi Tingee thật: cổng 1 để lỡ gọi thì lỗi ngay; test tài khoản nhận tiền trỏ vào `test/tingee-fake`.
   TINGEE_BASE_URL: 'http://127.0.0.1:1',
   TINGEE_ALLOW_REAL_IN_DEVELOPMENT: false,
   TINGEE_CREDENTIAL_KEYS: TEST_CREDENTIAL_KEYS,
+  TINGEE_MASTER_CLIENT_ID: TEST_MASTER.clientId,
+  TINGEE_MASTER_SECRET_TOKEN: TEST_MASTER.secretToken,
+  TINGEE_BANK_LINK_REQUIRES_SHOP: false,
   TICKET_QR_KEYS: TEST_TICKET_QR_KEYS,
   // Google Sheets (Story 6.4): OAuth client giả, Google không tới được trừ khi test trỏ vào Google fake.
   GOOGLE_SHEETS_CLIENT_ID: 'test-sheets-client-id.apps.googleusercontent.com',
@@ -107,6 +111,9 @@ export const workerConfig = (overrides: Partial<WorkerConfig> = {}): WorkerConfi
     TINGEE_BASE_URL: api.TINGEE_BASE_URL,
     TINGEE_ALLOW_REAL_IN_DEVELOPMENT: api.TINGEE_ALLOW_REAL_IN_DEVELOPMENT,
     TINGEE_CREDENTIAL_KEYS: api.TINGEE_CREDENTIAL_KEYS,
+    TINGEE_MASTER_CLIENT_ID: api.TINGEE_MASTER_CLIENT_ID,
+    TINGEE_MASTER_SECRET_TOKEN: api.TINGEE_MASTER_SECRET_TOKEN,
+    TINGEE_BANK_LINK_REQUIRES_SHOP: api.TINGEE_BANK_LINK_REQUIRES_SHOP,
     TICKET_QR_KEYS: api.TICKET_QR_KEYS,
     TINGEE_ORDER_STATUS_QUERY: true,
     // Google Sheets (Story 6.4): cùng giá trị với vai api.
@@ -142,3 +149,18 @@ export class LogCapture extends Writable {
     return JSON.stringify(this.lines);
   }
 }
+
+const usedPhones = new Set<string>();
+/**
+ * SĐT hợp lệ `0xxxxxxxxx` ngẫu nhiên (`09` + 8 chữ số), không lặp lại trong cùng tiến trình. Giữa các tiến trình và
+ * các lần chạy (DB test được giữ lại) chỉ trùng do ngẫu nhiên, khoảng 1e-8 mỗi cặp.
+ */
+export const uniquePhone = (): string => {
+  for (;;) {
+    const phone = `09${String(randomInt(0, 100_000_000)).padStart(8, '0')}`;
+    if (!usedPhones.has(phone)) {
+      usedPhones.add(phone);
+      return phone;
+    }
+  }
+};

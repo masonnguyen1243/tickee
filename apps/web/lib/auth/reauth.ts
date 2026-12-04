@@ -1,4 +1,4 @@
-import { ErrorCode, REAUTH_HEADER, REAUTH_TTL_SECONDS, ReauthEmailCodeResponse, ReauthGrant } from '@tickee/contracts';
+import { ErrorCode, REAUTH_HEADER, ReauthGrant } from '@tickee/contracts';
 
 import { apiRequest } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/errors';
@@ -7,19 +7,13 @@ import { ApiError } from '@/lib/api/errors';
  * Xác nhận lại trước thao tác nhạy cảm (Story 2.13): đổi tài khoản nhận tiền mặc định, hủy liên kết tài khoản nhận
  * tiền, đổi key Tingee, chuyển quyền Owner (2.14). Web không đoán trước thao tác nào cần xác nhận: gọi bình thường, api
  * trả `REAUTH_REQUIRED` thì `withReauth` mở dialog "Xác nhận để tiếp tục" (`ReauthDialog`, gắn một lần trong
- * `Providers`): gửi mã 6 số tới email của tài khoản, nhập đúng thì lấy lần xác nhận rồi gọi lại đúng thao tác đó kèm header `REAUTH_HEADER`.
+ * `Providers`): người dùng nhập mật khẩu của tài khoản, đúng thì lấy lần xác nhận rồi gọi lại đúng thao tác đó kèm
+ * header `REAUTH_HEADER`.
  */
 
-const post = (body?: unknown): RequestInit =>
-  body === undefined ? { method: 'POST' } : { method: 'POST', body: JSON.stringify(body) };
-
-/** Gửi mã xác nhận 6 số tới email của tài khoản. */
-export const sendReauthEmailCode = () =>
-  apiRequest('/identity/reauth/email-code', { schema: ReauthEmailCodeResponse, init: post() });
-
-/** Nhập mã email → lần xác nhận cho session hiện tại, dùng một lần, 5 phút. */
-export const confirmReauth = (code: string) =>
-  apiRequest('/identity/reauth', { schema: ReauthGrant, init: post({ code }) });
+/** Nhập mật khẩu hiện tại → lần xác nhận cho session hiện tại, dùng một lần, 5 phút. */
+export const requestReauth = (password: string) =>
+  apiRequest('/identity/reauth', { schema: ReauthGrant, init: { method: 'POST', body: JSON.stringify({ password }) } });
 
 /** Thêm header `REAUTH_HEADER` vào `init` khi có lần xác nhận. */
 export function withReauthHeader(init: RequestInit, reauthToken?: string): RequestInit {
@@ -32,30 +26,6 @@ export function withReauthHeader(init: RequestInit, reauthToken?: string): Reque
 /** Lỗi là `REAUTH_REQUIRED`: thao tác cần xác nhận lại (hoặc người dùng vừa đóng dialog xác nhận). */
 export const isReauthRequired = (error: unknown): error is ApiError =>
   error instanceof ApiError && error.code === ErrorCode.REAUTH_REQUIRED;
-
-/**
- * Mã xác nhận email gần nhất của tab này, giữ qua các lần mở dialog (dialog dựng lại form mỗi yêu cầu): api chặn gửi mã
- * mới trong `resendAfterSeconds` giây (chung cooldown với mã đăng nhập), nên thao tác nhạy cảm thứ hai ngay sau đó phải
- * thấy đếm ngược thay vì nút gửi sẽ lỗi. `usable`: mã chưa dùng, chưa hết lượt.
- */
-export type EmailCodeState = { readonly resendAt: number; readonly expiresAt: number; readonly usable: boolean };
-
-let emailCode: EmailCodeState | null = null;
-
-export function lastEmailCode(): EmailCodeState | null {
-  return emailCode;
-}
-
-/** Vừa gửi mã email: mốc được gửi lại và hạn của mã (`REAUTH_TTL_SECONDS`). */
-export function rememberEmailCodeSent(resendAfterSeconds: number, now = Date.now()): EmailCodeState {
-  emailCode = { resendAt: now + resendAfterSeconds * 1000, expiresAt: now + REAUTH_TTL_SECONDS * 1000, usable: true };
-  return emailCode;
-}
-
-/** Mã email đã dùng hoặc hết hiệu lực: lần mở dialog sau phải gửi mã mới (vẫn giữ mốc được gửi lại). */
-export function forgetEmailCode(): void {
-  if (emailCode) emailCode = { ...emailCode, usable: false };
-}
 
 /** Yêu cầu xác nhận lại đang chờ dialog. */
 export type ReauthPrompt = { readonly id: number };
@@ -83,7 +53,7 @@ export function currentReauthPrompt(): ReauthPrompt | null {
 }
 
 /** Mở dialog và chờ: token khi xác nhận xong, `null` khi người dùng đóng. Chỉ một dialog mỗi lúc: yêu cầu mới thay cũ. */
-function requestReauth(): Promise<string | null> {
+function openReauthPrompt(): Promise<string | null> {
   const previous = pending;
   return new Promise((resolve) => {
     pending = { id: nextId++, resolve };
@@ -123,7 +93,7 @@ export async function withReauth<T>(
     options.onPrompt?.();
     let required: ApiError = error;
     for (;;) {
-      const token = await requestReauth();
+      const token = await openReauthPrompt();
       if (token === null) throw required;
       try {
         return await call(token);

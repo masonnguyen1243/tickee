@@ -2,7 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 
 import { checkinEvent, mockCheckinApi } from './checkin-mock';
 import { expect, test } from './fixtures';
-import { apiError, EMAIL, me, mockIdentityApi, unauthenticated, USER_ID, type Handler } from './identity-mock';
+import { apiError, EMAIL, me, mockIdentityApi, signInThroughForm, unauthenticated, USER_ID, type Handler } from './identity-mock';
 import { mockOrganizerApi, organization, ORG_ID, OTHER_ORG_ID, statusNotice } from './organizer-mock';
 
 /*
@@ -41,11 +41,9 @@ async function openDashboard(
     [`GET /orgs/${ORG_ID}/payout-account`]: () => ({
       status: 200,
       body: {
-        credential: null,
+        merchant: 'ready',
         accounts: [],
-        canReplaceKey: true,
-        ipnUrl: null,
-        tingeePortalUrl: 'https://baas.tingee.vn',
+        platformPaused: false,
         paymentService: { status: 'active', reason: null, since: null, checkedAt: null },
       },
     }),
@@ -58,6 +56,7 @@ async function openDashboard(
             userId: USER_ID,
             role: 'owner',
             email: EMAIL,
+            phone: null,
             name: '',
             joinedAt: '2026-10-29T01:02:03.000Z',
           },
@@ -138,14 +137,14 @@ test.describe('desktop ≥ lg', () => {
     await openDashboard(page, { path: `${base}/don-hang` });
     await switcher(sidebar(page)).click();
     const items = page.getByRole('menu').getByRole('menuitem');
-    await expect(items).toHaveCount(3);
+    // Không có mục "Tạo BTC": BTC chỉ được tạo cùng lúc đăng ký tài khoản.
+    await expect(items).toHaveCount(2);
     await expect(items.nth(0)).toContainText(ORG_NAME);
     await expect(items.nth(0)).toContainText('Owner');
     await expect(items.nth(0)).toHaveAttribute('aria-current', 'true');
     await expect(items.nth(1)).toContainText(OTHER_NAME);
     await expect(items.nth(1)).toContainText('Admin');
     await expect(items.nth(1)).not.toHaveAttribute('aria-current', /.*/);
-    await expect(items.nth(2)).toHaveText('Tạo BTC mới');
 
     await items.nth(1).click();
     await page.waitForURL(`**/btc/${OTHER_ORG_ID}`);
@@ -155,12 +154,10 @@ test.describe('desktop ≥ lg', () => {
     await expect(sidebar(page).getByRole('link', { name: 'Sự kiện', exact: true })).toHaveAttribute('aria-current', 'page');
   });
 
-  test('"Tạo BTC mới" ở cuối switcher → /tao-btc', async ({ page }) => {
+  test('switcher không còn mục "Tạo BTC"', async ({ page }) => {
     await openDashboard(page);
     await switcher(sidebar(page)).click();
-    await page.getByRole('menuitem', { name: 'Tạo BTC mới' }).click();
-    await page.waitForURL('**/tao-btc');
-    await expect(page.getByRole('heading', { name: 'Tạo BTC' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: /Tạo BTC/ })).toHaveCount(0);
   });
 
   const RECONCILE: [string, Handler][] = [
@@ -484,6 +481,8 @@ test.describe('tab "Quét vé": chọn Sự kiện để mở Màn quét', () =>
     endsAt: startsAt,
     effectiveEndAt,
     imageUrl: null,
+    payoutAccountId: null,
+    payoutAccount: null,
   });
   /** Sự kiện không quét được: nháp, đã hủy, đã kết thúc. */
   const NOT_SCANNABLE = [
@@ -586,7 +585,8 @@ for (const [name, segment] of OWNER_ONLY_PAGES) {
 test('Owner mở URL chỉ Owner (Tài khoản nhận tiền): trang thật, không bị chặn', async ({ page }) => {
   await openDashboard(page, { path: `${base}/tai-khoan-nhan-tien` });
   await expect(page.getByRole('heading', { name: 'Tài khoản nhận tiền', level: 1 })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Kết nối tài khoản Tingee' })).toBeVisible();
+  await expect(page.getByText('BTC chưa liên kết tài khoản ngân hàng nào.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Liên kết tài khoản ngân hàng' })).toBeVisible();
   await expect(page.getByText('Sắp có', { exact: true })).toHaveCount(0);
   await expect(page.getByText('Chỉ Owner xem được mục này.')).toHaveCount(0);
 });
@@ -653,8 +653,7 @@ test('tải lại BTC ở nền bị 401 → đăng nhập; đăng nhập OTP xo
   let signedIn = true;
   await mockIdentityApi(page, {
     'GET /identity/me': () => (signedIn ? me(CONSENTED) : unauthenticated()),
-    'POST /identity/otp': () => ({ status: 200, body: { resendAfterSeconds: 60 } }),
-    'POST /identity/otp/verify': () => {
+    'POST /identity/sign-in': () => {
       signedIn = true;
       return { status: 200, body: { consentRequired: false } };
     },
@@ -671,9 +670,7 @@ test('tải lại BTC ở nền bị 401 → đăng nhập; đăng nhập OTP xo
   await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
   await page.waitForURL(`**/dang-nhap?returnTo=${encodeURIComponent(base)}`);
 
-  await page.getByLabel('Email').fill(EMAIL);
-  await page.getByRole('button', { name: 'Gửi mã' }).click();
-  await page.getByRole('group', { name: 'Mã đăng nhập 6 số' }).locator('input').first().fill('123456');
+  await signInThroughForm(page);
   await page.waitForURL(`**${base}`);
   await expect(page.getByRole('navigation', { name: 'Điều hướng BTC' })).toBeVisible();
   await expect(page.getByRole('heading', { name: ORG_NAME })).toBeVisible();

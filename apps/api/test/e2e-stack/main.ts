@@ -8,7 +8,7 @@ import pg from 'pg';
 import { runDevSeed } from '../dev-seed/seed.js';
 import { startGoogleFakeControl, type GoogleFakeControl } from '../google-fake/control.js';
 import { startGoogleFake, type GoogleFake } from '../google-fake/server.js';
-import { fakeDemoMerchants } from '../tingee-fake/demo-merchants.js';
+import { fakeDemoMerchants, registerSeedMasterMerchant } from '../tingee-fake/demo-merchants.js';
 import { startTingeeFake, type TingeeFake } from '../tingee-fake/server.js';
 import { describeExit, LogSink, startChild, type Child } from './children.js';
 
@@ -280,10 +280,20 @@ async function main(): Promise<void> {
     const fakeLog = sink('tingee-fake');
     fake = await startTingeeFake({
       merchants: fakeDemoMerchants(env.API_PUBLIC_URL),
+      // Chế độ Master bằng key Master của `.env.example` (api tạo merchant con và link thanh toán bằng key này).
+      master: {
+        clientId: env.TINGEE_MASTER_CLIENT_ID ?? '',
+        secretToken: env.TINGEE_MASTER_SECRET_TOKEN ?? '',
+        bankLinkWebhookUrl: `${env.API_PUBLIC_URL}/v1/payments/tingee/bank-link`,
+        // IPN của đơn tạo qua Master: ký bằng secret Master, tới IPN chung của api (tìm BTC theo `merchantId`).
+        ipnUrl: `${env.API_PUBLIC_URL}/v1/payments/tingee/ipn`,
+      },
       port: portOf(env, 'TINGEE_BASE_URL'),
       host: '127.0.0.1',
       log: (line) => fakeLog.line(line),
     });
+    // Merchant con của BTC demo mà seed vừa ghi vào DB.
+    registerSeedMasterMerchant(fake);
     const googleLog = sink('google-fake');
     google = await startGoogleFake({
       clientId: env.GOOGLE_SHEETS_CLIENT_ID ?? '',

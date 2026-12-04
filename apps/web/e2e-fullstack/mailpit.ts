@@ -58,12 +58,4 @@ export class Mailbox {
       await new Promise((resolve) => setTimeout(resolve, POLL_MS));
     }
   }
-
-  /** Mã OTP 6 số trong thư đăng nhập mới nhất chưa đọc (`apps/api/src/modules/identity/otp-email.ts`). */
-  async otp(): Promise<string> {
-    const mail = await this.next('Mã đăng nhập Tickee của bạn');
-    const code = /Mã đăng nhập Tickee của bạn là: (\d{6})/.exec(mail.text)?.[1];
-    if (!code) throw new Error(`Mailpit: thư ${mail.id} không có mã OTP 6 số`);
-    return code;
-  }
 }

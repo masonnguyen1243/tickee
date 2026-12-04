@@ -13,6 +13,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Database } from '../../src/platform/db/index.js';
 import { migrationDatabaseUrl } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
+import { createOrg } from '../organizer/org-fixtures.js';
 
 /*
  * Story 5.1: link mời CTV chung của Sự kiện trên Postgres thật. Mỗi test dùng một BTC mới (Owner chung, Admin chung).
@@ -43,10 +44,10 @@ beforeAll(async () => {
   owner = await signUp(h);
   admin = await signUp(h);
   ownerB = await signUp(h);
-  orgB = (await h.http.post('/v1/orgs').set('cookie', ownerB.cookie).send({ name: 'BTC B' }).expect(201)).body.id;
+  orgB = (await createOrg(h, ownerB, { name: 'BTC B' })).id;
 });
 beforeEach(async () => {
-  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'CLB Chạy Bộ' }).expect(201)).body
+  orgId = (await createOrg(h, owner, { name: 'CLB Chạy Bộ' }))
     .id as string;
   await h.db.orm.execute(
     sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,

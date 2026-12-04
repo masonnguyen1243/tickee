@@ -1,8 +1,10 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { isBlockedBankBin, tingeeIpnUrl } from '@tickee/contracts';
+import { isBlockedBankBin, Password, tingeeIpnUrl } from '@tickee/contracts';
+import { verifyPassword } from 'better-auth/crypto';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { paidSalesAllowed } from '../../src/modules/event/index.js';
+import { payoutTargetOf } from '../../src/modules/organizer/payout-targets.js';
 import { HttpTingeeClient } from '../../src/modules/tingee/index.js';
 import { parseCredentialKeys, SecretBox, SecretBoxError } from '../../src/platform/crypto/index.js';
 import { Database } from '../../src/platform/db/index.js';
@@ -11,7 +13,10 @@ import {
   DEFAULT_API_PUBLIC_URL,
   DEMO_MERCHANTS,
   fakeDemoMerchants,
+  registerSeedMasterMerchant,
   SEED_IPN_KEY,
+  SEED_MASTER_ACCOUNT_NUMBER_ID,
+  SEED_MASTER_MERCHANT_ID,
   SEED_MERCHANT,
   SEED_PAYOUT_ACCOUNT,
 } from '../tingee-fake/demo-merchants.js';
@@ -19,8 +24,10 @@ import { startTingeeFake } from '../tingee-fake/server.js';
 import {
   DEFAULT_SEED_EMAIL,
   DEMO_ORGANIZATION_NAME,
+  DEV_SEED_PASSWORD,
   runDevSeed,
   seedDevData,
+  seedPhoneFor,
   UnreadableCredentialError,
   type DevSeedIo,
 } from './seed.js';
@@ -47,6 +54,7 @@ async function rowCounts(): Promise<Record<string, number>> {
     SELECT (SELECT count(*) FROM users) AS users,
            (SELECT count(*) FROM organizations) AS organizations,
            (SELECT count(*) FROM members) AS members,
+           (SELECT count(*) FROM accounts) AS accounts,
            (SELECT count(*) FROM tingee_credentials) AS tingee_credentials,
            (SELECT count(*) FROM payout_accounts) AS payout_accounts,
            (SELECT count(*) FROM audit_events) AS audit_events`);
@@ -86,6 +94,7 @@ describe('seedDevData', () => {
     expect(after).toEqual({
       ...before,
       users: before.users! + 1,
+      accounts: before.accounts! + 1,
       organizations: before.organizations! + 1,
       members: before.members! + 1,
       tingee_credentials: before.tingee_credentials! + 1,
@@ -102,8 +111,27 @@ describe('seedDevData', () => {
     expect(user.consented_at).not.toBeNull();
     expect(user.platform_admin).toBe(false);
 
+    // Đăng nhập được bằng số điện thoại và mật khẩu demo: số suy ra từ email, mật khẩu đạt quy tắc và băm bằng hàm của Better Auth.
+    expect(Password.safeParse(DEV_SEED_PASSWORD).success).toBe(true);
+    const phone = seedPhoneFor(email);
+    expect(phone).toMatch(/^09\d{8}$/);
+    expect(result.phone).toBe(phone);
+    const login = (
+      await db.orm.execute<{ phone: string; password: string }>(sql`
+        SELECT u.phone, a.password FROM users u JOIN accounts a ON a.user_id = u.id AND a.provider_id = 'credential'
+        WHERE u.id = ${result.userId}`)
+    ).rows;
+    expect(login).toHaveLength(1);
+    expect(login[0]!.phone).toBe(phone);
+    expect(await verifyPassword({ hash: login[0]!.password, password: DEV_SEED_PASSWORD })).toBe(true);
+
     const [org] = await demoOrganizationsOf(result.userId);
     expect(org?.id).toBe(result.organizationId);
+    // Số liên hệ của BTC demo là số đăng nhập của Owner.
+    expect(
+      (await db.orm.execute<{ contact_phone: string | null }>(sql`SELECT contact_phone FROM organizations WHERE id = ${result.organizationId}`))
+        .rows[0]!.contact_phone,
+    ).toBe(phone);
     expect(org?.tingee_ipn_key).toMatch(/^[A-Za-z0-9_-]{22}$/);
 
     const credential = (
@@ -142,13 +170,21 @@ describe('seedDevData', () => {
   });
 
   it('lần hai: không thêm hay đổi dòng nào, báo không đổi', async () => {
+    await releaseSeedMasterMerchant();
     const email = newEmail();
     const first = await seedDevData(db, { secretBox, email });
     const before = await rowCounts();
 
     const second = await seedDevData(db, { secretBox, email });
 
-    expect(second).toEqual({ userId: first.userId, organizationId: first.organizationId, changes: [] });
+    expect(second).toEqual({
+      userId: first.userId,
+      organizationId: first.organizationId,
+      phone: first.phone,
+      changes: [],
+      warnings: [],
+      passwordMissing: false,
+    });
     expect(await rowCounts()).toEqual(before);
   });
 
@@ -182,6 +218,82 @@ async function releaseSeedIpnKey(): Promise<void> {
     UPDATE organizations SET tingee_ipn_key = ${randomBytes(16).toString('base64url')}
      WHERE tingee_ipn_key = ${SEED_IPN_KEY}`);
 }
+
+/** Giải phóng merchant con demo: BTC đang giữ (của lần chạy hay test trước) về `none`. */
+async function releaseSeedMasterMerchant(): Promise<void> {
+  await db.orm.execute(sql`
+    UPDATE organizations SET tingee_merchant_id = NULL, tingee_merchant_state = 'none'
+     WHERE tingee_merchant_id = ${SEED_MASTER_MERCHANT_ID}`);
+}
+
+async function merchantOf(organizationId: string) {
+  const result = await db.orm.execute<{ state: string; merchant_id: string | null }>(
+    sql`SELECT tingee_merchant_state AS state, tingee_merchant_id AS merchant_id FROM organizations WHERE id = ${organizationId}`,
+  );
+  return result.rows[0]!;
+}
+
+describe('seedDevData: merchant con demo (Master Merchant)', () => {
+  it('chưa BTC nào giữ: BTC demo `ready` với merchant con cố định, có nơi nhận tiền cho link thanh toán; chạy lại không đổi', async () => {
+    await releaseSeedMasterMerchant();
+    const result = await seedDevData(db, { secretBox, email: newEmail() });
+
+    expect(await merchantOf(result.organizationId)).toEqual({ state: 'ready', merchant_id: String(SEED_MASTER_MERCHANT_ID) });
+    expect(result.changes.filter((c) => c.includes(String(SEED_MASTER_MERCHANT_ID)))).toHaveLength(1);
+    expect(result.warnings).toEqual([]);
+    // Đúng điều kiện mà bước tạo link thanh toán đòi (`payoutTargetOf`).
+    const target = await payoutTargetOf(db.orm, { organizationId: result.organizationId, preferredAccountId: null });
+    expect(target).toMatchObject({
+      merchantId: SEED_MASTER_MERCHANT_ID,
+      vaAccountNumber: SEED_PAYOUT_ACCOUNT.vaAccountNumber,
+      blocked: false,
+    });
+    const account = await db.orm.execute<{ id: string | null }>(
+      sql`SELECT tingee_account_number_id AS id FROM payout_accounts WHERE organization_id = ${result.organizationId}`,
+    );
+    expect(Number(account.rows[0]!.id)).toBe(SEED_MASTER_ACCOUNT_NUMBER_ID);
+  });
+
+  it('BTC khác đang giữ: BTC demo mới để `none`, cảnh báo, BTC đang giữ không đổi; CLI vẫn in cách đăng nhập', async () => {
+    await releaseSeedMasterMerchant();
+    const holder = await seedDevData(db, { secretBox, email: newEmail() });
+    const email = newEmail();
+
+    const other = await seedDevData(db, { secretBox, email });
+
+    expect(await merchantOf(other.organizationId)).toEqual({ state: 'none', merchant_id: null });
+    expect(other.warnings).toHaveLength(1);
+    expect(other.warnings[0]).toContain(String(SEED_MASTER_MERCHANT_ID));
+    expect(other.passwordMissing).toBe(false);
+    expect((await merchantOf(holder.organizationId)).state).toBe('ready');
+    const io = captureIo();
+    expect(await runDevSeed(['--email', email], cliEnv(), io)).toBe(0);
+    expect(io.lines.join('\n')).toContain('Cảnh báo:');
+    expect(io.lines.join('\n')).toContain(DEV_SEED_PASSWORD);
+  });
+
+  it('Tingee fake chế độ Master biết sẵn merchant con demo: tạo link bằng key Master cho VA của seed; không nối với merchant demo cũ (IPN đi đường chung ký bằng secret Master)', async () => {
+    const fake = await startTingeeFake({
+      merchants: fakeDemoMerchants(undefined),
+      master: { clientId: 'm', secretToken: 's' },
+    });
+    try {
+      registerSeedMasterMerchant(fake);
+      const merchant = fake.master.merchants.get(SEED_MASTER_MERCHANT_ID)!;
+      expect(merchant.accounts).toEqual([
+        expect.objectContaining({
+          vaAccountNumber: SEED_PAYOUT_ACCOUNT.vaAccountNumber,
+          merchantAccountNumberId: SEED_MASTER_ACCOUNT_NUMBER_ID,
+        }),
+      ]);
+      // Task 8: bỏ cầu nối; IPN của link Master ký bằng secret Master tới IPN chung, không qua merchant demo cũ.
+      expect(fake.merchant(SEED_MERCHANT.clientId).masterMerchantIds).toBeUndefined();
+      expect(() => registerSeedMasterMerchant(fake)).toThrow();
+    } finally {
+      await fake.close();
+    }
+  });
+});
 
 describe('seedDevData: khóa IPN cố định của merchant demo (SEED_IPN_KEY)', () => {
   it('chưa BTC nào giữ: BTC demo mới nhận SEED_IPN_KEY, báo thay đổi; chạy lại không đổi', async () => {
@@ -506,10 +618,12 @@ describe('dữ liệu demo dùng chung với Tingee fake', () => {
 });
 
 describe('runDevSeed (CLI)', () => {
-  it('mặc định: BTC demo của btc.demo@tickee.local, in email đăng nhập; chạy lại báo không đổi', async () => {
+  it('mặc định: BTC demo của btc.demo@tickee.local, in cách đăng nhập (số điện thoại, email, mật khẩu demo); chạy lại báo không đổi', async () => {
     const io = captureIo();
     expect(await runDevSeed([], cliEnv(), io), io.errors.join('\n')).toBe(0);
     expect(io.lines.join('\n')).toContain(DEFAULT_SEED_EMAIL);
+    expect(io.lines.join('\n')).toContain(seedPhoneFor(DEFAULT_SEED_EMAIL));
+    expect(io.lines.join('\n')).toContain(DEV_SEED_PASSWORD);
 
     const again = captureIo();
     const before = await rowCounts();
@@ -519,7 +633,7 @@ describe('runDevSeed (CLI)', () => {
     expect(await rowCounts()).toEqual(before);
   });
 
-  it('--email tài khoản có sẵn: tài khoản đó làm Owner của BTC demo, không tạo tài khoản mới, không đổi tài khoản', async () => {
+  it('--email tài khoản có sẵn: tài khoản đó làm Owner của BTC demo, không tạo tài khoản mới, không đổi đồng ý NĐ 13; chưa có số thì được bổ sung số, KHÔNG đặt mật khẩu demo (chỉ cảnh báo)', async () => {
     const email = newEmail();
     const existing = (
       await db.orm.execute<{ id: string }>(sql`INSERT INTO users (email) VALUES (${email}) RETURNING id`)
@@ -540,6 +654,31 @@ describe('runDevSeed (CLI)', () => {
     ).rows[0]!;
     expect(user.consented_at).toBeNull();
     expect(io.lines.join('\n')).toContain(email);
+    // Tài khoản có sẵn chưa có mật khẩu: seed bổ sung số đăng nhập nhưng KHÔNG đặt mật khẩu demo (mật khẩu demo công khai
+    // sẽ mở được tài khoản thật), chỉ in cảnh báo.
+    const row = (await db.orm.execute<{ phone: string | null }>(sql`SELECT phone FROM users WHERE id = ${existing.id}`)).rows[0]!;
+    expect(row.phone).toBe(seedPhoneFor(email));
+    const credential = await db.orm.execute(
+      sql`SELECT 1 FROM accounts WHERE user_id = ${existing.id} AND provider_id = 'credential'`,
+    );
+    expect(credential.rows).toHaveLength(0);
+    const out = io.lines.join('\n');
+    expect(out).toContain('Cảnh báo');
+    expect(out).not.toContain(DEV_SEED_PASSWORD);
+  });
+
+  it('--email tài khoản đã có mật khẩu riêng: seed không ghi đè mật khẩu', async () => {
+    const email = newEmail();
+    const existing = (await db.orm.execute<{ id: string }>(sql`INSERT INTO users (email) VALUES (${email}) RETURNING id`)).rows[0]!;
+    await db.orm.execute(
+      sql`INSERT INTO accounts (user_id, account_id, provider_id, password) VALUES (${existing.id}, ${existing.id}, 'credential', 'hash-rieng')`,
+    );
+    const io = captureIo();
+    expect(await runDevSeed(['--email', email], cliEnv(), io), io.errors.join('\n')).toBe(0);
+    const { rows } = await db.orm.execute<{ password: string }>(
+      sql`SELECT password FROM accounts WHERE user_id = ${existing.id} AND provider_id = 'credential'`,
+    );
+    expect(rows).toEqual([{ password: 'hash-rieng' }]);
   });
 
   it('NODE_ENV=production → từ chối, mã ≠ 0, không ghi gì', async () => {

@@ -26,6 +26,13 @@ export const JobQueue = {
   /** Dead-letter của `ORGANIZER_NOTIFY_DEFAULT_PAYOUT_CHANGED`: job hết lượt retry được chép sang đây. */
   ORGANIZER_NOTIFY_DEFAULT_PAYOUT_CHANGED_DEAD_LETTER: 'organizer.notify-default-payout-changed.dead-letter',
   /**
+   * Email báo tài khoản nhận tiền của một Sự kiện vừa đổi, gửi Owner và mọi Admin (`organizer`). Payload chỉ id, mốc
+   * giờ và tên Sự kiện; worker đọc nhãn tài khoản và email người nhận lúc gửi. Enqueue cùng `tx` của thay đổi.
+   */
+  ORGANIZER_NOTIFY_EVENT_PAYOUT_CHANGED: 'organizer.notify-event-payout-changed',
+  /** Dead-letter của `ORGANIZER_NOTIFY_EVENT_PAYOUT_CHANGED`: job hết lượt retry được chép sang đây. */
+  ORGANIZER_NOTIFY_EVENT_PAYOUT_CHANGED_DEAD_LETTER: 'organizer.notify-event-payout-changed.dead-letter',
+  /**
    * Email báo quyền Owner của BTC vừa chuyển, gửi Owner cũ, Owner mới và mọi Admin khác (`organizer`, Story 2.14).
    * Payload chỉ id (`{ organizationId, previousOwnerUserId, newOwnerUserId }`); worker đọc tên và email lúc gửi.
    * Enqueue cùng `tx` của thay đổi.

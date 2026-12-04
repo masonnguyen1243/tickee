@@ -1,3 +1,4 @@
+import { TEST_MASTER } from '../helpers.js';
 import { ErrorResponse, OrganizationDashboard, OrganizationOrderPage, Role } from '@tickee/contracts';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -45,7 +46,7 @@ let fake: TingeeFake;
 let h: Harness;
 
 beforeAll(async () => {
-  fake = await startTingeeFake({ merchants: [{ ...MAIN, accounts: [account] }] });
+  fake = await startTingeeFake({ master: TEST_MASTER, merchants: [{ ...MAIN, accounts: [account] }] });
   h = await createHarness({ TINGEE_BASE_URL: fake.url });
 });
 beforeEach(async () => {
@@ -56,7 +57,7 @@ afterAll(async () => {
   await fake.close();
 });
 
-const newOrg = (name: string) => paidReadyOrg(h, { name, credential: MAIN, payout: PAYOUT });
+const newOrg = (name: string) => paidReadyOrg(h, { name, credential: MAIN, payout: PAYOUT, fake });
 
 const saleEvent = (org: Org) =>
   eventOnSale(org, [

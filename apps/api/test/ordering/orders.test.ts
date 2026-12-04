@@ -20,17 +20,19 @@ import {
   buyerInput,
   eventOnSale,
   eventsPath,
+  getOrder,
   inventory,
   orderBody,
   orderRow,
   ordersOfEvent,
+  type Org,
   paidReadyOrg,
   parseOrder,
   postOrder,
   rejectingTingee,
   resetOrderRateLimit,
-  type Org,
   type User,
+  viewOrder,
 } from './order-fixtures.js';
 
 /*
@@ -570,31 +572,34 @@ describe('POST /v1/events/:slug/orders — giới hạn tốc độ', () => {
   });
 });
 
-describe('GET /v1/me/orders/:code', () => {
-  it('Đơn của mình → BuyerOrder + serverNow; mã sai dạng, Đơn của người khác, không có → 404 ORDER_NOT_FOUND', async () => {
+describe('GET /v1/orders/:code?k= — Đơn của Người mua (chỉ đọc bằng mã truy cập)', () => {
+  it('đúng mã Đơn và mã truy cập → BuyerOrder + serverNow; thiếu/sai mã truy cập, mã sai dạng, Đơn không có → 404 ORDER_NOT_FOUND', async () => {
     const buyer = await signUp(h);
-    const stranger = await signUp(h);
     const s = await standardEvent();
     const created = parseOrder(
       (
         await postOrder(h, buyer, s.event.slug, orderBody([{ ticketTypeId: s.a.id, quantity: 1 }], { answers: s.answers }))
       ).body,
     );
-    const res = await h.http.get(`/v1/me/orders/${created.code}`).set('cookie', buyer.cookie).expect(200);
+    const res = await getOrder(h, created.code);
+    expect(res.status, res.text).toBe(200);
     expect(res.headers['cache-control']).toBe('no-store');
     const order = parseOrder(res.body);
     expect({ ...order, serverNow: '' }).toEqual({ ...created, serverNow: '' });
 
-    for (const [cookie, code] of [
-      [stranger.cookie, created.code],
-      [buyer.cookie, 'TK00000000'],
-      [buyer.cookie, 'tk-sai-dang'],
-      [buyer.cookie, created.code.toLowerCase()],
-    ] as const) {
-      const miss = await h.http.get(`/v1/me/orders/${code}`).set('cookie', cookie).expect(404);
+    const token = created.accessToken!;
+    for (const path of [
+      `/v1/orders/${created.code}`,
+      `/v1/orders/${created.code}?k=${'x'.repeat(22)}`,
+      `/v1/orders/${created.code}?k=${token.slice(0, 21)}`,
+      `/v1/orders/TK00000000?k=${token}`,
+      `/v1/orders/tk-sai-dang?k=${token}`,
+      `/v1/orders/${created.code.toLowerCase()}?k=${token}`,
+    ]) {
+      // Có cookie của chính người mua cũng không thay được mã truy cập.
+      const miss = await h.http.get(path).set('cookie', buyer.cookie).expect(404);
       expect(errorOf(miss.body).code).toBe('ORDER_NOT_FOUND');
     }
-    await h.http.get(`/v1/me/orders/${created.code}`).expect(401);
   });
 
   it('bản chụp không đổi khi BTC sửa giá, tên Hạng vé, chính sách hoàn vé hay câu hỏi form', async () => {
@@ -631,7 +636,7 @@ describe('GET /v1/me/orders/:code', () => {
       .set('cookie', owner.cookie)
       .expect(204);
 
-    const order = parseOrder((await h.http.get(`/v1/me/orders/${created.code}`).set('cookie', buyer.cookie)).body);
+    const order = (await viewOrder(h, created.code));
     expect(order.items).toEqual(created.items);
     expect(order.totalAmount).toBe(600_000);
     expect(order.refundPolicy).toBe('Hoàn 100% trước 7 ngày.');
@@ -663,47 +668,14 @@ describe('GET /v1/me/orders/:code', () => {
 });
 
 describe('GET /v1/events/:slug/checkout', () => {
-  it('câu hỏi theo thứ tự; chưa có Đơn: tên của tài khoản (rỗng với OTP), SĐT, giới tính, tuổi null, email tài khoản', async () => {
+  it('câu hỏi theo thứ tự; có cookie của tài khoản cũng không tự điền gì (người mua trống: tên, SĐT, email, giới tính, tuổi)', async () => {
     const buyer = await signUp(h);
     const s = await standardEvent();
     const res = await h.http.get(`/v1/events/${s.event.slug}/checkout`).set('cookie', buyer.cookie).expect(200);
     expect(res.headers['cache-control']).toBe('no-store');
     const form = CheckoutForm.parse(res.body);
     expect(form.questions.map((q) => q.label)).toEqual(['Size áo', 'Trình độ', 'Ghi chú']);
-    expect(form.buyer).toEqual({ name: '', phone: null, email: buyer.email, gender: null, age: null });
-  });
-
-  it('đã có Đơn (ở Sự kiện bất kỳ): tên, SĐT, giới tính và tuổi của Đơn gần nhất', async () => {
-    const buyer = await signUp(h);
-    const first = await standardEvent();
-    await postOrder(
-      h,
-      buyer,
-      first.event.slug,
-      orderBody([{ ticketTypeId: first.a.id, quantity: 1 }], {
-        answers: first.answers,
-        buyer: { name: 'Trần Thị Bình', phone: '0987.654.321', gender: 'male', age: 30 },
-      }),
-    ).expect(201);
-    const second = await standardEvent();
-    await postOrder(
-      h,
-      buyer,
-      second.event.slug,
-      orderBody([{ ticketTypeId: second.a.id, quantity: 1 }], {
-        answers: second.answers,
-        buyer: { name: 'Lê Văn Cường', phone: '0901 222 333', gender: 'female', age: 45 },
-      }),
-    ).expect(201);
-    const other = await standardEvent();
-    const res = await h.http.get(`/v1/events/${other.event.slug}/checkout`).set('cookie', buyer.cookie).expect(200);
-    expect(CheckoutForm.parse(res.body).buyer).toEqual({
-      name: 'Lê Văn Cường',
-      phone: '+84901222333',
-      email: buyer.email,
-      gender: 'female',
-      age: 45,
-    });
+    expect(form.buyer).toEqual({ name: '', phone: null, email: '', gender: null, age: null });
   });
 
   it('chưa đăng nhập → 200, câu hỏi như thường, không tự điền gì; slug lạ → 404 EVENT_NOT_FOUND (cả khi ẩn danh)', async () => {

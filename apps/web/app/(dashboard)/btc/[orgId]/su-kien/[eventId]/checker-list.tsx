@@ -32,7 +32,7 @@ import { ActionWithReason } from './action-with-reason';
 
 /*
  * Khối "CTV soát vé" của tab Check-in (Story 5.6, FR-26, UX-DR39): mọi CTV đã nhận lời mời của Sự kiện, theo lúc nhận
- * (hàng không đổi chỗ khi đổi trạng thái). Mỗi hàng: tên (không có thì email), email, "Nhận lúc …", trạng thái và nút
+ * (hàng không đổi chỗ khi đổi trạng thái). Mỗi hàng: tên (không có thì email hay số điện thoại), email (không có thì số điện thoại), "Nhận lúc …", trạng thái và nút
  * "Thu hồi" (`destructive`) hoặc "Khôi phục" (`secondary`). Sự kiện đã kết thúc (cùng nguồn `isEventEnded` với "Tạo link
  * mới") hoặc đã hủy (Story 7.1): "Khôi phục" tắt kèm lý do, "Thu hồi" vẫn bấm được. Cả hai thao tác hỏi trước bằng
  * `ConfirmDialog` nêu hậu quả. Không realtime: Màn quét đang mở của CTV đổi ở lượt request kế tiếp.
@@ -66,9 +66,9 @@ function CheckerRow({
         <span data-slot="checker-name" className="text-body break-words">
           {view.label}
         </span>
-        {view.email ? (
-          <span data-slot="checker-email" className="text-meta break-all text-muted-foreground">
-            {view.email}
+        {view.contact ? (
+          <span data-slot="checker-contact" className="text-meta break-all text-muted-foreground">
+            {view.contact}
           </span>
         ) : null}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">

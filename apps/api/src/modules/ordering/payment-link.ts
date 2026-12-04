@@ -13,14 +13,16 @@ import type { PgBoss } from 'pg-boss';
 import { parseCredentialKeys, SecretBox } from '../../platform/crypto/index.js';
 import { DATABASE, dbNow, type Database } from '../../platform/db/index.js';
 import { BOSS } from '../../platform/jobs/index.js';
+import { eventPayoutAccountIdOf } from '../event/index.js';
 import {
-  defaultPayoutTargetOf,
+  payoutAccountCredentialOf,
+  payoutTargetOf,
   suspendPaymentService,
   type PaymentServiceSuspension,
   type PayoutTarget,
   type SuspensionInput,
 } from '../organizer/index.js';
-import { CreateLinkError, TINGEE_CLIENT, type TingeeClient } from '../tingee/index.js';
+import { CreateLinkError, TINGEE_MASTER, type TingeeMasterClient } from '../tingee/index.js';
 import { releaseOrderHeld } from './inventory.service.js';
 import { notifyOrderChanged, orderSignalColumns } from './order-changed.js';
 import { enqueueOrderExpiry, OrderQueues } from './order-jobs.js';
@@ -30,7 +32,7 @@ import { paymentLinkBlock } from './sellability.js';
 
 /*
  * Bảo đảm link thanh toán Gateway cho một Đơn có phí (Story 3.4, AD-4, AD-5, AD-6). Một hàm cho hai điểm vào: tạo Đơn
- * (`POST /v1/events/:slug/orders`, kể cả gửi lại cùng khóa) và thử lại (`POST /v1/me/orders/:code/payment-link`).
+ * (`POST /v1/events/:slug/orders`, kể cả gửi lại cùng khóa) và thử lại (`POST /v1/orders/:code/payment-link?k=…`).
  *
  * Một lần gọi tại một thời điểm: trước khi gọi Tingee, CAS giành "lượt" (`payment_link_attempt_at`) với điều kiện Đơn
  * `pending`, chưa có link, còn lượt và còn hạn (TX1 đặt sẵn lượt cho lần gọi đầu). Chỉ kết quả rõ ràng mới trả lượt;
@@ -103,7 +105,7 @@ export class PaymentLinks {
     @Inject(DATABASE) private readonly db: Database,
     @Inject(BOSS) private readonly boss: PgBoss,
     @Inject(OrderQueues) private readonly queues: OrderQueues,
-    @Inject(TINGEE_CLIENT) private readonly tingee: TingeeClient,
+    @Inject(TINGEE_MASTER) private readonly master: TingeeMasterClient,
     @Inject(PAYMENT_LINK_SETTINGS) private readonly settings: PaymentLinkSettings,
   ) {}
 
@@ -181,18 +183,33 @@ export class PaymentLinks {
 
     let target: PayoutTarget | null;
     try {
-      target = await defaultPayoutTargetOf(this.db.orm, this.settings.secretBox, order.organizationId);
+      // Tài khoản Sự kiện đã chọn nếu còn liên kết, không thì mặc định của BTC.
+      const preferredAccountId = await eventPayoutAccountIdOf(this.db.orm, order.eventId);
+      target = await payoutTargetOf(this.db.orm, {
+        organizationId: order.organizationId,
+        preferredAccountId,
+      });
     } catch (err) {
-      // Chưa gọi Tingee (vd. thiếu khóa giải mã credential): trả lượt, Đơn vẫn chờ.
+      // Chưa gọi Tingee (DB lỗi): trả lượt, Đơn vẫn chờ.
       const error = err instanceof Error ? err.name : 'unknown';
       this.logger.error({ ...context, error }, 'Không đọc được nơi nhận tiền của BTC; chưa tạo được link thanh toán');
       await this.release(order.id);
       return;
     }
     if (!target) {
+      // BTC chưa `ready` (merchant con chưa mở hay đang `conflict`) hoặc không còn tài khoản mặc định.
       this.logger.warn(
-        { ...context, reason: 'no_default_payout_account' },
-        'BTC không còn tài khoản nhận tiền mặc định; Đơn hết hạn (tạm ngừng bán)',
+        { ...context, reason: 'no_payout_target' },
+        'BTC chưa có merchant sẵn sàng hoặc không còn tài khoản nhận tiền mặc định; Đơn hết hạn (tạm ngừng bán)',
+      );
+      await this.expire(order.id, PaymentLinkError.SALES_PAUSED);
+      return;
+    }
+    if (target.blocked) {
+      // Tài khoản của Sự kiện (hoặc mặc định) đang bị Tingee chặn: không tự chuyển sang tài khoản khác, không gọi Tingee.
+      this.logger.warn(
+        { ...context, reason: 'payout_account_blocked' },
+        'Tài khoản nhận tiền đang bị chặn; Đơn hết hạn (tạm ngừng bán), không gọi Tingee',
       );
       await this.expire(order.id, PaymentLinkError.SALES_PAUSED);
       return;
@@ -200,7 +217,7 @@ export class PaymentLinks {
 
     let checkoutUrl: string;
     try {
-      checkoutUrl = await this.tingee.createPaymentLink(target.credential, {
+      checkoutUrl = await this.master.createPaymentLink(target.merchantId, {
         orderId: order.code,
         amount: order.totalAmount,
         vaAccountNumber: target.vaAccountNumber,
@@ -220,11 +237,12 @@ export class PaymentLinks {
           return;
         }
         // Mã ngắt dịch vụ (key hiện hành, hoặc VA của tài khoản mặc định): bật cờ của BTC cùng transaction hết hạn Đơn.
+        // Credential của tài khoản (nếu còn): chuyển tiếp cho tới khi Task 7 bỏ kiểm credential; không có → không kiểm.
         const suspension: SuspensionInput | null = err.serviceReason
           ? {
               organizationId: order.organizationId,
               reason: err.serviceReason,
-              credentialId: target.credentialId,
+              credentialId: await this.credentialOf(target.payoutAccountId),
               payoutAccountId: target.payoutAccountId,
             }
           : null;
@@ -241,6 +259,15 @@ export class PaymentLinks {
       return;
     }
     await this.attach(order, checkoutUrl, target.payoutAccountId);
+  }
+
+  /** `tingee_credential_id` của tài khoản (luồng key cũ), `null` khi không có hoặc không đọc được (không chặn việc bật cờ). */
+  private async credentialOf(payoutAccountId: string): Promise<string | null> {
+    try {
+      return await payoutAccountCredentialOf(this.db.orm, payoutAccountId);
+    } catch {
+      return null;
+    }
   }
 
   /**

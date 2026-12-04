@@ -2,39 +2,44 @@ import { request } from '@playwright/test';
 
 import { expect, test } from '../e2e/fixtures';
 import { API_ORIGIN, WEB_ORIGIN } from './env';
-import { buyerEmail, returnToOf, signInWithOtp } from './sign-in';
+import { registerThroughForm, registrationPhone, returnToOf, signInThroughForm, TEST_PASSWORD } from './sign-in';
 
 /*
- * AI-6 (retro Epic 1): đăng nhập OTP với api thật. Cookie phiên do api (cổng 3001) đặt, web (cổng 3000) gọi `/me` kèm
- * cookie cross-origin; mã đọc từ Mailpit. Không `page.route` nào.
+ * AI-6 (retro Epic 1): đăng ký và đăng nhập bằng mật khẩu với api thật. Cookie phiên do api (cổng 3001) đặt, web (cổng
+ * 3000) gọi `/me` kèm cookie cross-origin. Không `page.route` nào. Đăng ký qua đúng form `/dang-ky` (tạo tài khoản, BTC
+ * và merchant con trong một bước); người mua vé không đăng nhập nên không có luồng nào ở đây dành cho họ.
  */
 
-/** Trang cần đăng nhập dùng làm đích `returnTo` (màn tạo BTC). */
-const TICKETS = '/tao-btc';
+/** Trang cần đăng nhập dùng làm đích `returnTo` (lối vào BTC của tài khoản). */
+const PROTECTED = '/btc';
 
-test('Trang cần đăng nhập → OTP → "Đồng ý" → về returnTo; tải lại vẫn đăng nhập; đăng xuất, tải lại vẫn đăng xuất', async ({
+test('Trang cần đăng nhập → đăng ký qua form → vào BTC; tải lại vẫn đăng nhập; đăng xuất; đăng nhập lại bằng số điện thoại', async ({
   page,
 }, testInfo) => {
-  const email = buyerEmail(testInfo, 'login');
+  const phone = registrationPhone(testInfo);
+  const organizationName = `BTC E2E ${testInfo.project.name} ${testInfo.repeatEachIndex}-${testInfo.retry}`;
   const heading = page.getByRole('heading', { level: 1 });
-  const account = page.getByRole('button', { name: `Tài khoản: ${email}` });
+  const account = page.getByRole('button', { name: `Tài khoản: ${phone}` });
   const login = page.getByRole('link', { name: 'Đăng nhập' });
 
-  await page.goto(TICKETS);
+  // Chưa đăng nhập: trang cần đăng nhập đưa sang màn đăng nhập, giữ returnTo.
+  await page.goto(PROTECTED);
   await page.waitForURL('**/dang-nhap?returnTo=*');
-  expect(returnToOf(page)).toBe(TICKETS);
+  expect(returnToOf(page)).toBe(PROTECTED);
 
-  await signInWithOtp(page, email);
-  await page.waitForURL('**/dong-y?returnTo=*');
-  expect(returnToOf(page)).toBe(TICKETS);
-  await page.getByRole('button', { name: 'Đồng ý', exact: true }).click();
-  await page.waitForURL(`${WEB_ORIGIN}${TICKETS}`);
-  await expect(heading).toBeVisible();
-  await expect(account).toBeVisible();
+  // Đăng ký qua form thật: tài khoản + BTC + phiên, rồi vào dashboard của BTC vừa tạo.
+  await page.goto('/dang-ky');
+  await registerThroughForm(page, { organizationName, phone });
+  await page.waitForURL(/\/btc\/[0-9a-f-]{36}$/);
+  await expect(heading).toHaveText(organizationName);
+  const dashboard = page.url();
 
   await page.reload();
-  await expect(page).toHaveURL(`${WEB_ORIGIN}${TICKETS}`);
-  await expect(heading).toBeVisible();
+  await expect(page).toHaveURL(dashboard);
+  await expect(heading).toHaveText(organizationName);
+
+  // Menu tài khoản ở trang công khai: tài khoản không email hiện bằng số điện thoại.
+  await page.goto('/');
   await expect(account).toBeVisible();
 
   // Cookie phiên của api, chụp trước khi đăng xuất (đăng xuất xóa nó khỏi trình duyệt), để hỏi lại api sau đó.
@@ -62,4 +67,12 @@ test('Trang cần đăng nhập → OTP → "Đồng ý" → về returnTo; tả
   await expect(account).toHaveCount(0);
   // Api đã hủy phiên ở server: chính cookie trước lúc đăng xuất giờ nhận 401.
   expect(await meWithCapturedCookie()).toBe(401);
+
+  // Đăng nhập lại: sai mật khẩu báo một câu chung; đúng thì về trang đích.
+  await page.goto(`/dang-nhap?returnTo=${encodeURIComponent(PROTECTED)}`);
+  await signInThroughForm(page, phone, 'SaiMatkhau@1');
+  await expect(page.getByText('Số điện thoại, email hoặc mật khẩu chưa đúng.')).toBeVisible();
+  await signInThroughForm(page, phone, TEST_PASSWORD);
+  await page.waitForURL(dashboard);
+  await expect(heading).toHaveText(organizationName);
 });

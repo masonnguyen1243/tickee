@@ -52,6 +52,8 @@ async function seed(): Promise<Seeded> {
     (${`cu-${tag}`}, now() - interval '61 minutes'), (${`moi-${tag}`}, now() - interval '59 minutes')`);
   await db.orm.execute(sql`INSERT INTO otp_verify_failures (email_hmac, created_at) VALUES
     (${`cu-${tag}`}, now() - interval '25 hours'), (${`moi-${tag}`}, now() - interval '23 hours')`);
+  await db.orm.execute(sql`INSERT INTO register_attempts (ip_hmac, created_at) VALUES
+    (${`cu-${tag}`}, now() - interval '61 minutes'), (${`moi-${tag}`}, now() - interval '59 minutes')`);
   // Verification vừa hết hạn (< 24 giờ) phải còn để người dùng nhận OTP_EXPIRED.
   await db.orm.execute(sql`INSERT INTO verifications (identifier, value, expires_at) VALUES
     (${`cu-${tag}`}, 'x:0', now() - interval '25 hours'), (${`moi-${tag}`}, 'x:0', now() - interval '23 hours')`);
@@ -63,6 +65,12 @@ async function seed(): Promise<Seeded> {
   );
   await db.orm.execute(sql`INSERT INTO reauth_codes (user_id, code_hash, expires_at) VALUES
     (${userId}, ${`cu-${tag}`}, now() - interval '25 hours'), (${second.rows[0]!.id}, ${`moi-${tag}`}, now() - interval '23 hours')`);
+  // Mã đặt lại mật khẩu (mỗi email một mã): mã vừa hết hạn (< 24 giờ) phải còn để người dùng nhận OTP_EXPIRED.
+  await db.orm.execute(sql`INSERT INTO password_reset_codes (email_hmac, code_hash, expires_at) VALUES
+    (${`cu-${tag}`}, 'x', now() - interval '25 hours'), (${`moi-${tag}`}, 'x', now() - interval '23 hours')`);
+  // Lượt nhập mật khẩu xác nhận lại: ra khỏi cửa sổ khóa 15 phút thì xóa.
+  await db.orm.execute(sql`INSERT INTO reauth_attempts (user_id, created_at) VALUES
+    (${userId}, now() - interval '16 minutes'), (${userId}, now() - interval '14 minutes')`);
   // Lần xác nhận lại: hết hạn (đã dùng hay chưa) thì xóa; còn hạn thì giữ.
   await db.orm.execute(sql`INSERT INTO reauth_grants (user_id, session_id, token_hash, expires_at)
     SELECT ${userId}, id, ${`cu-${tag}`}, now() - interval '1 second' FROM sessions WHERE token = ${`moi-${tag}`}`);
@@ -80,6 +88,9 @@ async function remaining({ tag, userId }: Seeded): Promise<Record<string, string
     googleStartEvents: await pick(
       sql`SELECT ip_hmac AS k FROM google_start_events WHERE ip_hmac IN (${`cu-${tag}`}, ${`moi-${tag}`})`,
     ),
+    registerAttempts: await pick(
+      sql`SELECT ip_hmac AS k FROM register_attempts WHERE ip_hmac IN (${`cu-${tag}`}, ${`moi-${tag}`})`,
+    ),
     otpVerifyFailures: await pick(
       sql`SELECT email_hmac AS k FROM otp_verify_failures WHERE email_hmac IN (${`cu-${tag}`}, ${`moi-${tag}`})`,
     ),
@@ -90,6 +101,10 @@ async function remaining({ tag, userId }: Seeded): Promise<Record<string, string
     reauthCodes: await pick(
       sql`SELECT code_hash AS k FROM reauth_codes WHERE code_hash IN (${`cu-${tag}`}, ${`moi-${tag}`})`,
     ),
+    passwordResetCodes: await pick(
+      sql`SELECT email_hmac AS k FROM password_reset_codes WHERE email_hmac IN (${`cu-${tag}`}, ${`moi-${tag}`})`,
+    ),
+    reauthAttempts: (await db.orm.execute(sql`SELECT 1 FROM reauth_attempts WHERE user_id = ${userId}`)).rows.map(() => 'moi'),
     reauthGrants: await pick(sql`SELECT token_hash AS k FROM reauth_grants WHERE user_id = ${userId}`),
   };
 }
@@ -97,10 +112,13 @@ async function remaining({ tag, userId }: Seeded): Promise<Record<string, string
 const ONLY_FRESH = {
   otpSendEvents: ['moi'],
   googleStartEvents: ['moi'],
+  registerAttempts: ['moi'],
   otpVerifyFailures: ['moi'],
   verifications: ['moi'],
   sessions: ['moi'],
   reauthCodes: ['moi'],
+  passwordResetCodes: ['moi'],
+  reauthAttempts: ['moi'],
   reauthGrants: ['moi'],
 };
 

@@ -133,8 +133,7 @@ export class TicketingModule {
 }
 
 /**
- * Route của `ticketing` ở vai api (Story 3.8): link chia sẻ Vé (`GET /v1/shared-tickets/:token`, `POST
- * /v1/me/tickets/:ticketId/share-link`). Cần `TicketingModule.forRoot` (toàn cục) và `DbModule` ở gốc DI.
+ * Route của `ticketing` ở vai api (Story 3.8): xem Vé được chia sẻ (`GET /v1/shared-tickets/:token`, công khai). Cần `TicketingModule.forRoot` (toàn cục) và `DbModule` ở gốc DI.
  */
 @Module({ controllers: [SharedTicketsController] })
 export class TicketingRoutesModule {}

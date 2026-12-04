@@ -16,6 +16,7 @@ import { BOSS } from '../../src/platform/jobs/index.js';
 import { WorkerModule } from '../../src/worker.module.js';
 import { TEST_WEB_ORIGIN, workerConfig } from '../helpers.js';
 import { createHarness, FakeEmailTransport, newEmail, signUp, type Harness } from '../identity/harness.js';
+import { createOrg } from './org-fixtures.js';
 
 /*
  * Job `organizer.send-admin-invitation` (Story 2.4): worker sinh token, lưu hash, gửi email chứa link; idempotent;
@@ -39,8 +40,7 @@ afterAll(async () => {
   await h.close();
 });
 beforeEach(async () => {
-  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'Giải Chạy <Bộ> & "Sáng"' }).expect(201))
-    .body.id as string;
+  orgId = (await createOrg(h, owner, { name: 'Giải Chạy <Bộ> & "Sáng"' })).id as string;
   email = new FakeEmailTransport();
 });
 
@@ -193,7 +193,7 @@ describe('worker', () => {
 
     const token = tokenIn(workerEmail.sent.find((m) => m.to === to)?.text)!;
     const preview = await h.http.post('/v1/org-invitations/preview').send({ token }).expect(200);
-    expect(preview.body).toEqual({ organizationName: 'Giải Chạy <Bộ> & "Sáng"' });
+    expect(preview.body).toEqual({ organizationName: 'Giải Chạy <Bộ> & "Sáng"', maskedEmail: expect.stringMatching(/\*\*\*@/) });
   });
 
   it('gửi email lỗi → job sang trạng thái retry, lời mời chưa đánh dấu đã gửi', async () => {

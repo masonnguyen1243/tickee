@@ -1,6 +1,5 @@
 import { Inject, Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import { JobQueue } from '@tickee/contracts';
-import { and, asc, inArray, sql } from 'drizzle-orm';
 import type { PgBoss } from 'pg-boss';
 import { z } from 'zod';
 import { orgScope } from '../../platform/access/index.js';
@@ -21,7 +20,8 @@ import {
   DEFAULT_PAYOUT_CHANGE_REASONS,
   type PayoutAccountLabel,
 } from './payout-default-email.js';
-import { members, organizations, payoutAccounts } from './schema.js';
+import { payoutAccountLabels, payoutAlertRecipients } from './payout-alert-shared.js';
+import { organizations } from './schema.js';
 
 /*
  * Email cảnh báo đổi tài khoản nhận tiền mặc định (Story 2.13-a): mỗi lần tài khoản mặc định của BTC đổi (Owner đặt
@@ -114,17 +114,8 @@ async function loadChange(db: Database, payload: DefaultPayoutChangedPayload): P
     .where(scope({ organizationId: organizations.id }));
   if (!org) return undefined;
 
-  const accountIds = [payload.previousAccountId, payload.nextAccountId].filter((id): id is string => id !== null);
-  const accounts = await db.orm
-    .select({ id: payoutAccounts.id, bankName: payoutAccounts.bankName, accountLast4: payoutAccounts.accountLast4 })
-    .from(payoutAccounts)
-    .where(and(scope(payoutAccounts), inArray(payoutAccounts.id, accountIds)));
-  // `undefined`: id có trong payload nhưng không còn (hoặc của BTC khác); `null`: không có tài khoản ở phía đó.
-  const accountOf = (id: string | null) => (id === null ? null : accounts.find((a) => a.id === id));
-  const previous = accountOf(payload.previousAccountId);
-  const next = accountOf(payload.nextAccountId);
-  if (previous === undefined || next === undefined) return undefined;
-  return { organizationName: org.name, previous, next };
+  const labels = await payoutAccountLabels(db, payload.organizationId, payload.previousAccountId, payload.nextAccountId);
+  return labels && { organizationName: org.name, ...labels };
 }
 
 /**
@@ -136,12 +127,7 @@ export async function defaultPayoutRecipients(
   payload: DefaultPayoutChangedPayload,
 ): Promise<string[] | 'skipped'> {
   if ((await loadChange(db, payload)) === undefined) return 'skipped';
-  const recipients = await db.orm
-    .select({ userId: members.userId })
-    .from(members)
-    .where(orgScope({ organizationId: payload.organizationId })(members))
-    .orderBy(sql`${members.role} = 'owner' DESC`, asc(members.createdAt), asc(members.id));
-  return recipients.map((r) => r.userId);
+  return payoutAlertRecipients(db, payload.organizationId);
 }
 
 /**
@@ -166,7 +152,7 @@ export async function sendDefaultPayoutChangedEmail(
   const message = buildDefaultPayoutChangedEmail({
     ...change,
     reason: payload.reason ?? 'default_changed',
-    actor: actor ? actor.name.trim() || actor.email : 'Không rõ',
+    actor: actor ? actor.name.trim() || actor.email || actor.phone || 'Không rõ' : 'Không rõ',
     changedAt: new Date(payload.changedAt),
   });
   try {

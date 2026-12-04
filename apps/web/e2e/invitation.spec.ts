@@ -1,12 +1,12 @@
 import type { Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
-import { apiError, EMAIL, me, mockIdentityApi, unauthenticated, type Call, type Reply } from './identity-mock';
+import { apiError, EMAIL, me, mockIdentityApi, PASSWORD, PHONE, signInThroughForm, unauthenticated, type Call, type Reply } from './identity-mock';
 import { mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
 
 /*
  * Màn nhận lời mời làm Admin `/loi-moi-btc#token` (Story 2.4) với API giả: xem trước công khai, đăng nhập rồi quay lại
- * nhận, sai email, link hết hạn/đã dùng/không hợp lệ.
+ * nhận (hoặc tạo tài khoản ngay trên trang), sai email, link hết hạn/đã dùng/không hợp lệ.
  */
 
 const CONSENTED = '2026-10-29T01:02:03.000Z';
@@ -17,7 +17,11 @@ const INVITED_TITLE = `Bạn được mời làm Admin của ${ORG_NAME}.`;
 const CONTACT_OWNER = 'Liên hệ Owner để nhận link mới.';
 
 const accepted = (): Reply => ({ status: 200, body: { organizationId: ORG_ID, organizationName: ORG_NAME, role: 'admin' } });
-const previewOk = (): Reply => ({ status: 200, body: { organizationName: ORG_NAME } });
+const MASKED_EMAIL = 'a***@vidu.vn';
+const previewOk = (): Reply => ({ status: 200, body: { organizationName: ORG_NAME, maskedEmail: MASKED_EMAIL } });
+/** Lựa chọn khi chưa đăng nhập: link "Đăng nhập" (về lại trang này) và nút "Tạo tài khoản". */
+const loginLink = (page: Page) => page.getByRole('main').getByRole('link', { name: 'Đăng nhập', exact: true });
+const createButton = (page: Page) => page.getByRole('button', { name: 'Tạo tài khoản', exact: true });
 
 /** Ghi lại URL mọi request trình duyệt gửi đi (kiểm token không bao giờ nằm trong URL). */
 function recordUrls(page: Page): string[] {
@@ -28,7 +32,7 @@ function recordUrls(page: Page): string[] {
 
 const callsTo = (calls: Call[], path: string) => calls.filter((c) => c.path === path);
 
-test('chưa đăng nhập: tên BTC + "Đăng nhập để nhận" → đăng nhập (returnTo không chứa token) → quay lại nhận → dashboard', async ({
+test('chưa đăng nhập: tên BTC + "Đăng nhập" / "Tạo tài khoản" → đăng nhập (returnTo không chứa token) → quay lại nhận → dashboard', async ({
   page,
 }) => {
   const urls = recordUrls(page);
@@ -36,8 +40,7 @@ test('chưa đăng nhập: tên BTC + "Đăng nhập để nhận" → đăng nh
   let isMember = false;
   await mockIdentityApi(page, {
     'GET /identity/me': () => (signedIn ? me(CONSENTED) : unauthenticated()),
-    'POST /identity/otp': () => ({ status: 200, body: { resendAfterSeconds: 60 } }),
-    'POST /identity/otp/verify': () => {
+    'POST /identity/sign-in': () => {
       signedIn = true;
       return { status: 200, body: { consentRequired: false } };
     },
@@ -60,13 +63,12 @@ test('chưa đăng nhập: tên BTC + "Đăng nhập để nhận" → đăng nh
   // Đã giữ token trong tab: `#token` bị bỏ khỏi URL (thanh địa chỉ, lịch sử, `returnTo` dựng từ URL hiện tại).
   expect(new URL(page.url()).hash).toBe('');
   expect(new URL(page.url()).pathname).toBe('/loi-moi-btc');
-  await page.getByRole('link', { name: 'Đăng nhập để nhận' }).click();
+  await expect(createButton(page)).toBeVisible();
+  await loginLink(page).click();
   await page.waitForURL((url) => url.pathname === '/dang-nhap');
   expect(new URL(page.url()).search).toBe(`?returnTo=${encodeURIComponent('/loi-moi-btc')}`);
 
-  await page.getByLabel('Email').fill(EMAIL);
-  await page.getByRole('button', { name: 'Gửi mã' }).click();
-  await page.getByRole('group', { name: 'Mã đăng nhập 6 số' }).locator('input').first().fill('123456');
+  await signInThroughForm(page);
   await page.waitForURL((url) => url.pathname === '/loi-moi-btc');
   await expect(page.getByRole('heading', { name: INVITED_TITLE })).toBeVisible();
   await expect(page.getByText(`Bạn đang đăng nhập bằng ${EMAIL}.`)).toBeVisible();
@@ -157,7 +159,8 @@ for (const [label, reply, title] of UNUSABLE) {
     await expect(page.getByRole('heading', { name: title })).toBeVisible();
     await expect(page.getByText(CONTACT_OWNER)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Nhận lời mời' })).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Đăng nhập để nhận' })).toHaveCount(0);
+    await expect(loginLink(page)).toHaveCount(0);
+    await expect(createButton(page)).toHaveCount(0);
   });
 }
 
@@ -176,4 +179,145 @@ test('đã đăng nhập nhưng chưa đồng ý NĐ 13 → màn đồng ý, qua
   await page.goto(INVITE_URL);
   await page.waitForURL((url) => url.pathname === '/dong-y');
   expect(new URL(page.url()).search).toBe(`?returnTo=${encodeURIComponent('/loi-moi-btc')}`);
+});
+
+
+/* Tạo tài khoản ngay trên trang lời mời Admin (`POST /v1/identity/register-invited`). */
+
+const nameField = (page: Page) => page.getByLabel('Họ và tên', { exact: true });
+const phoneField = (page: Page) => page.getByLabel('Số điện thoại', { exact: true });
+const passwordField = (page: Page) => page.getByLabel('Mật khẩu', { exact: true });
+const repeatField = (page: Page) => page.getByLabel('Nhập lại mật khẩu', { exact: true });
+const consentBox = (page: Page) => page.getByRole('checkbox', { name: /đồng ý cho Tickee xử lý dữ liệu cá nhân/ });
+const submitButton = (page: Page) => page.getByRole('button', { name: 'Tạo tài khoản', exact: true });
+
+async function fillRegistration(page: Page): Promise<void> {
+  await nameField(page).fill('Trần Bình');
+  await phoneField(page).fill('0901 234 567');
+  await passwordField(page).fill(PASSWORD);
+  await repeatField(page).fill(PASSWORD);
+  await consentBox(page).check();
+}
+
+/** Trang lời mời Admin khi chưa đăng nhập; `register` trả lời `register-invited` (201 → đã đăng nhập và là Admin). */
+async function openRegistration(
+  page: Page,
+  register: () => Reply = () => ({ status: 201, body: { organizationId: ORG_ID } }),
+) {
+  let member = false;
+  const identityCalls = await mockIdentityApi(page, {
+    'GET /identity/me': () => (member ? me(CONSENTED, { email: null, name: 'Trần Bình' }) : unauthenticated()),
+    'POST /identity/register-invited': () => {
+      const reply = register();
+      if (reply.status === 201) member = true;
+      return reply;
+    },
+  });
+  await mockOrganizerApi(page, {
+    'POST /org-invitations/preview': () => (member ? apiError(409, 'INVITATION_USED') : previewOk()),
+    [`GET /orgs/${ORG_ID}`]: () => (member ? organization({ role: 'admin' }) : apiError(403, 'NOT_A_MEMBER')),
+    'GET /me/memberships': () => ({
+      status: 200,
+      body: member ? [{ organizationId: ORG_ID, name: ORG_NAME, role: 'admin' }] : [],
+    }),
+  });
+  await page.goto(INVITE_URL);
+  await expect(page.getByRole('heading', { name: INVITED_TITLE })).toBeVisible();
+  await createButton(page).click();
+  return identityCalls;
+}
+
+test('tạo tài khoản: email của lời mời hiện chỉ đọc, gửi token trong body, xong thì vào dashboard BTC; token không lọt vào URL', async ({
+  page,
+}) => {
+  const urls = recordUrls(page);
+  const calls = await openRegistration(page);
+  const invitedEmail = page.getByLabel('Email của lời mời', { exact: true });
+  await expect(invitedEmail).toHaveValue(MASKED_EMAIL);
+  await expect(invitedEmail).toHaveAttribute('readonly', '');
+  // Email đã che (không phải địa chỉ thật): không để trình duyệt gợi ý hay lưu.
+  await expect(invitedEmail).toHaveAttribute('autocomplete', 'off');
+  // Không có ô email để nhập.
+  await expect(page.getByLabel('Email (không bắt buộc)')).toHaveCount(0);
+
+  await fillRegistration(page);
+  await submitButton(page).click();
+  await page.waitForURL(`**/btc/${ORG_ID}`);
+  await expect(page.getByRole('heading', { name: ORG_NAME })).toBeVisible();
+  expect(callsTo(calls, '/identity/register-invited').map((c) => c.body)).toEqual([
+    { invitationToken: TOKEN, name: 'Trần Bình', phone: PHONE, password: PASSWORD, consent: true },
+  ]);
+  expect(
+    urls.filter((u) => {
+      const url = new URL(u);
+      return `${url.pathname}${url.search}`.includes(TOKEN);
+    }),
+  ).toEqual([]);
+  expect(await page.evaluate(() => Object.values({ ...window.sessionStorage }))).not.toContain(TOKEN);
+});
+
+test('tạo tài khoản: "Quay lại" về hai lựa chọn; thiếu họ tên và chưa đồng ý → lỗi tại ô, không gọi api', async ({ page }) => {
+  const calls = await openRegistration(page);
+  await phoneField(page).fill('0901234567');
+  await passwordField(page).fill(PASSWORD);
+  await repeatField(page).fill(PASSWORD);
+  await submitButton(page).click();
+  await expect(page.getByText('Nhập họ và tên.')).toBeVisible();
+  await expect(page.getByText('Bạn cần đồng ý để tạo tài khoản.')).toBeVisible();
+  expect(callsTo(calls, '/identity/register-invited')).toHaveLength(0);
+  await page.getByRole('button', { name: 'Quay lại' }).click();
+  await expect(loginLink(page)).toBeVisible();
+  await expect(createButton(page)).toBeVisible();
+});
+
+test('tạo tài khoản: email của lời mời đã có tài khoản (sign_in) → nút Đăng nhập, quay lại link mời, không kèm token', async ({
+  page,
+}) => {
+  await openRegistration(page, () => apiError(409, 'EMAIL_IN_USE', { resolution: 'sign_in' }));
+  await fillRegistration(page);
+  await submitButton(page).click();
+  await expect(page.getByText('Email của lời mời đã có tài khoản.')).toBeVisible();
+  const login = page.getByRole('main').getByRole('link', { name: 'Đăng nhập', exact: true });
+  const href = (await login.getAttribute('href'))!;
+  expect(href).toBe(`/dang-nhap?returnTo=${encodeURIComponent('/loi-moi-btc')}`);
+  expect(href).not.toContain(TOKEN);
+});
+
+test('tạo tài khoản: tài khoản cũ chưa có mật khẩu (reset_password) → dẫn tới "Quên mật khẩu", quay lại link mời', async ({
+  page,
+}) => {
+  await openRegistration(page, () => apiError(409, 'EMAIL_IN_USE', { resolution: 'reset_password' }));
+  await fillRegistration(page);
+  await submitButton(page).click();
+  await expect(page.getByText('Email của lời mời đã có tài khoản chưa đặt mật khẩu.')).toBeVisible();
+  const forgot = page.getByRole('link', { name: 'Quên mật khẩu', exact: true });
+  const href = (await forgot.getAttribute('href'))!;
+  expect(href).toBe(`/quen-mat-khau?returnTo=${encodeURIComponent('/loi-moi-btc')}`);
+  expect(href).not.toContain(TOKEN);
+  await forgot.click();
+  await page.waitForURL((url) => url.pathname === '/quen-mat-khau');
+});
+
+test('tạo tài khoản: số điện thoại đã có tài khoản → lỗi tại ô số điện thoại', async ({ page }) => {
+  await openRegistration(page, () => apiError(409, 'PHONE_IN_USE'));
+  await fillRegistration(page);
+  await submitButton(page).click();
+  await expect(page.getByText('Số điện thoại này đã có tài khoản. Hãy đăng nhập.')).toBeVisible();
+  await expect(phoneField(page)).toHaveAttribute('aria-invalid', 'true');
+});
+
+test('tài khoản không email nhận lời mời mà email đã thuộc tài khoản khác (409 EMAIL_IN_USE) → thông báo rõ, không vào BTC', async ({
+  page,
+}) => {
+  await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED, { email: null }) });
+  await mockOrganizerApi(page, {
+    'POST /org-invitations/preview': previewOk,
+    'POST /org-invitations/accept': () => apiError(409, 'EMAIL_IN_USE'),
+  });
+  await page.goto(INVITE_URL);
+  // Tài khoản không email hiện bằng số điện thoại.
+  await expect(page.getByText(`Bạn đang đăng nhập bằng ${PHONE}.`)).toBeVisible();
+  await page.getByRole('button', { name: 'Nhận lời mời' }).click();
+  await expect(page.getByText('Email của lời mời đã thuộc tài khoản khác.')).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe('/loi-moi-btc');
 });

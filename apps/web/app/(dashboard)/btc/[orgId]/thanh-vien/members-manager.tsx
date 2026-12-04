@@ -40,6 +40,7 @@ import {
   revokeInvitation,
   transferOwnership,
 } from '@/lib/organizer/api';
+import { memberContact, memberLabel, memberOption, memberRowLines } from '@/lib/organizer/member-label';
 import { roleLabel } from '@/lib/organizer/nav';
 
 /** Form mời Admin bằng email. */
@@ -167,7 +168,7 @@ function RemoveDialog({
     mutationFn: (target: OrganizationMember) => removeMember(orgId, target.id),
     onSuccess: (_data, target) => {
       onClose();
-      toast.success(`Đã xóa ${target.email} khỏi BTC.`);
+      toast.success(`Đã xóa ${memberContact(target)} khỏi BTC.`);
       void queryClient.invalidateQueries({ queryKey: membersQueryKey(orgId) });
     },
     onError: (error) => {
@@ -196,7 +197,7 @@ function RemoveDialog({
       descriptionClassName="break-words"
       description={
         member
-          ? `${member.email} sẽ không còn quản lý Sự kiện, Đơn và các mục khác của ${organizationName}. ${REMOVAL_SIDE_EFFECTS} Muốn họ quay lại thì mời lại.`
+          ? `${memberContact(member)} sẽ không còn quản lý Sự kiện, Đơn và các mục khác của ${organizationName}. ${REMOVAL_SIDE_EFFECTS} Muốn họ quay lại thì mời lại.`
           : null
       }
       confirmLabel="Xóa"
@@ -207,9 +208,6 @@ function RemoveDialog({
     />
   );
 }
-
-/** Tên hiển thị của thành viên: tên, chưa có thì email. */
-const memberLabel = (member: OrganizationMember) => member.name.trim() || member.email;
 
 /**
  * `Dialog` chuyển quyền Owner (Story 2.14): nêu hậu quả, Owner gõ đúng tên BTC (so khớp chính xác sau trim, chỉ kiểm ở
@@ -378,7 +376,7 @@ function TransferOwnershipSection({
           >
             {admins.map((admin) => (
               <option key={admin.id} value={admin.id}>
-                {admin.name.trim() ? `${admin.name.trim()} (${admin.email})` : admin.email}
+                {memberOption(admin)}
               </option>
             ))}
           </select>
@@ -412,13 +410,20 @@ function TransferOwnershipSection({
 }
 
 function MemberRow({ member, onRemove }: { member: OrganizationMember; onRemove: (member: OrganizationMember) => void }) {
+  const lines = memberRowLines(member);
   return (
     <li className="flex items-center gap-3 py-3" data-slot="member-row">
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <span className="text-body break-all">{member.email}</span>
+        <span data-slot="member-primary" className="text-body break-all">
+          {lines.primary}
+        </span>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <StatusBadge tone={member.role === Role.OWNER ? 'success' : 'neutral'}>{roleLabel(member.role)}</StatusBadge>
-          {member.name ? <span className="text-meta text-muted-foreground">{member.name}</span> : null}
+          {lines.secondary ? (
+            <span data-slot="member-secondary" className="text-meta break-all text-muted-foreground">
+              {lines.secondary}
+            </span>
+          ) : null}
         </div>
       </div>
       {member.role === Role.ADMIN ? (
@@ -426,7 +431,7 @@ function MemberRow({ member, onRemove }: { member: OrganizationMember; onRemove:
           type="button"
           variant="secondary"
           size="sm"
-          aria-label={`Xóa ${member.email}`}
+          aria-label={`Xóa ${memberContact(member)}`}
           onClick={() => onRemove(member)}
         >
           Xóa

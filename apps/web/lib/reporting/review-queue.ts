@@ -78,7 +78,7 @@ export const amountLine = (receivedAmount: number | null, orderAmount: number | 
     .map((s) => s.text)
     .join('');
 
-/** Người làm của dòng thao tác khi thành viên không có tên (vd. đăng nhập OTP) hay máy chủ không trả tên. */
+/** Người làm của dòng thao tác khi thành viên không có tên (vd. tài khoản cũ chưa có tên) hay máy chủ không trả tên. */
 export const REVIEW_ACTOR_FALLBACK = 'Thành viên BTC';
 
 /** Tên người làm của dòng thao tác: tên thành viên; rỗng hoặc thiếu → "Thành viên BTC". */

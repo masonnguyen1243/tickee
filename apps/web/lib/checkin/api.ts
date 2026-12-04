@@ -88,7 +88,7 @@ export const restoreChecker = (orgId: string, eventId: string, checkerId: string
 // ---------------------------------------------------------------------------------------------------------------
 
 /**
- * Khóa TanStack Query: xem trước link mời CTV `token` (chỉ trong bộ nhớ của tab). Đăng nhập OTP xong cache bị làm mới,
+ * Khóa TanStack Query: xem trước link mời CTV `token` (chỉ trong bộ nhớ của tab). Đăng nhập xong cache bị làm mới,
  * nên quay về `/loi-moi-ctv` thì xem trước tải lại với phiên mới (có `scanEventId` khi đã có quyền quét).
  */
 export const checkerInvitePreviewQueryKey = (token: string) => ['checkin', 'invite-preview', token] as const;

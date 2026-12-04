@@ -15,6 +15,7 @@ import pg from 'pg';
 import type { PgBoss } from 'pg-boss';
 import type { Response } from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { MerchantProvisioner } from '../../src/modules/organizer/merchant-provisioning.js';
 import { payoutAccountSettings } from '../../src/modules/organizer/payout-account.service.js';
 import {
   HttpTingeeClient,
@@ -34,6 +35,7 @@ import {
   type Harness,
 } from '../identity/harness.js';
 import { fakeAccount, startTingeeFake, type FakeAccount, type TingeeFake } from '../tingee-fake/server.js';
+import { createOrg } from './org-fixtures.js';
 
 /*
  * Story 2.6: BTC kết nối API key Tingee của mình, thêm một hay nhiều tài khoản nhận tiền, đặt mặc định và hủy liên
@@ -49,6 +51,11 @@ import { fakeAccount, startTingeeFake, type FakeAccount, type TingeeFake } from 
  * hiện hành và chèn credential + tài khoản mặc định mới.
  */
 
+/** Suite này đếm request tới Tingee fake: tạo BTC không được mở merchant con (Master gọi cùng base URL). */
+const NO_MERCHANT_PROVISIONING = {
+  provide: MerchantProvisioner,
+  useValue: { ensure: async () => 'pending', ensureWithin: async () => 'pending' } satisfies Pick<MerchantProvisioner, 'ensure' | 'ensureWithin'>,
+};
 const MAIN: TingeeCredential = { clientId: 'tg-client-main-0a1b2c3d', secretToken: 'tg-secret-main-Zx9Yw8Vu7' };
 const OTHER: TingeeCredential = { clientId: 'tg-client-other-4e5f6a7b', secretToken: 'tg-secret-other-Ts6Rq5Po4' };
 const EMPTY: TingeeCredential = { clientId: 'tg-client-empty-8c9d0e1f', secretToken: 'tg-secret-empty-Nm3Lk2Ji1' };
@@ -116,7 +123,10 @@ beforeAll(async () => {
     getMerchantServiceStatus: (credential) => http.getMerchantServiceStatus(credential),
     getTokenBalance: (credential) => http.getTokenBalance(credential),
   };
-  h = await createHarness({ TINGEE_BASE_URL: fake.url }, { overrides: [{ provide: TINGEE_CLIENT, useValue: client }] });
+  h = await createHarness(
+    { TINGEE_BASE_URL: fake.url },
+    { overrides: [{ provide: TINGEE_CLIENT, useValue: client }, NO_MERCHANT_PROVISIONING] },
+  );
   owner = await signUp(h);
   admin = await signUp(h);
 });
@@ -128,7 +138,7 @@ beforeEach(async () => {
   inactive = trackedAccount({ bankName: 'BIDV', bankBin: '970418', status: 'inactive' });
   fake.merchant(MAIN.clientId).accounts = [mb, vietin, inactive];
   fake.merchant(OTHER.clientId).accounts = [trackedAccount({ bankName: 'Vietcombank', bankBin: '970436' })];
-  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'CLB Cờ Vua' }).expect(201)).body
+  orgId = (await createOrg(h, owner, { name: 'CLB Cờ Vua' }))
     .id as string;
   await h.db.orm.execute(
     sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,
@@ -268,6 +278,9 @@ async function warningJobs(org = orgId) {
 describe('chưa kết nối Tingee', () => {
   it('overview rỗng, chưa có URL IPN; Owner và Admin cùng thấy PAYOUT_ACCOUNT_NOT_LINKED (danger, không đóng được)', async () => {
     expect(await overview()).toEqual({
+      // Đợt 2: BTC có số điện thoại nhưng (ở suite này) chưa mở được merchant con.
+      merchant: 'pending',
+      platformPaused: false,
       credential: null,
       accounts: [],
       canReplaceKey: true,
@@ -331,6 +344,8 @@ describe('kết nối bằng key', () => {
     const key = await ipnKey();
     expect(key).toMatch(/^[A-Za-z0-9_-]{22}$/);
     expect(await overview()).toEqual({
+      merchant: 'pending',
+      platformPaused: false,
       credential: result.credential,
       accounts: [],
       canReplaceKey: true,
@@ -732,8 +747,7 @@ describe('nhiều tài khoản: thêm, hủy liên kết, đặt mặc định',
     }
 
     // Tài khoản của một BTC khác (cùng Owner): không hủy, không đặt mặc định được qua BTC này.
-    const otherOrg = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'CLB Khác' }).expect(201))
-      .body.id as string;
+    const otherOrg = (await createOrg(h, owner, { name: 'CLB Khác' })).id as string;
     expectOk(await tracked(h.http.post(`${base(otherOrg)}/credential`).set('cookie', owner.cookie).send(OTHER)));
     const otherVa = String(fake.merchant(OTHER.clientId).accounts[0]!.vaAccountNumber);
     const otherAccount = PayoutAccount.parse(
@@ -878,7 +892,7 @@ describe('xác nhận lại và email cảnh báo (Story 2.13-a)', () => {
     }
   });
 
-  it('thiếu xác nhận → 403 REAUTH_REQUIRED {method: email_otp} (kể cả id lạ), không đổi gì, không có job', async () => {
+  it('thiếu xác nhận → 403 REAUTH_REQUIRED {method: password} (kể cả id lạ), không đổi gì, không có job', async () => {
     const before = await overview();
     const auditCount = (await audits()).length;
     for (const res of [
@@ -889,7 +903,7 @@ describe('xác nhận lại và email cảnh báo (Story 2.13-a)', () => {
       await unlink(randomUUID(), { token: null }),
     ]) {
       const error = expectError(res, 403, 'REAUTH_REQUIRED');
-      expect(error.details).toEqual({ method: 'email_otp' });
+      expect(error.details).toEqual({ method: 'password' });
     }
     expect(await overview()).toEqual(before);
     expect((await audits()).length).toBe(auditCount);
@@ -969,10 +983,9 @@ describe('xác nhận lại và email cảnh báo (Story 2.13-a)', () => {
     for (const accountNumber of accountNumbers) expect(payloads).not.toContain(accountNumber);
   });
 
-  it('Owner BTC khác: thiếu xác nhận → REAUTH_REQUIRED {method: email_otp}; lần xác nhận của tài khoản khác không dùng được; của chính mình → hủy được', async () => {
+  it('Owner BTC khác: thiếu xác nhận → REAUTH_REQUIRED {method: password}; lần xác nhận của tài khoản khác không dùng được; của chính mình → hủy được', async () => {
     const otherOwner = await signUp(h);
-    const org = (await h.http.post('/v1/orgs').set('cookie', otherOwner.cookie).send({ name: 'CLB khác' }).expect(201))
-      .body.id as string;
+    const org = (await createOrg(h, otherOwner, { name: 'CLB khác' })).id as string;
     expectOk(await tracked(h.http.post(`${base(org)}/credential`).set('cookie', otherOwner.cookie).send(MAIN)));
     const account = PayoutAccount.parse(
       expectOk(
@@ -986,7 +999,7 @@ describe('xác nhận lại và email cảnh báo (Story 2.13-a)', () => {
       return tracked(token ? req.set(REAUTH_HEADER, token) : req);
     };
     const error = expectError(await remove(), 403, 'REAUTH_REQUIRED');
-    expect(error.details).toEqual({ method: 'email_otp' });
+    expect(error.details).toEqual({ method: 'password' });
     // Lần xác nhận của Owner BTC khác (session khác) không dùng được ở đây.
     expectError(await remove(await reauthToken(h, owner)), 403, 'REAUTH_REQUIRED');
 
@@ -1272,7 +1285,7 @@ describe('đổi key Tingee (Story 2.13-b)', () => {
       for (const token of [null, 'khong-phai-token', used, expired, otherSession]) {
         for (const res of [await begin({ token }), await preview(OTHER, { token }), await replace(OTHER, otherVcb, { token })]) {
           const error = expectError(res, 403, 'REAUTH_REQUIRED');
-          expect(error.details).toEqual({ method: 'email_otp' });
+          expect(error.details).toEqual({ method: 'password' });
         }
       }
       expect(fake.requests).toHaveLength(0);
@@ -1554,7 +1567,7 @@ describe('xoay khóa mã hóa (TINGEE_CREDENTIAL_KEYS)', () => {
     const http = new HttpTingeeClient({ baseUrl: fake.url, timeoutMs: TIMEOUT_MS });
     const rotated = await createHarness(
       { TINGEE_BASE_URL: fake.url, TINGEE_CREDENTIAL_KEYS: keys },
-      { overrides: [{ provide: TINGEE_CLIENT, useValue: http }] },
+      { overrides: [{ provide: TINGEE_CLIENT, useValue: http }, NO_MERCHANT_PROVISIONING] },
     );
     try {
       // Credential cũ (v1) vẫn dùng được: đọc danh sách ký đúng bằng secret cũ.

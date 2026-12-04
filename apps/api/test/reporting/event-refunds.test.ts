@@ -41,14 +41,15 @@ import {
   eventOnSale,
   ipnKeyOf,
   orderBody,
+  type Org,
   paidReadyOrg,
   parseOrder,
+  type PayoutSpec,
   postOrder,
   resetOrderRateLimit,
-  type Org,
-  type PayoutSpec,
   type SaleEvent,
   type User,
+  viewOrder,
 } from '../ordering/order-fixtures.js';
 import { orderState, postIpn } from '../payment/ipn-fixtures.js';
 import { sleep } from '../platform/sse-client.js';
@@ -271,7 +272,7 @@ const ownerCtx = (target: Org = org): AccessContext => ({
 });
 
 const view = async (placed: Pick<Placed, 'code' | 'buyer'>): Promise<BuyerOrderView> =>
-  parseOrder((await h.http.get(`/v1/me/orders/${placed.code}`).set('cookie', placed.buyer.cookie).expect(200)).body);
+  (await viewOrder(h, placed.code));
 
 /** Dòng của Đơn `code` trong danh sách (dạng gọn để so). */
 const linesOf = (list: EventRefundList, code: string) =>

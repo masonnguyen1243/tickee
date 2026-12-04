@@ -120,7 +120,7 @@ export async function sendOwnershipTransferredEmail(
   if (!to) return 'skipped';
   const label = (userId: string) => {
     const contact = contacts.get(userId);
-    return contact ? contact.name.trim() || contact.email : 'Không rõ';
+    return contact ? contact.name.trim() || contact.email || contact.phone || 'Không rõ' : 'Không rõ';
   };
   const message = buildOwnershipTransferredEmail({
     organizationName: name,

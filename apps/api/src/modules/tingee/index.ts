@@ -32,12 +32,31 @@ export {
   type TokenBalance,
 } from './tingee.client.js';
 export {
+  HttpTingeeMasterClient,
+  TINGEE_BANK_LINK_SESSION_PATH,
+  TINGEE_MASTER,
+  TINGEE_MERCHANT_CREATE_PATH,
+  TINGEE_MERCHANT_LIST_PATH,
+  TINGEE_SHOP_PATH,
+  TINGEE_WEBHOOK_MAX_SKEW_MS,
+  type BankInfo,
+  type MasterAccount,
+  type MasterMerchantInfo,
+  type MasterMerchantInput,
+  type TingeeMasterClient,
+  type TingeeMasterClientOptions,
+  type WebhookCheck,
+} from './master.client.js';
+export {
   createLinkServiceReasonOf,
   domainErrorOf,
+  masterServiceReasonOf,
   paymentServiceReasonOf,
+  platformReasonOf,
   TINGEE_ERROR_CODES,
   TINGEE_ORDER_NOT_FOUND_CODE,
+  type PlatformReason,
   type TingeeDomainError,
 } from './errors.js';
-export { tingeePortalUrl } from './portal.js';
+export { bankLinkScriptUrl, tingeePortalUrl } from './portal.js';
 export { parseTingeeTimestamp, sign, tingeeTimestamp, urlValidationToken, verifySignature } from './signing.js';

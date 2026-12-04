@@ -20,6 +20,7 @@ import { DeadLetterAdminController } from './dead-letter.controller.js';
 import { EventReportsAdminController } from './event-reports-admin.controller.js';
 import { EventReportsController } from './event-reports.controller.js';
 import { EVENT_REPORTS_CONFIG, EventReportsService, type EventReportsConfig } from './event-reports.service.js';
+import { MerchantAdminController } from './merchant.controller.js';
 import { PaymentServiceAdminController } from './payment-service.controller.js';
 
 /** Cấu hình của mô-đun `admin`, chỉ vai api: giới hạn IP của `/v1/admin/*`, khóa gốc HMAC IP của báo cáo Sự kiện. */
@@ -53,6 +54,7 @@ export class AdminModule implements NestModule, OnApplicationBootstrap {
       module: AdminModule,
       controllers: [
         PaymentServiceAdminController,
+        MerchantAdminController,
         DeadLetterAdminController,
         EventReportsAdminController,
         EventReportsController,

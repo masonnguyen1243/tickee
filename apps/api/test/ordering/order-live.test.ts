@@ -7,27 +7,30 @@ import { buyerStatusOf } from '../../src/modules/ordering/buyer-status.js';
 import { expireOrder } from '../../src/modules/ordering/order-jobs.js';
 import type { TingeeCredential } from '../../src/modules/tingee/index.js';
 import { realtime, REALTIME_CHANNEL } from '../../src/platform/realtime/index.js';
-import { databaseUrl, TEST_WEB_ORIGIN } from '../helpers.js';
+import { databaseUrl, TEST_WEB_ORIGIN, uniquePhone, TEST_MASTER } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { orderState, postIpn } from '../payment/ipn-fixtures.js';
 import { listen, openSse, sleep, type SseClient } from '../platform/sse-client.js';
 import { fakeAccount, fakeIpnPayload, signIpn, startTingeeFake, type TingeeFake } from '../tingee-fake/server.js';
 import {
   eventOnSale,
+  getOrder,
   ipnKeyOf,
+  liveOrderPath,
   orderBody,
+  type Org,
   paidReadyOrg,
   parseOrder,
+  type PayoutSpec,
   postOrder,
   resetOrderRateLimit,
   resetPaymentService,
-  type Org,
-  type PayoutSpec,
   type User,
+  viewOrder,
 } from './order-fixtures.js';
 
 /*
- * Story 3.7: `GET /v1/me/orders/:code/live` và `BuyerOrderView` trên Postgres thật, Tingee fake, server HTTP thật nghe
+ * Story 3.7: `GET /v1/orders/:code/live?k=` và `BuyerOrderView` trên Postgres thật, Tingee fake, server HTTP thật nghe
  * cổng và client SSE thật. Đo từ lúc gửi IPN tới khi stream của Người mua nhận tín hiệu (< 1 giây); stream của người
  * khác không nhận gì; TX1 không bao giờ `NOTIFY` (mọi topic qua `realtime.notify`: lúc phát, Đơn đã commit); mọi điểm
  * đổi Đơn sau TX1 phát `order_changed`; bảng `buyerStatus`.
@@ -41,7 +44,8 @@ const PAYOUT: PayoutSpec = {
   bankName: String(account.bankName),
 };
 const PRICE = 200_000;
-const CONTACT = { phone: '0901234567', email: 'lienhe@clbcaulong.vn' };
+// SĐT duy nhất: BTC của fixture đã `ready`, hai BTC `ready` không được trùng SĐT.
+const CONTACT = { phone: uniquePhone(), email: 'lienhe@clbcaulong.vn' };
 
 let fake: TingeeFake;
 let h: Harness;
@@ -54,9 +58,9 @@ const notified: { id: string; type: string; payload: Record<string, unknown>; at
 const streams: SseClient[] = [];
 
 beforeAll(async () => {
-  fake = await startTingeeFake({ merchants: [{ ...MAIN, accounts: [account] }] });
+  fake = await startTingeeFake({ master: TEST_MASTER, merchants: [{ ...MAIN, accounts: [account] }] });
   h = await createHarness({ TINGEE_BASE_URL: fake.url });
-  org = await paidReadyOrg(h, { name: 'CLB Cầu lông Hoàn Kiếm', credential: MAIN, payout: PAYOUT });
+  org = await paidReadyOrg(h, { name: 'CLB Cầu lông Hoàn Kiếm', credential: MAIN, payout: PAYOUT, fake });
   await h.db.orm.execute(
     sql`UPDATE organizations SET contact_phone = ${CONTACT.phone}, contact_email = ${CONTACT.email} WHERE id = ${org.orgId}`,
   );
@@ -72,7 +76,7 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
   await resetOrderRateLimit(h);
-  fake.merchant(MAIN.clientId).linkReplies = [];
+  fake.master.replies = [];
   // Mã ngắt dịch vụ (1007) của test trước đã bật cờ của BTC dùng chung (Story 4.2).
   await resetPaymentService(h, org.orgId);
 });
@@ -107,7 +111,7 @@ async function place(
   const buyer = options.buyer ?? (await signUp(h));
   const sale = await eventOnSale(org, [{ name: 'Đơn nữ', price: options.price ?? PRICE, capacity: 5 }]);
   // Tingee từ chối `create-link`: `1006` (mã thường → trả lượt, Đơn vẫn chờ) hoặc `linkCode` (vd. nhóm tạm ngừng bán).
-  if (options.link === false) fake.merchant(MAIN.clientId).linkReplies = [{ code: options.linkCode ?? '1006' }];
+  if (options.link === false) fake.master.replies = [{ code: options.linkCode ?? '1006' }];
   const res = await postOrder(h, buyer, sale.event.slug, orderBody([{ ticketTypeId: sale.tiers[0]!.id, quantity }]));
   expect(res.status).toBe(201);
   const order = parseOrder(res.body);
@@ -115,16 +119,15 @@ async function place(
   return { buyer, eventId: sale.event.id, code: order.code, orderId: id, total: order.totalAmount, order };
 }
 
-/** Mở stream như `EventSource(url, { withCredentials: true })` từ web: kèm `Origin` của web và cookie phiên. */
-async function live(code: string, cookie?: string): Promise<SseClient> {
-  const headers: Record<string, string> = { origin: TEST_WEB_ORIGIN, ...(cookie ? { cookie } : {}) };
-  const s = await openSse(http.baseUrl, `/v1/me/orders/${code}/live`, headers);
+/** Mở stream `GET /v1/orders/:code/live?k=` như `EventSource` từ web: kèm `Origin` của web, không cookie (mã truy cập của Đơn là quyền). */
+async function live(code: string): Promise<SseClient> {
+  const s = await openSse(http.baseUrl, await liveOrderPath(h, code), { origin: TEST_WEB_ORIGIN });
   streams.push(s);
   return s;
 }
 
 const view = async (placed: Pick<Placed, 'buyer' | 'code'>) =>
-  parseOrder((await h.http.get(`/v1/me/orders/${placed.code}`).set('cookie', placed.buyer.cookie).expect(200)).body);
+  (await viewOrder(h, placed.code));
 
 /**
  * Tín hiệu `type` (mặc định `order_changed`) của Đơn: từ Story 3.11 mỗi điểm đổi Đơn phát thêm `event_orders_changed`, và
@@ -171,19 +174,20 @@ function expectNotifiesAfterCommit(calls: NotifyCall[], orderIds: string[]): voi
 const sendIpn = (placed: Pick<Placed, 'code' | 'total'>, overrides: Record<string, unknown> = {}) =>
   postIpn(h, ipnKey, signIpn(MAIN.secretToken, fakeIpnPayload(placed.code, placed.total, overrides)));
 
-describe('GET /v1/me/orders/:code/live: phạm vi Người mua', () => {
-  it('chưa đăng nhập → 401; Đơn của người khác, mã lạ, mã sai dạng → 404 ORDER_NOT_FOUND, không mở stream', async () => {
+describe('GET /v1/orders/:code/live?k=: phạm vi Người mua', () => {
+  it('thiếu hoặc sai mã truy cập, mã lạ, mã sai dạng → 404 ORDER_NOT_FOUND, không mở stream (kể cả có cookie của chủ Đơn)', async () => {
     const placed = await place(1);
-    const anonymous = await live(placed.code);
-    await anonymous.ended;
-    expect(anonymous.status).toBe(401);
-    expect(ErrorResponse.parse(JSON.parse(anonymous.text())).error.code).toBe('UNAUTHENTICATED');
-
-    const stranger = await signUp(h);
-    for (const code of [placed.code, 'TKZZZZZZZZ', 'khong-phai-ma']) {
-      const s = await live(code, stranger.cookie);
+    const token = placed.order.accessToken!;
+    for (const path of [
+      `/v1/orders/${placed.code}/live`,
+      `/v1/orders/${placed.code}/live?k=${'x'.repeat(22)}`,
+      `/v1/orders/TKZZZZZZZZ/live?k=${token}`,
+      `/v1/orders/khong-phai-ma/live?k=${token}`,
+    ]) {
+      const s = await openSse(http.baseUrl, path, { origin: TEST_WEB_ORIGIN, cookie: placed.buyer.cookie });
+      streams.push(s);
       await s.ended;
-      expect(s.status, code).toBe(404);
+      expect(s.status, path).toBe(404);
       expect(s.headers['content-type']).toMatch(/^application\/json/);
       expect(ErrorResponse.parse(JSON.parse(s.text())).error.code).toBe('ORDER_NOT_FOUND');
     }
@@ -192,8 +196,8 @@ describe('GET /v1/me/orders/:code/live: phạm vi Người mua', () => {
   it('IPN đúng tiền → stream của Người mua nhận {type} < 1 giây sau khi gửi IPN; stream của người khác không nhận; REST trả paid + Vé', async () => {
     const a = await place(2);
     const b = await place(1);
-    const streamA = await live(a.code, a.buyer.cookie);
-    const streamB = await live(b.code, b.buyer.cookie);
+    const streamA = await live(a.code);
+    const streamB = await live(b.code);
     expect(streamA.status).toBe(200);
     expect(streamA.headers['content-type']).toBe('text/event-stream; charset=utf-8');
     expect(streamA.headers['cache-control']).toBe('no-store, no-transform');
@@ -219,7 +223,7 @@ describe('GET /v1/me/orders/:code/live: phạm vi Người mua', () => {
 
   it('Đơn khác của cùng Người mua đổi → stream của Đơn này không nhận gì', async () => {
     const x = await place(1);
-    const xStream = await live(x.code, x.buyer.cookie);
+    const xStream = await live(x.code);
     const y = await place(1, { buyer: x.buyer });
     await sendIpn(y).expect(200);
     await expect.poll(() => notificationsFor(y.orderId).length).toBe(2);
@@ -262,7 +266,7 @@ describe('order_changed ở mọi điểm đổi Đơn sau TX1, không bao giờ
 
   it('lỗi sau khi Đơn đổi trong tx của IPN (rollback) → không tín hiệu nào, Đơn vẫn chờ', async () => {
     const placed = await place(1);
-    const s = await live(placed.code, placed.buyer.cookie);
+    const s = await live(placed.code);
     const payments = h.app.get(OrderPayments);
     await expect(
       h.db.transaction(async (tx) => {
@@ -278,7 +282,7 @@ describe('order_changed ở mọi điểm đổi Đơn sau TX1, không bao giờ
 
   it('job hết hạn (worker) → tín hiệu, trang thấy expired; IPN expired cũng vậy', async () => {
     const placed = await place(1, { link: false });
-    const s = await live(placed.code, placed.buyer.cookie);
+    const s = await live(placed.code);
     await h.db.orm.execute(sql`UPDATE orders SET expires_at = now() - interval '1 second' WHERE id = ${placed.orderId}`);
     expect((await view(placed)).buyerStatus).toBe('confirming');
     expect(await expireOrder(h.db, placed.orderId, 'hold')).toBe('expired');
@@ -286,7 +290,7 @@ describe('order_changed ở mọi điểm đổi Đơn sau TX1, không bao giờ
     expect((await view(placed)).buyerStatus).toBe('expired');
 
     const viaIpn = await place(1);
-    const t = await live(viaIpn.code, viaIpn.buyer.cookie);
+    const t = await live(viaIpn.code);
     await sendIpn(viaIpn, {
       status: 'expired',
       statusCode: '01',
@@ -301,10 +305,11 @@ describe('order_changed ở mọi điểm đổi Đơn sau TX1, không bao giờ
 
   it('lệch tiền → tín hiệu; under_review kèm liên hệ BTC, không lộ số tiền lệch hay loại Cần xử lý', async () => {
     const placed = await place(2);
-    const s = await live(placed.code, placed.buyer.cookie);
+    const s = await live(placed.code);
     await sendIpn(placed, { paidAmount: placed.total - 1_000 }).expect(200);
     await s.waitForMessages(1, 1_000);
-    const res = await h.http.get(`/v1/me/orders/${placed.code}`).set('cookie', placed.buyer.cookie).expect(200);
+    const res = await getOrder(h, placed.code);
+    expect(res.status, res.text).toBe(200);
     const order = parseOrder(res.body);
     expect(order).toMatchObject({
       buyerStatus: 'under_review',

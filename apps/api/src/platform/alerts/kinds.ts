@@ -45,6 +45,11 @@ export const OpsAlertKind = {
    * tỉ lệ của cùng khung 7 ngày trước (luật `ordering` trong job quét). Subject: `OPS_ALERT_SYSTEM_SUBJECT`.
    */
   TICKET_ISSUANCE_DROP: 'ticket_issuance_drop',
+  /**
+   * BTC vào trạng thái `conflict`: SĐT của BTC đã gắn với một tài khoản nhận tiền có sẵn (hoặc không xác minh được tài
+   * khoản vừa tạo). Subject: `<id BTC>:<mốc conflict>` (đổi số rồi dính lại là subject mới). Chỉ id, không có số điện thoại.
+   */
+  MERCHANT_CONFLICT: 'merchant_conflict',
 } as const;
 export type OpsAlertKind = (typeof OpsAlertKind)[keyof typeof OpsAlertKind];
 
@@ -144,5 +149,12 @@ export const OPS_ALERT_KINDS: Readonly<Record<OpsAlertKind, OpsAlertKindSpec>> =
       'Tỉ lệ Đơn có link thanh toán được trả tiền (IPN, Đối soát bù hay duyệt tay) trong khung 75 tới 15 phút trước giảm mạnh so với cùng khung 7 ngày trước. Kiểm tra IPN (lỗi, có tới không), Đối soát bù và trang thanh toán của Tingee.',
     subjectLabel: 'Phạm vi',
     dedupe: 'cooldown',
+  },
+  merchant_conflict: {
+    title: 'BTC cần duyệt tài khoản nhận tiền',
+    summary:
+      'Số điện thoại của một BTC đã gắn với tài khoản nhận tiền có sẵn bên nhà cung cấp, hoặc không xác minh được tài khoản vừa tạo. Hệ thống không cho BTC dùng tài khoản này cho tới khi Quản trị xác minh chủ sở hữu và duyệt trong khu Quản trị.',
+    subjectLabel: 'BTC (id BTC:mốc conflict)',
+    dedupe: 'once',
   },
 };

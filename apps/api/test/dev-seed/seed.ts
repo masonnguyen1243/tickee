@@ -1,12 +1,19 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { EmailAddress, Role } from '@tickee/contracts';
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
-import { users } from '../../src/modules/identity/schema.js';
+import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm';
+import { setPasswordWithDefaultHash } from '../../src/modules/identity/index.js';
+import { accounts, users } from '../../src/modules/identity/schema.js';
 import { members, organizations, payoutAccounts, tingeeCredentials } from '../../src/modules/organizer/schema.js';
 import { ConfigError, loadConfig, type MigrateConfig } from '../../src/platform/config/index.js';
 import { CredentialKeysError, parseCredentialKeys, SecretBox, SecretBoxError } from '../../src/platform/crypto/index.js';
 import { Database, type Tx } from '../../src/platform/db/index.js';
-import { SEED_IPN_KEY, SEED_MERCHANT, SEED_PAYOUT_ACCOUNT } from '../tingee-fake/demo-merchants.js';
+import {
+  SEED_IPN_KEY,
+  SEED_MASTER_ACCOUNT_NUMBER_ID,
+  SEED_MASTER_MERCHANT_ID,
+  SEED_MERCHANT,
+  SEED_PAYOUT_ACCOUNT,
+} from '../tingee-fake/demo-merchants.js';
 
 /*
  * Dữ liệu dev local (`pnpm db:seed`): một Tài khoản Tickee làm Owner của BTC demo có key Tingee
@@ -25,6 +32,20 @@ import { SEED_IPN_KEY, SEED_MERCHANT, SEED_PAYOUT_ACCOUNT } from '../tingee-fake
  */
 
 export const DEFAULT_SEED_EMAIL = 'btc.demo@tickee.local';
+/**
+ * Mật khẩu của tài khoản seed (dev local: seed từ chối chạy khi `NODE_ENV=production`). Đạt quy tắc `Password` (8–128
+ * ký tự, có chữ in hoa và một ký tự không phải chữ, số hay khoảng trắng). Chỉ đặt cho tài khoản CHƯA có mật khẩu: seed
+ * không bao giờ ghi đè mật khẩu có sẵn.
+ */
+export const DEV_SEED_PASSWORD = 'Demo@12345';
+/**
+ * Số điện thoại đăng nhập của tài khoản seed: 10 số bắt đầu `09`, suy ra từ email nên cùng email luôn cùng số (chạy lại
+ * không đổi) và email khác nhau thường khác số. Trùng với tài khoản khác (hiếm) thì seed bỏ số, đăng nhập bằng email.
+ */
+export function seedPhoneFor(email: string): string {
+  const digits = BigInt(`0x${createHash('sha256').update(`tickee-dev-seed:${email}`).digest('hex').slice(0, 12)}`) % 100_000_000n;
+  return `09${String(digits).padStart(8, '0')}`;
+}
 /** Tên BTC demo; mỗi Owner có một BTC demo, tìm theo tên này và Owner. */
 export const DEMO_ORGANIZATION_NAME = 'BTC Demo';
 /** `ipnKey`: 128 bit ngẫu nhiên, base64url (như `PayoutAccountService.connect`). */
@@ -78,15 +99,21 @@ export class UnreadableCredentialError extends Error {
 export interface DevSeedOptions {
   /** Mã hóa Secret Token demo bằng đúng khóa api dùng (`TINGEE_CREDENTIAL_KEYS`), để api giải mã được. */
   secretBox: SecretBox;
-  /** Email đã chuẩn hóa (`EmailAddress`). Chưa có tài khoản thì tạo mới (đã đồng ý NĐ 13). */
+  /** Email đã chuẩn hóa (`EmailAddress`). Chưa có tài khoản thì tạo mới (đã đồng ý NĐ 13, có số điện thoại và mật khẩu). */
   email: string;
 }
 
 export interface DevSeedResult {
   userId: string;
   organizationId: string;
+  /** Số điện thoại đăng nhập của tài khoản (`null` nếu tài khoản không có và không gán được). */
+  phone: string | null;
   /** Phần đã thêm hoặc đổi, theo thứ tự; rỗng là không đổi gì. */
   changes: string[];
+  /** Cảnh báo (vd. tài khoản có sẵn không có mật khẩu: seed không đặt mật khẩu demo cho tài khoản không phải do nó tạo). */
+  warnings: string[];
+  /** Tài khoản có sẵn mà chưa có mật khẩu (seed không đặt mật khẩu demo): CLI không in cách đăng nhập bằng mật khẩu demo. */
+  passwordMissing: boolean;
 }
 
 /**
@@ -99,17 +126,56 @@ export async function seedDevData(db: Database, { secretBox, email }: DevSeedOpt
     // Hai lần seed cùng lúc: lần sau chờ lần trước commit rồi thấy dữ liệu đã có.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('tickee:dev-seed'))`);
     const changes: string[] = [];
+    const warnings: string[] = [];
+    let passwordMissing = false;
+    let created = false;
 
-    let [user] = await tx.select({ id: users.id }).from(users).where(eq(users.email, email));
+    let [user] = await tx.select({ id: users.id, phone: users.phone }).from(users).where(eq(users.email, email));
+    // Số đăng nhập của seed, nếu chưa thuộc tài khoản nào khác (users.phone duy nhất).
+    const wanted = seedPhoneFor(email);
+    const [holder] = await tx.select({ id: users.id }).from(users).where(eq(users.phone, wanted));
+    const phoneFree = holder === undefined || holder.id === user?.id;
     if (!user) {
       [user] = await tx
         .insert(users)
-        .values({ email, emailVerified: true, consentedAt: sql`now()` })
-        .returning({ id: users.id });
+        .values({
+          email,
+          name: 'Chủ BTC Demo',
+          phone: phoneFree ? wanted : null,
+          emailVerified: true,
+          consentedAt: sql`now()`,
+        })
+        .returning({ id: users.id, phone: users.phone });
       if (!user) throw new Error('INSERT users không trả về dòng nào');
-      changes.push(`Tài khoản ${email} (đã đồng ý NĐ 13)`);
+      created = true;
+      changes.push(`Tài khoản ${email} (đã đồng ý NĐ 13${user.phone ? `, số điện thoại ${user.phone}` : ''})`);
+    } else if (user.phone === null && phoneFree) {
+      await tx.update(users).set({ phone: wanted, updatedAt: sql`now()` }).where(eq(users.id, user.id));
+      user.phone = wanted;
+      changes.push(`Số điện thoại đăng nhập ${wanted} cho ${email}`);
     }
     const userId = user.id;
+    const phone = user.phone;
+
+    // Mật khẩu demo (công khai trong mã nguồn): CHỈ đặt cho dòng `users` do chính lần chạy này tạo. Tài khoản có sẵn mà
+    // chưa có mật khẩu thì bỏ qua và cảnh báo (đặt mật khẩu công khai lên tài khoản thật là mở cửa cho người khác); tài khoản
+    // đã có mật khẩu giữ nguyên.
+    const [credential] = await tx
+      .select({ id: accounts.id })
+      .from(accounts)
+      .where(and(eq(accounts.userId, userId), eq(accounts.providerId, 'credential')));
+    if (!credential) {
+      if (created) {
+        await setPasswordWithDefaultHash(tx, userId, DEV_SEED_PASSWORD);
+        changes.push(`Mật khẩu đăng nhập của ${email} (mật khẩu demo của seed)`);
+      } else {
+        passwordMissing = true;
+        warnings.push(
+          `Tài khoản ${email} có sẵn nhưng chưa có mật khẩu: seed KHÔNG đặt mật khẩu demo cho tài khoản không do nó tạo. ` +
+            'Đặt mật khẩu bằng "Quên mật khẩu" trên trang đăng nhập (hoặc CLI account:reset-password).',
+        );
+      }
+    }
 
     const [found] = await tx
       .select({ id: organizations.id })
@@ -132,6 +198,8 @@ export async function seedDevData(db: Database, { secretBox, email }: DevSeedOpt
         .insert(organizations)
         .values({
           name: DEMO_ORGANIZATION_NAME,
+          // Số liên hệ của BTC là số đăng nhập của Owner (một số).
+          contactPhone: phone,
           tingeeIpnKey: seedKey ? SEED_IPN_KEY : newIpnKey(),
         })
         .returning({ id: organizations.id });
@@ -218,13 +286,57 @@ export async function seedDevData(db: Database, { secretBox, email }: DevSeedOpt
         accountLast4,
         accountName: account.accountName,
         tingeeShopId: account.shopId,
+        tingeeAccountNumberId: SEED_MASTER_ACCOUNT_NUMBER_ID,
         isDefault: true,
         createdBy: userId,
       });
       changes.push(`Tài khoản nhận tiền mặc định ${account.bankName} ••••${accountLast4}`);
     }
 
-    return { userId, organizationId, changes };
+    // Merchant con (Master Merchant): link thanh toán tạo bằng key Master và `merchantId` của BTC, nên BTC demo phải
+    // `ready`. Dùng id cố định mà Tingee fake đăng ký sẵn lúc khởi động (`registerSeedMasterMerchant`). Chỉ gán khi BTC
+    // chưa có merchant (`none`), id còn trống và không BTC `ready` nào khác dùng cùng số liên hệ; không thì để nguyên và
+    // cảnh báo (BTC demo đó tự liên kết ngân hàng ở trang Tài khoản nhận tiền).
+    const [org] = await tx
+      .select({ state: organizations.tingeeMerchantState, contactPhone: organizations.contactPhone })
+      .from(organizations)
+      .where(eq(organizations.id, organizationId));
+    if (org?.state === 'none') {
+      const [holder] = await tx
+        .select({ id: organizations.id })
+        .from(organizations)
+        .where(eq(organizations.tingeeMerchantId, SEED_MASTER_MERCHANT_ID))
+        .limit(1);
+      const [samePhone] = org.contactPhone
+        ? await tx
+            .select({ id: organizations.id })
+            .from(organizations)
+            .where(
+              and(
+                eq(organizations.contactPhone, org.contactPhone),
+                eq(organizations.tingeeMerchantState, 'ready'),
+                ne(organizations.id, organizationId),
+              ),
+            )
+            .limit(1)
+        : [];
+      if (!holder && !samePhone) {
+        await tx
+          .update(organizations)
+          .set({ tingeeMerchantId: SEED_MASTER_MERCHANT_ID, tingeeMerchantState: 'ready' })
+          .where(eq(organizations.id, organizationId));
+        changes.push(`Merchant con demo ${SEED_MASTER_MERCHANT_ID} (sẵn sàng bán Vé có phí)`);
+      } else {
+        warnings.push(
+          holder
+            ? `Merchant con demo ${SEED_MASTER_MERCHANT_ID} đang thuộc BTC khác: BTC này chưa bán được Vé có phí cho tới khi ` +
+                'liên kết ngân hàng ở trang Tài khoản nhận tiền.'
+            : 'Số liên hệ của BTC này đã thuộc một BTC khác có merchant: BTC này chưa bán được Vé có phí.',
+        );
+      }
+    }
+
+    return { userId, organizationId, phone, changes, warnings, passwordMissing };
   });
 }
 
@@ -361,6 +473,11 @@ export async function runDevSeed(
     io.out('Đã seed dữ liệu dev:');
     for (const change of result.changes) io.out(`  + ${change}`);
   }
-  io.out(`Đăng nhập ${webOrigin}/dang-nhap bằng email ${email} (mã OTP xem ở Mailpit http://localhost:8025).`);
+  for (const warning of result.warnings) io.out(`Cảnh báo: ${warning}`);
+  if (result.passwordMissing) return 0;
+  io.out(
+    `Đăng nhập ${webOrigin}/dang-nhap bằng ${result.phone ? `số điện thoại ${result.phone} hoặc ` : ''}email ${email}, ` +
+      `mật khẩu ${DEV_SEED_PASSWORD} (mật khẩu demo của seed; tài khoản đã có mật khẩu riêng thì dùng mật khẩu đó).`,
+  );
   return 0;
 }

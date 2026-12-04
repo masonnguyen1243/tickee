@@ -40,13 +40,14 @@ import { orderState } from '../payment/ipn-fixtures.js';
 import {
   eventOnSale,
   orderBody,
+  type Org,
   paidReadyOrg,
   parseOrder,
   postOrder,
   rejectingTingee,
   resetOrderRateLimit,
-  type Org,
   type User,
+  viewOrder,
 } from './order-fixtures.js';
 
 /*
@@ -482,7 +483,7 @@ describe('worker', () => {
       await expect.poll(async () => (await jobsOf(orderId, DEAD_LETTER)).length, { timeout: 10_000, interval: 100 }).toBe(1);
       expect(sentTo(buyer.email)).toEqual([]);
 
-      const view = parseOrder((await h.http.get(`/v1/me/orders/${order.code}`).set('cookie', buyer.cookie).expect(200)).body);
+      const view = (await viewOrder(h, order.code));
       expect(view.buyerStatus).toBe('paid');
       expect(view).toMatchObject({ tickets: [], ticketsShown: true });
       await h.http.get(`/v1/shared-tickets/${order.tickets[0]!.shareToken}`).expect(200);

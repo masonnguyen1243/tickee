@@ -2,13 +2,13 @@ import type { Page, Route } from '@playwright/test';
 
 import { PORT_PUBLIC_EVENT } from '../playwright.config';
 import { expect, test } from './fixtures';
-import { apiError, corsHeaders, EMAIL, me, mockIdentityApi, type Reply } from './identity-mock';
+import { apiError, corsHeaders, EMAIL, mockIdentityApi, type Reply } from './identity-mock';
 import { fakeEventSource, setVisibility } from './live-mock';
 import { SLUG_BUY, TIER_PAID_ID } from './public-event-api';
 
 /*
  * Story 3.7: Trang Đơn tự chuyển theo `buyerStatus` (REST là sự thật, SSE chỉ là tín hiệu). API và luồng SSE
- * `GET /v1/me/orders/:code/live` đều giả bằng `page.route`: một lần fulfill là một kết nối SSE (gửi các khung rồi đóng),
+ * `GET /v1/orders/:code/live?k=` đều giả bằng `page.route`: một lần fulfill là một kết nối SSE (gửi các khung rồi đóng),
  * giữ request lại là kết nối chưa mở. Ca full-stack (api, worker, Tingee fake thật; `EventSource` cross-origin kèm cookie,
  * tab đang mở tự sang Thành công ≤ 3 giây) nằm ở bộ Playwright full-stack: `e2e-fullstack/paid-order.spec.ts`
  * (`playwright.fullstack.config.ts`, Story 4.7-c). Độ trễ IPN → tín hiệu SSE đo ở `apps/api/test/ordering/order-live.test.ts`.
@@ -19,8 +19,9 @@ const ORIGIN = `http://localhost:${PORT_PUBLIC_EVENT}`;
 test.use({ baseURL: ORIGIN });
 
 const CODE = 'TK8F3Q2AXM';
-const ORDER_PATH = `/orders/${CODE}`;
-const CONSENTED = '2026-10-29T01:02:03.000Z';
+/** Người mua không đăng nhập: Đơn chỉ mở bằng mã truy cập `?k=` (link trong email). */
+const ACCESS_TOKEN = 'Zx9_aB3-kLm0Qr7Tu1Vw2y';
+const ORDER_PATH = `/orders/${CODE}?k=${ACCESS_TOKEN}`;
 const ORGANIZER = { name: 'CLB Chạy Bộ Phố Cổ', contactPhone: '0901234567', contactEmail: 'lienhe@clbchaybo.vn' };
 const CHECKOUT_URL = `https://pay.tingee.test/checkout/${CODE}?r=1`;
 
@@ -52,8 +53,7 @@ function order(patch: Record<string, unknown> = {}) {
     items: [{ ticketTypeId: TIER_PAID_ID, name: 'Vé VIP', unitPrice: 300_000, quantity: 2, amount: 600_000 }],
     totalAmount: 600_000,
     buyer: { name: 'Nguyễn Văn An', phone: '+84912345678', email: EMAIL, gender: 'male', age: 30 },
-    // Đơn của tài khoản: Trang Đơn đọc bằng phiên đăng nhập (`/me/orders/:code`).
-    accessToken: null,
+    accessToken: ACCESS_TOKEN,
     ticketsShown: false,
     answers: [],
     refundPolicy: null,
@@ -84,16 +84,16 @@ const sseBody = (types: string[], retryMs = 600_000) =>
 type LiveReply = { kind: 'error'; reply: Reply } | { kind: 'stream'; types: string[] } | { kind: 'hold'; until: Promise<LiveReply> };
 
 /**
- * `/identity/me` (đã đăng nhập, đã đồng ý), `GET /me/orders/:code` (trả `state.order`, ghi giờ từng lần gọi) và SSE
- * `/me/orders/:code/live` (kết nối thứ `n` → `live(n)`; mặc định 503 = không có realtime).
+ * `GET /orders/:code?k=` (trả `state.order`, ghi giờ từng lần gọi) và SSE `/orders/:code/live?k=` (kết nối thứ `n` →
+ * `live(n)`; mặc định 503 = không có realtime). Người mua không có phiên đăng nhập nên `/identity/me` luôn 401.
  */
 async function mockOrderApi(page: Page, options: { live?: (n: number) => LiveReply } = {}) {
-  await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED) }, { origin: ORIGIN });
-  /** `fail`: lỗi mạng; `failWith`: phản hồi lỗi có status (5xx, 401) cho `GET /me/orders/:code`. */
+  await mockIdentityApi(page, {}, { origin: ORIGIN });
+  /** `fail`: lỗi mạng; `failWith`: phản hồi lỗi có status (5xx) cho `GET /orders/:code`. */
   const state = { order: order() as Record<string, unknown>, fail: false, failWith: undefined as Reply | undefined };
   const gets: number[] = [];
   const lives: number[] = [];
-  await page.route('**/v1/me/orders/*', (route) => {
+  await page.route('**/v1/orders/*', (route) => {
     gets.push(Date.now());
     if (state.fail) return route.abort('failed');
     if (state.failWith) {
@@ -120,7 +120,7 @@ async function mockOrderApi(page: Page, options: { live?: (n: number) => LiveRep
       body: sseBody(reply.types),
     });
   };
-  await page.route('**/v1/me/orders/*/live', async (route) => {
+  await page.route('**/v1/orders/*/live?*', async (route) => {
     lives.push(Date.now());
     const reply = options.live?.(lives.length - 1) ?? { kind: 'error', reply: apiError(503, 'SERVICE_UNAVAILABLE') };
     await answer(route, reply).catch(() => undefined);
@@ -212,7 +212,7 @@ test.describe('Trang Đơn tự cập nhật (Story 3.7)', () => {
     await expect.poll(sse.count).toBe(1);
     const info = await sse.info();
     expect(info).toMatchObject({ withCredentials: true, readyState: 0 });
-    expect(info.url).toMatch(new RegExp(`/v1/me/orders/${CODE}/live$`));
+    expect(info.url).toMatch(new RegExp(`/v1/orders/${CODE}/live\\?k=${ACCESS_TOKEN}$`));
 
     // Mở stream: tải lại REST một lần, Đơn vẫn chờ.
     const beforeOpen = api.gets.length;
@@ -304,7 +304,7 @@ test.describe('Trang Đơn tự cập nhật (Story 3.7)', () => {
 
   test('không đọc tham số trên URL quay về: ?status=success khi Đơn còn chờ vẫn là màn thanh toán', async ({ page }) => {
     await mockOrderApi(page);
-    await page.goto(`${ORDER_PATH}?status=success&code=00&paid=1`);
+    await page.goto(`${ORDER_PATH}&status=success&code=00&paid=1`);
     await expect(waitingLine(page)).toHaveText(WAITING);
     await expect(heading(page)).toHaveCount(0);
   });
@@ -322,7 +322,7 @@ test.describe('Trang Đơn tự cập nhật (Story 3.7)', () => {
 
     api.state.order = paidOrder();
     let vibrations = await recordVibrations(page);
-    await page.goto(`${ORDER_PATH}?status=success`);
+    await page.goto(`${ORDER_PATH}&status=success`);
     await expect(heading(page)).toBeVisible();
     await expectCelebrated(page, vibrations, true);
 
@@ -748,7 +748,6 @@ test.describe('Chờ lâu và mất mạng', () => {
 test.describe('Lần tải lại lỗi khi đã có dữ liệu (Story 7.1-b)', () => {
   const refreshError = (page: Page) => page.locator('[data-slot="order-refresh-error"]');
   const STALE = 'Chưa cập nhật được trạng thái Đơn.';
-  const EXPIRED = 'Phiên đăng nhập đã hết hạn.';
 
   test('đang chờ tiền, polling trả 500 → giữ màn chờ + "Chưa cập nhật được trạng thái Đơn." + "Thử lại"; "Thử lại" được → dòng ẩn', async ({
     page,
@@ -770,33 +769,6 @@ test.describe('Lần tải lại lỗi khi đã có dữ liệu (Story 7.1-b)', 
     await refreshError(page).getByRole('button', { name: 'Thử lại' }).click();
     await expect(heading(page)).toBeVisible({ timeout: 3_000 });
     await expect(refreshError(page)).toHaveCount(0);
-  });
-
-  test('Thành công, lần tải lại (tab hiện lại) trả 401 → "Phiên đăng nhập đã hết hạn." + "Đăng nhập lại" về Trang Đơn; giữ Vé; lần sau được → dòng ẩn', async ({
-    page,
-  }) => {
-    const api = await mockOrderApi(page);
-    api.state.order = paidOrder();
-    await page.goto(ORDER_PATH);
-    await expect(heading(page)).toBeVisible();
-
-    api.state.failWith = apiError(401, 'UNAUTHENTICATED');
-    const before = api.gets.length;
-    await setVisibility(page, 'hidden');
-    await setVisibility(page, 'visible');
-    await expect.poll(() => api.gets.length).toBeGreaterThan(before);
-    await expect(refreshError(page)).toContainText(EXPIRED);
-    const login = refreshError(page).getByRole('link', { name: 'Đăng nhập lại' });
-    await expect(login).toHaveAttribute('href', `/dang-nhap?returnTo=${encodeURIComponent(ORDER_PATH)}`);
-    await expect(refreshError(page).getByRole('button', { name: 'Thử lại' })).toHaveCount(0);
-    await expect(qrImages(page)).toHaveCount(2);
-
-    api.state.failWith = undefined;
-    // Qua cửa sổ gom 1 giây của lần nhắc trước.
-    await page.waitForTimeout(1_200);
-    await setVisibility(page, 'hidden');
-    await setVisibility(page, 'visible');
-    await expect(refreshError(page)).toHaveCount(0, { timeout: 3_000 });
   });
 
   test('khối trạng thái (event_cancelled), lần tải lại trả 500 → dòng "Chưa cập nhật được…" dưới khối; lần sau được → dòng ẩn', async ({

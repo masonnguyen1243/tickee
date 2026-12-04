@@ -1,13 +1,13 @@
-import { Body, Controller, Get, HttpCode, Inject, Logger, Post, Query, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Post, Req, Res } from '@nestjs/common';
 import { AllowAnonymous } from '@thallesp/nestjs-better-auth';
 import {
-  GoogleSignInError,
-  safeReturnTo,
-  SendOtpRequest,
-  VerifyOtpRequest,
+  ChangePasswordRequest,
+  PasswordResetConfirmRequest,
+  PasswordResetRequest,
+  SignInRequest,
+  type SignInResponse,
   type Me,
-  type SendOtpResponse,
-  type VerifyOtpResponse,
+  type PasswordResetResponse,
 } from '@tickee/contracts';
 import { fromNodeHeaders } from 'better-auth/node';
 import type { Response } from 'express';
@@ -15,82 +15,61 @@ import { clientIp, parseRequest } from '../../platform/http/index.js';
 import { ConsentExempt } from './consent.guard.js';
 import { forwardSetCookies } from './cookies.js';
 import { IdentityService } from './identity.service.js';
+import { PasswordService } from './password-reset.js';
 import type { RequestWithSession } from './session.guard.js';
-
-/**
- * Chỉ tên lớp lỗi và `code` (nếu có): `message` của lỗi DB/Better Auth có thể chứa tham số truy vấn (email, state).
- */
-function errorSummary(err: unknown): { errName: string; code?: string } {
-  if (typeof err !== 'object' || err === null) return { errName: typeof err };
-  const errName = (err as { constructor?: { name?: unknown } }).constructor?.name;
-  const own = (err as { code?: unknown }).code;
-  const body = (err as { body?: { code?: unknown } }).body?.code;
-  // DrizzleQueryError: SQLSTATE của pg nằm ở `cause.code` (message/params của lỗi không bao giờ được log).
-  const cause = (err as { cause?: { code?: unknown } }).cause?.code;
-  const code = [own, body, cause].find((c): c is string => typeof c === 'string');
-  return { errName: typeof errName === 'string' && errName !== '' ? errName : 'Object', ...(code ? { code } : {}) };
-}
 
 /** Endpoint Tài khoản của web, dưới `/v1/identity`. */
 @Controller('identity')
 export class IdentityController {
-  private readonly logger = new Logger('IdentityController');
+  constructor(
+    @Inject(IdentityService) private readonly identity: IdentityService,
+    @Inject(PasswordService) private readonly passwords: PasswordService,
+  ) {}
 
-  constructor(@Inject(IdentityService) private readonly identity: IdentityService) {}
-
-  /** Gửi mã OTP 6 số qua email. */
-  @Post('otp')
+  /** Đăng nhập bằng số điện thoại hoặc email và mật khẩu; đúng thì set cookie session. */
+  @Post('sign-in')
   @HttpCode(200)
   @AllowAnonymous()
-  sendOtp(@Body() body: unknown, @Req() req: RequestWithSession): Promise<SendOtpResponse> {
-    const { email } = parseRequest(SendOtpRequest, body);
-    return this.identity.sendSignInCode(email, clientIp(req));
-  }
-
-  /** Xác minh mã; đúng thì set cookie session. */
-  @Post('otp/verify')
-  @HttpCode(200)
-  @AllowAnonymous()
-  async verifyOtp(
+  async signIn(
     @Body() body: unknown,
     @Req() req: RequestWithSession,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<VerifyOtpResponse> {
-    const { email, otp } = parseRequest(VerifyOtpRequest, body);
-    const { consentRequired, headers } = await this.identity.signInWithCode(email, otp, fromNodeHeaders(req.headers));
+  ): Promise<SignInResponse> {
+    const { identifier, password } = parseRequest(SignInRequest, body);
+    const { consentRequired, headers } = await this.identity.signInWithPassword(
+      identifier,
+      password,
+      clientIp(req),
+      fromNodeHeaders(req.headers),
+    );
     forwardSetCookies(headers, res);
     return { consentRequired };
   }
 
-  /**
-   * Bắt đầu đăng nhập Google bằng điều hướng cả trang: đặt cookie state rồi 302 sang Google. `returnTo` sai → `/`.
-   * Miễn consent: người đã đăng nhập mà chưa đồng ý vẫn bắt đầu được (điều hướng, không phải lời gọi API).
-   * Không bao giờ trả JSON (không qua `ErrorFilter`): chạm giới hạn theo IP → 302 `/dang-nhap?error=rate_limited`,
-   * lỗi bất kỳ → 302 `/dang-nhap?error=start_failed`, cả hai giữ `returnTo`.
-   */
-  @Get('google')
+  /** Quên mật khẩu: gửi mã 6 số tới email (nếu có tài khoản); luôn trả cùng một phản hồi. */
+  @Post('password-reset')
+  @HttpCode(200)
   @AllowAnonymous()
-  @ConsentExempt()
-  async google(
-    @Query('returnTo') returnTo: unknown,
-    @Req() req: RequestWithSession,
-    @Res() res: Response,
-  ): Promise<void> {
-    const target = safeReturnTo(returnTo);
-    res.setHeader('cache-control', 'no-store');
-    try {
-      const start = await this.identity.startGoogleSignIn(target, clientIp(req), fromNodeHeaders(req.headers));
-      if (!start.ok) {
-        res.redirect(302, this.identity.googleSignInErrorUrl(start.error, target));
-        return;
-      }
-      forwardSetCookies(start.headers, res);
-      res.redirect(302, start.url);
-    } catch (err) {
-      this.logger.error(errorSummary(err), 'Không bắt đầu được đăng nhập Google');
-      if (res.headersSent) return;
-      res.redirect(302, this.identity.googleSignInErrorUrl(GoogleSignInError.START_FAILED, target));
-    }
+  requestPasswordReset(@Body() body: unknown, @Req() req: RequestWithSession): Promise<PasswordResetResponse> {
+    const { email } = parseRequest(PasswordResetRequest, body);
+    return this.passwords.request(email, clientIp(req));
+  }
+
+  /** Nhập mã và mật khẩu mới: đặt mật khẩu, hủy mọi session, không tự đăng nhập. */
+  @Post('password-reset/confirm')
+  @HttpCode(204)
+  @AllowAnonymous()
+  async confirmPasswordReset(@Body() body: unknown): Promise<void> {
+    const { email, code, newPassword } = parseRequest(PasswordResetConfirmRequest, body);
+    await this.passwords.confirm(email, code, newPassword);
+  }
+
+  /** Đổi mật khẩu khi đã đăng nhập; hủy các session khác. */
+  @Post('password')
+  @HttpCode(204)
+  async changePassword(@Body() body: unknown, @Req() req: RequestWithSession): Promise<void> {
+    const { currentPassword, newPassword } = parseRequest(ChangePasswordRequest, body);
+    await this.passwords.change(req.session!, currentPassword, newPassword);
   }
 
   @Get('me')

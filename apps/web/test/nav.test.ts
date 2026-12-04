@@ -72,7 +72,7 @@ describe('điều hướng cấp BTC (UX-DR34)', () => {
     [`/btc/${ORG}/token`, null],
     [`/btc/${ORG}/don-hangs`, null],
     [`/btc/${ORG}x`, null],
-    ['/tao-btc', null],
+    ['/btc', null],
   ])('mục đang chọn của %s là %s', (pathname, expected) => {
     expect(activeSection(ORG, pathname)).toBe(expected);
   });

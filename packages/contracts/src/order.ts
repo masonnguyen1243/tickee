@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { TicketSelection } from './checkout.js';
 import { EventDateTime } from './event.js';
 import { FormQuestion, FormQuestionKind } from './form.js';
+import { isInternalEmailAddress } from './organizer/organization.js';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Đơn và Giữ chỗ (FR-12, FR-13, Story 3.2, AD-2, AD-4, AD-31)
@@ -72,21 +73,9 @@ export const PAYMENT_LINK_ERRORS = Object.values(PaymentLinkError) as [PaymentLi
 export const paymentLinkErrorSchema = z.enum(PaymentLinkError);
 
 /**
- * API thử lại tạo link thanh toán cho cùng Đơn (`POST /v1/me/orders/:code/payment-link`, Story 3.4), tương đối với gốc
- * `/v1` như mọi đường dẫn web gọi qua `apiRequest`.
- */
-export const buyerOrderApiPath = (code: string): string => `/me/orders/${encodeURIComponent(code)}`;
-export const paymentLinkApiPath = (code: string): string => `${buyerOrderApiPath(code)}/payment-link`;
-/**
- * Luồng SSE của một Đơn (`GET /v1/me/orders/:code/live`, Story 3.7): cùng phiên và phép sở hữu với
- * `buyerOrderApiPath`; chỉ đẩy tín hiệu `{ type }` (`RealtimeStreamMessage`) khi Đơn đổi, web tự tải lại REST.
- */
-export const buyerOrderLiveApiPath = (code: string): string => `${buyerOrderApiPath(code)}/live`;
-
-/**
- * Đường API (sau `/v1`) của Đơn theo mã truy cập, không cần đăng nhập: `GET /v1/orders/:code?k=…` (cùng `BuyerOrderView`
- * với `buyerOrderApiPath`), `GET …/live` (SSE) và `POST …/payment-link`. Mã truy cập sai hoặc thiếu → `404
- * ORDER_NOT_FOUND` (không phân biệt với Đơn không có).
+ * Đường API (sau `/v1`) của Đơn theo mã truy cập, không cần đăng nhập: `GET /v1/orders/:code?k=…` (trả
+ * `BuyerOrderView`), `GET …/live` (SSE) và `POST …/payment-link`. Đây là đường duy nhất để đọc Đơn. Mã truy cập sai hoặc
+ * thiếu → `404 ORDER_NOT_FOUND` (không phân biệt với Đơn không có).
  */
 export const guestOrderApiPath = (code: string, accessToken: string): string =>
   `/orders/${encodeURIComponent(code)}?${ORDER_ACCESS_PARAM}=${encodeURIComponent(accessToken)}`;
@@ -107,7 +96,13 @@ export const BUYER_NAME_MAX = 100;
 export const BuyerName = z.string().trim().min(1).max(BUYER_NAME_MAX);
 
 /** Email Người mua nhập ở Checkout (chữ thường, bỏ khoảng trắng hai đầu): nơi nhận Vé và Mã QR vé. */
-export const BuyerEmail = z.string().trim().toLowerCase().pipe(z.email().max(254));
+export const BuyerEmail = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .pipe(z.email().max(254))
+  // Địa chỉ nội bộ của tài khoản không email không bao giờ là email Người mua (sẽ trùng dòng tài khoản đó).
+  .refine((email) => !isInternalEmailAddress(email), 'Email không hợp lệ.');
 
 /** Giới tính Người mua khai ở Checkout. */
 export const BuyerGender = {
@@ -446,8 +441,8 @@ export const BuyerOrderOrganizer = z.object({
 export type BuyerOrderOrganizer = z.infer<typeof BuyerOrderOrganizer>;
 
 /**
- * Đơn của chính Người mua (AD-17): `201`/`200` của `POST /v1/events/:slug/orders`, `GET /v1/me/orders/:code` và `200`
- * của `POST /v1/me/orders/:code/payment-link`. Mọi trường trừ `buyerStatus`, `expiresAt`, `serverNow`, `event`,
+ * Đơn của chính Người mua (AD-17): `201`/`200` của `POST /v1/events/:slug/orders`, `GET /v1/orders/:code?k=…` và `200`
+ * của `POST /v1/orders/:code/payment-link?k=…`. Mọi trường trừ `buyerStatus`, `expiresAt`, `serverNow`, `event`,
  * `payment`, `tickets` và `organizer` là bản chụp lúc đặt (BTC sửa giá, tên Hạng vé, chính sách hoàn vé hay form sau đó
  * không đổi gì ở đây).
  * - `buyerStatus`: `BuyerOrderStatus` theo giờ máy chủ lúc trả lời. Web nhận cả chuỗi lạ (máy chủ mới hơn bản web) để
@@ -552,7 +547,7 @@ export type OrderRateLimitedDetails = z.infer<typeof OrderRateLimitedDetails>;
 
 /**
  * Giới hạn tốc độ tạo Đơn, đếm trong Postgres (mọi lần thử tới được TX1, trừ lần trả lại Đơn cũ theo khóa; Story 3.4:
- * cộng mọi lần thử lại tạo link thanh toán cho Đơn đã có — `POST /v1/me/orders/:code/payment-link` hay gửi lại cùng khóa
+ * cộng mọi lần thử lại tạo link thanh toán cho Đơn đã có — `POST /v1/orders/:code/payment-link?k=…` hay gửi lại cùng khóa
  * khi Đơn chưa có link mà còn lượt). Theo tài
  * khoản là giới hạn chính; theo IP chỉ là lưới chặn cuối, nới rộng vì CGNAT của nhà mạng di động dồn nhiều Người mua vào
  * một IP (kịch bản NFR-3: 5.000 người tranh 300 vé, mỗi lần báo hết vé vẫn bị đếm).

@@ -1,33 +1,45 @@
-import { Body, Controller, Get, HttpCode, Inject, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Inject, Put, Req } from '@nestjs/common';
 import {
-  CreateOrganizationRequest,
   Permission,
-  type CreatedOrganization,
+  REAUTH_HEADER,
+  SetContactPhoneRequest,
   type Organization,
 } from '@tickee/contracts';
 import { Access, RequirePermission, type AccessContext } from '../../platform/access/index.js';
 import { parseRequest } from '../../platform/http/index.js';
+import { reauthProof, type SessionRequest } from '../identity/index.js';
 import { OrganizerService } from './organizer.service.js';
 
-/** Request đã qua `SessionGuard` (route không công khai nên luôn có `user`). */
-type AuthedRequest = { user: { id: string } };
-
-/** Endpoint BTC dưới `/v1/orgs`. Route dưới `/v1/orgs/:orgId` bắt buộc mang `@RequirePermission`. */
+/**
+ * Endpoint BTC dưới `/v1/orgs`. Route dưới `/v1/orgs/:orgId` bắt buộc mang `@RequirePermission`. Không có đường tạo BTC:
+ * BTC chỉ được tạo cùng tài khoản qua `POST /v1/identity/register` (`createOrganizationFor`).
+ */
 @Controller('orgs')
 export class OrganizationsController {
   constructor(@Inject(OrganizerService) private readonly organizer: OrganizerService) {}
-
-  /** Tạo BTC; người gọi thành Owner. */
-  @Post()
-  @HttpCode(201)
-  create(@Body() body: unknown, @Req() req: AuthedRequest): Promise<CreatedOrganization> {
-    const input = parseRequest(CreateOrganizationRequest, body);
-    return this.organizer.createOrganization(req.user.id, input);
-  }
 
   @Get(':orgId')
   @RequirePermission(Permission.ORG_READ)
   get(@Access() ctx: AccessContext): Promise<Organization> {
     return this.organizer.getOrganization(ctx);
+  }
+
+  /**
+   * Đổi SĐT liên hệ của BTC (Owner). Khi việc này đổi cả số ĐĂNG NHẬP của Owner (Owner chỉ có một BTC, số đổi thật) thì cần
+   * lần xác nhận lại trong header `REAUTH_HEADER` (thiếu → `REAUTH_REQUIRED`, như các route tài khoản nhận tiền).
+   */
+  @Put(':orgId/contact-phone')
+  @RequirePermission(Permission.PAYOUT_ACCOUNT_MANAGE)
+  setContactPhone(
+    @Access() ctx: AccessContext,
+    @Body() body: unknown,
+    @Headers(REAUTH_HEADER) reauthToken: string | undefined,
+    @Req() req: SessionRequest,
+  ): Promise<Organization> {
+    return this.organizer.setContactPhone(
+      ctx,
+      parseRequest(SetContactPhoneRequest, body),
+      reauthProof(req, reauthToken),
+    );
   }
 }

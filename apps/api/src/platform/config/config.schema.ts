@@ -87,6 +87,19 @@ const tingeeAndTickets = {
    */
   TINGEE_CREDENTIAL_KEYS: credentialKeys,
   /**
+   * Key Master Merchant của nền tảng (đợt 2): Client ID và Secret Token do Tingee cấp cho Tickee. Mọi lời gọi Tingee
+   * của luồng mới ký bằng cặp này kèm `merchantId` của BTC; webhook và IPN chung cũng ký bằng secret này. Bắt buộc (api
+   * và worker); `NODE_ENV=production` từ chối giá trị mẫu của `.env.example`. Secret không bao giờ log, không xuống
+   * trình duyệt, không nằm trong payload job.
+   */
+  TINGEE_MASTER_CLIENT_ID: z.string().trim().min(1),
+  TINGEE_MASTER_SECRET_TOKEN: z.string().trim().min(1),
+  /**
+   * `true` thì tạo cửa hàng (`shop/create-or-update`) cho BTC trước khi tạo phiên Bank Link và truyền `shopId`: dùng khi
+   * Tingee đòi `shopId` (chưa kiểm trên UAT). Mặc định tắt.
+   */
+  TINGEE_BANK_LINK_REQUIRES_SHOP: z.stringbool().default(false),
+  /**
    * Khóa HMAC-SHA256 ký Mã QR vé (AD-16, Story 3.3): cùng dạng `TINGEE_CREDENTIAL_KEYS` (`v<k>:<base64 của 32 byte>`,
    * nhiều khóa cách nhau bằng dấu phẩy, không trùng `k`). Ký Vé mới bằng khóa có `k` lớn nhất; Vé lưu `k` nên QR không
    * đổi khi xoay khóa, miễn khóa cũ còn trong danh sách. Khác khóa của `TINGEE_CREDENTIAL_KEYS`. Không bao giờ log.
@@ -237,8 +250,8 @@ const storage = {
 
 /**
  * Google Sheets (Story 6.4, FR-32, AD-23), chung cho vai api (bắt đầu OAuth, đổi `code` lấy refresh token rồi mã hóa) và
- * worker (giải mã refresh token, lấy access token, tạo và ghi Sheet). OAuth client riêng với đăng nhập Google (Story 1.4,
- * `GOOGLE_CLIENT_*`): có thể cùng giá trị với client đăng nhập (thêm redirect URI) hoặc client khác. Scope `drive.file`.
+ * worker (giải mã refresh token, lấy access token, tạo và ghi Sheet). OAuth client riêng của tích hợp này (đăng nhập chỉ còn email OTP, không dùng
+ * Google). Scope `drive.file`.
  * Ba URL Google mặc định là endpoint thật; test và stack e2e trỏ vào Google fake.
  */
 const googleSheets = {
@@ -303,12 +316,6 @@ const apiConfigFields = z.object({
   SMTP_URL: smtpUrl,
   /** Người gửi email, vd. `Tickee <no-reply@tickee.vn>`. */
   EMAIL_FROM: z.string().min(3),
-  /**
-   * OAuth client "Web application" của Google (đăng nhập Google, Story 1.4). Redirect URI đăng ký trên Google phải
-   * là `<API_PUBLIC_URL>/v1/auth/callback/google`. Test/CI dùng giá trị giả.
-   */
-  GOOGLE_CLIENT_ID: z.string().min(1),
-  GOOGLE_CLIENT_SECRET: z.string().min(1),
   ...tingeeAndTickets,
   ...googleSheets,
   ...storage,
@@ -526,6 +533,11 @@ export const migrateConfigSchema = z.object({
   APP_ROLE: z.literal('migrate'),
   ...common,
   MIGRATION_DATABASE_URL: postgresUrl,
+  /**
+   * Khóa gốc HMAC của bộ đếm đăng nhập (cùng giá trị với vai api). Tùy chọn: chỉ CLI `account:reset-password` đọc, để xóa
+   * khóa đăng nhập của tài khoản vừa đặt lại; không có thì CLI vẫn chạy và nhắc khóa tự hết sau 15 phút.
+   */
+  BETTER_AUTH_SECRET: z.string().min(32).optional(),
 });
 
 export const roleSchemas = {

@@ -100,6 +100,8 @@ export const CheckerListItem = z.object({
   id: z.uuid(),
   name: z.string().min(1).nullable(),
   email: z.string().nullable(),
+  /** Số điện thoại đăng nhập; hiện thay email khi CTV không có email. */
+  phone: z.string().nullable(),
   acceptedAt: EventDateTime,
   status: z.enum(CheckerStatus),
   revokedAt: EventDateTime.nullable(),

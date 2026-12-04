@@ -41,7 +41,7 @@ import { REALTIME_CHANNEL } from '../../src/platform/realtime/index.js';
 import { WorkerModule } from '../../src/worker.module.js';
 import { startGoogleFake, type GoogleFake } from '../google-fake/server.js';
 import { databaseUrl, TEST_WEB_ORIGIN, workerConfig } from '../helpers.js';
-import { createHarness, FakeEmailTransport, signUp, type Harness } from '../identity/harness.js';
+import { createHarness, FakeEmailTransport, signUp, type Harness, signUpPhoneOnly } from '../identity/harness.js';
 import { paidReadyOrg, rejectingTingee, resetOrderRateLimit, type Org, type User } from '../ordering/order-fixtures.js';
 import { sleep } from '../platform/sse-client.js';
 import {
@@ -422,6 +422,23 @@ describe('email mất quyền', () => {
     const [root] = (await emailJobsOf(left.connectionId)).roots;
     const payload = SheetsAuthRevokedEmailPayload.parse(root!.data);
     expect(await sendSheetsAuthRevokedEmail(notifier(), payload, outsider.userId)).toBe('skipped');
+  });
+
+  it('người nhận không email: job con skipped (kết thúc, không retry), không gửi gì', async () => {
+    const { connectionId } = await syncedThenRevoked();
+    const [root] = (await emailJobsOf(connectionId)).roots;
+    const payload = SheetsAuthRevokedEmailPayload.parse(root!.data);
+    const phoneOnly = await signUpPhoneOnly(h);
+    await h.db.orm.execute(
+      sql`INSERT INTO members (organization_id, user_id, role) VALUES (${org.orgId}, ${phoneOnly.userId}, ${Role.ADMIN})`,
+    );
+    try {
+      const before = h.email.sent.length;
+      expect(await sendSheetsAuthRevokedEmail(notifier(), payload, phoneOnly.userId)).toBe('skipped');
+      expect(h.email.sent.length).toBe(before);
+    } finally {
+      await h.db.orm.execute(sql`DELETE FROM members WHERE user_id = ${phoneOnly.userId}`);
+    }
   });
 
   it('SMTP lỗi → job con ném lỗi (pg-boss retry), lỗi chỉ có tên lớp, không chứa địa chỉ email; người khác vẫn nhận', async () => {

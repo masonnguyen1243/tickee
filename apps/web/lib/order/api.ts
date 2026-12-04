@@ -1,30 +1,37 @@
 import {
   BuyerOrderView,
-  buyerOrderApiPath,
-  buyerOrderLiveApiPath,
   CheckoutForm,
   ErrorCode,
   guestOrderApiPath,
   guestOrderLiveApiPath,
   guestPaymentLinkApiPath,
   IDEMPOTENCY_KEY_HEADER,
-  paymentLinkApiPath,
   SharedTicketView,
   sharedTicketApiPath,
   type CreateOrderRequest,
 } from '@tickee/contracts';
 
 import { apiRequest } from '@/lib/api/client';
+import { ApiError } from '@/lib/api/errors';
 
 import { hasErrorCode } from '@/lib/auth/api';
 
 import { forgetOrderAccess, orderAccessOf } from './access';
 
 /*
- * Checkout và Đơn của Người mua (Story 3.2), thử lại link thanh toán (Story 3.4): gọi từ trình duyệt (phiên ở origin
- * API), không bao giờ render ở server. Đơn có mã truy cập đã nhớ trên máy này (`lib/order/access.ts`: mua vé không đăng
- * nhập) đi đường `/v1/orders/:code?k=…`; không có thì đi đường của phiên đăng nhập `/v1/me/orders/:code`.
+ * Checkout và Đơn của Người mua (Story 3.2), thử lại link thanh toán (Story 3.4): gọi từ trình duyệt, không bao giờ
+ * render ở server. Người mua không đăng nhập (spec 6.8): Đơn chỉ đọc bằng mã truy cập đã nhớ trên máy này
+ * (`lib/order/access.ts`), qua `/v1/orders/:code?k=…`. Chưa có mã thì không gọi api: coi như không tìm thấy Đơn.
  */
+
+const orderNotFound = (): ApiError => new ApiError(ErrorCode.ORDER_NOT_FOUND, 'Không tìm thấy Đơn.', null, 404);
+
+/** Mã truy cập đã nhớ của Đơn; chưa có → lỗi `ORDER_NOT_FOUND` (Trang Đơn chỉ mở Đơn khi đã có mã). */
+function accessTokenOf(code: string): string {
+  const token = orderAccessOf(code);
+  if (!token) throw orderNotFound();
+  return token;
+}
 
 const eventPath = (slug: string) => `/events/${encodeURIComponent(slug)}`;
 
@@ -49,32 +56,32 @@ export function createOrder(slug: string, idempotencyKey: string, body: CreateOr
   });
 }
 
-export function fetchBuyerOrder(code: string, signal?: AbortSignal): Promise<BuyerOrderView> {
-  const token = orderAccessOf(code);
-  if (!token) return apiRequest(buyerOrderApiPath(code), { schema: BuyerOrderView, init: { signal } });
-  return apiRequest(guestOrderApiPath(code, token), {
-    schema: BuyerOrderView,
-    init: { signal, referrerPolicy: 'no-referrer' },
-  }).catch((error: unknown) => {
-    // Mã truy cập sai (link hỏng): không giữ lại, để lần mở sau của chủ Đơn đang đăng nhập đi đường phiên đăng nhập.
+export async function fetchBuyerOrder(code: string, signal?: AbortSignal): Promise<BuyerOrderView> {
+  const token = accessTokenOf(code);
+  try {
+    return await apiRequest(guestOrderApiPath(code, token), {
+      schema: BuyerOrderView,
+      init: { signal, referrerPolicy: 'no-referrer' },
+    });
+  } catch (error) {
+    // Mã truy cập sai (link hỏng): không giữ lại, lần mở sau không có mã nên hiện "mở bằng link trong email".
     if (hasErrorCode(error, ErrorCode.ORDER_NOT_FOUND)) forgetOrderAccess(code);
     throw error;
-  });
+  }
 }
 
-/** Đường SSE của Đơn: theo mã truy cập đã nhớ, không có thì theo phiên đăng nhập. */
-export function orderLivePath(code: string): string {
+/** Đường SSE của Đơn theo mã truy cập đã nhớ; chưa có mã thì `null` (không mở stream, không dựng `?k=` rỗng). */
+export function orderLivePath(code: string): string | null {
   const token = orderAccessOf(code);
-  return token ? guestOrderLiveApiPath(code, token) : buyerOrderLiveApiPath(code);
+  return token === null ? null : guestOrderLiveApiPath(code, token);
 }
 
 /**
- * `POST /v1/orders/:code/payment-link?k=…` (có mã truy cập) hoặc `POST /v1/me/orders/:code/payment-link`: thử tạo lại link thanh toán cho cùng Đơn (sau khi Tingee từ chối). Luôn trả
- * Đơn hiện tại; Đơn không đủ điều kiện thì máy chủ không gọi Tingee.
+ * `POST /v1/orders/:code/payment-link?k=…`: thử tạo lại link thanh toán cho cùng Đơn (sau khi nhà cung cấp thanh toán từ
+ * chối). Luôn trả Đơn hiện tại; Đơn không đủ điều kiện thì máy chủ không gọi nhà cung cấp.
  */
-export function retryPaymentLink(code: string): Promise<BuyerOrderView> {
-  const token = orderAccessOf(code);
-  return apiRequest(token ? guestPaymentLinkApiPath(code, token) : paymentLinkApiPath(code), {
+export async function retryPaymentLink(code: string): Promise<BuyerOrderView> {
+  return apiRequest(guestPaymentLinkApiPath(code, accessTokenOf(code)), {
     schema: BuyerOrderView,
     init: { method: 'POST' },
   });

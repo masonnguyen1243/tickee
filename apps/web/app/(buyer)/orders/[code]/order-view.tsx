@@ -4,7 +4,6 @@ import {
   BuyerOrderStatus,
   ErrorCode,
   eventPagePath,
-  orderPath,
   PaymentLinkError,
   type BuyerOrderView,
   type BuyerTicket,
@@ -21,7 +20,6 @@ import { Button } from '@/components/ui/button';
 import { isNetworkError } from '@/lib/api/errors';
 import { messageOf } from '@/lib/api/message-of';
 import { hasErrorCode } from '@/lib/auth/api';
-import { LOGIN_PATH, withReturnTo } from '@/lib/auth/return-to';
 import { priceLabel } from '@/lib/event/selection';
 import { buyerOrderQueryKey, fetchBuyerOrder, orderLivePath } from '@/lib/order/api';
 import {
@@ -172,37 +170,26 @@ const CANCELLED_STATUSES: readonly string[] = [
 
 /**
  * Dòng báo lần tải lại lỗi khi trang đã có dữ liệu (lỗi có phản hồi, không phải lỗi mạng: lỗi mạng có dòng mất kết nối
- * riêng). 401 → "Phiên đăng nhập đã hết hạn." + "Đăng nhập lại" (quay về Trang Đơn); lỗi khác → "Chưa cập nhật được
- * trạng thái Đơn." + "Thử lại". Spinner của "Thử lại" chỉ theo lần bấm nút này, không theo polling hay lần thử lại nền.
- * Trang vẫn giữ dữ liệu cũ; dòng tự ẩn khi lần tải sau thành công.
+ * riêng): "Chưa cập nhật được trạng thái Đơn." + "Thử lại". Spinner của "Thử lại" chỉ theo lần bấm nút này, không theo
+ * polling hay lần thử lại nền. Trang vẫn giữ dữ liệu cũ; dòng tự ẩn khi lần tải sau thành công.
  */
-function RefreshError({ code, error, onRetry }: { code: string; error: unknown; onRetry: () => Promise<unknown> }) {
+function RefreshError({ onRetry }: { onRetry: () => Promise<unknown> }) {
   const [retrying, setRetrying] = useState(false);
   const retry = () => {
     if (retrying) return;
     setRetrying(true);
     void onRetry().finally(() => setRetrying(false));
   };
-  const expired = hasErrorCode(error, ErrorCode.UNAUTHENTICATED);
   return (
     <div
       role="status"
       data-slot="order-refresh-error"
       className="flex flex-wrap items-center gap-x-2 text-meta text-muted-foreground"
     >
-      <span>{expired ? 'Phiên đăng nhập đã hết hạn.' : 'Chưa cập nhật được trạng thái Đơn.'}</span>
-      {expired ? (
-        <Link
-          href={withReturnTo(LOGIN_PATH, orderPath(code))}
-          className="inline-flex min-h-6 items-center text-foreground underline underline-offset-4"
-        >
-          Đăng nhập lại
-        </Link>
-      ) : (
-        <Button type="button" variant="link" size="sm" className="py-1" loading={retrying} onClick={retry}>
-          Thử lại
-        </Button>
-      )}
+      <span>Chưa cập nhật được trạng thái Đơn.</span>
+      <Button type="button" variant="link" size="sm" className="py-1" loading={retrying} onClick={retry}>
+        Thử lại
+      </Button>
     </div>
   );
 }
@@ -271,8 +258,7 @@ function useLongWait(waiting: boolean): boolean {
 }
 
 /**
- * Trang Đơn (Story 3.2–3.4, 3.7): Đơn lấy từ máy chủ (`GET /v1/orders/:code?k=…` khi có mã truy cập, không thì `GET
- * /v1/me/orders/:code`) và tự cập nhật qua `useLiveResource`
+ * Trang Đơn (Story 3.2–3.4, 3.7): Đơn lấy từ máy chủ (`GET /v1/orders/:code?k=…` bằng mã truy cập) và tự cập nhật qua `useLiveResource`
  * (SSE `…/live` + tải lại khi visible, có mạng lại; polling 2 giây khi chưa có SSE mà Đơn đang chờ tiền). Hiển thị theo
  * `buyerStatus`, không bao giờ theo tham số trên URL: chờ tiền → màn thanh toán (Story 3.4) rồi tóm tắt Đơn; `paid` →
  * Thành công với từng Vé (Sự kiện đã kết thúc: màn "Sự kiện đã kết thúc", không Vé); trạng thái khác → khối trạng
@@ -303,7 +289,7 @@ export function OrderView({ code }: { code: string }) {
       <EmptyState
         icon={SearchX}
         title="Không tìm thấy Đơn này."
-        description="Kiểm tra lại link, hoặc đăng nhập đúng tài khoản đã đặt Đơn."
+        description="Kiểm tra lại link trong email xác nhận."
       />
     );
   }
@@ -329,7 +315,7 @@ export function OrderView({ code }: { code: string }) {
   // Lần tải lại lỗi khi đã có dữ liệu (Story 7.1-b): một dòng ở mọi nhánh; lỗi mạng giữ dòng mất kết nối như cũ.
   const refreshError: ReactNode =
     order.isError && !offline && !isNetworkError(order.error) ? (
-      <RefreshError code={code} error={order.error} onRetry={() => order.refetch()} />
+      <RefreshError onRetry={() => order.refetch()} />
     ) : null;
   if (data.buyerStatus === BuyerOrderStatus.PAID) {
     return <OrderSuccess order={data} tickets={tickets} celebrate={celebrate} notice={refreshError} />;

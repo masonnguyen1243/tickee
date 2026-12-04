@@ -11,6 +11,7 @@ import {
   timeOrVenueChanged,
   toEventIso,
   type EventDetail,
+  type EventPayoutAccount,
   type EventDraftField,
   type EventList,
   type EventOrderLimitInput,
@@ -20,10 +21,11 @@ import type { PgBoss } from 'pg-boss';
 import type { z } from 'zod';
 import { orgScope, type AccessContext } from '../../platform/access/index.js';
 import { audit } from '../../platform/audit/index.js';
-import { DATABASE, uniqueViolation, type Database, type Tx } from '../../platform/db/index.js';
+import { DATABASE, uniqueViolation, type Database, type DbExecutor, type Tx } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
 import { BOSS } from '../../platform/jobs/index.js';
 import { OBJECT_STORAGE, type ObjectStorage } from '../../platform/storage/index.js';
+import { payoutAccountLabelOf } from '../organizer/index.js';
 import { enqueuePublicPageRevalidation, PublicPageQueues } from './public-page-jobs.js';
 import { organizationLocked } from './sale-rules.js';
 import { events } from './schema.js';
@@ -69,7 +71,12 @@ export const eventImageUrlOf = (images: EventImageUrls, imageKey: string | null)
  * `assertEventUnlocked` trong cùng transaction thì là `false`, đường đọc tự tra. Khóa Sự kiện chỉ trả lúc khóa (lý do chỉ
  * ở `notices`, người khóa không bao giờ ra bề mặt BTC).
  */
-export const detailOf = (row: EventRow, images: EventImageUrls, organizationLocked: boolean): EventDetail => ({
+export const detailOf = (
+  row: EventRow,
+  images: EventImageUrls,
+  organizationLocked: boolean,
+  payoutAccount: EventPayoutAccount | null,
+): EventDetail => ({
   id: row.id,
   organizationId: row.organizationId,
   slug: row.slug,
@@ -89,7 +96,27 @@ export const detailOf = (row: EventRow, images: EventImageUrls, organizationLock
   updatedAt: toEventIso(row.updatedAt),
   lock: row.lockedAt ? { lockedAt: toEventIso(row.lockedAt) } : null,
   organizationLocked,
+  payoutAccountId: row.payoutAccountId,
+  payoutAccount,
 });
+
+/**
+ * Nhãn tài khoản nhận tiền mà Sự kiện đã chọn; `null` khi chưa chọn, hoặc tài khoản đã chọn không còn liên kết hay không
+ * thuộc BTC của Sự kiện.
+ */
+export const payoutAccountOfEvent = (
+  db: DbExecutor,
+  row: Pick<EventRow, 'organizationId' | 'payoutAccountId'>,
+): Promise<EventPayoutAccount | null> =>
+  row.payoutAccountId === null
+    ? Promise.resolve(null)
+    : payoutAccountLabelOf(db, { organizationId: row.organizationId, payoutAccountId: row.payoutAccountId });
+
+/** `eventPayoutAccountIdOf`: id tài khoản nhận tiền đã chọn cho Sự kiện (giá trị lưu); không chọn hoặc không có Sự kiện → `null`. */
+export async function eventPayoutAccountIdOf(db: DbExecutor, eventId: string): Promise<string | null> {
+  const [row] = await db.select({ payoutAccountId: events.payoutAccountId }).from(events).where(eq(events.id, eventId));
+  return row?.payoutAccountId ?? null;
+}
 
 /**
  * Key ảnh phải do presign cấp cho chính BTC này: tiền tố `orgs/{ctx.organizationId}/events/` (dạng key đã kiểm ở
@@ -190,6 +217,47 @@ export async function applyEventEdit(
   return { before: current, after: updated, changedFields };
 }
 
+/** Kết quả của `setEventPayoutAccount`. */
+export interface EventPayoutAccountChange {
+  /** Tài khoản riêng trước lệnh (`null`: dùng tài khoản mặc định của BTC). */
+  previousAccountId: string | null;
+  /** `false`: giá trị đặt bằng giá trị đang lưu, không ghi gì. */
+  changed: boolean;
+  /** Dòng Sự kiện sau lệnh (đã khóa), để người gọi lấy tên và dựng `EventDetail`. */
+  event: EventRow;
+}
+
+/**
+ * Đặt (hoặc bỏ, `null`) tài khoản nhận tiền riêng của Sự kiện trong `tx` của người gọi (`flows/event-payout.flow.ts`).
+ * Người gọi đã kiểm `payoutAccountId` là tài khoản đang liên kết của BTC. Khóa dòng `FOR UPDATE` theo `orgScope`; id lạ,
+ * sai dạng hoặc của BTC khác → `404 EVENT_NOT_FOUND`. Sự kiện đã hủy vẫn đổi được (chỉ đổi nơi nhận tiền của Đơn mới,
+ * Đơn đã có link giữ nguyên). Giá trị bằng giá trị đang lưu → không ghi.
+ */
+export async function setEventPayoutAccount(
+  tx: Tx,
+  ctx: AccessContext,
+  eventId: string,
+  payoutAccountId: string | null,
+): Promise<EventPayoutAccountChange> {
+  if (!UUID.test(eventId)) throw notFound();
+  const [current] = await tx
+    .select()
+    .from(events)
+    .where(and(orgScope(ctx)(events), eq(events.id, eventId)))
+    .for('update');
+  if (!current) throw notFound();
+  if (current.payoutAccountId === payoutAccountId) {
+    return { previousAccountId: payoutAccountId, changed: false, event: current };
+  }
+  const [updated] = await tx
+    .update(events)
+    .set({ payoutAccountId })
+    .where(and(orgScope(ctx)(events), eq(events.id, current.id)))
+    .returning();
+  if (!updated) throw notFound();
+  return { previousAccountId: current.payoutAccountId, changed: true, event: updated };
+}
+
 @Injectable()
 export class EventService {
   constructor(
@@ -227,7 +295,7 @@ export class EventService {
           return created;
         });
         // Vừa qua `assertOrganizationUnlocked` trong cùng transaction.
-        return detailOf(row, this.storage, false);
+        return detailOf(row, this.storage, false, null);
       } catch (err) {
         if (attempt < SLUG_ATTEMPTS && uniqueViolation(err) === SLUG_KEY) continue;
         throw err;
@@ -247,6 +315,7 @@ export class EventService {
         endsAt: events.endsAt,
         effectiveEndAt: events.effectiveEndAt,
         imageKey: events.imageKey,
+        payoutAccountId: events.payoutAccountId,
       })
       .from(events)
       .where(orgScope(ctx)(events))
@@ -268,7 +337,7 @@ export class EventService {
       .from(events)
       .where(and(orgScope(ctx)(events), eq(events.id, eventId)));
     if (!row) throw notFound();
-    return detailOf(row, this.storage, await organizationLocked(this.db.orm, ctx));
+    return detailOf(row, this.storage, await organizationLocked(this.db.orm, ctx), await payoutAccountOfEvent(this.db.orm, row));
   }
 
   /**
@@ -308,6 +377,6 @@ export class EventService {
       return updated;
     });
     // Vừa qua `assertEventWritable` trong cùng transaction.
-    return detailOf(row, this.storage, false);
+    return detailOf(row, this.storage, false, await payoutAccountOfEvent(this.db.orm, row));
   }
 }

@@ -12,7 +12,7 @@ import {
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { TingeeCredential } from '../../src/modules/tingee/index.js';
-import { TEST_WEB_ORIGIN } from '../helpers.js';
+import { TEST_WEB_ORIGIN, TEST_MASTER } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import {
   eventOnSale,
@@ -63,7 +63,7 @@ let http: Awaited<ReturnType<typeof listen>>;
 const streams: SseClient[] = [];
 
 beforeAll(async () => {
-  fake = await startTingeeFake({ merchants: [{ ...MAIN, accounts: [account] }] });
+  fake = await startTingeeFake({ master: TEST_MASTER, merchants: [{ ...MAIN, accounts: [account] }] });
   h = await createHarness({ TINGEE_BASE_URL: fake.url });
   http = await listen(h.app);
 });
@@ -79,7 +79,7 @@ afterAll(async () => {
 
 /** BTC mới (Owner mới) bán được Vé có phí bằng `MAIN`, kèm `ipnKey`: mỗi ca một BTC để hàng không lẫn mục của ca khác. */
 async function freshOrg(name = 'CLB Bóng rổ Tân Bình'): Promise<Org & { ipnKey: string }> {
-  const org = await paidReadyOrg(h, { name, credential: MAIN, payout: PAYOUT });
+  const org = await paidReadyOrg(h, { name, credential: MAIN, payout: PAYOUT, fake });
   return { ...org, ipnKey: await ipnKeyOf(h, org.orgId) };
 }
 

@@ -51,6 +51,7 @@ type Checker = {
   id: string;
   name: string | null;
   email: string | null;
+  phone: string | null;
   acceptedAt: string;
   status: 'active' | 'revoked';
   revokedAt: string | null;
@@ -116,6 +117,8 @@ const eventOf = (state: State) => ({
   refundPolicy: 'Hoàn 100% trước 7 ngày.',
   imageKey: null,
   imageUrl: null,
+  payoutAccountId: null,
+  payoutAccount: null,
   maxTicketsPerOrder: 10,
   createdAt: '2026-11-03T03:00:00+07:00',
   updatedAt: '2026-11-03T03:00:00+07:00',
@@ -132,6 +135,7 @@ const BINH: Checker = {
   id: checkerId(1),
   name: 'Trần Thị Bình',
   email: 'binh@vidu.vn',
+  phone: '0901234567',
   acceptedAt: '2026-11-22T10:04:00+07:00',
   status: 'active',
   revokedAt: null,
@@ -141,6 +145,7 @@ const CUONG: Checker = {
   id: checkerId(2),
   name: null,
   email: 'cuong.le@vidu.vn',
+  phone: null,
   acceptedAt: '2026-11-22T11:30:00+07:00',
   status: 'revoked',
   revokedAt: '2026-11-23T08:00:00+07:00',
@@ -150,6 +155,7 @@ const GHOST: Checker = {
   id: checkerId(3),
   name: null,
   email: null,
+  phone: null,
   acceptedAt: '2026-11-23T09:15:00+07:00',
   status: 'active',
   revokedAt: null,
@@ -521,14 +527,14 @@ test('danh sách CTV: theo lúc nhận; tên + email, "Nhận lúc" giờ Việt
   ]);
 
   const binh = checkerRows(page).nth(0);
-  await expect(binh.locator('[data-slot="checker-email"]')).toHaveText('binh@vidu.vn');
+  await expect(binh.locator('[data-slot="checker-contact"]')).toHaveText('binh@vidu.vn');
   await expect(binh.locator('[data-slot="checker-accepted"]')).toHaveText('Nhận lúc 10:04 22/11/2026');
   await expect(binh.locator('[data-slot="status-badge"]')).toHaveText('Đang hoạt động');
   await expect(binh.locator('[data-slot="status-badge"]')).toHaveAttribute('data-tone', 'success');
   await expect(binh.getByRole('button', { name: 'Thu hồi' })).toHaveClass(/bg-destructive/);
 
   const cuong = checkerRows(page).nth(1);
-  await expect(cuong.locator('[data-slot="checker-email"]')).toHaveCount(0);
+  await expect(cuong.locator('[data-slot="checker-contact"]')).toHaveCount(0);
   await expect(cuong.locator('[data-slot="checker-accepted"]')).toHaveText('Nhận lúc 11:30 22/11/2026');
   await expect(cuong.locator('[data-slot="status-badge"]')).toHaveText('Đã thu hồi');
   await expect(cuong.locator('[data-slot="status-badge"]')).toHaveAttribute('data-tone', 'neutral');
@@ -536,8 +542,21 @@ test('danh sách CTV: theo lúc nhận; tên + email, "Nhận lúc" giờ Việt
   await expect(cuong.getByRole('button', { name: 'Khôi phục' })).toHaveClass(/bg-card/);
 
   const ghost = checkerRows(page).nth(2);
-  await expect(ghost.locator('[data-slot="checker-email"]')).toHaveCount(0);
+  await expect(ghost.locator('[data-slot="checker-contact"]')).toHaveCount(0);
   await expect(ghost.getByRole('button', { name: 'Thu hồi' })).toBeEnabled();
+});
+
+test('CTV không có email: tên ở dòng chính, số điện thoại ở dòng phụ; không tên thì số điện thoại là dòng chính', async ({
+  page,
+}) => {
+  const dung: Checker = { ...BINH, id: checkerId(4), name: 'Phạm Dũng', email: null, phone: '0912345678' };
+  const bare: Checker = { ...BINH, id: checkerId(5), name: null, email: null, phone: '0987654321' };
+  await openApi(page, { checkers: [dung, bare] });
+  await page.goto(checkinTab);
+  await expect(checkerRows(page).locator('[data-slot="checker-name"]')).toHaveText(['Phạm Dũng', '0987654321']);
+  await expect(checkerRows(page).nth(0).locator('[data-slot="checker-contact"]')).toHaveText('0912345678');
+  await expect(checkerRows(page).nth(1).locator('[data-slot="checker-contact"]')).toHaveCount(0);
+  await expect(checkerRows(page).nth(0).getByRole('button', { name: 'Thu hồi Phạm Dũng' })).toBeVisible();
 });
 
 test('chưa có CTV: "Chưa có CTV nào nhận lời mời."', async ({ page }) => {
@@ -728,7 +747,7 @@ test('320px: hàng CTV email dài không làm cuộn ngang, nút "Thu hồi" n�
   await openApi(page, { checkers: [long, CUONG] });
   await page.goto(checkinTab);
   const row = checkerRows(page).first();
-  await expect(row.locator('[data-slot="checker-email"]')).toHaveText(long.email!);
+  await expect(row.locator('[data-slot="checker-contact"]')).toHaveText(long.email!);
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
   ).toBeLessThanOrEqual(0);

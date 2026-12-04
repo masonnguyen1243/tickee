@@ -320,6 +320,7 @@ describe('CTV của Sự kiện: danh sách, thu hồi, khôi phục (Story 5.6)
     id: CHECKER,
     name: 'Trần Thị Bình',
     email: 'binh@vidu.vn',
+    phone: '0901234567',
     acceptedAt: '2026-11-22T10:04:00+07:00',
     status: 'active',
     revokedAt: null,
@@ -346,7 +347,7 @@ describe('CTV của Sự kiện: danh sách, thu hồi, khôi phục (Story 5.6)
     const revoked = { ...row, status: 'revoked', revokedAt: '2026-11-23T08:00:00+07:00' };
     expect(CheckerListItem.parse(revoked)).toEqual(revoked);
     expect(CheckerListItem.parse({ ...row, name: null }).name).toBeNull();
-    expect(CheckerListItem.parse({ ...row, name: null, email: null })).toMatchObject({ name: null, email: null });
+    expect(CheckerListItem.parse({ ...row, name: null, email: null, phone: null })).toMatchObject({ name: null, email: null, phone: null });
     for (const bad of [
       { ...row, id: 'abc' },
       { ...row, name: '' },

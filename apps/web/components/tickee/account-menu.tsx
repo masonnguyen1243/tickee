@@ -1,13 +1,11 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import {
-  CREATE_ORGANIZATION_PATH,
-  organizationDashboardPath,
-} from '@tickee/contracts';
-import { CircleUserRound, LayoutDashboard, LogOut, Plus } from 'lucide-react';
+import { organizationDashboardPath } from '@tickee/contracts';
+import { CircleUserRound, KeyRound, LayoutDashboard, LogOut } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -18,21 +16,25 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { fetchMe, ME_QUERY_KEY } from '@/lib/auth/api';
-import { LOGIN_PATH, withReturnTo } from '@/lib/auth/return-to';
+import { accountLabel, fetchMe, ME_QUERY_KEY } from '@/lib/auth/api';
+import { FORGOT_PASSWORD_PATH, LOGIN_PATH, REGISTER_PATH, withReturnTo } from '@/lib/auth/return-to';
 import { useSignOut } from '@/lib/auth/use-sign-out';
 import { fetchMemberships, MEMBERSHIPS_QUERY_KEY } from '@/lib/organizer/api';
 
+import { ChangePasswordDialog } from './change-password-dialog';
+
 /**
  * Menu tài khoản ở header. Chưa đăng nhập: link "Đăng nhập" (kèm `returnTo` là trang hiện tại).
- * Đã đăng nhập: email, lối vào dashboard ("Dashboard BTC" mở BTC đầu tiên, chưa
- * có BTC thì "Tạo BTC") và "Đăng xuất" (hủy session ở server, xóa cache, về trang chủ).
+ * Đã đăng nhập: tên gọi của tài khoản trên nút (email, không có thì số điện thoại), trong menu có tên, số điện thoại và email nếu có, lối vào dashboard ("Dashboard BTC" mở BTC
+ * đầu tiên; chưa thuộc BTC nào thì không có mục này), "Đổi mật khẩu" và "Đăng xuất" (hủy session ở server, xóa cache,
+ * về trang chủ).
  * Đặt trong `<Suspense>` vì dùng `useSearchParams`.
  */
 export function AccountMenu() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const me = useQuery({ queryKey: ME_QUERY_KEY, queryFn: ({ signal }) => fetchMe(signal) });
   // Chỉ hỏi khi đã đồng ý NĐ 13 (chưa đồng ý thì api trả CONSENT_REQUIRED và chuyển trang).
   const memberships = useQuery({
@@ -41,6 +43,7 @@ export function AccountMenu() {
     enabled: Boolean(me.data?.consentedAt),
   });
   const firstOrganization = memberships.data?.[0];
+  const name = me.data?.name.trim() ?? '';
 
   const logout = useSignOut(() => {
     router.replace('/');
@@ -50,7 +53,7 @@ export function AccountMenu() {
   if (me.isPending) return <span aria-hidden="true" className="block h-10 w-24" />;
 
   if (!me.data) {
-    if (pathname === LOGIN_PATH) return null;
+    if (pathname === LOGIN_PATH || pathname === REGISTER_PATH || pathname === FORGOT_PASSWORD_PATH) return null;
     const query = searchParams.toString();
     const here = `${pathname}${query ? `?${query}` : ''}`;
     return (
@@ -61,48 +64,61 @@ export function AccountMenu() {
   }
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        {/* Co lại được (email cắt bằng `truncate`) để header vừa 320px cùng nút chuyển giao diện. */}
-        <Button
-          variant="ghost"
-          size="sm"
-          className="max-w-[60vw] min-w-0 shrink font-medium [&>span]:min-w-0"
-          aria-label={`Tài khoản: ${me.data.email}`}
-        >
-          <CircleUserRound aria-hidden="true" />
-          <span className="truncate">{me.data.email}</span>
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuLabel className="break-all">{me.data.email}</DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        {firstOrganization ? (
-          <DropdownMenuItem asChild>
-            <Link href={organizationDashboardPath(firstOrganization.organizationId)}>
-              <LayoutDashboard aria-hidden="true" />
-              Dashboard BTC
-            </Link>
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          {/* Co lại được (email cắt bằng `truncate`) để header vừa 320px cùng nút chuyển giao diện. */}
+          <Button
+            variant="ghost"
+            size="sm"
+            className="max-w-[60vw] min-w-0 shrink font-medium [&>span]:min-w-0"
+            aria-label={`Tài khoản: ${accountLabel(me.data)}`}
+          >
+            <CircleUserRound aria-hidden="true" />
+            <span className="truncate">{accountLabel(me.data)}</span>
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuLabel data-slot="account-identity" className="flex flex-col gap-0.5 break-all">
+            {name ? <span data-slot="account-name">{name}</span> : null}
+            {me.data.phone ? (
+              <span data-slot="account-phone" className="font-normal text-muted-foreground">
+                {me.data.phone}
+              </span>
+            ) : null}
+            {me.data.email ? (
+              <span data-slot="account-email" className="font-normal text-muted-foreground">
+                {me.data.email}
+              </span>
+            ) : null}
+            {!name && !me.data.phone && !me.data.email ? accountLabel(me.data) : null}
+          </DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          {firstOrganization ? (
+            <DropdownMenuItem asChild>
+              <Link href={organizationDashboardPath(firstOrganization.organizationId)}>
+                <LayoutDashboard aria-hidden="true" />
+                Dashboard BTC
+              </Link>
+            </DropdownMenuItem>
+          ) : null}
+          <DropdownMenuItem onSelect={() => setChangePasswordOpen(true)}>
+            <KeyRound aria-hidden="true" />
+            Đổi mật khẩu
           </DropdownMenuItem>
-        ) : memberships.data ? (
-          <DropdownMenuItem asChild>
-            <Link href={CREATE_ORGANIZATION_PATH}>
-              <Plus aria-hidden="true" />
-              Tạo BTC
-            </Link>
+          <DropdownMenuItem
+            disabled={logout.isPending}
+            onSelect={(event) => {
+              event.preventDefault();
+              logout.mutate();
+            }}
+          >
+            <LogOut aria-hidden="true" />
+            Đăng xuất
           </DropdownMenuItem>
-        ) : null}
-        <DropdownMenuItem
-          disabled={logout.isPending}
-          onSelect={(event) => {
-            event.preventDefault();
-            logout.mutate();
-          }}
-        >
-          <LogOut aria-hidden="true" />
-          Đăng xuất
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <ChangePasswordDialog open={changePasswordOpen} onOpenChange={setChangePasswordOpen} />
+    </>
   );
 }

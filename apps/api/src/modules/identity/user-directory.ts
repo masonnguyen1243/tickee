@@ -1,11 +1,19 @@
 import { and, eq, inArray, ne } from 'drizzle-orm';
 import type { DbExecutor } from '../../platform/db/index.js';
+import { ErrorCode } from '@tickee/contracts';
+import { AppError } from '../../platform/http/index.js';
+import { isInternalEmail, realEmailOf } from './internal-email.js';
 import { users } from './schema.js';
 
-/** Email và tên hiển thị của một tài khoản (đọc cho mô-đun khác, vd. danh sách thành viên BTC). */
+/**
+ * Email, số điện thoại và tên hiển thị của một tài khoản (đọc cho mô-đun khác, vd. danh sách thành viên BTC).
+ * `email` là email THẬT: tài khoản đăng ký không email có `null` (không bao giờ là địa chỉ nội bộ), và nơi gửi thư bỏ qua
+ * người nhận như vậy.
+ */
 export interface UserContact {
-  email: string;
-  /** Rỗng với tài khoản đăng nhập OTP. */
+  email: string | null;
+  phone: string | null;
+  /** Có thể rỗng với tài khoản cũ đăng nhập bằng mã email. */
   name: string;
 }
 
@@ -19,19 +27,27 @@ export async function findUserIdByEmail(db: DbExecutor, email: string): Promise<
   return row?.id ?? null;
 }
 
+/** Id tài khoản có số điện thoại đăng nhập `phone` (đã chuẩn hóa như `ContactPhone`), hoặc `null`. */
+export async function findUserIdByPhone(db: DbExecutor, phone: string): Promise<string | null> {
+  const [row] = await db.select({ id: users.id }).from(users).where(eq(users.phone, phone));
+  return row?.id ?? null;
+}
+
 /**
  * Tài khoản Tickee của email `email` (đã chuẩn hóa chữ thường), tạo mới nếu chưa có (mua vé không đăng nhập: Đơn và Vé
  * gắn với tài khoản của email Người mua nhập, nên sau này đăng nhập bằng email đó là thấy Vé). Tài khoản tạo ở đây chưa
  * đồng ý NĐ 13 và không có session nào được cấp.
  *
- * `email_verified` đặt `true` dù chưa ai chứng minh sở hữu email: Tickee không có mật khẩu, mọi cách đăng nhập (mã OTP gửi
- * tới email, Google với email Google đã xác minh) tự chứng minh quyền sở hữu email ở chính lần đăng nhập, nên cờ này
- * không mở quyền gì cho người nhập email của người khác. Để `false` thì Better Auth coi là tài khoản "chưa chứng minh":
- * đăng nhập OTP lỗi 500 (nó chèn id không phải uuid vào `verifications`, vì Tickee dùng id do DB sinh) và Google từ chối
- * nối tài khoản. Hai request cùng email đua nhau: unique của
- * `users.email` giữ một dòng, bên thua đọc lại dòng đó.
+ * `email_verified` đặt `true` chỉ vì Better Auth muốn thế: dòng người mua không bao giờ đăng nhập (người mua không có
+ * phiên, spec 6.8), nên cờ này không có nghĩa gì với quyền truy cập và không chứng minh ai sở hữu email. Quyền đọc Đơn
+ * là mã truy cập `k` của Đơn; đăng ký bằng email của dòng này (`createAccount`) dùng lại dòng nhưng phiên mới không mở
+ * được Đơn hay Vé nào của nó. `signInEmail` của Better Auth không đòi email đã xác minh (không bật
+ * `requireEmailVerification`), nên giữ `true` cũng không chặn đường đăng nhập mật khẩu của dòng được nâng cấp. Hai request
+ * cùng email đua nhau: unique của `users.email` giữ một dòng, bên thua đọc lại dòng đó.
  */
 export async function findOrCreateUserByEmail(db: DbExecutor, email: string): Promise<string> {
+  // Địa chỉ nội bộ là của tài khoản không email; một Đơn mang nó sẽ gắn vào tài khoản đó. Chặn ở đây dù contracts đã chặn.
+  if (isInternalEmail(email)) throw new AppError(ErrorCode.VALIDATION_FAILED, 'Email không hợp lệ.');
   const existing = await findUserIdByEmail(db, email);
   if (existing) return existing;
   const [created] = await db
@@ -45,14 +61,14 @@ export async function findOrCreateUserByEmail(db: DbExecutor, email: string): Pr
   return raced;
 }
 
-/** Email và tên của các tài khoản theo id; id không tồn tại thì không có trong kết quả. */
+/** Email thật, số điện thoại và tên của các tài khoản theo id; id không tồn tại thì không có trong kết quả. */
 export async function userContacts(db: DbExecutor, ids: readonly string[]): Promise<Map<string, UserContact>> {
   if (ids.length === 0) return new Map();
   const rows = await db
-    .select({ id: users.id, email: users.email, name: users.name })
+    .select({ id: users.id, email: users.email, phone: users.phone, name: users.name })
     .from(users)
     .where(inArray(users.id, [...ids]));
-  return new Map(rows.map((r) => [r.id, { email: r.email, name: r.name }]));
+  return new Map(rows.map((r) => [r.id, { email: realEmailOf(r.email), phone: r.phone, name: r.name }]));
 }
 
 /**

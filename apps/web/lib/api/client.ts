@@ -11,7 +11,7 @@ export type ApiRequestOptions<S extends z.ZodType> = {
 
 /**
  * Gốc REST của api, đã gồm `/v1` (vd. `http://localhost:3001/v1`). Dùng cả để dựng `href` cho điều hướng cả trang
- * tới api (bắt đầu đăng nhập Google).
+ * tới api.
  */
 export function apiBaseUrl(): string {
   const base = process.env.NEXT_PUBLIC_API_BASE_URL;

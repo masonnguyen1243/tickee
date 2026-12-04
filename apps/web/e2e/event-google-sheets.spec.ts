@@ -71,6 +71,8 @@ const eventDetail = {
   refundPolicy: 'Không hoàn vé.',
   imageKey: null,
   imageUrl: null,
+  payoutAccountId: null,
+  payoutAccount: null,
   maxTicketsPerOrder: 10,
   createdAt: '2026-11-03T03:00:00+07:00',
   updatedAt: '2026-11-03T03:00:00+07:00',

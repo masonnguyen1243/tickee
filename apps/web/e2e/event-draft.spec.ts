@@ -36,6 +36,8 @@ type EventDetail = EventBody & {
   endedManuallyAt: null;
   imageKey: null;
   imageUrl: null;
+  payoutAccountId: null;
+  payoutAccount: null;
   maxTicketsPerOrder: number;
   createdAt: string;
   updatedAt: string;
@@ -52,12 +54,14 @@ const detail = (n: number, body: EventBody): EventDetail => ({
   endedManuallyAt: null,
   imageKey: null,
   imageUrl: null,
+  payoutAccountId: null,
+  payoutAccount: null,
   maxTicketsPerOrder: 10,
   createdAt: '2026-11-03T03:00:00+07:00',
   updatedAt: '2026-11-03T03:00:00+07:00',
 });
 
-const summary = ({ id, slug, name, status, startsAt, endsAt, effectiveEndAt, imageUrl }: EventDetail) => ({
+const summary = ({ id, slug, name, status, startsAt, endsAt, effectiveEndAt, imageUrl, payoutAccountId }: EventDetail) => ({
   id,
   slug,
   name,
@@ -66,6 +70,7 @@ const summary = ({ id, slug, name, status, startsAt, endsAt, effectiveEndAt, ima
   endsAt,
   effectiveEndAt,
   imageUrl,
+  payoutAccountId,
 });
 
 const trim = (v: unknown) => (typeof v === 'string' && v.trim() !== '' ? v.trim() : null);

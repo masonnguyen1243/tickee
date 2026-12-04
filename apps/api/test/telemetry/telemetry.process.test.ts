@@ -21,6 +21,7 @@ import {
   type Proc,
 } from '../process.js';
 import { ACCOUNTS_PATH, fakeAccount, startTingeeFake, type TingeeFake } from '../tingee-fake/server.js';
+import { createOrg } from '../organizer/org-fixtures.js';
 
 /*
  * Story 4.6-a, process test: `dist/main.js` thật cho vai api và worker, xuất OTLP/HTTP (JSON) tới receiver giả. Một
@@ -58,10 +59,10 @@ function apiEnv(port: number, tingeeBaseUrl = 'http://127.0.0.1:1'): Record<stri
     WEB_ORIGIN: c.WEB_ORIGIN,
     SMTP_URL: c.SMTP_URL,
     EMAIL_FROM: c.EMAIL_FROM,
-    GOOGLE_CLIENT_ID: c.GOOGLE_CLIENT_ID,
-    GOOGLE_CLIENT_SECRET: c.GOOGLE_CLIENT_SECRET,
     TINGEE_BASE_URL: tingeeBaseUrl,
     TINGEE_CREDENTIAL_KEYS: c.TINGEE_CREDENTIAL_KEYS,
+    TINGEE_MASTER_CLIENT_ID: c.TINGEE_MASTER_CLIENT_ID,
+    TINGEE_MASTER_SECRET_TOKEN: c.TINGEE_MASTER_SECRET_TOKEN,
     TICKET_QR_KEYS: c.TICKET_QR_KEYS,
     GOOGLE_SHEETS_CLIENT_ID: c.GOOGLE_SHEETS_CLIENT_ID,
     GOOGLE_SHEETS_CLIENT_SECRET: c.GOOGLE_SHEETS_CLIENT_SECRET,
@@ -88,6 +89,8 @@ function workerEnv(tingeeBaseUrl = 'http://127.0.0.1:1'): Record<string, string>
     REVALIDATE_SECRET: TEST_REVALIDATE_SECRET,
     TINGEE_BASE_URL: tingeeBaseUrl,
     TINGEE_CREDENTIAL_KEYS: c.TINGEE_CREDENTIAL_KEYS,
+    TINGEE_MASTER_CLIENT_ID: c.TINGEE_MASTER_CLIENT_ID,
+    TINGEE_MASTER_SECRET_TOKEN: c.TINGEE_MASTER_SECRET_TOKEN,
     TICKET_QR_KEYS: c.TICKET_QR_KEYS,
     GOOGLE_SHEETS_CLIENT_ID: c.GOOGLE_SHEETS_CLIENT_ID,
     GOOGLE_SHEETS_CLIENT_SECRET: c.GOOGLE_SHEETS_CLIENT_SECRET,
@@ -128,7 +131,7 @@ describe('OpenTelemetry bật: api và worker xuất trace + metrics (tiến tr�
     const owner = await signUp(h);
     ownerCookie = owner.cookie;
     ownerEmail = owner.email;
-    orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'CLB Quan sát' }).expect(201)).body
+    orgId = (await createOrg(h, owner, { name: 'CLB Quan sát' }))
       .id as string;
     await linkPayoutAccount({ h, owner, orgId }, MAIN_CREDENTIAL, {
       vaAccountNumber: String(account.vaAccountNumber),
@@ -370,7 +373,6 @@ describe('OpenTelemetry bật: api và worker xuất trace + metrics (tiến tr�
       OTLP_AUTH,
       betterAuthSecret: apiConfig().BETTER_AUTH_SECRET,
       databasePassword: new URL(apiConfig().DATABASE_URL).password,
-      googleClientSecret: apiConfig().GOOGLE_CLIENT_SECRET,
       revalidateSecret: TEST_REVALIDATE_SECRET,
       credentialKey: apiConfig().TINGEE_CREDENTIAL_KEYS.split(':')[1]!,
       ticketQrKey: apiConfig().TICKET_QR_KEYS.split(':')[1]!,

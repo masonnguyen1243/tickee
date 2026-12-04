@@ -5,6 +5,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { EVENT_SLUG_SUFFIX } from '../../src/modules/event/index.js';
 import { randomSlugSuffix } from '../../src/modules/event/event.service.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
+import { uniquePhone } from '../helpers.js';
+import { createOrg } from '../organizer/org-fixtures.js';
 
 /*
  * Story 2.7: Owner và Admin tạo, sửa, đọc Sự kiện nháp trên Postgres thật. Giờ nhận và trả ISO 8601 có offset +07:00;
@@ -44,8 +46,8 @@ beforeAll(async () => {
   owner = await signUp(h);
   admin = await signUp(h);
   ownerB = await signUp(h);
-  orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'CLB Chạy Bộ' }).expect(201)).body.id;
-  orgB = (await h.http.post('/v1/orgs').set('cookie', ownerB.cookie).send({ name: 'BTC B' }).expect(201)).body.id;
+  orgId = (await createOrg(h, owner, { name: 'CLB Chạy Bộ' })).id;
+  orgB = (await createOrg(h, ownerB, { name: 'BTC B' })).id;
   await h.db.orm.execute(
     sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,
   );
@@ -77,6 +79,40 @@ const issuePaths = (body: unknown) =>
   (ErrorResponse.parse(body).error.details as { issues: { path: string }[] }).issues.map((i) => i.path);
 
 describe('tạo Sự kiện nháp', () => {
+  it('Sự kiện mới: payoutAccountId null, payoutAccount null', async () => {
+    const event = await created();
+    expect(event).toMatchObject({ payoutAccountId: null, payoutAccount: null });
+    const list = EventList.parse((await h.http.get(`/v1/orgs/${orgId}/events`).set('cookie', owner.cookie).expect(200)).body);
+    expect(list.every((e) => e.payoutAccountId === null)).toBe(true);
+  });
+
+  it('Sự kiện trỏ tới tài khoản còn liên kết: trả nhãn; tài khoản đã hủy: payoutAccount null, payoutAccountId giữ nguyên', async () => {
+    const event = await created();
+    const cred = await h.db.orm.execute<{ id: string }>(sql`
+      INSERT INTO tingee_credentials (organization_id, client_id, secret_token_ciphertext, created_by)
+      VALUES (${orgId}, 'tg-client-payout', 'v1:AAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAA.AAAA', ${owner.userId})
+      RETURNING id`);
+    const account = await h.db.orm.execute<{ id: string }>(sql`
+      INSERT INTO payout_accounts
+        (organization_id, tingee_credential_id, va_account_number, bank_bin, bank_name, account_type, account_last4,
+         account_name, created_by, is_default)
+      VALUES (${orgId}, ${cred.rows[0]!.id}, '9600006232', '970418', 'BIDV', 'personal-account', '6232', 'CUONG',
+        ${owner.userId}, true)
+      RETURNING id`);
+    const accountId = account.rows[0]!.id;
+    await h.db.orm.execute(sql`UPDATE events SET payout_account_id = ${accountId} WHERE id = ${event.id}`);
+    const get = async () =>
+      EventDetail.parse((await h.http.get(`/v1/orgs/${orgId}/events/${event.id}`).set('cookie', owner.cookie).expect(200)).body);
+    expect(await get()).toMatchObject({
+      payoutAccountId: accountId,
+      payoutAccount: { id: accountId, bankName: 'BIDV', accountLast4: '6232', accountName: 'CUONG' },
+    });
+    await h.db.orm.execute(sql`UPDATE payout_accounts SET retired_at = now(), is_default = false WHERE id = ${accountId}`);
+    expect(await get()).toMatchObject({ payoutAccountId: accountId, payoutAccount: null });
+    const list = EventList.parse((await h.http.get(`/v1/orgs/${orgId}/events`).set('cookie', owner.cookie).expect(200)).body);
+    expect(list.find((e) => e.id === event.id)?.payoutAccountId).toBe(accountId);
+  });
+
   it('Admin tạo được: 201, draft, slug từ tên, giờ +07:00, không có chính sách hoàn vé; audit event.created', async () => {
     const event = await created();
     expect(event).toMatchObject({
@@ -294,6 +330,7 @@ describe('danh sách và cách ly', () => {
       endsAt: END,
       effectiveEndAt: '2026-11-16T23:59:59+07:00',
       imageUrl: null,
+      payoutAccountId: null,
     });
     const empty = await h.http.get(`/v1/orgs/${orgB}/events`).set('cookie', ownerB.cookie).expect(200);
     expect(empty.body).toEqual([]);

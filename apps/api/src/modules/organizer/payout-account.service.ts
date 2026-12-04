@@ -37,6 +37,7 @@ import {
 } from '../tingee/index.js';
 import type { DefaultPayoutChangeReason } from './payout-default-email.js';
 import { DefaultPayoutQueues, enqueueDefaultPayoutChanged } from './payout-default-jobs.js';
+import { MerchantProvisioner } from './merchant-provisioning.js';
 import { lockOrganization } from './organization-lock.js';
 import {
   PaymentServiceQueues,
@@ -75,7 +76,7 @@ const cred = tingeeCredentials;
 const pa = payoutAccounts;
 
 /** Unique index một phần "mỗi VA hiện hành tối đa một lần mỗi BTC". */
-const CURRENT_VA_KEY = 'payout_accounts_current_va_per_organization_key';
+export const CURRENT_VA_KEY = 'payout_accounts_current_va_per_organization_key';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** `ipnKey`: 128 bit ngẫu nhiên, base64url (AD-7). */
 const IPN_KEY_BYTES = 16;
@@ -122,7 +123,7 @@ const accountColumns = {
   isDefault: pa.isDefault,
   linkedAt: pa.linkedAt,
 };
-type AccountRow = Omit<PayoutAccount, 'linkedAt'> & { linkedAt: Date };
+type AccountRow = Omit<PayoutAccount, 'linkedAt' | 'blocked'> & { linkedAt: Date };
 
 const credentialSummary = (row: CredentialRow): TingeeCredentialSummary => ({
   id: row.id,
@@ -130,7 +131,11 @@ const credentialSummary = (row: CredentialRow): TingeeCredentialSummary => ({
   connectedAt: row.createdAt.toISOString(),
 });
 
-const accountDto = (row: AccountRow): PayoutAccount => ({ ...row, linkedAt: row.linkedAt.toISOString() });
+const accountDto = (row: AccountRow): PayoutAccount => ({
+  ...row,
+  blocked: isBlockedBankBin(row.bankBin),
+  linkedAt: row.linkedAt.toISOString(),
+});
 
 /** `linkedVas`: VA của các tài khoản nhận tiền hiện hành của BTC. */
 const optionOf = (account: TingeeAccount, linkedVas: ReadonlySet<string>): PayoutAccountOption => ({
@@ -153,7 +158,8 @@ const keyLocked = () =>
     'BTC đã liên kết tài khoản nhận tiền bằng key Tingee này. Đổi key Tingee là thao tác riêng.',
   );
 const alreadyLinked = () => new AppError(ErrorCode.PAYOUT_ACCOUNT_ALREADY_LINKED, 'Tài khoản này đã được liên kết.');
-const accountNotFound = () => new AppError(ErrorCode.NOT_FOUND, 'Không tìm thấy tài khoản nhận tiền này.');
+/** Id lạ, sai dạng, đã hủy liên kết hay của BTC khác: `404 NOT_FOUND` (cũng dùng cho tài khoản của Sự kiện). */
+export const accountNotFound = () => new AppError(ErrorCode.NOT_FOUND, 'Không tìm thấy tài khoản nhận tiền này.');
 const unavailable = () =>
   new AppError(
     ErrorCode.PAYOUT_ACCOUNT_UNAVAILABLE,
@@ -177,10 +183,20 @@ export class PayoutAccountService {
     @Inject(BOSS) private readonly boss: PgBoss,
     @Inject(DefaultPayoutQueues) private readonly defaultPayoutQueues: DefaultPayoutQueues,
     @Inject(PaymentServiceQueues) private readonly paymentServiceQueues: PaymentServiceQueues,
+    @Inject(MerchantProvisioner) private readonly provisioner: MerchantProvisioner,
   ) {}
 
-  /** Credential, các tài khoản nhận tiền hiện hành, URL IPN, link portal. Không gọi Tingee. */
-  overview(ctx: AccessContext): Promise<PayoutAccountOverview> {
+  /**
+   * Tổng quan: trạng thái merchant con, các tài khoản nhận tiền hiện hành, dịch vụ thanh toán. Thử mở merchant con của
+   * BTC trước (chờ tối đa vài giây; nhà cung cấp chậm hay lỗi thì trả `pending`, không bao giờ lỗi).
+   */
+  async overview(ctx: AccessContext): Promise<PayoutAccountOverview> {
+    await this.provisioner.ensureWithin(ctx.organizationId);
+    return this.overviewOf(this.db.orm, ctx);
+  }
+
+  /** Tổng quan hiện tại, không thử mở merchant (sau `sync`). */
+  current(ctx: AccessContext): Promise<PayoutAccountOverview> {
     return this.overviewOf(this.db.orm, ctx);
   }
 
@@ -621,10 +637,13 @@ export class PayoutAccountService {
         reason: organizations.paymentServiceReason,
         since: organizations.paymentServiceSince,
         checkedAt: organizations.paymentServiceCheckedAt,
+        merchantState: organizations.tingeeMerchantState,
+        phone: organizations.contactPhone,
       })
       .from(organizations)
       .where(orgScope(ctx)({ organizationId: organizations.id }));
     if (!org) throw notAMember();
+    const merchant = org.merchantState === 'none' ? (org.phone ? 'pending' : 'phone_required') : org.merchantState;
     const credential = await this.currentCredential(db, ctx);
     const accounts = await db
       .select(accountColumns)
@@ -632,8 +651,11 @@ export class PayoutAccountService {
       .where(and(orgScope(ctx)(pa), isNull(pa.retiredAt)))
       .orderBy(asc(pa.linkedAt), asc(pa.id));
     return {
-      credential: credential ? credentialSummary(credential) : null,
+      merchant,
       accounts: accounts.map(accountDto),
+      // Trạng thái dịch vụ cấp nền tảng chưa có (đợt sau): luôn `false`.
+      platformPaused: false,
+      credential: credential ? credentialSummary(credential) : null,
       canReplaceKey: !(await this.hasEverLinked(db, ctx)),
       ipnUrl: org.ipnKey ? tingeeIpnUrl(this.settings.apiPublicUrl, org.ipnKey) : null,
       tingeePortalUrl: this.settings.tingeePortalUrl,

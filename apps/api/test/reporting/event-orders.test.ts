@@ -1,3 +1,4 @@
+import { TEST_MASTER } from '../helpers.js';
 import { randomInt, randomUUID } from 'node:crypto';
 import {
   ErrorResponse,
@@ -69,9 +70,9 @@ let org: Org;
 let ipnKey: string;
 
 beforeAll(async () => {
-  fake = await startTingeeFake({ merchants: [{ ...MAIN, accounts: [account] }] });
+  fake = await startTingeeFake({ master: TEST_MASTER, merchants: [{ ...MAIN, accounts: [account] }] });
   h = await createHarness({ TINGEE_BASE_URL: fake.url });
-  org = await paidReadyOrg(h, { name: 'CLB Bơi lội Hồ Tây', credential: MAIN, payout: PAYOUT });
+  org = await paidReadyOrg(h, { name: 'CLB Bơi lội Hồ Tây', credential: MAIN, payout: PAYOUT, fake });
   ipnKey = await ipnKeyOf(h, org.orgId);
 });
 beforeEach(async () => {
@@ -708,7 +709,7 @@ describe('quyền và phạm vi', () => {
     const y = await saleEvent();
     const inX = await place(x);
     const inY = await place(y);
-    const otherOrg = await paidReadyOrg(h, { name: 'BTC khác', credential: MAIN, payout: PAYOUT });
+    const otherOrg = await paidReadyOrg(h, { name: 'BTC khác', credential: MAIN, payout: PAYOUT, fake });
     const foreign = await eventOnSale(otherOrg, [{ name: 'Vé mời', price: 0, capacity: 5 }]);
     const foreignBuyer = await signUp(h);
     const foreignRes = await postOrder(

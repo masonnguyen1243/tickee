@@ -41,9 +41,10 @@ import { BOSS } from '../../src/platform/jobs/index.js';
 import { REALTIME_CHANNEL } from '../../src/platform/realtime/index.js';
 import { WorkerModule } from '../../src/worker.module.js';
 import { apiConfig, databaseUrl, TEST_WEB_ORIGIN, workerConfig } from '../helpers.js';
-import { createHarness, FakeEmailTransport, signUp, type Harness } from '../identity/harness.js';
+import { createHarness, FakeEmailTransport, signUp, type Harness, signUpPhoneOnly } from '../identity/harness.js';
 import { linkPayoutAccount, resetPaymentService, type Org, type User } from '../ordering/order-fixtures.js';
 import { fakeAccount, startTingeeFake, TOKEN_BALANCE_PATH, type TingeeFake } from '../tingee-fake/server.js';
+import { createOrg } from './org-fixtures.js';
 
 /*
  * Story 4.5-b: cảnh báo Token trên Postgres thật và Tingee fake (server HTTP thật, hợp đồng tạm `TOKEN_BALANCE_PATH`).
@@ -162,7 +163,7 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
  */
 async function newOrg(credential: TingeeCredential | null = MAIN, name = 'CLB Bơi lội'): Promise<TestOrg> {
   const owner = await signUp(h);
-  const orgId = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name }).expect(201)).body.id as string;
+  const orgId = (await createOrg(h, owner, { name })).id as string;
   created.push(orgId);
   const org = { h, owner, orgId };
   if (credential) await linkPayoutAccount(org, credential, payout);
@@ -699,6 +700,22 @@ describe('email cảnh báo Token', () => {
     await setThreshold(org, null);
     expect(await sendTokenAlertEmail(notifierFor(email), second)).toBe('skipped');
     expect(email.sent).toHaveLength(1);
+  });
+
+  it('Owner không email: job con skipped (kết thúc, không retry), không gửi gì', async () => {
+    const org = await newOrg();
+    await setThreshold(org, 500);
+    setAvailable(300);
+    await overviewOf(org, org.owner.cookie);
+    const [job] = await emailJobsOf(org.orgId);
+    const payload = TokenAlertEmailPayload.parse(job!.data);
+    const phoneOnly = await signUpPhoneOnly(h);
+    await h.db.orm.execute(
+      sql`UPDATE members SET user_id = ${phoneOnly.userId} WHERE organization_id = ${org.orgId} AND role = 'owner'`,
+    );
+    const email = new FakeEmailTransport();
+    expect(await sendTokenAlertEmail(notifierFor(email), payload)).toBe('skipped');
+    expect(email.sent).toEqual([]);
   });
 
   it('cấu hình queue: có retry (backoff) và dead-letter', async () => {

@@ -37,6 +37,8 @@ const eventSummary = (id: string, name: string) => ({
   endsAt: '2099-11-16T17:00:00+07:00',
   effectiveEndAt: '2099-11-16T23:59:59+07:00',
   imageUrl: null,
+  payoutAccountId: null,
+  payoutAccount: null,
 });
 
 type Row = {

@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { boolean, index, integer, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { createdAt, id, timestamptz } from '../../platform/db/index.js';
 
@@ -9,24 +10,34 @@ import { createdAt, id, timestamptz } from '../../platform/db/index.js';
 
 const updatedAt = () => timestamptz('updated_at').notNull().defaultNow();
 
-export const users = pgTable('users', {
-  id: id(),
-  /** Để rỗng với đăng nhập OTP; Story 1.4 lấy từ Google. */
-  name: text('name').notNull().default(''),
-  email: text('email').notNull().unique(),
-  emailVerified: boolean('email_verified').notNull().default(false),
-  image: text('image'),
-  /** Thời điểm đồng ý xử lý dữ liệu cá nhân (NĐ 13/2023); `null` = chưa đồng ý. */
-  consentedAt: timestamptz('consented_at'),
-  /**
-   * Cờ Quản trị Tingee (AD-26). Chỉ CLI `admin:grant`/`admin:revoke` (role `tickee_migrator`) đổi. DB chặn UPDATE cột
-   * này từ `tickee_app` (`UPDATE_PROTECTED_COLUMNS`); INSERT thì DB không chặn, chỉ dựa vào việc Better Auth không khai
-   * báo trường nên không nhận từ input (user mới luôn mang mặc định `false`).
-   */
-  platformAdmin: boolean('platform_admin').notNull().default(false),
-  createdAt: createdAt(),
-  updatedAt: updatedAt(),
-});
+export const users = pgTable(
+  'users',
+  {
+    id: id(),
+    /** Để rỗng với đăng nhập OTP (trước đây có thể lấy từ Google). */
+    name: text('name').notNull().default(''),
+    /**
+     * Email đăng nhập. Tài khoản không nhập email mang địa chỉ nội bộ `@no-email.tickee.invalid` (`internal-email.ts`):
+     * chỉ `realEmailOf` được dịch nó thành `null`, địa chỉ này không ra khỏi `identity`.
+     */
+    email: text('email').notNull().unique(),
+    /** Số điện thoại đăng nhập, chuẩn hóa như `ContactPhone` (10 số, bắt đầu `0`); duy nhất khi khác `null`. */
+    phone: text('phone'),
+    emailVerified: boolean('email_verified').notNull().default(false),
+    image: text('image'),
+    /** Thời điểm đồng ý xử lý dữ liệu cá nhân (NĐ 13/2023); `null` = chưa đồng ý. */
+    consentedAt: timestamptz('consented_at'),
+    /**
+     * Cờ Quản trị Tingee (AD-26). Chỉ CLI `admin:grant`/`admin:revoke` (role `tickee_migrator`) đổi. DB chặn UPDATE cột
+     * này từ `tickee_app` (`UPDATE_PROTECTED_COLUMNS`); INSERT thì DB không chặn, chỉ dựa vào việc Better Auth không khai
+     * báo trường nên không nhận từ input (user mới luôn mang mặc định `false`).
+     */
+    platformAdmin: boolean('platform_admin').notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex('users_phone_key').on(t.phone).where(sql`${t.phone} IS NOT NULL`)],
+);
 
 export const sessions = pgTable(
   'sessions',
@@ -60,7 +71,7 @@ export const accounts = pgTable(
     accessTokenExpiresAt: timestamptz('access_token_expires_at'),
     refreshTokenExpiresAt: timestamptz('refresh_token_expires_at'),
     scope: text('scope'),
-    /** Better Auth bắt buộc có cột này trong schema; Tickee không bật đăng nhập mật khẩu nên luôn `null`. */
+    /** Hash mật khẩu (hàm băm của Better Auth) ở dòng `provider_id = 'credential'`; `null` ở các dòng khác. */
     password: text('password'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -76,13 +87,13 @@ export const verifications = pgTable(
   {
     id: id(),
     identifier: text('identifier').notNull(),
-    /** OTP: `"<hash SHA-256 của mã>:<số lần nhập sai>"`. */
+    /** Giá trị Better Auth lưu (đăng nhập bằng mã email đã gỡ; bảng giữ nguyên, không còn ai ghi). */
     value: text('value').notNull(),
     expiresAt: timestamptz('expires_at').notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  // Unique: khi gửi mã mới (rotate), plugin emailOTP chỉ xóa mã cũ khi insert bị lỗi trùng.
+  // Unique theo `identifier` (giữ nguyên từ thời đăng nhập bằng mã email).
   (t) => [uniqueIndex('verifications_identifier_key').on(t.identifier)],
 );
 
@@ -116,8 +127,51 @@ export const otpVerifyFailures = pgTable(
 );
 
 /**
- * Lần bắt đầu đăng nhập Google (`GET /v1/identity/google`) để giới hạn theo IP: mỗi lần ghi một dòng
- * `verifications` (state OAuth). Chỉ lưu HMAC của IP.
+ * Lần đăng nhập bằng mật khẩu (mỗi dòng là một lượt thử còn trong cửa sổ 15 phút; đăng nhập đúng thì xóa các dòng của
+ * `identifier` đó). Quá `SIGN_IN_*_LIMIT` lượt thì `identifier` hoặc IP bị khóa. Chỉ lưu HMAC, không lưu số điện thoại,
+ * email hay IP dạng rõ.
+ */
+export const signInAttempts = pgTable(
+  'sign_in_attempts',
+  {
+    id: id(),
+    identifierHmac: text('identifier_hmac').notNull(),
+    ipHmac: text('ip_hmac').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('sign_in_attempts_identifier_hmac_created_at_idx').on(t.identifierHmac, t.createdAt),
+    index('sign_in_attempts_ip_hmac_created_at_idx').on(t.ipHmac, t.createdAt),
+  ],
+);
+
+/**
+ * Khóa đăng nhập đang có hiệu lực: một dòng cho mỗi `identifier` (HMAC của `identifier:<khóa>`) hoặc IP (HMAC của
+ * `ip:<ip>`) đã chạm ngưỡng, `locked_until` là thời điểm được thử lại. Ghi dưới khóa advisory của bộ đếm; KHÔNG viết lại
+ * `created_at` của `sign_in_attempts` (hai lượt UPDATE chéo từng gây deadlock). Chỉ lưu HMAC.
+ */
+export const signInLocks = pgTable('sign_in_locks', {
+  keyHmac: text('key_hmac').primaryKey(),
+  lockedUntil: timestamptz('locked_until').notNull(),
+});
+
+/**
+ * Lần đăng ký thành công theo IP (`POST /v1/identity/register`): quá `REGISTER_LIMITS.perIp` lần trong `windowSeconds` thì
+ * IP đó bị chặn đăng ký. Chỉ lưu HMAC của IP; dòng được nhả (xóa) khi đăng ký bị từ chối vì trùng.
+ */
+export const registerAttempts = pgTable(
+  'register_attempts',
+  {
+    id: id(),
+    ipHmac: text('ip_hmac').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('register_attempts_ip_hmac_created_at_idx').on(t.ipHmac, t.createdAt)],
+);
+
+/**
+ * Dữ liệu cũ của đăng nhập Google (đã bỏ): lần bắt đầu giới hạn theo IP, chỉ lưu HMAC của IP. Không còn ghi; giữ bảng
+ * để không phải migration, `IdentityJanitor` vẫn dọn dòng còn sót.
  */
 export const googleStartEvents = pgTable(
   'google_start_events',
@@ -130,6 +184,8 @@ export const googleStartEvents = pgTable(
 );
 
 /**
+ * ĐÃ NGỪNG DÙNG từ khi xác nhận lại bằng mật khẩu: không còn code nào ghi vào bảng này (giữ định nghĩa để drizzle-kit
+ * không sinh migration xóa bảng; janitor vẫn dọn dòng còn sót).
  * Mã xác nhận lại qua email (Story 2.13): mỗi user tối đa một mã đang chờ (gửi mã mới thì thay mã cũ), hết hạn sau `REAUTH_TTL_SECONDS`, tối đa `OTP_MAX_ATTEMPTS` lần nhập sai. Chỉ lưu HMAC của mã (gắn với user);
  * dùng đúng thì xóa dòng.
  */
@@ -141,6 +197,37 @@ export const reauthCodes = pgTable('reauth_codes', {
   attempts: integer('attempts').notNull().default(0),
   expiresAt: timestamptz('expires_at').notNull(),
 });
+
+/**
+ * Mã đặt lại mật khẩu (spec 6.5): mỗi email tối đa một mã đang chờ (xin mã mới thì thay mã cũ), hết hạn sau
+ * `PASSWORD_RESET_TTL_SECONDS`, tối đa `OTP_MAX_ATTEMPTS` lần nhập sai. Khóa theo HMAC của email (không lưu email thô);
+ * `code_hash` là HMAC của mã gắn với email, không bao giờ lưu mã. Email KHÔNG có tài khoản đặt lại được (không có tài
+ * khoản, dòng người mua) vẫn có một dòng "mồi" (`user_id` NULL, `code_hash` ngẫu nhiên không ai biết, không gửi thư) để
+ * bước xác nhận trả lỗi y hệt email thật, nên không dùng làm công cụ dò email nào có tài khoản. Dùng đúng thì xóa dòng.
+ */
+export const passwordResetCodes = pgTable('password_reset_codes', {
+  emailHmac: text('email_hmac').primaryKey(),
+  userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
+  codeHash: text('code_hash').notNull(),
+  attempts: integer('attempts').notNull().default(0),
+  expiresAt: timestamptz('expires_at').notNull(),
+});
+
+/**
+ * Lượt nhập mật khẩu ở bước xác nhận lại hoặc đổi mật khẩu (mỗi dòng một lượt còn trong cửa sổ 15 phút; đúng thì xóa các
+ * dòng của user). Quá `REAUTH_MAX_FAILURES` lượt thì tài khoản bị khóa tới khi lượt cũ nhất rời cửa sổ.
+ */
+export const reauthAttempts = pgTable(
+  'reauth_attempts',
+  {
+    id: id(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+  },
+  (t) => [index('reauth_attempts_user_id_created_at_idx').on(t.userId, t.createdAt)],
+);
 
 /**
  * Lần xác nhận lại đã cấp (Story 2.13): gắn user và session, hết hạn sau `REAUTH_TTL_SECONDS`, dùng một lần

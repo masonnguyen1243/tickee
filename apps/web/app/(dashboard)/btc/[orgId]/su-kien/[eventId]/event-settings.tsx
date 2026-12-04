@@ -16,6 +16,7 @@ import { toast } from 'sonner';
 
 import { ConfirmDialog } from '@/components/tickee/confirm-dialog';
 import { EventImagePicker } from '@/components/tickee/event-image-picker';
+import { useCurrentOrganization } from '@/components/tickee/current-organization';
 import { StatusBanner } from '@/components/tickee/status-banner';
 import { Button } from '@/components/ui/button';
 import { handledElsewhere } from '@/lib/api/handled-elsewhere';
@@ -46,6 +47,7 @@ import {
 import { EVENT_STATUS_STALE_MESSAGE, isEventEnded } from '../event-status';
 import { ActionWithReason } from './action-with-reason';
 import { CancelEventSection } from './cancel-event-section';
+import { EventPayoutAccount } from './event-payout-account';
 import { GoogleSheetsSection } from './google-sheets-section';
 import { useEventSaved } from './use-event-saved';
 
@@ -513,6 +515,7 @@ export function EventSettings({ orgId, event }: { orgId: string; event: EventDet
   const statusTitleId = useId();
   const cancellable = event.status === 'published' || event.status === 'hidden';
   const freeze = eventFreezeOf(event);
+  const { role } = useCurrentOrganization();
   return (
     <div className="flex min-w-0 flex-col gap-section" data-slot="event-settings">
       {/*
@@ -520,6 +523,7 @@ export function EventSettings({ orgId, event }: { orgId: string; event: EventDet
        * khóa, thì nạp lại giá trị server vào form (không giữ chỉnh sửa chưa lưu được).
        */}
       <InfoForm key={freeze ?? 'editable'} orgId={orgId} event={event} />
+      <EventPayoutAccount orgId={orgId} event={event} role={role} />
       <StatusActions orgId={orgId} event={event} titleId={statusTitleId} />
       <GoogleSheetsSection orgId={orgId} eventId={event.id} />
       {cancellable ? (

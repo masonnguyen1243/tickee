@@ -45,22 +45,28 @@ import { OBJECT_STORAGE, type ObjectStorage } from '../../src/platform/storage/i
 import { WorkerModule } from '../../src/worker.module.js';
 import { TICKET_QR_KEYS, type TicketQrKeys } from '../../src/modules/ticketing/qr.js';
 import { shareTokenOf } from '../../src/modules/ticketing/share-token.js';
-import { databaseUrl, TEST_WEB_ORIGIN, workerConfig } from '../helpers.js';
+import { databaseUrl, TEST_WEB_ORIGIN, uniquePhone, workerConfig, TEST_MASTER } from '../helpers.js';
+
+// BTC của fixture đã `ready`: SĐT liên hệ phải duy nhất giữa các BTC `ready`.
+const ORG_PHONE = uniquePhone();
 import { createHarness, FakeEmailTransport, signUp, type Harness } from '../identity/harness.js';
 import {
   eventOnSale,
   eventsPath,
+  getOrder,
   inventory,
   ipnKeyOf,
+  liveOrderPath,
   orderBody,
+  type Org,
   paidReadyOrg,
   parseOrder,
+  type PayoutSpec,
   postOrder,
   resetOrderRateLimit,
-  type Org,
-  type PayoutSpec,
   type SaleEvent,
   type User,
+  viewOrder,
 } from '../ordering/order-fixtures.js';
 import { orderState, postIpn } from '../payment/ipn-fixtures.js';
 import { listen, openSse, sleep, type SseClient } from '../platform/sse-client.js';
@@ -110,12 +116,12 @@ const signals: Record<string, unknown>[] = [];
 const streams: SseClient[] = [];
 
 beforeAll(async () => {
-  fake = await startTingeeFake({ merchants: [{ ...MAIN, accounts: [account] }] });
+  fake = await startTingeeFake({ master: TEST_MASTER, merchants: [{ ...MAIN, accounts: [account] }] });
   h = await createHarness({ TINGEE_BASE_URL: fake.url });
-  org = await paidReadyOrg(h, { name: ORG_NAME, credential: MAIN, payout: PAYOUT });
+  org = await paidReadyOrg(h, { name: ORG_NAME, credential: MAIN, payout: PAYOUT, fake });
   await h.db.pool.query(
-    "UPDATE organizations SET contact_phone = '0912345678', contact_email = 'btc@vidu.vn' WHERE id = $1",
-    [org.orgId],
+    "UPDATE organizations SET contact_phone = $2, contact_email = 'btc@vidu.vn' WHERE id = $1",
+    [org.orgId, ORG_PHONE],
   );
   ipnKey = await ipnKeyOf(h, org.orgId);
   boss = h.app.get<PgBoss>(BOSS);
@@ -198,7 +204,8 @@ async function act(itemId: string, action: ReviewAction): Promise<void> {
 
 /** Vé của Đơn đã `paid` qua Trang Đơn (kèm Mã QR vé). */
 async function ticketsOf(placed: Placed): Promise<BuyerTicket[]> {
-  const res = await h.http.get(`/v1/me/orders/${placed.code}`).set('cookie', placed.buyer.cookie).expect(200);
+  const res = await getOrder(h, placed.code);
+    expect(res.status, res.text).toBe(200);
   return parseOrder(res.body).tickets;
 }
 
@@ -358,7 +365,7 @@ async function cancelError(eventId: string, status: number) {
 }
 
 const view = async (placed: Pick<Placed, 'code' | 'buyer'>) =>
-  parseOrder((await h.http.get(`/v1/me/orders/${placed.code}`).set('cookie', placed.buyer.cookie).expect(200)).body);
+  (await viewOrder(h, placed.code));
 
 async function previewOf(eventId: string, cookie = org.owner.cookie): Promise<EventCancelPreview> {
   const res = await h.http.get(`/v1/orgs/${org.orgId}/events/${eventId}/cancel-preview`).set('cookie', cookie);
@@ -398,7 +405,7 @@ describe('POST …/events/:eventId/cancel', () => {
     const rich = await richEvent();
     const { sale } = rich;
     const ac = [rich.paid, rich.free, rich.paidAgain, rich.pending, rich.review];
-    const orderStream = await live(`/v1/me/orders/${rich.paid.code}/live`, rich.paid.buyer.cookie);
+    const orderStream = await live(await liveOrderPath(h, rich.paid.code), rich.paid.buyer.cookie);
     const checkinStream = await live(`/v1/checkin/events/${sale.event.id}/live`, org.owner.cookie);
     const overviewStream = await live(`/v1/orgs/${org.orgId}/events/${sale.event.id}/overview/live`, org.owner.cookie);
     const revalidatesBefore = (await revalidateJobsOf(sale.event.slug)).length;
@@ -481,7 +488,7 @@ describe('POST …/events/:eventId/cancel', () => {
       .toContainEqual({ type: 'event_checkins_changed' });
     await overviewStream.waitForMessages(1, 2_000);
 
-    // GET /v1/me/orders/:code của cả 5 Đơn (và Đơn hết hạn, đã hoàn) → event_cancelled, không Vé.
+    // GET /v1/orders/:code?k= (mã truy cập) của cả 5 Đơn (và Đơn hết hạn, đã hoàn) → event_cancelled, không Vé.
     for (const placed of [...ac, rich.expired, rich.refunded]) {
       expect(await view(placed), placed.code).toMatchObject({ buyerStatus: 'event_cancelled', tickets: [] });
     }
@@ -662,7 +669,7 @@ describe('POST …/events/:eventId/cancel', () => {
   });
 
   it('cách ly: Owner BTC A gọi cancel và cancel-preview cho Sự kiện thật của BTC B qua /v1/orgs/A/… → 404 EVENT_NOT_FOUND; Sự kiện, Đơn, Vé của B không đổi', async () => {
-    const orgB = await paidReadyOrg(h, { name: 'BTC B' });
+    const orgB = await paidReadyOrg(h, { name: 'BTC B', fake });
     const saleB = await eventOnSale(orgB, [{ name: 'Vé mời', price: 0, capacity: 10 }]);
     const buyerB = await signUp(h);
     const res = await postOrder(h, buyerB, saleB.event.slug, orderBody([{ ticketTypeId: saleB.tiers[0]!.id, quantity: 2 }]));
@@ -906,7 +913,7 @@ describe('job gốc ordering.event-cancelled', () => {
       EVENT_CANCELLED_TICKETS_VOID,
       EVENT_CANCELLED_REFUND,
       `Liên hệ BTC: ${ORG_NAME}`,
-      'SĐT: 0912345678',
+      `SĐT: ${ORG_PHONE}`,
       'Email: btc@vidu.vn',
     ]) {
       expect(paid.text, line).toContain(line);

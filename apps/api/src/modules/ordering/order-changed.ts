@@ -11,7 +11,7 @@ export const orderSignalColumns = { id: orders.id, organizationId: orders.organi
 
 /**
  * Phát `order_changed` cho Đơn vừa đổi trạng thái hoặc link (AD-17, Story 3.7), trong chính `tx` của thay đổi: commit thì
- * stream SSE của Người mua nhận tín hiệu và web tải lại `GET /v1/me/orders/:code`; rollback thì không có gì. Gọi ở mọi
+ * stream SSE của Người mua nhận tín hiệu và web tải lại `GET /v1/orders/:code?k=…`; rollback thì không có gì. Gọi ở mọi
  * chỗ đổi Đơn sau TX1 (`markPaid` trừ nguồn `free`, `pending/expired → review`, hết hạn, gắn link); không bao giờ trong
  * TX1 tạo Đơn.
  *

@@ -9,8 +9,8 @@ describe('withReturnTo, withNotice', () => {
     expect(withReturnTo('/dang-nhap', '/..//evil.com')).toBe('/dang-nhap');
   });
 
-  it('đích dưới màn đăng nhập (trang trung gian Google) bị bỏ', () => {
-    expect(withReturnTo('/dang-nhap', '/dang-nhap/google?returnTo=/a')).toBe('/dang-nhap');
+  it('đích dưới màn đăng nhập bị bỏ', () => {
+    expect(withReturnTo('/dang-nhap', '/dang-nhap/x?returnTo=/a')).toBe('/dang-nhap');
   });
 
   it('thêm notice, giữ query sẵn có', () => {

@@ -8,7 +8,7 @@ import { DATABASE, type Database, type Tx } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
 import { BOSS } from '../../platform/jobs/index.js';
 import { OBJECT_STORAGE, type ObjectStorage } from '../../platform/storage/index.js';
-import { detailOf, notFound, UUID } from './event.service.js';
+import { detailOf, notFound, payoutAccountOfEvent, UUID } from './event.service.js';
 import { enqueuePublicPageRevalidation, PublicPageQueues } from './public-page-jobs.js';
 import { events } from './schema.js';
 import { assertEventUnlocked } from './write-guard.js';
@@ -163,6 +163,6 @@ export class EventStatusService {
       return updated;
     });
     // Vừa qua `assertEventUnlocked` trong cùng transaction.
-    return detailOf(row, this.storage, false);
+    return detailOf(row, this.storage, false, await payoutAccountOfEvent(this.db.orm, row));
   }
 }

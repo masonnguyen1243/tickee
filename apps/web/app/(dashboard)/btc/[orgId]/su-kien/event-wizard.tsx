@@ -29,7 +29,9 @@ import {
   type EventInfoField,
   type EventInfoValues,
 } from './event-info-form';
+import { useCurrentOrganization } from '@/components/tickee/current-organization';
 import { PublishPanel } from './publish-panel';
+import { WizardPayoutAccount } from './[eventId]/event-payout-account';
 import { PurchaseFormEditor, PurchaseFormReview } from './purchase-form-editor';
 import { ReadOnlyPurchaseForm } from './read-only-purchase-form';
 import { TicketTypesEditor } from './ticket-types-editor';
@@ -84,6 +86,7 @@ export function EventWizard({
   const router = useRouter();
   const goToLogin = useGoToLogin();
   const queryClient = useQueryClient();
+  const organization = useCurrentOrganization();
   const [ownStep, setOwnStep] = useState(() => Math.min(Math.max(initialStep, 0), event ? LAST_STEP : 0));
   const step = controlledStep ?? ownStep;
   const setStep = onStepChange ?? setOwnStep;
@@ -194,6 +197,8 @@ export function EventWizard({
       ) : step === 3 && event ? (
         <div className="flex min-w-0 flex-col gap-section">
           <PurchaseFormReview orgId={orgId} eventId={event.id} />
+          {/* Chọn nơi nhận tiền ngay trước khi mở bán (Sự kiện đã khóa thì đổi ở tab Cài đặt). */}
+          {freeze ? null : <WizardPayoutAccount orgId={orgId} event={event} role={organization.role} />}
           <PublishPanel
             orgId={orgId}
             event={event}

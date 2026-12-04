@@ -10,6 +10,7 @@ import { ErrorCode, PaymentServiceReason } from '@tickee/contracts';
 export type TingeeDomainError =
   | typeof ErrorCode.TINGEE_CREDENTIAL_INVALID
   | typeof ErrorCode.MERCHANT_SUSPENDED
+  | typeof ErrorCode.MERCHANT_NOT_UNDER_MASTER
   | typeof ErrorCode.PAYMENT_ACCOUNT_NOT_ALLOWED
   | typeof ErrorCode.PAYMENT_PROVIDER_UNAVAILABLE;
 
@@ -19,6 +20,8 @@ const TABLE: ReadonlyArray<readonly [TingeeDomainError, readonly string[]]> = [
   [ErrorCode.TINGEE_CREDENTIAL_INVALID, ['92', '97', '1009', '1133']],
   // 1007, 1034: merchant bị khóa · 1033: gói dịch vụ đã hết hạn.
   [ErrorCode.MERCHANT_SUSPENDED, ['1007', '1033', '1034']],
+  // Master Merchant: 1094, 1095, 1096 merchant con không thuộc Master (lạ, đã xóa hoặc không dùng được).
+  [ErrorCode.MERCHANT_NOT_UNDER_MASTER, ['1094', '1095', '1096']],
   // 2023: VA chưa được cho phép trên Cổng thanh toán · 1023, 1045, 1024, 1072: nhóm lỗi VA (Mason chốt 10/11: đi nhánh
   // tạm ngừng bán, không thử lại).
   [ErrorCode.PAYMENT_ACCOUNT_NOT_ALLOWED, ['2023', '1023', '1045', '1024', '1072']],
@@ -73,10 +76,39 @@ export function createLinkServiceReasonOf(tingeeCode: string): PaymentServiceRea
   return paymentServiceReasonOf(tingeeCode);
 }
 
+/** Lý do ngắt dịch vụ thanh toán của cả nền tảng khi gọi bằng key Master (không phải lỗi của một BTC). */
+export type PlatformReason = 'master_token' | 'gateway_not_configured' | 'master_key';
+
+/**
+ * Mã Tingee (và thông điệp) → lý do nền tảng ngừng thanh toán có phí khi gọi bằng key Master: `master_token`: `402`, hoặc
+ * `400` kèm thông điệp chứa "Không đủ số dư" (Master hết Token; xem memory "Tingee 400 Không đủ số dư") ·
+ * `gateway_not_configured`: `2008` · `master_key`: `92`, `97`, `1009`, `1133` (key Master sai hay thiếu quyền). Mã khác,
+ * kể cả `400` thông điệp khác → `null`.
+ */
+export function platformReasonOf(tingeeCode: string, message: string): PlatformReason | null {
+  if (tingeeCode === '402') return 'master_token';
+  if (tingeeCode === '400') return message.includes('Không đủ số dư') ? 'master_token' : null;
+  if (tingeeCode === '2008') return 'gateway_not_configured';
+  if (['92', '97', '1009', '1133'].includes(tingeeCode)) return 'master_key';
+  return null;
+}
+
+/**
+ * Lý do ngắt dịch vụ của BTC (merchant con) khi gọi bằng key Master: 1033 và nhóm khóa (1007, 1034) đều là
+ * `tingee_disabled` (Task 1 đợt 2: gói dịch vụ tính theo merchant con, không còn "Token của BTC"). Mã khác → `null`.
+ * Chỉ dùng cho client Master; client cũ giữ `paymentServiceReasonOf`.
+ */
+export function masterServiceReasonOf(tingeeCode: string): PaymentServiceReason | null {
+  if (tingeeCode === '1033' || tingeeCode === '1007' || tingeeCode === '1034') return PaymentServiceReason.TINGEE_DISABLED;
+  return null;
+}
+
 /** Thông điệp tiếng Việt nói người dùng làm được gì. */
 export const DOMAIN_ERROR_MESSAGES: Readonly<Record<TingeeDomainError, string>> = {
   TINGEE_CREDENTIAL_INVALID: 'Client ID hoặc Secret Token không đúng.',
   MERCHANT_SUSPENDED: 'Tài khoản Tingee của BTC đang tạm khóa. Liên hệ Tingee để được hỗ trợ.',
+  // Thông điệp cho người dùng: không nhắc tên nhà cung cấp.
+  MERCHANT_NOT_UNDER_MASTER: 'Tài khoản nhận tiền của BTC chưa sẵn sàng. Liên hệ Tickee để được hỗ trợ.',
   PAYMENT_ACCOUNT_NOT_ALLOWED:
     'Tài khoản nhận tiền chưa được phép nhận thanh toán qua Cổng thanh toán. Kiểm tra cấu hình trên portal Tingee.',
   PAYMENT_PROVIDER_UNAVAILABLE: 'Tingee tạm lỗi, thử lại sau ít phút.',

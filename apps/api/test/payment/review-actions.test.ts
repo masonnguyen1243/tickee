@@ -23,22 +23,23 @@ import { reviewActionDone, reviewActionsFor, type ReviewActionState } from '../.
 import type { TingeeCredential } from '../../src/modules/tingee/index.js';
 import { BOSS } from '../../src/platform/jobs/index.js';
 import { REALTIME_CHANNEL } from '../../src/platform/realtime/index.js';
-import { databaseUrl } from '../helpers.js';
+import { databaseUrl, TEST_MASTER } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import {
   eventOnSale,
   inventory,
   ipnKeyOf,
   orderBody,
+  type Org,
   paidReadyOrg,
   parseOrder,
+  type PayoutSpec,
   postOrder,
   resetOrderRateLimit,
-  type Org,
-  type PayoutSpec,
   type SaleEvent,
   type TierSpec,
   type User,
+  viewOrder,
 } from '../ordering/order-fixtures.js';
 import { sleep } from '../platform/sse-client.js';
 import {
@@ -82,7 +83,7 @@ let listener: pg.Client;
 const signals: Record<string, unknown>[] = [];
 
 beforeAll(async () => {
-  fake = await startTingeeFake({ merchants: [{ ...MAIN, accounts: [account] }] });
+  fake = await startTingeeFake({ master: TEST_MASTER, merchants: [{ ...MAIN, accounts: [account] }] });
   h = await createHarness({ TINGEE_BASE_URL: fake.url });
   boss = h.app.get<PgBoss>(BOSS);
   listener = new pg.Client({ connectionString: databaseUrl() });
@@ -103,7 +104,7 @@ type ActionOrg = Org & { ipnKey: string };
 
 /** BTC mới bán được Vé có phí bằng `MAIN`: mỗi ca một BTC để hàng và tín hiệu không lẫn với ca khác. */
 async function freshOrg(name = 'CLB Cầu lông Phú Nhuận'): Promise<ActionOrg> {
-  const org = await paidReadyOrg(h, { name, credential: MAIN, payout: PAYOUT });
+  const org = await paidReadyOrg(h, { name, credential: MAIN, payout: PAYOUT, fake });
   return { ...org, ipnKey: await ipnKeyOf(h, org.orgId) };
 }
 
@@ -436,9 +437,7 @@ describe('Duyệt tay phát Vé', () => {
     );
 
     // Người mua thấy Đơn đã thanh toán kèm Vé.
-    const view = parseOrder(
-      (await h.http.get(`/v1/me/orders/${placed.code}`).set('cookie', placed.buyer.cookie).expect(200)).body,
-    );
+    const view = (await viewOrder(h, placed.code));
     expect(view.buyerStatus).toBe('paid');
     expect(view.tickets).toHaveLength(2);
 
@@ -579,7 +578,7 @@ describe('Từ chối và Đã hoàn tay', () => {
     expect((await signalsAfter(org.orgId, before, 3)).sort()).toEqual(
       [RealtimeTopic.EVENT_ORDERS_CHANGED, RealtimeTopic.ORDER_CHANGED, RealtimeTopic.ORG_REVIEW_ITEMS_CHANGED].sort(),
     );
-    const view = parseOrder((await h.http.get(`/v1/me/orders/${placed.code}`).set('cookie', placed.buyer.cookie).expect(200)).body);
+    const view = (await viewOrder(h, placed.code));
     expect(view).toMatchObject({ buyerStatus: 'cancelled_by_organizer', tickets: [] });
     expect(view.organizer.name).toBe('CLB Cầu lông Phú Nhuận');
 
@@ -607,7 +606,7 @@ describe('Từ chối và Đã hoàn tay', () => {
     expect((await signalsAfter(org.orgId, before, 3)).sort()).toEqual(
       [RealtimeTopic.EVENT_ORDERS_CHANGED, RealtimeTopic.ORDER_CHANGED, RealtimeTopic.ORG_REVIEW_ITEMS_CHANGED].sort(),
     );
-    expect((await h.http.get(`/v1/me/orders/${placed.code}`).set('cookie', placed.buyer.cookie).expect(200)).body).toMatchObject(
+    expect((await viewOrder(h, placed.code))).toMatchObject(
       { buyerStatus: 'cancelled_by_organizer' },
     );
     // Email báo hủy không gửi lần hai.
@@ -1049,7 +1048,7 @@ describe('Ghép với Đơn (Story 4.4-b)', () => {
     );
 
     // Người mua thấy Đơn đã thanh toán kèm Vé.
-    const view = parseOrder((await h.http.get(`/v1/me/orders/${placed.code}`).set('cookie', placed.buyer.cookie).expect(200)).body);
+    const view = (await viewOrder(h, placed.code));
     expect(view.buyerStatus).toBe('paid');
     expect(view.tickets).toHaveLength(2);
 

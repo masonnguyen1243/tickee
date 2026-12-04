@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
-import { apiError, EMAIL, me, mockIdentityApi, USER_ID, type Call, type Reply } from './identity-mock';
+import { apiError, EMAIL, me, mockIdentityApi, PASSWORD, PHONE, USER_ID, type Call, type Reply } from './identity-mock';
 import { mockOrganizerApi, organization, ORG_ID, OTHER_ORG_ID } from './organizer-mock';
 
 /*
@@ -20,18 +20,19 @@ const PENDING_ID = '019a3b2c-0003-7abc-8def-0123456789ab';
 const EXPIRED_ID = '019a3b2c-0004-7abc-8def-0123456789ab';
 const NEW_ID = '019a3b2c-0005-7abc-8def-0123456789ab';
 
-type Member = { id: string; userId: string; role: 'owner' | 'admin'; email: string; name: string; joinedAt: string };
+type Member = { id: string; userId: string; role: 'owner' | 'admin'; email: string; phone: string | null; name: string; joinedAt: string };
 type Invitation = { id: string; email: string; expiresAt: string; expired: boolean; createdAt: string };
 
 function initialState(): { members: Member[]; invitations: Invitation[] } {
   return {
     members: [
-      { id: '019a3b2c-0001-7abc-8def-0123456789ab', userId: USER_ID, role: 'owner', email: EMAIL, name: '', joinedAt: CONSENTED },
+      { id: '019a3b2c-0001-7abc-8def-0123456789ab', userId: USER_ID, role: 'owner', email: EMAIL, phone: PHONE, name: '', joinedAt: CONSENTED },
       {
         id: ADMIN_MEMBER_ID,
         userId: '019a3b2c-1111-7abc-8def-0123456789ab',
         role: 'admin',
         email: ADMIN_EMAIL,
+        phone: null,
         name: 'Trần Bình',
         joinedAt: '2026-10-30T01:02:03.000Z',
       },
@@ -122,6 +123,33 @@ test('danh sách: Owner không có nút Xóa, Admin có; lời mời chờ hiệ
     await expect(invitationRow(page, email).getByRole('button', { name: `Thu hồi lời mời tới ${email}` })).toBeVisible();
   }
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+});
+
+test('thành viên không có email: hiện tên và số điện thoại; xóa và chọn Owner mới gọi bằng số điện thoại', async ({ page }) => {
+  const PHONE_ADMIN = '0912345678';
+  const state = initialState();
+  state.members.push({
+    id: '019a3b2c-0007-7abc-8def-0123456789ab',
+    userId: '019a3b2c-2222-7abc-8def-0123456789ab',
+    role: 'admin',
+    email: '',
+    phone: PHONE_ADMIN,
+    name: 'Lê Dũng',
+    joinedAt: '2026-10-31T01:02:03.000Z',
+  });
+  await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED) });
+  await mockOrganizerApi(page, {
+    [`GET /orgs/${ORG_ID}`]: () => organization(),
+    'GET /me/memberships': () => ({ status: 200, body: [{ organizationId: ORG_ID, name: ORG_NAME, role: 'owner' }] }),
+    [`GET /orgs/${ORG_ID}/members`]: () => ({ status: 200, body: state }),
+  });
+  await page.goto(MEMBERS_PATH);
+  const row = page.locator('[data-slot="member-row"]').filter({ hasText: 'Lê Dũng' });
+  await expect(row.locator('[data-slot="member-primary"]')).toHaveText('Lê Dũng');
+  await expect(row.locator('[data-slot="member-secondary"]')).toHaveText(PHONE_ADMIN);
+  await expect(row).not.toContainText('@');
+  await expect(row.getByRole('button', { name: `Xóa ${PHONE_ADMIN}` })).toBeVisible();
+  await expect(page.getByRole('option', { name: `Lê Dũng (${PHONE_ADMIN})` })).toBeAttached();
 });
 
 test('mời: email sai dạng → lỗi tại ô, không gọi api; hợp lệ → POST email đã chuẩn hóa, toast, ô trống, lời mời hiện trong danh sách', async ({
@@ -252,11 +280,13 @@ test('bị xóa giữa phiên: Dialog không đóng được; "Đồng ý" → B
   await expect(removedDialog(page)).toHaveCount(0);
 });
 
-test('bị xóa giữa phiên, không còn BTC nào: "Đồng ý" → trang chủ', async ({ page }) => {
+test('bị xóa giữa phiên, không còn BTC nào: "Đồng ý" → trạng thái "chưa thuộc ban tổ chức nào"', async ({ page }) => {
   const admin = await openAsAdmin(page, []);
   await admin.removeAndRefetch();
   await removedDialog(page).getByRole('button', { name: 'Đồng ý' }).click();
-  await page.waitForURL((url) => url.pathname === '/');
+  await page.waitForURL((url) => url.pathname === '/btc');
+  await expect(page.getByText('Tài khoản này chưa thuộc ban tổ chức nào')).toBeVisible();
+  await expect(page.getByText(/Tạo BTC/)).toHaveCount(0);
   await expect(removedDialog(page)).toHaveCount(0);
 });
 
@@ -272,20 +302,19 @@ test('mở BTC lần đầu đã không có quyền: giữ empty-state, không c
 // Story 2.14: chuyển quyền Owner
 // ---------------------------------------------------------------------------------------------------------------
 
-const REAUTH_CODE = '123456';
 const TRANSFER_PATH = `/orgs/${ORG_ID}/members/${ADMIN_MEMBER_ID}/ownership-transfer`;
 const transferSection = (page: Page) =>
   page.getByRole('region', { name: 'Chuyển quyền Owner' });
 const transferDialog = (page: Page) => page.getByRole('dialog', { name: 'Chuyển quyền Owner?' });
 const reauthDialog = (page: Page) => page.getByRole('dialog', { name: 'Xác nhận để tiếp tục' });
-/** Qua dialog xác nhận lại: gửi mã tới email rồi nhập mã đúng. */
+/** Qua dialog xác nhận lại: nhập mật khẩu đúng rồi bấm Xác nhận. */
 async function confirmReauth(page: Page) {
-  await reauthDialog(page).getByRole('button', { name: `Gửi mã tới ${EMAIL}` }).click();
-  await reauthDialog(page).locator('[data-slot="otp-input"] input').first().fill(REAUTH_CODE);
+  await reauthDialog(page).getByLabel('Mật khẩu', { exact: true }).fill(PASSWORD);
+  await reauthDialog(page).getByRole('button', { name: 'Xác nhận', exact: true }).click();
 }
 
 /**
- * Trang Thành viên với API giả cho luồng chuyển quyền: xác nhận lại bằng mã email (mã đúng `123456`), POST
+ * Trang Thành viên với API giả cho luồng chuyển quyền: xác nhận lại bằng mật khẩu (`PASSWORD`), POST
  * chuyển quyền đòi header `x-reauth-token` (thiếu hay đã dùng → `REAUTH_REQUIRED`). Chuyển xong thì vai của người xem
  * thành `admin` ở mọi API. `transferReply` thay phản hồi sau khi đã qua xác nhận lại.
  */
@@ -304,10 +333,9 @@ async function openForTransfer(
   let grants = 0;
   await mockIdentityApi(page, {
     'GET /identity/me': () => me(CONSENTED),
-    'POST /identity/reauth/email-code': () => ({ status: 200, body: { resendAfterSeconds: 60 } }),
     'POST /identity/reauth': (request) => {
-      if ((request.postDataJSON() as { code: string }).code !== REAUTH_CODE) {
-        return apiError(400, 'OTP_INVALID', { remainingAttempts: 4 });
+      if ((request.postDataJSON() as { password: string }).password !== PASSWORD) {
+        return apiError(401, 'INVALID_CREDENTIALS');
       }
       grants += 1;
       const reauthToken = `tok-${grants}`;
@@ -323,7 +351,7 @@ async function openForTransfer(
     [`POST ${TRANSFER_PATH}`]: (request) => {
       const token = request.headers()['x-reauth-token'] ?? null;
       transferHeaders.push(token);
-      if (!token || !issued.has(token)) return apiError(403, 'REAUTH_REQUIRED', { method: 'email_otp' });
+      if (!token || !issued.has(token)) return apiError(403, 'REAUTH_REQUIRED', { method: 'password' });
       issued.delete(token);
       const custom = transferReply?.(() => {
         role = 'admin';

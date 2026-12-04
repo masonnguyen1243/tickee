@@ -1,20 +1,17 @@
 import type { Page, Route } from '@playwright/test';
 
 import { expect, test } from './fixtures';
-import { apiError, corsHeaders, EMAIL, me, mockIdentityApi, WEB_ORIGIN, type Reply } from './identity-mock';
+import { apiError, corsHeaders, mockIdentityApi, WEB_ORIGIN, type Reply } from './identity-mock';
 import { setVisibility } from './live-mock';
 import { expectQrImageEncodes } from './qr-image';
 import { recordWakeLock } from './wake-lock-mock';
 
 /*
  * Story 3.8 (AD-29): link chia sẻ Vé. Trang công khai `/xem-ve#<token>` gọi `GET /v1/shared-tickets/:token` không kèm
- * cookie và hiện `ticket-card` không có dòng Người mua; 404/thiếu token/lỗi → `empty-state` không nút. Màn Thành công của
- * chủ Vé: "Đã gửi Vé tới {email}", "Chia sẻ Vé" (Web Share, không có thì sao chép + toast, hủy thì im lặng), "Tạo lại
- * link" qua Dialog. API giả bằng `page.route`.
+ * cookie và hiện `ticket-card` không có dòng Người mua; 404/thiếu token/lỗi → `empty-state` không nút. Người mua không đăng nhập
+ * nên không còn nút "Tạo lại link" (đã bỏ cùng đường `/me/tickets/:id/share-link`). API giả bằng `page.route`.
  */
 
-const CONSENTED = '2026-10-29T01:02:03.000Z';
-const CODE = 'TK8F3Q2AXM';
 const EVENT_NAME = 'Giải chạy Hồ Gươm mùa thu 2026';
 const HOLDER = 'Nguyễn Văn An';
 const TIER = 'Vé VIP';
@@ -212,37 +209,3 @@ test.describe('trang Vé được chia sẻ /xem-ve', () => {
     expect(overflow).toBeLessThanOrEqual(0);
   });
 });
-
-/** Đơn 0đ đã `paid` 2 Vé; `version[n]` là phiên bản link hiện hành của Vé `n`. */
-function paidOrder(version: Record<number, number> = {}) {
-  return {
-    code: CODE,
-    buyerStatus: 'paid',
-    event: { slug: 'giai-chay-ho-guom', name: EVENT_NAME, startsAt: '2099-11-15T07:00:00+07:00', ended: false },
-    items: [{ ticketTypeId: '019a3b2c-0800-7abc-8def-000000000001', name: TIER, unitPrice: 0, quantity: 2, amount: 0 }],
-    totalAmount: 0,
-    buyer: { name: HOLDER, phone: '+84912345678', email: EMAIL, gender: 'male', age: 30 },
-    // Đơn của tài khoản: Trang Đơn đọc bằng phiên đăng nhập (`/me/orders/:code`).
-    accessToken: null,
-    ticketsShown: false,
-    answers: [],
-    refundPolicy: null,
-    createdAt: '2026-11-10T01:00:00.000Z',
-    expiresAt: '2026-11-10T01:00:00.000Z',
-    serverNow: '2026-11-10T01:00:05.000Z',
-    payment: null,
-    tickets: [1, 2].map((n) => ({
-      id: ticketId(n),
-      seq: n,
-      count: 2,
-      ticketTypeName: TIER,
-      holderName: HOLDER,
-      qr: ticketQr(n),
-      shareToken: shareToken(n, version[n] ?? 1),
-    })),
-    organizer: { name: 'CLB Chạy Bộ Phố Cổ', contactPhone: null, contactEmail: null },
-    moneyReceived: false,
-    refundPending: false,
-    refundRecorded: false,
-  };
-}

@@ -34,6 +34,7 @@ import {
   TOKEN_BALANCE_PATH,
   type TingeeFake,
 } from '../tingee-fake/server.js';
+import { createOrg } from './org-fixtures.js';
 
 /*
  * Story 4.5-a: `GET /v1/orgs/:orgId/token` trên Postgres thật và Tingee fake (server HTTP thật, hợp đồng tạm
@@ -124,8 +125,8 @@ afterAll(async () => {
 async function newOrg(credential: TingeeCredential | null = MAIN, harness: Harness = h): Promise<TestOrg> {
   const owner = await signUp(harness);
   const orgId = (
-    await harness.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'CLB Bóng bàn' }).expect(201)
-  ).body.id as string;
+    await createOrg(harness, owner, { name: 'CLB Bóng bàn' })
+  ).id as string;
   created.push(orgId);
   const org = { h: harness, owner, orgId };
   if (credential) await linkPayoutAccount(org, credential, payout);

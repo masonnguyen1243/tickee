@@ -1,7 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
   ErrorCode,
-  GOOGLE_START_PER_IP_PER_HOUR,
   OTP_DAILY_FAILURE_LIMIT,
   OTP_FAILURE_WINDOW_SECONDS,
   OTP_RESEND_AFTER_SECONDS,
@@ -13,7 +12,7 @@ import { DATABASE, dbNow, type Database, type Tx } from '../../platform/db/index
 import { AppError } from '../../platform/http/index.js';
 import { advisoryLock, hmacHex, hmacKeyOf, retryAfterSeconds } from '../../platform/rate-limit/index.js';
 import { IDENTITY_CONFIG, type IdentityConfig } from './identity.config.js';
-import { googleStartEvents, otpSendEvents, otpVerifyFailures } from './schema.js';
+import { otpSendEvents, otpVerifyFailures } from './schema.js';
 
 /** Giới hạn gửi OTP (NFR-6). */
 export const OTP_SEND_LIMITS = {
@@ -94,32 +93,6 @@ export class OtpRateLimiter {
       const [event] = await tx.insert(otpSendEvents).values({ emailHmac, ipHmac }).returning({ id: otpSendEvents.id });
       return event!.id;
     });
-  }
-
-  /**
-   * Ghi một lần bắt đầu đăng nhập Google nếu IP còn trong giới hạn (`GOOGLE_START_PER_IP_PER_HOUR` lần trong cửa sổ
-   * trượt một giờ). Đếm và ghi trong một transaction khóa theo IP (`pg_advisory_xact_lock`) để request song song không
-   * cùng lọt. Gọi TRƯỚC `signInSocial`: bị chặn thì không có dòng `verifications` nào được ghi.
-   * @returns id của lần bắt đầu (để `releaseGoogleStart` nếu bắt đầu thất bại), hoặc `null` nếu IP đã chạm ngưỡng
-   * (lần bị chặn không được ghi).
-   */
-  async consumeGoogleStart(ip: string): Promise<string | null> {
-    const ipHmac = this.ipHmac(ip);
-    return this.db.transaction(async (tx) => {
-      await advisoryLock(tx, `google-start-ip:${ipHmac}`);
-      const [{ n } = { n: 0 }] = await tx
-        .select({ n: sql<number>`count(*)::int` })
-        .from(googleStartEvents)
-        .where(and(eq(googleStartEvents.ipHmac, ipHmac), gt(googleStartEvents.createdAt, sql`now() - interval '1 hour'`)));
-      if (n >= GOOGLE_START_PER_IP_PER_HOUR) return null;
-      const [event] = await tx.insert(googleStartEvents).values({ ipHmac }).returning({ id: googleStartEvents.id });
-      return event!.id;
-    });
-  }
-
-  /** Bỏ một lần bắt đầu Google khỏi bộ đếm (bắt đầu thất bại thì không tính). */
-  async releaseGoogleStart(eventId: string): Promise<void> {
-    await this.db.orm.delete(googleStartEvents).where(eq(googleStartEvents.id, eventId));
   }
 
   /** Email đang bị khóa vì nhập sai quá nhiều lần trong 24 giờ → `OTP_LOCKED`. Gọi trước khi xác minh mã. */

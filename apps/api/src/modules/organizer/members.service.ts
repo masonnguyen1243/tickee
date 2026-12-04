@@ -18,7 +18,7 @@ import { audit } from '../../platform/audit/index.js';
 import { DATABASE, type Database, type Tx } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
 import { BOSS } from '../../platform/jobs/index.js';
-import { consumeReauth, findUserIdByEmail, userContacts, type ReauthProof } from '../identity/index.js';
+import { attachEmail, consumeReauth, findUserIdByEmail, realEmailOf, userContacts, type ReauthProof } from '../identity/index.js';
 import { AdminInvitationQueues, enqueueAdminInvitation } from './invitation-jobs.js';
 import { hashInvitationToken } from './invitation-token.js';
 import { lockOrganization } from './organization-lock.js';
@@ -121,6 +121,7 @@ export class MembersService {
         userId: m.userId,
         role: m.role,
         email: contacts.get(m.userId)?.email ?? '',
+        phone: contacts.get(m.userId)?.phone ?? null,
         name: contacts.get(m.userId)?.name ?? '',
         joinedAt: m.createdAt.toISOString(),
       })),
@@ -137,11 +138,14 @@ export class MembersService {
     await this.queues.ready();
     return this.db.transaction(async (tx) => {
       // Khóa dòng BTC: lời mời của cùng BTC chạy tuần tự, nên giới hạn 24 giờ và "mời lại thì thu hồi" không đua nhau.
+      // `FOR NO KEY UPDATE` (không phải `FOR UPDATE`): vẫn loại nhau giữa các lần mời, nhưng không xung đột với khóa
+      // `KEY SHARE` mà kiểm khóa ngoại lấy khi `registerInvited` chèn `members`. Nếu không, đăng ký (đang giữ dòng lời mời,
+      // chờ dòng BTC) và lần mời lại (đang giữ dòng BTC, chờ dòng lời mời để thu hồi) chờ nhau → deadlock.
       const [org] = await tx
         .select({ id: organizations.id })
         .from(organizations)
         .where(orgScope(ctx)({ organizationId: organizations.id }))
-        .for('update');
+        .for('no key update');
       if (!org) throw new AppError(ErrorCode.NOT_A_MEMBER, 'Bạn không phải thành viên của BTC này.');
 
       const [recent] = await tx
@@ -171,6 +175,11 @@ export class MembersService {
           target: { type: 'organization_invitation', id },
         });
       }
+
+      // Kiểm lại sau khi thu hồi: `FOR NO KEY UPDATE` cho phép `registerInvited` commit dòng `members` trong lúc UPDATE ở
+      // trên chờ dòng lời mời; lần kiểm đầu khi ấy chưa thấy thành viên mới, và sẽ gửi lời mời cho người vừa tham gia.
+      const joinedId = await findUserIdByEmail(tx, email);
+      if (joinedId && (await this.isMember(tx, ctx.organizationId, joinedId))) throw alreadyMember();
 
       const [created] = await tx
         .insert(inv)
@@ -262,11 +271,12 @@ export class MembersService {
     });
   }
 
-  /** Xem trước lời mời (route công khai): còn dùng được thì trả tên BTC, không thì lỗi nêu lý do. */
+  /** Xem trước lời mời (route công khai): còn dùng được thì trả tên BTC và email lời mời đã che, không thì lỗi nêu lý do. */
   async preview(token: string): Promise<InvitationPreview> {
     const [row] = await this.db.orm
       .select({
         organizationName: organizations.name,
+        email: inv.email,
         acceptedAt: inv.acceptedAt,
         revokedAt: inv.revokedAt,
         expired: sql<boolean>`${inv.expiresAt} <= now()`,
@@ -277,92 +287,150 @@ export class MembersService {
     if (!row || row.revokedAt) throw invitationInvalid();
     if (row.acceptedAt) throw invitationUsed();
     if (row.expired) throw invitationExpired();
-    return { organizationName: row.organizationName };
+    return { organizationName: row.organizationName, maskedEmail: maskEmail(row.email) };
   }
 
   /**
-   * Nhận lời mời bằng tài khoản đang đăng nhập: đánh dấu đã dùng bằng compare-and-set (còn treo, chưa hết hạn, đúng
-   * email) và tạo thành viên `admin` trong cùng `tx`, kèm audit. Hai lần nhận cùng lúc chỉ một lần thắng CAS; lần kia
-   * (và mọi lần nhận lại sau đó của cùng người, khi vẫn còn là thành viên) trả cùng kết quả thành công.
+   * Nhận lời mời bằng tài khoản đang đăng nhập (`acceptInvitationWithin` trong một transaction riêng).
    */
-  async accept(user: SessionUser, token: string): Promise<AcceptedInvitation> {
-    const tokenHash = hashInvitationToken(token);
-    const email = user.email.toLowerCase();
-    return this.db.transaction(async (tx) => {
-      const [claimed] = await tx
-        .update(inv)
-        .set({ acceptedAt: sql`now()`, acceptedBy: user.id })
-        .where(
-          and(
-            eq(inv.tokenHash, tokenHash),
-            isNull(inv.acceptedAt),
-            isNull(inv.revokedAt),
-            gt(inv.expiresAt, sql`now()`),
-            eq(inv.email, email),
-          ),
-        )
-        .returning({ organizationId: inv.organizationId });
+  accept(user: SessionUser, token: string): Promise<AcceptedInvitation> {
+    return this.db.transaction((tx) => acceptInvitationWithin(tx, user, token));
+  }
 
-      if (claimed) {
-        const joined = await tx
-          .insert(members)
-          .values({ organizationId: claimed.organizationId, userId: user.id, role: Role.ADMIN })
-          .onConflictDoNothing()
-          .returning({ id: members.id });
-        // Đã là thành viên (vd. Owner nhận lời mời gửi tới chính mình): rollback, lời mời vẫn còn treo.
-        if (joined.length === 0) throw new AppError(ErrorCode.ALREADY_A_MEMBER, 'Bạn đã là thành viên của BTC này.');
-        await audit.record(tx, {
-          actorUserId: user.id,
-          organizationId: claimed.organizationId,
-          action: 'member.joined',
-          target: { type: 'user', id: user.id },
-          changedFields: ['role'],
-        });
-        return this.accepted(tx, claimed.organizationId);
-      }
+  private isMember(tx: Tx, organizationId: string, userId: string): Promise<boolean> {
+    return isMemberOf(tx, organizationId, userId);
+  }
+}
 
-      // CAS không khớp: tìm lý do. `FOR UPDATE` chờ một lần nhận song song (nếu có) commit rồi mới đọc.
-      const [row] = await tx
-        .select({
-          organizationId: inv.organizationId,
-          email: inv.email,
-          acceptedBy: inv.acceptedBy,
-          revokedAt: inv.revokedAt,
-          expired: sql<boolean>`${inv.expiresAt} <= now()`,
-        })
-        .from(inv)
-        .where(eq(inv.tokenHash, tokenHash))
-        .for('update');
-      if (!row || row.revokedAt) throw invitationInvalid();
-      if (row.acceptedBy !== null) {
-        if (row.acceptedBy === user.id && (await this.isMember(tx, row.organizationId, user.id))) {
-          return this.accepted(tx, row.organizationId);
-        }
-        throw invitationUsed();
-      }
-      if (row.expired) throw invitationExpired();
-      if (row.email !== email) {
-        const details: InvitationEmailMismatchDetails = { maskedEmail: maskEmail(row.email) };
-        throw new AppError(ErrorCode.INVITATION_EMAIL_MISMATCH, 'Lời mời này gửi tới một email khác.', { details });
-      }
-      throw invitationInvalid();
+/** Lời mời tìm theo token ở trạng thái chưa dùng: lỗi nêu đúng lý do. Khóa dòng (`FOR UPDATE`) cho tới hết `tx`. */
+async function lockPendingInvitation(tx: Tx, tokenHash: string): Promise<{ email: string }> {
+  const [row] = await tx
+    .select({
+      email: inv.email,
+      acceptedAt: inv.acceptedAt,
+      revokedAt: inv.revokedAt,
+      expired: sql<boolean>`${inv.expiresAt} <= now()`,
+    })
+    .from(inv)
+    .where(eq(inv.tokenHash, tokenHash))
+    .for('update');
+  if (!row || row.revokedAt) throw invitationInvalid();
+  if (row.acceptedAt) throw invitationUsed();
+  if (row.expired) throw invitationExpired();
+  return { email: row.email };
+}
+
+/**
+ * Email của lời mời Admin còn dùng được, tra theo token (đăng ký người được mời, spec 6.4: email lấy từ lời mời, không từ
+ * người dùng). Sai, bị thu hồi, đã dùng, hết hạn → lỗi lời mời như xem trước. Gọi trong transaction của người gọi.
+ */
+export async function invitedEmailOf(tx: Tx, token: string): Promise<string> {
+  return (await lockPendingInvitation(tx, hashInvitationToken(token))).email;
+}
+
+/**
+ * Nhận lời mời Admin cho `user` trong `tx` của người gọi: đánh dấu đã dùng bằng compare-and-set (còn treo, chưa hết hạn,
+ * đúng email) và tạo thành viên `admin` trong cùng `tx`, kèm audit. Hai lần nhận cùng lúc chỉ một lần thắng CAS; lần kia
+ * (và mọi lần nhận lại sau đó của cùng người, khi vẫn còn là thành viên) trả cùng kết quả thành công.
+ *
+ * Tài khoản KHÔNG email (đăng ký chỉ bằng số điện thoại; `user.email` là địa chỉ nội bộ) nhận lời mời còn treo thì email
+ * của lời mời được gắn vào tài khoản trước (`attachEmail`: token chứng minh quyền sở hữu email), rồi nhận như thường.
+ * Email đó đã thuộc dòng khác (tài khoản hay dòng người mua) → `EMAIL_IN_USE`, không gì đổi (cả transaction rollback).
+ */
+export async function acceptInvitationWithin(tx: Tx, user: SessionUser, token: string): Promise<AcceptedInvitation> {
+  const tokenHash = hashInvitationToken(token);
+  let email = user.email.toLowerCase();
+  if (realEmailOf(email) === null) {
+    const pending = await lockPendingInvitationOrNull(tx, tokenHash);
+    if (pending) {
+      await attachEmail(tx, user.id, pending.email);
+      email = pending.email;
+    }
+  }
+  const [claimed] = await tx
+    .update(inv)
+    .set({ acceptedAt: sql`now()`, acceptedBy: user.id })
+    .where(
+      and(
+        eq(inv.tokenHash, tokenHash),
+        isNull(inv.acceptedAt),
+        isNull(inv.revokedAt),
+        gt(inv.expiresAt, sql`now()`),
+        eq(inv.email, email),
+      ),
+    )
+    .returning({ organizationId: inv.organizationId });
+
+  if (claimed) {
+    const joined = await tx
+      .insert(members)
+      .values({ organizationId: claimed.organizationId, userId: user.id, role: Role.ADMIN })
+      .onConflictDoNothing()
+      .returning({ id: members.id });
+    // Đã là thành viên (vd. Owner nhận lời mời gửi tới chính mình): rollback, lời mời vẫn còn treo.
+    if (joined.length === 0) throw new AppError(ErrorCode.ALREADY_A_MEMBER, 'Bạn đã là thành viên của BTC này.');
+    await audit.record(tx, {
+      actorUserId: user.id,
+      organizationId: claimed.organizationId,
+      action: 'member.joined',
+      target: { type: 'user', id: user.id },
+      changedFields: ['role'],
     });
+    return acceptedOf(tx, claimed.organizationId);
   }
 
-  private async isMember(tx: Tx, organizationId: string, userId: string): Promise<boolean> {
-    const [row] = await tx
-      .select({ id: members.id })
-      .from(members)
-      .where(and(orgScope({ organizationId })(members), eq(members.userId, userId)));
-    return row !== undefined;
+  // CAS không khớp: tìm lý do. `FOR UPDATE` chờ một lần nhận song song (nếu có) commit rồi mới đọc.
+  const [row] = await tx
+    .select({
+      organizationId: inv.organizationId,
+      email: inv.email,
+      acceptedBy: inv.acceptedBy,
+      revokedAt: inv.revokedAt,
+      expired: sql<boolean>`${inv.expiresAt} <= now()`,
+    })
+    .from(inv)
+    .where(eq(inv.tokenHash, tokenHash))
+    .for('update');
+  if (!row || row.revokedAt) throw invitationInvalid();
+  if (row.acceptedBy !== null) {
+    if (row.acceptedBy === user.id && (await isMemberOf(tx, row.organizationId, user.id))) {
+      return acceptedOf(tx, row.organizationId);
+    }
+    throw invitationUsed();
   }
+  if (row.expired) throw invitationExpired();
+  if (row.email !== email) {
+    const details: InvitationEmailMismatchDetails = { maskedEmail: maskEmail(row.email) };
+    throw new AppError(ErrorCode.INVITATION_EMAIL_MISMATCH, 'Lời mời này gửi tới một email khác.', { details });
+  }
+  throw invitationInvalid();
+}
 
-  private async accepted(tx: Tx, organizationId: string): Promise<AcceptedInvitation> {
-    const [org] = await tx
-      .select({ name: organizations.name })
-      .from(organizations)
-      .where(eq(organizations.id, organizationId));
-    if (!org) throw invitationInvalid();
-    return { organizationId, organizationName: org.name, role: Role.ADMIN };
-  }
+/** Như `lockPendingInvitation` nhưng trả `null` thay vì ném khi lời mời không còn dùng được (để đường lỗi sẵn có nêu lý do). */
+async function lockPendingInvitationOrNull(tx: Tx, tokenHash: string): Promise<{ email: string } | null> {
+  const [row] = await tx
+    .select({ email: inv.email })
+    .from(inv)
+    .where(
+      and(eq(inv.tokenHash, tokenHash), isNull(inv.acceptedAt), isNull(inv.revokedAt), gt(inv.expiresAt, sql`now()`)),
+    )
+    .for('update');
+  return row ?? null;
+}
+
+async function isMemberOf(tx: Tx, organizationId: string, userId: string): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: members.id })
+    .from(members)
+    .where(and(orgScope({ organizationId })(members), eq(members.userId, userId)));
+  return row !== undefined;
+}
+
+async function acceptedOf(tx: Tx, organizationId: string): Promise<AcceptedInvitation> {
+  const [org] = await tx
+    .select({ name: organizations.name })
+    .from(organizations)
+    .where(eq(organizations.id, organizationId));
+  if (!org) throw invitationInvalid();
+  return { organizationId, organizationName: org.name, role: Role.ADMIN };
 }

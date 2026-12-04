@@ -31,8 +31,11 @@ type SuspensionResult = PaymentServiceSuspension | 'not_suspended';
 export interface SuspensionInput {
   organizationId: string;
   reason: PaymentServiceReason;
-  /** Credential của lời gọi bị Tingee từ chối: chỉ bật cờ khi nó vẫn là credential hiện hành của BTC lúc ghi. */
-  credentialId: string;
+  /**
+   * Credential của lời gọi bị Tingee từ chối: chỉ bật cờ khi nó vẫn là credential hiện hành của BTC lúc ghi. `null`:
+   * lời gọi không dùng credential của BTC (key Master, tài khoản không có credential): không kiểm (coi là hiện hành).
+   */
+  credentialId: string | null;
   /**
    * Tài khoản nhận tiền (VA) của lời gọi bị Tingee từ chối. Lý do `payout_account_not_allowed`: chỉ bật cờ khi tài
    * khoản này vẫn là mặc định hiện hành của BTC lúc ghi (Owner vừa đổi mặc định thì VA cũ không còn liên quan).
@@ -58,17 +61,19 @@ export async function applySuspension(tx: Tx, input: SuspensionInput, activate: 
     .where(eq(organizations.id, id))
     .for('no key update');
   if (!org) return 'unchanged';
-  const [current] = await tx
-    .select({ id: tingeeCredentials.id })
-    .from(tingeeCredentials)
-    .where(
-      and(
-        eq(tingeeCredentials.id, input.credentialId),
-        eq(tingeeCredentials.organizationId, id),
-        isNull(tingeeCredentials.retiredAt),
-      ),
-    );
-  if (!current) return 'stale_credential';
+  if (input.credentialId !== null) {
+    const [current] = await tx
+      .select({ id: tingeeCredentials.id })
+      .from(tingeeCredentials)
+      .where(
+        and(
+          eq(tingeeCredentials.id, input.credentialId),
+          eq(tingeeCredentials.organizationId, id),
+          isNull(tingeeCredentials.retiredAt),
+        ),
+      );
+    if (!current) return 'stale_credential';
+  }
   if (input.reason === PaymentServiceReason.PAYOUT_ACCOUNT_NOT_ALLOWED) {
     const [account] = await tx
       .select({ id: payoutAccounts.id })

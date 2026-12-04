@@ -13,15 +13,16 @@ import { workerConfig } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import {
   eventOnSale,
+  getOrder,
   inventory,
   orderBody,
   orderRow,
+  type Org,
   paidReadyOrg,
   parseOrder,
   postOrder,
   rejectingTingee,
   resetOrderRateLimit,
-  type Org,
 } from './order-fixtures.js';
 
 /*
@@ -145,7 +146,8 @@ describe('worker thật', () => {
     const boss = worker.get<PgBoss>(BOSS);
     const [job] = await boss.findJobs(QUEUE, { data: { orderId: row.id } });
     await expect.poll(async () => (await boss.getJobById(QUEUE, job!.id))?.state, { timeout: 10_000 }).toBe('completed');
-    const res = await h.http.get(`/v1/me/orders/${order.code}`).set('cookie', buyer.cookie).expect(200);
+    const res = await getOrder(h, order.code);
+    expect(res.status, res.text).toBe(200);
     expect(parseOrder(res.body).buyerStatus).toBe('expired');
   });
 

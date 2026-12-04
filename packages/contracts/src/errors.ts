@@ -19,6 +19,21 @@ export const ErrorCode = {
   OTP_ATTEMPTS_EXCEEDED: 'OTP_ATTEMPTS_EXCEEDED',
   /** Email nhập sai mã quá nhiều lần trong 24 giờ: khóa cả gửi lẫn xác minh; `details.retryAfterSeconds`. */
   OTP_LOCKED: 'OTP_LOCKED',
+  /** Đăng nhập thất bại (không có tài khoản, không có mật khẩu hoặc sai mật khẩu: cùng một mã và một thông báo). */
+  INVALID_CREDENTIALS: 'INVALID_CREDENTIALS',
+  /** Đăng nhập sai quá nhiều lần (theo `identifier` hoặc theo IP); `details.retryAfterSeconds`. */
+  SIGN_IN_LOCKED: 'SIGN_IN_LOCKED',
+  /**
+   * Nhập sai mật khẩu quá nhiều lần ở bước xác nhận lại hoặc đổi mật khẩu: khóa tài khoản 15 phút;
+   * `details.retryAfterSeconds` (`ReauthLockedDetails`).
+   */
+  REAUTH_LOCKED: 'REAUTH_LOCKED',
+  /** Số điện thoại đã là số đăng nhập của tài khoản khác. */
+  PHONE_IN_USE: 'PHONE_IN_USE',
+  /** Email đã thuộc tài khoản khác. */
+  EMAIL_IN_USE: 'EMAIL_IN_USE',
+  /** Đăng ký quá nhiều lần từ một IP trong một giờ; `details.retryAfterSeconds`. */
+  REGISTER_RATE_LIMITED: 'REGISTER_RATE_LIMITED',
   /**
    * Người gọi không là thành viên BTC trong đường dẫn. Trả cả khi BTC không tồn tại hoặc `orgId` sai dạng,
    * để không lộ BTC nào có thật. Route CTV (`/v1/checkin/events/:eventId/…`, Story 5.2): người gọi không phải Owner/Admin
@@ -81,6 +96,24 @@ export const ErrorCode = {
   PAYOUT_ACCOUNT_NOT_LINKED_YET: 'PAYOUT_ACCOUNT_NOT_LINKED_YET',
   /** Tài khoản merchant Tingee của BTC đang bị Tingee tạm khóa. */
   MERCHANT_SUSPENDED: 'MERCHANT_SUSPENDED',
+  /**
+   * Master Merchant không nhận `merchantId` của BTC (mã 1094, 1095, 1096 của Tingee): merchant con không thuộc Master,
+   * đã bị xóa hoặc không còn dùng được. Không tự thử lại; vận hành cần xem lại liên kết merchant của BTC.
+   */
+  MERCHANT_NOT_UNDER_MASTER: 'MERCHANT_NOT_UNDER_MASTER',
+  /**
+   * BTC chưa có merchant con dùng được (thiếu số điện thoại, đang mở, hoặc chờ Quản trị duyệt): chưa tạo được phiên liên
+   * kết ngân hàng. Không đổi gì; thử lại sau khi BTC có số điện thoại hoặc Quản trị xử lý.
+   */
+  MERCHANT_NOT_READY: 'MERCHANT_NOT_READY',
+  /** Số điện thoại liên hệ đã được một BTC khác (đã có tài khoản nhận tiền) dùng; BTC chọn số khác. */
+  CONTACT_PHONE_IN_USE: 'CONTACT_PHONE_IN_USE',
+  /** Quản trị duyệt tài khoản nhận tiền của một BTC không ở trạng thái chờ duyệt (đã duyệt rồi hoặc chưa có). */
+  MERCHANT_NOT_IN_CONFLICT: 'MERCHANT_NOT_IN_CONFLICT',
+  /** Tài khoản nhận tiền chờ duyệt đã thuộc một BTC khác trong Tickee; không duyệt được cho BTC này. */
+  MERCHANT_ID_TAKEN: 'MERCHANT_ID_TAKEN',
+  /** BTC chờ duyệt nhưng chưa lưu thông tin tài khoản nhận tiền để duyệt (BTC nhập lại số điện thoại để thử lại). */
+  MERCHANT_ID_UNKNOWN: 'MERCHANT_ID_UNKNOWN',
   /**
    * Tingee từ chối tài khoản nhận tiền (VA) của BTC: VA chưa được cho phép nhận thanh toán trên Cổng thanh toán, hoặc
    * VA không còn dùng được (Story 3.4). BTC kiểm lại cấu hình trên portal Tingee.
@@ -202,10 +235,8 @@ export const ErrorCode = {
    */
   SHARED_TICKET_NOT_FOUND: 'SHARED_TICKET_NOT_FOUND',
   /**
-   * Không tìm thấy Vé của chính Người mua (cùng lỗi để không lộ Vé nào có thật). Tạo lại link chia sẻ (Story 3.8): id sai
-   * dạng, không tồn tại, Vé của người khác, Vé đã hủy, Sự kiện đã hủy, hoặc đã quá `effective_end_at`. Chi tiết Vé
-   * (`GET /v1/me/tickets/:ticketId`, Story 3.9): chỉ id sai dạng, không tồn tại hoặc Vé của người khác (Vé đã hủy hay đã
-   * sang lịch sử vẫn trả `200`, không có QR).
+   * Không tìm thấy Vé của chính Người mua (cùng lỗi để không lộ Vé nào có thật). (Đường tạo lại link chia sẻ và chi tiết Vé
+   * theo tài khoản đã bỏ cùng phần Người mua đăng nhập.)
    */
   TICKET_NOT_FOUND: 'TICKET_NOT_FOUND',
   /**

@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 
 import { expect, test, waitForHydration } from './fixtures';
-import { me, mockIdentityApi, USER_ID } from './identity-mock';
+import { me, mockIdentityApi } from './identity-mock';
 import { mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
 
 /*
@@ -248,10 +248,7 @@ test('320px, đã đăng nhập với email dài: header không cuộn ngang, n�
   const email = 'nguyen.thi.thanh.huong.ban.to.chuc@vidu-rat-dai.vn';
   await page.setViewportSize({ width: 320, height: 640 });
   await mockIdentityApi(page, {
-    'GET /identity/me': () => ({
-      status: 200,
-      body: { id: USER_ID, email, consentedAt: '2026-10-29T01:02:03.000Z' },
-    }),
+    'GET /identity/me': () => me('2026-10-29T01:02:03.000Z', { email }),
   });
   await mockOrganizerApi(page);
   await page.goto('/');
@@ -278,7 +275,7 @@ const PAGES_WITH_HEADER: { name: string; path: string; signedIn: boolean; before
     before: (page) => page.getByRole('link', { name: 'Đăng nhập' }),
   },
   { name: 'đăng nhập', path: '/dang-nhap', signedIn: false, before: wordmark },
-  { name: 'tạo BTC', path: '/tao-btc', signedIn: true, before: accountButton },
+  { name: 'chính sách dữ liệu', path: '/chinh-sach-du-lieu', signedIn: true, before: accountButton },
   { name: 'dashboard BTC', path: `/btc/${ORG_ID}`, signedIn: true, before: accountButton },
   { name: 'trang 404', path: '/khong-co-trang-nay', signedIn: false, before: wordmark },
 ];

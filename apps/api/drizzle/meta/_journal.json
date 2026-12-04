@@ -330,6 +330,69 @@
       "when": 1796095890334,
       "tag": "0046_tickets_shown_once",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1796181811431,
+      "tag": "0047_event_payout_account",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1796196560031,
+      "tag": "0048_master_merchant",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1796202722303,
+      "tag": "0049_merchant_proof",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1796265232651,
+      "tag": "0050_merchant_claim",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1796268286192,
+      "tag": "0051_password_accounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1796270150348,
+      "tag": "0052_register_attempts",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1796271451851,
+      "tag": "0053_password_reset",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1796281196283,
+      "tag": "0054_drop_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1796292645778,
+      "tag": "0055_sign_in_locks",
+      "breakpoints": true
     }
   ]
 }

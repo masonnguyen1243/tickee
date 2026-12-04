@@ -1,6 +1,13 @@
 import { z } from 'zod';
+import {
+  ContactAddress,
+  ContactEmail,
+  ContactPhone,
+  OrganizationName,
+  isInternalEmailAddress,
+} from './organizer/organization.js';
 
-/** Thông số OTP email dùng chung web và api (AD-19). */
+/** Thông số mã email (đặt lại mật khẩu) dùng chung web và api (AD-19). */
 export const OTP_LENGTH = 6;
 export const OTP_MAX_ATTEMPTS = 5;
 export const OTP_RESEND_AFTER_SECONDS = 60;
@@ -8,35 +15,150 @@ export const OTP_RESEND_AFTER_SECONDS = 60;
 export const OTP_DAILY_FAILURE_LIMIT = 15;
 export const OTP_FAILURE_WINDOW_SECONDS = 24 * 60 * 60;
 
-/**
- * Mỗi IP được bắt đầu đăng nhập Google (`GET /v1/identity/google`) tối đa chừng này lần trong cửa sổ trượt một giờ.
- * Đủ rộng cho Wi-Fi dùng chung, vẫn chặn spam ghi `verifications`.
- */
-export const GOOGLE_START_PER_IP_PER_HOUR = 60;
-
 /** Email chuẩn hóa: bỏ khoảng trắng hai đầu, chữ thường. */
-export const EmailAddress = z.string().trim().toLowerCase().pipe(z.email().max(254));
+export const EmailAddress = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .pipe(z.email().max(254))
+  .refine((email) => !isInternalEmailAddress(email), 'Email không hợp lệ.');
 
 export const OtpCode = z.string().regex(new RegExp(`^\\d{${OTP_LENGTH}}$`));
 
-/** `POST /v1/identity/otp` */
-export const SendOtpRequest = z.object({ email: EmailAddress });
-export type SendOtpRequest = z.input<typeof SendOtpRequest>;
+/** Kết quả xin mã (đặt lại mật khẩu): chờ chừng này giây mới xin được mã mới. */
+const OtpResendResponse = z.object({ resendAfterSeconds: z.number().int().positive() });
 
-export const SendOtpResponse = z.object({ resendAfterSeconds: z.number().int().positive() });
-export type SendOtpResponse = z.infer<typeof SendOtpResponse>;
+// ---------------------------------------------------------------------------------------------------------------
+// Mật khẩu và đăng nhập bằng mật khẩu
+// ---------------------------------------------------------------------------------------------------------------
 
-/** `POST /v1/identity/otp/verify` — thành công thì API set cookie session. */
-export const VerifyOtpRequest = z.object({ email: EmailAddress, otp: OtpCode });
-export type VerifyOtpRequest = z.input<typeof VerifyOtpRequest>;
+export const PASSWORD_MIN = 8;
+export const PASSWORD_MAX = 128;
+/** Thông báo hiện cho người dùng khi mật khẩu mới không đạt quy tắc. */
+export const PASSWORD_RULE_MESSAGE = `Mật khẩu từ ${PASSWORD_MIN} đến ${PASSWORD_MAX} ký tự, có ít nhất một chữ in hoa và một ký tự đặc biệt.`;
 
-export const VerifyOtpResponse = z.object({ consentRequired: z.boolean() });
-export type VerifyOtpResponse = z.infer<typeof VerifyOtpResponse>;
+/**
+ * Quy tắc mật khẩu MỚI (đăng ký, đặt lại, đổi): 8 đến 128 ký tự, ít nhất một chữ in hoa và một ký tự đặc biệt (không
+ * phải chữ, số hay khoảng trắng). Đăng nhập và xác nhận lại KHÔNG áp quy tắc này lên mật khẩu nhập vào.
+ */
+export const Password = z
+  .string()
+  .min(PASSWORD_MIN, PASSWORD_RULE_MESSAGE)
+  .max(PASSWORD_MAX, PASSWORD_RULE_MESSAGE)
+  .regex(/\p{Lu}/u, PASSWORD_RULE_MESSAGE)
+  .regex(/[^\p{L}\p{N}\s]/u, PASSWORD_RULE_MESSAGE);
+
+/** `POST /v1/identity/sign-in` — `identifier` là số điện thoại hoặc email. Mật khẩu không bị cắt hay chuẩn hóa. */
+export const SignInRequest = z.object({
+  identifier: z.string().min(1).max(254),
+  password: z.string().min(1).max(PASSWORD_MAX),
+});
+export type SignInRequest = z.input<typeof SignInRequest>;
+
+export const SignInResponse = z.object({ consentRequired: z.boolean() });
+export type SignInResponse = z.infer<typeof SignInResponse>;
+
+/**
+ * Phân loại `identifier`: có `@` thì là email (chuẩn hóa như `EmailAddress`), không thì là số điện thoại (chuẩn hóa
+ * như `ContactPhone`). Không hợp lệ → `null`.
+ */
+export function parseSignInIdentifier(
+  raw: string,
+): { kind: 'email'; value: string } | { kind: 'phone'; value: string } | null {
+  if (raw.includes('@')) {
+    const email = EmailAddress.safeParse(raw);
+    return email.success ? { kind: 'email', value: email.data } : null;
+  }
+  const phone = ContactPhone.safeParse(raw);
+  return phone.success ? { kind: 'phone', value: phone.data } : null;
+}
+
+/**
+ * `POST /v1/identity/register`: tạo tài khoản, BTC (Owner) và merchant con trong một bước. `phone` là số đăng nhập và
+ * cũng là số liên hệ của BTC; `email` tùy chọn; `consent` bắt buộc là `true` (đồng ý NĐ 13).
+ */
+export const RegisterRequest = z.object({
+  name: OrganizationName,
+  phone: ContactPhone,
+  email: z
+    .union([z.string().regex(/^\s*$/).transform(() => null), ContactEmail])
+    .nullish()
+    .transform((v) => v ?? null),
+  address: z
+    .union([z.string().regex(/^\s*$/).transform(() => null), ContactAddress])
+    .nullish()
+    .transform((v) => v ?? null),
+  password: Password,
+  consent: z.literal(true),
+});
+export type RegisterRequest = z.input<typeof RegisterRequest>;
+
+export const RegisterResponse = z.object({ organizationId: z.uuid() });
+export type RegisterResponse = z.infer<typeof RegisterResponse>;
+
+/** Tên người được mời: bỏ khoảng trắng hai đầu, 1–100 ký tự. */
+export const INVITED_NAME_MAX = 100;
+const InvitedName = z.string().trim().min(1).max(INVITED_NAME_MAX);
+
+/**
+ * `POST /v1/identity/register-invited`: người được mời tạo tài khoản ngay trên trang lời mời, không tạo BTC. Hai dạng,
+ * phân biệt bằng trường token có mặt (một trong hai, không cả hai):
+ * - Admin: `invitationToken`; email lấy từ lời mời nên KHÔNG nhận `email` trong body;
+ * - CTV soát vé: `checkerInviteToken`; `email` tùy chọn.
+ */
+export const RegisterInvitedRequest = z.union([
+  z.strictObject({
+    invitationToken: z.string().min(1).max(256),
+    name: InvitedName,
+    phone: ContactPhone,
+    password: Password,
+    consent: z.literal(true),
+  }),
+  z.strictObject({
+    checkerInviteToken: z.string().min(1).max(256),
+    name: InvitedName,
+    phone: ContactPhone,
+    email: z
+      .union([z.string().regex(/^\s*$/).transform(() => null), ContactEmail])
+      .nullish()
+      .transform((v) => v ?? null),
+    password: Password,
+    consent: z.literal(true),
+  }),
+]);
+export type RegisterInvitedRequest = z.input<typeof RegisterInvitedRequest>;
+
+/** Kết quả `register-invited` (201): lời mời Admin trả BTC vừa vào, lời mời CTV trả Sự kiện được soát vé. */
+export const RegisterInvitedResponse = z.union([
+  z.object({ organizationId: z.uuid() }),
+  z.object({ eventId: z.uuid() }),
+]);
+export type RegisterInvitedResponse = z.infer<typeof RegisterInvitedResponse>;
+
+/** `details` của lỗi `REGISTER_RATE_LIMITED`. */
+export const RegisterRateLimitedDetails = z.object({ retryAfterSeconds: z.number().int().positive() });
+export type RegisterRateLimitedDetails = z.infer<typeof RegisterRateLimitedDetails>;
+
+/**
+ * `details` của lỗi `EMAIL_IN_USE` CHỈ ở `register-invited` với lời mời Admin (người gọi đã chứng minh sở hữu token của
+ * lời mời nên gợi ý không lộ thêm gì): `sign_in` = email có tài khoản đăng nhập được, hãy đăng nhập; `reset_password` =
+ * tài khoản cũ chưa có mật khẩu, hãy dùng "Quên mật khẩu". `POST /v1/identity/register` công khai không bao giờ kèm.
+ */
+export const EmailInUseDetails = z.strictObject({ resolution: z.enum(['sign_in', 'reset_password']) });
+export type EmailInUseDetails = z.infer<typeof EmailInUseDetails>;
+
+/** `details` của lỗi `SIGN_IN_LOCKED`. */
+export const SignInLockedDetails = z.object({ retryAfterSeconds: z.number().int().positive() });
+export type SignInLockedDetails = z.infer<typeof SignInLockedDetails>;
 
 /** `GET /v1/identity/me`, cũng là kết quả của `POST /v1/identity/consent`. */
 export const Me = z.object({
   id: z.uuid(),
-  email: z.email(),
+  /** `null` với tài khoản đăng ký không có email. */
+  email: z.email().nullable(),
+  /** Số điện thoại đăng nhập (10 số, bắt đầu `0`); `null` với tài khoản cũ chưa có số. */
+  phone: z.string().nullable(),
+  name: z.string(),
   /** Thời điểm đồng ý NĐ 13 (ISO 8601); `null` = chưa đồng ý. */
   consentedAt: z.iso.datetime().nullable(),
 });
@@ -56,25 +178,29 @@ export type OtpInvalidDetails = z.infer<typeof OtpInvalidDetails>;
 
 /** Trang mặc định sau đăng nhập hoặc khi `returnTo` không hợp lệ. */
 export const DEFAULT_RETURN_TO = '/';
-/** Màn đăng nhập của web (cả trang trung gian Google `/dang-nhap/google`). */
+/** Màn đăng nhập của web. */
 export const LOGIN_PATH = '/dang-nhap';
 /** Màn đồng ý NĐ 13 của web. */
 export const CONSENT_PATH = '/dong-y';
-/** Trang trung gian của web mà Google quay về sau khi đăng nhập thành công. */
-export const GOOGLE_RETURN_PATH = `${LOGIN_PATH}/google`;
+/** Màn đăng ký BTC của web. */
+export const REGISTER_PATH = '/dang-ky';
+/** Lối vào của BTC: tài khoản chưa thuộc BTC nào (hoặc chưa biết BTC nào) thì ở đây, có BTC thì chuyển tới BTC đầu tiên. */
+export const ORGANIZATIONS_PATH = '/btc';
+/** Màn quên mật khẩu của web. */
+export const FORGOT_PASSWORD_PATH = '/quen-mat-khau';
 
 // Ký tự điều khiển, khoảng trắng và dấu `\`: trình duyệt bỏ qua hoặc đổi `\` thành `/`, có thể biến `/\t/x` thành `//x`.
 const UNSAFE_RETURN_TO_CHARS = /[\u0000- \u007f\\]/;
 const PROBE_ORIGIN = 'http://tickee.invalid';
 /** Không quay về chính các màn trong luồng đăng nhập (tránh vòng lặp). */
-const FLOW_PATHS = [LOGIN_PATH, CONSENT_PATH];
+const FLOW_PATHS = [LOGIN_PATH, CONSENT_PATH, REGISTER_PATH, FORGOT_PASSWORD_PATH];
 
 /**
  * `returnTo` chỉ nhận đường dẫn nội bộ (chống open redirect): bắt đầu bằng `/`, không bắt đầu bằng `//` hoặc `/\`,
  * không có scheme, và khi phân giải vẫn ở cùng origin. Sai hoặc thiếu → `/`. Hợp lệ thì trả dạng đã chuẩn hóa
  * (`pathname + search + hash`): `/..//evil.com` chuẩn hóa thành `//evil.com` nên bị từ chối. Mọi đường dẫn dưới
- * màn đăng nhập/đồng ý (kể cả `/dang-nhap/`, `/dang-nhap/google`) không làm đích quay về để tránh vòng lặp.
- * Dùng chung web và api (api kiểm `returnTo` trước khi bắt đầu đăng nhập Google).
+ * màn đăng nhập/đồng ý (kể cả `/dang-nhap/`) không làm đích quay về để tránh vòng lặp.
+ * Dùng chung web và api.
  */
 export function safeReturnTo(raw: unknown): string {
   if (typeof raw !== 'string' || raw === '') return DEFAULT_RETURN_TO;
@@ -90,25 +216,6 @@ export function safeReturnTo(raw: unknown): string {
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
-/**
- * Mã `error` mà luồng Google gắn vào `/dang-nhap?error=…` và web phân loại riêng. Mã khác (`state_mismatch`,
- * `invalid_code`…) là lỗi chung.
- */
-export const GoogleSignInError = {
-  /** Người dùng hủy trên Google: ở lại màn đăng nhập, không báo lỗi. */
-  ACCESS_DENIED: 'access_denied',
-  /** Google trả `email_verified = false`: không tạo/nối tài khoản. */
-  EMAIL_NOT_VERIFIED: 'email_not_verified',
-  /** IP này đã bắt đầu đăng nhập Google quá `GOOGLE_START_PER_IP_PER_HOUR` lần trong một giờ. */
-  RATE_LIMITED: 'rate_limited',
-  /** Lỗi phía server khi bắt đầu (DB, Better Auth…): web hiện banner lỗi chung. */
-  START_FAILED: 'start_failed',
-} as const;
-export type GoogleSignInError = (typeof GoogleSignInError)[keyof typeof GoogleSignInError];
-
-/** Tham số query mang mã lỗi của luồng Google trên màn đăng nhập. */
-export const SIGN_IN_ERROR_PARAM = 'error';
-
 // ---------------------------------------------------------------------------------------------------------------
 // Xác nhận lại trước thao tác nhạy cảm (Story 2.13): đổi nơi nhận tiền, đổi key Tingee, chuyển quyền Owner
 // ---------------------------------------------------------------------------------------------------------------
@@ -119,12 +226,12 @@ export const SIGN_IN_ERROR_PARAM = 'error';
  */
 export const REAUTH_HEADER = 'x-reauth-token';
 
-/** Lần xác nhận lại hiệu lực chừng này giây và dùng một lần; mã xác nhận qua email cũng hết hạn sau chừng này giây. */
+/** Lần xác nhận lại hiệu lực chừng này giây và dùng một lần. */
 export const REAUTH_TTL_SECONDS = 300;
 
-/** Cách xác nhận lại: mã 6 số gửi qua email của tài khoản. */
+/** Cách xác nhận lại: nhập mật khẩu của tài khoản. */
 export const ReauthMethod = {
-  EMAIL_OTP: 'email_otp',
+  PASSWORD: 'password',
 } as const;
 export type ReauthMethod = (typeof ReauthMethod)[keyof typeof ReauthMethod];
 
@@ -133,9 +240,10 @@ export const ReauthRequiredDetails = z.object({ method: z.enum(ReauthMethod) });
 export type ReauthRequiredDetails = z.infer<typeof ReauthRequiredDetails>;
 
 /**
- * `POST /v1/identity/reauth`: mã vừa gửi qua email.
+ * `POST /v1/identity/reauth`: mật khẩu hiện tại của tài khoản. Không áp quy tắc `Password` (mật khẩu cũ có thể không đạt
+ * quy tắc mới); chỉ chặn chuỗi rỗng và quá dài.
  */
-export const ReauthRequest = z.object({ code: OtpCode });
+export const ReauthRequest = z.object({ password: z.string().min(1).max(PASSWORD_MAX) });
 export type ReauthRequest = z.input<typeof ReauthRequest>;
 
 /**
@@ -148,9 +256,35 @@ export const ReauthGrant = z.object({
 });
 export type ReauthGrant = z.infer<typeof ReauthGrant>;
 
-/**
- * `POST /v1/identity/reauth/email-code`: gửi mã 6 số "Mã xác nhận" tới email của tài khoản,
- * cùng giới hạn gửi với mã đăng nhập.
- */
-export const ReauthEmailCodeResponse = SendOtpResponse;
-export type ReauthEmailCodeResponse = SendOtpResponse;
+/** Xác nhận lại sai quá 5 lần liên tiếp: khóa xác nhận lại và đổi mật khẩu của tài khoản chừng này giây. */
+export const REAUTH_LOCK_SECONDS = 15 * 60;
+/** Số lần sai liên tiếp tới khi khóa. */
+export const REAUTH_MAX_FAILURES = 5;
+
+/** `details` của lỗi `REAUTH_LOCKED`. */
+export const ReauthLockedDetails = z.object({ retryAfterSeconds: z.number().int().positive() });
+export type ReauthLockedDetails = z.infer<typeof ReauthLockedDetails>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Đặt lại và đổi mật khẩu
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Mã đặt lại mật khẩu: 6 số (`OTP_LENGTH`), hết hạn sau chừng này giây, tối đa `OTP_MAX_ATTEMPTS` lần nhập sai. */
+export const PASSWORD_RESET_TTL_SECONDS = 300;
+
+/** `POST /v1/identity/password-reset`: luôn 200 `PasswordResetResponse` dù email có tài khoản hay không. */
+export const PasswordResetRequest = z.object({ email: EmailAddress });
+export type PasswordResetRequest = z.input<typeof PasswordResetRequest>;
+export const PasswordResetResponse = OtpResendResponse;
+export type PasswordResetResponse = z.infer<typeof PasswordResetResponse>;
+
+/** `POST /v1/identity/password-reset/confirm` (204). Mật khẩu mới được kiểm trước khi mã bị tiêu. */
+export const PasswordResetConfirmRequest = z.object({ email: EmailAddress, code: OtpCode, newPassword: Password });
+export type PasswordResetConfirmRequest = z.input<typeof PasswordResetConfirmRequest>;
+
+/** `POST /v1/identity/password` (204): đổi mật khẩu khi đã đăng nhập. */
+export const ChangePasswordRequest = z.object({
+  currentPassword: z.string().min(1).max(PASSWORD_MAX),
+  newPassword: Password,
+});
+export type ChangePasswordRequest = z.input<typeof ChangePasswordRequest>;

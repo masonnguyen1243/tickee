@@ -16,6 +16,8 @@ import {
   type DiscoveredRoute,
 } from './routes.js';
 import { EventsTestController, OwnerOnlyTestController } from './test-controllers.js';
+import { uniquePhone } from '../helpers.js';
+import { createOrg } from './org-fixtures.js';
 
 /*
  * Bộ test cách ly (AD-27): tự tìm mọi route có `@RequirePermission` rồi gọi chéo BTC bằng cookie Owner BTC A trên
@@ -50,8 +52,8 @@ beforeAll(async () => {
   routes = discoverRoutes(h.app);
   ownerA = await signUp(h);
   const ownerB = await signUp(h);
-  orgA = (await h.http.post('/v1/orgs').set('cookie', ownerA.cookie).send({ name: 'BTC A' }).expect(201)).body.id;
-  orgB = (await h.http.post('/v1/orgs').set('cookie', ownerB.cookie).send({ name: 'BTC B' }).expect(201)).body.id;
+  orgA = (await createOrg(h, ownerA, { name: 'BTC A' })).id;
+  orgB = (await createOrg(h, ownerB, { name: 'BTC B' })).id;
   eventA = (await h.http.post(`/v1/orgs/${orgA}/events`).set('cookie', ownerA.cookie).send(draft).expect(201)).body.id;
   eventB = (await h.http.post(`/v1/orgs/${orgB}/events`).set('cookie', ownerB.cookie).send(draft).expect(201)).body.id;
 });
@@ -95,6 +97,9 @@ describe('cách ly BTC', () => {
     // Story 2.6: tài khoản nhận tiền (chỉ Owner).
     expect(guarded).toContain('GET /v1/orgs/:orgId/payout-account');
     expect(guarded).toContain('POST /v1/orgs/:orgId/payout-account/credential');
+    // Đợt 2 Task 5: liên kết ngân hàng qua Bank Link (chỉ Owner).
+    expect(guarded).toContain('POST /v1/orgs/:orgId/payout-account/link-session');
+    expect(guarded).toContain('POST /v1/orgs/:orgId/payout-account/sync');
     expect(guarded).toContain('GET /v1/orgs/:orgId/payout-account/options');
     expect(guarded).toContain('POST /v1/orgs/:orgId/payout-account');
     expect(guarded).toContain('DELETE /v1/orgs/:orgId/payout-account/:accountId');
@@ -475,8 +480,8 @@ describe('cách ly BTC', () => {
     // Story 5.1: thêm `GET`/`POST …/checker-invite` (25). Story 5.6: danh sách, thu hồi, khôi phục CTV (28). Story 6.1:
     // danh sách và chi tiết Đơn (30). Story 6.3: xuất CSV danh sách Đơn (31). Story 6.4: trạng thái, kết nối và ngắt
     // kết nối Google Sheets (34). Story 7.1: hủy Sự kiện và xem trước (36). Story 7.2: danh sách hoàn tiền, CSV và "Đã
-    // hoàn tay" phần 1 (39).
-    expect(eventRoutes).toHaveLength(39);
+    // hoàn tay" phần 1 (39). Tài khoản nhận tiền của Sự kiện: `PUT …/payout-account` (40).
+    expect(eventRoutes).toHaveLength(40);
     for (const route of eventRoutes) {
       const res = await call(route, orgA, ownerA.cookie);
       // Body được kiểm trước khi chạm DB; danh sách Sự kiện của BTC trả 200; còn lại Sự kiện ngẫu nhiên → 404.

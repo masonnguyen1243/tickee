@@ -12,8 +12,7 @@ import { z } from 'zod';
 
 /**
  * Danh mục topic (AD-17). Ai được đăng ký và REST cần tải lại:
- * - `order_changed`: Người mua của Đơn (`buyerScope`) → `GET /v1/me/orders/:code` (Story 3.7) và `GET /v1/me/tickets`
- *   (Story 3.9).
+ * - `order_changed`: Người mua của Đơn (`buyerScope`) → `GET /v1/orders/:code?k=…` (Story 3.7).
  * - `event_orders_changed`: Owner, Admin → Đơn gần đây, số liệu Sự kiện (Story 3.11); stream check-in của Owner/Admin
  *   cũng nhận (Story 6.2: Vé mới phát làm tăng mẫu số N ở tab Check-in).
  * - `event_checkins_changed`: Owner, Admin, CTV được giao → số liệu check-in (tab Check-in, Màn quét); từ Story 6.2 cả

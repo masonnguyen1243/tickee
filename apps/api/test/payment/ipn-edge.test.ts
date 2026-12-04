@@ -6,22 +6,23 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { TingeeCredential } from '../../src/modules/tingee/index.js';
 import { BOSS } from '../../src/platform/jobs/index.js';
 import { REALTIME_CHANNEL } from '../../src/platform/realtime/index.js';
-import { databaseUrl } from '../helpers.js';
+import { databaseUrl, TEST_MASTER } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import {
   eventOnSale,
   inventory,
   ipnKeyOf,
   orderBody,
+  type Org,
   paidReadyOrg,
   parseOrder,
+  type PayoutSpec,
   postOrder,
   resetOrderRateLimit,
-  type Org,
-  type PayoutSpec,
   type SaleEvent,
   type TierSpec,
   type User,
+  viewOrder,
 } from '../ordering/order-fixtures.js';
 import { sleep } from '../platform/sse-client.js';
 import { fakeAccount, fakeIpnPayload, signIpn, startTingeeFake, type FakeIpnPayload, type TingeeFake } from '../tingee-fake/server.js';
@@ -73,14 +74,15 @@ const reviewSignalsOf = (organizationId: string) => reviewSignals.filter((s) => 
 
 beforeAll(async () => {
   fake = await startTingeeFake({
+    master: TEST_MASTER,
     merchants: [
       { ...MAIN, accounts: [mainAccount] },
       { ...OTHER, accounts: [otherAccount] },
     ],
   });
   h = await createHarness({ TINGEE_BASE_URL: fake.url });
-  org = await paidReadyOrg(h, { name: 'CLB Bóng chuyền Gò Vấp', credential: MAIN, payout: payoutOf(mainAccount) });
-  other = await paidReadyOrg(h, { name: 'CLB Futsal Bình Thạnh', credential: OTHER, payout: payoutOf(otherAccount) });
+  org = await paidReadyOrg(h, { name: 'CLB Bóng chuyền Gò Vấp', credential: MAIN, payout: payoutOf(mainAccount), fake });
+  other = await paidReadyOrg(h, { name: 'CLB Futsal Bình Thạnh', credential: OTHER, payout: payoutOf(otherAccount), fake });
   ipnKey = await ipnKeyOf(h, org.orgId);
   otherKey = await ipnKeyOf(h, other.orgId);
   listener = new pg.Client({ connectionString: databaseUrl() });
@@ -296,7 +298,7 @@ describe('Matrix: lệch tiền', () => {
     await expectInvariants(h, placed.eventId);
 
     const order = BuyerOrderView.parse(
-      (await h.http.get(`/v1/me/orders/${placed.code}`).set('cookie', placed.buyer.cookie).expect(200)).body,
+      (await viewOrder(h, placed.code)),
     );
     expect(order).toMatchObject({ buyerStatus: 'under_review', tickets: [] });
   });
@@ -337,7 +339,7 @@ describe('Matrix: tiền về muộn', () => {
     );
     expect(funnel.rows.map((r) => r.type)).toEqual(['order_created', 'paid']);
     const order = BuyerOrderView.parse(
-      (await h.http.get(`/v1/me/orders/${placed.code}`).set('cookie', placed.buyer.cookie).expect(200)).body,
+      (await viewOrder(h, placed.code)),
     );
     expect(order.tickets).toHaveLength(3);
     await expectInvariants(h, placed.eventId);

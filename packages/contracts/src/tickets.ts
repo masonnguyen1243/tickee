@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { EventDateTime } from './event.js';
-import { SHARE_TOKEN_PATTERN, TICKET_QR_PATTERN } from './order.js';
+import { TICKET_QR_PATTERN } from './order.js';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Link chia sẻ Vé (FR-22, FR-23, Story 3.8, AD-29)
@@ -11,8 +11,7 @@ import { SHARE_TOKEN_PATTERN, TICKET_QR_PATTERN } from './order.js';
  * Mỗi Vé có một link chia sẻ khó đoán: `{WEB_ORIGIN}/xem-ve#<token>`. Token (128 bit, base64url 22 ký tự) do máy chủ suy
  * ra bằng khóa bí mật từ id Vé và phiên bản link (`tickets.share_version`); DB chỉ lưu hash. Token nằm sau `#` nên không
  * tới server web, không vào log web hay header `Referer`; trang `/xem-ve` đọc token ở trình duyệt rồi gọi
- * `GET /v1/shared-tickets/:token` (không đăng nhập, không kèm cookie). Chủ Vé "Tạo lại link" thì link cũ chết ngay, Mã QR
- * vé không đổi.
+ * `GET /v1/shared-tickets/:token` (không đăng nhập, không kèm cookie). Link chỉ đổi khi Vé hủy hay khóa QR xoay.
  */
 
 /** Trang xem Vé được chia sẻ của web (công khai, token sau `#`). */
@@ -24,10 +23,6 @@ export const sharedTicketUrl = (webOrigin: string, token: string): string =>
 
 /** `GET /v1/shared-tickets/:token` (công khai), tương đối với gốc `/v1` như mọi đường dẫn web gọi qua `apiRequest`. */
 export const sharedTicketApiPath = (token: string): string => `/shared-tickets/${encodeURIComponent(token)}`;
-
-/** `POST /v1/me/tickets/:ticketId/share-link` (chủ Vé): tạo lại link chia sẻ, link cũ chết ngay. */
-export const ticketShareLinkApiPath = (ticketId: string): string =>
-  `/me/tickets/${encodeURIComponent(ticketId)}/share-link`;
 
 /** Trạng thái Vé trên trang chia sẻ: còn hợp lệ, hoặc đã check-in (QR mờ + badge "Đã check-in"). */
 export const SharedTicketStatus = {
@@ -55,7 +50,3 @@ export const SharedTicketView = z.object({
   qr: z.string().regex(TICKET_QR_PATTERN),
 });
 export type SharedTicketView = z.infer<typeof SharedTicketView>;
-
-/** `200` của `POST /v1/me/tickets/:ticketId/share-link`: token của link mới (`sharedTicketUrl` dựng link). */
-export const TicketShareLink = z.object({ shareToken: z.string().regex(SHARE_TOKEN_PATTERN) });
-export type TicketShareLink = z.infer<typeof TicketShareLink>;

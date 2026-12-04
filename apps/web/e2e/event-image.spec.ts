@@ -74,14 +74,16 @@ const detailOf = (e: EventState) => ({
   refundPolicy: e.refundPolicy,
   imageKey: e.imageKey,
   imageUrl: e.imageKey ? eventImageUrl(e.imageKey) : null,
+  payoutAccountId: null,
+  payoutAccount: null,
   maxTicketsPerOrder: 10,
   createdAt: '2026-11-03T03:00:00+07:00',
   updatedAt: '2026-11-03T03:00:00+07:00',
 });
 
 const summaryOf = (e: EventState) => {
-  const { id, slug, name, status, startsAt, endsAt, effectiveEndAt, imageUrl } = detailOf(e);
-  return { id, slug, name, status, startsAt, endsAt, effectiveEndAt, imageUrl };
+  const { id, slug, name, status, startsAt, endsAt, effectiveEndAt, imageUrl, payoutAccountId } = detailOf(e);
+  return { id, slug, name, status, startsAt, endsAt, effectiveEndAt, imageUrl, payoutAccountId };
 };
 
 const EXT: Record<string, 'jpg' | 'png' | 'webp'> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };

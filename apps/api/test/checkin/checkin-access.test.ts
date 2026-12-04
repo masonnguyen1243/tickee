@@ -7,6 +7,8 @@ import { CheckinModule } from '../../src/modules/checkin/index.js';
 import { EventAccess, RequirePermission, type EventAccessContext } from '../../src/platform/access/index.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { EventsTestController } from '../organizer/test-controllers.js';
+import { uniquePhone } from '../helpers.js';
+import { createOrg } from '../organizer/org-fixtures.js';
 
 /*
  * Story 5.2-a: nhánh Sự kiện của `PermissionGuard` (route CTV `/v1/checkin/events/:eventId/…`, AD-26) và
@@ -114,8 +116,8 @@ beforeAll(async () => {
   ctv = await signUp(h);
   stranger = await signUp(h);
   ownerB = await signUp(h);
-  orgA = (await h.http.post('/v1/orgs').set('cookie', owner.cookie).send({ name: 'BTC A' }).expect(201)).body.id;
-  orgB = (await h.http.post('/v1/orgs').set('cookie', ownerB.cookie).send({ name: 'BTC B' }).expect(201)).body.id;
+  orgA = (await createOrg(h, owner, { name: 'BTC A' })).id;
+  orgB = (await createOrg(h, ownerB, { name: 'BTC B' })).id;
   await h.db.orm.execute(
     sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgA}, ${admin.userId}, ${Role.ADMIN})`,
   );

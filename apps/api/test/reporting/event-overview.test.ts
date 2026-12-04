@@ -14,7 +14,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { TICKET_CANCEL_REASON } from '../../src/modules/ticketing/schema.js';
 import type { TingeeCredential } from '../../src/modules/tingee/index.js';
 import { REALTIME_CHANNEL, realtime } from '../../src/platform/realtime/index.js';
-import { databaseUrl, TEST_WEB_ORIGIN } from '../helpers.js';
+import { databaseUrl, TEST_WEB_ORIGIN, TEST_MASTER } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { orderState, postIpn } from '../payment/ipn-fixtures.js';
 import { listen, openSse, sleep, type SseClient } from '../platform/sse-client.js';
@@ -64,9 +64,9 @@ const notified: { type: string; id: string; eventId: string; organizationId: str
 const streams: SseClient[] = [];
 
 beforeAll(async () => {
-  fake = await startTingeeFake({ merchants: [{ ...MAIN, accounts: [account] }] });
+  fake = await startTingeeFake({ master: TEST_MASTER, merchants: [{ ...MAIN, accounts: [account] }] });
   h = await createHarness({ TINGEE_BASE_URL: fake.url });
-  org = await paidReadyOrg(h, { name: 'CLB Cầu lông Ba Đình', credential: MAIN, payout: PAYOUT });
+  org = await paidReadyOrg(h, { name: 'CLB Cầu lông Ba Đình', credential: MAIN, payout: PAYOUT, fake });
   ipnKey = await ipnKeyOf(h, org.orgId);
   http = await listen(h.app);
   listener = new pg.Client({ connectionString: databaseUrl() });
@@ -84,7 +84,7 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
   await resetOrderRateLimit(h);
-  fake.merchant(MAIN.clientId).linkReplies = [];
+  fake.master.replies = [];
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -142,7 +142,7 @@ async function place(
   options: { tier?: number; quantity?: number; name?: string; buyer?: User; link?: boolean } = {},
 ): Promise<Placed> {
   const buyer = options.buyer ?? (await signUp(h));
-  if (options.link === false) fake.merchant(MAIN.clientId).linkReplies = [{ code: '1006' }];
+  if (options.link === false) fake.master.replies = [{ code: '1006' }];
   const items = [{ ticketTypeId: sale.tiers[options.tier ?? 0]!.id, quantity: options.quantity ?? 1 }];
   const extra = options.name ? { buyer: { name: options.name, phone: '0912 345 678', gender: 'male', age: 30 } } : {};
   const res = await postOrder(h, buyer, sale.event.slug, orderBody(items, extra));
@@ -425,7 +425,7 @@ describe('quyền và phạm vi (REST và SSE)', () => {
 
   it('Owner BTC khác: trên BTC của mình với Sự kiện của BTC này → 404; trên BTC này → 403; không mở stream', async () => {
     const sale = await saleEvent();
-    const other = await paidReadyOrg(h, { name: 'BTC khác' });
+    const other = await paidReadyOrg(h, { name: 'BTC khác', fake });
     const crossEvent = await h.http
       .get(overviewPath(sale.event.id, other.orgId))
       .set('cookie', other.owner.cookie)
@@ -535,7 +535,7 @@ describe('stream …/overview/live: org_review_items_changed (Story 4.3)', () =>
     await postIpn(h, ipnKey, signIpn(MAIN.secretToken, fakeIpnPayload('TK0000ZZZZ', 5_000))).expect(200);
     await streamX.waitForMessages(2, 1_000);
     // Mục của BTC khác (chèn bằng SQL, tín hiệu phát tay như IPN) không tới.
-    const other = await paidReadyOrg(h, { name: 'BTC khác' });
+    const other = await paidReadyOrg(h, { name: 'BTC khác', fake });
     await h.db.transaction((tx) => realtime.notifyOrganization(tx, RealtimeTopic.ORG_REVIEW_ITEMS_CHANGED, other.orgId));
     await sleep(300);
     expect(streamX.messages.map((m) => m.raw)).toEqual([
@@ -551,7 +551,7 @@ describe('stream …/overview/live: event_checkins_changed (Story 6.2)', () => {
   it('quét xanh một Vé của X → stream Tổng quan X nhận {type} dưới 1 giây, REST thấy số mới; Sự kiện Y cùng BTC và BTC khác không nhận', async () => {
     const x = await saleEvent();
     const y = await saleEvent();
-    const other = await paidReadyOrg(h, { name: 'BTC khác' });
+    const other = await paidReadyOrg(h, { name: 'BTC khác', fake });
     const z = await eventOnSale(other, [{ name: 'Vé mời', price: 0, capacity: 20 }]);
     const xOrder = await place(x, { tier: 1, quantity: 2 });
     const yOrder = await place(y, { tier: 1 });

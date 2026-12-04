@@ -7,8 +7,6 @@ import {
   SharedTicketView,
   sharedTicketApiPath,
   sharedTicketUrl,
-  TicketShareLink,
-  ticketShareLinkApiPath,
 } from '../src/tickets.js';
 
 const TICKET = '019a3b2c-0b00-7abc-8def-000000000001';
@@ -44,7 +42,6 @@ describe('link chia sẻ Vé (AD-29)', () => {
 
   it('đường API tương đối với /v1', () => {
     expect(sharedTicketApiPath(TOKEN)).toBe(`/shared-tickets/${TOKEN}`);
-    expect(ticketShareLinkApiPath(TICKET)).toBe(`/me/tickets/${TICKET}/share-link`);
   });
 
   it('SharedTicketView: đủ trường hiển thị, trạng thái valid | checked_in, venue có thể null', () => {
@@ -63,10 +60,6 @@ describe('link chia sẻ Vé (AD-29)', () => {
     }
   });
 
-  it('TicketShareLink: chỉ token đúng mẫu', () => {
-    expect(TicketShareLink.parse({ shareToken: TOKEN })).toEqual({ shareToken: TOKEN });
-    expect(TicketShareLink.safeParse({ shareToken: 'ngan' }).success).toBe(false);
-  });
 });
 
 describe('job email Người mua', () => {

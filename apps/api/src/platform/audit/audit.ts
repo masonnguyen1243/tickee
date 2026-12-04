@@ -5,6 +5,15 @@ import { auditEvents } from './schema.js';
 /** Hành động audit: `<đối tượng>.<động từ>`. Story sau thêm vào union này. */
 export type AuditAction =
   | 'organization.created'
+  /** Owner đổi SĐT liên hệ của BTC (`changedFields: ['contact_phone']`, không bao giờ ghi số). */
+  | 'organization.contact_phone_changed'
+  /**
+   * BTC vào trạng thái `conflict` (actor: hệ thống; `changedFields: ['tingee_merchant_state']`): nhà cung cấp trả về một
+   * tài khoản nhận tiền có sẵn thay vì tạo mới, hoặc không xác minh được. Không ghi số điện thoại hay id.
+   */
+  | 'organization.merchant_conflict'
+  /** Quản trị duyệt tài khoản nhận tiền của BTC `conflict` → `ready` (actor: Quản trị; `changedFields: ['tingee_merchant_state']`). */
+  | 'organization.merchant_accepted'
   /** Owner mời một email làm Admin (đối tượng: lời mời; không ghi email). */
   | 'member.invited'
   /** Lời mời còn treo bị thu hồi: Owner bấm "Thu hồi" hoặc mời lại cùng email. */
@@ -22,6 +31,17 @@ export type AuditAction =
   | 'platform_admin.granted'
   /** CLI thu cờ Quản trị Tingee (actor: tài khoản `--by`; đối tượng: tài khoản bị thu). */
   | 'platform_admin.revoked'
+  /**
+   * CLI `account:reset-password` đặt mật khẩu tạm cho một tài khoản và hủy mọi session (actor: tài khoản `--by`; đối
+   * tượng: tài khoản được đặt lại; `changedFields: ['password']`, không bao giờ ghi mật khẩu).
+   */
+  | 'account.password_reset'
+  /**
+   * Owner đổi số đăng nhập của chính mình (qua đổi SĐT liên hệ của BTC duy nhất, đã xác nhận lại bằng mật khẩu; actor và đối
+   * tượng: tài khoản đó; `changedFields: ['phone']`, không bao giờ ghi số). Mọi session khác của tài khoản bị hủy cùng
+   * transaction. Không thuộc BTC nào (`organizationId: null`, như `account.password_reset`).
+   */
+  | 'account.login_phone_changed'
   /** Quản trị Tingee đọc dữ liệu nhiều BTC qua `platformAdminScope` (một dòng mỗi request đọc). */
   | 'platform_admin.read'
   /**
@@ -86,6 +106,8 @@ export type AuditAction =
   /** Owner/Admin sửa Sự kiện (`changedFields`: tên trường trong `EVENT_DRAFT_FIELDS` đã đổi, hoặc
    * `['maxTicketsPerOrder']` khi đổi giới hạn Vé/Đơn; không ghi giá trị). */
   | 'event.updated'
+  /** Owner đặt hoặc bỏ tài khoản nhận tiền riêng của Sự kiện (`changedFields: ['payout_account_id']`, không ghi giá trị). */
+  | 'event.payout_account_changed'
   /** Owner/Admin mở bán Sự kiện (Story 2.10): `draft` → `published` sau khi đủ điều kiện mở bán. */
   | 'event.published'
   /** Owner/Admin ẩn Sự kiện (Story 2.12): `published` → `hidden`; link vẫn mở được nhưng không nhận Đơn mới. */
@@ -182,8 +204,8 @@ export type AuditAction =
    */
   | 'payment_event.match'
   /**
-   * Chủ Vé bấm "Tạo lại link" chia sẻ Vé (Story 3.8, AD-29; actor: chủ Vé; đối tượng: Vé): link cũ chết ngay, Mã QR vé
-   * không đổi. Không ghi token hay hash.
+   * Chủ Vé bấm "Tạo lại link" chia sẻ Vé (Story 3.8, AD-29; actor: chủ Vé; đối tượng: Vé). KHÔNG còn code nào ghi (đường
+   * này đã gỡ cùng phiên của người mua); giữ trong union vì dòng cũ trong `audit_events` còn mang giá trị này.
    */
   | 'ticket.share_link_regenerated'
   /**

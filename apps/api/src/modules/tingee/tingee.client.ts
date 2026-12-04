@@ -8,7 +8,10 @@ import {
   createLinkServiceReasonOf,
   DOMAIN_ERROR_MESSAGES,
   domainErrorOf,
+  masterServiceReasonOf,
   paymentServiceReasonOf,
+  platformReasonOf,
+  type PlatformReason,
   TINGEE_ERROR_CODES,
   TINGEE_ORDER_NOT_FOUND_CODE,
   type TingeeDomainError,
@@ -144,6 +147,11 @@ export class CreateLinkError extends AppError {
   override readonly name = 'CreateLinkError';
   /** Lý do ngắt dịch vụ thanh toán của BTC theo mã Tingee (chỉ khi `rejected`); `null`: không phải ngắt dịch vụ. */
   readonly serviceReason: PaymentServiceReason | null;
+  /**
+   * Lý do nền tảng (không phải một BTC) ngừng thanh toán có phí, chỉ khi `rejected` qua client Master
+   * (`platformReasonOf`); luôn `null` ở client theo key từng BTC.
+   */
+  readonly platformReason: PlatformReason | null;
 
   private constructor(
     readonly outcome: 'rejected' | 'ambiguous',
@@ -153,15 +161,25 @@ export class CreateLinkError extends AppError {
     /** HTTP status của phản hồi; không nhận được phản hồi (timeout, lỗi mạng) → `null`. */
     readonly httpStatus: number | null,
     cause: unknown,
+    /** Thông điệp của Tingee: chỉ client Master truyền (để nhận ra "Không đủ số dư"); không bao giờ lưu hay log. */
+    masterMessage?: string,
   ) {
     super(code, DOMAIN_ERROR_MESSAGES[code], { cause });
-    this.serviceReason = outcome === 'rejected' && tingeeCode !== null ? createLinkServiceReasonOf(tingeeCode) : null;
+    const master = masterMessage !== undefined;
+    this.platformReason = outcome === 'rejected' && tingeeCode !== null && master ? platformReasonOf(tingeeCode, masterMessage) : null;
+    if (outcome !== 'rejected' || tingeeCode === null) this.serviceReason = null;
+    else if (!master) this.serviceReason = createLinkServiceReasonOf(tingeeCode);
+    else if (this.platformReason !== null) this.serviceReason = null;
+    else this.serviceReason = masterServiceReasonOf(tingeeCode) ?? createLinkServiceReasonOf(tingeeCode);
   }
 
-  /** Tingee từ chối (HTTP 200) bằng mã `tingeeCode` (khác `'00'`). */
-  static rejected(tingeeCode: string): CreateLinkError {
+  /**
+   * Tingee từ chối (HTTP 200) bằng mã `tingeeCode` (khác `'00'`). `masterMessage` (chỉ client Master) bật cách phân loại
+   * theo key Master: `platformReason`, và 1033 thành `tingee_disabled`.
+   */
+  static rejected(tingeeCode: string, masterMessage?: string): CreateLinkError {
     const cause = new TingeeTransportError(`${TINGEE_CREATE_LINK_PATH}: Tingee code ${tingeeCode}`);
-    return new CreateLinkError('rejected', domainErrorOf(tingeeCode), tingeeCode, null, 200, cause);
+    return new CreateLinkError('rejected', domainErrorOf(tingeeCode), tingeeCode, null, 200, cause, masterMessage);
   }
 
   /** Không biết Tingee đã tạo link hay chưa; kèm HTTP status và mã gốc nếu có (để log). */
@@ -268,7 +286,60 @@ const AccountItem = z.object({
   status: Text,
   transactionType: z.string().nullish(),
   shopId: OptionalId,
+  // Id dòng tài khoản trên Master (webhook bank-link gọi `merchantAccountNumberId`); chưa biết tên chắc trên `get-va-paging`.
+  merchantAccountNumberId: OptionalId.optional(),
+  accountNumberId: OptionalId.optional(),
+  creationTime: z.unknown().optional(),
 });
+
+/**
+ * Giờ ISO 8601 chỉ đọc khi mang `Z` hoặc độ lệch múi giờ tường minh; thiếu thì `null` (không đoán múi giờ: `new Date`
+ * hiểu giờ không độ lệch là giờ của máy chủ, lệch hàng giờ làm dòng cũ trông như vừa tạo).
+ * @internal
+ */
+export function explicitInstantOf(value: unknown): Date | null {
+  if (typeof value !== 'string' || !/T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}(?::?\d{2})?)$/i.test(value.trim())) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/** Tài khoản `active` kèm id dòng trên Master (`null` khi Tingee không trả). */
+export type ParsedAccount = TingeeAccount & {
+  accountNumberId: number | null;
+  /** Lúc tài khoản được liên kết ở nhà cung cấp (`creationTime`); `null` khi không đọc được chắc chắn. */
+  createdAt: Date | null;
+};
+
+/**
+ * Các dòng `items[]` của `get-va-paging` → tài khoản `active` nhận được tiền (bỏ dòng chỉ chi, dòng sai dạng); `skipped`
+ * là số dòng sai dạng. Dùng chung client theo key BTC và client Master.
+ * @internal
+ */
+export function parseAccountItems(items: readonly unknown[]): { accounts: ParsedAccount[]; skipped: number } {
+  const accounts: ParsedAccount[] = [];
+  let skipped = 0;
+  for (const raw of items) {
+    const item = AccountItem.safeParse(raw);
+    if (!item.success) {
+      skipped += 1;
+      continue;
+    }
+    const row = item.data;
+    if (row.status.toLowerCase() !== 'active' || row.transactionType?.trim().toLowerCase() === 'debit') continue;
+    accounts.push({
+      vaAccountNumber: row.vaAccountNumber,
+      bankBin: row.bankBin,
+      bankName: row.bankName,
+      accountType: row.accountType,
+      accountLast4: row.accountNumber.slice(-4),
+      accountName: row.accountName,
+      shopId: row.shopId,
+      accountNumberId: row.merchantAccountNumberId ?? row.accountNumberId ?? null,
+      createdAt: explicitInstantOf(row.creationTime),
+    });
+  }
+  return { accounts, skipped };
+}
 /** Checkout URL: chỉ http/https (web mở bằng `window.location.assign`, không bao giờ nhận `javascript:`). */
 const CheckoutUrl = z.url({ protocol: /^https?$/ });
 
@@ -284,6 +355,11 @@ export const TINGEE_OPERATIONS: Readonly<Record<string, string>> = {
   [TINGEE_GET_ORDER_PATH]: 'get_order',
   [TINGEE_ACCOUNTS_PATH]: 'get_va_paging',
   [TINGEE_TOKEN_BALANCE_PATH]: 'get_token_balance',
+  // API chỉ của key Master (`master.client.ts`).
+  '/v1/merchant/create': 'merchant_create',
+  '/v1/merchant/get-paging': 'merchant_get_paging',
+  '/v1/shop/create-or-update': 'shop_create_or_update',
+  '/v1/create-bank-link-session': 'create_bank_link_session',
 };
 
 /**
@@ -309,9 +385,31 @@ class TingeeTransportError extends Error {
 }
 
 /** Một lần gửi: không tới được Tingee / không đọc được phản hồi, hoặc phản hồi đọc được (envelope có thể sai dạng). */
-type Sent =
+export type Sent =
   | { kind: 'failed'; reason: 'timeout' | 'network' | 'invalid_json'; httpStatus: number | null }
   | { kind: 'replied'; httpStatus: number; envelope: Envelope | null; json: unknown };
+
+/**
+ * Đọc kết quả `create-link` (dùng chung client theo key BTC và client Master): URL checkout khi `00`, không thì ném
+ * `CreateLinkError` (`rejected` / `ambiguous`). `master`: phân loại lỗi theo key Master (`platformReason`).
+ * @internal
+ */
+export function resolveCreateLink(sent: Sent, master: boolean): string {
+  if (sent.kind === 'failed') throw CreateLinkError.ambiguous(sent.reason, { httpStatus: sent.httpStatus });
+  const { httpStatus, json } = sent;
+  const body = typeof json === 'object' && json !== null ? (json as { code?: unknown; message?: unknown }) : {};
+  const code = LinkCode.safeParse(body.code);
+  const tingeeCode = code.success ? code.data : null;
+  // HTTP ≠ 200 (kể cả khi body có mã lỗi): không chắc Tingee chưa tạo link.
+  if (httpStatus !== 200) throw CreateLinkError.ambiguous('http_status', { httpStatus, tingeeCode });
+  if (tingeeCode === null) throw CreateLinkError.ambiguous('invalid_response', { httpStatus });
+  if (tingeeCode !== '00') {
+    throw CreateLinkError.rejected(tingeeCode, master ? (typeof body.message === 'string' ? body.message : '') : undefined);
+  }
+  const url = CheckoutUrl.safeParse((json as { data?: unknown }).data);
+  if (!url.success) throw CreateLinkError.ambiguous('invalid_response', { httpStatus, tingeeCode });
+  return url.data;
+}
 
 /** `TingeeClient` qua HTTP: ký HMAC-SHA512, timeout bằng `AbortSignal.timeout`, đổi mã lỗi Tingee sang lỗi miền. */
 export class HttpTingeeClient implements TingeeClient {
@@ -342,26 +440,8 @@ export class HttpTingeeClient implements TingeeClient {
       throw tingeeError(ErrorCode.PAYMENT_PROVIDER_UNAVAILABLE, new TingeeTransportError(`${path}: dữ liệu sai dạng`));
     }
 
-    const accounts: TingeeAccount[] = [];
-    let skipped = 0;
-    for (const raw of page.data.items) {
-      const item = AccountItem.safeParse(raw);
-      if (!item.success) {
-        skipped += 1;
-        continue;
-      }
-      const row = item.data;
-      if (row.status.toLowerCase() !== 'active' || row.transactionType?.trim().toLowerCase() === 'debit') continue;
-      accounts.push({
-        vaAccountNumber: row.vaAccountNumber,
-        bankBin: row.bankBin,
-        bankName: row.bankName,
-        accountType: row.accountType,
-        accountLast4: row.accountNumber.slice(-4),
-        accountName: row.accountName,
-        shopId: row.shopId,
-      });
-    }
+    const { accounts: parsed, skipped } = parseAccountItems(page.data.items);
+    const accounts: TingeeAccount[] = parsed.map(({ accountNumberId: _ignored, createdAt: _createdAt, ...account }) => account);
     // Chỉ log số dòng, không bao giờ log nội dung dòng (có số tài khoản).
     if (skipped > 0) this.logger.warn({ path, skipped }, 'Bỏ dòng tài khoản Tingee sai dạng');
     const total = Number(page.data.totalCount);
@@ -385,19 +465,7 @@ export class HttpTingeeClient implements TingeeClient {
       returnUrl: input.returnUrl,
       description: input.description,
     };
-    const sent = await this.send(credential, TINGEE_CREATE_LINK_PATH, payload, this.paymentLinkTimeoutMs);
-    if (sent.kind === 'failed') throw CreateLinkError.ambiguous(sent.reason, { httpStatus: sent.httpStatus });
-    const { httpStatus, json } = sent;
-    const rawCode = typeof json === 'object' && json !== null ? (json as { code?: unknown }).code : undefined;
-    const code = LinkCode.safeParse(rawCode);
-    const tingeeCode = code.success ? code.data : null;
-    // HTTP ≠ 200 (kể cả khi body có mã lỗi): không chắc Tingee chưa tạo link.
-    if (httpStatus !== 200) throw CreateLinkError.ambiguous('http_status', { httpStatus, tingeeCode });
-    if (tingeeCode === null) throw CreateLinkError.ambiguous('invalid_response', { httpStatus });
-    if (tingeeCode !== '00') throw CreateLinkError.rejected(tingeeCode);
-    const url = CheckoutUrl.safeParse((json as { data?: unknown }).data);
-    if (!url.success) throw CreateLinkError.ambiguous('invalid_response', { httpStatus, tingeeCode });
-    return url.data;
+    return resolveCreateLink(await this.send(credential, TINGEE_CREATE_LINK_PATH, payload, this.paymentLinkTimeoutMs), false);
   }
 
   /**
@@ -475,7 +543,8 @@ export class HttpTingeeClient implements TingeeClient {
   }
 
   /** Gửi một request ký bằng credential của BTC; trả `data` khi `code === '00'`, không thì ném lỗi miền. */
-  private async post(credential: TingeeCredential, path: string, payload: Record<string, unknown>): Promise<unknown> {
+  /** @internal Dùng chung với client Master. */
+  async post(credential: TingeeCredential, path: string, payload: Record<string, unknown>): Promise<unknown> {
     return this.dataOf(path, await this.reply(credential, path, payload, this.timeoutMs));
   }
 
@@ -484,7 +553,8 @@ export class HttpTingeeClient implements TingeeClient {
    * và `extraKnownCodes` của người gọi) kèm HTTP lỗi. Không tới được, phản hồi không đọc được, HTTP lỗi với mã lạ → ném
    * `PAYMENT_PROVIDER_UNAVAILABLE`.
    */
-  private async reply(
+  /** @internal */
+  async reply(
     credential: TingeeCredential,
     path: string,
     payload: Record<string, unknown>,
@@ -510,7 +580,8 @@ export class HttpTingeeClient implements TingeeClient {
   }
 
   /** `data` của envelope khi `code === '00'`; mã khác → ném lỗi miền theo bảng mã. */
-  private dataOf(path: string, envelope: Envelope): unknown {
+  /** @internal */
+  dataOf(path: string, envelope: Envelope): unknown {
     const { code } = envelope;
     if (code === '00') return envelope.data;
     const domain = domainErrorOf(code);
@@ -525,7 +596,8 @@ export class HttpTingeeClient implements TingeeClient {
    * `tingee <operation>` và ghi `TINGEE_REQUEST_DURATION_METRIC` (Story 4.6-a); không thuộc tính nào mang body, header,
    * credential hay id. Riêng `create-link`: cùng số đo đưa cho `onPaymentLinkDuration` (Story 4.6-e).
    */
-  private send(
+  /** @internal */
+  send(
     credential: TingeeCredential,
     path: string,
     payload: Record<string, unknown>,
