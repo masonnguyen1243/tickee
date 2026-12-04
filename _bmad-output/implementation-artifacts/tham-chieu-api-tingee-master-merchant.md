@@ -118,5 +118,5 @@ Còn chưa thử: câu 1 (mã `2023`), 2 (IPN về đâu), 3 (`shopId` khi tạo
 `create-link` với key Master, `merchantId` 8858, `vaAccountNumber` của tài khoản ACB (liên kết 18/11), `amount` 10000, `expireInMinute` 5, `returnUrl` `http://localhost:3000/...` → `code: "00"`, `data` là URL `https://uat-payment-gateway.tingee.vn/checkout?token=…&s=…`. Vậy:
 
 - Key Master + `merchantId` tạo được link cho VA của merchant con; `returnUrl` localhost không bị chặn trên UAT.
-- **Câu 1 mới trả lời được một nửa.** VA này có từ trước, không rõ liên kết qua Bank Link hay qua portal, và không rõ đã được thêm tay vào danh sách cho phép của cổng thanh toán chưa. Chưa chứng minh được rằng một VA VỪA liên kết qua Bank Link dưới Master tự dùng được. Cần thử: tạo merchant con mới → liên kết một tài khoản qua Bank Link → `create-link` ngay cho VA đó.
+- **Câu 1 mới trả lời được một nửa.** VA này do Mason liên kết từ trước, ngoài Tickee (không qua Bank Link của Tickee); không rõ đã được thêm tay vào danh sách cho phép của cổng thanh toán chưa. Chưa chứng minh được rằng một VA VỪA liên kết qua Bank Link dưới Master tự dùng được. Cần thử: tạo merchant con mới → liên kết một tài khoản qua Bank Link → `create-link` ngay cho VA đó.
 - Link không được thanh toán; đơn `probe-…` tự hết hạn sau 5 phút.
