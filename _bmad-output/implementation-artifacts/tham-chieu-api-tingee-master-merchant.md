@@ -131,3 +131,16 @@ Còn chưa thử: câu 1 (mã `2023`), 2 (IPN về đâu), 3 (`shopId` khi tạo
 - **Cách sửa (không phụ thuộc nguyên nhân):** `POST …/payout-account/sync` nhận body không có `vaAccountNumber`: api đọc `get-va-paging` của merchant của BTC và kích hoạt các tài khoản `active` có `creationTime` trong 60 phút gần đây mà BTC chưa từng có (kể cả đã hủy). Web gọi dạng này mỗi khi cửa sổ đóng mà không có số VA, hoặc khi số VA của SDK không khớp.
 - Chưa thử: tạo link thanh toán cho VA vừa liên kết qua Bank Link (câu 1), IPN (câu 2).
 - **Đã kiểm trên UAT sau khi sửa (`ddc30f1`):** BTC "Tickee test" (merchant `10152`) nhận đủ ba VA đã liên kết, VA liên kết sớm nhất là mặc định. Còn tồn tại về hiển thị: ba dòng trông giống hệt nhau (cùng ngân hàng, cùng 4 số cuối, cùng chủ tài khoản) vì mỗi lần liên kết cùng một tài khoản ngân hàng nhà cung cấp cấp một VA mới; và tên ngân hàng hiện mã ngắn `MBB`.
+
+### IPN thật của Master trên UAT (04/12/2026, quan sát qua ngrok; chỉ ghi tên trường, không ghi giá trị)
+
+Mua một vé có phí của BTC "Tickee test" (merchant `10152`), trả tiền trên trang thanh toán UAT. Đơn `paid`, một `payment_events`, một Vé. Portal của Master khai MỘT URL `…/v1/payments/tingee/ipn`.
+
+- **Câu 1, đã rõ:** VA vừa liên kết qua Bank Link của merchant con dùng được ngay cho `create-link` bằng key Master. Không có mã `2023`, không cần thêm tay vào danh sách nào.
+- **Câu 2, đã rõ:** IPN của đơn tạo bằng key Master gửi về "Đường dẫn IPN" của **Master**, ký bằng secret Master (api xác minh được bằng `verifyWebhook`), body có `merchantId` kiểu số.
+- **Header của mọi request:** `webhook-type`, `x-client-id`, `x-request-id`, `x-request-timestamp`, `x-signature`.
+- **Ba loại request tới cùng URL:**
+  - `webhook-type: url-validation` lúc lưu URL; body `clientId`, `event`, `plainToken`, `timestamp`. Api trả lời và portal lưu được.
+  - `webhook-type: payment-link` (IPN thanh toán); body: `requestId`, `orderId`, `amount`, `paidAmount`, `status`, `statusCode`, `billId`, `paymentMethod`, `providerTransactionCode`, `paidAt`, `merchantId`, và thêm các trường tài liệu không nêu: `clientId`, `paymentLinkId`, `description`, `orderInfo`, `customerEmail`, `creationTime`, `lastModificationTime`, `eventTime`, `expiredAt`.
+  - `webhook-type: balance-change` cho cùng khoản tiền, gửi cùng lúc; body: `accountNumber`, `vaAccountNumber`, `amount`, `content`, `transactionCode`, `transactionDate`, `bank`, `bankBin`, `type`, `clientId`, `additionalData`; KHÔNG có `merchantId` hay `orderId`. Api ACK và bỏ qua (đúng thiết kế).
+- Chưa quan sát: webhook `bank-link` thật (chưa liên kết tài khoản nào sau khi khai URL), IPN `expired`/`canceled`, và việc gửi lại khi api trả lỗi.
