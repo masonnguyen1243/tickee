@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ErrorCode, type PayoutAccount } from '@tickee/contracts';
+import { Check, Copy } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
@@ -15,10 +16,46 @@ import { isReauthRequired, withReauth } from '@/lib/auth/reauth';
 import { useGoToLogin } from '@/lib/auth/use-go-to-login';
 import { eventsQueryKey, fetchEvents } from '@/lib/event/api';
 import { setDefaultPayoutAccount, unlinkPayoutAccount } from '@/lib/organizer/api';
+import { bankDisplayName, bankInitials } from '@/lib/organizer/bank-names';
+import { cn } from '@/lib/utils';
 
 import { affectedEventsSentence, orderEffectSentence, type AffectedState } from './affected-events';
 import { LinkAccountButton } from './link-account-button';
 import { accountLabel, applyOverview, cardClass, refreshOverview } from './shared';
+
+/** Mã VA kèm nút sao chép. Mã VA phân biệt các dòng khi cùng một tài khoản ngân hàng được liên kết nhiều lần. */
+function VaCode({ value }: { value: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+    } catch {
+      toast.error('Chưa sao chép được. Bạn chọn và sao chép mã bằng tay nhé.');
+    }
+  };
+  return (
+    <div className="flex min-w-0 items-center gap-1" data-slot="payout-account-va">
+      <span className="shrink-0 text-meta text-muted-foreground">Mã VA</span>
+      <code className="min-w-0 rounded-md bg-muted px-2 py-0.5 font-mono text-meta break-all text-foreground">{value}</code>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="size-8 shrink-0"
+        aria-label={copied ? 'Đã sao chép mã VA' : `Sao chép mã VA ${value}`}
+        onClick={() => void copy()}
+      >
+        {copied ? <Check aria-hidden="true" className="size-4" /> : <Copy aria-hidden="true" className="size-4" />}
+      </Button>
+    </div>
+  );
+}
 
 function AccountRow({
   account,
@@ -34,25 +71,43 @@ function AccountRow({
   const infoId = useId();
   return (
     <li
-      className="flex flex-col gap-3 py-3"
+      className={cn(
+        'flex flex-col gap-3 rounded-lg border p-4 sm:flex-row sm:items-start sm:justify-between sm:gap-4',
+        account.isDefault ? 'border-foreground/25 bg-muted/40' : 'border-border',
+      )}
       data-slot="payout-account-row"
       data-default={account.isDefault}
       data-blocked={account.blocked || undefined}
     >
-      <div id={infoId} className="flex min-w-0 flex-col gap-1">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <p className="text-label">{account.bankName}</p>
-          {account.isDefault ? <StatusBadge tone="neutral">Mặc định</StatusBadge> : null}
-          {account.blocked ? <StatusBadge tone="danger">Không nhận được tiền</StatusBadge> : null}
+      <div id={infoId} className="flex min-w-0 flex-col gap-2">
+        <div className="flex min-w-0 items-start gap-3">
+        <span
+          aria-hidden="true"
+          className="flex size-11 shrink-0 items-center justify-center rounded-md bg-muted text-label font-bold text-muted-foreground"
+        >
+          {bankInitials(account)}
+        </span>
+        <div className="flex min-w-0 flex-col gap-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <p className="text-label">{bankDisplayName(account)}</p>
+            {account.isDefault ? <StatusBadge tone="neutral">Mặc định</StatusBadge> : null}
+            {account.blocked ? <StatusBadge tone="danger">Không nhận được tiền</StatusBadge> : null}
+          </div>
+          <p className="text-body break-words">
+            <span className="tabular-nums">•••• {account.accountLast4}</span>
+            <span aria-hidden="true" className="text-muted-foreground">
+              {' · '}
+            </span>
+            <span className="text-muted-foreground uppercase">{account.accountName}</span>
+          </p>
+          {account.isDefault ? (
+            <p className="text-meta text-muted-foreground">Đơn mới nhận tiền vào tài khoản này.</p>
+          ) : null}
         </div>
-        <p className="text-body tabular-nums">•••• {account.accountLast4}</p>
-        <p className="text-meta break-words text-muted-foreground uppercase">{account.accountName}</p>
-        {/* Mã VA phân biệt các dòng khi cùng một tài khoản ngân hàng được liên kết nhiều lần (mỗi lần một mã VA mới). */}
-        <p className="text-meta break-all text-muted-foreground" data-slot="payout-account-va">
-          Mã VA: <span className="tabular-nums text-foreground">{account.vaAccountNumber}</span>
-        </p>
+        </div>
+        <VaCode value={account.vaAccountNumber} />
       </div>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 sm:flex-col sm:items-stretch">
         {account.isDefault ? null : (
           <Button
             type="button"
@@ -65,7 +120,14 @@ function AccountRow({
             Đặt làm mặc định
           </Button>
         )}
-        <Button type="button" variant="secondary" size="sm" aria-describedby={infoId} onClick={onUnlink}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="text-muted-foreground"
+          aria-describedby={infoId}
+          onClick={onUnlink}
+        >
           Hủy liên kết
         </Button>
       </div>
@@ -232,7 +294,14 @@ export function LinkedView({
     <>
       <section className={cardClass} data-slot="payout-account-card">
         <div className="flex flex-col gap-1">
-          <h2 className="text-title">Tài khoản nhận tiền</h2>
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+            <h2 className="text-title">Tài khoản nhận tiền</h2>
+            {accounts.length > 0 ? (
+              <p className="text-meta text-muted-foreground" data-slot="payout-account-count">
+                {accounts.length} tài khoản
+              </p>
+            ) : null}
+          </div>
           <p className="text-meta text-muted-foreground">
             Đơn mới nhận tiền vào tài khoản mặc định (trừ Sự kiện đã chọn tài khoản riêng). Tickee không giữ tiền của
             BTC.
@@ -243,8 +312,9 @@ export function LinkedView({
             BTC chưa liên kết tài khoản ngân hàng nào.
           </p>
         ) : (
-          <ul className="flex flex-col divide-y divide-border" data-slot="payout-account-list">
-            {accounts.map((account) => (
+          <ul className="flex flex-col gap-3" data-slot="payout-account-list">
+            {/* Mặc định lên đầu, còn lại giữ thứ tự liên kết (chỉ đổi thứ tự hiển thị). */}
+            {[...accounts.filter((a) => a.isDefault), ...accounts.filter((a) => !a.isDefault)].map((account) => (
               <AccountRow
                 key={account.id}
                 account={account}

@@ -5,6 +5,7 @@ import type { PayoutAccountOverview } from '@tickee/contracts';
 
 import { refreshEventSaleStatus } from '@/lib/event/sale-status';
 import { payoutAccountQueryKey } from '@/lib/organizer/api';
+import { bankDisplayName } from '@/lib/organizer/bank-names';
 import { statusNoticesQueryKey } from '@/lib/reporting/api';
 
 /** Lỗi nhà cung cấp thanh toán (mã `PAYMENT_PROVIDER_UNAVAILABLE`). */
@@ -35,8 +36,8 @@ export async function applyOverview(queryClient: QueryClient, orgId: string, ove
   void refreshEventSaleStatus(queryClient, orgId);
 }
 
-export const accountLabel = (account: { bankName: string; accountLast4: string }) =>
-  `${account.bankName} •••• ${account.accountLast4}`;
+export const accountLabel = (account: { bankBin?: string; bankName: string; accountLast4: string }) =>
+  `${bankDisplayName(account)} •••• ${account.accountLast4}`;
 
 export const cardClass = 'flex flex-col gap-stack rounded-lg bg-card p-card-padding shadow-card';
 

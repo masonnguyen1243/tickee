@@ -419,7 +419,10 @@ test('trạng thái trống: mô tả, nút liên kết; SDK báo thành công �
   expect(posts(calls, '/link-session')).toHaveLength(1);
   expect(posts(calls, '/sync').map((c) => c.body)).toEqual([{ vaAccountNumber: MB.vaAccountNumber }]);
   // Mỗi dòng hiện mã VA: phân biệt được các dòng cùng ngân hàng, cùng 4 số cuối.
-  await expect(accountRows(page).first().locator('[data-slot="payout-account-va"]')).toHaveText(`Mã VA: ${MB.vaAccountNumber}`);
+  const va = accountRows(page).first().locator('[data-slot="payout-account-va"]');
+  await expect(va).toContainText('Mã VA');
+  await expect(va.locator('code')).toHaveText(MB.vaAccountNumber);
+  await expect(va.getByRole('button', { name: `Sao chép mã VA ${MB.vaAccountNumber}` })).toBeVisible();
   await expect(accountRows(page)).toHaveCount(1);
   await expect(accountRow(page, 'MB Bank').locator('[data-slot="status-badge"]')).toHaveText('Mặc định');
   await expect(banners(page)).toHaveCount(0);
@@ -1297,4 +1300,26 @@ test.describe('dịch vụ thanh toán bị ngắt (Story 4.2-b)', () => {
     expect(checks(calls)).toHaveLength(0);
     expect(calls.filter((c) => c.path.startsWith(`/orgs/${ORG_ID}/payout-account`))).toHaveLength(0);
   });
+});
+
+test('nhiều tài khoản: mặc định lên đầu kèm câu "Đơn mới nhận tiền vào tài khoản này."; tên ngân hàng theo BIN thay cho mã ngắn; số tài khoản đếm ở tiêu đề', async ({
+  page,
+}) => {
+  await openPage(page, {
+    initial: {
+      accounts: [
+        linkedAccount({ ...MB, bankName: 'MBB', vaAccountNumber: 'VQR0001' }, 0, false),
+        linkedAccount({ ...ACB, vaAccountNumber: 'VQR0002' }, 1, true),
+        linkedAccount({ ...MB, bankName: 'MBB', vaAccountNumber: 'VQR0003' }, 2, false),
+      ],
+    },
+  });
+  await expect(page.locator('[data-slot="payout-account-count"]')).toHaveText('3 tài khoản');
+  await expect(accountRows(page)).toHaveCount(3);
+  await expect(accountRows(page).locator('[data-slot="payout-account-va"] code')).toHaveText(['VQR0002', 'VQR0001', 'VQR0003']);
+  await expect(accountRows(page).first()).toHaveAttribute('data-default', 'true');
+  await expect(accountRows(page).first()).toContainText('Đơn mới nhận tiền vào tài khoản này.');
+  await expect(accountRows(page).nth(1)).toContainText('MB Bank');
+  await expect(accountRows(page).nth(1)).not.toContainText('Đơn mới nhận tiền vào tài khoản này.');
+  await expect(page.getByText('MBB', { exact: true })).toHaveCount(2); // chỉ còn ở ô biểu tượng (aria-hidden)
 });
