@@ -209,7 +209,8 @@ describe('sync', () => {
     const res = await sync(org, { vaAccountNumber: theirs.vaAccountNumber, merchantId: other.merchantId, organizationId: other.orgId });
     expectError(res, 404, 'PAYOUT_ACCOUNT_UNAVAILABLE');
     expect(await accountRows(h, org.orgId)).toEqual([]);
-    expectError(await sync(org, {}), 400, 'VALIDATION_FAILED');
+    // Body `{}` giờ hợp lệ (api tự tìm tài khoản vừa liên kết, xem nhóm test bên dưới); số VA rỗng vẫn bị từ chối.
+    expectError(await sync(org, { vaAccountNumber: '  ' }), 400, 'VALIDATION_FAILED');
   });
 
   it('BTC conflict hoặc chưa mở merchant không liên kết được dù biết số VA của merchant đang chờ', async () => {
@@ -243,6 +244,80 @@ describe('sync', () => {
       [second.vaAccountNumber, false],
     ]);
     expect(await defaultChangeJobs(h, org.orgId)).toHaveLength(1);
+  });
+
+  describe('không kèm số VA (cửa sổ liên kết đóng mà web không nhận được số)', () => {
+    const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+    const linkedAt = (m: number, overrides: Record<string, unknown> = {}) => fakeAccount({ creationTime: minutesAgo(m), ...overrides });
+
+    it('tài khoản vừa liên kết ở nhà cung cấp → được kích hoạt, là mặc định, một job email', async () => {
+      const org = await bankLinkOrg(h, fake);
+      const account = fake.master.addAccount(org.merchantId!, linkedAt(2));
+      const res = await sync(org, {});
+      expect(res.status, res.text).toBe(200);
+      expect(PayoutAccountOverview.parse(res.body).accounts).toEqual([
+        expect.objectContaining({ vaAccountNumber: account.vaAccountNumber, isDefault: true }),
+      ]);
+      expect(await defaultChangeJobs(h, org.orgId)).toHaveLength(1);
+    });
+
+    it('hai tài khoản vừa liên kết (liên kết hai lần) → cả hai, cái liên kết trước là mặc định; gọi lại không thêm dòng', async () => {
+      const org = await bankLinkOrg(h, fake);
+      const later = fake.master.addAccount(org.merchantId!, linkedAt(1));
+      const earlier = fake.master.addAccount(org.merchantId!, linkedAt(3));
+      await sync(org, {}).expect(200);
+      const rows = await accountRows(h, org.orgId);
+      expect(rows.map((r) => [r.va, r.isDefault])).toEqual([
+        [earlier.vaAccountNumber, true],
+        [later.vaAccountNumber, false],
+      ]);
+      expectError(await sync(org, {}), 404, 'PAYOUT_ACCOUNT_UNAVAILABLE');
+      expect(await accountRows(h, org.orgId)).toHaveLength(2);
+      expect(await defaultChangeJobs(h, org.orgId)).toHaveLength(1);
+    });
+
+    it('không tự thêm tài khoản cũ: liên kết quá 60 phút trước, giờ không có độ lệch múi giờ, thiếu giờ → 404, không có dòng', async () => {
+      const org = await bankLinkOrg(h, fake);
+      fake.master.addAccount(org.merchantId!, linkedAt(61));
+      fake.master.addAccount(org.merchantId!, fakeAccount({ creationTime: new Date().toISOString().replace('Z', '') }));
+      fake.master.addAccount(org.merchantId!, fakeAccount({ creationTime: undefined }));
+      expectError(await sync(org, {}), 404, 'PAYOUT_ACCOUNT_UNAVAILABLE');
+      expect(await accountRows(h, org.orgId)).toEqual([]);
+    });
+
+    it('không đưa lại tài khoản Owner đã hủy liên kết, không lấy tài khoản của merchant khác', async () => {
+      const org = await bankLinkOrg(h, fake);
+      const other = await bankLinkOrg(h, fake);
+      fake.master.addAccount(other.merchantId!, linkedAt(1));
+      const account = fake.master.addAccount(org.merchantId!, linkedAt(2));
+      await sync(org, {}).expect(200);
+      const [row] = await accountRows(h, org.orgId);
+      expect((await unlink(org, row!.id)).status).toBe(200);
+      expectError(await sync(org, {}), 404, 'PAYOUT_ACCOUNT_UNAVAILABLE');
+      const rows = await accountRows(h, org.orgId);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ va: account.vaAccountNumber, retired: true });
+    });
+
+    it('chỉ có VietinBank vừa liên kết → 400 BANK_NOT_SUPPORTED; có thêm ngân hàng khác → 200 chỉ với tài khoản đó', async () => {
+      const org = await bankLinkOrg(h, fake);
+      fake.master.addAccount(org.merchantId!, linkedAt(2, { bankName: 'VietinBank', bankBin: '970415' }));
+      expectError(await sync(org, {}), 400, 'BANK_NOT_SUPPORTED');
+      const ok = fake.master.addAccount(org.merchantId!, linkedAt(1));
+      await sync(org, {}).expect(200);
+      expect((await accountRows(h, org.orgId)).map((r) => r.va)).toEqual([ok.vaAccountNumber]);
+    });
+
+    it('BTC chưa có merchant dùng được → 404; nhà cung cấp lỗi → 503 trung tính; Admin → 403', async () => {
+      expectError(await sync(await bankLinkOrg(h, fake, 'conflict'), {}), 404, 'PAYOUT_ACCOUNT_UNAVAILABLE');
+      const org = await bankLinkOrg(h, fake);
+      fake.master.addAccount(org.merchantId!, linkedAt(1));
+      fake.master.replies.push({ code: '500' });
+      const down = await sync(org, {});
+      expectError(down, 503, 'PAYMENT_PROVIDER_UNAVAILABLE');
+      expect(down.text).not.toMatch(/tingee/i);
+      expect(await accountRows(h, org.orgId)).toEqual([]);
+    });
   });
 
   it('VA từng hủy liên kết (qua route hủy thật) → dòng mới, dòng cũ vẫn retired_at', async () => {

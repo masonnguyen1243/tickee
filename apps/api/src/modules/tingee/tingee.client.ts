@@ -289,10 +289,26 @@ const AccountItem = z.object({
   // Id dòng tài khoản trên Master (webhook bank-link gọi `merchantAccountNumberId`); chưa biết tên chắc trên `get-va-paging`.
   merchantAccountNumberId: OptionalId.optional(),
   accountNumberId: OptionalId.optional(),
+  creationTime: z.unknown().optional(),
 });
 
+/**
+ * Giờ ISO 8601 chỉ đọc khi mang `Z` hoặc độ lệch múi giờ tường minh; thiếu thì `null` (không đoán múi giờ: `new Date`
+ * hiểu giờ không độ lệch là giờ của máy chủ, lệch hàng giờ làm dòng cũ trông như vừa tạo).
+ * @internal
+ */
+export function explicitInstantOf(value: unknown): Date | null {
+  if (typeof value !== 'string' || !/T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}(?::?\d{2})?)$/i.test(value.trim())) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
 /** Tài khoản `active` kèm id dòng trên Master (`null` khi Tingee không trả). */
-export type ParsedAccount = TingeeAccount & { accountNumberId: number | null };
+export type ParsedAccount = TingeeAccount & {
+  accountNumberId: number | null;
+  /** Lúc tài khoản được liên kết ở nhà cung cấp (`creationTime`); `null` khi không đọc được chắc chắn. */
+  createdAt: Date | null;
+};
 
 /**
  * Các dòng `items[]` của `get-va-paging` → tài khoản `active` nhận được tiền (bỏ dòng chỉ chi, dòng sai dạng); `skipped`
@@ -319,6 +335,7 @@ export function parseAccountItems(items: readonly unknown[]): { accounts: Parsed
       accountName: row.accountName,
       shopId: row.shopId,
       accountNumberId: row.merchantAccountNumberId ?? row.accountNumberId ?? null,
+      createdAt: explicitInstantOf(row.creationTime),
     });
   }
   return { accounts, skipped };
@@ -424,7 +441,7 @@ export class HttpTingeeClient implements TingeeClient {
     }
 
     const { accounts: parsed, skipped } = parseAccountItems(page.data.items);
-    const accounts: TingeeAccount[] = parsed.map(({ accountNumberId: _ignored, ...account }) => account);
+    const accounts: TingeeAccount[] = parsed.map(({ accountNumberId: _ignored, createdAt: _createdAt, ...account }) => account);
     // Chỉ log số dòng, không bao giờ log nội dung dòng (có số tài khoản).
     if (skipped > 0) this.logger.warn({ path, skipped }, 'Bỏ dòng tài khoản Tingee sai dạng');
     const total = Number(page.data.totalCount);

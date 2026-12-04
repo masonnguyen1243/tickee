@@ -189,6 +189,10 @@ export type BankLinkSession = z.infer<typeof BankLinkSession>;
  * dùng số này để biết VA nào cần kiểm; mọi thông tin tài khoản đọc lại từ nhà cung cấp theo merchant của BTC.
  */
 export const SyncPayoutAccountRequest = z.object({
-  vaAccountNumber: z.string().trim().min(1).max(64),
+  /**
+   * Bỏ trống khi cửa sổ liên kết đóng mà không trả số VA (người dùng đóng cửa sổ ở màn hình "thành công", hoặc kết quả
+   * của SDK thiếu số): server tự tìm tài khoản BTC vừa liên kết ở nhà cung cấp và chưa từng có trong Tickee.
+   */
+  vaAccountNumber: z.string().trim().min(1).max(64).optional(),
 });
 export type SyncPayoutAccountRequest = z.input<typeof SyncPayoutAccountRequest>;

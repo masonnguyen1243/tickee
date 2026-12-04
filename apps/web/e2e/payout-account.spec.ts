@@ -94,6 +94,8 @@ type State = {
   scriptOk: boolean;
   /** Số lần `sync` kế tiếp trả `PAYMENT_PROVIDER_UNAVAILABLE`. */
   syncProviderFailures: number;
+  /** VA nhà cung cấp vừa ghi nhận cho BTC: `sync` không kèm số VA kích hoạt các VA này (như api tự tìm tài khoản vừa liên kết). */
+  recentVas: string[];
   /** Số điện thoại đã có BTC khác dùng (dạng `0xxxxxxxxx`). */
   takenPhones: string[];
   /** Số đã là số đăng nhập của tài khoản khác (`PHONE_IN_USE`). */
@@ -182,6 +184,7 @@ async function openPage(
     banks: BANKS,
     scriptOk: true,
     syncProviderFailures: 0,
+    recentVas: [],
     takenPhones: [],
     loginPhones: [],
     phoneNeedsReauth: true,
@@ -304,17 +307,25 @@ async function openPage(
         : apiError(409, 'MERCHANT_NOT_READY'),
     // Như api: chỉ nhận VA có trong danh sách của BTC trên nhà cung cấp; VietinBank bị chặn; liên kết lặp thì giữ nguyên.
     [`POST /orgs/${ORG_ID}/payout-account/sync`]: (request) => {
-      const { vaAccountNumber } = request.postDataJSON() as { vaAccountNumber: string };
+      const { vaAccountNumber } = request.postDataJSON() as { vaAccountNumber?: string };
       if (state.syncProviderFailures > 0) {
         state.syncProviderFailures -= 1;
         return apiError(503, 'PAYMENT_PROVIDER_UNAVAILABLE');
       }
-      const option = state.banks.find((b) => b.vaAccountNumber === vaAccountNumber);
-      if (!option) return apiError(404, 'PAYOUT_ACCOUNT_UNAVAILABLE');
-      if (option.bankBin === '970415') return apiError(400, 'BANK_NOT_SUPPORTED');
-      if (!state.accounts.some((a) => a.vaAccountNumber === vaAccountNumber)) {
-        state.accounts = [...state.accounts, linkedAccount(option, linkedCount, state.accounts.length === 0)];
-        linkedCount += 1;
+      // Không kèm số VA: api tự tìm tài khoản vừa liên kết ở nhà cung cấp mà BTC chưa có.
+      const wanted =
+        vaAccountNumber === undefined
+          ? state.recentVas.filter((va) => !state.accounts.some((a) => a.vaAccountNumber === va))
+          : [vaAccountNumber];
+      const options = wanted.map((va) => state.banks.find((b) => b.vaAccountNumber === va)).filter((b) => b !== undefined);
+      if (options.length === 0) return apiError(404, 'PAYOUT_ACCOUNT_UNAVAILABLE');
+      const usable = options.filter((b) => b.bankBin !== '970415');
+      if (usable.length === 0) return apiError(400, 'BANK_NOT_SUPPORTED');
+      for (const option of usable) {
+        if (!state.accounts.some((a) => a.vaAccountNumber === option.vaAccountNumber)) {
+          state.accounts = [...state.accounts, linkedAccount(option, linkedCount, state.accounts.length === 0)];
+          linkedCount += 1;
+        }
       }
       return { status: 200, body: overviewOf() };
     },
@@ -445,7 +456,8 @@ test('đang mở cửa sổ: nút bận (aria-busy), bấm lặp không mở th�
   await expect(banner.getByRole('button', { name: 'Thử lại' })).toBeVisible();
   await expect(linkButton(page)).not.toHaveAttribute('aria-busy', 'true');
   await expect(linkButton(page)).toBeFocused();
-  expect(posts(calls, '/sync')).toHaveLength(0);
+  // Cửa sổ đóng mà không có số VA: hỏi api một lần xem ngân hàng có vừa ghi nhận tài khoản nào không.
+  expect(posts(calls, '/sync').map((c) => c.body)).toEqual([{}]);
   // Chỉ kiểm sau khi cửa sổ đã đóng và kết quả đã hiện: một lần bấm lặp (nếu lọt qua) đã tới api giả.
   expect(posts(calls, '/link-session')).toHaveLength(1);
   expect((await bankLinkInfo(page)).opened).toHaveLength(1);
@@ -470,7 +482,44 @@ test('ngân hàng từ chối: "Liên kết chưa xong." + "Thử lại", không
   await expect(page.getByText(INCOMPLETE)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Thử lại' })).toBeVisible();
   await expect(page.getByText('LỜI-CỦA-SDK')).toHaveCount(0);
-  expect(posts(calls, '/sync')).toHaveLength(0);
+  expect(posts(calls, '/sync').map((c) => c.body)).toEqual([{}]);
+});
+
+test('đóng cửa sổ ở màn hình "thành công" (SDK chỉ báo đóng) nhưng ngân hàng đã ghi nhận tài khoản → tài khoản hiện, toast, không báo lỗi', async ({
+  page,
+}) => {
+  const { calls } = await openPage(page, { initial: { recentVas: [MB.vaAccountNumber] }, outcome: { kind: 'closed' } });
+  await linkButton(page).click();
+  await expect(page.getByText('Đã liên kết tài khoản.')).toBeVisible();
+  await expect(accountRows(page)).toHaveCount(1);
+  await expect(page.getByText(INCOMPLETE)).toHaveCount(0);
+  expect(posts(calls, '/sync').map((c) => c.body)).toEqual([{}]);
+  expect(posts(calls, '/link-session')).toHaveLength(1);
+});
+
+test('số VA của SDK không khớp danh sách ở ngân hàng: hỏi lại api không kèm số, tài khoản vừa liên kết hiện ra', async ({ page }) => {
+  const { calls } = await openPage(page, {
+    initial: { recentVas: [ACB.vaAccountNumber] },
+    outcome: { kind: 'success', va: '9600009999', bankName: 'Ngân hàng lạ' },
+  });
+  await linkButton(page).click();
+  await expect(page.getByText('Đã liên kết tài khoản.')).toBeVisible();
+  await expect(accountRows(page)).toHaveCount(1);
+  expect(posts(calls, '/sync').map((c) => c.body)).toEqual([{ vaAccountNumber: '9600009999' }, {}]);
+});
+
+test('cửa sổ đóng không có số VA và nhà cung cấp tạm lỗi: "Thử lại" chỉ hỏi lại api, không mở cửa sổ lần nữa', async ({ page }) => {
+  const { calls } = await openPage(page, {
+    initial: { syncProviderFailures: 1, recentVas: [MB.vaAccountNumber] },
+    outcome: { kind: 'closed' },
+  });
+  await linkButton(page).click();
+  await expect(page.getByText(PROVIDER_DOWN)).toBeVisible();
+  await page.getByRole('button', { name: 'Thử lại' }).click();
+  await expect(page.getByText('Đã liên kết tài khoản.')).toBeVisible();
+  expect(posts(calls, '/sync').map((c) => c.body)).toEqual([{}, {}]);
+  expect(posts(calls, '/link-session')).toHaveLength(1);
+  expect((await bankLinkInfo(page)).opened).toHaveLength(1);
 });
 
 test('script SDK không tải được (404): báo lỗi tải; "Thử lại" nạp lại script rồi liên kết được', async ({ page }) => {

@@ -6,6 +6,7 @@ import { masterServiceReasonOf, TINGEE_ORDER_NOT_FOUND_CODE } from './errors.js'
 import { parseTingeeTimestamp, sign, tingeeTimestamp, urlValidationToken, verifySignature } from './signing.js';
 import {
   HttpTingeeClient,
+  explicitInstantOf,
   parseAccountItems,
   resolveCreateLink,
   TINGEE_ACCOUNT_PAGE_SIZE,
@@ -188,15 +189,7 @@ function itemsOf(data: unknown): { items: unknown[]; totalCount: number | null }
   return { items: record.items, totalCount: Number.isFinite(total) ? total : null };
 }
 
-/**
- * `creationTime` chỉ đọc được khi chuỗi ISO 8601 mang `Z` hoặc độ lệch múi giờ tường minh; thiếu thì `null` (không đoán
- * múi giờ: `new Date` hiểu giờ không độ lệch là giờ của máy chủ, sai lệch hàng giờ làm merchant cũ trông như vừa tạo).
- */
-function creationTimeOf(value: unknown): Date | null {
-  if (typeof value !== 'string' || !/T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}(?::?\d{2})?)$/i.test(value.trim())) return null;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
-}
+const creationTimeOf = explicitInstantOf;
 
 /** Một dòng `merchant/get-paging` → thông tin merchant; dòng không có id đọc được → `null`. */
 function merchantOf(raw: unknown): MasterMerchantInfo | null {

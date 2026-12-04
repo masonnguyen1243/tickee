@@ -39,6 +39,9 @@ import { members, organizations, payoutAccounts } from './schema.js';
  * đưa ra người gọi, chỉ log mã; người gọi nhận `PAYMENT_PROVIDER_UNAVAILABLE` trung tính.
  */
 
+/** `sync` không kèm số VA chỉ nhận tài khoản nhà cung cấp ghi nhận trong khoảng này (một phiên liên kết dài nhất). */
+export const RECENT_LINK_WINDOW_MS = 60 * 60 * 1000;
+
 /** Token DI của `BankLinkSettings`. */
 export const BANK_LINK_SETTINGS = Symbol('BANK_LINK_SETTINGS');
 
@@ -266,11 +269,14 @@ export class BankLinkService {
    * thành công (gọi lặp không lỗi).
    */
   async sync(ctx: AccessContext, input: SyncPayoutAccountRequest): Promise<PayoutAccountOverview> {
-    const result = await this.activate({
-      organizationId: ctx.organizationId,
-      vaAccountNumber: input.vaAccountNumber,
-      actorUserId: ctx.userId,
-    });
+    const result =
+      input.vaAccountNumber === undefined
+        ? await this.activateRecent(ctx)
+        : await this.activate({
+            organizationId: ctx.organizationId,
+            vaAccountNumber: input.vaAccountNumber,
+            actorUserId: ctx.userId,
+          });
     if (result === 'not_found' || result === 'superseded') {
       throw new AppError(
         ErrorCode.PAYOUT_ACCOUNT_UNAVAILABLE,
@@ -282,6 +288,45 @@ export class BankLinkService {
       throw new AppError(ErrorCode.BANK_NOT_SUPPORTED, 'Chưa hỗ trợ VietinBank. Chọn tài khoản ở ngân hàng khác.', { status: 400 });
     }
     return this.payout.current(ctx);
+  }
+
+  /**
+   * `sync` không kèm số VA: cửa sổ liên kết đã đóng mà web không nhận được số (người dùng đóng cửa sổ ở màn hình "thành
+   * công", hoặc kết quả của SDK thiếu số). Kích hoạt các tài khoản `active` của merchant của BTC mà nhà cung cấp ghi nhận
+   * trong `RECENT_LINK_WINDOW_MS` gần đây và BTC CHƯA TỪNG có (kể cả đã hủy liên kết): không đưa lại tài khoản Owner đã hủy,
+   * không tự thêm tài khoản cũ của một merchant có sẵn. Cũ trước, nên tài khoản liên kết trước thành mặc định. Kết quả gộp:
+   * có tài khoản dùng được → `activated`/`already_linked`; chỉ có ngân hàng bị chặn → `blocked_bank`; không có gì → `not_found`.
+   */
+  private async activateRecent(ctx: AccessContext): Promise<ActivationResult> {
+    const organizationId = ctx.organizationId;
+    const merchantId = await merchantIdOf(this.db.orm, organizationId);
+    if (merchantId === null) return 'not_found';
+    let accounts;
+    try {
+      accounts = await this.master.listAccounts(merchantId);
+    } catch (err) {
+      this.logger.warn({ organizationId, error: errorCodeOf(err) }, 'Không đọc được tài khoản vừa liên kết');
+      throw providerUnavailable();
+    }
+    const known = new Set(
+      (
+        await this.db.orm
+          .select({ va: payoutAccounts.vaAccountNumber })
+          .from(payoutAccounts)
+          .where(eq(payoutAccounts.organizationId, organizationId))
+      ).map((row) => row.va),
+    );
+    const since = this.now() - RECENT_LINK_WINDOW_MS;
+    const recent = accounts
+      .filter((a) => a.createdAt !== null && a.createdAt.getTime() >= since && !known.has(a.vaAccountNumber))
+      .sort((a, b) => a.createdAt!.getTime() - b.createdAt!.getTime());
+    let outcome: ActivationResult = 'not_found';
+    for (const account of recent) {
+      const result = await this.activate({ organizationId, vaAccountNumber: account.vaAccountNumber, actorUserId: ctx.userId });
+      if (result === 'activated' || result === 'already_linked') outcome = 'activated';
+      else if (result === 'blocked_bank' && outcome === 'not_found') outcome = 'blocked_bank';
+    }
+    return outcome;
   }
 
   /** `activateLinkedAccount` với lỗi nhà cung cấp đổi thành lỗi trung tính. */

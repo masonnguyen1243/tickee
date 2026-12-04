@@ -31,7 +31,10 @@ type Failure =
   /** Script của cửa sổ không tải được. */
   | { kind: 'window' }
   | { kind: 'bank' }
-  /** Nhà cung cấp tạm lỗi: nếu đã có số VA thì "Thử lại" chỉ đồng bộ lại số đó, không mở cửa sổ lần nữa. */
+  /**
+   * Nhà cung cấp tạm lỗi sau khi cửa sổ đã đóng: "Thử lại" chỉ đồng bộ lại (số VA đã nhận, hoặc `null` để api tự tìm tài
+   * khoản vừa liên kết), không mở cửa sổ lần nữa.
+   */
   | { kind: 'provider'; vaAccountNumber: string | null }
   | { kind: 'other'; message: string };
 
@@ -56,14 +59,19 @@ export function LinkAccountButton({ orgId, hasAccounts }: { orgId: string; hasAc
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
 
-  const run = async (resumeVa: string | null = null) => {
+  /**
+   * `resume`: cửa sổ đã mở và đóng ở lần trước, chỉ đồng bộ lại. Cửa sổ đóng mà không trả số VA (người dùng đóng nó ở màn
+   * hình "thành công", ngân hàng báo lỗi sau khi đã liên kết, kết quả thiếu số) vẫn hỏi api một lần: api tự tìm tài khoản
+   * BTC vừa liên kết ở ngân hàng. Không có tài khoản nào thì mới báo "Liên kết chưa xong.".
+   */
+  const run = async (resume: { vaAccountNumber: string | null } | null = null) => {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
     setFailure(null);
-    let vaAccountNumber = resumeVa;
+    let vaAccountNumber = resume?.vaAccountNumber ?? null;
     try {
-      if (!vaAccountNumber) {
+      if (!resume) {
         const session = await createBankLinkSession(orgId);
         let result;
         try {
@@ -76,13 +84,17 @@ export function LinkAccountButton({ orgId, hasAccounts }: { orgId: string; hasAc
           setFailure({ kind: 'window' });
           return;
         }
-        if (result === 'closed' || 'failed' in result) {
-          setFailure({ kind: 'incomplete' });
-          return;
-        }
-        vaAccountNumber = result.vaAccountNumber;
+        vaAccountNumber = typeof result === 'object' && 'vaAccountNumber' in result ? result.vaAccountNumber : null;
       }
-      const overview = await syncPayoutAccount(orgId, { vaAccountNumber });
+      let overview;
+      try {
+        overview = await syncPayoutAccount(orgId, vaAccountNumber ? { vaAccountNumber } : {});
+      } catch (error) {
+        // Số VA của SDK không khớp danh sách ở ngân hàng: để api tự tìm tài khoản vừa liên kết.
+        if (!vaAccountNumber || !hasErrorCode(error, ErrorCode.PAYOUT_ACCOUNT_UNAVAILABLE)) throw error;
+        vaAccountNumber = null;
+        overview = await syncPayoutAccount(orgId, {});
+      }
       await applyOverview(queryClient, orgId, overview);
       const linked = overview.accounts.find((a) => a.vaAccountNumber === vaAccountNumber);
       toast.success(linked ? `Đã liên kết ${accountLabel(linked)}.` : 'Đã liên kết tài khoản.');
@@ -132,7 +144,7 @@ export function LinkAccountButton({ orgId, hasAccounts }: { orgId: string; hasAc
                 type="button"
                 variant="link"
                 size="sm"
-                onClick={() => void run(failure.kind === 'provider' ? failure.vaAccountNumber : null)}
+                onClick={() => void run(failure.kind === 'provider' ? { vaAccountNumber: failure.vaAccountNumber } : null)}
               >
                 Thử lại
               </Button>

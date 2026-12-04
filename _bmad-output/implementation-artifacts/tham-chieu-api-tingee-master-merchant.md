@@ -120,3 +120,13 @@ Còn chưa thử: câu 1 (mã `2023`), 2 (IPN về đâu), 3 (`shopId` khi tạo
 - Key Master + `merchantId` tạo được link cho VA của merchant con; `returnUrl` localhost không bị chặn trên UAT.
 - **Câu 1 mới trả lời được một nửa.** VA này do Mason liên kết từ trước, ngoài Tickee (không qua Bank Link của Tickee); không rõ đã được thêm tay vào danh sách cho phép của cổng thanh toán chưa. Chưa chứng minh được rằng một VA VỪA liên kết qua Bank Link dưới Master tự dùng được. Cần thử: tạo merchant con mới → liên kết một tài khoản qua Bank Link → `create-link` ngay cho VA đó.
 - Link không được thanh toán; đơn `probe-…` tự hết hạn sau 5 phút.
+
+### Đăng ký và Bank Link thật trên UAT (04/12/2026, Mason thao tác trên giao diện)
+
+- **`merchant/create` chạy được:** đăng ký qua `/dang-ky` tạo merchant con `10152` dưới Master (thấy trên portal và `merchant/get-paging`).
+- **Bank Link chạy được không cần `shopId` (câu 3):** `TINGEE_BANK_LINK_REQUIRES_SHOP` không bật, phiên vẫn tạo được và liên kết xong; nhà cung cấp tự tạo một cửa hàng (`shopId`) cho MỖI lần liên kết.
+- **VA do Bank Link tạo có dạng `VQR` + số** (không phải số tài khoản), `bankName` là mã ngắn (`MBB`).
+- **Liên kết cùng một tài khoản ngân hàng hai lần tạo hai VA khác nhau**, cả hai `active`.
+- **Lỗi đã gặp:** cửa sổ liên kết báo "Liên kết thành công" nhưng Tickee hiện "Liên kết chưa xong." và không lưu tài khoản. SDK (`tingee-bank-link.js`) chỉ gọi `onSuccess` khi trang trong iframe gửi `TINGEE_BANK_LINK_RESULT`; nút X của SDK luôn gọi `onCancelled` (`USER_CLOSED`), kể cả khi đang ở màn hình thành công. Chưa xác định được lần này SDK đã báo gì (không có log trình duyệt). Webhook bank-link không tới được máy dev nên không có nguồn thứ hai.
+- **Cách sửa (không phụ thuộc nguyên nhân):** `POST …/payout-account/sync` nhận body không có `vaAccountNumber`: api đọc `get-va-paging` của merchant của BTC và kích hoạt các tài khoản `active` có `creationTime` trong 60 phút gần đây mà BTC chưa từng có (kể cả đã hủy). Web gọi dạng này mỗi khi cửa sổ đóng mà không có số VA, hoặc khi số VA của SDK không khớp.
+- Chưa thử: tạo link thanh toán cho VA vừa liên kết qua Bank Link (câu 1), IPN (câu 2).
