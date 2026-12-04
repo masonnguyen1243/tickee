@@ -47,6 +47,10 @@ function AccountRow({
         </div>
         <p className="text-body tabular-nums">•••• {account.accountLast4}</p>
         <p className="text-meta break-words text-muted-foreground uppercase">{account.accountName}</p>
+        {/* Mã VA phân biệt các dòng khi cùng một tài khoản ngân hàng được liên kết nhiều lần (mỗi lần một mã VA mới). */}
+        <p className="text-meta break-all text-muted-foreground" data-slot="payout-account-va">
+          Mã VA: <span className="tabular-nums text-foreground">{account.vaAccountNumber}</span>
+        </p>
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         {account.isDefault ? null : (

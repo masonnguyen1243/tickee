@@ -418,6 +418,8 @@ test('trạng thái trống: mô tả, nút liên kết; SDK báo thành công �
   await expect(page.getByText('Đã liên kết MB Bank •••• 4321.')).toBeVisible();
   expect(posts(calls, '/link-session')).toHaveLength(1);
   expect(posts(calls, '/sync').map((c) => c.body)).toEqual([{ vaAccountNumber: MB.vaAccountNumber }]);
+  // Mỗi dòng hiện mã VA: phân biệt được các dòng cùng ngân hàng, cùng 4 số cuối.
+  await expect(accountRows(page).first().locator('[data-slot="payout-account-va"]')).toHaveText(`Mã VA: ${MB.vaAccountNumber}`);
   await expect(accountRows(page)).toHaveCount(1);
   await expect(accountRow(page, 'MB Bank').locator('[data-slot="status-badge"]')).toHaveText('Mặc định');
   await expect(banners(page)).toHaveCount(0);
