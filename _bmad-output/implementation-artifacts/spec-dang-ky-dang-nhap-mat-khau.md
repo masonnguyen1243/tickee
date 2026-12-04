@@ -1,6 +1,6 @@
 # Đăng ký và đăng nhập bằng mật khẩu, đăng ký tạo luôn BTC và merchant con
 
-Ngày: 2026-12-03. Nhánh: `feat/master-merchant-bank-link` (làm trước Task 7 đến 11 của kế hoạch đợt 2).
+Ngày: 2026-12-03. Nhánh: `feat/master-merchant-bank-link` (làm trước Task 7 đến 11 của kế hoạch đợt 2). Trạng thái: xong, đã gộp vào `main` qua PR #134 (04/12/2026); việc hoãn ở `deferred-work.md`.
 
 ## 1. Ý định
 

@@ -10,6 +10,8 @@
 
 **Spec:** `_bmad-output/implementation-artifacts/spec-master-merchant-bank-link.md` (mục 5.1–5.4, 5.7–5.12). Đợt 1 đã làm 5.5, 5.6: `plan-master-merchant-dot-1-uat-va-tai-khoan-theo-su-kien.md`.
 
+**Tiến độ (04/12/2026):** Task 1 đến 6 và Task 8 xong, đã gộp vào `main` qua PR #134, kèm sửa tạo trùng merchant và các phần giao diện làm thêm (mã VA, thẻ tài khoản, bộ lọc, chọn tài khoản ở trình tạo Sự kiện, một URL webhook). **Chưa làm: Task 7, 9, 10, 11 và rà cả nhánh.** Các ô `- [ ]` bên dưới không được đánh dấu lúc làm. Việc hoãn và việc gom về Task 7, 10, 11: `deferred-work.md`.
+
 **Chưa thử UAT.** Mục 6 của spec chưa có kết quả; Mason quyết định làm đợt 2 trước rồi thử một thể. Các giả định dưới đây được viết thành một chỗ dễ đổi, và Task 11 viết hướng dẫn thử:
 
 | Câu ở mục 6 | Giả định trong code | Chỗ đổi nếu sai |
