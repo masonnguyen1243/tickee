@@ -100,3 +100,15 @@ Mỗi trang có bản Markdown tại `/md/docs/<đường dẫn>.md`.
 5. Tingee có gửi SMS hoặc email tới số điện thoại khi tạo merchant con không.
 6. Mã `1033` và `402` dưới Master tính theo merchant con hay theo Master.
 7. Mã ngân hàng của VietinBank trong `get-banks`.
+
+## Kết quả thử UAT bằng key Master (04/12/2026, chỉ các lệnh đọc)
+
+Chạy bằng `tingee:probe` (`merchants`, `accounts`). Chưa chạy lệnh nào ghi lên UAT.
+
+- **Câu 4, đã rõ:** `merchant/get-paging` không trả `code`. Mỗi dòng có `id`, `name`, `phoneNumber`, `fullAddress`, `creationTime`, `isMasterMerchant`, `isLockoutEnabled`, `isLockEvent`, và thêm các trường tài liệu không nêu: `referralCode`, `userReferralLevel`, `userReferralAncestorIds`, `baasType`, `assignedUserId`, `assignedUserName`. Cách nhận merchant mới bằng `creationTime` (đính chính 02/12) là đúng hướng.
+- **`get-va-paging` với key Master + `merchantId` chạy được**, trả `data.totalCount` và `data.items`. Mỗi dòng: `bankName`, `bankBin`, `accountType`, `accountName`, `accountNumber`, `vaAccountNumber`, `status`, `shopId`, `creationTime`, `transactionType`. **Không có `merchantAccountNumberId`** (Tingee giả đang trả trường này): `payout_accounts.tingee_account_number_id` chỉ có được từ webhook bank-link hoặc `onSuccess` của SDK; code đọc danh sách đã coi trường này là tùy chọn.
+- **`vaAccountNumber` không chỉ gồm chữ số** (thấy một VA có chữ cái). Không được kiểm VA bằng mẫu toàn số; contracts hiện chỉ giới hạn độ dài 1–64.
+- **`bankName` trong danh sách là tên ngắn** (`ACB`, `BIDV`), và mọi tài khoản của một merchant có thể chung một `shopId`.
+- Master trên UAT đang có 2 merchant con, đều tạo trước tháng 12: một merchant chưa liên kết tài khoản nào, một merchant có 2 tài khoản `active` (ACB, BIDV). Chưa merchant nào do Tickee tạo qua `merchant/create`.
+
+Còn chưa thử: câu 1 (mã `2023`), 2 (IPN về đâu), 3 (`shopId` khi tạo phiên liên kết), 5 (SMS/email khi tạo merchant), 6 (`1033`/`402` tính theo ai), 7 (mã VietinBank trong `get-banks`).
