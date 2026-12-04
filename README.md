@@ -248,9 +248,49 @@ nhưng Đơn còn chờ thanh toán. Khi đó dán URL IPN của đúng BTC rồ
 ### Nhận IPN Tingee UAT thật qua ngrok
 
 Tingee UAT không gọi được `localhost`. Muốn Tingee UAT gửi IPN thật tới api local (kể cả request xác thực URL IPN khi
-lưu "Đường dẫn IPN" trên portal) thì mở tunnel ngrok chỉ cho đường IPN: `pnpm tunnel:ipn` (`ngrok http 3001` với traffic
-policy `scripts/ngrok-tingee-ipn.yml`). Cần ngrok 3 đã có authtoken (`ngrok config add-authtoken …`). Việc này chỉ mở
-đường nhận IPN thật; lưu body IPN thật làm fixture vẫn thuộc E3-3.
+lưu "Đường dẫn IPN" trên portal) thì mở tunnel ngrok chỉ cho các đường webhook: `pnpm tunnel:ipn` (`ngrok http 3001` với
+traffic policy `scripts/ngrok-tingee-ipn.yml`). Cần ngrok 3 đã có authtoken (`ngrok config add-authtoken …`). Việc này chỉ
+mở các đường nhận webhook thật; lưu body IPN thật làm fixture vẫn thuộc E3-3. Có hai cách dùng, tùy BTC theo mô hình nào:
+
+- **Key Master (mô hình Master Merchant, BTC đăng ký ở `/dang-ky`)**: một URL chung cho mọi BTC, xem "Dùng với key Master"
+  ngay dưới đây.
+- **Key riêng của BTC (mô hình cũ, còn tới khi gỡ)**: URL theo từng BTC `…/ipn/{ipnKey}`, các bước 1–5 phía sau.
+
+#### Dùng với key Master
+
+Tunnel cho qua đúng ba đường: `/v1/payments/tingee/ipn` (IPN chung), `/v1/payments/tingee/bank-link` (webhook liên kết ngân
+hàng) và `/v1/payments/tingee/ipn/{ipnKey}` (mô hình cũ). Với key Master, trên portal của **Master** (không phải của
+merchant con) cấu hình:
+
+1. `.env`: `TINGEE_BASE_URL` trỏ UAT, `TINGEE_ALLOW_REAL_IN_DEVELOPMENT=true`, `TINGEE_MASTER_CLIENT_ID` và
+   `TINGEE_MASTER_SECRET_TOKEN` là key Master UAT thật; tắt `TINGEE_ORDER_STATUS_QUERY` nếu muốn thấy IPN tự đến (bật thì
+   Đối soát bù cũng tra bằng key Master). **Không đổi `API_PUBLIC_URL`** (lý do như bước 1 của mô hình cũ).
+2. `pnpm dev`, rồi `pnpm tunnel:ipn`; lấy URL công khai `<URL ngrok>` (`https://….ngrok-free.app`).
+3. Key Master phải bật quyền "Xác thực webhook" (portal › API Credentials): nhà cung cấp chỉ lưu URL khi xác thực được URL.
+4. "Đường dẫn IPN" (Cấu hình thanh toán / Payment Gateway) = `<URL ngrok>/v1/payments/tingee/ipn`; webhook liên kết ngân hàng
+   (bank-link) = `<URL ngrok>/v1/payments/tingee/bank-link`. Cả hai cấu hình kiểu chứng thực **API Credentials** bằng key
+   Master. Nhà cung cấp gửi request xác thực (`webhook-type: url-validation`); api trả `{plainToken, encryptedToken}` ký
+   bằng secret Master và chỉ khi request mang đúng `clientId` Master.
+5. IPN chung ký bằng secret Master (`x-request-timestamp`, `x-signature`), body có `merchantId` của merchant con; api tìm BTC
+   theo `merchantId` (BTC phải `ready`). Hình dạng IPN thật của Master chưa quan sát được: khi api từ chối, `@tickee/api#dev`
+   ghi một dòng warn `Từ chối IPN chung` với `reason` (`bad_signature`, `bad_timestamp`, `invalid_json`, `invalid_payload`,
+   `missing_merchant_id`), `bodyFields` (tên các trường của body), `headerNames` (tên các header) và `fields` (tên trường sai
+   schema); không bao giờ có giá trị, body, chữ ký hay secret. `merchantId` không thuộc BTC nào thì api vẫn trả `00` và
+   ghi log error `payment_unmatched` kèm `merchantId`. Không thấy dòng log nào thì request không tới api: xem bảng điều khiển
+   ngrok (`http://127.0.0.1:4040`).
+6. Xong thì tắt tunnel và trả "Đường dẫn IPN" cùng URL bank-link trên portal về giá trị cũ (hoặc xóa), như bước 5 của mô hình
+   cũ.
+
+Kiểm tay xác thực URL (secret Master sẽ nằm trong lịch sử shell):
+
+```sh
+NGROK=https://….ngrok-free.app; TOKEN=$(openssl rand -hex 16)
+curl -s -X POST "$NGROK/v1/payments/tingee/ipn" -H 'content-type: application/json' -H 'webhook-type: url-validation' \
+  -d "{\"event\":\"url-validation\",\"plainToken\":\"$TOKEN\",\"clientId\":\"<Client ID Master>\",\"timestamp\":$(date +%s)000}"
+printf %s "$TOKEN" | openssl dgst -sha256 -hmac '<Secret Token Master>'   # = encryptedToken
+```
+
+#### Dùng với key riêng của BTC (mô hình cũ)
 
 1. `.env` trỏ Tingee UAT như "Hai bẫy của `.env` local": `TINGEE_BASE_URL=https://uat-open-api.tingee.vn`,
    `TINGEE_ALLOW_REAL_IN_DEVELOPMENT=true`, tắt `TINGEE_ORDER_STATUS_QUERY`. **Không đổi `API_PUBLIC_URL`** (giữ
@@ -279,8 +319,9 @@ policy `scripts/ngrok-tingee-ipn.yml`). Cần ngrok 3 đã có authtoken (`ngrok
    QR code nếu đã gắn): không thì Tingee vẫn gửi (và gửi lại) webhook tới URL ngrok đã chết. Merchant UAT dùng chung chỉ có một "Đường dẫn IPN": người sau dán URL của mình
    là chiếm IPN của người trước.
 
-Tunnel chỉ mở đường IPN: policy cho qua đúng `/v1/payments/tingee/ipn/{ipnKey}`; mọi đường khác (`/healthz`,
-`/v1/auth/*`, `/v1/orgs/*`…) ngrok tự trả 404, request không tới api. Kiểm tay (Secret Token sẽ nằm trong lịch sử shell):
+Tunnel chỉ mở các đường webhook: policy cho qua đúng `/v1/payments/tingee/ipn`, `/v1/payments/tingee/bank-link` và
+`/v1/payments/tingee/ipn/{ipnKey}`; mọi đường khác (`/healthz`, `/v1/auth/*`, `/v1/orgs/*`…) ngrok tự trả 404, request
+không tới api. Kiểm tay đường theo `ipnKey` (Secret Token sẽ nằm trong lịch sử shell):
 
 ```sh
 NGROK=https://….ngrok-free.app; KEY=<ipnKey>; TOKEN=$(openssl rand -hex 16)

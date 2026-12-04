@@ -145,9 +145,10 @@ export const SEED_MASTER_ACCOUNT_NUMBER_ID = 40_001;
 
 /**
  * Đăng ký merchant con của BTC demo vào Master của fake (fake phải bật chế độ Master): merchant `SEED_MASTER_MERCHANT_ID`
- * có sẵn `SEED_PAYOUT_ACCOUNT`, nên `create-link` bằng key Master nhận `merchantId` và VA của BTC demo. Nối merchant demo
- * cũ (`SEED_MERCHANT`) với merchant con này: IPN của link tạo qua Master vẫn ký bằng Secret Token của merchant demo và gửi
- * về "Đường dẫn IPN" của nó (api còn kiểm IPN bằng credential của BTC cho tới khi có IPN chung).
+ * có sẵn `SEED_PAYOUT_ACCOUNT`, nên `create-link` bằng key Master nhận `merchantId` và VA của BTC demo. IPN của link tạo qua
+ * Master đi đường chung: ký bằng secret Master, gửi tới `master.ipnUrl` (`{API_PUBLIC_URL}/v1/payments/tingee/ipn`), body có
+ * `merchantId`; api tìm BTC demo theo merchant này và Đối soát bù tra bằng key Master. Merchant demo cũ (`SEED_MERCHANT`)
+ * không còn nối với merchant con này.
  */
 export function registerSeedMasterMerchant(fake: TingeeFake): void {
   fake.master.addMerchant({ merchantId: SEED_MASTER_MERCHANT_ID, name: 'BTC Demo' });
@@ -155,6 +156,4 @@ export function registerSeedMasterMerchant(fake: TingeeFake): void {
     ...SEED_PAYOUT_ACCOUNT,
     merchantAccountNumberId: SEED_MASTER_ACCOUNT_NUMBER_ID,
   });
-  const legacy = fake.merchant(SEED_MERCHANT.clientId);
-  (legacy.masterMerchantIds ??= new Set()).add(SEED_MASTER_MERCHANT_ID);
 }

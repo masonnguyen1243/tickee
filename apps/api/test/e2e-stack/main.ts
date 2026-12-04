@@ -285,6 +285,8 @@ async function main(): Promise<void> {
         clientId: env.TINGEE_MASTER_CLIENT_ID ?? '',
         secretToken: env.TINGEE_MASTER_SECRET_TOKEN ?? '',
         bankLinkWebhookUrl: `${env.API_PUBLIC_URL}/v1/payments/tingee/bank-link`,
+        // IPN của đơn tạo qua Master: ký bằng secret Master, tới IPN chung của api (tìm BTC theo `merchantId`).
+        ipnUrl: `${env.API_PUBLIC_URL}/v1/payments/tingee/ipn`,
       },
       port: portOf(env, 'TINGEE_BASE_URL'),
       host: '127.0.0.1',

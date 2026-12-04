@@ -1,7 +1,10 @@
 import { TINGEE_IPN_PATH } from '@tickee/contracts';
+import { sql } from 'drizzle-orm';
 import { expect } from 'vitest';
+import { TEST_MASTER } from '../helpers.js';
 import type { Harness } from '../identity/harness.js';
-import type { SignedIpn } from '../tingee-fake/server.js';
+import { paidReadyOrg, type PaidOrg } from '../ordering/order-fixtures.js';
+import { signIpn, type FakeIpnPayload, type SignedIpn, type SignIpnOptions, type TingeeFake } from '../tingee-fake/server.js';
 
 /*
  * Dùng chung cho test IPN (Story 3.5, 3.6): gửi IPN đã ký tới api đúng byte đã ký, đọc lại `payment_events` và
@@ -13,6 +16,40 @@ export const ipnPath = (ipnKey: string) => `${TINGEE_IPN_PATH}/${ipnKey}`;
 /** Gửi IPN như Tingee: header đã ký và nguyên chuỗi body đã ký (không serialize lại). */
 export function postIpn(h: Harness, ipnKey: string, ipn: SignedIpn, path = ipnPath(ipnKey)) {
   return h.http.post(path).set(ipn.headers).send(ipn.body);
+}
+
+/**
+ * Gửi IPN tới đường dẫn CHUNG `POST /v1/payments/tingee/ipn` như nhà cung cấp gửi cho key Master: ký bằng secret Master
+ * (`TEST_MASTER`), body có `merchantId`. `body` dạng chuỗi được ký và gửi nguyên văn; `secret` ký bằng secret khác;
+ * `headers` thêm hoặc ghi đè header (`undefined` = bỏ header).
+ */
+export function postMasterIpn(
+  h: Harness,
+  body: string | FakeIpnPayload,
+  options: SignIpnOptions & { secret?: string; headers?: Record<string, string | undefined> } = {},
+) {
+  const signed = signIpn(options.secret ?? TEST_MASTER.secretToken, body, options);
+  const headers: Record<string, string | undefined> = { ...signed.headers, ...options.headers };
+  const request = h.http.post(TINGEE_IPN_PATH);
+  for (const [name, value] of Object.entries(headers)) if (value !== undefined) request.set(name, value);
+  return request.send(signed.body);
+}
+
+/**
+ * BTC theo mô hình Master Merchant: merchant con `ready` + tài khoản nhận tiền mặc định, KHÔNG có credential riêng, KHÔNG
+ * có `ipnKey` (như BTC đăng ký sau đợt 2). `fake`: đăng ký merchant và VA vào Master của Tingee giả. Credential tạm của
+ * `paidReadyOrg` dùng Client ID không có trong fake (không có cầu nối tới merchant cũ) và bị gỡ ngay sau đó.
+ */
+export async function masterOnlyOrg(h: Harness, options: { name?: string; fake?: TingeeFake } = {}): Promise<PaidOrg> {
+  const org = await paidReadyOrg(h, {
+    ...(options.name ? { name: options.name } : {}),
+    credential: { clientId: `tg-tam-${Math.random().toString(36).slice(2, 10)}`, secretToken: 'tg-tam-secret-0123456789' },
+    ...(options.fake ? { fake: options.fake } : {}),
+  });
+  await h.db.orm.execute(sql`UPDATE payout_accounts SET tingee_credential_id = NULL WHERE organization_id = ${org.orgId}`);
+  await h.db.orm.execute(sql`DELETE FROM tingee_credentials WHERE organization_id = ${org.orgId}`);
+  await h.db.orm.execute(sql`UPDATE organizations SET tingee_ipn_key = NULL WHERE id = ${org.orgId}`);
+  return org;
 }
 
 /** Body thành công đúng như Tingee chờ (so trên chuỗi, không chỉ trên object). */

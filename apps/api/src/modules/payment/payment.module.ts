@@ -11,6 +11,7 @@ import {
 import { IPN_SETTINGS, TingeeIpnController, type IpnSettings } from './ipn.controller.js';
 import { IPN_FAILURE_ALERT_SETTINGS, IpnFailureMonitor, type IpnFailureAlertSettings } from './ipn-failure-alert.js';
 import { IpnProcessor } from './ipn-processor.js';
+import { MasterIpnController } from './master-ipn.controller.js';
 import { OrderReviewItemsModule } from './order-review-items.js';
 import { PaymentServiceResumedWorker } from './payment-service-resumed-worker.js';
 import { ReviewActionsController } from './review-actions.controller.js';
@@ -68,6 +69,7 @@ export class PaymentJobsModule {
 
 /**
  * `payment` ở vai api: endpoint IPN Tingee `POST /v1/payments/tingee/ipn/:ipnKey` (`@Public`, Story 3.5) trên lõi xử lý,
+ * IPN chung ký bằng key Master `POST /v1/payments/tingee/ipn` (`MasterIpnController`, tìm BTC theo `merchantId`),
  * và thao tác của Owner/Admin trên mục Cần xử lý `POST /v1/orgs/:orgId/review-items/:itemId/{approve,reject,refund,
  * dismiss,match}` (Story 4.4-a, 4.4-b). Bộ đếm IPN lỗi của luật cảnh báo `ipn_failures` (Story 4.6-e) báo qua
  * `OpsAlerts` (toàn cục, `AlertsModule`). Cần thêm ở gốc DI những gì `PaymentProcessingModule` cần.
@@ -78,7 +80,7 @@ export class PaymentModule {
     return {
       module: PaymentModule,
       imports: [PaymentProcessingModule, OrderPaymentsModule],
-      controllers: [TingeeIpnController, BankLinkWebhookController, ReviewActionsController],
+      controllers: [TingeeIpnController, MasterIpnController, BankLinkWebhookController, ReviewActionsController],
       providers: [
         {
           provide: IPN_SETTINGS,

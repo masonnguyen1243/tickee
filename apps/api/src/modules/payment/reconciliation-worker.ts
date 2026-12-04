@@ -17,8 +17,15 @@ import {
   type OrderForReconciliation,
   type ReconcileOrderPayload,
 } from '../ordering/index.js';
-import { payoutCredentialOf } from '../organizer/index.js';
-import { TINGEE_CLIENT, type TingeeClient, type TingeeCredential, type TingeeDomainError } from '../tingee/index.js';
+import { merchantIdOf, payoutCredentialOf } from '../organizer/index.js';
+import {
+  TINGEE_CLIENT,
+  TINGEE_MASTER,
+  type TingeeClient,
+  type TingeeCredential,
+  type TingeeDomainError,
+  type TingeeMasterClient,
+} from '../tingee/index.js';
 import { IPN_EXPIRING_STATUSES, IPN_SUCCESS_STATUS, IpnProcessor, TingeeIpn, type IpnBranch } from './ipn-processor.js';
 
 /*
@@ -43,8 +50,13 @@ import { IPN_EXPIRING_STATUSES, IPN_SUCCESS_STATUS, IpnProcessor, TingeeIpn, typ
  * kể cả credential cũ đã gỡ) → dừng ngay, lý do `credential_invalid`; không đụng trạng thái dịch vụ thanh toán của BTC
  * (Đơn hết hạn theo job (c)). Không đọc được credential → dừng, lý do `credential_unreadable`.
  *
+ * Cách tra (đợt 2, Master Merchant): BTC có merchant con `ready` → `master.getGatewayOrder(merchantId, mã Đơn)` bằng key
+ * Master của nền tảng (không cần credential riêng của BTC; key Master bị từ chối → dừng, lý do `credential_invalid`). BTC
+ * không còn merchant `ready` nhưng còn credential chụp ở Đơn → đường cũ bằng credential đó. Không có cả hai → dừng, lý do
+ * `no_merchant`. Từ đây mọi nhánh sau (kết quả, lỗi, mốc kế) như nhau cho cả hai cách.
+ *
  * Gọi Tingee ngoài transaction, có timeout (adapter). Credential giải mã ngay trước lời gọi, không bao giờ log hay vào
- * payload job. Worker tra tuần tự (mặc định của `registerQueueWorker`).
+ * payload job; secret Master không bao giờ log. Worker tra tuần tự (mặc định của `registerQueueWorker`).
  */
 
 /**
@@ -56,8 +68,11 @@ export const PAYMENT_RECONCILIATION_STOPPED_ALERT = 'payment_reconciliation_stop
 /** Trạng thái đơn Gateway "chưa trả, link còn" (hợp đồng tạm của API tra đơn). */
 export const GATEWAY_PENDING_STATUS = 'pending';
 
-/** Lý do dừng chuỗi kèm cảnh báo: lỗi liên tiếp quá trần, key sai, không đọc được credential. */
-export type ReconciliationStopReason = 'failed' | 'credential_invalid' | 'credential_unreadable';
+/**
+ * Lý do dừng chuỗi kèm cảnh báo: lỗi liên tiếp quá trần, key sai (của BTC, hay key Master), không đọc được credential,
+ * BTC không còn merchant `ready` và không có credential nào để tra.
+ */
+export type ReconciliationStopReason = 'failed' | 'credential_invalid' | 'credential_unreadable' | 'no_merchant';
 
 /**
  * Lý do một lần tra lỗi (tra lại cùng mốc): lỗi miền của Tingee (trừ key sai), Tingee không tìm thấy đơn, kết quả không
@@ -132,6 +147,7 @@ export class ReconciliationWorker implements OnApplicationBootstrap {
     @Inject(DATABASE) private readonly db: Database,
     @Inject(BOSS) private readonly boss: PgBoss,
     @Inject(TINGEE_CLIENT) private readonly tingee: TingeeClient,
+    @Inject(TINGEE_MASTER) private readonly master: TingeeMasterClient,
     @Inject(IpnProcessor) private readonly processor: IpnProcessor,
     @Inject(RECONCILIATION_SETTINGS) private readonly settings: ReconciliationSettings,
     @Inject(OpsAlerts) private readonly alerts: OpsAlerts,
@@ -182,10 +198,19 @@ export class ReconciliationWorker implements OnApplicationBootstrap {
       }
     }
 
-    const credential = await this.credentialOf(order);
-    if (!credential) return await this.stop(context, 'credential_unreadable', null, failures);
+    // Merchant con `ready` → key Master; không thì credential chụp ở Đơn (BTC cũ); không có cả hai → dừng.
+    const merchantId = await merchantIdOf(this.db.orm, order.organizationId);
+    let ask: (orderCode: string) => Promise<unknown | null>;
+    if (merchantId !== null) {
+      ask = (orderCode) => this.master.getGatewayOrder(merchantId, orderCode);
+    } else {
+      const credential = await this.credentialOf(order);
+      if (credential === 'unreadable') return await this.stop(context, 'credential_unreadable', null, failures);
+      if (!credential) return await this.stop(context, 'no_merchant', null, failures);
+      ask = (orderCode) => this.tingee.getGatewayOrder(credential, orderCode);
+    }
 
-    const lookup = await this.lookup(credential, context);
+    const lookup = await this.lookup(ask, context);
     if (!lookup.ok) {
       if (lookup.stop) return await this.stop(context, lookup.reason, null, failures);
       return this.fail(context, { jobId, orderId, failures: failures + 1 }, lookup.error);
@@ -207,12 +232,12 @@ export class ReconciliationWorker implements OnApplicationBootstrap {
   }
 
   /**
-   * Credential đã chụp của Đơn (giải mã ngay trước lời gọi). Đơn thiếu `payout_account_id`, tài khoản không thuộc BTC,
-   * hay giải mã lỗi (`SecretBoxError`: ciphertext hỏng, thiếu khóa) → `null`, chỉ log tên lớp lỗi. Lỗi khác (DB) → ném:
-   * pg-boss retry cả job, không dừng chuỗi.
+   * Credential đã chụp của Đơn (giải mã ngay trước lời gọi). Đơn thiếu `payout_account_id`, hay giải mã lỗi
+   * (`SecretBoxError`: ciphertext hỏng, thiếu khóa) → `'unreadable'`, chỉ log tên lớp lỗi. Tài khoản không có credential
+   * (BTC theo mô hình Master) hay không thuộc BTC → `null`. Lỗi khác (DB) → ném: pg-boss retry cả job, không dừng chuỗi.
    */
-  private async credentialOf(order: OrderForReconciliation): Promise<TingeeCredential | null> {
-    if (!order.payoutAccountId) return null;
+  private async credentialOf(order: OrderForReconciliation): Promise<TingeeCredential | 'unreadable' | null> {
+    if (!order.payoutAccountId) return 'unreadable';
     try {
       return await payoutCredentialOf(this.db.orm, this.settings.secretBox, {
         organizationId: order.organizationId,
@@ -224,19 +249,22 @@ export class ReconciliationWorker implements OnApplicationBootstrap {
         { organizationId: order.organizationId, orderCode: order.code, error: errorName(err) },
         'Đối soát bù: không giải mã được credential của Đơn',
       );
-      return null;
+      return 'unreadable';
     }
   }
 
-  /** Gọi Tingee (ngoài transaction) rồi đưa kết quả qua whitelist IPN; kết quả phải là đơn của chính Đơn này. */
+  /**
+   * Gọi nhà cung cấp (`ask`, ngoài transaction) rồi đưa kết quả qua whitelist IPN; kết quả phải là đơn của chính Đơn này.
+   * Key bị từ chối (của BTC hay key Master) → dừng.
+   */
   private async lookup(
-    credential: TingeeCredential,
+    ask: (orderCode: string) => Promise<unknown | null>,
     context: { organizationId: string; orderCode: string },
   ): Promise<Lookup> {
     const orderCode = context.orderCode;
     let raw: unknown;
     try {
-      raw = await this.tingee.getGatewayOrder(credential, orderCode);
+      raw = await ask(orderCode);
     } catch (err) {
       if (err instanceof AppError && err.code === ErrorCode.TINGEE_CREDENTIAL_INVALID) {
         return { ok: false, stop: true, reason: 'credential_invalid' };

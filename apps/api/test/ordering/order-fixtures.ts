@@ -82,16 +82,17 @@ export interface LinkedPayout {
  * mặc định. Khi có `fake` (Tingee giả chế độ Master): đăng ký merchant (lần đầu) và VA `active` của tài khoản vào
  * Master của fake, để `create-link` bằng key Master chấp nhận `merchantId` và `vaAccountNumber`.
  *
- * Cầu nối tới Task 8/10 (IPN và Đối soát bù còn dùng credential của BTC): vẫn lưu credential (Secret Token niêm bằng
- * `testSecretBox`) và sinh `ipnKey` (`ipnKeyOf`), gắn credential vào tài khoản (`tingee_credential_id`); và khi có `fake`
- * thì cho merchant cũ của credential biết nó cùng chủ với merchant con (`masterMerchantIds`), để link tạo qua Master vẫn
- * tra được và ký IPN được bằng credential đó. Trả id tài khoản.
+ * Đường cũ theo credential (tới Task 10): vẫn lưu credential (Secret Token niêm bằng `testSecretBox`) và sinh `ipnKey`
+ * (`ipnKeyOf`), gắn credential vào tài khoản (`tingee_credential_id`), để test của đường IPN `/ipn/:ipnKey` và Đối soát bù
+ * bằng credential còn chạy. `bridge: true` (cần `fake`): cho merchant cũ của credential biết nó cùng chủ với merchant con
+ * (`masterMerchantIds`), để link tạo qua Master tra được và ký IPN được bằng credential đó; mặc định KHÔNG nối: IPN của
+ * link Master đi đường chung ký bằng secret Master (`ipn-shared.test.ts`). Trả id tài khoản.
  */
 export async function linkPayoutAccount(
   org: Org,
   credential: TingeeCredential,
   payout: PayoutSpec = DEFAULT_PAYOUT,
-  options: { fake?: TingeeFake } = {},
+  options: { fake?: TingeeFake; bridge?: boolean } = {},
 ): Promise<LinkedPayout> {
   const { h, owner, orgId } = org;
   const { fake } = options;
@@ -133,11 +134,13 @@ export async function linkPayoutAccount(
         }),
       );
     }
-    try {
-      const bridged = fake.merchant(credential.clientId);
-      (bridged.masterMerchantIds ??= new Set()).add(merchantId);
-    } catch {
-      // Tingee giả không có merchant cũ với Client ID này: không có gì để nối.
+    if (options.bridge) {
+      try {
+        const bridged = fake.merchant(credential.clientId);
+        (bridged.masterMerchantIds ??= new Set()).add(merchantId);
+      } catch {
+        // Tingee giả không có merchant cũ với Client ID này: không có gì để nối.
+      }
     }
   }
   return { credentialId, payoutAccountId: account.rows[0]!.id, merchantId };
@@ -165,18 +168,21 @@ export interface PaidOrg extends Org {
 
 /**
  * BTC mới của một Owner mới, có merchant con `ready` và tài khoản nhận tiền mặc định (bán được Vé có phí); cầu nối
- * credential của `linkPayoutAccount` ký bằng `credential`. `fake`: đăng ký merchant và VA vào Master của Tingee giả.
+ * credential của `linkPayoutAccount` ký bằng `credential`. `fake`: đăng ký merchant và VA vào Master của Tingee giả; `bridge`: xem `linkPayoutAccount`.
  */
 export async function paidReadyOrg(
   h: Harness,
-  options: { name?: string; credential?: TingeeCredential; payout?: PayoutSpec; fake?: TingeeFake } = {},
+  options: { name?: string; credential?: TingeeCredential; payout?: PayoutSpec; fake?: TingeeFake; bridge?: boolean } = {},
 ): Promise<PaidOrg> {
   const owner = await signUp(h);
   const orgId = (
     await createOrg(h, owner, { name: options.name ?? 'CLB ABC' })
   ).id as string;
   const org = { h, owner, orgId };
-  const linked = await linkPayoutAccount(org, options.credential ?? TEST_CREDENTIAL, options.payout, { fake: options.fake });
+  const linked = await linkPayoutAccount(org, options.credential ?? TEST_CREDENTIAL, options.payout, {
+    fake: options.fake,
+    bridge: options.bridge,
+  });
   return { ...org, merchantId: linked.merchantId, payoutAccountId: linked.payoutAccountId };
 }
 

@@ -1,10 +1,15 @@
-# Traffic policy ngrok của `pnpm tunnel:ipn` (README › "Nhận IPN Tingee UAT thật qua ngrok"): tunnel chỉ mở đường IPN
-# Tingee của api local. Chỉ chuyển tiếp tới api (cổng 3001) đúng dạng `/v1/payments/tingee/ipn/{ipnKey}` (`ipnKey`
-# base64url, như `IPN_KEY_PATTERN` của api); mọi đường khác (`/healthz`, `/v1/auth/*`, `/v1/orgs/*`, đường có `..`,
-# `%2F`…) ngrok tự trả 404, request không tới api.
+# Traffic policy ngrok của `pnpm tunnel:ipn` (README › "Nhận IPN Tingee UAT thật qua ngrok"): tunnel chỉ mở các đường
+# webhook của nhà cung cấp thanh toán tới api local (cổng 3001). Chỉ chuyển tiếp đúng ba đường:
+#   - `/v1/payments/tingee/ipn`            IPN chung ký bằng key Master (mô hình Master Merchant, tìm BTC theo `merchantId`);
+#   - `/v1/payments/tingee/bank-link`      webhook liên kết ngân hàng, cũng ký bằng key Master;
+#   - `/v1/payments/tingee/ipn/{ipnKey}`   IPN theo BTC (key riêng của BTC; `ipnKey` base64url, như `IPN_KEY_PATTERN` của api).
+# Mọi đường khác (`/healthz`, `/v1/auth/*`, `/v1/orgs/*`, đường có `..`, `%2F`, thừa `/` cuối…) ngrok tự trả 404, request
+# không tới api. Các `expressions` ghép bằng AND: chặn khi KHÔNG đường nào trong ba đường khớp.
 on_http_request:
   - name: chi-mo-duong-ipn-tingee
     expressions:
+      - "!req.url.path.matches('^/v1/payments/tingee/ipn$')"
+      - "!req.url.path.matches('^/v1/payments/tingee/bank-link$')"
       - "!req.url.path.matches('^/v1/payments/tingee/ipn/[A-Za-z0-9_-]{1,128}$')"
     actions:
       - type: custom-response

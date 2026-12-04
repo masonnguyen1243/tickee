@@ -272,7 +272,7 @@ describe('seedDevData: merchant con demo (Master Merchant)', () => {
     expect(io.lines.join('\n')).toContain(DEV_SEED_PASSWORD);
   });
 
-  it('Tingee fake chế độ Master biết sẵn merchant con demo: tạo link bằng key Master cho VA của seed, IPN ký bằng merchant demo cũ', async () => {
+  it('Tingee fake chế độ Master biết sẵn merchant con demo: tạo link bằng key Master cho VA của seed; không nối với merchant demo cũ (IPN đi đường chung ký bằng secret Master)', async () => {
     const fake = await startTingeeFake({
       merchants: fakeDemoMerchants(undefined),
       master: { clientId: 'm', secretToken: 's' },
@@ -286,7 +286,8 @@ describe('seedDevData: merchant con demo (Master Merchant)', () => {
           merchantAccountNumberId: SEED_MASTER_ACCOUNT_NUMBER_ID,
         }),
       ]);
-      expect(fake.merchant(SEED_MERCHANT.clientId).masterMerchantIds?.has(SEED_MASTER_MERCHANT_ID)).toBe(true);
+      // Task 8: bỏ cầu nối; IPN của link Master ký bằng secret Master tới IPN chung, không qua merchant demo cũ.
+      expect(fake.merchant(SEED_MERCHANT.clientId).masterMerchantIds).toBeUndefined();
       expect(() => registerSeedMasterMerchant(fake)).toThrow();
     } finally {
       await fake.close();

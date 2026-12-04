@@ -21,7 +21,7 @@ import {
   ReconciliationWorker,
   type ReconcileOutcome,
 } from '../../src/modules/payment/index.js';
-import { HttpTingeeClient, type TingeeClient, type TingeeCredential } from '../../src/modules/tingee/index.js';
+import { HttpTingeeClient, HttpTingeeMasterClient, type TingeeClient, type TingeeCredential } from '../../src/modules/tingee/index.js';
 import { OpsAlerts } from '../../src/platform/alerts/index.js';
 import { parseCredentialKeys, SecretBox } from '../../src/platform/crypto/index.js';
 import { Database, DATABASE } from '../../src/platform/db/index.js';
@@ -115,6 +115,7 @@ function workerWith(enabled: boolean, secretBox?: SecretBox): ReconciliationWork
     h.app.get<Database>(DATABASE),
     boss,
     client,
+    new HttpTingeeMasterClient({ baseUrl: fake.url, master: TEST_MASTER, orderStatusTimeoutMs: 1_000 }),
     h.app.get(IpnProcessor),
     secretBox
       ? { secretBox, orderStatusQuery: enabled }
@@ -134,7 +135,7 @@ beforeAll(async () => {
   });
   h = await createHarness({ TINGEE_BASE_URL: fake.url });
   boss = h.app.get<PgBoss>(BOSS);
-  org = await paidReadyOrg(h, { name: 'CLB Bơi lội Quận 1', credential: MAIN, payout: payoutOf(mainAccount), fake });
+  org = await paidReadyOrg(h, { name: 'CLB Bơi lội Quận 1', credential: MAIN, payout: payoutOf(mainAccount), fake, bridge: true });
   ipnKey = await ipnKeyOf(h, org.orgId);
   worker = workerWith(true);
 });
@@ -196,8 +197,36 @@ async function onlyJob(orderId: string): Promise<ReconcileJob> {
   return jobs[0]!;
 }
 
+/**
+ * Bộ test này kiểm ĐƯỜNG CŨ của Đối soát bù (tra bằng credential chụp ở Đơn, cho BTC không còn merchant `ready`). BTC của
+ * fixture vừa có merchant `ready` vừa có credential, và từ Task 8 merchant `ready` được tra bằng key Master
+ * (`reconciliation-master.test.ts`); nên trong lúc job chạy, BTC của Đơn tạm không còn merchant (`none`), như BTC chưa
+ * chuyển sang mô hình Master. Merchant được trả lại ngay sau job (tạo Đơn mới cần merchant `ready`).
+ */
+async function withoutMerchant<T>(orderId: string, fn: () => Promise<T>): Promise<T> {
+  const { rows } = await h.db.pool.query<{ id: string; merchant_id: string | null }>(
+    `SELECT o.organization_id AS id, g.tingee_merchant_id AS merchant_id
+       FROM orders o JOIN organizations g ON g.id = o.organization_id WHERE o.id = $1`,
+    [orderId],
+  );
+  const row = rows[0];
+  if (!row || row.merchant_id === null) return fn();
+  await h.db.pool.query(
+    `UPDATE organizations SET tingee_merchant_state = 'none', tingee_merchant_id = NULL WHERE id = $1`,
+    [row.id],
+  );
+  try {
+    return await fn();
+  } finally {
+    await h.db.pool.query(
+      `UPDATE organizations SET tingee_merchant_state = 'ready', tingee_merchant_id = $2 WHERE id = $1`,
+      [row.id, row.merchant_id],
+    );
+  }
+}
+
 const run = (job: Pick<ReconcileJob, 'id' | 'data'>, on: ReconciliationWorker = worker): Promise<ReconcileOutcome> =>
-  on.reconcile(job.data, job.id);
+  withoutMerchant(job.data.orderId, () => on.reconcile(job.data, job.id));
 
 /** `payment_link_attempt_at`, `expires_at` của Đơn. */
 async function anchorsOf(orderId: string): Promise<{ attemptAt: Date; expiresAt: Date }> {
@@ -402,10 +431,10 @@ describe('I/O Matrix', () => {
         paidAt: paid.paidAt,
       });
       const job = await onlyJob(placed.orderId);
-      const [res, outcome] = (await whileEventLocked(placed.eventId, 2, () => [sendIpn(ipn), run(job)])) as [
-        { status: number },
-        ReconcileOutcome,
-      ];
+      // Đổi trạng thái merchant (`withoutMerchant`) ngoài đoạn giữ khóa Sự kiện: nó chạm hàng `organizations` mà IPN đang giữ.
+      const [res, outcome] = (await withoutMerchant(placed.orderId, () =>
+        whileEventLocked(placed.eventId, 2, () => [sendIpn(ipn), worker.reconcile(job.data, job.id)]),
+      )) as [{ status: number }, ReconcileOutcome];
       expect(res.status).toBe(200);
       expect(outcome).toMatchObject({ result: 'checked', gatewayStatus: 'success', next: null });
 
@@ -572,14 +601,14 @@ describe('I/O Matrix', () => {
   });
 
   it('Key cũ bị thu hồi: tra bằng credential chụp ở TX2 (kể cả đã gỡ mềm); Tingee trả TINGEE_CREDENTIAL_INVALID → dừng chuỗi, log alert credential_invalid', async () => {
-    const own = await paidReadyOrg(h, { name: 'CLB Lặn biển', credential: OLD, payout: payoutOf(oldAccount), fake });
+    const own = await paidReadyOrg(h, { name: 'CLB Lặn biển', credential: OLD, payout: payoutOf(oldAccount), fake, bridge: true });
     const placed = await place(1, own);
     // Đổi key (Story 2.13-b): credential và tài khoản cũ gỡ mềm; key mới là credential hiện hành.
     await h.db.pool.query('UPDATE payout_accounts SET is_default = false, retired_at = now() WHERE organization_id = $1', [
       own.orgId,
     ]);
     await h.db.pool.query('UPDATE tingee_credentials SET retired_at = now() WHERE organization_id = $1', [own.orgId]);
-    await linkPayoutAccount(own, NEW, payoutOf(newAccount), { fake: fake });
+    await linkPayoutAccount(own, NEW, payoutOf(newAccount), { fake: fake, bridge: true });
 
     // Key cũ còn dùng được: vẫn tra bằng key cũ (key của link), không bằng key mới.
     await elapse(placed.orderId, 150);
@@ -632,7 +661,7 @@ describe('I/O Matrix', () => {
     expect(alertsOf(missing.code)).toMatchObject([{ reason: 'credential_unreadable' }]);
     expect(await opsAlertsOf(missing.code)).toMatchObject([{ details: { reason: 'credential_unreadable' } }]);
 
-    const own = await paidReadyOrg(h, { name: 'CLB Bơi mùa đông', credential: MAIN, payout: payoutOf(mainAccount), fake });
+    const own = await paidReadyOrg(h, { name: 'CLB Bơi mùa đông', credential: MAIN, payout: payoutOf(mainAccount), fake, bridge: true });
     const broken = await place(1, own);
     // Ciphertext đúng dạng nhưng không mở được bằng khóa của worker (vd. khóa đã bị gỡ khỏi env).
     const ciphertext = 'v1:AAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAA.AAAA';
@@ -948,6 +977,7 @@ describe('worker thật (pg-boss)', () => {
     const placed = await place(2);
     fake.markPaid(placed.code);
     const job = await onlyJob(placed.orderId);
+    // BTC của fixture có merchant `ready`: worker thật (WorkerModule, `TINGEE_MASTER` thật trỏ vào fake) tra bằng key Master.
     // Tới hạn ngay thay vì chờ 2 phút.
     await h.db.pool.query('UPDATE pgboss.job SET start_after = now() WHERE name = $1 AND id = $2', [QUEUE, job.id]);
 
