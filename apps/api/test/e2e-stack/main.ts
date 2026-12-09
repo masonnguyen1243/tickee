@@ -213,9 +213,25 @@ async function migrate(env: StackEnv): Promise<void> {
   await runMigrations({ MIGRATION_DATABASE_URL: env.MIGRATION_DATABASE_URL! });
 }
 
+/**
+ * Tài khoản có sẵn cho ca chuyển quyền Owner của bộ Playwright full-stack (Story 10.5-a,
+ * `apps/web/e2e-fullstack/ownership-transfer.spec.ts`): ca đó đổi Owner của một BTC nên không dùng BTC demo chung, và
+ * không đăng ký tài khoản mới. Mỗi project Playwright một cặp (người mời, người nhận), mỗi tài khoản là Owner của một BTC
+ * demo riêng do chính `db:seed --email` tạo (mật khẩu demo của seed, đã đồng ý NĐ 13). Danh sách email phải khớp
+ * `transferAccounts` ở `apps/web/e2e-fullstack/env.ts`.
+ */
+const TRANSFER_SEED_EMAILS = ['ios-webkit', 'android-chromium'].flatMap((project) => [
+  `e2e-chuyen-quyen-a-${project}@tickee.local`,
+  `e2e-chuyen-quyen-b-${project}@tickee.local`,
+]);
+
 async function seed(env: StackEnv, log: LogSink): Promise<void> {
-  const code = await runDevSeed([], env, { out: (line) => log.line(line), err: (line) => log.error(line) });
-  if (code !== 0) throw new StackError(`db:seed thoát mã ${code} (xem dòng [seed] ở trên).`);
+  const io = { out: (line: string) => log.line(line), err: (line: string) => log.error(line) };
+  // BTC demo chung trước (nhận `SEED_IPN_KEY` và merchant con demo), rồi các tài khoản của ca chuyển quyền Owner.
+  for (const args of [[], ...TRANSFER_SEED_EMAILS.map((email) => ['--email', email])]) {
+    const code = await runDevSeed(args, env, io);
+    if (code !== 0) throw new StackError(`db:seed ${args.join(' ')} thoát mã ${code} (xem dòng [seed] ở trên).`);
+  }
 }
 
 /** Chờ `GET /readyz` của api trả 200 (DB + LISTEN) hoặc hết giờ; `false` khi hết giờ. */

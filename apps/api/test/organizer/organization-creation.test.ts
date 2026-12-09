@@ -4,7 +4,6 @@ import {
   CreatedOrganization,
   MembershipList,
   Organization,
-  Role,
 } from '@tickee/contracts';
 import { sql } from 'drizzle-orm';
 import type pg from 'pg';
@@ -13,7 +12,7 @@ import { Database } from '../../src/platform/db/index.js';
 import { runMigrations } from '../../src/roles/migrate.js';
 import { databaseUrl, migrationDatabaseUrl, uniquePhone } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
-import { createOrg } from './org-fixtures.js';
+import { createOrg, signUpOrgMember } from './org-fixtures.js';
 
 let h: Harness;
 
@@ -132,7 +131,7 @@ describe('createOrganizationFor (qua fixture createOrg) — tạo BTC', () => {
     await createOrg(h, user, { name: ` ${'b'.repeat(100)} ` });
   });
 
-  it('dữ liệu cũ vẫn dựng được: đã là Owner ở BTC X vẫn có thêm BTC Y (Owner cả hai), đã là Admin ở BTC khác vẫn có BTC của mình', async () => {
+  it('dữ liệu cũ vẫn dựng được: đã là Owner ở BTC X vẫn có thêm BTC Y (Owner cả hai), đã là Thành viên Sự kiện ở BTC khác vẫn có BTC của mình', async () => {
     const user = await signUp(h);
     const x = (await createOrg(h, user, { name: 'BTC X' })).id;
     const y = (await createOrg(h, user, { name: 'BTC Y' })).id;
@@ -143,11 +142,15 @@ describe('createOrganizationFor (qua fixture createOrg) — tạo BTC', () => {
       { organization_id: y, role: 'owner' },
     ]);
 
-    const admin = await signUp(h);
-    await h.db.orm.execute(
-      sql`INSERT INTO members (organization_id, user_id, role) VALUES (${x}, ${admin.userId}, ${Role.ADMIN})`,
+    const member = await signUpOrgMember(h, x, user);
+    const own = await createOrg(h, member, { name: 'BTC của tôi' });
+    expect(own.role).toBe('owner');
+    // Vừa là Owner BTC của mình, vừa là Thành viên Sự kiện ở BTC X.
+    const memberships = MembershipList.parse(
+      (await h.http.get('/v1/me/memberships').set('cookie', member.cookie).expect(200)).body,
     );
-    expect((await createOrg(h, admin, { name: 'BTC của tôi' })).role).toBe('owner');
+    expect(memberships.organizations).toEqual([{ organizationId: own.id, name: 'BTC của tôi', role: 'owner' }]);
+    expect(memberships.events.map((e) => [e.eventId, e.organizationId])).toEqual([[member.eventId, x]]);
   });
 });
 
@@ -158,15 +161,18 @@ describe('GET /v1/me/memberships và GET /v1/orgs/:orgId', () => {
     const second = (await createOrg(h, user, { name: 'Thứ hai', contactEmail: 'a@vidu.vn' })).id;
     const res = await h.http.get('/v1/me/memberships').set('cookie', user.cookie).expect(200);
     expect(MembershipList.parse(res.body)).toEqual(res.body);
-    expect(res.body).toEqual([
-      { organizationId: first, name: 'Thứ nhất', role: 'owner' },
-      { organizationId: second, name: 'Thứ hai', role: 'owner' },
-    ]);
+    expect(res.body).toEqual({
+      organizations: [
+        { organizationId: first, name: 'Thứ nhất', role: 'owner' },
+        { organizationId: second, name: 'Thứ hai', role: 'owner' },
+      ],
+      events: [],
+    });
   });
 
-  it('chưa thuộc BTC nào → []', async () => {
+  it('chưa thuộc BTC nào → organizations và events rỗng', async () => {
     const user = await signUp(h);
-    await h.http.get('/v1/me/memberships').set('cookie', user.cookie).expect(200, []);
+    await h.http.get('/v1/me/memberships').set('cookie', user.cookie).expect(200, { organizations: [], events: [] });
   });
 
   it('GET /v1/orgs/:orgId trả kênh liên hệ', async () => {
@@ -195,10 +201,14 @@ describe('ràng buộc DB', () => {
     await expect(
       h.db.pool.query(`INSERT INTO members (organization_id, user_id, role) VALUES ($1, $2, 'owner')`, [id, b.userId]),
     ).rejects.toSatisfy((err) => pgCode(err) === '23505');
-    // Cùng người hai lần trong một BTC cũng bị từ chối.
+    // Cùng người hai lần trong một BTC cũng bị từ chối (unique `(organization_id, user_id)`).
     await expect(
-      h.db.pool.query(`INSERT INTO members (organization_id, user_id, role) VALUES ($1, $2, 'admin')`, [id, a.userId]),
+      h.db.pool.query(`INSERT INTO members (organization_id, user_id, role) VALUES ($1, $2, 'owner')`, [id, a.userId]),
     ).rejects.toSatisfy((err) => pgCode(err) === '23505');
+    const { rows } = await h.db.pool.query<{ indexdef: string }>(
+      `SELECT indexdef FROM pg_indexes WHERE tablename = 'members' AND indexname = 'members_organization_id_user_id_key'`,
+    );
+    expect(rows[0]?.indexdef).toMatch(/UNIQUE INDEX .*\(organization_id, user_id\)/);
   });
 
   it('hai request đồng thời tạo Owner cho cùng một BTC → đúng một bị từ chối', async () => {

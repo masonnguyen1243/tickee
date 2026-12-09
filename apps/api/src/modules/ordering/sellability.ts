@@ -7,7 +7,7 @@ import {
   type EventSaleStatus,
   type TierAvailability,
 } from '@tickee/contracts';
-import type { AccessContext } from '../../platform/access/index.js';
+import type { AccessContext, EventScopeFilter } from '../../platform/access/index.js';
 import type { DbExecutor } from '../../platform/db/index.js';
 import {
   eventNotFound,
@@ -188,14 +188,16 @@ export async function paymentLinkBlock(db: DbExecutor, eventId: string, now: Dat
  *
  * Đọc theo lô, số truy vấn không tăng theo số Sự kiện: Sự kiện, Hạng vé và tồn kho mỗi thứ một truy vấn theo danh sách
  * Sự kiện; khóa BTC và điều kiện bán Vé có phí (chỉ khi BTC có Hạng vé > 0đ) đọc một lần cho cả BTC. `now` là đồng hồ DB
- * của người gọi (AD-14); gọi trong một transaction để mọi truy vấn cùng một snapshot.
+ * của người gọi (AD-14); gọi trong một transaction để mọi truy vấn cùng một snapshot. `visible`: `eventScope` của người gọi
+ * (AD-13), nên người không phải Owner chỉ nhận trạng thái của Sự kiện trong phạm vi của họ.
  */
 export async function organizationSaleStatuses(
   db: DbExecutor,
   scope: Pick<AccessContext, 'organizationId'>,
   now: Date,
+  visible: EventScopeFilter,
 ): Promise<EventSaleStatus[]> {
-  const events = await saleEventsOfOrganization(db, scope);
+  const events = await saleEventsOfOrganization(db, scope, visible);
   if (events.length === 0) return [];
   const eventIds = events.map((e) => e.id);
   const [tiers, orgLocked] = await Promise.all([ticketTypesOfEvents(db, scope, eventIds), organizationLocked(db, scope)]);

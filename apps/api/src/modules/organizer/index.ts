@@ -1,7 +1,7 @@
 // Mô-đun `organizer`: API công khai cho mô-đun khác chỉ xuất từ file này (AD-10).
 export { OrganizerModule, type OrganizerConfig } from './organizer.module.js';
 export { OrganizerRegistrationPort, OrganizerRegistrationPortModule } from './registration-port.js';
-export { OrganizerJobsModule, type OrganizerJobsConfig } from './invitation-jobs.js';
+export { OrganizerJobsModule, type OrganizerJobsConfig } from './organizer-jobs.module.js';
 export { activateLinkedAccount, type ActivationDeps, type ActivationInput, type ActivationResult } from './bank-link.js';
 export { DefaultPayoutQueues } from './payout-default-jobs.js';
 export { accountNotFound, payoutAccountStatusOf, type PayoutAccountState } from './payout-account.service.js';
@@ -17,21 +17,42 @@ export {
   type OrganizationLockChange,
 } from './organization-moderation.js';
 export {
-  lockMemberRole,
+  isOwnerOf,
   memberNamesOf,
-  memberRoleOf,
-  memberUserIdsOf,
   organizationCreatedAtOf,
   organizationNameOf,
+  organizationNamesOf,
   organizerContactOf,
+  ownedOrganizationsOf,
+  ownerUserIdsOf,
   type CreateOrganizationInput,
 } from './organizer.service.js';
 export { assertPhoneFree, READY_PHONE_KEY } from './contact-phone.js';
+// Chuyển quyền Owner (Story 10.5-a): `flows` khóa BTC, mời, hủy, xem trước và nhận.
+// Tên `…Row…`: `flows` đã có `lockOrganization` (khóa BTC của Quản trị Tingee, Story 7.4), nghĩa khác.
+export { lockOrganization as lockOrganizationRow, lockOrganizationById as lockOrganizationRowById } from './organization-lock.js';
+export {
+  assertOwnershipTransferQuota,
+  createOwnershipTransfer,
+  lockOwnerRow,
+  markOwnershipTransferAccepted,
+  ownershipTransferByToken,
+  pendingOwnershipTransferOf,
+  resendOwnershipTransferEmail,
+  replaceOwner,
+  revokePendingOwnershipTransfers,
+  type OwnershipTransferRef,
+  type OwnershipTransferStatus,
+} from './ownership-transfers.js';
+export {
+  enqueueOwnershipTransferred,
+  OwnershipTransferInvitationQueues,
+  OwnershipTransferredQueues,
+  OwnershipTransferStartedQueues,
+} from './ownership-transfer-jobs.js';
 // Merchant con của BTC (đợt 2): `ready` mới dùng được; `admin` xem và duyệt BTC `conflict`.
 export { merchantIdOf, organizationOfMerchant } from './merchant-provisioning.js';
 export { acceptMerchantConflict, listMerchantConflicts } from './merchant-admin.js';
-// Xóa Admin (Story 6.6): `flows.removeMember` gọi trong cùng transaction với thu hồi CTV và kết nối Google Sheets.
-export { removeAdminMember } from './members.service.js';
 export {
   listSuspendedPaymentServices,
   PAYMENT_SERVICE_RESUMED_QUEUE,

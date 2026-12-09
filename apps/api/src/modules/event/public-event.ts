@@ -1,6 +1,6 @@
 import { EVENT_SLUG_PATTERN, EventStatus, toEventIso, type PublicEvent } from '@tickee/contracts';
 import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
-import { orgScope, type AccessContext } from '../../platform/access/index.js';
+import { orgScope, type AccessContext, type EventScopeFilter } from '../../platform/access/index.js';
 import type { DbExecutor, Tx } from '../../platform/db/index.js';
 import { organizationNameOf } from '../organizer/index.js';
 import { eventImageUrlOf, notFound, UUID, type EventImageUrls } from './event.service.js';
@@ -126,16 +126,18 @@ export async function lockEventByIdForShare(tx: Tx, eventId: string): Promise<Pu
 
 /**
  * Mọi Sự kiện đã mở bán (không còn nháp) của một BTC, mới tạo trước: bản theo lô cho trạng thái bán trên dashboard BTC
- * (`ordering`, Story 4.2-c). Một truy vấn, qua `orgScope`.
+ * (`ordering`, Story 4.2-c). Một truy vấn, qua `orgScope` và `visible` (`eventScope` của người gọi, AD-13: người không
+ * phải Owner chỉ nhận Sự kiện trong phạm vi của họ).
  */
 export function saleEventsOfOrganization(
   db: DbExecutor,
   scope: Pick<AccessContext, 'organizationId'>,
+  visible: EventScopeFilter,
 ): Promise<PublicEventRef[]> {
   return db
     .select(refColumns)
     .from(events)
-    .where(and(orgScope(scope)(events), ne(events.status, 'draft')))
+    .where(and(orgScope(scope)(events), visible({ eventId: events.id }), ne(events.status, 'draft')))
     .orderBy(desc(events.createdAt), desc(events.id));
 }
 

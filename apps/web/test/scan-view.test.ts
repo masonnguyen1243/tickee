@@ -82,11 +82,10 @@ describe('scanView', () => {
 });
 
 describe('checkedByText', () => {
-  it('self → "bạn"; name → tên; role → Owner / Admin / CTV khác', () => {
+  it('self → "bạn"; name → tên; role → Owner / Thành viên khác', () => {
     expect(checkedByText({ kind: 'self' })).toBe('bạn');
     expect(checkedByText({ kind: 'name', name: 'Lê Lan' })).toBe('Lê Lan');
     expect(checkedByText({ kind: 'role', role: 'owner' })).toBe('Owner');
-    expect(checkedByText({ kind: 'role', role: 'admin' })).toBe('Admin');
-    expect(checkedByText({ kind: 'role', role: 'checker' })).toBe('CTV khác');
+    expect(checkedByText({ kind: 'role', role: 'member' })).toBe('Thành viên khác');
   });
 });

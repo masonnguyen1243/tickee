@@ -3,6 +3,7 @@ import {
   ErrorCode,
   EventStatus,
   MATCH_CANDIDATES_LIMIT,
+  Permission,
   ReviewAction,
   ReviewApproveBlockedReason,
   ReviewItemLogKind,
@@ -14,7 +15,7 @@ import {
   type ReviewQueue,
   type ReviewQueueSummary,
 } from '@tickee/contracts';
-import type { AccessContext } from '../../platform/access/index.js';
+import { eventScope, inEventScope, type AccessContext } from '../../platform/access/index.js';
 import { audit, type AuditAction } from '../../platform/audit/index.js';
 import { DATABASE, type Database, type DbExecutor } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
@@ -26,8 +27,12 @@ import {
   type TicketEventRef,
 } from '../event/index.js';
 import { matchCandidatesOf, reviewOrdersOf } from '../ordering/index.js';
+import { eventMemberNamesOf } from '../event-access/index.js';
 import { memberNamesOf } from '../organizer/index.js';
 import { openReviewCountOf, openReviewItemsOf, reviewActionsFor, reviewItemDetailOf } from '../payment/index.js';
+
+/** Quyền của mọi route Cần xử lý: người không phải Owner chỉ thấy mục của Sự kiện họ có quyền này (`eventScope`). */
+const HANDLE = Permission.REVIEW_QUEUE_HANDLE;
 
 const reviewItemNotFound = () => new AppError(ErrorCode.REVIEW_ITEM_NOT_FOUND, 'Không tìm thấy mục Cần xử lý này.');
 
@@ -77,7 +82,8 @@ async function approveBlockedReasonOf(
  * tiền: `openReviewItemsOf`, `openReviewCountOf`, `reviewItemDetailOf`), `ordering` (Đơn theo lô: `reviewOrdersOf`; Đơn
  * ứng viên của "Ghép với Đơn", Story 4.4-b: `matchCandidatesOf`) và `event` (tên Sự kiện: `ticketEventsByIds`). Ghép ở
  * đây vì `payment` không được gọi `event`. Mọi hàm đọc trong
- * `orgScope` của người gọi; không trả email, SĐT hay trường thô của `payment_events`. Chi tiết mục còn đọc audit của mục
+ * `orgScope` và `eventScope(ctx, review_queue.handle)` của người gọi (AD-13: người không phải Owner chỉ thấy mục gắn
+ * Đơn của Sự kiện họ có quyền; mục không gắn Đơn chỉ Owner thấy); không trả email, SĐT hay trường thô của `payment_events`. Chi tiết mục còn đọc audit của mục
  * (nhật ký thao tác, Story 4.4) và tên thành viên qua `organizer`; thao tác xử lý mục nằm ở `payment`.
  */
 @Injectable()
@@ -90,7 +96,7 @@ export class ReviewQueueService {
    */
   async queue(ctx: AccessContext, eventId?: string): Promise<ReviewQueue> {
     const filter = eventId === undefined ? null : await this.eventOf(ctx, eventId);
-    const items = await openReviewItemsOf(this.db.orm, ctx);
+    const items = await openReviewItemsOf(this.db.orm, ctx, eventScope(ctx, HANDLE));
     const orders = await reviewOrdersOf(
       this.db.orm,
       ctx,
@@ -121,9 +127,9 @@ export class ReviewQueueService {
     };
   }
 
-  /** Số mục `open` của BTC (badge). */
+  /** Số mục `open` người gọi thấy được (badge): cùng phạm vi với `queue`. */
   async summary(ctx: AccessContext): Promise<ReviewQueueSummary> {
-    return { openCount: await openReviewCountOf(this.db.orm, ctx) };
+    return { openCount: await openReviewCountOf(this.db.orm, ctx, eventScope(ctx, HANDLE)) };
   }
 
   /**
@@ -135,7 +141,7 @@ export class ReviewQueueService {
    * REVIEW_ITEM_NOT_FOUND`. "Mã Đơn trong giao dịch" chỉ trả cho mục `unmatched`.
    */
   async detail(ctx: AccessContext, itemId: string): Promise<ReviewItemDetail> {
-    const row = await reviewItemDetailOf(this.db.orm, ctx, itemId);
+    const row = await reviewItemDetailOf(this.db.orm, ctx, itemId, eventScope(ctx, HANDLE));
     if (!row) throw reviewItemNotFound();
     // Mục `unmatched` đã ghép (Story 4.4-b): Đơn được ghép qua liên kết giao dịch → Đơn.
     const orderId = row.orderId ?? row.matchedOrderId;
@@ -209,11 +215,12 @@ export class ReviewQueueService {
       actions: ITEM_ACTIONS,
     });
     if (trail.length === 0) return [];
-    const names = await memberNamesOf(
-      this.db.orm,
-      ctx,
-      trail.flatMap((entry) => (entry.actorUserId ? [entry.actorUserId] : [])),
-    );
+    const actors = trail.flatMap((entry) => (entry.actorUserId ? [entry.actorUserId] : []));
+    // Owner (`organizer`) và Thành viên Sự kiện còn `active` trong BTC (`event-access`); người khác hiện tên chung.
+    const names = new Map([
+      ...(await eventMemberNamesOf(this.db.orm, ctx, actors)),
+      ...(await memberNamesOf(this.db.orm, ctx, actors)),
+    ]);
     return trail.map((entry) => {
       const kind = ACTION_LOG_KIND[entry.action as keyof typeof ACTION_LOG_KIND];
       const actorName = entry.actorUserId ? (names.get(entry.actorUserId) ?? '') : '';
@@ -236,9 +243,9 @@ export class ReviewQueueService {
    * tiền không ghi số tiền → danh sách rỗng.
    */
   async matchCandidates(ctx: AccessContext, itemId: string, eventId?: string): Promise<MatchCandidates> {
-    const row = await reviewItemDetailOf(this.db.orm, ctx, itemId);
+    const row = await reviewItemDetailOf(this.db.orm, ctx, itemId, eventScope(ctx, HANDLE));
     if (!row) throw reviewItemNotFound();
-    if (eventId !== undefined) await assertEventOfOrganization(this.db.orm, ctx, eventId);
+    if (eventId !== undefined) await this.eventOf(ctx, eventId);
     const actions = reviewActionsFor({ type: row.type, status: row.status, resolution: row.resolution, order: null });
     if (!actions.includes(ReviewAction.MATCH) || row.receivedAmount === null) return { candidates: [], truncated: false };
 
@@ -274,9 +281,13 @@ export class ReviewQueueService {
     };
   }
 
-  /** Sự kiện đang lọc: lạ, sai dạng hoặc của BTC khác → `404 EVENT_NOT_FOUND`. */
+  /**
+   * Sự kiện đang lọc: lạ, sai dạng, của BTC khác, hoặc ngoài `eventScope` của người gọi (AD-13: như không tồn tại) →
+   * `404 EVENT_NOT_FOUND`.
+   */
   private async eventOf(ctx: AccessContext, eventId: string): Promise<ReviewItemEvent> {
     await assertEventOfOrganization(this.db.orm, ctx, eventId);
+    if (!inEventScope(ctx, HANDLE, eventId)) throw eventNotFound();
     const event = (await ticketEventsByIds(this.db.orm, [eventId])).get(eventId.toLowerCase());
     if (!event) throw eventNotFound();
     return { id: event.id, name: event.name };

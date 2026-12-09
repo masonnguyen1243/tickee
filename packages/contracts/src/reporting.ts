@@ -4,7 +4,7 @@ import { ORDER_CODE_PATTERN, orderCancelReasonSchema, OrderStatus, orderStatusSc
 import {
   OrganizationSection,
   organizationSectionPath,
-  roleSchema,
+  permissionSchema,
   type PaymentServiceReason,
 } from './organizer.js';
 import {
@@ -28,13 +28,14 @@ import {
 export const StatusNoticeCode = {
   /**
    * Quản trị Tingee đang khóa BTC (Story 7.4, `organizations.locked_at`): mọi Sự kiện ngừng nhận Đơn, không tạo hay mở bán
-   * Sự kiện (danger, chặn bán, không đóng được; Owner và Admin). `data.reason`: lý do khóa (chỉ thành viên BTC thấy, trang
+   * Sự kiện (danger, chặn bán, không đóng được; Owner, và Thành viên Sự kiện có quyền dashboard bằng câu dành cho thành
+   * viên, Story 10.5). `data.reason`: lý do khóa (chỉ người của BTC thấy, trang
    * công khai và Người mua không bao giờ thấy). `version` = lúc khóa (ISO).
    */
   ORGANIZATION_LOCKED: 'ORGANIZATION_LOCKED',
   /**
    * Quản trị Tingee đang khóa một Sự kiện (Story 7.4, `events.locked_at`): Sự kiện ngừng nhận Đơn (danger, chặn bán, không
-   * đóng được; Owner và Admin). Mỗi Sự kiện bị khóa còn bán được nếu mở khóa (chưa hủy, chưa qua `effective_end_at`) một
+   * đóng được; Owner và Thành viên có quyền dashboard ở Sự kiện đó). Mỗi Sự kiện bị khóa còn bán được nếu mở khóa (chưa hủy, chưa qua `effective_end_at`) một
    * thông báo, `data = { eventId, eventName, reason }`, `version` = lúc khóa (ISO).
    */
   EVENT_LOCKED: 'EVENT_LOCKED',
@@ -73,15 +74,16 @@ export const StatusNoticeCode = {
   PAYOUT_ACCOUNT_NOT_LINKED: 'PAYOUT_ACCOUNT_NOT_LINKED',
   /**
    * Token khả dụng của BTC dưới ngưỡng cảnh báo Owner đặt (Story 4.5-b; `organizations.token_below_threshold_since`):
-   * warning, không chặn bán, đóng được; audience theo danh mục thông báo (`NOTIFICATION_CATALOG.token_below_threshold`:
-   * chỉ Owner). `version` = lúc vượt ngưỡng (ISO): lần vượt mới thì banner đã đóng hiện lại. `data.tingeePortalUrl`:
+   * warning, không chặn bán, đóng được; quyền theo danh mục thông báo (`NOTIFICATION_CATALOG.token_below_threshold`:
+   * `token.view`, chỉ Owner). `version` = lúc vượt ngưỡng (ISO): lần vượt mới thì banner đã đóng hiện lại. `data.tingeePortalUrl`:
    * portal Tingee để mua thêm Token. Không có khi BTC đang Tạm ngừng bán vì hết Token (banner của 4.2 đã báo). Giá trị
    * mã trùng loại thông báo trong danh mục (`NotificationKind.TOKEN_BELOW_THRESHOLD`).
    */
   TOKEN_BELOW_THRESHOLD: 'token_below_threshold',
   /**
    * Tickee mất quyền ghi Google Sheet của một Sự kiện (Story 6.6, FR-32; kết nối `auth_revoked`): warning, không chặn
-   * bán, đóng được; audience theo danh mục thông báo (`NOTIFICATION_CATALOG.sheets_auth_revoked`: Owner và Admin). Mỗi
+   * bán, đóng được; quyền theo danh mục thông báo (`NOTIFICATION_CATALOG.sheets_auth_revoked`: `event.edit`, tức Owner và
+   * Thành viên có quyền Sửa Sự kiện ở Sự kiện đó). Mỗi
    * kết nối `auth_revoked` một thông báo, `data = { eventId, eventName }` (hành động "Kết nối lại" tới tab Cài đặt của Sự
    * kiện đó), `version` = lúc mất quyền (`auth_revoked_at`, ISO): mất quyền lần mới thì banner đã đóng hiện lại.
    */
@@ -122,6 +124,18 @@ export const PAYMENT_SERVICE_NOTICE_CODES: Readonly<Record<PaymentServiceReason,
   tingee_disabled: StatusNoticeCode.PAYMENT_SERVICE_SUSPENDED_TINGEE_DISABLED,
 };
 
+/**
+ * Ba nhóm thông báo cấp BTC đang chặn việc mà Thành viên Sự kiện có quyền dashboard cũng thấy (Story 10.5; Mason,
+ * 08/12/2026): BTC bị khóa, dịch vụ thanh toán tạm ngưng (mọi lý do), chưa liên kết tài khoản nhận tiền. Web hiện cho
+ * thành viên bằng câu "Nhờ Owner…", không nút, không link xử lý. Mọi thông báo cấp BTC khác (Token dưới ngưỡng) chỉ
+ * Owner thấy.
+ */
+export const MEMBER_VISIBLE_ORGANIZATION_NOTICE_CODES: readonly StatusNoticeCode[] = [
+  StatusNoticeCode.ORGANIZATION_LOCKED,
+  ...Object.values(PAYMENT_SERVICE_NOTICE_CODES),
+  StatusNoticeCode.PAYOUT_ACCOUNT_NOT_LINKED,
+];
+
 /** Mức độ, trùng tone của `status-banner`. */
 export const StatusNoticeSeverity = {
   DANGER: 'danger',
@@ -146,8 +160,12 @@ export const StatusNotice = z.object({
   /** Người xem đóng được (ẩn theo `code` + `version` tới hết phiên trình duyệt). */
   dismissible: z.boolean(),
   scope: z.enum(StatusNoticeScope),
-  /** Vai thấy thông báo này; api chỉ trả thông báo có vai của người gọi. */
-  audience: z.array(roleSchema).min(1),
+  /**
+   * Quyền cần để thấy thông báo này (đủ một trong số đó; AD-26, Story 10.5). Owner có mọi quyền. Thông báo gắn một Sự
+   * kiện (`data.eventId`): quyền cấp Sự kiện, người xem phải có ở đúng Sự kiện đó. Thông báo cấp BTC: quyền cấp BTC (chỉ
+   * Owner), trừ các mã trong `MEMBER_VISIBLE_ORGANIZATION_NOTICE_CODES`. api chỉ trả thông báo người gọi được thấy.
+   */
+  permissions: z.array(permissionSchema).min(1),
   /** Tham số cho nội dung (vd. số Token); không bao giờ chứa PII. */
   data: z.record(z.string(), z.unknown()),
   /** Đổi mỗi khi trạng thái gốc đổi: banner đã đóng hiện lại khi `version` khác. */
@@ -155,7 +173,7 @@ export const StatusNotice = z.object({
 });
 export type StatusNotice = z.infer<typeof StatusNotice>;
 
-/** `GET /v1/orgs/:orgId/notices`: đã lọc theo vai của người gọi, sắp theo `STATUS_NOTICE_PRIORITY`. */
+/** `GET /v1/orgs/:orgId/notices`: đã lọc theo quyền của người gọi, sắp theo `STATUS_NOTICE_PRIORITY`. */
 export const StatusNoticeList = z.array(StatusNotice);
 export type StatusNoticeList = z.infer<typeof StatusNoticeList>;
 
@@ -164,7 +182,7 @@ export const statusNoticesApiPath = (organizationId: string): string =>
   `/orgs/${encodeURIComponent(organizationId)}/notices`;
 
 /**
- * Đường SSE (sau `/v1`) cấp BTC (Story 4.2-b, AD-17; Owner và Admin: `org.read`): chỉ đẩy tín hiệu cấp BTC của BTC này
+ * Đường SSE (sau `/v1`) cấp BTC (Story 4.2-b, AD-17; Owner, hoặc Thành viên có một quyền dashboard ở ít nhất một Sự kiện): chỉ đẩy tín hiệu cấp BTC của BTC này
  * (`org_status_changed`, và `org_review_items_changed` khi vai có `review_queue.handle`, Story 4.3) cùng `resync`. Web
  * tải lại `notices` (dải banner), tổng quan Tài khoản nhận tiền, badge và hàng Cần xử lý. Với `org_status_changed`: cờ
  * dịch vụ thanh toán (bật, đổi lý do, tắt), cảnh báo Token (vượt ngưỡng, về trên ngưỡng, Owner tắt cảnh báo; Story
@@ -236,7 +254,7 @@ export const EventOverviewTicketType = z.object({
 export type EventOverviewTicketType = z.infer<typeof EventOverviewTicketType>;
 
 /**
- * `GET /v1/orgs/:orgId/events/:eventId/overview` (Owner, Admin: `orders.view`):
+ * `GET /v1/orgs/:orgId/events/:eventId/overview` (Owner, Thành viên Sự kiện có `orders.view`):
  * - `revenue`: `amount` = tổng `paid_amount` (tiền đã nhận) của các Đơn `paid` của Sự kiện (Story 6.2: Đơn duyệt tay
  *   lệch tiền tính số đã nhận, khớp danh sách hoàn tiền AD-28), `paidOrders` = số Đơn `paid` (tính cả Đơn 0đ);
  * - `recentOrders` = tối đa `RECENT_ORDERS_LIMIT` Đơn mới nhất ở mọi trạng thái, xếp theo lúc tạo rồi id, giảm dần;
@@ -270,9 +288,9 @@ export const eventOverviewApiPath = (organizationId: string, eventId: string): s
 
 /**
  * Đường SSE (sau `/v1`) của Tổng quan Sự kiện: đẩy `event_orders_changed` và `event_checkins_changed` (Story 6.2) của
- * Sự kiện này, `org_review_items_changed` của BTC (tín hiệu cấp BTC: mọi mục của BTC, kể cả mục của Sự kiện khác; tải
- * lại thừa nhưng rẻ) và `resync`. Tab Đơn và `Sheet` chi tiết Đơn dùng chung stream này (Story 6.1), nên cũng tải lại
- * khi có check-in.
+ * Sự kiện này, `org_review_items_changed` (Owner: mọi mục của BTC, kể cả mục của Sự kiện khác, tải lại thừa nhưng rẻ;
+ * Thành viên Sự kiện: chỉ mục của Sự kiện này và chỉ khi có `review_queue.handle`, Story 10.4) và `resync`. Tab Đơn và
+ * `Sheet` chi tiết Đơn dùng chung stream này (Story 6.1), nên cũng tải lại khi có check-in.
  */
 export const eventOverviewLiveApiPath = (organizationId: string, eventId: string): string =>
   `${eventOverviewApiPath(organizationId, eventId)}/live`;
@@ -321,7 +339,7 @@ export const ReviewQueueItem = z.object({
 export type ReviewQueueItem = z.infer<typeof ReviewQueueItem>;
 
 /**
- * `GET /v1/orgs/:orgId/review-items[?eventId=]` (Owner, Admin: `review_queue.handle`; `no-store`): mọi mục `open` của
+ * `GET /v1/orgs/:orgId/review-items[?eventId=]` (Owner, Thành viên Sự kiện có `review_queue.handle`; `no-store`): mọi mục `open` của
  * BTC ở mọi Sự kiện, cũ nhất trước (lúc tạo rồi id, tăng dần); không phân trang. Có `eventId`: chỉ mục gắn Đơn của Sự
  * kiện đó (không có mục `unmatched`), `event` là Sự kiện đang lọc; Sự kiện lạ, sai dạng hoặc của BTC khác → `404
  * EVENT_NOT_FOUND`. Không lọc → `event` `null`.
@@ -409,7 +427,7 @@ export const ReviewItemLogEntry = z.object({
 export type ReviewItemLogEntry = z.infer<typeof ReviewItemLogEntry>;
 
 /**
- * `GET /v1/orgs/:orgId/review-items/:itemId` (Owner, Admin: `review_queue.handle`; `no-store`): chi tiết một mục ở mọi
+ * `GET /v1/orgs/:orgId/review-items/:itemId` (Owner, Thành viên Sự kiện có `review_queue.handle`; `no-store`): chi tiết một mục ở mọi
  * trạng thái — loại, lý do (`orphan`), trạng thái, cách xử lý, giao dịch, Đơn liên quan, Sự kiện, nhật ký (cũ trước).
  * Mục `unmatched` đã ghép (Story 4.4-b): `order`, `event` là Đơn được ghép và Sự kiện của nó (qua liên kết giao dịch →
  * Đơn); chưa ghép thì `null`. Id sai dạng, không tồn tại hoặc của BTC khác → `404 REVIEW_ITEM_NOT_FOUND`.
@@ -483,7 +501,7 @@ export const MatchCandidate = z.object({
 export type MatchCandidate = z.infer<typeof MatchCandidate>;
 
 /**
- * `GET /v1/orgs/:orgId/review-items/:itemId/match-candidates[?eventId=]` (Owner, Admin: `review_queue.handle`;
+ * `GET /v1/orgs/:orgId/review-items/:itemId/match-candidates[?eventId=]` (Owner, Thành viên Sự kiện có `review_queue.handle`;
  * `no-store`): Đơn của BTC ở trạng thái `expired`/`review` có `total_amount` bằng số tiền nhận của giao dịch, mới nhất
  * trước (lúc tạo rồi id, giảm dần), tối đa `MATCH_CANDIDATES_LIMIT`; `truncated` khi còn Đơn khác. Có `eventId`: chỉ Đơn
  * của Sự kiện đó (Sự kiện lạ, sai dạng hoặc của BTC khác → `404 EVENT_NOT_FOUND`). Mục lạ hoặc của BTC khác → `404

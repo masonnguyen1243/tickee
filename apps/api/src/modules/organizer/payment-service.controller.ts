@@ -5,7 +5,7 @@ import { PaymentServiceService } from './payment-service.js';
 
 /**
  * Dịch vụ thanh toán của một BTC (Story 4.2-a, AD-32). Chỉ Owner (`payout_account.manage`, như Tài khoản nhận tiền):
- * Admin nhận `FORBIDDEN_ROLE`. Mang `@RequirePermission` nên tự rơi vào bộ test cách ly.
+ * Thành viên Sự kiện nhận `FORBIDDEN_ROLE`. Mang `@RequirePermission` nên tự rơi vào bộ test cách ly.
  */
 @Controller('orgs/:orgId/payment-service')
 export class PaymentServiceController {

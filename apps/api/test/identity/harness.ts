@@ -14,7 +14,7 @@ import type { ApiConfig } from '../../src/platform/config/index.js';
 import { Database } from '../../src/platform/db/index.js';
 import { EMAIL_TRANSPORT, type EmailMessage, type EmailTransport } from '../../src/platform/email/index.js';
 import { API_APP_OPTIONS, configureApiApp } from '../../src/roles/api.js';
-import { apiConfig, databaseUrl, LogCapture } from '../helpers.js';
+import { apiConfig, databaseUrl, LogCapture, uniquePhone } from '../helpers.js';
 
 /** Transport giả: ghi lại email thay vì gửi SMTP (CI không có Mailpit). */
 export class FakeEmailTransport implements EmailTransport {
@@ -122,8 +122,8 @@ export function sessionCookie(setCookie: string[] | string | undefined): string 
 /** Mật khẩu của mọi tài khoản test do harness tạo (đạt quy tắc `Password`). */
 export const TEST_PASSWORD = 'Matkhau@123';
 
-/** Số điện thoại 10 số ngẫu nhiên, duy nhất theo từng lần gọi. */
-export const newPhone = (): string => `09${String(randomInt(0, 100_000_000)).padStart(8, '0')}`;
+/** Số điện thoại 10 số, duy nhất theo từng lần gọi và chưa có trong DB test (`uniquePhone`). */
+export const newPhone = (): string => uniquePhone();
 
 const authOf = (h: Harness): Auth => h.app.get<AuthService<Auth>>(AuthService).instance;
 

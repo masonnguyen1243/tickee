@@ -1,19 +1,23 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { organizationDashboardPath } from '@tickee/contracts';
+import { landingOf } from '@tickee/contracts';
 import { Building2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 
 import { EmptyState } from '@/components/tickee/empty-state';
+import { PageHeading } from '@/components/tickee/page-heading';
 import { StatusBanner } from '@/components/tickee/status-banner';
 import { Button } from '@/components/ui/button';
 import { messageOf } from '@/lib/api/message-of';
 import { useSignOut } from '@/lib/auth/use-sign-out';
 import { fetchMemberships, MEMBERSHIPS_QUERY_KEY } from '@/lib/organizer/api';
+import { landingPath } from '@/lib/organizer/viewer';
 
 import { BuyerGate, BuyerSkeleton } from '../../(buyer)/buyer-gate';
+
+import { AssignedEventList } from './assigned-events';
 
 function Content() {
   const router = useRouter();
@@ -22,11 +26,14 @@ function Content() {
     router.replace('/');
     router.refresh();
   });
-  const first = memberships.data?.[0];
+  // Trang đích theo quyền (`landingOf`): BTC đầu tiên của Owner, Sự kiện duy nhất được giao (tab đầu tiên có quyền, hoặc
+  // Màn quét khi chỉ Soát vé); danh sách và trạng thái rỗng hiện ngay tại đây.
+  const landing = memberships.data ? landingOf(memberships.data) : null;
+  const target = landing ? landingPath(landing) : null;
 
   useEffect(() => {
-    if (first) router.replace(organizationDashboardPath(first.organizationId));
-  }, [first, router]);
+    if (target) router.replace(target);
+  }, [target, router]);
 
   if (memberships.isError) {
     return (
@@ -44,7 +51,16 @@ function Content() {
       </div>
     );
   }
-  if (!memberships.data || first) return <BuyerSkeleton />;
+  if (!memberships.data || !landing || target) return <BuyerSkeleton />;
+
+  if (landing.kind === 'list') {
+    return (
+      <div className="flex flex-col gap-section pt-2">
+        <PageHeading eyebrow="Tickee" title="Sự kiện được giao" />
+        <AssignedEventList events={memberships.data.events} />
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-section pt-2">
@@ -63,7 +79,11 @@ function Content() {
   );
 }
 
-/** Trạng thái rỗng "Tài khoản này chưa thuộc ban tổ chức nào" (CTV soát vé, Admin đã bị gỡ), sau khi đã đăng nhập. */
+/**
+ * Trang đích `/btc` sau khi đã đăng nhập (Story 10.4, UX-DR34): Owner → BTC đầu tiên; không là Owner mà có Sự kiện được
+ * giao → vào thẳng Sự kiện duy nhất, hoặc danh sách "Sự kiện được giao" nhóm theo BTC; không có gì → trạng thái rỗng "Tài
+ * khoản này chưa thuộc ban tổ chức nào". Tải lỗi → banner "Thử lại".
+ */
 export function NoOrganization() {
   return (
     <BuyerGate>

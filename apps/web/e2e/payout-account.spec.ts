@@ -4,7 +4,7 @@ import { expect, test } from './fixtures';
 import { apiError, me, mockIdentityApi, PASSWORD, WEB_ORIGIN, type Call, type Handler } from './identity-mock';
 import { fakeEventSource } from './live-mock';
 import {
-  mockOrganizerApi,
+  memberships, mockOrganizerApi,
   organization,
   ORG_ID,
   ORG_LIVE_URL,
@@ -162,13 +162,11 @@ const SDK_SCRIPT = `
 async function openPage(
   page: Page,
   {
-    role = 'owner',
     initial = {},
     reauth = false,
     outcome = { kind: 'closed' },
     reauthLockedFor = 0,
   }: {
-    role?: string;
     initial?: Partial<State>;
     /** Thao tác nhạy cảm đòi xác nhận lại (mật khẩu); mặc định không đòi. */
     reauth?: boolean;
@@ -266,8 +264,8 @@ async function openPage(
     },
   });
   const calls = await mockOrganizerApi(page, {
-    [`GET /orgs/${ORG_ID}`]: () => organization({ role }),
-    'GET /me/memberships': () => ({ status: 200, body: [{ organizationId: ORG_ID, name: ORG_NAME, role }] }),
+    [`GET /orgs/${ORG_ID}`]: () => organization(),
+    'GET /me/memberships': () => memberships([{ organizationId: ORG_ID, name: ORG_NAME, role: 'owner' }]),
     [`GET /orgs/${ORG_ID}/notices`]: () => ({ status: 200, body: noticesOf() }),
     // "Kiểm tra lại" (Story 4.2-b): `resumed` tắt cờ; các kết quả có gọi nhà cung cấp ghi lần kiểm tra.
     [`POST /orgs/${ORG_ID}/payment-service/check`]: async () => {
@@ -336,7 +334,7 @@ async function openPage(
       if (state.loginPhones.includes(contactPhone)) return apiError(409, 'PHONE_IN_USE');
       if (state.takenPhones.includes(contactPhone)) return apiError(409, 'CONTACT_PHONE_IN_USE');
       state.merchant = state.merchantAfterPhone;
-      return organization({ role, contactPhone });
+      return organization({ contactPhone });
     },
     ...accountRoutes,
   });
@@ -931,16 +929,6 @@ test('đặt mặc định tài khoản mà tab khác đã hủy: toast "Tài kh
   await expect(accountRow(page, 'MB Bank').locator('[data-slot="status-badge"]')).toHaveText('Mặc định');
 });
 
-test('Admin mở URL: "Chỉ Owner xem được mục này.", không gọi api tài khoản nhận tiền', async ({ page }) => {
-  const { calls } = await openPage(page, { role: 'admin', initial: { accounts: [linkedAccount(MB)] } });
-  await expect(page.getByText('Chỉ Owner xem được mục này.')).toBeVisible();
-  // Story 2.13-a giữ nguyên 2.6: Admin không thấy nút đổi nơi nhận tiền hay liên kết thêm.
-  await expect(page.getByRole('button', { name: 'Đặt làm mặc định' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Hủy liên kết' })).toHaveCount(0);
-  await expect(addButton(page)).toHaveCount(0);
-  expect(calls.filter((c) => c.path.startsWith(`/orgs/${ORG_ID}/payout-account`))).toHaveLength(0);
-});
-
 test('xác nhận lại: "Đặt làm mặc định" mở dialog "Xác nhận để tiếp tục"; Hủy thì không đổi gì; mật khẩu sai báo tại ô; đúng → tự chạy tiếp', async ({
   page,
 }) => {
@@ -1286,19 +1274,6 @@ test.describe('dịch vụ thanh toán bị ngắt (Story 4.2-b)', () => {
       timeout: 12_000,
     });
     await expect(block(page)).toContainText('Tingee đang tạm ngừng dịch vụ thanh toán của BTC.', { timeout: 3_000 });
-  });
-
-  test('Admin: không có khối, không gọi "Kiểm tra lại"; banner chỉ có câu nhờ Owner', async ({ page }) => {
-    const { calls } = await openPage(page, {
-      role: 'admin',
-      initial: { ...LINKED, paymentService: suspended('credential_invalid') },
-    });
-    await expect(page.getByText('Chỉ Owner xem được mục này.')).toBeVisible();
-    await expect(block(page)).toHaveCount(0);
-    await expect(banners(page).first()).toContainText('Nhờ Owner cập nhật key Tingee.');
-    await expect(banners(page).first().getByRole('link')).toHaveCount(0);
-    expect(checks(calls)).toHaveLength(0);
-    expect(calls.filter((c) => c.path.startsWith(`/orgs/${ORG_ID}/payout-account`))).toHaveLength(0);
   });
 });
 

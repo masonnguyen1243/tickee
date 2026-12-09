@@ -15,7 +15,7 @@ export const orderSignalColumns = { id: orders.id, organizationId: orders.organi
  * chỗ đổi Đơn sau TX1 (`markPaid` trừ nguồn `free`, `pending/expired → review`, hết hạn, gắn link); không bao giờ trong
  * TX1 tạo Đơn.
  *
- * Cùng `tx` phát thêm `event_orders_changed` (Story 3.11) cho Tổng quan Sự kiện của Owner/Admin: mọi điểm đổi Đơn sau
+ * Cùng `tx` phát thêm `event_orders_changed` (Story 3.11) cho Tổng quan Sự kiện của Owner/Thành viên Sự kiện có quyền: mọi điểm đổi Đơn sau
  * TX1 đều đi qua đây. Đơn mới (kể cả Đơn 0đ, đã `paid` ngay trong TX1) phát riêng sau khi TX1 commit
  * (`announceOrderCreated`).
  */

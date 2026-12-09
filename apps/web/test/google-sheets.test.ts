@@ -136,7 +136,7 @@ describe('câu chữ theo trạng thái', () => {
     expect(configuration.error).toBe('Cấu hình Google của Tickee đang lỗi; Tickee sẽ tự thử lại khi đã sửa.');
   });
 
-  it('Story 6.6: mất quyền → "Kết nối lại" và câu giữ dòng bẩn; người cấp rời BTC có lý do riêng; trạng thái khác thì không', () => {
+  it('Story 6.6: mất quyền → "Kết nối lại" và câu giữ dòng bẩn; người cấp mất quyền ở Sự kiện có lý do riêng; trạng thái khác thì không', () => {
     const revoked = sheetsConnectionView(connection({ status: 'auth_revoked', lastErrorCode: 'invalid_grant' }));
     expect(revoked.reconnect).toBe(true);
     expect(revoked.keptChanges).toBe('Thay đổi trong lúc mất quyền được giữ lại và ghi lên Sheet khi kết nối lại.');
@@ -144,7 +144,7 @@ describe('câu chữ theo trạng thái', () => {
     const grantorRemoved = sheetsConnectionView(
       connection({ status: 'auth_revoked', lastErrorCode: 'grantor_removed', connectedByName: null }),
     );
-    expect(grantorRemoved.error).toBe('Người kết nối đã rời BTC.');
+    expect(grantorRemoved.error).toBe('Người kết nối không còn quyền ở Sự kiện.');
     expect(grantorRemoved.reconnect).toBe(true);
     // Mất quyền trước khi có Sheet: vẫn kết nối lại được, không quay "Đang tạo Sheet…".
     const noSheet = sheetsConnectionView(

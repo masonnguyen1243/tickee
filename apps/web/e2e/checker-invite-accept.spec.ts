@@ -1,8 +1,8 @@
 import type { Page } from '@playwright/test';
 
 import {
-  CHECKER_REVOKED_MESSAGE,
-  checkerRevoked,
+  EVENT_ACCESS_REVOKED_MESSAGE,
+  eventAccessRevoked,
   checkinEvent,
   checkinEventCancelled,
   EVENT_CANCELLED_NOTE,
@@ -43,7 +43,7 @@ const INVALID_DESCRIPTION = 'Liên hệ BTC để nhận link mới.';
 /** Màn "Bật camera" của Màn quét (Story 5.3): hiện ở mọi lần vào, sau khi tải xong Sự kiện. */
 const enableCamera = (page: Page) => page.getByRole('button', { name: 'Bật camera' });
 
-const accepted = (): Reply => ({ status: 200, body: { eventId: EVENT_ID } });
+const accepted = (canScan = true): Reply => ({ status: 200, body: { eventId: EVENT_ID, canScan } });
 const preview = (scanEventId: string | null = null) => invitePreview(EVENT_NAME, ORG_NAME, scanEventId);
 
 /** Ghi lại URL mọi request trình duyệt gửi đi (kiểm token không bao giờ nằm trong URL). */
@@ -222,18 +222,58 @@ test('link thiếu token: "Link mời đã hết hạn…" mà không gọi api 
   expect(callsTo(calls, '/checkin/invites/preview')).toHaveLength(0);
 });
 
-test('CTV đã bị thu hồi (accept 403 CHECKER_REVOKED): "Bạn không còn quyền soát vé…", không nút; token bị bỏ', async ({
+test('đã bị thu hồi (accept 403 EVENT_ACCESS_REVOKED): "Bạn không còn quyền ở Sự kiện này.", không nút; token bị bỏ; 320px không cuộn ngang', async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 320, height: 667 });
   await signedIn(page);
   await mockCheckinApi(page, {
     'POST /checkin/invites/preview': () => preview(),
-    'POST /checkin/invites/accept': checkerRevoked,
+    'POST /checkin/invites/accept': eventAccessRevoked,
   });
   await page.goto(INVITE_URL);
   await inviteButton(page).click();
-  await expect(page.getByRole('heading', { name: CHECKER_REVOKED_MESSAGE })).toBeVisible();
+  await expect(page.getByRole('heading', { name: EVENT_ACCESS_REVOKED_MESSAGE, exact: true })).toBeVisible();
   await expect(inviteButton(page)).toHaveCount(0);
+  expect(await storedValues(page)).not.toContain(TOKEN);
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+});
+
+test('đã là thành viên, thiếu quyền Soát vé (accept 200 canScan: false): "Bạn đã là thành viên của Sự kiện này." / "Nhờ Owner cấp thêm quyền Soát vé.", không vào Màn quét, không nút; token vẫn giữ: tải lại về xem trước (không phải "Link mời đã hết hạn."), Owner cấp quyền rồi thì nhận được; 320px không cuộn ngang', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 667 });
+  await signedIn(page);
+  let granted = false;
+  const calls = await mockCheckinApi(page, {
+    // Xem trước của người thiếu quyền quét: `scanEventId: null` như người chưa vào.
+    'POST /checkin/invites/preview': () => preview(),
+    'POST /checkin/invites/accept': () => accepted(granted),
+    [`GET /checkin/events/${EVENT_ID}`]: () => checkinEvent(EVENT_ID, EVENT_NAME),
+  });
+  await page.goto(INVITE_URL);
+  await inviteButton(page).click();
+  await expect(page.getByRole('heading', { name: 'Bạn đã là thành viên của Sự kiện này.', exact: true })).toBeVisible();
+  await expect(page.getByText('Nhờ Owner cấp thêm quyền Soát vé.', { exact: true })).toBeVisible();
+  await expect(inviteButton(page)).toHaveCount(0);
+  expect(new URL(page.url()).pathname).toBe(INVITE_PATH);
+  expect(callsTo(calls, `/checkin/events/${EVENT_ID}`)).toHaveLength(0);
+  expect(callsTo(calls, '/checkin/invites/accept')).toHaveLength(1);
+  expect(await storedValues(page)).toContain(TOKEN);
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+
+  // Link không hỏng: tải lại thì về xem trước với nút nhận, không phải màn "Link mời đã hết hạn.".
+  await page.reload();
+  await expect(page.getByRole('heading', { name: INVITED_TITLE })).toBeVisible();
+  await expect(inviteButton(page)).toBeVisible();
+  await expect(page.getByRole('heading', { name: INVALID_TITLE })).toHaveCount(0);
+
+  // Owner đã cấp quyền Soát vé: nhận lại bằng chính link đó → Màn quét, token bị bỏ.
+  granted = true;
+  await inviteButton(page).click();
+  await page.waitForURL((url) => url.pathname === SCAN_PATH);
+  await expect(enableCamera(page)).toBeVisible();
+  expect(callsTo(calls, '/checkin/invites/accept').map((c) => c.body)).toEqual([{ token: TOKEN }, { token: TOKEN }]);
   expect(await storedValues(page)).not.toContain(TOKEN);
 });
 
@@ -330,7 +370,7 @@ test('đã đăng nhập nhưng chưa đồng ý NĐ 13 → màn đồng ý (ret
   await mockOrganizerApi(page);
   const calls = await mockCheckinApi(page, {
     'POST /checkin/invites/preview': () => preview(),
-    'POST /checkin/invites/accept': accepted,
+    'POST /checkin/invites/accept': () => accepted(),
     [`GET /checkin/events/${EVENT_ID}`]: () => checkinEvent(EVENT_ID, EVENT_NAME),
   });
   await page.goto(INVITE_URL);
@@ -371,7 +411,7 @@ test.describe('Màn quét /events/:eventId: tải Sự kiện', () => {
   // Story 7.1-b: CTV khi Sự kiện đã hủy (`CHECKIN_EVENT_CANCELLED`): tiêu đề cố định, thêm dòng "Sự kiện đã hủy.".
   const FORBIDDEN: [string, () => Reply, string, string | null][] = [
     ['NOT_A_MEMBER', notAMember, NOT_A_MEMBER_MESSAGE, null],
-    ['CHECKER_REVOKED', checkerRevoked, CHECKER_REVOKED_MESSAGE, null],
+    ['EVENT_ACCESS_REVOKED', eventAccessRevoked, EVENT_ACCESS_REVOKED_MESSAGE, null],
     ['EVENT_ENDED', eventEnded, EVENT_ENDED_MESSAGE, EVENT_ENDED_NOTE],
     ['CHECKIN_EVENT_CANCELLED', checkinEventCancelled, NO_LONGER_CHECKER_TITLE, EVENT_CANCELLED_NOTE],
   ];
@@ -389,13 +429,13 @@ test.describe('Màn quét /events/:eventId: tải Sự kiện', () => {
     });
   }
 
-  test('tải lại sau khi đã hiện (quay lại tab) trả 403 CHECKER_REVOKED: câu của api thay tên Sự kiện', async ({
+  test('tải lại sau khi đã hiện (quay lại tab) trả 403 EVENT_ACCESS_REVOKED: câu của api thay tên Sự kiện', async ({
     page,
   }) => {
     let revoked = false;
     await signedIn(page);
     const calls = await mockCheckinApi(page, {
-      [`GET /checkin/events/${EVENT_ID}`]: () => (revoked ? checkerRevoked() : checkinEvent(EVENT_ID, EVENT_NAME)),
+      [`GET /checkin/events/${EVENT_ID}`]: () => (revoked ? eventAccessRevoked() : checkinEvent(EVENT_ID, EVENT_NAME)),
     });
     await page.goto(SCAN_PATH);
     await expect(page.getByRole('heading', { name: EVENT_NAME })).toBeVisible();
@@ -408,7 +448,7 @@ test.describe('Màn quét /events/:eventId: tải Sự kiện', () => {
     await setVisibility(page, 'visible');
     await expect.poll(gets).toBeGreaterThan(before);
 
-    await expect(page.getByRole('heading', { name: CHECKER_REVOKED_MESSAGE })).toBeVisible();
+    await expect(page.getByRole('heading', { name: EVENT_ACCESS_REVOKED_MESSAGE })).toBeVisible();
     await expect(page.getByText(EVENT_NAME)).toHaveCount(0);
     await expect(enableCamera(page)).toHaveCount(0);
   });
@@ -457,7 +497,7 @@ test('320px: không cuộn ngang, vùng chạm ≥ 24px ở màn xem trước (c
   await mockOrganizerApi(page);
   await mockCheckinApi(page, {
     'POST /checkin/invites/preview': () => preview(),
-    'POST /checkin/invites/accept': checkerRevoked,
+    'POST /checkin/invites/accept': eventAccessRevoked,
     [`GET /checkin/events/${EVENT_ID}`]: () => checkinEvent(EVENT_ID, EVENT_NAME),
   });
 
@@ -473,7 +513,7 @@ test('320px: không cuộn ngang, vùng chạm ≥ 24px ở màn xem trước (c
   expect(await smallTargets(page)).toEqual([]);
 
   await inviteButton(page).click();
-  await expect(page.getByRole('heading', { name: CHECKER_REVOKED_MESSAGE })).toBeVisible();
+  await expect(page.getByRole('heading', { name: EVENT_ACCESS_REVOKED_MESSAGE })).toBeVisible();
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 
   await page.goto(INVITE_PATH);

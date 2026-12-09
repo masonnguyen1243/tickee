@@ -76,7 +76,7 @@ import { sheetColumnsOf, sheetOrderValues } from './sheet-rows.js';
  * Trước mỗi lô và trước bước cuối kiểm kết nối còn ghi được: "Ngắt kết nối" giữa chừng thì dừng (`disconnected`), đã
  * chuyển `auth_revoked` giữa chừng (Story 6.6: người cấp bị xóa khỏi BTC) thì dừng (`skipped`); không cập nhật trạng thái.
  * Không gọi Google trong transaction DB. Lỗi Google: `invalid_grant`, 401, 403 (trừ quota/Drive đầy) → `auth_revoked`
- * (`revokeSheetConnection`: mốc, email cho Owner/Admin và `org_status_changed` cùng transaction, Story 6.6), xong (không
+ * (`revokeSheetConnection`: mốc, email cho Owner và `org_status_changed` cùng transaction, Story 6.6), xong (không
  * retry); 429, 5xx, 403 quota/Drive đầy, timeout, lỗi mạng, lỗi cấu hình phía Tickee (`configuration`) và phản hồi
  * lạ → `retrying` + `last_error_code`, retry có backoff, hết lượt → dead-letter (luật `dead_letter` của job quét cảnh báo
  * tự báo). Kết nối đã bị xóa lúc ghi lỗi → dừng (`disconnected`). Không log token, `code` hay giá trị Đơn.

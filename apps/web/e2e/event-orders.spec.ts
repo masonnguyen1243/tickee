@@ -5,7 +5,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { apiError, corsHeaders, me, mockIdentityApi, unauthenticated, WEB_ORIGIN, type Call, type Reply } from './identity-mock';
 import { fakeEventSource } from './live-mock';
-import { filterParamsOf, mockOrganizerApi, orderPageOf, organization, ORG_ID } from './organizer-mock';
+import { filterParamsOf, memberships, mockOrganizerApi, orderPageOf, organization, ORG_ID } from './organizer-mock';
 
 /*
  * Story 6.1: tab Đơn của Sự kiện — chip trạng thái kèm số Đơn, ô tìm, bảng (từ md) / thẻ (dưới md), phân trang theo số
@@ -233,7 +233,7 @@ async function openApi(page: Page, initial: Partial<State> = {}): Promise<{ stat
   await mockIdentityApi(page, { 'GET /identity/me': () => (state.signedOut ? unauthenticated() : me(CONSENTED)) });
   const calls = await mockOrganizerApi(page, {
     [`GET /orgs/${ORG_ID}`]: () => organization(),
-    'GET /me/memberships': () => ({ status: 200, body: [{ organizationId: ORG_ID, name: 'CLB Cầu lông', role: 'owner' }] }),
+    'GET /me/memberships': () => memberships([{ organizationId: ORG_ID, name: 'CLB Cầu lông', role: 'owner' }]),
     [`GET ${eventPath}`]: () => ({ status: 200, body: eventOf(state.status) }),
     [`GET ${ordersPath}`]: (request) => {
       const params = new URL(request.url()).searchParams;

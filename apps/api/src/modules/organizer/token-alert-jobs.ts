@@ -1,12 +1,12 @@
 import { Inject, Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import {
   JobQueue,
-  NOTIFICATION_CATALOG,
+  notificationEventPermission,
+  NotificationKind,
   TOKEN_ALERT_SCAN_CRON,
   TokenReadingStatus,
   type TokenAlertEmailPayload,
 } from '@tickee/contracts';
-import { and, asc, inArray } from 'drizzle-orm';
 import type { PgBoss } from 'pg-boss';
 import { z } from 'zod';
 import { orgScope } from '../../platform/access/index.js';
@@ -14,7 +14,8 @@ import { DATABASE, type Database } from '../../platform/db/index.js';
 import { EMAIL_TRANSPORT, type EmailTransport } from '../../platform/email/index.js';
 import { BOSS, defineQueue, errorName, JOB_COMPLETED, registerQueueWorker } from '../../platform/jobs/index.js';
 import { userContacts } from '../identity/index.js';
-import { members, organizations } from './schema.js';
+import { ownerUserIdsOf } from './organizer.service.js';
+import { organizations } from './schema.js';
 import { buildTokenAlertEmail } from './token-alert-email.js';
 import { TOKEN_ALERT_EMAIL_QUEUE, tokenAlertScanOrganizationIds, type TokenAlertTransition } from './token-alert.js';
 import { TokenReader } from './token.service.js';
@@ -44,8 +45,17 @@ export interface TokenAlertNotifier extends TokenAlertEmailSettings {
   email: EmailTransport;
 }
 
-/** Vai nhận email theo danh mục thông báo: chỉ Owner (một người mỗi BTC, unique index), nên mỗi job đúng một email. */
-const RECIPIENTS = NOTIFICATION_CATALOG.token_below_threshold.recipients;
+/**
+ * Người nhận theo danh mục thông báo (Story 10.5), tính lúc gửi: quyền của `token_below_threshold` là quyền cấp BTC nên
+ * chỉ Owner nhận (`ownerUserIdsOf`; một người mỗi BTC, mỗi job đúng một email). Danh mục đổi sang quyền cấp Sự kiện thì
+ * job dừng bằng lỗi thay vì âm thầm gửi sai người: thành viên Sự kiện đọc qua `event-access`, mà `organizer` không được gọi.
+ */
+async function tokenAlertRecipients(db: Database, organizationId: string): Promise<string[]> {
+  if (notificationEventPermission(NotificationKind.TOKEN_BELOW_THRESHOLD) !== null) {
+    throw new Error('token_below_threshold khai báo quyền cấp Sự kiện: organizer không đọc được Thành viên Sự kiện');
+  }
+  return ownerUserIdsOf(db.orm, { organizationId });
+}
 
 /**
  * Handler của job email: BTC không còn, không còn dưới ngưỡng, hay mốc hiện tại khác `belowThresholdSince` của payload
@@ -70,13 +80,9 @@ export async function sendTokenAlertEmail(
   if (!org || org.threshold === null || org.since === null) return 'skipped';
   if (org.since.getTime() !== Date.parse(payload.belowThresholdSince)) return 'skipped';
 
-  const [recipient] = await db.orm
-    .select({ userId: members.userId })
-    .from(members)
-    .where(and(scope(members), inArray(members.role, [...RECIPIENTS])))
-    .orderBy(asc(members.createdAt), asc(members.id));
-  if (!recipient) return 'skipped';
-  const to = (await userContacts(db.orm, [recipient.userId])).get(recipient.userId)?.email;
+  const [recipientUserId] = await tokenAlertRecipients(db, payload.organizationId);
+  if (!recipientUserId) return 'skipped';
+  const to = (await userContacts(db.orm, [recipientUserId])).get(recipientUserId)?.email;
   if (!to) return 'skipped';
 
   const message = buildTokenAlertEmail({

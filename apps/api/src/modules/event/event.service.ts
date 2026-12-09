@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import {
+  DASHBOARD_EVENT_PERMISSIONS,
   EVENT_DRAFT_FIELDS,
   EVENT_SLUG_SUFFIX_LENGTH,
   EventDraftInput,
@@ -19,7 +20,7 @@ import {
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { PgBoss } from 'pg-boss';
 import type { z } from 'zod';
-import { orgScope, type AccessContext } from '../../platform/access/index.js';
+import { eventScope, orgScope, type AccessContext } from '../../platform/access/index.js';
 import { audit } from '../../platform/audit/index.js';
 import { DATABASE, uniqueViolation, type Database, type DbExecutor, type Tx } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
@@ -32,7 +33,7 @@ import { events } from './schema.js';
 import { assertEventWritable, assertOrganizationUnlocked } from './write-guard.js';
 
 /*
- * Sự kiện nháp (FR-6, Story 2.7): Owner và Admin tạo, sửa, đọc Sự kiện của BTC mình; mọi truy vấn qua `orgScope(ctx)`.
+ * Sự kiện nháp (FR-6, Story 2.7): Owner và Thành viên Sự kiện có quyền tạo, sửa, đọc Sự kiện của BTC mình; mọi truy vấn qua `orgScope(ctx)`.
  * Mỗi lần ghi là một transaction có audit (`event.created`, `event.updated` chỉ ghi tên trường đổi). API công khai theo
  * slug (`public-event.ts`) không bao giờ trả Sự kiện nháp: nháp và slug không tồn tại cùng `404 EVENT_NOT_FOUND`.
  * Ảnh Sự kiện (Story 4.8-a) là một trường như các trường khác: `imageKey` do presign cấp
@@ -303,7 +304,10 @@ export class EventService {
     }
   }
 
-  /** Sự kiện của BTC, mới tạo trước. */
+  /**
+   * Sự kiện của BTC, mới tạo trước. Người không phải Owner chỉ nhận Sự kiện họ có một quyền dashboard (`eventScope`,
+   * AD-13); Owner nhận mọi Sự kiện.
+   */
   async list(ctx: AccessContext): Promise<EventList> {
     const rows = await this.db.orm
       .select({
@@ -318,7 +322,7 @@ export class EventService {
         payoutAccountId: events.payoutAccountId,
       })
       .from(events)
-      .where(orgScope(ctx)(events))
+      .where(and(orgScope(ctx)(events), eventScope(ctx, DASHBOARD_EVENT_PERMISSIONS)({ eventId: events.id })))
       .orderBy(desc(events.createdAt), desc(events.id));
     return rows.map(({ imageKey, ...row }) => ({
       ...row,

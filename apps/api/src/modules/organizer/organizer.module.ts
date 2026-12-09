@@ -4,16 +4,12 @@ import { ACCESS_RESOLVER, PermissionGuard } from '../../platform/access/index.js
 import type { ApiConfig } from '../../platform/config/index.js';
 import { BANK_LINK_SETTINGS, BankLinkService } from './bank-link.js';
 import { MemberAccessResolver } from './access-resolver.impl.js';
-import { AdminInvitationQueues } from './invitation-jobs.js';
-import { InvitationsController } from './invitations.controller.js';
 import { MembersController } from './members.controller.js';
 import { MembersService } from './members.service.js';
-import { MembershipsController } from './memberships.controller.js';
 import { OrganizationsController } from './organizations.controller.js';
 import { MerchantProvisioner } from './merchant-provisioning.js';
 import { OrganizerRegistrationAdapter } from './registration-port.js';
 import { OrganizerService } from './organizer.service.js';
-import { OwnershipTransferQueues } from './ownership-transfer-jobs.js';
 import { PaymentServiceController } from './payment-service.controller.js';
 import {
   PAYMENT_SERVICE_SETTINGS,
@@ -39,10 +35,10 @@ export type OrganizerConfig = Pick<
 >;
 
 /**
- * BTC và thành viên (FR-4). Cài cổng `AccessResolver` và đăng ký `PermissionGuard` làm guard toàn cục số 3 —
- * phải import sau `IdentityModule` để chạy sau `SessionGuard` và `ConsentGuard`. Cần `DbModule` và `JobsModule`
- * (enqueue email mời Admin, Story 2.4; email cảnh báo đổi tài khoản nhận tiền mặc định, Story 2.13-a; email báo chuyển
- * quyền Owner, Story 2.14; job "đã mở lại" dịch vụ thanh toán, Story 4.2; email cảnh báo Token, Story 4.5-b) và
+ * BTC và Owner (FR-4). Cài cổng `AccessResolver` ("ai là Owner") và đăng ký `PermissionGuard` làm guard toàn cục số 4 —
+ * phải import sau `IdentityModule` để chạy sau các guard của nó; guard còn cần cổng `EVENT_ACCESS_RESOLVER` của
+ * `EventAccessModule` (toàn cục). Cần `DbModule` và `JobsModule` (email cảnh báo đổi tài khoản nhận tiền mặc định, Story
+ * 2.13-a; job "đã mở lại" dịch vụ thanh toán, Story 4.2; email cảnh báo Token, Story 4.5-b) và
  * `TingeeModule` (đọc danh sách tài khoản Tingee của BTC, Story 2.6; dò dịch vụ thanh toán, Story 4.2; đọc Token, Story
  * 4.5-a) ở gốc DI.
  */
@@ -54,9 +50,7 @@ export class OrganizerModule {
       // Không toàn cục: `flows` chỉ dùng `OrganizerRegistrationPort` (xuất lại qua `OrganizerRegistrationPortModule`).
       controllers: [
         OrganizationsController,
-        MembershipsController,
         MembersController,
-        InvitationsController,
         PayoutAccountController,
         PaymentServiceController,
         TokenController,
@@ -73,9 +67,7 @@ export class OrganizerModule {
           useFactory: () => ({ baseUrl: config.TINGEE_BASE_URL, requiresShop: config.TINGEE_BANK_LINK_REQUIRES_SHOP }),
         },
         { provide: PAYOUT_ACCOUNT_SETTINGS, useFactory: () => payoutAccountSettings(config) },
-        AdminInvitationQueues,
         DefaultPayoutQueues,
-        OwnershipTransferQueues,
         // Dịch vụ thanh toán (Story 4.2): "Kiểm tra lại" của Owner, tắt cờ khi lưu key mới.
         PaymentServiceQueues,
         PaymentServiceProber,

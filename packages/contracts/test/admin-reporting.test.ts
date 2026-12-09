@@ -24,6 +24,7 @@ import {
   paymentServiceCheckApiPath,
 } from '../src/organizer.js';
 import {
+  MEMBER_VISIBLE_ORGANIZATION_NOTICE_CODES,
   organizationLiveApiPath,
   PAYMENT_SERVICE_NOTICE_CODES,
   sortStatusNotices,
@@ -50,7 +51,7 @@ describe('thông báo trạng thái (AD-34)', () => {
     blocking: false,
     dismissible: false,
     scope: 'organization',
-    audience: ['owner', 'admin'],
+    permissions: ['payout_account.manage'],
     data: {},
     version: '2026-11-02T01:02:03.000Z',
   });
@@ -69,11 +70,32 @@ describe('thông báo trạng thái (AD-34)', () => {
     expect(input[0]?.code).toBe('PAYOUT_ACCOUNT_NOT_LINKED');
   });
 
-  it('schema: mã lạ, audience rỗng hoặc version rỗng bị từ chối', () => {
+  it('schema: mã lạ, quyền rỗng hoặc lạ, version rỗng bị từ chối', () => {
     expect(StatusNoticeList.safeParse([notice('PAYOUT_ACCOUNT_NOT_LINKED')]).success).toBe(true);
     expect(StatusNoticeList.safeParse([{ ...notice('PAYOUT_ACCOUNT_NOT_LINKED'), code: 'KHONG_CO' }]).success).toBe(false);
-    expect(StatusNoticeList.safeParse([{ ...notice('PAYOUT_ACCOUNT_NOT_LINKED'), audience: [] }]).success).toBe(false);
+    expect(StatusNoticeList.safeParse([{ ...notice('PAYOUT_ACCOUNT_NOT_LINKED'), permissions: [] }]).success).toBe(false);
+    // Thông báo khai báo quyền, không khai báo vai (Story 10.5).
+    expect(StatusNoticeList.safeParse([{ ...notice('PAYOUT_ACCOUNT_NOT_LINKED'), permissions: ['owner'] }]).success).toBe(
+      false,
+    );
+    expect(
+      StatusNoticeList.safeParse([{ ...notice('EVENT_LOCKED'), permissions: ['event.edit', 'orders.view'] }]).success,
+    ).toBe(true);
     expect(StatusNoticeList.safeParse([{ ...notice('PAYOUT_ACCOUNT_NOT_LINKED'), version: '' }]).success).toBe(false);
+  });
+
+  it('ba nhóm cấp BTC đang chặn việc hiện cho thành viên; Token dưới ngưỡng và mã gắn Sự kiện thì không', () => {
+    expect([...MEMBER_VISIBLE_ORGANIZATION_NOTICE_CODES].sort()).toEqual(
+      [
+        'ORGANIZATION_LOCKED',
+        'PAYMENT_SERVICE_SUSPENDED_TOKEN',
+        'PAYMENT_SERVICE_SUSPENDED_CREDENTIAL_INVALID',
+        'PAYMENT_SERVICE_SUSPENDED_GATEWAY_PERMISSION_MISSING',
+        'PAYMENT_SERVICE_SUSPENDED_PAYOUT_ACCOUNT_NOT_ALLOWED',
+        'PAYMENT_SERVICE_SUSPENDED_TINGEE_DISABLED',
+        'PAYOUT_ACCOUNT_NOT_LINKED',
+      ].sort(),
+    );
   });
 
   it('dashboard hiện tối đa 2 banner', () => {

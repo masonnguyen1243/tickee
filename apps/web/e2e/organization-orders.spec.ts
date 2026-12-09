@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
 import { apiError, me, mockIdentityApi, type Call, type Reply } from './identity-mock';
-import { filterParamsOf, mockOrganizerApi, orderPageOf, organization, ORG_ID } from './organizer-mock';
+import { filterParamsOf, memberships, mockOrganizerApi, orderPageOf, organization, ORG_ID } from './organizer-mock';
 
 /*
  * Mục "Đơn hàng" cấp BTC `/btc/:id/don-hang` với API giả (`GET /orgs/:id/orders?status=&eventId=&q=&page=&limit=`): bảng
@@ -168,7 +168,7 @@ type State = {
 
 async function openApi(
   page: Page,
-  { role = 'owner', ...initial }: Partial<State> & { role?: 'owner' | 'admin' } = {},
+  initial: Partial<State> = {},
 ): Promise<{ state: State; calls: Call[] }> {
   const state: State = {
     orders: ORDERS,
@@ -179,8 +179,8 @@ async function openApi(
   };
   await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED) });
   const calls = await mockOrganizerApi(page, {
-    [`GET /orgs/${ORG_ID}`]: () => organization({ role, name: ORG_NAME }),
-    'GET /me/memberships': () => ({ status: 200, body: [{ organizationId: ORG_ID, name: ORG_NAME, role }] }),
+    [`GET /orgs/${ORG_ID}`]: () => organization({ name: ORG_NAME }),
+    'GET /me/memberships': () => memberships([{ organizationId: ORG_ID, name: ORG_NAME, role: 'owner' }]),
     [`GET /orgs/${ORG_ID}/events`]: () => ({
       status: 200,
       body: [eventSummary(EVENT_A, EVENT_A_NAME), eventSummary(EVENT_B, EVENT_B_NAME)],
@@ -656,12 +656,6 @@ test.describe('empty-state và lỗi', () => {
     await expect(page.getByRole('button', { name: 'Bỏ lọc' })).toHaveCount(0);
     await expect(chips(page)).toBeVisible();
     await expect(pager(page)).toHaveCount(0);
-  });
-
-  test('Admin cũng xem được danh sách', async ({ page }) => {
-    await openApi(page, { role: 'admin' });
-    await page.goto(ordersPage);
-    await expect(cards(page)).toHaveCount(5);
   });
 
   test('lỗi tải (500): banner "Chưa tải được danh sách Đơn" + "Thử lại" → tải lại được', async ({ page }) => {

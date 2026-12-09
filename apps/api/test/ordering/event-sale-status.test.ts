@@ -1,10 +1,11 @@
-import { EventDetail, EventSaleStatusList, ErrorResponse, Role, TicketTypeDetail } from '@tickee/contracts';
+import { EventDetail, EventSaleStatusList, ErrorResponse, Permission, TicketTypeDetail } from '@tickee/contracts';
 import { sql } from 'drizzle-orm';
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { uniquePhone } from '../helpers.js';
 import { createOrg } from '../organizer/org-fixtures.js';
+import { addEventMember, revokeEventMember, signUpEventMember } from '../support/event-members.js';
 
 /*
  * Story 4.2-c (retro Epic 2 C5): `GET /v1/orgs/:orgId/event-sale-status` trên Postgres thật — lý do bán cấp Sự kiện cho
@@ -234,7 +235,7 @@ describe('GET /v1/orgs/:orgId/event-sale-status', () => {
     expect(four).toBe(one);
   });
 
-  it('cách ly: Owner BTC B gọi trên BTC A (BTC của test) → 403 NOT_A_MEMBER; Admin của BTC A → 200', async () => {
+  it('cách ly: Owner BTC B gọi trên BTC A (BTC của test) → 403 NOT_A_MEMBER; Thành viên manager của Sự kiện → 200', async () => {
     const event = await eventOnSale([0]);
     const ownerB = await signUp(h);
     // Người gọi là Owner của một BTC khác, không phải thành viên BTC A.
@@ -242,11 +243,34 @@ describe('GET /v1/orgs/:orgId/event-sale-status', () => {
     const res = await h.http.get(statusPath()).set('cookie', ownerB.cookie).expect(403);
     expect(ErrorResponse.parse(res.body).error.code).toBe('NOT_A_MEMBER');
 
-    const admin = await signUp(h);
-    await h.db.orm.execute(
-      sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,
-    );
-    expect(await saleStatus(admin.cookie)).toEqual({ events: [{ eventId: event.id, reason: null, partial: false }] });
+    const manager = await signUpEventMember(h, event.id);
+    expect(await saleStatus(manager.cookie)).toEqual({ events: [{ eventId: event.id, reason: null, partial: false }] });
+  });
+
+  it('Story 10.1: Thành viên của Sự kiện A trong BTC có A và B chỉ nhận dòng của A (quyền dashboard bất kỳ); chỉ Soát vé → 403 FORBIDDEN_ROLE; bị thu hồi → 403 NOT_A_MEMBER', async () => {
+    const a = await eventOnSale([0]);
+    const b = await eventOnSale([0]);
+    expect((await saleStatus()).events.map((e) => e.eventId).sort()).toEqual([a.id, b.id].sort());
+    for (const permission of [Permission.ORDERS_VIEW, Permission.EVENT_EDIT, Permission.CHECKERS_MANAGE]) {
+      const user = await signUpEventMember(h, a.id, [permission]);
+      expect(await saleStatus(user.cookie), permission).toEqual({ events: [{ eventId: a.id, reason: null, partial: false }] });
+    }
+    // Có quyền dashboard ở A, chỉ Soát vé ở B: vẫn chỉ A.
+    const mixed = await signUpEventMember(h, a.id, [Permission.ORDERS_VIEW]);
+    await addEventMember(h, { eventId: b.id, userId: mixed.userId, permissions: [Permission.CHECKIN_SCAN, Permission.CHECKIN_LOOKUP] });
+    expect((await saleStatus(mixed.cookie)).events.map((e) => e.eventId)).toEqual([a.id]);
+    // Thêm quyền dashboard ở B: thấy cả hai.
+    const both = await signUpEventMember(h, a.id, [Permission.ORDERS_VIEW]);
+    await addEventMember(h, { eventId: b.id, userId: both.userId, permissions: [Permission.EVENT_LIFECYCLE] });
+    expect((await saleStatus(both.cookie)).events.map((e) => e.eventId).sort()).toEqual([a.id, b.id].sort());
+
+    const scanner = await signUpEventMember(h, a.id, [Permission.CHECKIN_SCAN, Permission.CHECKIN_LOOKUP]);
+    const forbidden = await h.http.get(statusPath()).set('cookie', scanner.cookie).expect(403);
+    expect(ErrorResponse.parse(forbidden.body).error.code).toBe('FORBIDDEN_ROLE');
+    await revokeEventMember(h, { eventId: a.id, userId: mixed.userId, revokedBy: owner.userId });
+    await revokeEventMember(h, { eventId: b.id, userId: mixed.userId, revokedBy: owner.userId });
+    const revoked = await h.http.get(statusPath()).set('cookie', mixed.cookie).expect(403);
+    expect(ErrorResponse.parse(revoked.body).error.code).toBe('NOT_A_MEMBER');
   });
 
   it('không lẫn Sự kiện của BTC khác', async () => {

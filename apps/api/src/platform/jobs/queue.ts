@@ -64,8 +64,9 @@ export interface QueueDefinition<S extends z.ZodType> {
   /**
    * Tạo dead-letter (nếu có) rồi queue (gọi lại không sao). `boss.send` ném lỗi khi queue hoặc dead-letter chưa tồn
    * tại. `createQueue` bỏ qua queue đã có (không đổi cấu hình), nên `updateQueue` áp lại `queueOptions` cho môi trường
-   * đã có queue, trừ `policy`: pg-boss không cho đổi policy sau khi tạo (`updateQueue` ném lỗi khi nhận `policy`), nên
-   * policy chỉ có hiệu lực lúc tạo queue.
+   * đã có queue, trừ `policy`: pg-boss không cho đổi policy sau khi tạo (`updateQueue` ném lỗi khi nhận `policy`). Queue
+   * đã có mà policy khác policy khai báo (queue tạo từ bản mã trước khi khai policy) thì bị XÓA rồi tạo lại với policy
+   * mới: job còn trong queue đó mất theo. Chỉ xảy ra một lần ở lần khởi động đầu sau khi đổi policy của một queue.
    */
   ensure(boss: PgBoss): Promise<void>;
   /**
@@ -75,7 +76,19 @@ export interface QueueDefinition<S extends z.ZodType> {
    * mà khe (và khe kế, khi debounce) đã có job → không làm gì.
    */
   enqueue(boss: PgBoss, tx: Tx, payload: z.input<S>, options?: EnqueueOptions): Promise<void>;
+  /**
+   * Gửi lại một việc đã từng enqueue với `singletonKey` trên queue policy `exclusive` (mỗi khóa tối đa một job còn sống:
+   * chờ chạy, chờ thử lại hoặc đang chạy), bằng chính `tx` của bên gọi (`boss.upsert`):
+   * - không còn job sống của khóa → tạo job mới chạy ngay (`created`);
+   * - còn job chờ chạy hoặc chờ thử lại → không tạo gì, kéo job đó về chạy ngay (`expedited`; số lượt retry giữ nguyên);
+   * - job của khóa đang chạy → không làm gì (`running`).
+   * Không bao giờ có hai job sống cùng khóa, nên hai lượt chạy của cùng một việc không chồng nhau.
+   */
+  resubmit(boss: PgBoss, tx: Tx, payload: z.input<S>, singletonKey: string): Promise<ResubmitOutcome>;
 }
+
+/** Kết quả của `QueueDefinition.resubmit`. */
+export type ResubmitOutcome = 'created' | 'expedited' | 'running';
 
 /** Khai báo một queue pg-boss; trả về cấu hình và các thao tác dùng chung (`ensure`, `enqueue`). */
 export function defineQueue<S extends z.ZodType>(spec: QueueSpec<S>): QueueDefinition<S> {
@@ -90,7 +103,19 @@ export function defineQueue<S extends z.ZodType>(spec: QueueSpec<S>): QueueDefin
     async ensure(boss) {
       if (deadLetter) await boss.createQueue(deadLetter);
       await boss.createQueue(name, queueOptions);
-      const { policy: _policy, ...updatable } = queueOptions;
+      const { policy, ...updatable } = queueOptions;
+      if (policy) {
+        const existing = await boss.getQueue(name);
+        if (existing && existing.policy !== policy) {
+          // Xóa queue làm mất job còn trong đó: ghi lại để người vận hành biết (không lặng lẽ).
+          new Logger('Queue').warn(
+            { queue: name, from: existing.policy, to: policy },
+            `Queue ${name} đổi policy: xóa rồi tạo lại, job còn trong queue bị mất`,
+          );
+          await boss.deleteQueue(name);
+          await boss.createQueue(name, queueOptions);
+        }
+      }
       if (Object.keys(updatable).length > 0) await boss.updateQueue(name, updatable);
     },
     async enqueue(boss, tx, payload, options = {}) {
@@ -105,6 +130,12 @@ export function defineQueue<S extends z.ZodType>(spec: QueueSpec<S>): QueueDefin
       });
       // Id cố định hay khe singleton đã có job: `send` trả `null` (ON CONFLICT DO NOTHING), đúng ý người gọi.
       if (!jobId && !options.id && !options.singletonKey) throw new Error(`pg-boss không tạo job ${name}`);
+    },
+    async resubmit(boss, tx, payload, singletonKey) {
+      const data = schema.parse(payload) as object;
+      const result = await boss.upsert(name, data, { db: fromDrizzle(tx, sql), singletonKey, startAfter: 0 });
+      if (result.inserted > 0) return 'created';
+      return result.updated > 0 ? 'expedited' : 'running';
     },
   };
 }

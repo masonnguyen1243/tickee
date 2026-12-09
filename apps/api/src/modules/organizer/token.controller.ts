@@ -5,8 +5,8 @@ import { parseRequest } from '../../platform/http/index.js';
 import { TokenService } from './token.service.js';
 
 /**
- * Token của một BTC (Story 4.5-a, 4.5-b, FR-34): Owner và Admin xem (`token.view`); chỉ Owner đặt ngưỡng cảnh báo
- * (`token_alert.manage`; Admin → 403 `FORBIDDEN_ROLE`); CTV và BTC khác bị guard chặn. Mang `@RequirePermission` nên tự
+ * Token của một BTC (Story 4.5-a, 4.5-b, FR-34): chỉ Owner xem (`token.view`) và đặt ngưỡng cảnh báo
+ * (`token_alert.manage`), cả hai là quyền cấp BTC: Thành viên Sự kiện → 403 `FORBIDDEN_ROLE`, người ngoài → 403 `NOT_A_MEMBER`. Mang `@RequirePermission` nên tự
  * rơi vào bộ test cách ly.
  */
 @Controller('orgs/:orgId/token')

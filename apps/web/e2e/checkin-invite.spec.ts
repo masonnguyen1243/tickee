@@ -4,7 +4,7 @@ import { CHECKIN_LIVE_URL, checkinEvent, mockCheckinApi, type TicketTypeProgress
 import { expect, test } from './fixtures';
 import { apiError, me, mockIdentityApi, unauthenticated, type Call, type Handler, type Reply } from './identity-mock';
 import { fakeEventSource, setVisibility } from './live-mock';
-import { mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
+import { memberships, mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
 
 /*
  * Tab Check-in của Sự kiện (Story 5.1): khối "Link mời CTV"; thẻ "Màn quét" với "Mở Màn quét" (Story 5.2). API giả có trạng thái, luật như server: `GET …/checker-invite`
@@ -55,6 +55,8 @@ type Checker = {
   acceptedAt: string;
   status: 'active' | 'revoked';
   revokedAt: string | null;
+  /** Dòng `revoked` do chính CTV tự "Rời Sự kiện". */
+  left: boolean;
 };
 type State = {
   status: Status;
@@ -139,6 +141,7 @@ const BINH: Checker = {
   acceptedAt: '2026-11-22T10:04:00+07:00',
   status: 'active',
   revokedAt: null,
+  left: false,
 };
 /** CTV đăng nhập OTP (không tên), đã bị thu hồi. */
 const CUONG: Checker = {
@@ -149,6 +152,18 @@ const CUONG: Checker = {
   acceptedAt: '2026-11-22T11:30:00+07:00',
   status: 'revoked',
   revokedAt: '2026-11-23T08:00:00+07:00',
+  left: false,
+};
+/** CTV đã tự "Rời Sự kiện". */
+const LAN: Checker = {
+  id: checkerId(4),
+  name: 'Phạm Thị Lan',
+  email: 'lan@vidu.vn',
+  phone: null,
+  acceptedAt: '2026-11-23T10:00:00+07:00',
+  status: 'revoked',
+  revokedAt: '2026-11-23T12:00:00+07:00',
+  left: true,
 };
 /** Tài khoản không còn. */
 const GHOST: Checker = {
@@ -159,9 +174,14 @@ const GHOST: Checker = {
   acceptedAt: '2026-11-23T09:15:00+07:00',
   status: 'active',
   revokedAt: null,
+  left: false,
 };
 
-/** Luật thu hồi / khôi phục như server, trên `state.checkers`. */
+/**
+ * Luật thu hồi / khôi phục trên `state.checkers`, như server với người gọi là Owner (người xem của spec này): không có
+ * luật "dòng `left` chỉ Owner khôi phục được" (`403 FORBIDDEN_ROLE` với người không phải Owner; ca đó ở
+ * `event-member-dashboard.spec.ts`).
+ */
 function checkerAction(state: State, id: string, action: 'revoke' | 'restore'): Reply {
   if (state.failAction) return apiError(500, 'INTERNAL_ERROR');
   const checker = state.checkers.find((c) => c.id === id);
@@ -175,6 +195,7 @@ function checkerAction(state: State, id: string, action: 'revoke' | 'restore'): 
   if (action === 'restore' && checker.status === 'revoked') {
     checker.status = 'active';
     checker.revokedAt = null;
+    checker.left = false;
   }
   return { status: 204 };
 }
@@ -200,8 +221,8 @@ async function openApi(page: Page, initial: Partial<State> = {}): Promise<{ call
   }
   await mockIdentityApi(page, { 'GET /identity/me': () => (state.signedOut ? unauthenticated() : me(CONSENTED)) });
   const handlers: Record<string, Handler> = {
-    [`GET /orgs/${ORG_ID}`]: () => organization({ role: 'admin' }),
-    'GET /me/memberships': () => ({ status: 200, body: [{ organizationId: ORG_ID, name: ORG_NAME, role: 'admin' }] }),
+    [`GET /orgs/${ORG_ID}`]: () => organization(),
+    'GET /me/memberships': () => memberships([{ organizationId: ORG_ID, name: ORG_NAME, role: 'owner' }]),
     [`GET ${eventPath}`]: () => ({ status: 200, body: eventOf(state) }),
     [`GET ${invitePath}`]: () => ({ status: 200, body: { invite: state.invites[0] ?? null } }),
     [`POST ${invitePath}`]: async () => {
@@ -348,7 +369,7 @@ test('tạo lại qua Dialog lỗi 500: Dialog giữ mở kèm banner lỗi, kh�
   expect(posts(calls)).toHaveLength(2);
 });
 
-test('Admin khác vừa tạo link mới (GET trả link khác id): không còn link đầy đủ, "Sao chép link" tắt kèm lý do', async ({
+test('người khác vừa tạo link mới (GET trả link khác id): không còn link đầy đủ, "Sao chép link" tắt kèm lý do', async ({
   page,
 }) => {
   const { calls, state } = await openApi(page);
@@ -449,7 +470,7 @@ test('Sự kiện vừa kết thúc ở server (409 EVENT_ALREADY_ENDED): toast,
   await expect(block(page).locator('[data-slot="status-banner"]')).toHaveCount(0);
 });
 
-test('khối checkin-progress đầu tab, rồi thẻ "Màn quét", khối link mời, khối "CTV soát vé" sau cùng; "Mở Màn quét" mở Màn quét của Sự kiện (Owner/Admin không cần lời mời)', async ({
+test('khối checkin-progress đầu tab, rồi thẻ "Màn quét", khối link mời, khối "CTV soát vé" sau cùng; "Mở Màn quét" mở Màn quét của Sự kiện (Owner không cần lời mời)', async ({
   page,
 }) => {
   await openApi(page);
@@ -620,6 +641,34 @@ test('"Khôi phục": Dialog xác nhận thường (primary-on-light); xác nh�
   const row = checkerRows(page).nth(1);
   await expect(row.locator('[data-slot="status-badge"]')).toHaveText('Đang hoạt động');
   await expect(row.getByRole('button', { name: 'Thu hồi' })).toBeVisible();
+});
+
+test('CTV tự rời, người xem là Owner: nhãn "Đã rời" (CTV do người khác thu hồi vẫn "Đã thu hồi"); "Khôi phục" bấm được → hàng "Đang hoạt động"', async ({
+  page,
+}) => {
+  const { calls } = await openApi(page, { checkers: [CUONG, LAN] });
+  await page.goto(checkinTab);
+  await expect(rowOf(page, 'cuong.le@vidu.vn').locator('[data-slot="status-badge"]')).toHaveText('Đã thu hồi');
+  const row = rowOf(page, 'Phạm Thị Lan');
+  await expect(row.locator('[data-slot="status-badge"]')).toHaveText('Đã rời');
+  const restore = row.getByRole('button', { name: 'Khôi phục' });
+  await expect(restore).toBeEnabled();
+  await expect(row.getByText('Người này đã tự rời. Chỉ Owner khôi phục được.')).toHaveCount(0);
+  await restore.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Khôi phục', exact: true }).click();
+  await expect(page.getByText('Đã khôi phục quyền soát vé cho Phạm Thị Lan.')).toBeVisible();
+  expect(actionsTo(calls, LAN.id, 'restore')).toHaveLength(1);
+  await expect(row.locator('[data-slot="status-badge"]')).toHaveText('Đang hoạt động');
+  await expect(row.getByRole('button', { name: 'Thu hồi' })).toBeVisible();
+});
+
+test('CTV tự rời, Sự kiện đã kết thúc: Owner cũng không khôi phục được, lý do "Sự kiện đã kết thúc"', async ({ page }) => {
+  await openApi(page, { endedManuallyAt: '2026-11-20T08:30:00+07:00', checkers: [LAN] });
+  await page.goto(checkinTab);
+  const row = rowOf(page, 'Phạm Thị Lan');
+  await expect(row.locator('[data-slot="status-badge"]')).toHaveText('Đã rời');
+  await expect(row.getByRole('button', { name: 'Khôi phục' })).toBeDisabled();
+  await expect(row.getByRole('button', { name: 'Khôi phục' })).toHaveAccessibleDescription('Sự kiện đã kết thúc');
 });
 
 test('Sự kiện đã kết thúc: "Khôi phục" tắt kèm lý do "Sự kiện đã kết thúc" (không gọi api); "Thu hồi" vẫn bấm được', async ({

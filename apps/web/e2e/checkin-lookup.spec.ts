@@ -2,8 +2,8 @@ import type { Locator, Page, Request } from '@playwright/test';
 
 import { fakeCamera, recordScanSound, type CameraMode } from './checkin-camera';
 import {
-  checkerRevoked,
-  CHECKER_REVOKED_MESSAGE,
+  eventAccessRevoked,
+  EVENT_ACCESS_REVOKED_MESSAGE,
   checkinEvent,
   checkinEventCancelled,
   EVENT_CANCELLED_NOTE,
@@ -509,7 +509,7 @@ test('người khác đã check-in (hàng cũ trên Sheet): overlay đỏ "Đã 
         scanResult({
           outcome: 'already',
           checkedInAt: '2026-11-25T19:05:00+07:00',
-          checkedBy: { kind: 'role', role: 'checker' },
+          checkedBy: { kind: 'role', role: 'member' },
         }),
     },
   });
@@ -519,7 +519,7 @@ test('người khác đã check-in (hàng cũ trên Sheet): overlay đỏ "Đã 
 
   await expect(overlay(page)).toHaveAttribute('data-tone', 'danger');
   await expect(overlay(page).locator('[data-slot="scan-result-title"]')).toHaveText('Đã check-in');
-  await expect(overlay(page).locator('[data-slot="scan-result-detail"]')).toHaveText('lúc 19:05 · bởi CTV khác');
+  await expect(overlay(page).locator('[data-slot="scan-result-detail"]')).toHaveText('lúc 19:05 · bởi Thành viên khác');
   await expect.poll(async () => (await sound()).tones).toEqual(['square', 'square']);
   await sleep(2000);
   await expect(overlay(page)).toBeVisible();
@@ -600,12 +600,12 @@ test('401 khi check-in tay: sang đăng nhập với returnTo là Màn quét', a
   expect(new URL(page.url()).search).toBe(`?returnTo=${encodeURIComponent(SCAN_PATH)}`);
 });
 
-test('403 khi tra (CHECKER_REVOKED): màn hết quyền với câu của api thay Màn quét, camera tắt', async ({ page }) => {
-  const { camera } = await openScanScreen(page, { lookup: checkerRevoked });
+test('403 khi tra (EVENT_ACCESS_REVOKED): màn hết quyền với câu của api thay Màn quét, camera tắt', async ({ page }) => {
+  const { camera } = await openScanScreen(page, { lookup: eventAccessRevoked });
   await startCamera(page, camera);
   await openLookup(page);
   await input(page).fill('0912345678');
-  await expect(page.getByRole('heading', { name: CHECKER_REVOKED_MESSAGE })).toBeVisible();
+  await expect(page.getByRole('heading', { name: EVENT_ACCESS_REVOKED_MESSAGE })).toBeVisible();
   await expect(sheet(page)).toHaveCount(0);
   await expect(page.getByText(EVENT_NAME)).toHaveCount(0);
   await expect.poll(async () => (await camera.state()).live).toBe(0);

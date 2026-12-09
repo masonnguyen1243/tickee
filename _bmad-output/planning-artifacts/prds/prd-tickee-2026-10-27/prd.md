@@ -2,7 +2,7 @@
 title: Tickee
 status: final
 created: 2026-10-27
-updated: 2026-11-28
+updated: 2026-12-06
 ---
 
 # PRD: Tickee — MVP v1
@@ -62,7 +62,7 @@ Các phân khúc trong Closed Beta: thể thao phong trào (Pickleball, cầu l�
   - **Tình huống lỗi:**
     - Minh chưa trả tiền khi link thanh toán hết hạn. Màn hình báo hết hạn, chỗ được trả lại, Minh phải mua lại từ đầu. → FR-14.
     - Tingee báo số tiền nhận được khác số tiền của Đơn. Hệ thống không phát Vé tự động, Đơn vào hàng "Cần xử lý". → FR-21.
-    - Đến cổng Minh không mở được Vé. Minh đọc SĐT hoặc email của Tài khoản Tickee. CTV, Owner hoặc Admin tra theo thông tin đó rồi check-in tay. → FR-29.
+    - Đến cổng Minh không mở được Vé. Minh đọc SĐT hoặc email của Tài khoản Tickee. Người có quyền Soát vé ở Sự kiện (CTV, Owner hoặc Thành viên Sự kiện khác được cấp quyền này) tra theo thông tin đó rồi check-in tay. → FR-29.
 
 - **UJ-2. Anh Tuấn, chủ nhiệm CLB ABC, mở bán giải Pickleball đầu tiên trên Tickee và thấy tiền về thẳng tài khoản CLB.**
   - **Nhân vật và bối cảnh:** Anh Tuấn tổ chức giải phong trào cho CLB. Trước đây anh thu tiền bằng Google Forms rồi dò sao kê. Anh biết đến Tickee qua giới thiệu và quảng cáo của Tingee.
@@ -93,16 +93,16 @@ Các phân khúc trong Closed Beta: thể thao phong trào (Pickleball, cầu l�
 
 - **Tingee** — Hạ tầng thanh toán (cổng thanh toán Payment Gateway) và đối soát mà Tickee chạy trên đó. Tingee là nguồn dữ liệu gốc về tiền và Token, kết nối với 14 ngân hàng.
 - **Quản trị Tingee** — Nhân sự vận hành nội bộ của Tingee: hỗ trợ, xử lý báo cáo vi phạm, khóa Sự kiện hoặc BTC.
-- **Tài khoản Tickee** — Danh tính đăng nhập của một người. Một tài khoản có thể là Người mua, thành viên của một hay nhiều BTC, hoặc CTV của một hay nhiều Sự kiện. `[ASSUMPTION: Người mua, thành viên BTC và CTV dùng chung một loại Tài khoản Tickee; vai trò gắn theo từng BTC hoặc từng Sự kiện]`
+- **Tài khoản Tickee** — Danh tính đăng nhập của một người. Một tài khoản có thể là Người mua, Owner của một hay nhiều BTC, và Thành viên Sự kiện của một hay nhiều Sự kiện. `[ASSUMPTION: Người mua, Owner và Thành viên Sự kiện dùng chung một loại Tài khoản Tickee; Owner gắn theo BTC, mọi quyền khác gắn theo từng Sự kiện]`
 - **BTC (Ban tổ chức)** — Tổ chức bán Vé trên Tickee và là khách hàng trả phí. Mỗi BTC có tối đa một bộ credential Tingee hiện hành và một hoặc nhiều tài khoản nhận tiền (mỗi tài khoản là một VA trong tài khoản Tingee của BTC), trong đó đúng một tài khoản mặc định nhận tiền của Đơn mới; BTC có một hoặc nhiều thành viên.
-- **Owner** — Thành viên chủ của BTC. Mỗi BTC có đúng một Owner. Chỉ Owner được liên kết tài khoản nhận tiền, quản lý Token và mời hoặc xóa thành viên.
-- **Admin** — Thành viên quản lý của BTC. Admin tạo Sự kiện và xử lý Đơn, nhưng không được quản lý tài khoản nhận tiền hay thành viên.
-- **CTV (Cộng tác viên soát vé)** — Tài khoản Tickee được BTC mời soát vé cho một Sự kiện cụ thể. Quyền CTV tự hết khi Sự kiện kết thúc. CTV không phải thành viên BTC.
+- **Owner** — Chủ của BTC và của mọi Sự kiện thuộc BTC. Mỗi BTC có đúng một Owner. Chỉ Owner được tạo Sự kiện, liên kết tài khoản nhận tiền, quản lý Token và mời hoặc thu hồi Thành viên Sự kiện có quyền quản lý.
+- **Thành viên Sự kiện** — Tài khoản Tickee được mời vào đúng một Sự kiện, kèm một tập quyền do Owner chọn (FR-4). Thành viên Sự kiện không thấy Sự kiện khác của BTC. Một người ở hai Sự kiện có hai tập quyền độc lập. *(06/12/2026: thay vai Admin toàn BTC, vai này không còn.)*
+- **CTV (Cộng tác viên soát vé)** — Thành viên Sự kiện chỉ có quyền Soát vé. Quyền Soát vé của người không phải Owner tự hết khi Sự kiện kết thúc.
 - **Người mua** — Tài khoản Tickee đặt Đơn. Một Người mua có thể mua nhiều Vé trong một Đơn.
 - **Credential Tingee** — Client ID và Secret Token của tài khoản merchant Tingee của BTC; Tickee lưu Secret Token đã mã hóa và không hiển thị lại.
 - **Tài khoản nhận tiền** — Một tài khoản (VA) BTC đã liên kết trên Tingee và chọn trên Tickee để nhận tiền vé.
 - **Sự kiện** — Một buổi hoặc một giải có thời gian và địa điểm, thuộc một BTC. Mỗi Sự kiện có một hoặc nhiều Hạng vé.
-- **Sự kiện kết thúc** — Mốc Sự kiện chuyển sang "Đã kết thúc". Hệ thống tự chuyển vào mốc muộn hơn trong hai mốc: 23:59 của ngày kết thúc đã khai báo, hoặc giờ kết thúc đã khai báo cộng 6 tiếng. Owner hoặc Admin có thể bấm "Kết thúc" sớm hơn. Từ mốc này Vé rời khỏi "Vé của tôi" và quyền CTV hết hạn.
+- **Sự kiện kết thúc** — Mốc Sự kiện chuyển sang "Đã kết thúc". Hệ thống tự chuyển vào mốc muộn hơn trong hai mốc: 23:59 của ngày kết thúc đã khai báo, hoặc giờ kết thúc đã khai báo cộng 6 tiếng. Owner, hoặc Thành viên Sự kiện có quyền Vòng đời Sự kiện, có thể bấm "Kết thúc" sớm hơn. Từ mốc này Vé rời khỏi "Vé của tôi" và quyền Soát vé của người không phải Owner hết hạn.
 - **Sự kiện miễn phí** — Sự kiện mà mọi Hạng vé đều có giá 0đ. Không tạo link thanh toán và không tiêu Token.
 - **Hạng vé** — Một loại Vé trong Sự kiện, có giá, số suất và thời gian mở/đóng bán.
 - **Đơn** — Một lần mua của Người mua trong một Sự kiện. Một Đơn gồm một hoặc nhiều Vé thuộc một hoặc nhiều Hạng vé. Mỗi Đơn có một mã Đơn. Với Đơn có phí, mã Đơn là `orderId` gửi cổng thanh toán Tingee, không phải `billId`; Đơn có phí trả tiền qua một link thanh toán. Form mua vé được điền một lần cho cả Đơn.
@@ -158,12 +158,16 @@ Người dùng đăng ký và đăng nhập Tài khoản Tickee bằng Google ho
 
 **Ngoài phạm vi:** đăng nhập bằng OTP qua SĐT, SSO tài khoản Tingee `[ASSUMPTION: SSO Tingee để sau MVP]`.
 
-#### FR-2: Tạo BTC và quản lý thành viên
-Một Tài khoản Tickee có thể tạo BTC và trở thành Owner. Owner mời hoặc xóa Admin.
+#### FR-2: Tạo BTC và quản lý Thành viên Sự kiện
+Một Tài khoản Tickee có thể tạo BTC và trở thành Owner. Owner mời người khác vào từng Sự kiện bằng email, chọn tập quyền cho họ (FR-4), sửa quyền và thu hồi bất kỳ lúc nào. *(06/12/2026: quyền cấp theo từng Sự kiện, không còn vai Admin toàn BTC.)*
 
 **Hệ quả:**
-- Chỉ Owner được mời hoặc xóa thành viên.
-- Một Tài khoản Tickee có thể là thành viên của nhiều BTC và chuyển qua lại giữa các BTC.
+- Lời mời qua email chỉ nhận được bằng Tài khoản Tickee có đúng email đó. Trước khi nhận, người được mời thấy tên Sự kiện, tên BTC và các quyền sẽ có.
+- Chỉ Owner được mời, sửa quyền hoặc thu hồi Thành viên Sự kiện có quyền ngoài Soát vé. Người chỉ Soát vé được mời và thu hồi theo FR-26.
+- Thu hồi và sửa quyền có hiệu lực ngay ở thao tác kế tiếp của người đó. Người đã bị thu hồi không tự vào lại được bằng bất kỳ lời mời nào; chỉ khôi phục hoặc mời lại mới có quyền trở lại.
+- Thành viên Sự kiện tự rời Sự kiện được.
+- Một Tài khoản Tickee có thể là Owner của nhiều BTC và là Thành viên của nhiều Sự kiện thuộc nhiều BTC, và chuyển qua lại giữa chúng.
+- Owner chuyển quyền Owner bằng cách nhập email người nhận; quyền chỉ chuyển sau khi người đó nhận bằng Tài khoản Tickee có đúng email. Owner cũ không tự nhận quyền gì ở BTC sau khi chuyển.
 - Mọi thay đổi về phân quyền đều được ghi nhật ký (NFR-11).
 
 #### FR-3: Đăng nhập khi mua
@@ -181,26 +185,43 @@ Người dùng yêu cầu xóa Tài khoản Tickee hoặc rút lại đồng ý 
 - Sau khi xóa, người đó không đăng nhập được nữa và không còn xuất hiện trong dữ liệu Người mua của các Sự kiện sắp diễn ra.
 - Dữ liệu giao dịch mà pháp luật bắt buộc lưu vẫn được giữ, ở dạng tối thiểu. Thời hạn lưu do pháp chế chốt.
 - Nếu Tài khoản Tickee còn Vé hợp lệ của Sự kiện chưa diễn ra, hệ thống cảnh báo trước khi xóa.
+- Người đang là Owner của một BTC phải chuyển quyền Owner (FR-2) trước khi xóa được tài khoản. Mọi tư cách Thành viên Sự kiện của người đó bị thu hồi khi xóa.
 
 #### FR-4: Ma trận phân quyền
 
-| Chức năng | Owner | Admin | CTV | Người mua |
-|---|---|---|---|---|
-| Liên kết tài khoản nhận tiền | Có | Không | Không | Không |
-| Xem số dư Token, mua Token | Có | Chỉ xem | Không | Không |
-| Mời hoặc xóa thành viên | Có | Không | Không | Không |
-| Tạo, sửa, ẩn, hủy Sự kiện | Có | Có | Không | Không |
-| Xem Đơn, doanh thu, xuất CSV, kết nối Sheets | Có | Có | Không | Không |
-| Xử lý hàng "Cần xử lý" | Có | Có | Không | Không |
-| Mời hoặc thu hồi CTV | Có | Có | Không | Không |
-| Quét check-in | Có | Có | Sự kiện được giao | Không |
-| Tra Vé theo SĐT/email tại cổng | Có | Có | Sự kiện được giao, không thấy Mã QR vé | Không |
-| Xem Vé | – | – | – | Vé của mình |
+*(06/12/2026: thay ma trận Owner / Admin / CTV bằng quyền theo từng Sự kiện.)*
+
+Quyền cấp BTC, chỉ Owner có:
+
+| Chức năng | Owner | Thành viên Sự kiện | Người mua |
+|---|---|---|---|
+| Tạo Sự kiện | Có | Không | Không |
+| Liên kết và chọn tài khoản nhận tiền, của BTC và của từng Sự kiện | Có | Không | Không |
+| Xem số dư Token, mua Token, đặt ngưỡng cảnh báo | Có | Không | Không |
+| Mời, sửa quyền, thu hồi Thành viên Sự kiện | Có | Chỉ với người Soát vé, khi có quyền Quản lý CTV | Không |
+| Cài đặt BTC, chuyển quyền Owner | Có | Không | Không |
+| Tổng quan và Đơn hàng gộp mọi Sự kiện của BTC | Có | Không | Không |
+
+Quyền cấp Sự kiện. Owner có sẵn mọi quyền ở mọi Sự kiện của BTC; Thành viên Sự kiện chỉ có những quyền Owner đã chọn cho họ ở Sự kiện đó:
+
+| Quyền | Cho phép |
+|---|---|
+| Sửa Sự kiện | Sửa thông tin, Hạng vé, form mua, giới hạn Vé/Đơn; kết nối Google Sheets |
+| Vòng đời Sự kiện | Mở bán, ẩn, hiện lại, kết thúc sớm, hủy Sự kiện |
+| Xem Đơn | Xem tổng quan, Đơn, doanh thu, danh sách hoàn tiền, số check-in; xuất CSV |
+| Xử lý "Cần xử lý" | Ghép tay, duyệt tay, từ chối, đánh dấu "Đã hoàn tay" |
+| Quản lý CTV | Tạo link soát vé; thu hồi và khôi phục người chỉ có quyền Soát vé |
+| Soát vé | Quét Mã QR vé; tra Vé theo SĐT/email tại cổng, không thấy Mã QR vé |
+
+Có ba bộ quyền để chọn khi mời: "Soát vé" (chỉ quyền Soát vé), "Quản lý Sự kiện" (mọi quyền cấp Sự kiện) và "Tùy chọn" (Owner chọn từng quyền). Người mua chỉ xem Vé của mình.
 
 Quản trị Tingee không thuộc BTC nào. Quản trị Tingee có quyền duyệt BTC vào Closed Beta (FR-37), xem báo cáo vi phạm, khóa hoặc mở khóa Sự kiện và BTC (FR-35). Đây là ngoại lệ duy nhất được xem dữ liệu của nhiều BTC, và mọi lần truy cập đều ghi nhật ký. `[ASSUMPTION: PM khôi phục từ BRD §12.2]`
 
 **Hệ quả:**
-- Không BTC nào đọc được dữ liệu của BTC khác (NFR-7). CTV chỉ thấy dữ liệu check-in của Sự kiện được giao.
+- Không BTC nào đọc được dữ liệu của BTC khác (NFR-7). Thành viên Sự kiện chỉ đọc và ghi được dữ liệu của Sự kiện được giao, trong phạm vi quyền đã cấp; với họ, Sự kiện khác của cùng BTC giống như không tồn tại.
+- Thành viên Sự kiện không thấy các mục cấp BTC (Tổng quan và Đơn hàng gộp, Token, tài khoản nhận tiền, Cài đặt BTC). Danh sách Sự kiện và hàng "Cần xử lý" của họ chỉ gồm phần của Sự kiện được giao.
+- Quyền Soát vé của người không phải Owner tự hết ở mốc Sự kiện kết thúc (§3) hoặc khi Sự kiện bị hủy. Các quyền khác không tự hết, vì sau Sự kiện vẫn cần xem Đơn và xử lý hoàn tiền; Owner thu hồi khi không cần nữa.
+- Email và cảnh báo trên dashboard về một Sự kiện gửi cho Owner và cho Thành viên của đúng Sự kiện đó có quyền liên quan. Cảnh báo cấp BTC (Token, tài khoản nhận tiền) chỉ gửi Owner.
 - Quản trị Tingee đăng nhập bằng SSO nội bộ, bắt buộc 2FA, và chỉ truy cập được từ dải IP cho phép. `[ASSUMPTION: PM khôi phục từ BRD §12.2]`
 
 ### 4.2 Liên kết tài khoản nhận tiền
@@ -241,18 +262,18 @@ Trước khi mở công khai, BTC chỉ bán được Vé có phí sau khi Quả
 **Mô tả:** BTC tạo Sự kiện nhanh, mở bán và gửi link trang Sự kiện công khai. Trang này tối ưu cho điện thoại và có ảnh xem trước khi chia sẻ lên Facebook hoặc Zalo. Hiện thực hóa UJ-2.
 
 #### FR-7: Tạo và quản lý Sự kiện
-Owner và Admin tạo, sửa, ẩn, hủy Sự kiện. Thông tin Sự kiện gồm tên, thời gian bắt đầu và kết thúc, địa điểm, mô tả, ảnh và chính sách hoàn vé.
+Owner tạo Sự kiện. Owner và Thành viên Sự kiện có quyền tương ứng (FR-4) sửa, ẩn, hủy Sự kiện. Thông tin Sự kiện gồm tên, thời gian bắt đầu và kết thúc, địa điểm, mô tả, ảnh và chính sách hoàn vé.
 
 **Hệ quả:**
 - Chính sách hoàn vé là trường bắt buộc. Thiếu trường này thì Sự kiện không mở bán được.
 - Sự kiện ở trạng thái "Ẩn" thì vẫn truy cập được bằng link nhưng không nhận Đơn mới. `[ASSUMPTION: "ẩn" = tạm dừng nhận Đơn; Tickee không có chợ vé nên không có khái niệm ẩn khỏi danh sách]`
 - Khi đã có Vé được phát, sửa thời gian hoặc địa điểm sẽ gửi email báo cho Người mua. `[ASSUMPTION: có email báo Người mua khi sửa thời gian hoặc địa điểm]`
 - Mọi thay đổi Sự kiện đều được ghi nhật ký (NFR-11).
-- Sự kiện tự chuyển sang "Đã kết thúc" theo mốc Sự kiện kết thúc (§3). Owner hoặc Admin bấm "Kết thúc" sớm được. Trước mốc đó, check-in vẫn hoạt động kể cả khi Sự kiện kéo dài quá giờ đã khai báo.
+- Sự kiện tự chuyển sang "Đã kết thúc" theo mốc Sự kiện kết thúc (§3). Owner, hoặc Thành viên Sự kiện có quyền Vòng đời Sự kiện, bấm "Kết thúc" sớm được. Trước mốc đó, check-in vẫn hoạt động kể cả khi Sự kiện kéo dài quá giờ đã khai báo.
 - Hủy Sự kiện: xem FR-33.
 
 #### FR-8: Hạng vé
-Owner và Admin tạo nhiều Hạng vé cho một Sự kiện. Mỗi Hạng vé có tên, giá, số suất và thời gian mở/đóng bán.
+Owner, và Thành viên Sự kiện có quyền Sửa Sự kiện, tạo nhiều Hạng vé cho một Sự kiện. Mỗi Hạng vé có tên, giá, số suất và thời gian mở/đóng bán.
 
 **Hệ quả:**
 - Ngoài thời gian mở bán, Hạng vé hiện "Chưa mở bán" hoặc "Đã đóng bán" và không cho chọn.
@@ -261,7 +282,7 @@ Owner và Admin tạo nhiều Hạng vé cho một Sự kiện. Mỗi Hạng vé
 - Giá Hạng vé có phí tối thiểu 2.000đ, kiểm khi lưu Hạng vé (AD-6).
 
 #### FR-9: Cấu hình form mua vé
-Owner và Admin cấu hình form mua vé của Sự kiện.
+Owner, và Thành viên Sự kiện có quyền Sửa Sự kiện, cấu hình form mua vé của Sự kiện.
 - Trường mặc định: Tên, SĐT (hỏi nếu Tài khoản Tickee chưa có), email (tự điền từ Tài khoản Tickee).
 - Câu hỏi riêng của BTC: dạng văn bản hoặc lựa chọn, bắt buộc hoặc không bắt buộc.
 
@@ -281,7 +302,7 @@ Ai có link đều xem được trang Sự kiện mà không cần đăng nhập
 - Trang hiện số chỗ còn lại hoặc trạng thái "Hết vé" của từng Hạng vé. `[ASSUMPTION: hiện "còn ít chỗ" thay vì số chính xác là tùy chọn của BTC — để UX quyết]`
 
 #### FR-11: Sự kiện miễn phí
-Owner và Admin tạo Sự kiện miễn phí. Người mua đăng ký Vé mà không phải thanh toán.
+Owner tạo Sự kiện miễn phí. Người mua đăng ký Vé mà không phải thanh toán.
 
 **Hệ quả:**
 - Không tạo link thanh toán và không tiêu Token.
@@ -376,7 +397,7 @@ Khi IPN đến trễ hoặc bị mất, và khi BTC được Tingee mở lại d
 **Lưu ý:** Câu hỏi mở #4 (QR tĩnh khi BTC bị ngắt dịch vụ) đã chốt 03/11/2026: thanh toán chỉ qua Gateway (AD-6), không dùng QR tĩnh.
 
 #### FR-21: Hàng "Cần xử lý"
-Giao dịch lệch số tiền, Thanh toán mồ côi, Giao dịch chưa khớp (tiền về với mã Đơn không tồn tại), Thanh toán trùng (tiền về cho Đơn đã thanh toán, đã hủy hoặc đã hoàn) và tiền về cho Sự kiện đã hủy vào hàng "Cần xử lý". Owner hoặc Admin ghép tay giao dịch với Đơn, duyệt tay để phát Vé, hoặc từ chối.
+Giao dịch lệch số tiền, Thanh toán mồ côi, Giao dịch chưa khớp (tiền về với mã Đơn không tồn tại), Thanh toán trùng (tiền về cho Đơn đã thanh toán, đã hủy hoặc đã hoàn) và tiền về cho Sự kiện đã hủy vào hàng "Cần xử lý". Owner, hoặc Thành viên Sự kiện có quyền Xử lý "Cần xử lý", ghép tay giao dịch với Đơn, duyệt tay để phát Vé, hoặc từ chối. Thành viên Sự kiện chỉ thấy việc của Sự kiện được giao; giao dịch chưa gắn được với Sự kiện nào chỉ Owner thấy.
 
 **Hệ quả:**
 - Đơn lệch số tiền không được phát Vé tự động.
@@ -422,15 +443,16 @@ Người mua tải ảnh Vé đã ẩn Mã QR vé để chia sẻ lên Story.
 
 ### 4.7 Check-in
 
-**Mô tả:** CTV, Owner và Admin quét Mã QR vé bằng ứng dụng web chạy trong trình duyệt điện thoại, không cần cài app. Kết quả hiện rõ bằng màu: xanh hoặc đỏ. Hiện thực hóa UJ-3.
+**Mô tả:** Người có quyền Soát vé ở Sự kiện (Owner, CTV và Thành viên Sự kiện khác được cấp quyền này) quét Mã QR vé bằng ứng dụng web chạy trong trình duyệt điện thoại, không cần cài app. Kết quả hiện rõ bằng màu: xanh hoặc đỏ. Hiện thực hóa UJ-3.
 
 #### FR-26: Mời và thu hồi CTV
-Owner hoặc Admin tạo link mời CTV cho một Sự kiện và gửi qua email hoặc bất kỳ kênh nào. CTV phải đăng nhập Tài khoản Tickee để nhận lời mời.
+Owner, hoặc Thành viên Sự kiện có quyền Quản lý CTV, tạo link soát vé chung cho một Sự kiện và gửi qua bất kỳ kênh nào. Link chung chỉ cấp quyền Soát vé. Người nhận phải đăng nhập Tài khoản Tickee để nhận lời mời; chưa có tài khoản thì tạo ngay trên trang lời mời.
 
 **Hệ quả:**
 - CTV đã nhận lời mời chỉ thấy màn hình check-in của Sự kiện đó.
-- Quyền CTV tự hết ở mốc Sự kiện kết thúc (§3). BTC thu hồi được bất kỳ lúc nào, và thu hồi có hiệu lực ngay ở lượt quét tiếp theo.
-- Link mời có thời hạn và thu hồi được. `[ASSUMPTION: một link dùng cho nhiều CTV hay mỗi CTV một link — để UX/Architecture quyết]`
+- Quyền CTV tự hết ở mốc Sự kiện kết thúc (§3). Owner, hoặc người có quyền Quản lý CTV, thu hồi được bất kỳ lúc nào, và thu hồi có hiệu lực ngay ở lượt quét tiếp theo.
+- Link mời có thời hạn và thu hồi được. Một link dùng chung cho nhiều CTV; mỗi Sự kiện có tối đa một link còn hiệu lực. *(Đã chốt ở Architecture AD-30.)*
+- Người đã là Thành viên Sự kiện mở link chung thì quyền không đổi.
 
 #### FR-27: Quét Mã QR vé
 Người có quyền check-in quét Mã QR vé bằng camera trình duyệt.
@@ -448,22 +470,22 @@ Mỗi Vé chỉ check-in thành công một lần, kể cả khi nhiều CTV qu�
 **Hệ quả:** Hai CTV quét cùng một Vé gần như đồng thời thì chỉ một người thấy xanh, người còn lại thấy đỏ kèm thông tin lượt check-in trước.
 
 #### FR-29: Tra Vé và check-in tay
-CTV, Owner và Admin tra Vé theo SĐT hoặc email của Người mua rồi check-in tay khi khách không mở được Vé.
+Người có quyền Soát vé ở Sự kiện tra Vé theo SĐT hoặc email của Người mua rồi check-in tay khi khách không mở được Vé.
 
 **Hệ quả:**
 - Kết quả tra chỉ hiện tên, Hạng vé và trạng thái check-in, không hiện Mã QR vé.
-- CTV chỉ tra được trong Sự kiện được giao.
+- Người không phải Owner chỉ tra được trong Sự kiện được giao.
 - Check-in tay cũng tuân theo quy tắc check-in một lần (FR-28) và ghi lại người thực hiện.
 
 #### FR-30: Theo dõi check-in thời gian thực
-Owner và Admin xem số người đã check-in trên tổng số Vé, theo từng Hạng vé, cập nhật liên tục trong lúc Sự kiện diễn ra.
+Owner, và Thành viên Sự kiện có quyền Xem Đơn, xem số người đã check-in trên tổng số Vé, theo từng Hạng vé, cập nhật liên tục trong lúc Sự kiện diễn ra.
 
 ### 4.8 Dashboard, dữ liệu và Token
 
 **Mô tả:** BTC theo dõi doanh thu, Đơn và Người mua trên dashboard, xuất dữ liệu và đồng bộ một chiều sang Google Sheets. Số dư Token được đọc trực tiếp từ Tingee. Hiện thực hóa UJ-2.
 
 #### FR-31: Dashboard và xuất CSV
-Owner và Admin xem doanh thu, số Vé theo Hạng vé, danh sách Đơn kèm câu trả lời form, và xuất CSV.
+Owner, và Thành viên Sự kiện có quyền Xem Đơn, xem doanh thu, số Vé theo Hạng vé, danh sách Đơn kèm câu trả lời form, và xuất CSV. Thành viên Sự kiện chỉ xem được số liệu của Sự kiện được giao; số liệu gộp mọi Sự kiện của BTC chỉ Owner xem.
 
 **Hệ quả:**
 - Doanh thu chỉ tính các Đơn "Đã thanh toán".
@@ -471,16 +493,16 @@ Owner và Admin xem doanh thu, số Vé theo Hạng vé, danh sách Đơn kèm c
 - Dashboard xem theo từng Sự kiện. `[ASSUMPTION: chưa có báo cáo gộp nhiều Sự kiện ở MVP]`
 
 #### FR-32: Đồng bộ Google Sheets
-Owner hoặc Admin kết nối Sự kiện với Google Sheets. Tickee tạo một Google Sheet mới trong Drive của người cấp quyền, ghi mỗi Đơn thành một dòng, rồi cập nhật trạng thái thanh toán và trạng thái check-in. *(28/11/2026, Epic 6: luôn tạo Sheet mới, không kết nối Sheet có sẵn.)*
+Owner, hoặc Thành viên Sự kiện có quyền Sửa Sự kiện, kết nối Sự kiện với Google Sheets. Tickee tạo một Google Sheet mới trong Drive của người cấp quyền, ghi mỗi Đơn thành một dòng, rồi cập nhật trạng thái thanh toán và trạng thái check-in. *(28/11/2026, Epic 6: luôn tạo Sheet mới, không kết nối Sheet có sẵn.)*
 
 **Hệ quả:**
 - Đơn được thanh toán hoặc check-in thì Sheet có dòng mới hoặc dòng được cập nhật trong vòng 1 phút.
 - Chỉ đồng bộ một chiều, từ Tickee sang Sheet. Sửa trên Sheet không ảnh hưởng đến Tickee.
-- Ghi Sheet lỗi thì hệ thống tự thử lại. Mất quyền truy cập Sheet thì dashboard báo cho BTC kết nối lại.
+- Ghi Sheet lỗi thì hệ thống tự thử lại. Mất quyền truy cập Sheet thì dashboard báo cho BTC kết nối lại. Người cấp quyền bị thu hồi khỏi Sự kiện thì kết nối của họ cũng được coi là mất quyền.
 - BTC chèn, xóa hay sắp xếp lại dòng, hoặc thêm cột: Tickee tìm dòng theo Mã Đơn và chỉ ghi các cột của mình, nên không ghi đè cột do BTC tự thêm. Dòng BTC xóa được ghi lại khi Đơn đó đổi trạng thái hoặc có check-in, không phải ở lần đồng bộ kế tiếp. BTC xóa cả Sheet thì Tickee tạo Sheet mới. *(Đã chốt 28/11/2026, Câu hỏi mở #6.)*
 
 #### FR-33: Hủy Sự kiện *(Should)*
-Khi Owner hoặc Admin hủy Sự kiện, hệ thống ngừng bán, vô hiệu mọi Vé, gửi email cho tất cả Người mua và xuất danh sách cần hoàn tiền.
+Khi Owner, hoặc Thành viên Sự kiện có quyền Vòng đời Sự kiện, hủy Sự kiện, hệ thống ngừng bán, vô hiệu mọi Vé, gửi email cho tất cả Người mua và xuất danh sách cần hoàn tiền.
 
 **Hệ quả:**
 - Sau khi hủy, quét Vé của Sự kiện này đều báo "vé không hợp lệ".
@@ -488,7 +510,7 @@ Khi Owner hoặc Admin hủy Sự kiện, hệ thống ngừng bán, vô hiệu 
 - BTC tự chuyển hoàn tiền ngoài hệ thống rồi đánh dấu từng khoản là "Đã hoàn tay".
 
 #### FR-34: Token
-Owner xem số dư Token, hạn mức âm hoặc hạn mức trả sau do Tingee cấp, đặt ngưỡng cảnh báo và bấm mua thêm Token. Admin chỉ xem được.
+Owner xem số dư Token, hạn mức âm hoặc hạn mức trả sau do Tingee cấp, đặt ngưỡng cảnh báo và bấm mua thêm Token. Thành viên Sự kiện không xem được Token.
 
 **Hệ quả:**
 - Số dư và hạn mức được đọc từ Tingee bằng credential của BTC. Tickee không lưu số dư Token.
@@ -529,7 +551,7 @@ Các con số dưới đây là mục tiêu đề xuất. Đội kỹ thuật c�
 | NFR-4 | Sẵn sàng | Uptime 99,9%/tháng cho Checkout, IPN và check-in |
 | NFR-5 | Toàn vẹn dữ liệu | Ghi nhận thanh toán, phát Vé và lên lịch gửi email/Sheets diễn ra trọn gói hoặc không diễn ra gì. Sao lưu và khôi phục được về một thời điểm bất kỳ |
 | NFR-6 | Bảo mật | Toàn bộ dùng HTTPS. Mọi request tới Tingee và mọi IPN đều có chữ ký được xác thực. Secret Token Tingee của BTC mã hóa khi lưu (AES-256-GCM, khóa có phiên bản), không trả về trình duyệt, không ghi log. Mã QR vé được ký số. Mọi tài khoản tự bật được 2FA (TOTP); Quản trị Tingee bắt buộc 2FA; thao tác nhạy cảm luôn xác nhận lại (FR-1) |
-| NFR-7 | Cách ly dữ liệu | BTC này không đọc được dữ liệu của BTC khác. CTV chỉ đọc được dữ liệu check-in của Sự kiện được giao |
+| NFR-7 | Cách ly dữ liệu | BTC này không đọc được dữ liệu của BTC khác. Thành viên Sự kiện chỉ đọc và ghi được dữ liệu của Sự kiện được giao, trong phạm vi quyền đã cấp |
 | NFR-8 | Dữ liệu cá nhân | Thu thập sự đồng ý xử lý dữ liệu theo NĐ 13/2023. Không lưu thông tin tài khoản ngân hàng của Người mua. Dữ liệu Người mua chỉ dùng cho Sự kiện họ đã mua |
 | NFR-9 | Khả dụng | Tối ưu cho điện thoại. Chạy được trên Safari iOS và Chrome Android bản hiện hành. Giao diện tiếng Việt |
 | NFR-10 | Giám sát | Cảnh báo cho đội vận hành khi IPN lỗi, khi tỉ lệ phát Vé giảm bất thường, hoặc khi hàng đợi gửi email/Sheets bị ùn |
@@ -595,7 +617,7 @@ Các con số dưới đây là mục tiêu đề xuất. Đội kỹ thuật c�
 
 ### 11.1 Trong phạm vi
 - Tài khoản Tickee đăng nhập bằng Google hoặc OTP qua email. Người mua bắt buộc đăng nhập khi mua.
-- BTC, Owner, Admin, CTV và ma trận phân quyền.
+- BTC, Owner, Thành viên Sự kiện, CTV và ma trận phân quyền theo từng Sự kiện.
 - Kết nối tài khoản Tingee của BTC và chọn tài khoản nhận tiền. Quản trị Tingee duyệt BTC vào Closed Beta.
 - Xóa Tài khoản Tickee và rút lại đồng ý xử lý dữ liệu.
 - Sự kiện, Hạng vé, form mua vé tùy chỉnh, trang Sự kiện công khai, Sự kiện miễn phí.
@@ -625,7 +647,7 @@ Các mã trong cột BRD (FR-xx, BR-xx, R-xx) là mã của BRD, không phải m
 
 | BRD | PRD | Lý do |
 |---|---|---|
-| Mua Vé không cần tài khoản (FR-08), tra Vé bằng OTP (FR-17) | Người mua bắt buộc có Tài khoản Tickee khi mua. Xem Vé trong "Vé của tôi" hoặc email. Chỉ CTV, Owner và Admin tra được theo SĐT | Có trang "Vé của tôi". BTC biết Người mua là người thật |
+| Mua Vé không cần tài khoản (FR-08), tra Vé bằng OTP (FR-17) | Người mua bắt buộc có Tài khoản Tickee khi mua. Xem Vé trong "Vé của tôi" hoặc email. Chỉ người có quyền Soát vé ở Sự kiện tra được theo SĐT | Có trang "Vé của tôi". BTC biết Người mua là người thật |
 | Gửi Vé qua ZNS và email (FR-16) | Chỉ gửi qua email | ZNS và OTP qua SĐT làm cùng một đợt sau MVP |
 | KYC trước khi mở bán Sự kiện có phí (BR-10) | Closed Beta chưa KYC. KYC bắt buộc trước khi mở công khai | Rút ngắn thời gian ra Closed Beta |
 | Voucher (FR-06, Should) | Bỏ khỏi MVP | Chưa cần thiết |
@@ -636,6 +658,7 @@ Các mã trong cột BRD (FR-xx, BR-xx, R-xx) là mã của BRD, không phải m
 | Điều kiện mở công khai có "Mẫu ZNS đã duyệt" | Bỏ điều kiện này | ZNS không thuộc MVP |
 | Bắt buộc 2FA cho Owner (NFR-06, §12) | 2FA là tính năng tự bật cho mọi tài khoản; Owner được khuyến khích; thao tác nhạy cảm luôn xác nhận lại bằng TOTP hoặc OTP email | Đưa 2FA thành tính năng bảo mật chung, không chặn BTC ngay khi vừa tạo BTC (Mason chốt 30/10/2026) |
 | Tickee là Master Merchant trên Tingee (BRD 43, 110, D-02) | Tickee không làm Master Merchant. BTC dùng tài khoản merchant Tingee của mình (FR-5) | BTC tự liên kết ngân hàng, làm KYC và cấu hình cổng thanh toán trên portal Tingee (Sprint Change Proposal 03/11/2026) |
+| Vai Admin quản lý mọi Sự kiện của BTC (§12.1) | Bỏ vai Admin. Quyền cấp theo từng Sự kiện cho Thành viên Sự kiện, Owner chọn tập quyền (FR-2, FR-4) | Một tài khoản tạo được nhiều BTC, mỗi BTC nhiều Sự kiện; người được mời chỉ nên thấy và làm đúng Sự kiện được giao (Sprint Change Proposal 06/12/2026) |
 | QR động, QR tĩnh do Tickee hiển thị; Deep Link mở app ngân hàng | Thanh toán qua Tingee Payment Gateway, redirect toàn trang (FR-16); bỏ QR tĩnh (FR-17) | Gateway tự khớp giao dịch với Đơn, bỏ đối soát theo nội dung chuyển khoản (Architecture AD-6, 28/10/2026; PRD cập nhật 09/11/2026) |
 
 ### 11.4 Lộ trình và điều kiện ra mắt
@@ -691,7 +714,7 @@ Các mã trong cột BRD (FR-xx, BR-xx, R-xx) là mã của BRD, không phải m
 
 ## 14. Danh mục giả định
 
-- §3: Người mua, thành viên BTC và CTV dùng chung một loại Tài khoản Tickee.
+- §3: Người mua, Owner và Thành viên Sự kiện dùng chung một loại Tài khoản Tickee.
 - §3: Danh sách trạng thái Đơn, Vé và Sự kiện do PM đề xuất.
 - FR-1: OTP hiệu lực 5 phút, tối đa 5 lần nhập sai. 2FA (TOTP) tự bật cho mọi tài khoản, không bắt buộc với Owner. SSO Tingee để sau MVP.
 - FR-3, FR-38: Thu đồng ý NĐ 13 một lần khi tạo Tài khoản Tickee, kèm thông báo chia sẻ dữ liệu ở Checkout. Có xóa Tài khoản Tickee và rút lại đồng ý.
@@ -703,7 +726,6 @@ Các mã trong cột BRD (FR-xx, BR-xx, R-xx) là mã của BRD, không phải m
 - FR-20: Bắt đầu Đối soát bù sau 2 phút.
 - FR-22: Không có chuyển nhượng Vé sang Tài khoản Tickee khác.
 - FR-24: "Vé bị xóa" nghĩa là ẩn khỏi Người mua và vô hiệu Mã QR vé, BTC vẫn giữ dữ liệu.
-- FR-26: Link mời dùng chung hay riêng cho từng CTV do UX/Architecture quyết.
 - FR-31: Dashboard xem theo từng Sự kiện.
 - FR-32: Cách xử lý khi BTC sửa Sheet. Đã chốt 28/11/2026, xem FR-32 và Câu hỏi mở #6.
 - FR-34: Nút mua Token mở portal Tingee của BTC; Tickee không bán Token.

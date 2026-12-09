@@ -2,7 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 
 import { expect, test, waitForHydration } from './fixtures';
 import { me, mockIdentityApi } from './identity-mock';
-import { mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
+import { memberships, mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
 
 /*
  * Nút chuyển giao diện sáng/tối ở header (spec-theme-toggle, quyết định 02/11/2026). Hệ thống giả lập bằng
@@ -288,10 +288,7 @@ for (const { name, path, signedIn, before } of PAGES_WITH_HEADER) {
       await mockIdentityApi(page, { 'GET /identity/me': () => me('2026-10-29T01:02:03.000Z') });
       await mockOrganizerApi(page, {
         [`GET /orgs/${ORG_ID}`]: () => organization(),
-        'GET /me/memberships': () => ({
-          status: 200,
-          body: [{ organizationId: ORG_ID, name: 'CLB Cờ Vua Quận 3', role: 'owner' }],
-        }),
+        'GET /me/memberships': () => memberships([{ organizationId: ORG_ID, name: 'CLB Cờ Vua Quận 3', role: 'owner' }]),
       });
     }
     await page.emulateMedia({ colorScheme: 'light' });

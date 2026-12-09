@@ -1,7 +1,14 @@
 'use client';
 
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { checkerInviteUrl, checkinScanPath, ErrorCode, type EventDetail } from '@tickee/contracts';
+import {
+  checkerInviteUrl,
+  checkinProgressSourceOf,
+  checkinScanPath,
+  ErrorCode,
+  eventPermissionsSignature,
+  type EventDetail,
+} from '@tickee/contracts';
 import { Copy, ScanLine } from 'lucide-react';
 import Link from 'next/link';
 import { useId, useState } from 'react';
@@ -27,15 +34,16 @@ import { checkerInviteView, NO_CHECKER_INVITE, REPLACE_INVITE_CONSEQUENCES } fro
 import { copyWithToast } from '@/lib/clipboard';
 import { eventQueryKey, eventsQueryKey } from '@/lib/event/api';
 
+import type { EventAccess } from '../event-gate';
 import { EVENT_STATUS_STALE_MESSAGE, isEventEnded } from '../event-status';
 import { useOrigin } from '../public-event-link';
 import { ActionWithReason } from './action-with-reason';
 import { CheckerList } from './checker-list';
-import { CheckinProgress } from './checkin-progress';
+import { CheckinOverviewProgress, CheckinProgress } from './checkin-progress';
 
 /*
  * Tab Check-in của Sự kiện (Story 5.1, FR-26, UX-DR39): khối `checkin-progress` (Story 5.7, FR-30: số đã check-in tổng và
- * theo Hạng vé, realtime, `checkin-progress.tsx`), thẻ "Màn quét" (Story 5.2: lối vào Màn quét của Owner/Admin, không
+ * theo Hạng vé, realtime, `checkin-progress.tsx`), thẻ "Màn quét" (Story 5.2: lối vào Màn quét của Owner, không
  * cần lời mời, FR-29), khối "Link mời CTV" và khối "CTV soát vé" (Story 5.6, `checker-list.tsx`). Một link chung cho
  * mỗi Sự kiện: trạng thái "Còn hạn"/"Đã hết hạn" kèm thời điểm hết hạn (giờ Việt Nam), "Sao chép link" (toast "Đã sao
  * chép") và "Tạo link mới".
@@ -234,11 +242,11 @@ function CheckerInviteBlock({ orgId, event }: { orgId: string; event: EventDetai
 }
 
 /**
- * Thẻ "Màn quét" (Story 5.2): Owner/Admin mở Màn quét của Sự kiện đang xem mà không cần lời mời. Link luôn có ở mọi trạng
- * thái Sự kiện; Màn quét tự báo khi Sự kiện không còn quét được (Story 5.3/5.6). Nút phụ: hành động chính của tab là link
- * mời CTV.
+ * Thẻ "Màn quét" (Story 5.2): Owner mở Màn quét của Sự kiện đang xem mà không cần lời mời; Thành viên Sự kiện có quyền
+ * Soát vé cũng thấy thẻ này (Story 10.4). Link luôn có ở mọi trạng thái Sự kiện; Màn quét tự báo khi Sự kiện không còn
+ * quét được (Story 5.3/5.6). Nút phụ: hành động chính của tab là link mời CTV.
  */
-function ScanScreenCard({ eventId }: { eventId: string }) {
+function ScanScreenCard({ eventId, owner }: { eventId: string; owner: boolean }) {
   const titleId = useId();
   return (
     <section
@@ -250,7 +258,9 @@ function ScanScreenCard({ eventId }: { eventId: string }) {
         Màn quét
       </h2>
       <p className="text-meta text-muted-foreground">
-        Quét Mã QR vé của khách tại cổng. Owner và Admin mở được Màn quét mà không cần link mời.
+        {owner
+          ? 'Quét Mã QR vé của khách tại cổng. Owner mở được Màn quét mà không cần link mời.'
+          : 'Quét Mã QR vé của khách tại cổng.'}
       </p>
       <Button asChild variant="secondary" className="self-start">
         <Link href={checkinScanPath(eventId)}>
@@ -264,15 +274,30 @@ function ScanScreenCard({ eventId }: { eventId: string }) {
 
 /**
  * Tab "Check-in": số đã check-in (Story 5.7), thẻ "Màn quét" (Story 5.2), khối link mời CTV (Story 5.1), rồi danh sách
- * CTV (Story 5.6).
+ * CTV (Story 5.6). Khối theo quyền (Story 10.4, `eventViewOf`): tiến độ cho người có Xem Đơn hoặc Soát vé (nguồn số liệu
+ * theo `checkinProgressSourceOf`: route check-in khi dùng được quyền Soát vé, không thì `GET …/overview`); thẻ "Màn quét"
+ * cho người có Soát vé; link mời và danh sách CTV cho người có Quản lý CTV.
  */
-export function CheckinTab({ orgId, event }: { orgId: string; event: EventDetail }) {
+export function CheckinTab({ orgId, event, access }: { orgId: string; event: EventDetail; access: EventAccess }) {
+  const { view, viewer } = access;
+  // Quyền Soát vé của người không phải Owner hết khi Sự kiện kết thúc hoặc bị hủy (AD-14): route check-in trả 403.
+  const scanClosed = event.status === 'cancelled' || isEventEnded(event);
+  const progress = view.blocks['checkin-progress'] ? checkinProgressSourceOf(viewer, scanClosed) : null;
   return (
     <div className="flex min-w-0 flex-col gap-section" data-slot="checkin-tab">
-      <CheckinProgress eventId={event.id} />
-      <ScanScreenCard eventId={event.id} />
-      <CheckerInviteBlock orgId={orgId} event={event} />
-      <CheckerList orgId={orgId} event={event} />
+      {progress === 'checkin' ? (
+        <CheckinProgress eventId={event.id} />
+      ) : progress === 'overview' ? (
+        // `key` theo tập quyền: khối này mở stream Tổng quan (quyền chụp lúc mở), quyền đổi thì mở lại.
+        <CheckinOverviewProgress key={eventPermissionsSignature(viewer)} orgId={orgId} eventId={event.id} />
+      ) : null}
+      {view.blocks.scan ? <ScanScreenCard eventId={event.id} owner={viewer === 'owner'} /> : null}
+      {view.blocks['checker-manage'] ? (
+        <>
+          <CheckerInviteBlock orgId={orgId} event={event} />
+          <CheckerList orgId={orgId} event={event} owner={viewer === 'owner'} />
+        </>
+      ) : null}
     </div>
   );
 }

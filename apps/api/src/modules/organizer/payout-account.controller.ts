@@ -20,7 +20,7 @@ import { PayoutAccountService } from './payout-account.service.js';
 
 /**
  * Tài khoản nhận tiền của một BTC (Story 2.6): kết nối key Tingee, thêm, hủy liên kết và đặt mặc định tài khoản. Chỉ
- * Owner (`payout_account.manage`): Admin nhận `FORBIDDEN_ROLE`. Hủy liên kết, đặt mặc định (Story 2.13-a) và ba bước
+ * Owner (`payout_account.manage`): Thành viên Sự kiện nhận `FORBIDDEN_ROLE`. Hủy liên kết, đặt mặc định (Story 2.13-a) và ba bước
  * đổi key Tingee (Story 2.13-b) còn cần lần xác nhận lại trong header `REAUTH_HEADER` (kiểm sau quyền, thiếu →
  * `REAUTH_REQUIRED`). Mọi route mang `@RequirePermission` nên tự rơi vào bộ test cách ly.
  */

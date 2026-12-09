@@ -5,7 +5,7 @@ import {
   CreatedCheckerInvite,
   ErrorResponse,
   EventDetail,
-  Role,
+  Permission,
   toEventIso,
 } from '@tickee/contracts';
 import { sql } from 'drizzle-orm';
@@ -14,9 +14,11 @@ import { Database } from '../../src/platform/db/index.js';
 import { migrationDatabaseUrl } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { createOrg } from '../organizer/org-fixtures.js';
+import { addEventMember, revokeEventMember, SCANNER, signUpEventMember } from '../support/event-members.js';
 
 /*
- * Story 5.1: link mời CTV chung của Sự kiện trên Postgres thật. Mỗi test dùng một BTC mới (Owner chung, Admin chung).
+ * Story 5.1: link mời CTV chung của Sự kiện trên Postgres thật. Mỗi test dùng một BTC mới (Owner chung); `manager` là
+ * Thành viên Sự kiện chỉ có `checkers.manage` ở từng Sự kiện test tạo (Story 10.1, chèn bằng `addEventMember`).
  * Trạng thái Sự kiện và mốc kết thúc đặt thẳng bằng SQL (role `tickee_app`); hạn lưu của link (`expires_at`, cột khóa
  * với `tickee_app`) đổi bằng role migrator.
  */
@@ -26,7 +28,7 @@ const DAY_MS = 86_400_000;
 let h: Harness;
 let migrator: Database;
 let owner: Awaited<ReturnType<typeof signUp>>;
-let admin: Awaited<ReturnType<typeof signUp>>;
+let manager: Awaited<ReturnType<typeof signUp>>;
 let ownerB: Awaited<ReturnType<typeof signUp>>;
 let orgId: string;
 let orgB: string;
@@ -42,16 +44,13 @@ beforeAll(async () => {
   h = await createHarness();
   migrator = new Database({ connectionString: migrationDatabaseUrl(), max: 1 });
   owner = await signUp(h);
-  admin = await signUp(h);
+  manager = await signUp(h);
   ownerB = await signUp(h);
   orgB = (await createOrg(h, ownerB, { name: 'BTC B' })).id;
 });
 beforeEach(async () => {
   orgId = (await createOrg(h, owner, { name: 'CLB Chạy Bộ' }))
     .id as string;
-  await h.db.orm.execute(
-    sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,
-  );
 });
 afterAll(async () => {
   await migrator.close();
@@ -60,16 +59,19 @@ afterAll(async () => {
 
 const eventsPath = (org = orgId) => `/v1/orgs/${org}/events`;
 const invitePath = (eventId: string, org = orgId) => `${eventsPath(org)}/${eventId}/checker-invite`;
-const create = (eventId: string, cookie = admin.cookie, org = orgId) =>
+const create = (eventId: string, cookie = manager.cookie, org = orgId) =>
   h.http.post(invitePath(eventId, org)).set('cookie', cookie);
-const read = (eventId: string, cookie = admin.cookie, org = orgId) =>
+const read = (eventId: string, cookie = manager.cookie, org = orgId) =>
   h.http.get(invitePath(eventId, org)).set('cookie', cookie);
 
 const errorOf = (body: unknown) => ErrorResponse.parse(body).error;
 const sha256 = (token: string) => createHash('sha256').update(token, 'utf8').digest('hex');
 
+/** Sự kiện nháp mới; `manager` là thành viên chỉ có `checkers.manage` của Sự kiện này. */
 async function newEvent(): Promise<EventDetail> {
-  return EventDetail.parse((await h.http.post(eventsPath()).set('cookie', owner.cookie).send(draft).expect(201)).body);
+  const event = EventDetail.parse((await h.http.post(eventsPath()).set('cookie', owner.cookie).send(draft).expect(201)).body);
+  await addEventMember(h, { eventId: event.id, userId: manager.userId, permissions: [Permission.CHECKERS_MANAGE] });
+  return event;
 }
 
 /** Sự kiện miễn phí đã mở bán; `started` thì dời `starts_at` về trước bây giờ (Kết thúc được). */
@@ -85,13 +87,13 @@ async function publishedEvent(started = false): Promise<EventDetail> {
   return event;
 }
 
-async function created(eventId: string, cookie = admin.cookie): Promise<CreatedCheckerInvite> {
+async function created(eventId: string, cookie = manager.cookie): Promise<CreatedCheckerInvite> {
   const res = await create(eventId, cookie).expect(201);
   expect(res.headers['cache-control']).toBe('no-store');
   return CreatedCheckerInvite.parse(res.body);
 }
 
-async function latest(eventId: string, cookie = admin.cookie): Promise<CheckerInviteResponse> {
+async function latest(eventId: string, cookie = manager.cookie): Promise<CheckerInviteResponse> {
   const res = await read(eventId, cookie).expect(200);
   expect(res.headers['cache-control']).toBe('no-store');
   return CheckerInviteResponse.parse(res.body);
@@ -169,7 +171,7 @@ describe('POST …/checker-invite (Tạo link mới)', () => {
       expect(trail).toEqual([
         expect.objectContaining({
           action: 'checker_invite.created',
-          actor_user_id: admin.userId,
+          actor_user_id: manager.userId,
           organization_id: orgId,
           target_type: 'checker_invite',
           target_id: invite.id,
@@ -207,7 +209,7 @@ describe('POST …/checker-invite (Tạo link mới)', () => {
       expect.objectContaining({ id: second.invite.id, token_hash: sha256(second.token), revoked: false }),
     ]);
     expect((await audits(event.id)).map((a) => [a.action, a.target_id, a.actor_user_id])).toEqual([
-      ['checker_invite.created', first.invite.id, admin.userId],
+      ['checker_invite.created', first.invite.id, manager.userId],
       ['checker_invite.revoked', first.invite.id, owner.userId],
       ['checker_invite.created', second.invite.id, owner.userId],
     ]);
@@ -327,24 +329,64 @@ describe('POST …/checker-invite (Tạo link mới)', () => {
 });
 
 describe('cách ly và quyền', () => {
-  it('Sự kiện của BTC khác qua BTC của mình → 404 EVENT_NOT_FOUND (kể cả Sự kiện nháp: kiểm Sự kiện trước trạng thái)', async () => {
+  it('Sự kiện của BTC khác qua BTC của mình → 403 NOT_A_MEMBER (kể cả Sự kiện nháp: guard kiểm Sự kiện trước trạng thái)', async () => {
     const event = await newEvent();
     // Gọi tuần tự (supertest mở server khi gửi, không tạo trước cả hai request).
-    for (const call of [() => read(event.id, ownerB.cookie, orgB), () => create(event.id, ownerB.cookie, orgB)]) {
-      const res = await call().expect(404);
-      expect(errorOf(res.body).code).toBe('EVENT_NOT_FOUND');
+    for (const call of [
+      () => read(event.id, ownerB.cookie, orgB),
+      () => create(event.id, ownerB.cookie, orgB),
+      // Thành viên của đúng Sự kiện nhưng sai BTC trên đường dẫn.
+      () => read(event.id, manager.cookie, orgB),
+      () => create(event.id, manager.cookie, orgB),
+    ]) {
+      const res = await call().expect(403);
+      expect(errorOf(res.body).code).toBe('NOT_A_MEMBER');
     }
     expect(await rows(event.id)).toEqual([]);
   });
 
-  it('id lạ hoặc sai dạng → 404 EVENT_NOT_FOUND', async () => {
+  it('id lạ hoặc sai dạng → 403 NOT_A_MEMBER (Owner và Thành viên như nhau)', async () => {
+    await newEvent();
     for (const id of ['019a3b2c-0712-7abc-8def-0123456789ab', 'khong-phai-uuid']) {
-      expect(errorOf((await read(id).expect(404)).body).code).toBe('EVENT_NOT_FOUND');
-      expect(errorOf((await create(id).expect(404)).body).code).toBe('EVENT_NOT_FOUND');
+      for (const cookie of [owner.cookie, manager.cookie]) {
+        expect(errorOf((await read(id, cookie).expect(403)).body).code).toBe('NOT_A_MEMBER');
+        expect(errorOf((await create(id, cookie).expect(403)).body).code).toBe('NOT_A_MEMBER');
+      }
     }
   });
 
-  it('không phải thành viên BTC → 403 NOT_A_MEMBER, không lộ dữ liệu', async () => {
+  it('Thành viên chỉ có checkers.manage của Sự kiện A: không đụng được link của Sự kiện B cùng BTC → 403 NOT_A_MEMBER', async () => {
+    const eventA = await publishedEvent();
+    const only = await signUpEventMember(h, eventA.id, [Permission.CHECKERS_MANAGE]);
+    const eventB = await publishedEvent();
+    await created(eventA.id, only.cookie);
+    for (const call of [() => read(eventB.id, only.cookie), () => create(eventB.id, only.cookie)]) {
+      expect(errorOf((await call().expect(403)).body).code).toBe('NOT_A_MEMBER');
+    }
+    expect(await rows(eventB.id)).toEqual([]);
+  });
+
+  it('Thành viên thiếu checkers.manage → 403 FORBIDDEN_ROLE (details.permission); dòng revoked → 403 EVENT_ACCESS_REVOKED; không ghi gì', async () => {
+    const event = await publishedEvent();
+    const scanner = await signUpEventMember(h, event.id, SCANNER);
+    const editor = await signUpEventMember(h, event.id, [Permission.EVENT_EDIT, Permission.ORDERS_VIEW]);
+    for (const member of [scanner, editor]) {
+      for (const call of [() => read(event.id, member.cookie), () => create(event.id, member.cookie)]) {
+        expect(errorOf((await call().expect(403)).body)).toMatchObject({
+          code: 'FORBIDDEN_ROLE',
+          details: { permission: 'checkers.manage' },
+        });
+      }
+    }
+    await revokeEventMember(h, { eventId: event.id, userId: manager.userId, revokedBy: owner.userId });
+    for (const call of [() => read(event.id), () => create(event.id)]) {
+      expect(errorOf((await call().expect(403)).body).code).toBe('EVENT_ACCESS_REVOKED');
+    }
+    expect(await rows(event.id)).toEqual([]);
+    expect(await audits(event.id)).toEqual([]);
+  });
+
+  it('không phải thành viên Sự kiện → 403 NOT_A_MEMBER, không lộ dữ liệu', async () => {
     const event = await publishedEvent();
     await created(event.id);
     for (const call of [() => read(event.id, ownerB.cookie), () => create(event.id, ownerB.cookie)]) {

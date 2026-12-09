@@ -12,8 +12,10 @@ type RemovedFromOrganizationDialogProps = {
 };
 
 /**
- * `Dialog` khi bị xóa khỏi BTC giữa phiên (UX: "Bạn không còn là thành viên của {BTC}."). Không đóng được bằng Esc,
- * lớp phủ hay nút đóng: mọi thao tác trên BTC này đều đã bị api chặn, lối ra duy nhất là "Đồng ý".
+ * `Dialog` của Owner cũ khi BTC đã có Owner mới giữa phiên (Story 10.5-a, UX: "{BTC} đã có Owner mới. Bạn không còn quyền
+ * ở BTC này."). Từ Story 10.1 không còn ai bị "xóa khỏi BTC": Owner chỉ mất BTC khi người được mời nhận quyền Owner.
+ * Không đóng được bằng Esc, lớp phủ hay nút đóng: mọi thao tác trên BTC này đều đã bị api chặn, lối ra duy nhất là
+ * "Đồng ý".
  */
 export function RemovedFromOrganizationDialog({
   open,
@@ -25,13 +27,14 @@ export function RemovedFromOrganizationDialog({
     <Dialog open={open}>
       <DialogContent
         showCloseButton={false}
+        data-slot="removed-from-organization-dialog"
         onEscapeKeyDown={(event) => event.preventDefault()}
         onPointerDownOutside={(event) => event.preventDefault()}
         onInteractOutside={(event) => event.preventDefault()}
       >
         <DialogHeader className="pr-0">
-          <DialogTitle className="break-words">Bạn không còn là thành viên của {organizationName}.</DialogTitle>
-          <DialogDescription>Owner của BTC đã xóa bạn. Bạn không xem hay thao tác được trên BTC này nữa.</DialogDescription>
+          <DialogTitle className="break-words">{organizationName} đã có Owner mới.</DialogTitle>
+          <DialogDescription>Bạn không còn quyền ở BTC này.</DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button type="button" className="w-full" loading={leaving} onClick={onConfirm}>

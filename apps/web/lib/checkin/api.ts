@@ -111,15 +111,17 @@ export const previewCheckerInvite = (token: string, signal?: AbortSignal) =>
   apiRequest(CHECKER_INVITE_PREVIEW_API_PATH, { schema: CheckerInvitePreview, init: tokenBody(token, signal) });
 
 /**
- * `POST /v1/checkin/invites/accept` (cần đăng nhập): `{ eventId }` của Màn quét. Link hỏng → `404
- * CHECKER_INVITE_INVALID`; đã bị thu hồi → `403 CHECKER_REVOKED`.
+ * `POST /v1/checkin/invites/accept` (cần đăng nhập): `{ eventId, canScan }`. `canScan`: người nhận là Owner hoặc có
+ * quyền Soát vé ở Sự kiện (chỉ xét quyền: vẫn `true` khi Sự kiện đã kết thúc hay đã hủy, Màn quét tự báo hết quyền);
+ * `false` khi đã là Thành viên Sự kiện mà không có quyền Soát vé (không vào Màn quét). Link hỏng → `404
+ * CHECKER_INVITE_INVALID`; đã bị thu hồi → `403 EVENT_ACCESS_REVOKED`.
  */
 export const acceptCheckerInvite = (token: string) =>
   apiRequest(CHECKER_INVITE_ACCEPT_API_PATH, { schema: AcceptedCheckerInvite, init: tokenBody(token) });
 
 /**
  * `GET /v1/checkin/events/:eventId` (`checkin.scan`): Sự kiện của Màn quét. Không có quyền → `403 NOT_A_MEMBER`; CTV bị
- * thu hồi → `403 CHECKER_REVOKED`; CTV khi Sự kiện đã kết thúc → `403 EVENT_ENDED` (Story 5.6).
+ * thu hồi → `403 EVENT_ACCESS_REVOKED`; CTV khi Sự kiện đã kết thúc → `403 EVENT_ENDED` (Story 5.6).
  */
 export const fetchCheckinEvent = (eventId: string, signal?: AbortSignal) =>
   apiRequest(checkinEventApiPath(eventId), { schema: CheckinEvent, init: { signal } });
@@ -160,7 +162,7 @@ async function withScanTimeout<T>(
 /**
  * `POST /v1/checkin/events/:eventId/scans` (`checkin.scan`, Story 5.3): chuỗi camera vừa đọc (`code`) và `scanId` của
  * lần đọc này → `ScanResult` (xanh / trung tính / đỏ). Không có quyền → `403 NOT_A_MEMBER`; CTV bị thu hồi → `403
- * CHECKER_REVOKED`; CTV `active` khi Sự kiện đã kết thúc → `403 EVENT_ENDED` (Story 5.6). `code` chỉ đi trong body,
+ * EVENT_ACCESS_REVOKED`; CTV `active` khi Sự kiện đã kết thúc → `403 EVENT_ENDED` (Story 5.6). `code` chỉ đi trong body,
  * không bao giờ trong đường dẫn, query hay log. Mỗi lần gọi có hạn `SCAN_TIMEOUT_MS` (Story 5.4, `withScanTimeout`), để
  * nơi gọi gửi lại cùng `scanId`.
  */
@@ -192,7 +194,7 @@ const lookupValue = (query: LookupQuery): string => (query.kind === 'email' ? qu
 /**
  * `POST /v1/checkin/events/:eventId/lookups` (`checkin.lookup`): Vé hợp lệ của Sự kiện có SĐT/email Người mua khớp đầy
  * đủ. Giá trị tra chỉ đi trong body, không bao giờ trên URL. Vượt giới hạn → `429 CHECKIN_LOOKUP_RATE_LIMITED`
- * (`details.retryAfterSeconds`); không có quyền → `403 NOT_A_MEMBER` / `CHECKER_REVOKED`; CTV `active` khi Sự kiện đã
+ * (`details.retryAfterSeconds`); không có quyền → `403 NOT_A_MEMBER` / `EVENT_ACCESS_REVOKED`; CTV `active` khi Sự kiện đã
  * kết thúc → `403 EVENT_ENDED` (Story 5.6). Hạn `SCAN_TIMEOUT_MS` như khi quét: quá hạn là lỗi mạng (dải lỗi kèm "Thử
  * lại").
  */
@@ -211,7 +213,7 @@ export const lookupCheckinTickets = (eventId: string, query: LookupQuery, signal
 /**
  * `POST /v1/checkin/events/:eventId/tickets/:ticketId/check-in` (`checkin.lookup`) với header `Idempotency-Key`: nơi gọi
  * sinh một khóa mỗi lượt bấm và giữ nguyên khi bấm lại sau lỗi mạng hay 5xx (api phát lại kết quả lần đầu) → `ScanResult`
- * như khi quét. Không có quyền → `403 NOT_A_MEMBER` / `CHECKER_REVOKED`; CTV `active` khi Sự kiện đã kết thúc → `403
+ * như khi quét. Không có quyền → `403 NOT_A_MEMBER` / `EVENT_ACCESS_REVOKED`; CTV `active` khi Sự kiện đã kết thúc → `403
  * EVENT_ENDED` (Story 5.6). Hạn `SCAN_TIMEOUT_MS` như khi quét: quá hạn là lỗi mạng, bấm lại dùng cùng khóa.
  */
 export const checkInManually = (eventId: string, ticketId: string, idempotencyKey: string, signal?: AbortSignal) =>

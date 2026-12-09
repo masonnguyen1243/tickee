@@ -19,7 +19,7 @@ import { REVIEW_TYPE_LABEL, reviewItemTypeSchema } from './payment.js';
  *   không vào); số tiền là khoản tiền của mục (có thể không rõ), thời điểm là lúc tiền về. "Đã hoàn tay": thao tác
  *   `refund` của mục Cần xử lý (`itemId`).
  * Không có id nội bộ của Đơn; dòng phần 2 có id mục (để gọi thao tác Cần xử lý). Quyền: xem và xuất `orders.view`; đánh
- * dấu `review_queue.handle` (Owner, Admin có cả hai).
+ * dấu `review_queue.handle` (Owner có cả hai; Thành viên Sự kiện theo tập quyền).
  */
 
 /** Số Đơn mỗi trang của danh sách hoàn tiền. */
@@ -83,7 +83,7 @@ export const EventRefundSummary = z.object({
 export type EventRefundSummary = z.infer<typeof EventRefundSummary>;
 
 /**
- * `GET /v1/orgs/:orgId/events/:eventId/refunds[?cursor=]` (Owner, Admin: `orders.view`; `no-store`): tóm tắt và một trang
+ * `GET /v1/orgs/:orgId/events/:eventId/refunds[?cursor=]` (Owner, Thành viên Sự kiện có `orders.view`; `no-store`): tóm tắt và một trang
  * tối đa `EVENT_REFUNDS_PAGE_LIMIT` Đơn, mới nhất trước (lúc tạo rồi mã Đơn, giảm dần). `nextCursor`: còn trang sau thì
  * gửi lại ở `cursor` (cùng dạng cursor của tab Đơn), hết thì `null`. Sự kiện lạ → `404 EVENT_NOT_FOUND`; chưa hủy → `409
  * EVENT_NOT_CANCELLED`; cursor hỏng → `400 VALIDATION_FAILED`.
@@ -101,7 +101,7 @@ export type EventRefundListQuery = z.input<typeof EventRefundListQuery>;
 export type EventRefundListValues = z.output<typeof EventRefundListQuery>;
 
 /**
- * `200` của `POST /v1/orgs/:orgId/events/:eventId/orders/:code/refund` (Owner, Admin: `review_queue.handle`; `no-store`):
+ * `200` của `POST /v1/orgs/:orgId/events/:eventId/orders/:code/refund` (Owner, Thành viên Sự kiện có `review_queue.handle`; `no-store`):
  * mã Đơn và trạng thái hiện tại (`refunded`). Gửi lại khi Đơn đã `refunded` (cùng hay khác khóa) cũng `200`, không ghi
  * gì. Thiếu hay sai header `Idempotency-Key` → `400 VALIDATION_FAILED` (trước mọi kiểm khác); Sự kiện lạ → `404
  * EVENT_NOT_FOUND`; chưa hủy → `409 EVENT_NOT_CANCELLED`; Đơn không thuộc Sự kiện/BTC → `404 ORDER_NOT_FOUND`; Đơn không
@@ -124,7 +124,7 @@ export function eventRefundsApiPath(organizationId: string, eventId: string, que
 }
 
 /**
- * `GET /v1/orgs/:orgId/events/:eventId/refunds/export` (Owner, Admin: `orders.view`): file CSV (`text/csv;
+ * `GET /v1/orgs/:orgId/events/:eventId/refunds/export` (Owner, Thành viên Sự kiện có `orders.view`): file CSV (`text/csv;
  * charset=utf-8`, tải về theo `Content-Disposition`) mọi khoản tiền cần hoàn, mỗi khoản một dòng, Đơn mới nhất trước. Sự
  * kiện lạ → `404 EVENT_NOT_FOUND`, chưa hủy → `409 EVENT_NOT_CANCELLED`, cả hai là JSON (trước byte CSV nào).
  */

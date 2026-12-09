@@ -3,7 +3,7 @@ import type { Locator, Page } from '@playwright/test';
 import { checkinEvent, mockCheckinApi } from './checkin-mock';
 import { expect, test } from './fixtures';
 import { apiError, EMAIL, me, mockIdentityApi, signInThroughForm, unauthenticated, USER_ID, type Handler } from './identity-mock';
-import { mockOrganizerApi, organization, ORG_ID, OTHER_ORG_ID, statusNotice } from './organizer-mock';
+import { memberships, mockOrganizerApi, organization, ORG_ID, OTHER_ORG_ID, statusNotice } from './organizer-mock';
 
 /*
  * Khung dashboard `/btc/[orgId]` (Story 2.1 phần B, UX-DR34) với API giả. Project Playwright là điện thoại 375px;
@@ -27,17 +27,15 @@ const OWNER_SIDEBAR: [string, string][] = [
   ['Cài đặt', `${base}/cai-dat`],
 ];
 
-type Role = 'owner' | 'admin';
-
 async function openDashboard(
   page: Page,
-  { role = 'owner' as Role, path = base, orgOverrides = {}, notices = [] as unknown[] } = {},
+  { path = base, orgOverrides = {}, notices = [] as unknown[] } = {},
 ) {
   await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED) });
   const calls = await mockOrganizerApi(page, {
-    [`GET /orgs/${ORG_ID}`]: () => organization({ role, ...orgOverrides }),
+    [`GET /orgs/${ORG_ID}`]: () => organization(orgOverrides),
     [`GET /orgs/${ORG_ID}/notices`]: () => ({ status: 200, body: notices }),
-    [`GET /orgs/${OTHER_ORG_ID}`]: () => organization({ id: OTHER_ORG_ID, name: OTHER_NAME, role: 'admin' }),
+    [`GET /orgs/${OTHER_ORG_ID}`]: () => organization({ id: OTHER_ORG_ID, name: OTHER_NAME }),
     [`GET /orgs/${ORG_ID}/payout-account`]: () => ({
       status: 200,
       body: {
@@ -61,16 +59,13 @@ async function openDashboard(
             joinedAt: '2026-10-29T01:02:03.000Z',
           },
         ],
-        invitations: [],
       },
     }),
-    'GET /me/memberships': () => ({
-      status: 200,
-      body: [
-        { organizationId: ORG_ID, name: ORG_NAME, role },
-        { organizationId: OTHER_ORG_ID, name: OTHER_NAME, role: 'admin' },
-      ],
-    }),
+    'GET /me/memberships': () =>
+      memberships([
+        { organizationId: ORG_ID, name: ORG_NAME, role: 'owner' },
+        { organizationId: OTHER_ORG_ID, name: OTHER_NAME, role: 'owner' },
+      ]),
   });
   await page.goto(path);
   return calls;
@@ -118,21 +113,6 @@ test.describe('desktop ≥ lg', () => {
     await expect(page.getByRole('button', { name: `Tài khoản: ${EMAIL}` })).toBeVisible();
   });
 
-  test('Admin: ẩn Thành viên và Tài khoản nhận tiền (không render)', async ({ page }) => {
-    await openDashboard(page, { role: 'admin' });
-    await expect(sidebarLinks(page)).toHaveCount(5);
-    expect((await names(sidebarLinks(page))).map(([name]) => name)).toEqual([
-      'Tổng quan',
-      'Sự kiện',
-      'Đơn hàng',
-      'Cần xử lý',
-      'Cài đặt',
-    ]);
-    await expect(page.getByRole('link', { name: 'Thành viên' })).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Tài khoản nhận tiền' })).toHaveCount(0);
-    await expect(switcher(sidebar(page))).toContainText('Admin');
-  });
-
   test('đổi BTC: liệt kê memberships (tên, vai), đánh dấu BTC hiện tại; chọn BTC khác → /btc/{B}', async ({ page }) => {
     await openDashboard(page, { path: `${base}/don-hang` });
     await switcher(sidebar(page)).click();
@@ -143,13 +123,13 @@ test.describe('desktop ≥ lg', () => {
     await expect(items.nth(0)).toContainText('Owner');
     await expect(items.nth(0)).toHaveAttribute('aria-current', 'true');
     await expect(items.nth(1)).toContainText(OTHER_NAME);
-    await expect(items.nth(1)).toContainText('Admin');
+    await expect(items.nth(1)).toContainText('Owner');
     await expect(items.nth(1)).not.toHaveAttribute('aria-current', /.*/);
 
     await items.nth(1).click();
     await page.waitForURL(`**/btc/${OTHER_ORG_ID}`);
     await expect(sidebar(page).locator('[data-slot="organization-switcher-name"]')).toHaveText(OTHER_NAME);
-    await expect(switcher(sidebar(page))).toContainText('Admin');
+    await expect(switcher(sidebar(page))).toContainText('Owner');
     await expect(page.getByRole('heading', { name: OTHER_NAME })).toBeVisible();
     await expect(sidebar(page).getByRole('link', { name: 'Sự kiện', exact: true })).toHaveAttribute('aria-current', 'page');
   });
@@ -162,18 +142,16 @@ test.describe('desktop ≥ lg', () => {
 
   const RECONCILE: [string, Handler][] = [
     [
-      'memberships cũ (tên, vai khác)',
-      () => ({
-        status: 200,
-        body: [
+      'memberships cũ (tên khác)',
+      () =>
+        memberships([
           { organizationId: ORG_ID, name: 'Tên cũ', role: 'owner' },
-          { organizationId: OTHER_ORG_ID, name: OTHER_NAME, role: 'admin' },
-        ],
-      }),
+          { organizationId: OTHER_ORG_ID, name: OTHER_NAME, role: 'owner' },
+        ]),
     ],
     [
       'memberships thiếu BTC hiện tại',
-      () => ({ status: 200, body: [{ organizationId: OTHER_ORG_ID, name: OTHER_NAME, role: 'admin' }] }),
+      () => memberships([{ organizationId: OTHER_ORG_ID, name: OTHER_NAME, role: 'owner' }]),
     ],
     ['memberships lỗi 500', () => apiError(500, 'INTERNAL_ERROR')],
   ];
@@ -181,18 +159,18 @@ test.describe('desktop ≥ lg', () => {
     test(`switcher (${label}): BTC hiện tại lấy tên và vai từ GET /orgs/:orgId`, async ({ page }) => {
       await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED) });
       await mockOrganizerApi(page, {
-        [`GET /orgs/${ORG_ID}`]: () => organization({ role: 'admin', name: 'Tên mới từ api' }),
+        [`GET /orgs/${ORG_ID}`]: () => organization({ name: 'Tên mới từ api' }),
         'GET /me/memberships': membershipsHandler,
       });
       await page.goto(base);
       await expect(switcher(sidebar(page))).toContainText('Tên mới từ api');
-      await expect(switcher(sidebar(page))).toContainText('Admin');
+      await expect(switcher(sidebar(page))).toContainText('Owner');
 
       await switcher(sidebar(page)).click();
       const menu = page.getByRole('menu');
       const first = menu.getByRole('menuitem').first();
       await expect(first).toContainText('Tên mới từ api');
-      await expect(first).toContainText('Admin');
+      await expect(first).toContainText('Owner');
       await expect(first).toHaveAttribute('aria-current', 'true');
       await expect(menu.locator('[aria-current]')).toHaveCount(1);
       await expect(menu).not.toContainText('Tên cũ');
@@ -334,13 +312,6 @@ test.describe('điện thoại < md', () => {
     await page.waitForURL(`**${base}`);
     await expect(moreSheet(page)).toBeHidden();
     await expect(more).not.toHaveAttribute('aria-current', /.*/);
-  });
-
-  test('Admin: Sheet "Thêm" ẩn Thành viên và Tài khoản nhận tiền', async ({ page }) => {
-    await openDashboard(page, { role: 'admin' });
-    await tabBar(page).getByRole('button', { name: 'Thêm' }).click();
-    await expect(moreSheet(page).getByRole('link')).toHaveText(['Tổng quan', 'Đơn hàng', 'Cài đặt']);
-    await expect(switcher(moreSheet(page))).toContainText('Admin');
   });
 
   test('mục trong Sheet dẫn tới trang của mục, Sheet đóng, mục có aria-current', async ({ page }) => {
@@ -494,7 +465,7 @@ test.describe('tab "Quét vé": chọn Sự kiện để mở Màn quét', () =>
   async function openScanTab(page: Page, events: unknown[] | (() => { status: number; body?: unknown })) {
     await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED) });
     await mockOrganizerApi(page, {
-      [`GET /orgs/${ORG_ID}`]: () => organization({ role: 'admin' }),
+      [`GET /orgs/${ORG_ID}`]: () => organization(),
       [`GET /orgs/${ORG_ID}/events`]: typeof events === 'function' ? events : () => ({ status: 200, body: events }),
     });
     await page.goto(base);
@@ -566,22 +537,6 @@ test.describe('tab "Quét vé": chọn Sự kiện để mở Màn quét', () =>
   });
 });
 
-const OWNER_ONLY_PAGES: [string, string][] = [
-  ['Thành viên', 'thanh-vien'],
-  ['Tài khoản nhận tiền', 'tai-khoan-nhan-tien'],
-];
-for (const [name, segment] of OWNER_ONLY_PAGES) {
-  test(`Admin mở thẳng URL chỉ Owner (${segment}): empty-state + "Về danh sách Sự kiện"`, async ({ page }) => {
-    await openDashboard(page, { role: 'admin', path: `${base}/${segment}` });
-    await expect(page.getByText('Chỉ Owner xem được mục này.')).toBeVisible();
-    await expect(page.getByText('Sắp có', { exact: true })).toHaveCount(0);
-    await expect(page.getByRole('heading', { name })).toBeVisible();
-    await page.getByRole('link', { name: 'Về danh sách Sự kiện' }).click();
-    await page.waitForURL(`**${base}`);
-    await expect(page.getByText('Chưa có Sự kiện nào.')).toBeVisible();
-  });
-}
-
 test('Owner mở URL chỉ Owner (Tài khoản nhận tiền): trang thật, không bị chặn', async ({ page }) => {
   await openDashboard(page, { path: `${base}/tai-khoan-nhan-tien` });
   await expect(page.getByRole('heading', { name: 'Tài khoản nhận tiền', level: 1 })).toBeVisible();
@@ -597,7 +552,7 @@ test('Owner mở Thành viên từ sidebar: trang Thành viên thật, mục đa
   await sidebar(page).getByRole('link', { name: 'Thành viên', exact: true }).click();
   await page.waitForURL(`**${base}/thanh-vien`);
   await expect(page.getByRole('heading', { name: 'Thành viên', level: 1 })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Mời Admin' })).toBeVisible();
+  await expect(page.getByText('Mời người vào từng Sự kiện ở tab Thành viên của Sự kiện.')).toBeVisible();
   await expect(page.locator('[data-slot="member-row"]').getByText(EMAIL)).toBeVisible();
   await expect(page.getByText('Sắp có', { exact: true })).toHaveCount(0);
   await expect(page.getByText('Chỉ Owner xem được mục này.')).toHaveCount(0);
@@ -698,10 +653,9 @@ test('401 ở trang con → đăng nhập kèm returnTo là trang đang mở (gi
   await page.waitForURL(`**/dang-nhap?returnTo=${encodeURIComponent(`${base}/cai-dat?muc=lien-he#sdt`)}`);
 });
 
-test('320px không cuộn ngang: trang Sự kiện, Sheet "Thêm" + switcher, trang tạm, Tổng quan, Đơn hàng và trang chặn Admin', async ({ page }) => {
+test('320px không cuộn ngang: trang Sự kiện, Sheet "Thêm" + switcher, trang tạm, Tổng quan, Đơn hàng và Thành viên', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await openDashboard(page, {
-    role: 'admin',
     orgOverrides: { name: 'Một tên BTC rất dài để thử xuống dòng trên màn hình hẹp của điện thoại' },
   });
   await expect(page.getByText('Chưa có Sự kiện nào.')).toBeVisible();

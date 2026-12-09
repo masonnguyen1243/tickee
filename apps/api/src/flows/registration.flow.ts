@@ -11,6 +11,7 @@ import { READY_PHONE_KEY, type OrganizerRegistrationPort } from '../modules/orga
 import { uniqueViolation, type Database } from '../platform/db/index.js';
 import { AppError } from '../platform/http/index.js';
 import { acceptCheckerInviteWithin, assertCheckerInviteUsable } from './checker-invite.flow.js';
+import { acceptEventInvitationWithin, invitedEmailOf } from './event-invitation.flow.js';
 
 /** Tên chỉ mục duy nhất một phần của `users.phone` (migration 0051). */
 const USERS_PHONE_KEY = 'users_phone_key';
@@ -23,7 +24,7 @@ export interface RegistrationDeps {
 
 /** Thân `POST /v1/identity/register` sau khi qua schema. */
 export type RegisterInput = z.output<typeof RegisterRequest>;
-/** Thân `POST /v1/identity/register-invited` sau khi qua schema (một trong hai dạng token). */
+/** Thân `POST /v1/identity/register-invited` sau khi qua schema. */
 export type RegisterInvitedInput = z.output<typeof RegisterInvitedRequest>;
 
 export interface RegistrationResult {
@@ -102,12 +103,13 @@ export async function registerOrganizer(
 }
 
 /**
- * Người được mời tạo tài khoản ngay trên trang lời mời (spec 6.4). MỘT transaction gồm tạo tài khoản và nhận lời mời:
- * lời mời sai, hết hạn, đã dùng hay thu hồi thì không tài khoản nào còn lại. Session cấp SAU commit. Không tạo BTC, không
- * gọi nhà cung cấp thanh toán.
- * - Admin (`invitationToken`): email lấy từ dòng lời mời, không bao giờ từ body. Email đó đã thuộc tài khoản đăng nhập được
- *   hay tài khoản cũ không mật khẩu → `EMAIL_IN_USE`; thuộc dòng người mua → dùng lại dòng (`createAccount`).
- * - CTV (`checkerInviteToken`): link kiểm trước khi băm mật khẩu; `email` tùy chọn theo luật của đăng ký.
+ * Người mở link mời tạo tài khoản ngay trên trang lời mời (spec 6.4, Story 10.2). MỘT transaction gồm tạo tài khoản và
+ * nhận lời mời: link sai, hết hạn hay bị thu hồi thì không tài khoản nào còn lại. Session cấp SAU commit. Không tạo BTC,
+ * không gọi nhà cung cấp thanh toán. Link kiểm trước khi băm mật khẩu. Hai dạng:
+ * - `checkerInviteToken` (link soát vé chung): `email` tùy chọn theo luật của đăng ký;
+ * - `eventInvitationToken` (lời mời Sự kiện qua email): tài khoản tạo với email CỦA LỜI MỜI (người dùng không nhập), nên
+ *   bước nhận luôn khớp email. Email đó đã có tài khoản → `409 EMAIL_IN_USE` kèm gợi ý (token chứng minh người gọi có
+ *   quyền với email đó, nên gợi ý không lộ thêm gì).
  */
 export async function registerInvited(
   deps: RegistrationDeps,
@@ -117,25 +119,26 @@ export async function registerInvited(
 ): Promise<InvitedRegistrationResult> {
   const created = await withRegisterLimit(deps.identity, ip, () =>
     deps.db.transaction(async (tx): Promise<{ userId: string; response: RegisterInvitedResponse }> => {
-      // Thứ tự khóa CỐ Ý: khóa dòng lời mời (Admin: `invitedEmailOf`) hoặc dòng Sự kiện (CTV: `assertCheckerInviteUsable`)
-      // TRƯỚC, khóa advisory (đếm giới hạn, `createAccount`) SAU. Lời mời Admin của BTC cũng khóa dòng BTC rồi mới tới dòng
-      // lời mời (`MembersService.invite`, `FOR NO KEY UPDATE` để không chặn kiểm khóa ngoại khi chèn `members`): đừng đảo thứ tự.
-      if ('invitationToken' in input) {
-        const email = await deps.organizer.invitedEmailOf(tx, input.invitationToken);
+      // Thứ tự khóa CỐ Ý: khóa dòng Sự kiện (`assertCheckerInviteUsable`, `invitedEmailOf`) TRƯỚC, khóa advisory (đếm giới
+      // hạn, `createAccount`) SAU: đừng đảo thứ tự.
+      const { checkerInviteToken, eventInvitationToken } = input;
+      if (eventInvitationToken !== undefined) {
+        const email = await invitedEmailOf(tx, eventInvitationToken);
         const { userId } = await deps.identity.createAccount(tx, {
           name: input.name,
           phone: input.phone,
           email,
           password: input.password,
           consented: true,
-          // Người gọi đã chứng minh có token lời mời của email này: gợi ý đăng nhập hay quên mật khẩu không lộ thêm gì.
           explainEmailInUse: true,
         });
-        const accepted = await deps.organizer.acceptInvitation(tx, { id: userId, email }, input.invitationToken);
+        const accepted = await acceptEventInvitationWithin(tx, userId, eventInvitationToken);
         await deps.identity.sealNewAccount(tx, userId);
-        return { userId, response: { organizationId: accepted.organizationId } };
+        return { userId, response: { eventId: accepted.eventId, eventInvitation: accepted } };
       }
-      await assertCheckerInviteUsable(tx, input.checkerInviteToken);
+      // Schema bảo đảm có đúng một trong hai token.
+      if (checkerInviteToken === undefined) throw new Error('registerInvited: thiếu token lời mời');
+      await assertCheckerInviteUsable(tx, checkerInviteToken);
       const { userId } = await deps.identity.createAccount(tx, {
         name: input.name,
         phone: input.phone,
@@ -143,7 +146,7 @@ export async function registerInvited(
         password: input.password,
         consented: true,
       });
-      const accepted = await acceptCheckerInviteWithin(tx, userId, input.checkerInviteToken);
+      const accepted = await acceptCheckerInviteWithin(tx, userId, checkerInviteToken);
       await deps.identity.sealNewAccount(tx, userId);
       return { userId, response: { eventId: accepted.eventId } };
     }),

@@ -1,6 +1,6 @@
 'use client';
 
-import { organizationSectionPath, type Organization } from '@tickee/contracts';
+import { organizationSectionPath } from '@tickee/contracts';
 import { Ellipsis, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -8,13 +8,14 @@ import { useState } from 'react';
 
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { navAccessibleName, visibleSections, type NavSectionKey } from '@/lib/organizer/nav';
+import type { OrganizationAccess } from '@/lib/organizer/viewer';
 import { cn } from '@/lib/utils';
 
 import { NavBadge } from './nav-badge';
 import { OrganizationSwitcher, type MembershipsState } from './organization-switcher';
 
 type BottomTabBarProps = {
-  organization: Organization;
+  organization: OrganizationAccess;
   memberships: MembershipsState;
   active: NavSectionKey | null;
   /** Số mục Cần xử lý `open` (badge của tab "Cần xử lý"); chưa tải → không badge. */
@@ -57,8 +58,8 @@ export function BottomTabBar({ organization, memberships, active, reviewCount }:
     setOpenPathname(pathname);
     setMoreOpen(false);
   }
-  const tabs = visibleSections(organization.role, 'tab');
-  const more = visibleSections(organization.role, 'sheet');
+  const tabs = visibleSections(organization, 'tab');
+  const more = visibleSections(organization, 'sheet');
   const activeInMore = more.some((s) => s.key === active);
   const close = () => setMoreOpen(false);
 

@@ -5,8 +5,8 @@ import { DATABASE, type Database } from '../platform/db/index.js';
 import { listCheckers } from './checkers.flow.js';
 
 /**
- * Danh sách CTV của Sự kiện (Story 5.6): Owner và Admin (`checkers.manage`). Sự kiện lạ, sai dạng hoặc của BTC khác →
- * `404 EVENT_NOT_FOUND`. `no-store`: trạng thái CTV đổi bởi "Thu hồi"/"Khôi phục" (route của `checkin`).
+ * Danh sách CTV của Sự kiện (Story 5.6): Owner và Thành viên Sự kiện có `checkers.manage`. `no-store`: trạng thái đổi
+ * bởi "Thu hồi"/"Khôi phục" (route của `event-access`).
  */
 @Controller('orgs/:orgId/events/:eventId/checkers')
 export class CheckersListController {

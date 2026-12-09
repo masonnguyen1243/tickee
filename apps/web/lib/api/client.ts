@@ -1,7 +1,7 @@
 import { ErrorResponse } from '@tickee/contracts';
 import type { z } from 'zod';
 
-import { ApiError, invalidResponseError, serviceUnavailableError } from './errors';
+import { ApiError, errorCodeFor, invalidResponseError, serviceUnavailableError } from './errors';
 
 export type ApiRequestOptions<S extends z.ZodType> = {
   /** Schema Zod từ `@tickee/contracts`: kiểm response và suy kiểu kết quả. */
@@ -54,8 +54,11 @@ async function fetchApi(path: string, init: RequestInit | undefined, headers: He
   }
 }
 
-/** Response lỗi của api (`{ error: { code, message, details } }`) → `ApiError`; thân lạ → lỗi dữ liệu không hợp lệ. */
-async function errorOf(res: Response): Promise<ApiError> {
+/**
+ * Response lỗi của api (`{ error: { code, message, details } }`) → `ApiError`; thân lạ → lỗi dữ liệu không hợp lệ. Mã lỗi
+ * đi qua `errorCodeFor(path, …)` (Sự kiện lạ trong dashboard → `EVENT_NOT_FOUND`).
+ */
+async function errorOf(path: string, res: Response): Promise<ApiError> {
   let body: unknown;
   try {
     body = await readJson(res);
@@ -65,7 +68,7 @@ async function errorOf(res: Response): Promise<ApiError> {
   const parsed = ErrorResponse.safeParse(body);
   if (!parsed.success) return invalidResponseError(res.status);
   const { code, message, details } = parsed.data.error;
-  return new ApiError(code, message, details, res.status);
+  return new ApiError(errorCodeFor(path, code), message, details, res.status);
 }
 
 /**
@@ -86,7 +89,7 @@ export async function performApiRequest<S extends z.ZodType>(
   new Headers(extraHeaders).forEach((value, key) => headers.set(key, value));
 
   const res = await fetchApi(path, init, headers);
-  if (!res.ok) throw await errorOf(res);
+  if (!res.ok) throw await errorOf(path, res);
 
   let body: unknown;
   try {
@@ -113,7 +116,7 @@ export interface ApiDownload {
  */
 export async function apiDownload(path: string, init?: RequestInit): Promise<ApiDownload> {
   const res = await fetchApi(path, init, new Headers(init?.headers));
-  if (!res.ok) throw await errorOf(res);
+  if (!res.ok) throw await errorOf(path, res);
   try {
     return { blob: await res.blob(), headers: res.headers };
   } catch (cause) {

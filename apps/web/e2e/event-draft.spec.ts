@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
 import { apiError, me, mockIdentityApi, type Call, type Handler, type Reply } from './identity-mock';
-import { mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
+import { memberships, mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
 
 /*
  * Sự kiện nháp (Story 2.7): wizard tạo/thiết lập (bước 1 "Thông tin"; bước 2 Hạng vé — xem `ticket-types.spec.ts`;
@@ -105,14 +105,15 @@ async function openApi(
         `GET /orgs/${ORG_ID}/events/${id}`,
         () => {
           const found = events.find((e) => e.id === id);
-          return found ? { status: 200, body: found } : apiError(404, 'EVENT_NOT_FOUND');
+          // Sự kiện lạ: guard của api trả `403 NOT_A_MEMBER` cho mọi route có `:eventId`, kể cả với Owner (Story 10.1).
+          return found ? { status: 200, body: found } : apiError(403, 'NOT_A_MEMBER');
         },
       ],
       [
         `PATCH /orgs/${ORG_ID}/events/${id}`,
         (request: { postDataJSON(): unknown }) => {
           const index = events.findIndex((e) => e.id === id);
-          if (index < 0) return apiError(404, 'EVENT_NOT_FOUND');
+          if (index < 0) return apiError(403, 'NOT_A_MEMBER');
           const body = bodyOf(request.postDataJSON());
           if (!body) return invalid();
           events[index] = { ...events[index]!, ...body };
@@ -122,8 +123,8 @@ async function openApi(
     ]),
   );
   const handlers: Record<string, Handler> = {
-    [`GET /orgs/${ORG_ID}`]: () => organization({ role: 'admin' }),
-    'GET /me/memberships': () => ({ status: 200, body: [{ organizationId: ORG_ID, name: ORG_NAME, role: 'admin' }] }),
+    [`GET /orgs/${ORG_ID}`]: () => organization(),
+    'GET /me/memberships': () => memberships([{ organizationId: ORG_ID, name: ORG_NAME, role: 'owner' }]),
     [`GET /orgs/${ORG_ID}/events`]: () => ({ status: 200, body: [...events].reverse().map(summary) }),
     [`POST /orgs/${ORG_ID}/events`]: (request) => {
       const body = bodyOf(request.postDataJSON());
@@ -347,10 +348,17 @@ test('bấm cả hàng event-card → tab Tổng quan; tab Hạng vé (?tab=); "
   await expect(refundInput(page)).toHaveValue('');
 });
 
-test('Sự kiện không tồn tại hoặc của BTC khác → "Không tìm thấy Sự kiện này." + về danh sách', async ({ page }) => {
-  await openApi(page);
+test('Sự kiện không tồn tại hoặc của BTC khác (api trả 403 NOT_A_MEMBER cho Sự kiện, Story 10.1) → "Không tìm thấy Sự kiện này." + về danh sách, không có Dialog "không còn là thành viên"', async ({
+  page,
+}) => {
+  const calls = await openApi(page);
   await page.goto(`${base}/su-kien/${eventId(5)}`);
   await expect(page.getByText('Không tìm thấy Sự kiện này.')).toBeVisible();
+  await expect(page.getByText('Sự kiện không tồn tại hoặc không thuộc BTC này.')).toBeVisible();
+  expect(calls.some((c) => c.method === 'GET' && c.path === `/orgs/${ORG_ID}/events/${eventId(5)}`)).toBe(true);
+  // `NOT_A_MEMBER` của một Sự kiện không phải "bị xóa khỏi BTC": khung dashboard giữ nguyên, không mở Dialog.
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('[data-slot="bottom-tab-bar"]')).toBeVisible();
   await page.getByRole('link', { name: 'Về danh sách Sự kiện' }).click();
   await page.waitForURL(`**${base}`);
   await expect(page.getByText('Chưa có Sự kiện nào.')).toBeVisible();

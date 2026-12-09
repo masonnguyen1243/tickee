@@ -32,9 +32,10 @@ function ticketIdOf(raw: string): string {
 }
 
 /**
- * Tra tay và check-in tay ở Màn quét (Story 5.5, FR-29): Owner/Admin của BTC sở hữu Sự kiện, hoặc CTV `active` của đúng
- * Sự kiện (`PermissionGuard`, nhánh Sự kiện, `checkin.lookup`). Người khác, CTV của Sự kiện khác, Sự kiện lạ → `403
- * NOT_A_MEMBER`; CTV bị thu hồi → `403 CHECKER_REVOKED`; CTV `active` khi Sự kiện đã kết thúc → `403 EVENT_ENDED`
+ * Tra tay và check-in tay ở Màn quét (Story 5.5, FR-29): Owner của BTC sở hữu Sự kiện, hoặc Thành viên Sự kiện
+ * `active` có `checkin.lookup` ở đúng Sự kiện (`PermissionGuard`, nhánh Sự kiện). Người khác, thành viên của Sự kiện khác,
+ * Sự kiện lạ → `403 NOT_A_MEMBER`; thành viên thiếu quyền → `403 FORBIDDEN_ROLE`; dòng bị thu hồi → `403
+ * EVENT_ACCESS_REVOKED`; người không phải Owner khi Sự kiện đã hủy → `403 CHECKIN_EVENT_CANCELLED`, đã kết thúc → `403 EVENT_ENDED`
  * (Story 5.6). `cache-control: no-store` đặt ở đầu handler nên có ở mọi response handler hoặc flow tạo ra, kể cả lỗi
  * chúng ném.
  */

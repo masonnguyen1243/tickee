@@ -9,6 +9,7 @@ import {
   notifiesBuyers,
   PAYMENT_LINK_MINUTES,
   type EventDetail,
+  type EventView,
 } from '@tickee/contracts';
 import Link from 'next/link';
 import { useId, useState, type FormEvent } from 'react';
@@ -16,7 +17,6 @@ import { toast } from 'sonner';
 
 import { ConfirmDialog } from '@/components/tickee/confirm-dialog';
 import { EventImagePicker } from '@/components/tickee/event-image-picker';
-import { useCurrentOrganization } from '@/components/tickee/current-organization';
 import { StatusBanner } from '@/components/tickee/status-banner';
 import { Button } from '@/components/ui/button';
 import { handledElsewhere } from '@/lib/api/handled-elsewhere';
@@ -31,7 +31,7 @@ import {
   unhideEvent,
   updateEvent,
 } from '@/lib/event/api';
-import { EventFreeze, eventFreezeOf, isLockError, lockReasonOf } from '@/lib/event/lock';
+import { EventFreeze, eventFreezeOf, freezeReason, isLockError, lockReasonOf } from '@/lib/event/lock';
 import { useEventImage } from '@/lib/event/use-event-image';
 
 import {
@@ -45,6 +45,7 @@ import {
   type EventInfoValues,
 } from '../event-info-form';
 import { EVENT_STATUS_STALE_MESSAGE, isEventEnded } from '../event-status';
+import { PublishPanel } from '../publish-panel';
 import { ActionWithReason } from './action-with-reason';
 import { CancelEventSection } from './cancel-event-section';
 import { EventPayoutAccount } from './event-payout-account';
@@ -509,24 +510,32 @@ function StatusActions({ orgId, event, titleId }: { orgId: string; event: EventD
 
 /**
  * Tab "Cài đặt": thông tin Sự kiện, trạng thái bán, kết nối Google Sheets (Story 6.4) và khu "Hủy Sự kiện" (Story 7.1,
- * chỉ khi Sự kiện `published`/`hidden`, kể cả đã quá giờ kết thúc).
+ * chỉ khi Sự kiện `published`/`hidden`, kể cả đã quá giờ kết thúc). Khối theo quyền (Story 10.4, `view.blocks` của
+ * `eventViewOf`): thông tin và Google Sheets cho người có Sửa Sự kiện; trạng thái bán (Ẩn, Hiện lại, Kết thúc) và Hủy cho
+ * người có Vòng đời Sự kiện; chọn tài khoản nhận tiền chỉ Owner (người khác chỉ thấy một dòng chỉ đọc khi Sự kiện đã chọn
+ * tài khoản riêng). Sự kiện nháp: người có Vòng đời mà không có Sửa Sự kiện (không vào được trình thiết lập) thấy panel
+ * "Mở bán" (điều kiện + nút) ở đây. Khối thiếu quyền không mount (không gọi API của nó).
  */
-export function EventSettings({ orgId, event }: { orgId: string; event: EventDetail }) {
+export function EventSettings({ orgId, event, view }: { orgId: string; event: EventDetail; view: EventView }) {
   const statusTitleId = useId();
   const cancellable = event.status === 'published' || event.status === 'hidden';
   const freeze = eventFreezeOf(event);
-  const { role } = useCurrentOrganization();
+  const { blocks } = view;
   return (
     <div className="flex min-w-0 flex-col gap-section" data-slot="event-settings">
       {/*
        * `key` theo lý do đóng băng: Sự kiện thành đã hủy hay bị khóa (tải lại sau 409 hoặc tín hiệu cấp BTC), hoặc được mở
        * khóa, thì nạp lại giá trị server vào form (không giữ chỉnh sửa chưa lưu được).
        */}
-      <InfoForm key={freeze ?? 'editable'} orgId={orgId} event={event} />
-      <EventPayoutAccount orgId={orgId} event={event} role={role} />
-      <StatusActions orgId={orgId} event={event} titleId={statusTitleId} />
-      <GoogleSheetsSection orgId={orgId} eventId={event.id} />
-      {cancellable ? (
+      {blocks.info ? <InfoForm key={freeze ?? 'editable'} orgId={orgId} event={event} /> : null}
+      {/* "Mở bán" nằm ở trình thiết lập (cần Sửa Sự kiện); người chỉ có Vòng đời mở bán Sự kiện nháp ngay tại đây. */}
+      {event.status === 'draft' && blocks.publish && !blocks.setup ? (
+        <PublishPanel orgId={orgId} event={event} frozenReason={freeze ? freezeReason(freeze, 'publish') : null} />
+      ) : null}
+      <EventPayoutAccount orgId={orgId} event={event} canManage={blocks.payout} />
+      {blocks.lifecycle ? <StatusActions orgId={orgId} event={event} titleId={statusTitleId} /> : null}
+      {blocks.sheets ? <GoogleSheetsSection orgId={orgId} eventId={event.id} /> : null}
+      {blocks.lifecycle && cancellable ? (
         <CancelEventSection
           orgId={orgId}
           event={event}

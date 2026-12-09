@@ -134,8 +134,9 @@ export const organizations = pgTable(
 );
 
 /**
- * Thành viên BTC (`owner`/`admin`). Unique index một phần chỉ bảo đảm tối đa một Owner mỗi BTC; "đúng một" do luồng
- * tạo BTC (cùng transaction) giữ, DB không chặn BTC không có Owner.
+ * Thành viên cấp BTC: chỉ có Owner (Story 10.1; CHECK `members_role_check` chỉ nhận `owner` từ migration 0059). Unique
+ * index một phần chỉ bảo đảm tối đa một Owner mỗi BTC; "đúng một" do luồng tạo BTC (cùng transaction) giữ, DB không
+ * chặn BTC không có Owner.
  */
 export const members = pgTable(
   'members',
@@ -147,25 +148,26 @@ export const members = pgTable(
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id),
-    role: text('role', { enum: ['owner', 'admin'] }).notNull(),
+    role: text('role', { enum: ['owner'] }).notNull(),
     createdAt: createdAt(),
   },
   (t) => [
     uniqueIndex('members_organization_id_user_id_key').on(t.organizationId, t.userId),
     uniqueIndex('members_one_owner_per_organization_key').on(t.organizationId).where(sql`${t.role} = 'owner'`),
     index('members_user_id_idx').on(t.userId),
-    check('members_role_check', sql`${t.role} IN ('owner', 'admin')`),
+    check('members_role_check', sql`${t.role} = 'owner'`),
   ],
 );
 
 /**
- * Lời mời Admin (Story 2.4). `email` là PII (`PII_COLUMNS.organizer`): log tự che, không bao giờ vào audit.
- * `token_hash` (SHA-256 của token 128 bit) do worker ghi lúc gửi email, nên còn `null` tới khi job chạy; token thô chỉ
- * nằm trong email. Mỗi BTC có tối đa một lời mời còn treo (chưa nhận, chưa thu hồi) cho mỗi email; lời mời quá hạn vẫn
- * tính là còn treo tới khi bị thu hồi hoặc mời lại.
+ * Lời mời chuyển quyền Owner theo email người nhận (Story 10.5-a, AD-26). `email` là PII: không vào audit hay log.
+ * `token_hash` (SHA-256 của token 128 bit) do worker ghi lúc gửi email, nên còn `null` tới khi job chạy; token thô chỉ nằm
+ * trong email. Mỗi BTC có tối đa một lời mời đang chờ (chưa nhận, chưa thu hồi); lời mời quá hạn vẫn tính là đang chờ
+ * tới khi bị thu hồi hoặc mời lại. Chỉ `token_hash`, `email_sent_at`, `accepted_at`, `accepted_by`, `revoked_at` được
+ * UPDATE (`UPDATE_PROTECTED_COLUMNS`). `invited_by`, `accepted_by` không có FK (như `event_invitations`).
  */
-export const organizationInvitations = pgTable(
-  'organization_invitations',
+export const ownershipTransfers = pgTable(
+  'ownership_transfers',
   {
     id: id(),
     organizationId: uuid('organization_id')
@@ -177,22 +179,23 @@ export const organizationInvitations = pgTable(
     expiresAt: timestamptz('expires_at').notNull(),
     emailSentAt: timestamptz('email_sent_at'),
     acceptedAt: timestamptz('accepted_at'),
-    acceptedBy: uuid('accepted_by').references(() => users.id),
+    acceptedBy: uuid('accepted_by'),
     revokedAt: timestamptz('revoked_at'),
-    invitedBy: uuid('invited_by')
-      .notNull()
-      .references(() => users.id),
+    invitedBy: uuid('invited_by').notNull(),
     createdAt: createdAt(),
   },
   (t) => [
-    uniqueIndex('organization_invitations_pending_email_key')
-      .on(t.organizationId, t.email)
+    uniqueIndex('ownership_transfers_token_hash_key').on(t.tokenHash),
+    uniqueIndex('ownership_transfers_one_pending_per_organization_key')
+      .on(t.organizationId)
       .where(sql`${t.acceptedAt} IS NULL AND ${t.revokedAt} IS NULL`),
-    uniqueIndex('organization_invitations_token_hash_key').on(t.tokenHash),
-    index('organization_invitations_organization_id_created_at_idx').on(t.organizationId, t.createdAt),
+    // Hạn mức 24 giờ đọc theo BTC.
+    index('ownership_transfers_organization_id_created_at_idx').on(t.organizationId, t.createdAt),
+    check('ownership_transfers_token_hash_check', sql`${t.tokenHash} IS NULL OR ${t.tokenHash} ~ '^[0-9a-f]{64}$'`),
+    // Đã nhận thì có người nhận; một lời mời không vừa đã nhận vừa bị thu hồi.
     check(
-      'organization_invitations_accepted_check',
-      sql`(${t.acceptedAt} IS NULL) = (${t.acceptedBy} IS NULL)`,
+      'ownership_transfers_accepted_check',
+      sql`(${t.acceptedAt} IS NULL) = (${t.acceptedBy} IS NULL) AND NOT (${t.acceptedAt} IS NOT NULL AND ${t.revokedAt} IS NOT NULL)`,
     ),
   ],
 );

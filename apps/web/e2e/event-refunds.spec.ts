@@ -15,7 +15,7 @@ import {
   type Reply,
 } from './identity-mock';
 import { fakeEventSource } from './live-mock';
-import { emptyOverview, emptyRefundList, mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
+import { emptyOverview, emptyRefundList, memberships, mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
 
 /*
  * Story 7.2: banner và danh sách hoàn tiền trên Tổng quan Sự kiện đã hủy. API giả bằng `page.route` (`mockOrganizerApi`;
@@ -118,7 +118,7 @@ async function openApi(page: Page, initial: Partial<State> = {}, handlers: Recor
   await mockIdentityApi(page, { 'GET /identity/me': () => (state.signedOut ? unauthenticated() : me(CONSENTED)) });
   const calls = await mockOrganizerApi(page, {
     [`GET /orgs/${ORG_ID}`]: () => organization(),
-    'GET /me/memberships': () => ({ status: 200, body: [{ organizationId: ORG_ID, name: 'CLB Cầu lông', role: 'owner' }] }),
+    'GET /me/memberships': () => memberships([{ organizationId: ORG_ID, name: 'CLB Cầu lông', role: 'owner' }]),
     [`GET ${eventPath}`]: () => ({ status: 200, body: eventOf(state.status) }),
     [`GET ${eventPath}/overview`]: () => ({ status: 200, body: emptyOverview() }),
     [`GET ${refundsPath}`]: () => ({ status: 200, body: state.list }),

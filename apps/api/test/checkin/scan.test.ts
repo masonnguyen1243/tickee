@@ -6,7 +6,7 @@ import {
   CheckinEvent,
   CreatedCheckerInvite,
   ErrorResponse,
-  Role,
+  Permission,
   ScanResult,
   toEventIso,
   type BuyerTicket,
@@ -15,10 +15,11 @@ import { sql } from 'drizzle-orm';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CHECKIN_SCAN_DURATION_METRIC, scanTicket, type SheetRowChanges } from '../../src/flows/index.js';
-import { signTicketQr, TicketQrKeys } from '../../src/modules/ticketing/index.js';
+import { SheetRowChangedQueues, signTicketQr, TicketQrKeys } from '../../src/modules/ticketing/index.js';
 import { TICKET_CANCEL_REASON } from '../../src/modules/ticketing/schema.js';
 import type { EventAccessContext } from '../../src/platform/access/index.js';
 import { DATABASE, type Database } from '../../src/platform/db/index.js';
+import { BOSS } from '../../src/platform/jobs/index.js';
 import { REALTIME_CHANNEL } from '../../src/platform/realtime/index.js';
 import { databaseUrl, TEST_TICKET_QR_KEYS } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
@@ -35,11 +36,12 @@ import {
   type SaleEvent,
   type User,
 } from '../ordering/order-fixtures.js';
+import { addEventMember, MANAGER, revokeEventMember, SCANNER, signUpEventMember } from '../support/event-members.js';
 
 /*
  * Story 5.3-a: `POST /v1/checkin/events/:eventId/scans` (quét Mã QR vé, `ticketing.checkIn`, AD-15/AD-16) và số đếm của
  * `GET /v1/checkin/events/:eventId`, trên Postgres thật. Vé lấy từ Đơn 0đ (`markPaid` nguồn `free`). Sự kiện chính có hai
- * CTV `active`; BTC có Owner và Admin. Trạng thái Vé, Sự kiện, tên tài khoản và mốc check-in đặt bằng SQL (role
+ * CTV `active` và Thành viên Sự kiện `manager` (bộ `manager`, Story 10.1); BTC có Owner. Trạng thái Vé, Sự kiện, tên tài khoản và mốc check-in đặt bằng SQL (role
  * `tickee_app` ghi được các cột này). Tín hiệu realtime đọc bằng kết nối `LISTEN` riêng; span `checkin scan` và histogram
  * thời gian quét đọc bằng tracer/meter provider trong bộ nhớ (đăng ký toàn cục cho file này).
  *
@@ -63,7 +65,7 @@ const spans = new InMemorySpanExporter();
 
 let h: Harness;
 let org: Org;
-let admin: User;
+let manager: User;
 let ctv: User;
 let ctv2: User;
 let main: SaleEvent;
@@ -79,11 +81,9 @@ beforeAll(async () => {
   h = await createHarness({}, { overrides: [rejectingTingee] });
   org = await paidReadyOrg(h, { name: 'CLB Chạy Bộ Quận 1' });
   emails.push(org.owner.email);
-  admin = await user();
-  await h.db.orm.execute(
-    sql`INSERT INTO members (organization_id, user_id, role) VALUES (${org.orgId}, ${admin.userId}, ${Role.ADMIN})`,
-  );
+  manager = await user();
   main = await freeEvent();
+  await addEventMember(h, { eventId: main.event.id, userId: manager.userId, permissions: MANAGER });
   ctv = await checkerOf(main);
   ctv2 = await checkerOf(main);
   listener = new pg.Client({ connectionString: databaseUrl() });
@@ -319,7 +319,7 @@ describe('POST /v1/checkin/events/:eventId/scans', () => {
     expect(second).toEqual({
       outcome: 'already',
       checkedInAt: toEventIso(first.checked_in_at!),
-      checkedBy: { kind: 'role', role: 'checker' },
+      checkedBy: { kind: 'role', role: 'member' },
     });
     expect(await ticketRow(ticket!.id)).toEqual(first);
   });
@@ -337,7 +337,7 @@ describe('POST /v1/checkin/events/:eventId/scans', () => {
     expect(await ticketRow(ticket!.id)).toEqual(row);
   });
 
-  it('checkedBy: có tên (trim) → name; không tên → vai owner/admin trong BTC, hoặc checker; không bao giờ email', async () => {
+  it('checkedBy: có tên (trim) → name; không tên → owner khi là Owner của BTC, còn lại member (kể cả Thành viên manager); không bao giờ email', async () => {
     const named = await checkerOf(main);
     await h.db.orm.execute(sql`UPDATE users SET name = '  Trần Thị Bình  ' WHERE id = ${named.userId}`);
     const blank = await checkerOf(main);
@@ -345,10 +345,10 @@ describe('POST /v1/checkin/events/:eventId/scans', () => {
     const tickets = await issue(main, 5);
     const cases: [User | Org['owner'], unknown][] = [
       [named, { kind: 'name', name: 'Trần Thị Bình' }],
-      [blank, { kind: 'role', role: 'checker' }],
+      [blank, { kind: 'role', role: 'member' }],
       [org.owner, { kind: 'role', role: 'owner' }],
-      [admin, { kind: 'role', role: 'admin' }],
-      [ctv, { kind: 'role', role: 'checker' }],
+      [manager, { kind: 'role', role: 'member' }],
+      [ctv, { kind: 'role', role: 'member' }],
     ];
     for (const [i, [first, checkedBy]] of cases.entries()) {
       const ticket = tickets[i]!;
@@ -361,29 +361,34 @@ describe('POST /v1/checkin/events/:eventId/scans', () => {
     }
   });
 
-  it('checkedBy theo thứ tự: chính mình thắng tên; tên thắng vai trong BTC', async () => {
+  it('checkedBy theo thứ tự: chính mình thắng tên; tên thắng vai owner và vai member', async () => {
     const named = await checkerOf(main);
     await h.db.orm.execute(sql`UPDATE users SET name = 'Lê Văn Cường' WHERE id = ${named.userId}`);
-    const [own, adminFirst] = await issue(main, 2);
+    const [own, ownerFirst, managerFirst] = await issue(main, 3);
     // Người có tên quét lại Vé mình check-in từ 60 giây trước → self, không phải tên của chính mình.
     await scanOk(main.event.id, named, own!.qr);
     await backdateCheckin(own!.id, 60);
     expect(await scanOk(main.event.id, named, own!.qr)).toMatchObject({ outcome: 'already', checkedBy: { kind: 'self' } });
 
-    // Admin có tên (tài khoản Google) → tên, không phải vai admin.
-    await h.db.orm.execute(sql`UPDATE users SET name = ' Phạm Thu Hà ' WHERE id = ${admin.userId}`);
-    try {
-      await scanOk(main.event.id, admin, adminFirst!.qr);
-      expect(await scanOk(main.event.id, ctv2, adminFirst!.qr)).toMatchObject({
-        outcome: 'already',
-        checkedBy: { kind: 'name', name: 'Phạm Thu Hà' },
-      });
-    } finally {
-      await h.db.orm.execute(sql`UPDATE users SET name = '' WHERE id = ${admin.userId}`);
+    // Owner và Thành viên manager có tên (tài khoản Google) → tên, không phải vai owner hay vai member.
+    for (const [scanner, ticket, name] of [
+      [org.owner, ownerFirst!, 'Phạm Thu Hà'],
+      [manager, managerFirst!, 'Đỗ Quang Huy'],
+    ] as const) {
+      await h.db.orm.execute(sql`UPDATE users SET name = ${` ${name} `} WHERE id = ${scanner.userId}`);
+      try {
+        await scanOk(main.event.id, scanner, ticket.qr);
+        expect(await scanOk(main.event.id, ctv2, ticket.qr)).toMatchObject({
+          outcome: 'already',
+          checkedBy: { kind: 'name', name },
+        });
+      } finally {
+        await h.db.orm.execute(sql`UPDATE users SET name = '' WHERE id = ${scanner.userId}`);
+      }
     }
   });
 
-  it('Vé có checked_in_at mà không ghi người quét → already, checkedBy checker', async () => {
+  it('Vé có checked_in_at mà không ghi người quét → already, checkedBy member', async () => {
     const [ticket] = await issue(main);
     await h.db.orm.execute(sql`UPDATE tickets SET checked_in_at = now() - interval '5 minutes' WHERE id = ${ticket!.id}`);
     const row = await ticketRow(ticket!.id);
@@ -391,7 +396,7 @@ describe('POST /v1/checkin/events/:eventId/scans', () => {
     expect(await scanOk(main.event.id, ctv, ticket!.qr)).toEqual({
       outcome: 'already',
       checkedInAt: toEventIso(row.checked_in_at!),
-      checkedBy: { kind: 'role', role: 'checker' },
+      checkedBy: { kind: 'role', role: 'member' },
     });
     expect(await ticketRow(ticket!.id)).toEqual(row);
   });
@@ -440,8 +445,8 @@ describe('POST /v1/checkin/events/:eventId/scans', () => {
       userId: ctv.userId,
       organizationId: org.orgId,
       eventId: main.event.id,
-      role: null,
-      assignedEventIds: [main.event.id],
+      isOwner: false,
+      permissions: SCANNER,
     };
     const otherKey = TicketQrKeys.parse(`v1:${Buffer.alloc(32, 7).toString('base64')}`);
     for (const code of ['khong-phai-ma-qr', signTicketQr(otherKey, ticket!.id)]) {
@@ -547,21 +552,28 @@ describe('POST /v1/checkin/events/:eventId/scans', () => {
       ),
   } satisfies Record<string, (eventId: string) => Promise<unknown>>;
 
+  /** Mã `403` của guard cho người không phải Owner, theo lý do đóng mà flow trả cho Owner. */
+  const GUARD_CLOSED = { EVENT_ENDED: 'EVENT_ENDED', CANCELLED: 'CHECKIN_EVENT_CANCELLED' } as const;
+
   it.each([
     ['time_ended', 'EVENT_ENDED'],
     ['ended_manually', 'EVENT_ENDED'],
     ['cancelled', 'CANCELLED'],
     ['cancelled_and_ended', 'CANCELLED'],
-  ] as const)('Sự kiện đóng (%s) → invalid %s; không ghi gì, không phát tín hiệu', async (state, reason) => {
+  ] as const)('Sự kiện đóng (%s) → Owner nhận invalid %s, Thành viên manager bị guard chặn 403; không ghi gì, không phát tín hiệu', async (state, reason) => {
     const sale = await freeEvent();
+    const member = await signUpEventMember(h, sale.event.id, MANAGER);
+    emails.push(member.email);
     const [fresh, other] = await issue(sale, 2);
     const [foreign] = await issue(main);
     await CLOSE[state](sale.event.id);
-    for (const scanner of [org.owner, admin]) {
-      // Lý do đóng thắng mọi phân loại Vé (kể cả Vé của Sự kiện khác hay chữ ký đúng mà không có Vé).
-      for (const code of [fresh!.qr, other!.qr, foreign!.qr, signTicketQr(qrKeys, randomUUID())]) {
-        expect(await scanOk(sale.event.id, scanner, code)).toEqual(invalid(reason));
-      }
+    // Lý do đóng thắng mọi phân loại Vé (kể cả Vé của Sự kiện khác hay chữ ký đúng mà không có Vé).
+    for (const code of [fresh!.qr, other!.qr, foreign!.qr, signTicketQr(qrKeys, randomUUID())]) {
+      expect(await scanOk(sale.event.id, org.owner, code)).toEqual(invalid(reason));
+      // Người không phải Owner (kể cả bộ `manager`): quyền Soát vé hết theo Sự kiện, guard chặn trước flow (AD-14).
+      const blocked = await scan(sale.event.id, member, code);
+      expect(blocked.status, code).toBe(403);
+      expect(errorOf(blocked.body).code, code).toBe(GUARD_CLOSED[reason]);
     }
     for (const ticket of [fresh!, other!, foreign!]) expect(await ticketRow(ticket.id)).toMatchObject(NOT_CHECKED_IN);
     await sleep(150);
@@ -578,6 +590,8 @@ describe('POST /v1/checkin/events/:eventId/scans', () => {
     'gửi lại cùng scanId sau lần ok rồi Sự kiện đóng (%s) → ok như lần đầu; scanId mới, hay người khác dùng scanId đó → invalid %s; không ghi gì',
     async (state, reason, cancelTicket) => {
       const sale = await freeEvent();
+      const member = await signUpEventMember(h, sale.event.id, MANAGER);
+      emails.push(member.email);
       const [ticket, untouched] = await issue(sale, 2);
       const scanId = randomUUID();
       const first = await scanOk(sale.event.id, org.owner, ticket!.qr, scanId);
@@ -596,7 +610,22 @@ describe('POST /v1/checkin/events/:eventId/scans', () => {
         expect(await scanOk(sale.event.id, org.owner, ticket!.qr, id)).toEqual(first);
       }
       expect(await scanOk(sale.event.id, org.owner, ticket!.qr)).toEqual(invalid(reason));
-      expect(await scanOk(sale.event.id, admin, ticket!.qr, scanId)).toEqual(invalid(reason));
+      // Người khác dùng scanId đó. Qua HTTP, người không phải Owner bị guard chặn (403) trước flow; phát lại theo đúng
+      // người quét nên gọi thẳng flow với ctx của người khác (như sau guard) vẫn ra lý do đóng.
+      const blocked = await scan(sale.event.id, member, ticket!.qr, scanId);
+      expect(blocked.status).toBe(403);
+      expect(errorOf(blocked.body).code).toBe(GUARD_CLOSED[reason]);
+      const otherCtx: EventAccessContext = {
+        userId: member.userId,
+        organizationId: org.orgId,
+        eventId: sale.event.id,
+        isOwner: false,
+        permissions: MANAGER,
+      };
+      const sheets: SheetRowChanges = { boss: h.app.get(BOSS), queues: h.app.get(SheetRowChangedQueues) };
+      expect(
+        await scanTicket(h.app.get<Database>(DATABASE), qrKeys, otherCtx, { code: ticket!.qr, scanId }, sheets),
+      ).toEqual(invalid(reason));
       // scanId của lần ok không mở được Vé khác của Sự kiện đã đóng.
       expect(await scanOk(sale.event.id, org.owner, untouched!.qr, scanId)).toEqual(invalid(reason));
       expect(await ticketRow(ticket!.id)).toEqual(row);
@@ -605,8 +634,8 @@ describe('POST /v1/checkin/events/:eventId/scans', () => {
     },
   );
 
-  // Admin: từ Story 5.6, CTV gửi lại cùng scanId sau khi Sự kiện đóng nhận `403 EVENT_ENDED` từ guard (cái giá đã chấp
-  // nhận ở Design Notes của spec 5.6); `checkers.test.ts` phủ CTV bị `403 EVENT_ENDED` ở cả 4 route CTV.
+  // Owner: từ Story 5.6, người không phải Owner gửi lại cùng scanId sau khi Sự kiện đóng nhận `403 EVENT_ENDED` từ guard
+  // (cái giá đã chấp nhận ở Design Notes của spec 5.6); `checkers.test.ts` phủ `403 EVENT_ENDED` ở cả 4 route CTV.
   it('Sự kiện đóng khi lần đầu còn chạy (UPDATE chưa commit): lần gửi lại cùng scanId chờ lần đầu commit → ok bản chụp của Vé', async () => {
     const sale = await freeEvent();
     const [ticket] = await issue(sale);
@@ -615,14 +644,14 @@ describe('POST /v1/checkin/events/:eventId/scans', () => {
     const [res] = await whileLocked(
       [
         'UPDATE tickets SET checked_in_at = now(), checked_in_by = $2, checkin_scan_id = $3 WHERE id = $1',
-        [ticket!.id, admin.userId, scanId],
+        [ticket!.id, org.owner.userId, scanId],
       ],
       TICKET_REPLAY_READ,
-      () => [CLOSE.time_ended(sale.event.id).then(() => scan(sale.event.id, admin, ticket!.qr, scanId))],
+      () => [CLOSE.time_ended(sale.event.id).then(() => scan(sale.event.id, org.owner, ticket!.qr, scanId))],
     );
     expect(res!.status, res!.text).toBe(200);
     expect(ScanResult.parse(res!.body)).toEqual(okOf(ticket!));
-    expect(await ticketRow(ticket!.id)).toMatchObject({ checked_in_by: admin.userId, checkin_scan_id: scanId });
+    expect(await ticketRow(ticket!.id)).toMatchObject({ checked_in_by: org.owner.userId, checkin_scan_id: scanId });
   });
 
   it('Sự kiện bị khóa hoặc đã Ẩn vẫn check-in được: khóa chỉ chặn bán', async () => {
@@ -639,31 +668,33 @@ describe('POST /v1/checkin/events/:eventId/scans', () => {
     expect(await scanOk(sale.event.id, org.owner, hidden!.qr)).toEqual(okOf(hidden!));
   });
 
-  it('Owner/Admin của BTC sở hữu quét không cần lời mời → như CTV', async () => {
+  it('Owner của BTC sở hữu và Thành viên manager của Sự kiện quét không cần link soát vé → như CTV', async () => {
     const [a, b] = await issue(main, 2);
     expect(await scanOk(main.event.id, org.owner, a!.qr)).toEqual(okOf(a!));
-    expect(await scanOk(main.event.id, admin, b!.qr)).toEqual(okOf(b!));
+    expect(await scanOk(main.event.id, manager, b!.qr)).toEqual(okOf(b!));
     expect((await ticketRow(a!.id)).checked_in_by).toBe(org.owner.userId);
-    expect((await ticketRow(b!.id)).checked_in_by).toBe(admin.userId);
+    expect((await ticketRow(b!.id)).checked_in_by).toBe(manager.userId);
   });
 
-  it('không quyền → 403 (CTV Sự kiện khác, người lạ, Owner BTC khác: NOT_A_MEMBER; CTV bị thu hồi: CHECKER_REVOKED); chưa đăng nhập → 401; không ghi gì', async () => {
+  it('không quyền → 403 (CTV và Thành viên manager của Sự kiện khác, người lạ, Owner BTC khác: NOT_A_MEMBER; CTV bị thu hồi: EVENT_ACCESS_REVOKED; Thành viên thiếu checkin.scan: FORBIDDEN_ROLE); chưa đăng nhập → 401; không ghi gì', async () => {
     const other = await freeEvent();
     const ctvOther = await checkerOf(other);
     const stranger = await user();
     const orgB = await paidReadyOrg(h, { name: 'CLB Bóng Bàn' });
     emails.push(orgB.owner.email);
     const revoked = await checkerOf(main);
-    await h.db.orm.execute(
-      sql`UPDATE checkers SET status = 'revoked', revoked_at = now(), revoked_by = ${org.owner.userId}
-          WHERE event_id = ${main.event.id} AND user_id = ${revoked.userId}`,
-    );
+    await revokeEventMember(h, { eventId: main.event.id, userId: revoked.userId, revokedBy: org.owner.userId });
+    const managerOther = await signUpEventMember(h, other.event.id, MANAGER);
+    const viewer = await signUpEventMember(h, main.event.id, [Permission.ORDERS_VIEW, Permission.CHECKERS_MANAGE]);
+    emails.push(managerOther.email, viewer.email);
     const [ticket] = await issue(main);
     const cases: [User | Org['owner'], string][] = [
       [ctvOther, 'NOT_A_MEMBER'],
+      [managerOther, 'NOT_A_MEMBER'],
       [stranger, 'NOT_A_MEMBER'],
       [orgB.owner, 'NOT_A_MEMBER'],
-      [revoked, 'CHECKER_REVOKED'],
+      [revoked, 'EVENT_ACCESS_REVOKED'],
+      [viewer, 'FORBIDDEN_ROLE'],
     ];
     for (const [caller, code] of cases) {
       const res = await scan(main.event.id, caller, ticket!.qr);
@@ -704,7 +735,7 @@ describe('quét song song cùng một Vé (FR-28, AD-15): các request cùng ch�
   it('8 người, 8 scanId → đúng 1 ok, 7 already kèm checkedInAt của lượt đầu; dòng Vé giữ người và scanId của người thắng; đúng 1 tín hiệu; quét thêm không đổi checked_in_at', async () => {
     const more: User[] = [];
     for (let i = 0; i < 4; i++) more.push(await checkerOf(main));
-    const scanners: (User | Org['owner'])[] = [ctv, ctv2, org.owner, admin, ...more];
+    const scanners: (User | Org['owner'])[] = [ctv, ctv2, org.owner, manager, ...more];
     expect(scanners).toHaveLength(8);
     const [ticket] = await issue(main);
     const scanIds = scanners.map(() => randomUUID());

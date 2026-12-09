@@ -1,20 +1,11 @@
-import { Body, Controller, Delete, Get, Headers, HttpCode, Inject, Param, Post, Req } from '@nestjs/common';
-import {
-  InviteAdminRequest,
-  Permission,
-  REAUTH_HEADER,
-  type MemberList,
-  type OrganizationInvitation,
-} from '@tickee/contracts';
+import { Controller, Get, Inject } from '@nestjs/common';
+import { Permission, type MemberList } from '@tickee/contracts';
 import { Access, RequirePermission, type AccessContext } from '../../platform/access/index.js';
-import { parseRequest } from '../../platform/http/index.js';
-import { reauthProof, type SessionRequest } from '../identity/index.js';
 import { MembersService } from './members.service.js';
 
 /**
- * Thành viên và lời mời Admin của một BTC (Story 2.4). Chỉ Owner (`members.manage`): Admin nhận `FORBIDDEN_ROLE`.
- * Mọi route mang `@RequirePermission` nên tự rơi vào bộ test cách ly. Xóa Admin (`DELETE …/members/:memberId`) ở
- * `flows/member-removal.controller.ts` (Story 6.6): cùng transaction còn thu hồi CTV và kết nối Google Sheets người đó cấp.
+ * Thành viên cấp BTC (Story 2.4; từ Story 10.1 cấp BTC chỉ có Owner). Chỉ Owner
+ * (`members.manage`): Thành viên Sự kiện nhận `FORBIDDEN_ROLE`. Mang `@RequirePermission` nên tự rơi vào bộ test cách ly.
  */
 @Controller('orgs/:orgId')
 export class MembersController {
@@ -24,37 +15,5 @@ export class MembersController {
   @RequirePermission(Permission.MEMBERS_MANAGE)
   list(@Access() ctx: AccessContext): Promise<MemberList> {
     return this.members.list(ctx);
-  }
-
-  /** Mời một email làm Admin; email gửi qua job (worker). */
-  @Post('invitations')
-  @HttpCode(201)
-  @RequirePermission(Permission.MEMBERS_MANAGE)
-  invite(@Access() ctx: AccessContext, @Body() body: unknown): Promise<OrganizationInvitation> {
-    const { email } = parseRequest(InviteAdminRequest, body);
-    return this.members.invite(ctx, email);
-  }
-
-  @Delete('invitations/:invitationId')
-  @HttpCode(204)
-  @RequirePermission(Permission.MEMBERS_MANAGE)
-  async revoke(@Access() ctx: AccessContext, @Param('invitationId') invitationId: string): Promise<void> {
-    await this.members.revokeInvitation(ctx, invitationId);
-  }
-
-  /**
-   * Chuyển quyền Owner cho Admin `memberId` (Story 2.14): cần lần xác nhận lại trong header `REAUTH_HEADER` (kiểm sau
-   * quyền, thiếu → `REAUTH_REQUIRED`); email báo gửi qua job.
-   */
-  @Post('members/:memberId/ownership-transfer')
-  @HttpCode(204)
-  @RequirePermission(Permission.MEMBERS_MANAGE)
-  async transferOwnership(
-    @Access() ctx: AccessContext,
-    @Param('memberId') memberId: string,
-    @Headers(REAUTH_HEADER) reauthToken: string | undefined,
-    @Req() req: SessionRequest,
-  ): Promise<void> {
-    await this.members.transferOwnership(ctx, memberId, reauthProof(req, reauthToken));
   }
 }

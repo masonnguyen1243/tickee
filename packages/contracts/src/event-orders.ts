@@ -19,7 +19,7 @@ import { RecentOrderReview } from './reporting.js';
 
 /*
  * Danh sách Đơn phân trang theo số trang (`page` + `limit`, 01/12/2026: BTC cần biết tổng và nhảy tới trang bất kỳ):
- * response có tổng số Đơn khớp bộ lọc và số Đơn của từng chip (`counts`). Chỉ Owner và Admin (`orders.view`). Response
+ * response có tổng số Đơn khớp bộ lọc và số Đơn của từng chip (`counts`). Chỉ Owner và Thành viên Sự kiện có `orders.view`. Response
  * không bao giờ có id nội bộ, Mã QR vé, token chia sẻ hay id lần quét. CSV (Story 6.3) dùng lại bộ lọc
  * (`EventOrderExportQuery`: `status`, `q`, cùng cách parse) và phân trang keyset ở server (api đọc theo lô, không có
  * `page`/`limit` trên query); cursor keyset bên dưới vẫn là quy ước của danh sách hoàn tiền.
@@ -223,7 +223,7 @@ export const EventOrderCounts = z.object({
 export type EventOrderCounts = z.infer<typeof EventOrderCounts>;
 
 /**
- * `GET /v1/orgs/:orgId/events/:eventId/orders` (Owner, Admin: `orders.view`; `no-store`): trang `page` (tối đa `limit`
+ * `GET /v1/orgs/:orgId/events/:eventId/orders` (Owner, Thành viên Sự kiện có `orders.view`; `no-store`): trang `page` (tối đa `limit`
  * Đơn) của các Đơn khớp bộ lọc, mới nhất trước (lúc tạo rồi mã Đơn, giảm dần). `total`: số Đơn khớp bộ lọc (chip và ô
  * tìm), để tính số trang; trang quá cuối → `orders` rỗng, `total` vẫn đúng. `counts`: số Đơn của từng chip.
  */
@@ -309,7 +309,7 @@ export const EventOrderHistoryEntry = z.discriminatedUnion('kind', [
 export type EventOrderHistoryEntry = z.infer<typeof EventOrderHistoryEntry>;
 
 /**
- * `GET /v1/orgs/:orgId/events/:eventId/orders/:code` (Owner, Admin: `orders.view`; `no-store`): các trường của dòng, thêm
+ * `GET /v1/orgs/:orgId/events/:eventId/orders/:code` (Owner, Thành viên Sự kiện có `orders.view`; `no-store`): các trường của dòng, thêm
  * nguồn thanh toán, lý do hủy, câu trả lời form (theo vị trí lúc đặt), Vé (theo `seq`) và lịch sử (cũ trước). Mã Đơn được
  * trim rồi viết hoa; mã sai dạng, không có, hoặc của Sự kiện/BTC khác → `404 ORDER_NOT_FOUND`; Sự kiện lạ → `404
  * EVENT_NOT_FOUND` (kiểm trước mã Đơn).
@@ -362,7 +362,7 @@ export const eventOrderApiPath = (organizationId: string, eventId: string, code:
 export type EventOrdersExportPathQuery = Pick<EventOrdersPathQuery, 'status' | 'q'>;
 
 /**
- * `GET /v1/orgs/:orgId/events/:eventId/orders/export[?status=&q=]` (Owner, Admin: `orders.view`; `no-store`): file CSV
+ * `GET /v1/orgs/:orgId/events/:eventId/orders/export[?status=&q=]` (Owner, Thành viên Sự kiện có `orders.view`; `no-store`): file CSV
  * (`text/csv; charset=utf-8`, tải về theo `Content-Disposition`) mọi Đơn khớp bộ lọc, mới nhất trước. Query sai →
  * `400 VALIDATION_FAILED`, Sự kiện lạ → `404 EVENT_NOT_FOUND`, cả hai là JSON (trước khi có byte CSV nào).
  */

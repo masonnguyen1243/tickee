@@ -205,7 +205,8 @@ interface ExpectedItem {
 /**
  * AC: gửi IPN `success` (BTC `org`) → 200 `00`; event đã lưu có đúng một `review_items` `open` cùng BTC của `ipnKey`,
  * đúng loại, lý do, Đơn; log warn kèm nhánh và loại mục (`unmatched`: log error kèm `alert`); đúng một
- * `org_review_items_changed` cấp BTC (`id` = `organizationId`, không `eventId`, Story 4.3). Trả event và mục.
+ * `org_review_items_changed` cấp BTC (`id` = `organizationId`; `eventId` là Sự kiện của Đơn khi mục gắn Đơn, Story 10.4).
+ * Trả event và mục.
  */
 async function expectReviewItem(
   payload: FakeIpnPayload,
@@ -263,10 +264,16 @@ async function expectReviewItem(
       : [],
   );
   await expect.poll(() => reviewSignalsOf(org.orgId).length).toBe(signalsBefore + 1);
+  // Story 10.4: mục gắn Đơn mang Sự kiện của Đơn; mục không gắn Đơn không có `eventId` (chỉ Owner nhận).
+  const eventId = expected.orderId
+    ? (await h.db.pool.query<{ event_id: string }>(`SELECT event_id FROM orders WHERE id = $1`, [expected.orderId]))
+        .rows[0]!.event_id
+    : undefined;
   expect(reviewSignalsOf(org.orgId).at(-1)).toEqual({
     type: 'org_review_items_changed',
     id: org.orgId,
     organizationId: org.orgId,
+    ...(eventId ? { eventId } : {}),
   });
   return { event, item };
 }

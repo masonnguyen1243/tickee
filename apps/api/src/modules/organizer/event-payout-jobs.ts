@@ -23,7 +23,7 @@ import { organizations } from './schema.js';
 /*
  * Email cảnh báo đổi tài khoản nhận tiền của một Sự kiện: Owner đặt tài khoản riêng cho Sự kiện hoặc quay về tài khoản
  * mặc định của BTC, `flows/event-payout.flow.ts` enqueue một job gốc bằng chính `tx` của thay đổi. Worker chốt danh sách
- * Owner + Admin lúc xử lý rồi tạo mỗi người một job con trong cùng queue; job con gửi đúng một email (như
+ * Owner lúc xử lý rồi tạo mỗi người một job con trong cùng queue; job con gửi đúng một email (như
  * `payout-default-jobs.ts`). `organizer` không đọc được Sự kiện nên tên Sự kiện nằm trong payload; ngân hàng và 4 số
  * cuối đọc lúc gửi từ `payout_accounts` (dòng đã hủy liên kết vẫn đọc được).
  */
@@ -98,7 +98,7 @@ async function loadChange(db: Database, payload: EventPayoutChangedPayload): Pro
 }
 
 /**
- * Job gốc: người nhận theo thứ tự Owner rồi mọi Admin của BTC lúc xử lý (theo ngày vào). BTC hay tài khoản không còn →
+ * Job gốc: người nhận theo thứ tự Owner của BTC lúc xử lý. BTC hay tài khoản không còn →
  * `skipped`.
  */
 export async function eventPayoutRecipients(
@@ -110,8 +110,9 @@ export async function eventPayoutRecipients(
 }
 
 /**
- * Job con: gửi email cảnh báo cho đúng một người. BTC hay tài khoản không còn, hoặc người nhận không còn tài khoản →
- * `skipped`. Gửi lỗi → ném lỗi để pg-boss retry riêng job con này; lỗi chỉ mang tên lớp (message của lỗi SMTP có thể
+ * Job con: gửi email cảnh báo cho đúng một người. Người nhận tính lại ở đây (lúc gửi): BTC hay tài khoản không còn, người
+ * nhận không còn là Owner của BTC (quyền Owner vừa chuyển; không gửi bù cho Owner mới), hoặc không còn tài khoản hay
+ * email → `skipped`. Gửi lỗi → ném lỗi để pg-boss retry riêng job con này; lỗi chỉ mang tên lớp (message của lỗi SMTP có thể
  * chứa địa chỉ email, mà job lưu lỗi vào DB).
  */
 export async function sendEventPayoutChangedEmail(
@@ -126,6 +127,8 @@ export async function sendEventPayoutChangedEmail(
   const to = (await userContacts(db.orm, [recipientUserId])).get(recipientUserId)?.email;
   if (!to) return 'skipped';
   const message = buildEventPayoutChangedEmail({ eventName: payload.eventName, ...change });
+  // Tính lại người nhận ngay trước khi gửi: job đang retry khi quyền Owner chuyển thì Owner cũ không nhận tên ngân hàng, 4 số cuối.
+  if (!(await payoutAlertRecipients(db, payload.organizationId)).includes(recipientUserId)) return 'skipped';
   try {
     await notifier.email.send({ to, ...message });
   } catch (err) {
@@ -179,7 +182,7 @@ export class EventPayoutWorker implements OnApplicationBootstrap {
         if ((await sendEventPayoutChangedEmail(notifier, payload, recipientUserId)) === 'skipped') {
           this.logger.log(
             { jobId: job.id, organizationId, eventId, recipientUserId },
-            'Bỏ qua cảnh báo: BTC/tài khoản hoặc người nhận không còn',
+            'Bỏ qua cảnh báo: BTC/tài khoản không còn, hoặc người nhận không còn là Owner hay không có email',
           );
         }
         return JOB_COMPLETED;

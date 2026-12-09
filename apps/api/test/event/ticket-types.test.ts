@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { EventDetail, ErrorResponse, JobQueue, Role, TicketTypeDetail, TicketTypeList } from '@tickee/contracts';
+import { EventDetail, ErrorResponse, JobQueue, Permission, TicketTypeDetail, TicketTypeList } from '@tickee/contracts';
 import { sql } from 'drizzle-orm';
 import type { PgBoss } from 'pg-boss';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -8,6 +8,7 @@ import { BOSS } from '../../src/platform/jobs/index.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { uniquePhone } from '../helpers.js';
 import { createOrg } from '../organizer/org-fixtures.js';
+import { addEventMember, signUpEventMember } from '../support/event-members.js';
 
 /*
  * Story 2.8: Hạng vé và tồn kho trên Postgres thật. Tạo/sửa/xóa đi qua flows (ghi `ticket_types` của `event` và
@@ -16,12 +17,15 @@ import { createOrg } from '../organizer/org-fixtures.js';
  *
  * E2-3: guard sau khi mở bán (Hạng vé có phí cần BTC đủ điều kiện bán, không xóa Hạng vé cuối) và trần suất miễn phí theo
  * tổng số suất 0đ ở mọi Sự kiện. Trạng thái Sự kiện đặt thẳng bằng SQL; mỗi test của guard dùng một BTC mới.
+ *
+ * Story 10.1: Owner tạo Sự kiện; người gọi mặc định là `member`, Thành viên bộ `manager` của đúng Sự kiện (`newEvent` tự
+ * thêm ở BTC chính). Ghi Hạng vé và giới hạn Vé/Đơn cần `event.edit`; đọc cần một quyền dashboard bất kỳ.
  */
 
 let h: Harness;
 let boss: PgBoss;
 let owner: Awaited<ReturnType<typeof signUp>>;
-let admin: Awaited<ReturnType<typeof signUp>>;
+let member: Awaited<ReturnType<typeof signUp>>;
 let ownerB: Awaited<ReturnType<typeof signUp>>;
 let orgId: string;
 let orgB: string;
@@ -34,26 +38,26 @@ beforeAll(async () => {
   h = await createHarness();
   boss = h.app.get<PgBoss>(BOSS);
   owner = await signUp(h);
-  admin = await signUp(h);
+  member = await signUp(h);
   ownerB = await signUp(h);
   orgId = (await createOrg(h, owner, { name: 'CLB Chạy Bộ' })).id;
   orgB = (await createOrg(h, ownerB, { name: 'BTC B' })).id;
-  await h.db.orm.execute(
-    sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,
-  );
 });
 afterAll(async () => {
   await h.close();
 });
 
-async function newEvent(cookie = admin.cookie, org = orgId): Promise<EventDetail> {
-  return EventDetail.parse((await h.http.post(`/v1/orgs/${org}/events`).set('cookie', cookie).send(draft).expect(201)).body);
+/** Sự kiện nháp do Owner tạo; ở BTC chính thì `member` được thêm làm Thành viên bộ `manager` của đúng Sự kiện này. */
+async function newEvent(cookie = owner.cookie, org = orgId): Promise<EventDetail> {
+  const event = EventDetail.parse((await h.http.post(`/v1/orgs/${org}/events`).set('cookie', cookie).send(draft).expect(201)).body);
+  if (org === orgId) await addEventMember(h, { eventId: event.id, userId: member.userId });
+  return event;
 }
 
 const path = (eventId: string, org = orgId) => `/v1/orgs/${org}/events/${eventId}/ticket-types`;
-const create = (eventId: string, body: unknown, cookie = admin.cookie) =>
+const create = (eventId: string, body: unknown, cookie = member.cookie) =>
   h.http.post(path(eventId)).set('cookie', cookie).send(body as object);
-const patch = (eventId: string, id: string, body: unknown, cookie = admin.cookie) =>
+const patch = (eventId: string, id: string, body: unknown, cookie = member.cookie) =>
   h.http.patch(`${path(eventId)}/${id}`).set('cookie', cookie).send(body as object);
 
 async function created(eventId: string, body: unknown = paid()): Promise<TicketTypeDetail> {
@@ -84,7 +88,7 @@ const issuePaths = (body: unknown) =>
   (errorOf(body).details as { issues: { path: string }[] }).issues.map((i) => i.path);
 
 describe('tạo Hạng vé', () => {
-  it('Admin tạo "Đơn nam" 300.000đ 32 suất: 201, tồn kho (32, 0, 0), audit ticket_type.created', async () => {
+  it('Thành viên manager tạo "Đơn nam" 300.000đ 32 suất: 201, tồn kho (32, 0, 0), audit ticket_type.created', async () => {
     const event = await newEvent();
     const ticketType = await created(event.id);
     expect(ticketType).toMatchObject({
@@ -100,11 +104,11 @@ describe('tạo Hạng vé', () => {
     });
     expect(await inventory(ticketType.id)).toEqual({ capacity: 32, sold: 0, held: 0 });
     expect(await audits('ticket_type', ticketType.id)).toEqual([
-      { action: 'ticket_type.created', actor_user_id: admin.userId, changed_fields: [] },
+      { action: 'ticket_type.created', actor_user_id: member.userId, changed_fields: [] },
     ]);
     expect(await list(event.id)).toEqual([ticketType]);
-    const byAdmin = await h.http.get(path(event.id)).set('cookie', admin.cookie).expect(200);
-    expect(TicketTypeList.parse(byAdmin.body)).toEqual([ticketType]);
+    const byMember = await h.http.get(path(event.id)).set('cookie', member.cookie).expect(200);
+    expect(TicketTypeList.parse(byMember.body)).toEqual([ticketType]);
   });
 
   it('có giờ mở/đóng bán: trả lại theo +07:00', async () => {
@@ -167,17 +171,56 @@ describe('tạo Hạng vé', () => {
     expect(await list(event.id)).toHaveLength(1);
   });
 
-  it('Sự kiện của BTC khác qua /orgs/{A}/… → 404 EVENT_NOT_FOUND; id sai dạng → 404', async () => {
+  it('Sự kiện của BTC khác qua /orgs/{A}/… → 403 NOT_A_MEMBER (Thành viên lẫn Owner); id sai dạng → 403', async () => {
     const eventB = await newEvent(ownerB.cookie, orgB);
-    const res = await create(eventB.id, paid()).expect(404);
-    expect(errorOf(res.body).code).toBe('EVENT_NOT_FOUND');
-    const get = await h.http.get(path(eventB.id)).set('cookie', owner.cookie).expect(404);
-    expect(errorOf(get.body).code).toBe('EVENT_NOT_FOUND');
-    const bad = await h.http.get(path('khong-phai-uuid')).set('cookie', owner.cookie).expect(404);
-    expect(errorOf(bad.body).code).toBe('EVENT_NOT_FOUND');
+    for (const cookie of [member.cookie, owner.cookie]) {
+      const res = await create(eventB.id, paid(), cookie).expect(403);
+      expect(errorOf(res.body).code).toBe('NOT_A_MEMBER');
+    }
+    const get = await h.http.get(path(eventB.id)).set('cookie', owner.cookie).expect(403);
+    expect(errorOf(get.body).code).toBe('NOT_A_MEMBER');
+    const bad = await h.http.get(path('khong-phai-uuid')).set('cookie', owner.cookie).expect(403);
+    expect(errorOf(bad.body).code).toBe('NOT_A_MEMBER');
     // BTC B vẫn thấy Sự kiện của mình trống.
     const own = await h.http.get(path(eventB.id, orgB)).set('cookie', ownerB.cookie).expect(200);
     expect(own.body).toEqual([]);
+  });
+
+  it('tách quyền: chỉ event.lifecycle hoặc orders.view đọc được danh sách nhưng ghi → 403 FORBIDDEN_ROLE; chỉ event.edit ghi được; Sự kiện khác cùng BTC → 403 NOT_A_MEMBER', async () => {
+    const event = await newEvent();
+    const other = await newEvent();
+    const ticketType = await created(event.id);
+    const editor = await signUpEventMember(h, event.id, [Permission.EVENT_EDIT]);
+    for (const permission of [Permission.EVENT_LIFECYCLE, Permission.ORDERS_VIEW]) {
+      const user = await signUpEventMember(h, event.id, [permission]);
+      const read = await h.http.get(path(event.id)).set('cookie', user.cookie).expect(200);
+      expect(TicketTypeList.parse(read.body)).toEqual([ticketType]);
+      const requests = [
+        create(event.id, paid({ name: 'Không được thêm' }), user.cookie),
+        patch(event.id, ticketType.id, paid({ name: 'Không được sửa' }), user.cookie),
+        h.http.delete(`${path(event.id)}/${ticketType.id}`).set('cookie', user.cookie),
+        h.http.patch(`/v1/orgs/${orgId}/events/${event.id}/order-limit`).set('cookie', user.cookie).send({ maxTicketsPerOrder: 5 }),
+      ];
+      for (const res of await Promise.all(requests)) {
+        expect(res.status).toBe(403);
+        expect(errorOf(res.body)).toMatchObject({ code: 'FORBIDDEN_ROLE', details: { permission: 'event.edit' } });
+      }
+    }
+    expect(await list(event.id)).toEqual([ticketType]);
+    // Người chỉ Soát vé không đọc được danh sách Hạng vé của dashboard.
+    const scanner = await signUpEventMember(h, event.id, [Permission.CHECKIN_SCAN, Permission.CHECKIN_LOOKUP]);
+    expect(errorOf((await h.http.get(path(event.id)).set('cookie', scanner.cookie).expect(403)).body).code).toBe('FORBIDDEN_ROLE');
+
+    const renamed = await patch(event.id, ticketType.id, paid({ name: 'Người sửa đổi tên' }), editor.cookie).expect(200);
+    expect(TicketTypeDetail.parse(renamed.body).name).toBe('Người sửa đổi tên');
+    await h.http.patch(`/v1/orgs/${orgId}/events/${event.id}/order-limit`).set('cookie', editor.cookie).send({ maxTicketsPerOrder: 5 }).expect(200);
+    for (const res of [
+      await create(other.id, paid(), editor.cookie),
+      await h.http.get(path(other.id)).set('cookie', editor.cookie),
+    ]) {
+      expect(res.status).toBe(403);
+      expect(errorOf(res.body).code).toBe('NOT_A_MEMBER');
+    }
   });
 });
 
@@ -189,7 +232,7 @@ describe('sửa Hạng vé', () => {
     expect(TicketTypeDetail.parse(res.body)).toMatchObject({ id: ticketType.id, name: 'Đơn nam VIP', capacity: 40 });
     expect(await inventory(ticketType.id)).toEqual({ capacity: 40, sold: 0, held: 0 });
     expect(await audits('ticket_type', ticketType.id)).toEqual([
-      { action: 'ticket_type.created', actor_user_id: admin.userId, changed_fields: [] },
+      { action: 'ticket_type.created', actor_user_id: member.userId, changed_fields: [] },
       { action: 'ticket_type.updated', actor_user_id: owner.userId, changed_fields: ['name', 'capacity'] },
     ]);
   });
@@ -249,7 +292,7 @@ describe('xóa Hạng vé', () => {
   it('chưa bán, chưa giữ chỗ → 204, xóa cả dòng tồn kho, audit ticket_type.deleted', async () => {
     const event = await newEvent();
     const ticketType = await created(event.id);
-    await h.http.delete(`${path(event.id)}/${ticketType.id}`).set('cookie', admin.cookie).expect(204);
+    await h.http.delete(`${path(event.id)}/${ticketType.id}`).set('cookie', member.cookie).expect(204);
     expect(await list(event.id)).toEqual([]);
     expect(await inventory(ticketType.id)).toBeUndefined();
     expect((await audits('ticket_type', ticketType.id)).map((a) => a.action)).toEqual([
@@ -262,7 +305,7 @@ describe('xóa Hạng vé', () => {
     const event = await newEvent();
     const ticketType = await created(event.id);
     await h.db.orm.execute(sql`UPDATE ticket_type_inventory SET held = 1 WHERE ticket_type_id = ${ticketType.id}`);
-    const res = await h.http.delete(`${path(event.id)}/${ticketType.id}`).set('cookie', admin.cookie).expect(409);
+    const res = await h.http.delete(`${path(event.id)}/${ticketType.id}`).set('cookie', member.cookie).expect(409);
     expect(errorOf(res.body).code).toBe('TICKET_TYPE_IN_USE');
     expect(await list(event.id)).toHaveLength(1);
   });
@@ -282,46 +325,46 @@ describe('xóa Hạng vé', () => {
       INSERT INTO order_items (order_id, ticket_type_id, ticket_type_name, unit_price, quantity)
       VALUES (${order.rows[0]!.id}, ${ticketType.id}, 'Miễn phí', 0, 1)`);
     expect(await inventory(ticketType.id)).toMatchObject({ sold: 0, held: 0 });
-    const res = await h.http.delete(`${path(event.id)}/${ticketType.id}`).set('cookie', admin.cookie).expect(409);
+    const res = await h.http.delete(`${path(event.id)}/${ticketType.id}`).set('cookie', member.cookie).expect(409);
     expect(errorOf(res.body).code).toBe('TICKET_TYPE_IN_USE');
     expect((await list(event.id)).map((t) => t.id)).toEqual([ticketType.id, other.id]);
     // Hạng vé chưa có Đơn vẫn xóa được.
-    await h.http.delete(`${path(event.id)}/${other.id}`).set('cookie', admin.cookie).expect(204);
+    await h.http.delete(`${path(event.id)}/${other.id}`).set('cookie', member.cookie).expect(204);
   });
 
   it('xóa Hạng vé có phí khi còn 0đ 200 suất → 204 (trần không phụ thuộc Hạng vé có phí)', async () => {
     const event = await newEvent();
     const paidType = await created(event.id, paid({ capacity: 100 }));
     await created(event.id, free(200));
-    await h.http.delete(`${path(event.id)}/${paidType.id}`).set('cookie', admin.cookie).expect(204);
+    await h.http.delete(`${path(event.id)}/${paidType.id}`).set('cookie', member.cookie).expect(204);
     expect((await list(event.id)).map((t) => [t.price, t.capacity])).toEqual([[0, 200]]);
   });
 
   it('Hạng vé lạ → 404 TICKET_TYPE_NOT_FOUND', async () => {
     const event = await newEvent();
-    const res = await h.http.delete(`${path(event.id)}/${randomUUID()}`).set('cookie', admin.cookie).expect(404);
+    const res = await h.http.delete(`${path(event.id)}/${randomUUID()}`).set('cookie', member.cookie).expect(404);
     expect(errorOf(res.body).code).toBe('TICKET_TYPE_NOT_FOUND');
   });
 });
 
 describe('cách ly và id sai dạng', () => {
-  it('PATCH/DELETE Hạng vé thật của BTC B qua /orgs/A/… → 404, dòng của B không đổi', async () => {
+  it('PATCH/DELETE Hạng vé thật của BTC B qua /orgs/A/… → 404 (Sự kiện của A) hoặc 403 NOT_A_MEMBER (Sự kiện của B), dòng của B không đổi', async () => {
     const eventA = await newEvent(owner.cookie);
     const eventB = await newEvent(ownerB.cookie, orgB);
     const typeB = TicketTypeDetail.parse(
       (await h.http.post(path(eventB.id, orgB)).set('cookie', ownerB.cookie).send(paid()).expect(201)).body,
     );
     const cases = [
-      { eventId: eventA.id, code: 'TICKET_TYPE_NOT_FOUND' },
-      { eventId: eventB.id, code: 'EVENT_NOT_FOUND' },
+      { eventId: eventA.id, status: 404, code: 'TICKET_TYPE_NOT_FOUND' },
+      { eventId: eventB.id, status: 403, code: 'NOT_A_MEMBER' },
     ];
-    for (const { eventId, code } of cases) {
+    for (const { eventId, status, code } of cases) {
       const url = `${path(eventId)}/${typeB.id}`;
       const patched = await h.http.patch(url).set('cookie', owner.cookie).send(paid({ name: 'Bị sửa', capacity: 1 }));
-      expect(patched.status, url).toBe(404);
+      expect(patched.status, url).toBe(status);
       expect(errorOf(patched.body).code, url).toBe(code);
       const deleted = await h.http.delete(url).set('cookie', owner.cookie);
-      expect(deleted.status, url).toBe(404);
+      expect(deleted.status, url).toBe(status);
       expect(errorOf(deleted.body).code, url).toBe(code);
     }
     const own = await h.http.get(path(eventB.id, orgB)).set('cookie', ownerB.cookie).expect(200);
@@ -329,18 +372,20 @@ describe('cách ly và id sai dạng', () => {
     expect(await inventory(typeB.id)).toEqual({ capacity: 32, sold: 0, held: 0 });
   });
 
-  it('eventId sai dạng với body hợp lệ → 404 EVENT_NOT_FOUND ở mọi route ghi', async () => {
+  it('eventId sai dạng với body hợp lệ → 403 NOT_A_MEMBER ở mọi route ghi (Thành viên lẫn Owner)', async () => {
     const bad = 'khong-phai-uuid';
-    const requests = [
-      () => h.http.post(path(bad)).set('cookie', admin.cookie).send(paid()),
-      () => h.http.patch(`${path(bad)}/${randomUUID()}`).set('cookie', admin.cookie).send(paid()),
-      () => h.http.delete(`${path(bad)}/${randomUUID()}`).set('cookie', admin.cookie),
-      () => h.http.patch(`/v1/orgs/${orgId}/events/${bad}/order-limit`).set('cookie', admin.cookie).send({ maxTicketsPerOrder: 5 }),
-    ];
-    for (const [index, request] of requests.entries()) {
-      const res = await request();
-      expect(res.status, String(index)).toBe(404);
-      expect(errorOf(res.body).code, String(index)).toBe('EVENT_NOT_FOUND');
+    for (const cookie of [member.cookie, owner.cookie]) {
+      const requests = [
+        () => h.http.post(path(bad)).set('cookie', cookie).send(paid()),
+        () => h.http.patch(`${path(bad)}/${randomUUID()}`).set('cookie', cookie).send(paid()),
+        () => h.http.delete(`${path(bad)}/${randomUUID()}`).set('cookie', cookie),
+        () => h.http.patch(`/v1/orgs/${orgId}/events/${bad}/order-limit`).set('cookie', cookie).send({ maxTicketsPerOrder: 5 }),
+      ];
+      for (const [index, request] of requests.entries()) {
+        const res = await request();
+        expect(res.status, String(index)).toBe(403);
+        expect(errorOf(res.body).code, String(index)).toBe('NOT_A_MEMBER');
+      }
     }
   });
 });
@@ -350,29 +395,29 @@ describe('giới hạn Vé/Đơn', () => {
     const event = await newEvent();
     expect(event.maxTicketsPerOrder).toBe(10);
     const url = `/v1/orgs/${orgId}/events/${event.id}/order-limit`;
-    const res = await h.http.patch(url).set('cookie', admin.cookie).send({ maxTicketsPerOrder: 4 }).expect(200);
+    const res = await h.http.patch(url).set('cookie', member.cookie).send({ maxTicketsPerOrder: 4 }).expect(200);
     expect(EventDetail.parse(res.body).maxTicketsPerOrder).toBe(4);
-    await h.http.patch(url).set('cookie', admin.cookie).send({ maxTicketsPerOrder: 4 }).expect(200);
+    await h.http.patch(url).set('cookie', member.cookie).send({ maxTicketsPerOrder: 4 }).expect(200);
     expect(await audits('event', event.id)).toEqual([
-      { action: 'event.created', actor_user_id: admin.userId, changed_fields: [] },
-      { action: 'event.updated', actor_user_id: admin.userId, changed_fields: ['maxTicketsPerOrder'] },
+      { action: 'event.created', actor_user_id: owner.userId, changed_fields: [] },
+      { action: 'event.updated', actor_user_id: member.userId, changed_fields: ['maxTicketsPerOrder'] },
     ]);
     for (const value of [0, 51]) {
-      const bad = await h.http.patch(url).set('cookie', admin.cookie).send({ maxTicketsPerOrder: value }).expect(400);
+      const bad = await h.http.patch(url).set('cookie', member.cookie).send({ maxTicketsPerOrder: value }).expect(400);
       expect(issuePaths(bad.body)).toEqual(['maxTicketsPerOrder']);
     }
     const fetched = await h.http.get(`/v1/orgs/${orgId}/events/${event.id}`).set('cookie', owner.cookie).expect(200);
     expect(EventDetail.parse(fetched.body).maxTicketsPerOrder).toBe(4);
   });
 
-  it('Sự kiện của BTC khác → 404 EVENT_NOT_FOUND', async () => {
+  it('Sự kiện của BTC khác → 403 NOT_A_MEMBER', async () => {
     const eventB = await newEvent(ownerB.cookie, orgB);
     const res = await h.http
       .patch(`/v1/orgs/${orgId}/events/${eventB.id}/order-limit`)
       .set('cookie', owner.cookie)
       .send({ maxTicketsPerOrder: 5 })
-      .expect(404);
-    expect(errorOf(res.body).code).toBe('EVENT_NOT_FOUND');
+      .expect(403);
+    expect(errorOf(res.body).code).toBe('NOT_A_MEMBER');
   });
 });
 

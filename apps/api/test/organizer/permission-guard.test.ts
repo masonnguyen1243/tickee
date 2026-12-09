@@ -1,12 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { Controller, Get } from '@nestjs/common';
-import { ErrorResponse, Permission, Role } from '@tickee/contracts';
-import { sql } from 'drizzle-orm';
+import { ErrorResponse, Permission } from '@tickee/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RequirePermission } from '../../src/platform/access/index.js';
 import { createHarness, newEmail, signIn, signUp, type Harness } from '../identity/harness.js';
 import { EventsTestController, OwnerOnlyTestController } from './test-controllers.js';
-import { uniquePhone } from '../helpers.js';
+import { addEventMember, MANAGER } from '../support/event-members.js';
 import { createOrg } from './org-fixtures.js';
 
 /** Cấu hình sai: `@RequirePermission` trên route không có `:orgId`. */
@@ -21,7 +20,9 @@ class MissingOrgParamController {
 
 let h: Harness;
 let owner: Awaited<ReturnType<typeof signUp>>;
-let admin: Awaited<ReturnType<typeof signUp>>;
+/** Thành viên Sự kiện bộ `manager` của một Sự kiện trong BTC (thay vai Admin cũ, Story 10.1). */
+let member: Awaited<ReturnType<typeof signUp>>;
+let eventId: string;
 let outsider: Awaited<ReturnType<typeof signUp>>;
 let orgId: string;
 
@@ -30,14 +31,24 @@ const errorOf = (body: unknown) => ErrorResponse.parse(body).error;
 beforeAll(async () => {
   h = await createHarness({}, { controllers: [OwnerOnlyTestController, EventsTestController, MissingOrgParamController] });
   owner = await signUp(h);
-  admin = await signUp(h);
+  member = await signUp(h);
   outsider = await signUp(h);
   const res = await createOrg(h, owner, { name: 'BTC kiểm guard' });
   orgId = res.id;
-  // Story 2.4 mới có luồng mời Admin: chèn trực tiếp.
-  await h.db.orm.execute(
-    sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,
-  );
+  eventId = (
+    await h.http
+      .post(`/v1/orgs/${orgId}/events`)
+      .set('cookie', owner.cookie)
+      .send({
+        name: 'Sự kiện kiểm guard',
+        startsAt: '2099-11-16T07:00:00+07:00',
+        endsAt: '2099-11-16T17:00:00+07:00',
+        refundPolicy: 'Không hoàn vé.',
+      })
+      .expect(201)
+  ).body.id as string;
+  // Lời mời Thành viên Sự kiện có ở Story 10.2: chèn trực tiếp.
+  await addEventMember(h, { eventId, userId: member.userId, permissions: MANAGER });
 });
 afterAll(async () => {
   await h.close();
@@ -49,37 +60,45 @@ describe('PermissionGuard', () => {
     expect(res.body).toEqual({
       userId: owner.userId,
       organizationId: orgId,
-      role: 'owner',
-      assignedEventIds: [],
+      isOwner: true,
+      eventPermissions: {},
     });
   });
 
-  it('Admin gọi route chỉ Owner → 403 FORBIDDEN_ROLE', async () => {
-    const res = await h.http.get(`/v1/orgs/${orgId}/test-owner-only`).set('cookie', admin.cookie);
+  it('Thành viên Sự kiện manager gọi route chỉ Owner → 403 FORBIDDEN_ROLE', async () => {
+    const res = await h.http.get(`/v1/orgs/${orgId}/test-owner-only`).set('cookie', member.cookie);
     expect(res.status).toBe(403);
     expect(errorOf(res.body).code).toBe('FORBIDDEN_ROLE');
 
-    const post = await h.http.post(`/v1/orgs/${orgId}/test-owner-only/items/${randomUUID()}`).set('cookie', admin.cookie);
+    const post = await h.http.post(`/v1/orgs/${orgId}/test-owner-only/items/${randomUUID()}`).set('cookie', member.cookie);
     expect(post.status).toBe(403);
     expect(errorOf(post.body).code).toBe('FORBIDDEN_ROLE');
   });
 
-  it('quyền chỉ Owner thật (`token_alert.manage`, Story 4.5-b): Admin → 403 FORBIDDEN_ROLE trước khi đọc body', async () => {
+  it('quyền chỉ Owner thật (`token_alert.manage`, Story 4.5-b): Thành viên Sự kiện → 403 FORBIDDEN_ROLE trước khi đọc body', async () => {
     const res = await h.http
       .put(`/v1/orgs/${orgId}/token/alert-threshold`)
-      .set('cookie', admin.cookie)
+      .set('cookie', member.cookie)
       .send({ threshold: 500 });
     expect(res.status).toBe(403);
     expect(errorOf(res.body).code).toBe('FORBIDDEN_ROLE');
-    const invalid = await h.http.put(`/v1/orgs/${orgId}/token/alert-threshold`).set('cookie', admin.cookie).send({});
+    const invalid = await h.http.put(`/v1/orgs/${orgId}/token/alert-threshold`).set('cookie', member.cookie).send({});
     expect(errorOf(invalid.body).code).toBe('FORBIDDEN_ROLE');
   });
 
-  it('Admin qua route Owner/Admin cùng dùng; GET /v1/orgs/:orgId trả vai admin', async () => {
-    const res = await h.http.get(`/v1/orgs/${orgId}/test-events`).set('cookie', admin.cookie).expect(200);
-    expect(res.body).toMatchObject({ userId: admin.userId, organizationId: orgId, role: 'admin' });
-    const org = await h.http.get(`/v1/orgs/${orgId}`).set('cookie', admin.cookie).expect(200);
-    expect(org.body).toMatchObject({ id: orgId, role: 'admin' });
+  it('Thành viên Sự kiện qua route gộp (quyền cấp Sự kiện), ctx mang tập quyền theo Sự kiện; GET /v1/orgs/:orgId chỉ Owner (vai owner)', async () => {
+    const res = await h.http.get(`/v1/orgs/${orgId}/test-events`).set('cookie', member.cookie).expect(200);
+    expect(res.body).toEqual({
+      userId: member.userId,
+      organizationId: orgId,
+      isOwner: false,
+      eventPermissions: { [eventId]: MANAGER },
+    });
+    const forbidden = await h.http.get(`/v1/orgs/${orgId}`).set('cookie', member.cookie);
+    expect(forbidden.status).toBe(403);
+    expect(errorOf(forbidden.body)).toMatchObject({ code: 'FORBIDDEN_ROLE', details: { permission: 'org.read' } });
+    const org = await h.http.get(`/v1/orgs/${orgId}`).set('cookie', owner.cookie).expect(200);
+    expect(org.body).toMatchObject({ id: orgId, role: 'owner' });
   });
 
   it.each([

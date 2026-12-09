@@ -5,10 +5,12 @@ import { hasCheckinMock } from './checkin-mock';
 import { apiError, WEB_ORIGIN, type Call, type Handler } from './identity-mock';
 
 /*
- * API BTC giả bằng `page.route`: `/v1/orgs`, `/v1/orgs/**`, `/v1/org-invitations/**`, `/v1/me/memberships`, và số liệu
+ * API BTC giả bằng `page.route`: `/v1/orgs`, `/v1/orgs/**`, `/v1/me/memberships`, `/v1/me/events/:eventId/leave` ("Rời Sự
+ * kiện", Story 10.5-b; không có mặc định), `/v1/event-invitations/*`,
+ * `/v1/ownership-transfers/*`, và số liệu
  * check-in của tab Check-in (Story 5.7) `GET /v1/checkin/events/:eventId` cùng SSE `…/live` (xem `identity-mock.ts`;
  * spec nào cài thêm `mockCheckinApi`, trước hay sau, thì API CTV giả đó nhận mọi `/v1/checkin/**`). Mặc định
- * `GET /me/memberships`, `GET /orgs/:id/notices` (dashboard luôn tải dải banner) và
+ * `GET /me/memberships` (→ `{ organizations: [], events: [] }`), `GET /orgs/:id/notices` (dashboard luôn tải dải banner) và
  * `GET /orgs/:id/events` (trang đích luôn tải danh sách Sự kiện), `GET /orgs/:id/events/:eventId/ticket-types` → `[]`,
  * `GET /orgs/:id/event-sale-status` (thẻ Sự kiện và badge Tổng quan, Story 4.2-c) → `{ events: [] }` (mọi nhãn tính ở
  * máy khách như trước),
@@ -26,7 +28,12 @@ import { apiError, WEB_ORIGIN, type Call, type Handler } from './identity-mock';
  * `GET /orgs/:id/events/:eventId/checkers` (tab Check-in, Story 5.6) → chưa có CTV, `GET /checkin/events/:eventId` (khối
  * `checkin-progress` của tab Check-in, Story 5.7) → chưa có Hạng vé, Vé nào (`emptyCheckinEvent`), SSE
  * `GET /checkin/events/:eventId/live` → 503 (không realtime: polling 10 giây), `GET /orgs/:id/events/:eventId/google-sheets`
- * (mục "Google Sheets" của tab Cài đặt, Story 6.4) → chưa kết nối (`{ connection: null }`); lời gọi không có handler → 500.
+ * (mục "Google Sheets" của tab Cài đặt, Story 6.4) → chưa kết nối (`{ connection: null }`),
+ * `GET /orgs/:id/events/:eventId/members` (tab Thành viên, Story 10.2) → chưa mời ai, `GET /orgs/:id/ownership-transfer`
+ * (Cài đặt BTC, Story 10.5-a) → không có lời mời đang chờ, `GET /orgs/:id/event-members` (trang Thành viên cấp BTC, Story
+ * 10.5-c) → chưa có ai ở Sự kiện nào; lời gọi không có handler → 500.
+ * Trang nhận lời mời Sự kiện (`/v1/event-invitations/*`, Story 10.2) và trang nhận quyền Owner
+ * (`/v1/ownership-transfers/*`, Story 10.5-a) cũng đi qua đây, không có mặc định.
  *
  * Ảnh Sự kiện (Story 4.8-b): `presignReply` cho handler `POST /orgs/:id/event-images`, `mockImageStorage` giả object
  * storage (host riêng, không qua api) cho PUT của trình duyệt và ảnh công khai.
@@ -35,7 +42,7 @@ import { apiError, WEB_ORIGIN, type Call, type Handler } from './identity-mock';
 export const ORG_ID = '019a3b2c-5678-7abc-8def-0123456789ab';
 export const OTHER_ORG_ID = '019a3b2c-9999-7abc-8def-0123456789ab';
 
-const ORGANIZER_PATH = /\/v1\/(orgs(\/|$)|org-invitations\/|me\/memberships$|checkin\/events\/[^/]+(\/live)?$)/;
+const ORGANIZER_PATH = /\/v1\/(orgs(\/|$)|me\/memberships$|me\/events\/[^/]+\/leave$|event-invitations\/|ownership-transfers\/|checkin\/events\/[^/]+(\/live)?$)/;
 const CHECKIN_PATH = /\/v1\/checkin\//;
 const NOTICES_KEY = /^GET \/orgs\/[^/]+\/notices$/;
 const EVENTS_KEY = /^GET \/orgs\/[^/]+\/events$/;
@@ -56,6 +63,9 @@ const ORG_ORDERS_KEY = /^GET \/orgs\/[^/]+\/orders$/;
 const CHECKERS_KEY = /^GET \/orgs\/[^/]+\/events\/[^/]+\/checkers$/;
 const CHECKIN_EVENT_KEY = /^GET \/checkin\/events\/([^/]+)$/;
 const CHECKIN_EVENT_LIVE_KEY = /^GET \/checkin\/events\/[^/]+\/live$/;
+const EVENT_MEMBERS_KEY = /^GET \/orgs\/[^/]+\/events\/[^/]+\/members$/;
+const OWNERSHIP_TRANSFER_KEY = /^GET \/orgs\/[^/]+\/ownership-transfer$/;
+const ORG_EVENT_MEMBERS_KEY = /^GET \/orgs\/[^/]+\/event-members$/;
 const GOOGLE_SHEETS_KEY = /^GET \/orgs\/[^/]+\/events\/[^/]+\/google-sheets$/;
 
 /** Đường SSE cấp BTC (Story 4.2-b), để `fakeEventSource` chọn đúng stream giữa stream của khung và stream của trang. */
@@ -164,7 +174,7 @@ export const readiness = (codes: readonly string[] = ALWAYS_CONDITIONS, unmet: r
 
 /** Handler mặc định khi spec không khai báo. */
 function defaultHandler(key: string): Handler | undefined {
-  if (key === 'GET /me/memberships') return () => ({ status: 200, body: [] });
+  if (key === 'GET /me/memberships') return () => memberships();
   if (NOTICES_KEY.test(key)) return () => ({ status: 200, body: [] });
   // Trang đích BTC luôn tải danh sách Sự kiện (Story 2.7): mặc định chưa có Sự kiện nào.
   if (EVENTS_KEY.test(key)) return () => ({ status: 200, body: [] });
@@ -206,6 +216,12 @@ function defaultHandler(key: string): Handler | undefined {
   if (CHECKIN_EVENT_LIVE_KEY.test(key)) return () => apiError(503, 'SERVICE_UNAVAILABLE');
   // Tab Cài đặt luôn tải mục "Google Sheets" (Story 6.4): mặc định chưa kết nối.
   if (GOOGLE_SHEETS_KEY.test(key)) return () => ({ status: 200, body: { connection: null } });
+  // Tab Thành viên luôn tải thành viên và lời mời đang chờ (Story 10.2): mặc định chưa mời ai.
+  if (EVENT_MEMBERS_KEY.test(key)) return () => ({ status: 200, body: { members: [], invitations: [] } });
+  // Cài đặt BTC luôn tải lời mời chuyển quyền đang chờ (Story 10.5-a): mặc định không có.
+  if (OWNERSHIP_TRANSFER_KEY.test(key)) return () => ({ status: 200, body: { transfer: null } });
+  // Trang Thành viên cấp BTC luôn tải bảng "ai đang ở Sự kiện nào" (Story 10.5-c): mặc định chưa có ai.
+  if (ORG_EVENT_MEMBERS_KEY.test(key)) return () => ({ status: 200, body: { events: [] } });
   return undefined;
 }
 
@@ -253,9 +269,35 @@ export const statusNotice = (code: string, overrides: Record<string, unknown> = 
   blocking: NOTICE_DEFAULTS[code]?.blocking ?? false,
   dismissible: false,
   scope: 'organization',
-  audience: ['owner', 'admin'],
+  // Quyền cần để thấy (Story 10.5-b); api đã lọc theo người gọi, web không đọc trường này để quyết hiện/ẩn.
+  permissions: ['org.read'],
   data: {},
   version: '2026-11-02T01:02:03.000Z',
+  ...overrides,
+});
+
+/**
+ * Phản hồi `GET /me/memberships` (`MembershipList`, Story 10.1): `organizations` là các BTC tài khoản là Owner, `events`
+ * là các Sự kiện tài khoản là Thành viên Sự kiện.
+ */
+export const memberships = (organizations: readonly unknown[] = [], events: readonly unknown[] = []) => ({
+  status: 200,
+  body: { organizations, events },
+});
+
+/**
+ * Một dòng `events` của `GET /me/memberships` (`EventMembership`, Story 10.4): Sự kiện được giao kèm BTC sở hữu, tập quyền
+ * và trạng thái Sự kiện. Mặc định Sự kiện đang mở bán của `ORG_ID`.
+ */
+export const eventMembership = (eventId: string, permissions: readonly string[], overrides: Record<string, unknown> = {}) => ({
+  eventId,
+  eventName: 'Giải cờ nhanh',
+  status: 'published',
+  ended: false,
+  startsAt: '2099-11-16T12:00:00.000Z',
+  organizationId: ORG_ID,
+  organizationName: 'CLB Cờ Vua Quận 3',
+  permissions,
   ...overrides,
 });
 

@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
 import { apiError, me, mockIdentityApi, type Call, type Handler, type Reply } from './identity-mock';
-import { EVENT_LOCKED_MESSAGE, mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
+import { EVENT_LOCKED_MESSAGE, memberships, mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
 
 /*
  * Hạng vé (Story 2.8): trình sửa dùng chung ở wizard bước 2 và tab "Hạng vé". Thêm/Sửa qua `Dialog` chứa form, Xóa qua
@@ -144,8 +144,8 @@ async function openApi(
     ]),
   );
   const handlers: Record<string, Handler> = {
-    [`GET /orgs/${ORG_ID}`]: () => organization({ role: 'admin' }),
-    'GET /me/memberships': () => ({ status: 200, body: [{ organizationId: ORG_ID, name: ORG_NAME, role: 'admin' }] }),
+    [`GET /orgs/${ORG_ID}`]: () => organization(),
+    'GET /me/memberships': () => memberships([{ organizationId: ORG_ID, name: ORG_NAME, role: 'owner' }]),
     [`GET /orgs/${ORG_ID}/events/${EVENT_ID}`]: () => ({ status: 200, body: event(limit, state.status, state) }),
     [`PATCH /orgs/${ORG_ID}/events/${EVENT_ID}`]: () => ({ status: 200, body: event(limit, state.status) }),
     [`PATCH /orgs/${ORG_ID}/events/${EVENT_ID}/order-limit`]: (request) => {

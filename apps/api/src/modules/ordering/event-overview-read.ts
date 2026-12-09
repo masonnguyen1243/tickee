@@ -1,5 +1,5 @@
 import { OrderStatus, type OrderCancelReason } from '@tickee/contracts';
-import { and, desc, eq, gt, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, sql, type Column, type SQL } from 'drizzle-orm';
 import { orgScope, type AccessContext } from '../../platform/access/index.js';
 import type { DbExecutor } from '../../platform/db/index.js';
 import { orderItems, orders } from './schema.js';
@@ -94,6 +94,14 @@ export interface ReviewOrderRow extends RecentOrderRow {
   eventId: string;
   cancelReason: OrderCancelReason | null;
 }
+
+/**
+ * Biểu thức SQL ra id Sự kiện của Đơn `orderId` (`NULL` khi `orderId` `NULL` hoặc không có Đơn): cho `eventScope` trên
+ * bảng nối qua Đơn mà không có cột `event_id` (vd. `review_items` của `payment`, AD-13). Truy vấn con tương quan trên
+ * khóa chính của `orders`.
+ */
+export const eventIdOfOrder = (orderId: Column | SQL): SQL =>
+  sql`(SELECT ${orders.eventId} FROM ${orders} WHERE ${orders.id} = ${orderId})`;
 
 /**
  * Bản theo lô cho hàng và `Sheet` Cần xử lý (Story 4.3): Đơn của BTC theo danh sách id, kèm Sự kiện và tổng số Vé, theo id

@@ -1,4 +1,5 @@
-import { and, asc, inArray, sql } from 'drizzle-orm';
+import { Role } from '@tickee/contracts';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { orgScope } from '../../platform/access/index.js';
 import type { Database } from '../../platform/db/index.js';
 import type { PayoutAccountLabel } from './payout-default-email.js';
@@ -36,12 +37,12 @@ export async function payoutAccountLabels(
   return { previous, next };
 }
 
-/** Người nhận cảnh báo: Owner rồi mọi Admin của BTC lúc xử lý (theo ngày vào). */
+/** Người nhận cảnh báo: Owner của BTC lúc xử lý (tài khoản nhận tiền là việc cấp BTC, chỉ Owner). */
 export async function payoutAlertRecipients(db: Database, organizationId: string): Promise<string[]> {
   const recipients = await db.orm
     .select({ userId: members.userId })
     .from(members)
-    .where(orgScope({ organizationId })(members))
-    .orderBy(sql`${members.role} = 'owner' DESC`, asc(members.createdAt), asc(members.id));
+    .where(and(orgScope({ organizationId })(members), eq(members.role, Role.OWNER)))
+    .orderBy(asc(members.createdAt), asc(members.id));
   return recipients.map((r) => r.userId);
 }

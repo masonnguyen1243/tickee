@@ -1,4 +1,4 @@
-import { ErrorResponse, Role, TokenOverview } from '@tickee/contracts';
+import { ErrorResponse, TokenOverview } from '@tickee/contracts';
 import { sql } from 'drizzle-orm';
 import type { PgBoss } from 'pg-boss';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
@@ -25,7 +25,6 @@ import {
   paymentServiceOf,
   resetPaymentService,
   type Org,
-  type User,
 } from '../ordering/order-fixtures.js';
 import {
   FAKE_TOKEN_BALANCE,
@@ -34,12 +33,12 @@ import {
   TOKEN_BALANCE_PATH,
   type TingeeFake,
 } from '../tingee-fake/server.js';
-import { createOrg } from './org-fixtures.js';
+import { createOrg, signUpOrgMember } from './org-fixtures.js';
 
 /*
  * Story 4.5-a: `GET /v1/orgs/:orgId/token` trên Postgres thật và Tingee fake (server HTTP thật, hợp đồng tạm
  * `TOKEN_BALANCE_PATH`). Harness dùng adapter thật của `TingeeModule` (timeout đọc Token 3 giây mặc định). Mỗi dòng của
- * I/O Matrix: đọc được (Owner có link portal, Admin không), số dư âm, treo (≈ 3 giây), Tingee lỗi hay sai dạng, key hỏng
+ * I/O Matrix: đọc được (chỉ Owner, luôn có link portal), số dư âm, treo (≈ 3 giây), Tingee lỗi hay sai dạng, key hỏng
  * (không đổi cờ dịch vụ thanh toán), không giải mã được key, chưa có tài khoản mặc định (không gọi Tingee), ngoài BTC.
  * Không lưu số ở đâu, log không có số. Mỗi test một BTC mới. Harness chính `h` đặt cooldown đọc Token về 0 (các test này
  * đọc lại cùng BTC và mong số mới); các lời gọi đồng thời vẫn được gộp.
@@ -65,7 +64,7 @@ const payout = {
   bankName: String(account.bankName),
 };
 
-type TestOrg = Org & { admin: User };
+type TestOrg = Org;
 
 let fake: TingeeFake;
 /** Harness chính: cooldown đọc Token 0 (chỉ gộp lời gọi đồng thời). */
@@ -119,7 +118,7 @@ afterAll(async () => {
 });
 
 /**
- * BTC mới của một Owner mới trên `harness`, có một Admin; `credential` khác `null` thì có tài khoản nhận tiền mặc định
+ * BTC mới của một Owner mới trên `harness`; `credential` khác `null` thì có tài khoản nhận tiền mặc định
  * ký bằng key đó.
  */
 async function newOrg(credential: TingeeCredential | null = MAIN, harness: Harness = h): Promise<TestOrg> {
@@ -130,11 +129,7 @@ async function newOrg(credential: TingeeCredential | null = MAIN, harness: Harne
   created.push(orgId);
   const org = { h: harness, owner, orgId };
   if (credential) await linkPayoutAccount(org, credential, payout);
-  const admin = await signUp(harness);
-  await harness.db.orm.execute(
-    sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,
-  );
-  return { ...org, admin };
+  return org;
 }
 
 /** `GET …/token` trên harness của BTC (`org.h`). */
@@ -206,14 +201,22 @@ describe('Trang Token: đọc số dư và hạn mức (Story 4.5-a)', () => {
     });
   });
 
-  it('Admin xem: đủ số; không có tingeePortalUrl', async () => {
+  it('Thành viên Sự kiện (manager) xem → 403 FORBIDDEN_ROLE (token.view chỉ Owner), không gọi Tingee; Owner luôn có tingeePortalUrl', async () => {
     const org = await newOrg();
-    const body = await overviewOf(org, org.admin.cookie);
+    const member = await signUpOrgMember(h, org.orgId, org.owner);
+    const res = await tokenOf(org, member.cookie);
+    expect(res.status).toBe(403);
+    expect(ErrorResponse.parse(res.body).error).toMatchObject({
+      code: 'FORBIDDEN_ROLE',
+      details: { permission: 'token.view' },
+    });
+    expect(fake.calls(TOKEN_BALANCE_PATH)).toEqual([]);
+    const body = await overviewOf(org, org.owner.cookie);
     expect(body).toEqual({
       reading: { status: 'ok', balance: 1_200, creditLimit: 500, available: 1_700, readAt: expect.any(String) },
+      tingeePortalUrl: PORTAL,
       alert: NO_ALERT,
     });
-    expect(body).not.toHaveProperty('tingeePortalUrl');
   });
 
   it('timeout: Tingee treo → unavailable sau khoảng 3 giây; không retry', async () => {
@@ -246,7 +249,11 @@ describe('Trang Token: đọc số dư và hạn mức (Story 4.5-a)', () => {
 
     const broken = await newOrg(BROKEN);
     fake.reset();
-    expect(await overviewOf(broken, broken.admin.cookie)).toEqual({ reading: unavailable, alert: NO_ALERT });
+    expect(await overviewOf(broken, broken.owner.cookie)).toEqual({
+      reading: unavailable,
+      tingeePortalUrl: PORTAL,
+      alert: NO_ALERT,
+    });
     expect(fake.calls(TOKEN_BALANCE_PATH)).toHaveLength(1);
   });
 
@@ -297,15 +304,11 @@ describe('Trang Token: đọc số dư và hạn mức (Story 4.5-a)', () => {
     expect(h.logs.text).not.toContain(broken);
   });
 
-  it('chưa có tài khoản nhận tiền mặc định → no_payout_account theo vai; không gọi Tingee', async () => {
+  it('chưa có tài khoản nhận tiền mặc định → no_payout_account; không gọi Tingee', async () => {
     const never = await newOrg(null);
     expect(await overviewOf(never, never.owner.cookie)).toEqual({
       reading: { status: 'no_payout_account' },
       tingeePortalUrl: PORTAL,
-      alert: NO_ALERT,
-    });
-    expect(await overviewOf(never, never.admin.cookie)).toEqual({
-      reading: { status: 'no_payout_account' },
       alert: NO_ALERT,
     });
 
@@ -321,8 +324,10 @@ describe('Trang Token: đọc số dư và hạn mức (Story 4.5-a)', () => {
   it('ngoài BTC: Owner BTC khác, người không phải thành viên (CTV) → 403 NOT_A_MEMBER; chưa đăng nhập → 401; không gọi Tingee', async () => {
     const org = await newOrg();
     const other = await newOrg();
+    // Thành viên Sự kiện của BTC khác cũng là người ngoài ở BTC này.
+    const otherMember = await signUpOrgMember(h, other.orgId, other.owner);
     const stranger = await signUp(h);
-    for (const cookie of [other.owner.cookie, other.admin.cookie, stranger.cookie]) {
+    for (const cookie of [other.owner.cookie, otherMember.cookie, stranger.cookie]) {
       const res = await tokenOf(org, cookie);
       expect(res.status).toBe(403);
       expect(ErrorResponse.parse(res.body).error.code).toBe('NOT_A_MEMBER');
@@ -367,7 +372,7 @@ describe('Trang Token: đọc số dư và hạn mức (Story 4.5-a)', () => {
     const firstLine = h.logs.lines.length;
 
     expect((await overviewOf(org, org.owner.cookie)).reading).toMatchObject({ balance, creditLimit });
-    expect((await overviewOf(org, org.admin.cookie)).reading).toMatchObject({ available: balance + creditLimit });
+    expect((await overviewOf(org, org.owner.cookie)).reading).toMatchObject({ available: balance + creditLimit });
     fake.merchant(MAIN.clientId).tokenReplies = [{ code: '00', data: { balance: balance + 0.5, creditLimit } }];
     expect((await overviewOf(org, org.owner.cookie)).reading).toEqual(unavailable);
 
@@ -442,10 +447,10 @@ describe('gộp lời gọi đọc Token theo BTC và cooldown (E4-3 phần B)',
     const org = await newOrg(MAIN, real);
     const { open } = holdTokenReads();
     const entered = spySharedRead(real);
-    const pending = Promise.all([overviewOf(org, org.owner.cookie), overviewOf(org, org.admin.cookie)]);
+    const pending = Promise.all([overviewOf(org, org.owner.cookie), overviewOf(org, org.owner.cookie)]);
     await enteredSharedRead(entered, 2);
     open();
-    const [owner, admin] = await pending;
+    const [owner, secondTab] = await pending;
     expect(owner.reading).toEqual({
       status: 'ok',
       balance: 1_200,
@@ -453,7 +458,7 @@ describe('gộp lời gọi đọc Token theo BTC và cooldown (E4-3 phần B)',
       available: 1_700,
       readAt: expect.any(String),
     });
-    expect(admin.reading).toEqual(owner.reading);
+    expect(secondTab.reading).toEqual(owner.reading);
     expect(tokenCalls()).toHaveLength(1);
     expect(tokenCalls()[0]).toMatchObject({ clientId: MAIN.clientId, signatureValid: true });
   });
@@ -468,7 +473,7 @@ describe('gộp lời gọi đọc Token theo BTC và cooldown (E4-3 phần B)',
     fake.merchant(MAIN.clientId).token = { balance: 900, creditLimit: 500 };
     vi.setSystemTime(t0 + 1_000);
     expect((await overviewOf(org, org.owner.cookie)).reading).toEqual(first.reading);
-    expect((await overviewOf(org, org.admin.cookie)).reading).toEqual(first.reading);
+    expect((await overviewOf(org, org.owner.cookie)).reading).toEqual(first.reading);
     expect(tokenCalls()).toHaveLength(1);
   });
 
@@ -566,7 +571,7 @@ describe('gộp lời gọi đọc Token theo BTC và cooldown (E4-3 phần B)',
     const started = Date.now();
     expect((await overviewOf(hanging, hanging.owner.cookie)).reading).toEqual(unavailable);
     expect(Date.now() - started).toBeGreaterThanOrEqual(2_900);
-    expect((await overviewOf(hanging, hanging.admin.cookie)).reading).toEqual(unavailable);
+    expect((await overviewOf(hanging, hanging.owner.cookie)).reading).toEqual(unavailable);
     expect(tokenCalls()).toHaveLength(1);
   });
 
@@ -600,8 +605,8 @@ describe('gộp lời gọi đọc Token theo BTC và cooldown (E4-3 phần B)',
     expect(tokenCalls().map((c) => c.clientId)).toEqual([MAIN.clientId, MAIN.clientId]);
 
     // Trong cooldown, mỗi BTC dùng lại lần đọc của chính mình.
-    await overviewOf(a, a.admin.cookie);
-    await overviewOf(b, b.admin.cookie);
+    await overviewOf(a, a.owner.cookie);
+    await overviewOf(b, b.owner.cookie);
     expect(tokenCalls()).toHaveLength(2);
   });
 
@@ -665,7 +670,7 @@ describe('gộp lời gọi đọc Token theo BTC và cooldown (E4-3 phần B)',
     const firstLine = { h: h.logs.lines.length, real: real.logs.lines.length };
 
     expect((await overviewOf(org, org.owner.cookie)).reading).toMatchObject({ available: balance + creditLimit });
-    expect((await overviewOf(org, org.admin.cookie)).reading).toMatchObject({ available: balance + creditLimit });
+    expect((await overviewOf(org, org.owner.cookie)).reading).toMatchObject({ available: balance + creditLimit });
     expect((await real.app.get(TokenReader).readAndEvaluate(org.orgId)).reading).toMatchObject({ balance });
     expect(tokenCalls()).toHaveLength(1);
 

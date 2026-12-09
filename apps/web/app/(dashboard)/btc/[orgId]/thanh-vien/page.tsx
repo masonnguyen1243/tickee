@@ -9,7 +9,10 @@ const { label } = navSection('members');
 
 export const metadata: Metadata = { title: `${label} · Tickee`, robots: { index: false, follow: false } };
 
-/** Thành viên của BTC (Story 2.4): mời, thu hồi lời mời, xóa Admin. Chỉ Owner; Admin thấy `empty-state` của `OwnerOnly`. */
+/**
+ * Thành viên của BTC: dòng Owner và bảng chỉ đọc "ai đang ở Sự kiện nào" (Story 10.5-c). Chỉ Owner; người khác thấy
+ * `empty-state` của `OwnerOnly`.
+ */
 export default function MembersPage() {
   return (
     <OwnerOnly section="members">

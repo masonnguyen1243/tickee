@@ -1,7 +1,7 @@
 import { Controller, Get, Header, Inject, Req, Res } from '@nestjs/common';
-import { ErrorCode, Permission, RealtimeTopic, roleHasPermission, type CheckinEvent } from '@tickee/contracts';
+import { ErrorCode, Permission, RealtimeTopic, type CheckinEvent } from '@tickee/contracts';
 import type { Request, Response } from 'express';
-import { EventAccess, RequirePermission, type EventAccessContext } from '../../platform/access/index.js';
+import { can, EventAccess, RequirePermission, type EventAccessContext } from '../../platform/access/index.js';
 import { DATABASE, type Database } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
 import { RealtimeHub } from '../../platform/realtime/index.js';
@@ -9,9 +9,10 @@ import { checkinEventById, ticketTypesOf } from '../event/index.js';
 import { checkinCountsByTicketType } from '../ticketing/index.js';
 
 /**
- * Route CTV (`/v1/checkin/events/:eventId/…`, Story 5.2, AD-26): Owner/Admin của BTC sở hữu Sự kiện, hoặc CTV `active`
- * của đúng Sự kiện đó (`PermissionGuard`, nhánh Sự kiện). Người khác, Sự kiện lạ hoặc id sai dạng → `403 NOT_A_MEMBER`;
- * CTV bị thu hồi → `403 CHECKER_REVOKED`; CTV `active` khi Sự kiện đã kết thúc → `403 EVENT_ENDED` (Story 5.6).
+ * Route Màn quét (`/v1/checkin/events/:eventId/…`, Story 5.2, AD-26): Owner của BTC sở hữu Sự kiện, hoặc Thành viên Sự
+ * kiện `active` có `checkin.scan` ở đúng Sự kiện đó (`PermissionGuard`, nhánh Sự kiện). Người khác, Sự kiện lạ hoặc id
+ * sai dạng → `403 NOT_A_MEMBER`; dòng bị thu hồi → `403 EVENT_ACCESS_REVOKED`; người không phải Owner khi Sự kiện đã hủy
+ * → `403 CHECKIN_EVENT_CANCELLED`, đã kết thúc → `403 EVENT_ENDED` (Story 5.6).
  * `no-store`: response phụ thuộc quyền đọc lại ở mỗi request. `live` khai báo trước nên không đụng route nào khác.
  */
 @Controller('checkin/events/:eventId')
@@ -22,11 +23,11 @@ export class CheckinEventController {
   ) {}
 
   /**
-   * `GET /v1/checkin/events/:eventId/live` (Story 5.7, FR-30, AD-17): stream SSE dùng chung cho Owner, Admin và CTV
-   * được giao, đẩy `event_checkins_changed` có `eventId` và `organizationId` khớp ctx, cùng `resync` khi hub vừa nối
-   * lại `LISTEN`. Owner/Admin (quyền `orders.view`, như stream Tổng quan) nhận thêm `event_orders_changed` của Sự kiện
-   * (Story 6.2, mục hoãn của 5.7): Vé mới phát chỉ phát tín hiệu Đơn, nên mẫu số N ở tab Check-in tăng mà không cần chờ
-   * lần check-in kế tiếp. CTV (`role` `null`) không nhận topic Đơn (AD-17). Dữ liệu chỉ `{ type }`: web tự tải lại
+   * `GET /v1/checkin/events/:eventId/live` (Story 5.7, FR-30, AD-17): stream SSE dùng chung cho Owner và người
+   * có `checkin.scan`, đẩy `event_checkins_changed` có `eventId` và `organizationId` khớp ctx, cùng `resync` khi hub vừa
+   * nối lại `LISTEN`. Người có `orders.view` ở Sự kiện (Owner luôn có; như stream Tổng quan) nhận thêm
+   * `event_orders_changed` của Sự kiện (Story 6.2, mục hoãn của 5.7): Vé mới phát chỉ phát tín hiệu Đơn, nên mẫu số N ở
+   * tab Check-in tăng mà không cần chờ lần check-in kế tiếp. Người chỉ Soát vé không nhận topic Đơn (AD-17). Dữ liệu chỉ `{ type }`: web tự tải lại
    * `GET /v1/checkin/events/:eventId`. Guard nhánh Sự kiện quyết quyền trước khi mở stream (`403` là JSON, không treo);
    * `LISTEN` chưa sẵn sàng → `503`. Không kiểm lại quyền trên stream đang mở: thu hồi hay hết giờ không đóng stream,
    * lần tải lại kế tiếp nhận `403` và web tự đóng stream.
@@ -36,7 +37,7 @@ export class CheckinEventController {
   live(@EventAccess() ctx: EventAccessContext, @Req() req: Request, @Res() res: Response): void {
     // Guard đã chuẩn hóa `eventId` về chữ thường, như `eventId` của tín hiệu.
     const { eventId, organizationId } = ctx;
-    const seesOrders = ctx.role !== null && roleHasPermission(ctx.role, Permission.ORDERS_VIEW);
+    const seesOrders = can(ctx, Permission.ORDERS_VIEW);
     this.realtime.open(
       req,
       res,

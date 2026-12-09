@@ -11,11 +11,10 @@ import {
   EventOverview,
   IDEMPOTENCY_KEY_HEADER,
   ORDER_CODE_ALPHABET,
-  Role,
+  Permission,
   type EventOrderCounts,
   type EventOrdersPathQuery,
 } from '@tickee/contracts';
-import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { TingeeCredential } from '../../src/modules/tingee/index.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
@@ -34,6 +33,7 @@ import {
   type User,
 } from '../ordering/order-fixtures.js';
 import { orderState, postIpn } from '../payment/ipn-fixtures.js';
+import { MANAGER, SCANNER, signUpEventMember } from '../support/event-members.js';
 import {
   fakeAccount,
   fakeIpnPayload,
@@ -243,13 +243,6 @@ async function seed(sale: SaleEvent, seeds: Seed[]): Promise<string[]> {
 const at = (i: number, micros = '000000') =>
   `2026-11-26T${String(Math.floor(i / 3600)).padStart(2, '0')}:${String(Math.floor(i / 60) % 60).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}.${micros}Z`;
 
-async function addAdmin(): Promise<User> {
-  const admin = await signUp(h);
-  await h.db.orm.execute(
-    sql`INSERT INTO members (organization_id, user_id, role) VALUES (${org.orgId}, ${admin.userId}, ${Role.ADMIN})`,
-  );
-  return admin;
-}
 
 describe('danh sách: phân trang theo số trang', () => {
   it('120 Đơn, mặc định trang 1 và 20 Đơn → 20 Đơn mới nhất, tổng 120; trang 2, trang cuối; quá cuối → rỗng, tổng vẫn đúng; đi hết theo limit 50, 100', async () => {
@@ -664,12 +657,33 @@ describe('chi tiết Đơn', () => {
 });
 
 describe('quyền và phạm vi', () => {
-  it('Admin xem được; chưa đăng nhập → 401; không phải thành viên → 403 NOT_A_MEMBER', async () => {
+  it('Thành viên Sự kiện có orders.view (manager, hoặc chỉ orders.view) xem được; thiếu orders.view → 403 FORBIDDEN_ROLE; Sự kiện khác cùng BTC → 403 NOT_A_MEMBER; chưa đăng nhập → 401; không phải thành viên → 403 NOT_A_MEMBER', async () => {
     const sale = await saleEvent();
     const placed = await place(sale);
-    const admin = await addAdmin();
-    expect((await listOf(sale.event.id, {}, admin.cookie)).orders.map((o) => o.code)).toEqual([placed.code]);
-    expect((await detailOf(sale.event.id, placed.code, admin.cookie)).code).toBe(placed.code);
+    for (const permissions of [MANAGER, [Permission.ORDERS_VIEW]]) {
+      const member = await signUpEventMember(h, sale.event.id, permissions);
+      expect((await listOf(sale.event.id, {}, member.cookie)).orders.map((o) => o.code)).toEqual([placed.code]);
+      expect((await detailOf(sale.event.id, placed.code, member.cookie)).code).toBe(placed.code);
+    }
+    // Mọi quyền cấp Sự kiện trừ `orders.view`: vẫn không đọc được Đơn.
+    const noOrders = await signUpEventMember(
+      h,
+      sale.event.id,
+      MANAGER.filter((p) => p !== Permission.ORDERS_VIEW),
+    );
+    // Thành viên (manager) của Sự kiện khác cùng BTC: không có gì ở Sự kiện này.
+    const elsewhere = await signUpEventMember(h, (await saleEvent()).event.id, MANAGER);
+    for (const path of [listPath(sale.event.id), detailPath(sale.event.id, placed.code)]) {
+      const res = await h.http.get(path).set('cookie', noOrders.cookie).expect(403);
+      expect(ErrorResponse.parse(res.body).error, path).toMatchObject({
+        code: 'FORBIDDEN_ROLE',
+        details: { permission: 'orders.view' },
+      });
+      expect(res.text).not.toContain(placed.code);
+      const other = await h.http.get(path).set('cookie', elsewhere.cookie).expect(403);
+      expect(ErrorResponse.parse(other.body).error.code, path).toBe('NOT_A_MEMBER');
+      expect(other.text).not.toContain(placed.code);
+    }
 
     for (const path of [listPath(sale.event.id), detailPath(sale.event.id, placed.code)]) {
       await h.http.get(path).expect(401);
@@ -679,27 +693,24 @@ describe('quyền và phạm vi', () => {
     }
   });
 
-  it('CTV được giao Sự kiện gọi cả hai route → 403 NOT_A_MEMBER', async () => {
+  it('CTV được giao Sự kiện (bộ scanner) gọi cả hai route → 403 FORBIDDEN_ROLE', async () => {
     const sale = await saleEvent();
     const placed = await place(sale);
-    const checker = await signUp(h);
-    await h.db.orm.execute(
-      sql`INSERT INTO checkers (organization_id, event_id, user_id, status) VALUES (${org.orgId}, ${sale.event.id}, ${checker.userId}, 'active')`,
-    );
+    const checker = await signUpEventMember(h, sale.event.id, SCANNER);
     for (const path of [listPath(sale.event.id), detailPath(sale.event.id, placed.code)]) {
       const res = await h.http.get(path).set('cookie', checker.cookie).expect(403);
-      expect(ErrorResponse.parse(res.body).error.code, path).toBe('NOT_A_MEMBER');
+      expect(ErrorResponse.parse(res.body).error.code, path).toBe('FORBIDDEN_ROLE');
       expect(res.text).not.toContain(placed.code);
     }
   });
 
-  it('Sự kiện id ngẫu nhiên hoặc sai dạng → 404 EVENT_NOT_FOUND ở cả hai route (kiểm trước mã Đơn)', async () => {
+  it('Sự kiện id ngẫu nhiên hoặc sai dạng → 403 NOT_A_MEMBER ở cả hai route, kể cả với Owner (guard, kiểm trước mã Đơn)', async () => {
     const sale = await saleEvent();
     const placed = await place(sale);
     for (const id of [randomUUID(), 'khong-phai-uuid']) {
       for (const path of [listPath(id), detailPath(id, placed.code), detailPath(id, 'khong-phai-ma')]) {
-        const res = await h.http.get(path).set('cookie', org.owner.cookie).expect(404);
-        expect(ErrorResponse.parse(res.body).error.code, path).toBe('EVENT_NOT_FOUND');
+        const res = await h.http.get(path).set('cookie', org.owner.cookie).expect(403);
+        expect(ErrorResponse.parse(res.body).error.code, path).toBe('NOT_A_MEMBER');
       }
     }
   });
@@ -727,17 +738,19 @@ describe('quyền và phạm vi', () => {
     expect(await codesOf(x.event.id)).toEqual([inX.code]);
     expect(await codesOf(x.event.id, { q: inY.code })).toEqual([]);
 
-    // Owner BTC khác: Sự kiện của BTC này trên BTC của mình → 404; trên BTC này → 403.
+    // Owner BTC khác: Sự kiện của BTC này trên BTC của mình → 403 NOT_A_MEMBER (guard: Sự kiện không thuộc `:orgId`);
+    // trên BTC này → 403.
     const cross = await h.http
       .get(listPath(x.event.id, {}, otherOrg.orgId))
       .set('cookie', otherOrg.owner.cookie)
-      .expect(404);
-    expect(ErrorResponse.parse(cross.body).error.code).toBe('EVENT_NOT_FOUND');
+      .expect(403);
+    expect(ErrorResponse.parse(cross.body).error.code).toBe('NOT_A_MEMBER');
     const crossDetail = await h.http
       .get(detailPath(x.event.id, inX.code, otherOrg.orgId))
       .set('cookie', otherOrg.owner.cookie)
-      .expect(404);
-    expect(ErrorResponse.parse(crossDetail.body).error.code).toBe('EVENT_NOT_FOUND');
+      .expect(403);
+    expect(ErrorResponse.parse(crossDetail.body).error.code).toBe('NOT_A_MEMBER');
+    expect(crossDetail.text).not.toContain(inX.code);
     const crossOrg = await h.http.get(listPath(x.event.id)).set('cookie', otherOrg.owner.cookie).expect(403);
     expect(ErrorResponse.parse(crossOrg.body).error.code).toBe('NOT_A_MEMBER');
   });

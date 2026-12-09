@@ -35,7 +35,7 @@ const NO_ACCOUNT = 'không còn tài khoản nhận tiền';
 const NO_PREVIOUS_ACCOUNT = 'chưa có tài khoản nhận tiền';
 
 /**
- * Email cảnh báo tài khoản nhận tiền mặc định của BTC vừa đổi (Story 2.13-a), gửi Owner và mọi Admin: tên BTC, tài
+ * Email cảnh báo tài khoản nhận tiền mặc định của BTC vừa đổi (Story 2.13-a), gửi Owner: tên BTC, tài
  * khoản cũ (hoặc "chưa có tài khoản nhận tiền") → mới (hoặc "không còn tài khoản nhận tiền"), người đổi, giờ Việt Nam
  * và việc cần làm nếu không phải người trong BTC đổi. Đổi key Tingee (2.13-b) thì tiêu đề và câu mở đầu nói key Tingee
  * của BTC vừa đổi và mọi tài khoản nhận tiền cũ đã bị hủy liên kết (đổi key cùng merchant có thể ra "MB ••••1111 → MB

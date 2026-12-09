@@ -22,7 +22,7 @@ export interface CreateAccountInput {
   consented: boolean;
   /**
    * Email trùng thì kèm `details.resolution` (đăng nhập hay quên mật khẩu). CHỈ bật khi người gọi đã chứng minh sở hữu
-   * email (token lời mời Admin); đăng ký công khai không bao giờ bật, để không lộ email đã có tài khoản hay chưa.
+   * email (token của lời mời gửi tới email đó); đăng ký công khai không bao giờ bật, để không lộ email đã có tài khoản hay chưa.
    */
   explainEmailInUse?: boolean;
 }
@@ -30,7 +30,8 @@ export interface CreateAccountInput {
 /**
  * Quy tắc nhận diện "dòng người mua": dòng `users` do `findOrCreateUserByEmail` tạo để gắn Đơn và Vé, chưa là tài khoản
  * của ai. Đúng khi dòng KHÔNG có bất kỳ dòng `accounts` nào, không số điện thoại, tên rỗng, chưa đồng ý NĐ 13, không là
- * Quản trị Tingee, không từng có phiên (còn dòng `sessions`), không là thành viên BTC và không là CTV của Sự kiện nào.
+ * Quản trị Tingee, không từng có phiên (còn dòng `sessions`), không là thành viên BTC và không là Thành viên Sự kiện của Sự kiện nào
+ * (kể cả dòng đã bị thu hồi).
  * Đăng ký bằng email của dòng như vậy thì dùng lại dòng đó; mọi dòng khác thì email là `EMAIL_IN_USE`.
  * Gọi trong transaction, sau khi đã khóa dòng (`FOR UPDATE`).
  */
@@ -42,7 +43,7 @@ export async function isBuyerRow(tx: Tx, userId: string): Promise<boolean> {
       AND NOT EXISTS (SELECT 1 FROM accounts a WHERE a.user_id = u.id)
       AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = u.id)
       AND NOT EXISTS (SELECT 1 FROM members m WHERE m.user_id = u.id)
-      AND NOT EXISTS (SELECT 1 FROM checkers c WHERE c.user_id = u.id)
+      AND NOT EXISTS (SELECT 1 FROM event_members em WHERE em.user_id = u.id)
   `);
   return result.rows.length > 0;
 }
@@ -203,8 +204,8 @@ export async function setLoginPhone(
 }
 
 /**
- * Gắn `email` THẬT vào tài khoản đang mang địa chỉ nội bộ (tài khoản đăng ký chỉ bằng số điện thoại nhận lời mời Admin:
- * token của lời mời chứng minh quyền sở hữu email). Tài khoản đã có email thật → lỗi lập trình (người gọi phải kiểm).
+ * Gắn `email` THẬT vào tài khoản đang mang địa chỉ nội bộ (tài khoản đăng ký chỉ bằng số điện thoại nhận một lời mời gửi qua
+ * email: token của lời mời chứng minh quyền sở hữu email). Tài khoản đã có email thật → lỗi lập trình (người gọi phải kiểm).
  * Email đã thuộc dòng `users` KHÁC → `EMAIL_IN_USE`, kể cả dòng người mua: không bao giờ gộp hai dòng (sẽ kéo Đơn và Vé
  * của dòng kia sang tài khoản này), nên người dùng phải đăng nhập bằng tài khoản có email đó. Gọi trong transaction.
  */

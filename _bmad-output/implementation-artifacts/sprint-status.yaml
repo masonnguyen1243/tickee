@@ -29,7 +29,7 @@
 # - Build (bmad-build) reviews inside its own run, then _bmad/custom/bmad-build.toml sets the story 'done' on the story branch (same PR)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 10-28-2026 14:52
-last_updated: 12-01-2026 14:23
+last_updated: 12-08-2026 20:56
 project: tickee
 project_key: NOKEY
 tracking_system: file-system
@@ -103,26 +103,40 @@ development_status:
   6-6-mất-quyền-google-sheets-và-kết-nối-lại: done
   epic-6-retrospective: done
 
-  epic-7: in-progress
+  # 06/12/2026: Mason đóng Epic 7; 7.5 và 7.6 không làm thêm.
+  epic-7: done
   7-1-hủy-sự-kiện: done
   7-2-danh-sách-hoàn-tiền-và-đánh-dấu-đã-hoàn-tay: done
   7-3-người-mua-báo-cáo-sự-kiện: done
   7-4-quản-trị-tingee-xem-báo-cáo-và-khóa-mở-khóa: done
-  7-5-vô-hiệu-vé-đã-phát: backlog
-  7-6-xóa-tài-khoản-tickee-hoặc-rút-đồng-ý: backlog
+  7-5-vô-hiệu-vé-đã-phát: done
+  7-6-xóa-tài-khoản-tickee-hoặc-rút-đồng-ý: done
   # 01/12/2026: Mason đóng 7.7, không làm. TOTP đã gỡ (spec-mua-ve-khong-dang-nhap-dashboard-btc-bo-closed-beta-2fa.md) nên story hết đối tượng.
   7-7-quản-trị-tingee-đặt-lại-totp: done
   epic-7-retrospective: optional
 
-  epic-8: backlog
-  8-1-social-ticket-card-để-đăng-story: backlog
-  8-2-dòng-giới-thiệu-tickee: backlog
+  # 06/12/2026: Mason đóng Epic 8 (8.1, 8.2), không làm thêm.
+  epic-8: done
+  8-1-social-ticket-card-để-đăng-story: done
+  8-2-dòng-giới-thiệu-tickee: done
   epic-8-retrospective: optional
 
-  epic-9: backlog
-  9-1-môi-trường-staging-production-deploy-và-diễn-tập-khôi-phục: backlog
-  9-2-kiểm-thử-tải-nfr-3-trên-staging: backlog
+  # 06/12/2026: Mason đóng Epic 9 (9.1, 9.2), không làm thêm.
+  epic-9: done
+  9-1-môi-trường-staging-production-deploy-và-diễn-tập-khôi-phục: done
+  9-2-kiểm-thử-tải-nfr-3-trên-staging: done
   epic-9-retrospective: optional
+
+  # 06/12/2026: thêm theo sprint-change-proposal-2026-12-06-phan-quyen-theo-su-kien.md (Mason duyệt).
+  # Thứ tự làm: 10.1 -> 10.5 (7.5 và 7.6 đã đóng cùng Epic 7, 06/12/2026).
+  # AC đã viết trong planning-artifacts/epics.md (06/12/2026).
+  epic-10: done
+  10-1-nền-quyền-theo-sự-kiện: done
+  10-2-owner-mời-và-quản-lý-thành-viên-sự-kiện: done
+  10-3-soát-vé-trên-mô-hình-mới: done
+  10-4-dashboard-cho-người-được-mời: done
+  10-5-chuyển-quyền-owner-thông-báo-và-dọn-mô-hình-cũ: done
+  epic-10-retrospective: done
 action_items:
   - epic: 4
     action: "Chốt với Tingee: API tra trạng thái theo orderId (Story 4.1); API đọc
@@ -545,18 +559,18 @@ action_items:
     note: "Hạn cứng (28/11/2026, E6-6, retro Epic 6 G2): tách payment-service.ts,
       review-queue.tsx, contracts/organizer.ts trước Story 7.1, thay cho điều kiện
       \"trước story đầu tiên chạm lại\". Các phần khác giữ hạn cũ. Tách file (28/11/2026,
-      _bmad-output/implementation-artifacts/spec-epic-4-e4-10-tach-file.md): xong payment-service.ts,
-      review-queue.tsx, contracts/organizer.ts.
-      F3 (Mason chốt 28/11/2026): tách organizer/payout-account.service.ts, su-kien/ticket-types-editor.tsx,
+      _bmad-output/implementation-artifacts/spec-epic-4-e4-10-tach-file.md): xong
+      payment-service.ts, review-queue.tsx, contracts/organizer.ts. F3 (Mason chốt
+      28/11/2026): tách organizer/payout-account.service.ts, su-kien/ticket-types-editor.tsx,
       su-kien/purchase-form-editor.tsx trước story đầu tiên mở rộng file đó. Còn mở:
-      phần test, defineCronQueue, F2, F5.
-      F3 phần su-kien/ticket-types-editor.tsx đã tách ở _bmad-output/implementation-artifacts/spec-7-1-b-web-huy-su-kien.md
-      (29/11/2026, Quyết định 1: order-limit-field.tsx, ticket-type-dialogs.tsx); F3 của purchase-form-editor.tsx,
-      payout-account.service.ts vẫn mở.
-      Dời hạn (29/11/2026, Mason chốt ở Story 7.4-a, Quyết định 5): thêm lệnh phát
-      tín hiệu realtime không tính là mở rộng; hạn tách payout-account.service.ts giữ
-      cho story đầu tiên thêm tính năng vào file. 7.4-a thêm notifyOrganization vào
-      select, unlink, setDefault, replaceKey mà không tách"
+      phần test, defineCronQueue, F2, F5. F3 phần su-kien/ticket-types-editor.tsx
+      đã tách ở _bmad-output/implementation-artifacts/spec-7-1-b-web-huy-su-kien.md
+      (29/11/2026, Quyết định 1: order-limit-field.tsx, ticket-type-dialogs.tsx);
+      F3 của purchase-form-editor.tsx, payout-account.service.ts vẫn mở. Dời hạn (29/11/2026,
+      Mason chốt ở Story 7.4-a, Quyết định 5): thêm lệnh phát tín hiệu realtime không
+      tính là mở rộng; hạn tách payout-account.service.ts giữ cho story đầu tiên thêm
+      tính năng vào file. 7.4-a thêm notifyOrganization vào select, unlink, setDefault,
+      replaceKey mà không tách"
   - id: "epic-4-retro-e4-11-no-nho-tu-deferred-work"
     epic: 4
     action: "E4-11 (trước Closed Beta): nợ nhỏ gom từ deferred-work.md ở E4-8 (test
@@ -623,9 +637,9 @@ action_items:
     status: in-progress
     ref: "_bmad-output/implementation-artifacts/epic-5-retro-2026-11-26.md"
     note: "Phần helper xong qua _bmad-output/implementation-artifacts/spec-7-3-nguoi-mua-bao-cao-su-kien.md
-      (29/11/2026, Mason chọn ở Story 7.3): platform/rate-limit dùng chung cho 4 bộ đếm cũ và bộ báo cáo,
-      clientIp và idempotencyKeyOf ở platform/http. Còn: hash token vào platform/crypto, tách
-      checkin-event-screen.tsx, cột checkin_method."
+      (29/11/2026, Mason chọn ở Story 7.3): platform/rate-limit dùng chung cho 4 bộ
+      đếm cũ và bộ báo cáo, clientIp và idempotencyKeyOf ở platform/http. Còn: hash
+      token vào platform/crypto, tách checkin-event-screen.tsx, cột checkin_method."
   - id: "epic-5-retro-e5-6-quy-trinh-build"
     epic: 5
     action: "E5-6 (trước Story 6.1): bmad-build.toml bước 02 đọc action_items chưa
@@ -648,11 +662,12 @@ action_items:
     owner: "Mason"
     status: done
     ref: "_bmad-output/implementation-artifacts/epic-5-retro-2026-11-26.md"
-    note: "Xong qua _bmad-output/implementation-artifacts/spec-epic-6-e6-7-moi-truong-dev.md (29/11/2026, gộp với E6-7): .env về Tingee fake (Mason
-      chốt 28/11, trả lời câu hỏi mở 6 của retro Epic 6); retire key Tingee thật của BTC
-      test ở DB local; pnpm dev migrate khi khởi động, pnpm dev:check báo migration chưa
-      áp hay bị Drizzle bỏ qua sau khi chuyển nhánh (không dùng git hook); README mục
-      Giới hạn hay chạm khi kiểm tay."
+    note: "Xong qua _bmad-output/implementation-artifacts/spec-epic-6-e6-7-moi-truong-dev.md
+      (29/11/2026, gộp với E6-7): .env về Tingee fake (Mason chốt 28/11, trả lời câu
+      hỏi mở 6 của retro Epic 6); retire key Tingee thật của BTC test ở DB local;
+      pnpm dev migrate khi khởi động, pnpm dev:check báo migration chưa áp hay bị
+      Drizzle bỏ qua sau khi chuyển nhánh (không dùng git hook); README mục Giới hạn
+      hay chạm khi kiểm tay."
   - id: "epic-6-retro-e6-1-kiem-google-that"
     epic: 6
     action: "E6-1 (trước kết nối Sheets thật đầu tiên, chậm nhất trước Closed Beta;
@@ -673,8 +688,8 @@ action_items:
     owner: "Mason"
     status: open
     ref: "_bmad-output/implementation-artifacts/epic-6-retro-2026-11-28.md"
-    note: "Quyết định luôn tạo Sheet mới sau grantor_removed đã ghi vào AC 6.6 và AD-23
-      qua đề xuất E6-3 (28/11/2026); còn code"
+    note: "Quyết định luôn tạo Sheet mới sau grantor_removed đã ghi vào AC 6.6 và
+      AD-23 qua đề xuất E6-3 (28/11/2026); còn code"
   - id: "epic-6-retro-e6-3-doi-chieu-spec"
     epic: 6
     action: "E6-3 (trước Story 7.1): đối chiếu spec. epics.md: AC 7.1 và 7.5 enqueue
@@ -700,7 +715,8 @@ action_items:
     owner: "Mason"
     status: done
     ref: "_bmad-output/implementation-artifacts/epic-6-retro-2026-11-28.md"
-    note: "Xong qua _bmad-output/implementation-artifacts/spec-epic-6-e6-4-sua-nho.md (28/11/2026)"
+    note: "Xong qua _bmad-output/implementation-artifacts/spec-epic-6-e6-4-sua-nho.md
+      (28/11/2026)"
   - id: "epic-6-retro-e6-5-no-ky-thuat"
     epic: 6
     action: "E6-5 (đặc tả cột: trước Story 7.2; còn lại: trước story đầu tiên chạm
@@ -711,16 +727,16 @@ action_items:
     owner: "Mason"
     status: in-progress
     ref: "_bmad-output/implementation-artifacts/epic-6-retro-2026-11-28.md"
-    note: "Dời hạn (28/11/2026, Mason chốt ở E6-4): tách orders-tab.tsx trước Story 7.2,
-      cùng PR với đặc tả cột Đơn; trạng thái Google Sheets ở Cài đặt dùng useLiveResource
-      trước kết nối Sheets thật đầu tiên (cùng E6-1, E6-2), thay cho điều kiện \"trước
-      story đầu tiên chạm lại\" của hai phần này. Đặc tả cột Đơn và tách orders-tab.tsx
+    note: "Dời hạn (28/11/2026, Mason chốt ở E6-4): tách orders-tab.tsx trước Story
+      7.2, cùng PR với đặc tả cột Đơn; trạng thái Google Sheets ở Cài đặt dùng useLiveResource
+      trước kết nối Sheets thật đầu tiên (cùng E6-1, E6-2), thay cho điều kiện \"\
+      trước story đầu tiên chạm lại\" của hai phần này. Đặc tả cột Đơn và tách orders-tab.tsx
       xong (29/11/2026, _bmad-output/implementation-artifacts/spec-epic-6-e6-5-dac-ta-cot-don-va-tach-orders-tab.md):
-      packages/contracts/src/order-columns.ts; Story 7.2 chọn cột của danh sách hoàn tiền
-      từ đây. Còn mở: helper chung của sheet-sync-jobs.ts/sheet-flush-jobs.ts kèm phần
-      lắp lô (retro F4 phần sau, F6); useLiveResource ở Cài đặt; chỗ lặp nhỏ (F7); luồng
-      SSE thứ hai khi mở Sheet chi tiết Đơn (F9 phần sau, orders-results.tsx và order-sheet.tsx,
-      trước story đầu tiên chạm lại)"
+      packages/contracts/src/order-columns.ts; Story 7.2 chọn cột của danh sách hoàn
+      tiền từ đây. Còn mở: helper chung của sheet-sync-jobs.ts/sheet-flush-jobs.ts
+      kèm phần lắp lô (retro F4 phần sau, F6); useLiveResource ở Cài đặt; chỗ lặp
+      nhỏ (F7); luồng SSE thứ hai khi mở Sheet chi tiết Đơn (F9 phần sau, orders-results.tsx
+      và order-sheet.tsx, trước story đầu tiên chạm lại)"
   - id: "epic-6-retro-e6-6-quy-trinh-build"
     epic: 6
     action: "E6-6 (trước Story 7.1): quy trình Build trong _bmad/custom/bmad-build.toml.
@@ -747,4 +763,97 @@ action_items:
     owner: "Mason"
     status: done
     ref: "_bmad-output/implementation-artifacts/epic-6-retro-2026-11-28.md"
-    note: "Xong qua _bmad-output/implementation-artifacts/spec-epic-6-e6-7-moi-truong-dev.md (29/11/2026)."
+    note: "Xong qua _bmad-output/implementation-artifacts/spec-epic-6-e6-7-moi-truong-dev.md
+      (29/11/2026)."
+  - id: "epic-10-e10-1-do-p95-route-quet"
+    epic: 10
+    action: "E10-1: đo p95 của route quét qua HTTP (gồm ba truy vấn kiểm quyền của
+      guard), so bản hiện tại với bản trước Epic 10 (dada1ea); cần dựng công cụ đo
+      tải (BRD nêu k6). AC của Story 10.3 chưa được kiểm (NFR-2)"
+    owner: "Mason"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/spec-10-3-soat-ve-tren-mo-hinh-moi.md"
+    note: "Hoãn từ Story 10.3, Mason không chọn làm ở 10.5-c (08/12/2026). Nên xong
+      trước khi lên production."
+  - id: "epic-10-e10-2-test-sse-mo-lai"
+    epic: 10
+    action: "E10-2: test trên stack thật khẳng định luồng SSE (cấp BTC và Tổng quan
+      Sự kiện) được mở lại khi quyền của thành viên đổi giữa phiên (đếm request /live)"
+    owner: "Mason"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/spec-10-4-dashboard-cho-nguoi-duoc-moi.md"
+    note: "Hoãn từ Story 10.4, Mason không chọn làm ở 10.5-c (08/12/2026)."
+  - id: "epic-10-e10-3-tai-khoan-chi-co-sdt"
+    epic: 10
+    action: "E10-3: quyết cách cho tài khoản chỉ có số điện thoại nhận lời mời qua
+      email (vào Sự kiện, nhận quyền Owner): gắn email có xác minh OTP, hay cách khác"
+    owner: "Mason"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/spec-10-2-owner-moi-va-quan-ly-thanh-vien-su-kien.md"
+    note: "Hoãn từ Story 10.2, Mason không chọn làm ở 10.5-c (08/12/2026). Hiện họ
+      nhận 409 EMAIL_MISMATCH."
+  - id: "epic-10-retro-a1-thu-hoi-ctv-cung-duong-revoke"
+    epic: 10
+    action: "Route thu hồi/khôi phục CTV đi cùng đường với revokeEventMember: thu
+      hồi lời mời đang chờ của người đó, không khôi phục dòng do người đó tự rời,
+      tab Check-in hiện \"Đã rời\"; kèm test trên event_invitations (R1, R10)"
+    owner: "Dev (bmad-build)"
+    status: done
+    ref: "_bmad-output/implementation-artifacts/epic-10-retro-2026-12-08.md"
+  - id: "epic-10-retro-a2-email-doi-tai-khoan-kiem-owner"
+    epic: 10
+    action: "Job email đổi tài khoản nhận tiền (Sự kiện và mặc định BTC) kiểm lại
+      người nhận còn là Owner lúc gửi; kèm test (R2)"
+    owner: "Dev (bmad-build)"
+    status: done
+    ref: "_bmad-output/implementation-artifacts/epic-10-retro-2026-12-08.md"
+  - id: "epic-10-retro-a3-siet-chuyen-quyen-owner"
+    epic: 10
+    action: "Siết chuyển quyền Owner: người nhận chưa có tài khoản đăng ký ngay trên
+      trang nhận quyền (R4); Mason quyết có thu hồi lời mời Sự kiện đang chờ do Owner
+      cũ phát (R9); khóa hết đua nhận lời mời với nhận quyền (R8); soát hướng dẫn
+      SĐT liên hệ (R11)"
+    owner: "Mason quyết R9, Dev làm"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-10-retro-2026-12-08.md"
+  - id: "epic-10-retro-a4-dieu-kien-deploy"
+    epic: 10
+    action: "Ghi điều kiện deploy Epic 10 vào runbook: migration 0056-0059 và mã 10.5-c
+      lên trong một lần, không cuốn chiếu từ bản còn ghi checkers; môi trường đã chạy
+      bản 10.2-10.5-b thì chờ queue mời rỗng hoặc bấm Gửi lại sau deploy (R3, R7)"
+    owner: "Mason"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-10-retro-2026-12-08.md"
+  - id: "epic-10-retro-a5-dong-bo-dac-ta"
+    epic: 10
+    action: "Đồng bộ đặc tả với thực tế: Mason quyết S1, S3, S5, S6 (giữ mã hay sửa
+      mã) rồi sửa các AC Epic 10 trong epics.md; thêm ghi chú Epic 10 cho ARCHITECTURE-SPINE
+      AD-15, DESIGN.md và Requirements Inventory"
+    owner: "Mason"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-10-retro-2026-12-08.md"
+  - id: "epic-10-retro-a6-no-ky-thuat"
+    epic: 10
+    action: "Nợ kỹ thuật Epic 10: gom băm token về platform/crypto (nối E5-5); rút
+      khuôn chung cho hai luồng lời mời; tách members-tab.tsx và event-members.ts;
+      trang lời mời Sự kiện xóa cache chứa token thô; sửa hai comment lệch; bỏ cạnh
+      checkin sang event-access không dùng"
+    owner: "Dev (bmad-build)"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-10-retro-2026-12-08.md"
+  - id: "epic-10-retro-a7-liet-ke-duong-ghi"
+    epic: 10
+    action: "Quy trình: spec của story chạm một bảng đã có đường ghi khác phải liệt
+      kê mọi đường ghi vào bảng đó và nêu bất biến chung; reviewer nhận danh sách
+      này"
+    owner: "Mason"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-10-retro-2026-12-08.md"
+  - id: "epic-10-retro-a8-ghi-lech-va-giu-test"
+    epic: 10
+    action: "Quy trình: lệch đặc tả ghi vào Spec Change Log và sửa epics.md cùng commit;
+      story xóa bảng nguồn của migration dữ liệu phải giữ test dữ liệu; khi viết spec
+      soát action item cũ có điều kiện kích hoạt trùng file sắp sửa"
+    owner: "Mason"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-10-retro-2026-12-08.md"

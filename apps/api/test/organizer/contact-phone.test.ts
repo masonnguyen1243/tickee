@@ -1,10 +1,10 @@
 import { randomInt } from 'node:crypto';
-import { ErrorResponse, Organization, REAUTH_HEADER, Role } from '@tickee/contracts';
+import { ErrorResponse, Organization, REAUTH_HEADER } from '@tickee/contracts';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { uniquePhone } from '../helpers.js';
 import { createHarness, reauthToken, signUp, type Harness } from '../identity/harness.js';
-import { createOrg } from './org-fixtures.js';
+import { createOrg, signUpOrgMember } from './org-fixtures.js';
 
 /*
  * `PUT /v1/orgs/:orgId/contact-phone` và `assertPhoneFree`: chỉ BTC `ready` giữ số; số lưu dạng chuẩn hóa; audit không
@@ -23,14 +23,10 @@ const errorOf = (body: unknown) => ErrorResponse.parse(body).error;
 
 async function newOrg(phone = uniquePhone()) {
   const owner = await signUp(h);
-  const admin = await signUp(h);
   const orgId = (
     await createOrg(h, owner, { name: 'BTC đổi số', contactPhone: phone })
   ).id as string;
-  await h.db.orm.execute(
-    sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,
-  );
-  return { owner, admin, orgId, phone };
+  return { owner, orgId, phone };
 }
 const setState = (orgId: string, state: 'ready' | 'conflict') =>
   h.db.orm.execute(
@@ -38,7 +34,7 @@ const setState = (orgId: string, state: 'ready' | 'conflict') =>
       ? sql`UPDATE organizations SET tingee_merchant_state = 'ready', tingee_merchant_id = ${9_000_000_000 + randomInt(0, 1_000_000_000)} WHERE id = ${orgId}`
       : sql`UPDATE organizations SET tingee_merchant_state = 'conflict' WHERE id = ${orgId}`,
   );
-/** Luôn kèm xác nhận lại (Owner đổi số đăng nhập cần; Admin bị chặn quyền trước đó nên header vô hại). */
+/** Luôn kèm xác nhận lại (Owner đổi số đăng nhập cần; Thành viên Sự kiện bị chặn quyền trước đó nên header vô hại). */
 const put = async (cookie: string, orgId: string, body: unknown) => {
   const token = await reauthToken(h, { cookie });
   return h.http.put(`/v1/orgs/${orgId}/contact-phone`).set('cookie', cookie).set(REAUTH_HEADER, token).send(body as object);
@@ -51,9 +47,10 @@ const auditCount = async (orgId: string) =>
   ).rows[0]!.n;
 
 describe('PUT /v1/orgs/:orgId/contact-phone', () => {
-  it('Admin → 403 FORBIDDEN_ROLE, số không đổi', async () => {
+  it('Thành viên Sự kiện (manager) → 403 FORBIDDEN_ROLE, số không đổi', async () => {
     const o = await newOrg();
-    const res = await put(o.admin.cookie, o.orgId, { contactPhone: uniquePhone() });
+    const member = await signUpOrgMember(h, o.orgId, o.owner);
+    const res = await put(member.cookie, o.orgId, { contactPhone: uniquePhone() });
     expect(res.status).toBe(403);
     expect(errorOf(res.body).code).toBe('FORBIDDEN_ROLE');
     const got = await h.http.get(`/v1/orgs/${o.orgId}`).set('cookie', o.owner.cookie).expect(200);

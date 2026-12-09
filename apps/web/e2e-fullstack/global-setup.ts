@@ -1,5 +1,5 @@
 import { request, type APIResponse } from '@playwright/test';
-import type { EventDetail, Membership, SignInResponse, TicketTypeDetail } from '@tickee/contracts';
+import type { EventDetail, MembershipList, SignInResponse, TicketTypeDetail } from '@tickee/contracts';
 
 import { API_ORIGIN, ORGANIZER_EMAIL, ORGANIZER_PASSWORD, saveTestEvent, type TestEvent } from './env';
 
@@ -34,8 +34,9 @@ export default async function globalSetup(): Promise<void> {
     );
     if (signedIn.consentRequired) throw new Error('BTC demo chưa đồng ý NĐ 13: db:seed của stack không chạy?');
 
-    const memberships = await body<Membership[]>(await api.get('/v1/me/memberships'), 'Đọc BTC của BTC demo');
-    const organization = memberships.find((m) => m.name === DEMO_ORGANIZATION_NAME && m.role === 'owner');
+    // `organizations` chỉ gồm BTC tài khoản là Owner (Story 10.1).
+    const memberships = await body<MembershipList>(await api.get('/v1/me/memberships'), 'Đọc BTC của BTC demo');
+    const organization = memberships.organizations.find((m) => m.name === DEMO_ORGANIZATION_NAME);
     if (!organization) throw new Error(`BTC demo không là Owner của "${DEMO_ORGANIZATION_NAME}"`);
     const events = `/v1/orgs/${organization.organizationId}/events`;
 

@@ -35,28 +35,72 @@ export const ErrorCode = {
   /** Đăng ký quá nhiều lần từ một IP trong một giờ; `details.retryAfterSeconds`. */
   REGISTER_RATE_LIMITED: 'REGISTER_RATE_LIMITED',
   /**
-   * Người gọi không là thành viên BTC trong đường dẫn. Trả cả khi BTC không tồn tại hoặc `orgId` sai dạng,
-   * để không lộ BTC nào có thật. Route CTV (`/v1/checkin/events/:eventId/…`, Story 5.2): người gọi không phải Owner/Admin
-   * của BTC sở hữu Sự kiện, cũng không là CTV của Sự kiện (kể cả Sự kiện không tồn tại hoặc `eventId` sai dạng).
+   * Người gọi không có gì ở BTC hay Sự kiện trong đường dẫn (AD-26). Route chỉ có `:orgId`: không là Owner và không có
+   * dòng Thành viên Sự kiện `active` nào trong BTC (kể cả BTC không tồn tại hoặc `orgId` sai dạng). Route có `:eventId`:
+   * không là Owner của BTC sở hữu Sự kiện và không có dòng nào ở Sự kiện; Sự kiện không tồn tại, không thuộc `:orgId`,
+   * hay `eventId` sai dạng cũng trả mã này với cùng một câu, để không lộ Sự kiện nào có thật.
    */
   NOT_A_MEMBER: 'NOT_A_MEMBER',
   /**
-   * Là thành viên nhưng vai trò không có quyền này (vd. Admin gọi thao tác chỉ Owner); hoặc CTV gọi route cần quyền
-   * ngoài `CHECKER_PERMISSIONS`.
+   * Thiếu quyền route yêu cầu (`details.permission`): Thành viên Sự kiện gọi route quyền cấp BTC (chỉ Owner), hoặc gọi
+   * route của Sự kiện mình mà tập quyền không có quyền đó. Tên mã giữ từ mô hình vai cũ (trước Story 10.1).
    */
   FORBIDDEN_ROLE: 'FORBIDDEN_ROLE',
-  /** Mời Admin bằng email đã là thành viên của BTC (kể cả Owner); `details.field` là `email`. */
-  ALREADY_A_MEMBER: 'ALREADY_A_MEMBER',
-  /** Link mời sai, không tồn tại hoặc đã bị thu hồi. */
-  INVITATION_INVALID: 'INVITATION_INVALID',
-  /** Link mời đã quá hạn `ORGANIZATION_INVITATION_TTL_DAYS` ngày. */
-  INVITATION_EXPIRED: 'INVITATION_EXPIRED',
-  /** Link mời đã được nhận (bởi tài khoản khác, hoặc tài khoản này nhưng đã bị xóa sau đó). */
-  INVITATION_USED: 'INVITATION_USED',
-  /** Email của session khác email lời mời; `details.maskedEmail` (`InvitationEmailMismatchDetails`). */
-  INVITATION_EMAIL_MISMATCH: 'INVITATION_EMAIL_MISMATCH',
-  /** BTC đã tạo đủ `ORGANIZATION_INVITATION_DAILY_LIMIT` lời mời trong 24 giờ qua. */
-  INVITATION_LIMIT_REACHED: 'INVITATION_LIMIT_REACHED',
+  /**
+   * Người gọi có dòng Thành viên Sự kiện đã bị thu hồi (`revoked`) ở Sự kiện trong đường dẫn (Story 10.1, AD-26). Không
+   * tự vào lại bằng lời mời hay link nào; chỉ "Khôi phục" đưa dòng về `active`. `POST /v1/checkin/invites/accept` cũng
+   * trả mã này khi người đã bị thu hồi nhận lại link soát vé, link cũ hay link mới (Story 10.3).
+   */
+  EVENT_ACCESS_REVOKED: 'EVENT_ACCESS_REVOKED',
+  /** Mời email của chính Owner BTC vào Sự kiện (Story 10.2): Owner đã có mọi quyền. Không ghi gì. */
+  EVENT_INVITATION_OWNER: 'EVENT_INVITATION_OWNER',
+  /**
+   * Thao tác cần thành viên `active` mà người đó đang bị thu hồi ở Sự kiện (Story 10.2): mời email của họ, hoặc sửa
+   * quyền dòng `revoked`. Không ghi gì; Owner dùng "Khôi phục".
+   */
+  EVENT_MEMBER_REVOKED: 'EVENT_MEMBER_REVOKED',
+  /** Một Sự kiện đã gửi `EVENT_INVITATION_DAILY_LIMIT` lời mời trong 24 giờ (Story 10.2). Không ghi gì. */
+  EVENT_INVITATION_LIMIT_REACHED: 'EVENT_INVITATION_LIMIT_REACHED',
+  /**
+   * Link lời mời Sự kiện không dùng được (Story 10.2): token sai hoặc sai dạng, lời mời hết hạn, đã nhận, đã thu hồi,
+   * hoặc Sự kiện không còn. Một mã và một câu cho mọi trường hợp; không lộ tên Sự kiện, tên BTC hay email.
+   */
+  EVENT_INVITATION_INVALID: 'EVENT_INVITATION_INVALID',
+  /**
+   * Nhận lời mời Sự kiện bằng tài khoản có email khác email được mời, hoặc tài khoản không có email (Story 10.2).
+   * `details.maskedEmail` (`EventInvitationEmailMismatchDetails`). Không ghi gì.
+   */
+  EVENT_INVITATION_EMAIL_MISMATCH: 'EVENT_INVITATION_EMAIL_MISMATCH',
+  /**
+   * "Gửi lại" email của một lời mời đang chờ (vào Sự kiện hoặc chuyển quyền Owner, Story 10.5-c) mà email đã gửi rồi:
+   * gửi lại sẽ sinh token mới và làm link trong email trước hết dùng. Không xếp job nào.
+   */
+  INVITATION_EMAIL_ALREADY_SENT: 'INVITATION_EMAIL_ALREADY_SENT',
+  /**
+   * Mời chuyển quyền Owner (Story 10.5-a) mà tên BTC gõ lại không khớp tên hiện tại (so sau `trim` + NFC). Không ghi gì;
+   * lần xác nhận lại chưa bị tiêu.
+   */
+  OWNERSHIP_TRANSFER_NAME_MISMATCH: 'OWNERSHIP_TRANSFER_NAME_MISMATCH',
+  /** Mời chuyển quyền Owner cho email của chính Owner hiện tại (Story 10.5-a). Không ghi gì. */
+  OWNERSHIP_TRANSFER_SELF: 'OWNERSHIP_TRANSFER_SELF',
+  /** Một BTC đã gửi `OWNERSHIP_TRANSFER_DAILY_LIMIT` lời mời chuyển quyền trong 24 giờ (Story 10.5-a). Không ghi gì. */
+  OWNERSHIP_TRANSFER_LIMIT_REACHED: 'OWNERSHIP_TRANSFER_LIMIT_REACHED',
+  /** Link nhận quyền Owner không khớp lời mời nào (token sai hoặc sai dạng, Story 10.5-a). Không lộ gì. */
+  OWNERSHIP_TRANSFER_INVALID: 'OWNERSHIP_TRANSFER_INVALID',
+  /** Link nhận quyền Owner đã quá hạn (Story 10.5-a). Không đổi gì. */
+  OWNERSHIP_TRANSFER_EXPIRED: 'OWNERSHIP_TRANSFER_EXPIRED',
+  /** Link nhận quyền Owner đã được dùng (Story 10.5-a), kể cả lần nhận thứ hai của hai request song song. Không đổi gì. */
+  OWNERSHIP_TRANSFER_USED: 'OWNERSHIP_TRANSFER_USED',
+  /**
+   * Link nhận quyền Owner đã bị hủy (Story 10.5-a): Owner bấm "Hủy", bị lời mời mới thay, hoặc người mời không còn là
+   * Owner của BTC. Không đổi gì.
+   */
+  OWNERSHIP_TRANSFER_CANCELLED: 'OWNERSHIP_TRANSFER_CANCELLED',
+  /**
+   * Nhận quyền Owner bằng tài khoản có email khác email được mời, hoặc tài khoản không có email (Story 10.5-a).
+   * `details.maskedEmail` (`OwnershipTransferEmailMismatchDetails`). Không đổi gì.
+   */
+  OWNERSHIP_TRANSFER_EMAIL_MISMATCH: 'OWNERSHIP_TRANSFER_EMAIL_MISMATCH',
   /**
    * Request tới khu `/v1/admin/*` (Story 4.7-a, FR-4, AD-26) từ IP client nằm ngoài `ADMIN_ALLOWED_CIDRS` của api, kể cả
    * route không tồn tại và request chưa đăng nhập, mọi method trừ preflight CORS `OPTIONS` (lớp CORS trả trước khi kiểm
@@ -194,7 +238,7 @@ export const ErrorCode = {
   /**
    * Thao tác nhạy cảm (đặt mặc định, hủy liên kết tài khoản nhận tiền, đổi key Tingee; Story 2.13) cần một lần xác
    * nhận lại còn hiệu lực của chính session trong header `REAUTH_HEADER`: thiếu, sai, đã dùng, hết hạn hoặc của session
-   * khác. Luôn sau kiểm quyền (Admin nhận `FORBIDDEN_ROLE`). `details.method`: cách xác nhận (`ReauthRequiredDetails`).
+   * khác. Luôn sau kiểm quyền (người không phải Owner nhận `FORBIDDEN_ROLE`). `details.method`: cách xác nhận (`ReauthRequiredDetails`).
    * Không đổi gì.
    */
   REAUTH_REQUIRED: 'REAUTH_REQUIRED',
@@ -282,19 +326,14 @@ export const ErrorCode = {
    */
   CHECKER_INVITE_INVALID: 'CHECKER_INVITE_INVALID',
   /**
-   * CTV đã bị thu hồi quyền ở Sự kiện này: gọi route `/v1/checkin/events/:eventId/…`, hoặc nhận lại lời mời (kể cả bằng
-   * link mới). Không tự kích hoạt lại; chỉ Owner/Admin "Khôi phục" được (Story 5.6).
-   */
-  CHECKER_REVOKED: 'CHECKER_REVOKED',
-  /**
    * CTV `active` gọi route `/v1/checkin/events/:eventId/…` khi Sự kiện đã kết thúc (Story 5.6, AD-14): đã bấm "Kết thúc",
-   * hoặc đồng hồ DB đã tới `effective_end_at`. Quyền CTV tự hết ở mốc này; tính lại ở mỗi request. Owner/Admin không nhận
-   * mã này (quét vẫn ra `invalid EVENT_ENDED`).
+   * hoặc đồng hồ DB đã tới `effective_end_at`. Quyền Soát vé của người không phải Owner tự hết ở mốc này; tính lại ở mỗi
+   * request. Owner không nhận mã này (quét vẫn ra `invalid EVENT_ENDED`).
    */
   EVENT_ENDED: 'EVENT_ENDED',
   /**
    * CTV `active` gọi route `/v1/checkin/events/:eventId/…` khi Sự kiện đã hủy (Story 7.1): hết quyền như Sự kiện đã kết
-   * thúc, xét trước `EVENT_ENDED`. CTV `revoked` vẫn nhận `CHECKER_REVOKED`; Owner/Admin không nhận mã này (quét vẫn ra
+   * thúc, xét trước `EVENT_ENDED`. Dòng `revoked` nhận `EVENT_ACCESS_REVOKED`; Owner không nhận mã này (quét vẫn ra
    * `invalid CANCELLED`).
    */
   CHECKIN_EVENT_CANCELLED: 'CHECKIN_EVENT_CANCELLED',

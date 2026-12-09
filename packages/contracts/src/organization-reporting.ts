@@ -34,7 +34,7 @@ export const OrganizationOrderRow = EventOrderRow.extend({
 export type OrganizationOrderRow = z.infer<typeof OrganizationOrderRow>;
 
 /**
- * `GET /v1/orgs/:orgId/orders` (Owner, Admin: `orders.view`; `no-store`): trang `page` các Đơn của mọi Sự kiện của BTC
+ * `GET /v1/orgs/:orgId/orders` (chỉ Owner: `org_reports.view`; `no-store`): trang `page` các Đơn của mọi Sự kiện của BTC
  * khớp bộ lọc, mới nhất trước. `total` và `counts` như `EventOrderPage` (`counts` theo ô tìm và Sự kiện đang chọn).
  */
 export const OrganizationOrderPage = z.object({
@@ -110,7 +110,7 @@ export const DashboardRecentOrder = RecentOrder.omit({ review: true }).extend({
 export type DashboardRecentOrder = z.infer<typeof DashboardRecentOrder>;
 
 /**
- * `GET /v1/orgs/:orgId/dashboard[?days=7|30|90]` (Owner, Admin: `orders.view`; `no-store`). Đơn tính theo lúc thanh toán
+ * `GET /v1/orgs/:orgId/dashboard[?days=7|30|90]` (chỉ Owner: `org_reports.view`; `no-store`). Đơn tính theo lúc thanh toán
  * (`paid_at`) và chỉ Đơn đang `paid` (Đơn đã hoàn không tính); tiền là tiền đã nhận (`paid_amount`).
  * - `from`, `to`: đầu ngày đầu tiên và thời điểm đọc của khoảng (khoảng gồm `days` ngày, tính cả hôm nay, giờ Việt Nam);
  * - `totals`: số bán trong khoảng; `previous`: số bán của `days` ngày liền trước đó (để so sánh);

@@ -1,4 +1,4 @@
-import { ErrorResponse, JobQueue, Role } from '@tickee/contracts';
+import { ErrorResponse, JobQueue } from '@tickee/contracts';
 import { sql } from 'drizzle-orm';
 import type { PgBoss } from 'pg-boss';
 import { expect } from 'vitest';
@@ -20,19 +20,14 @@ export type MerchantKind = 'ready' | 'conflict' | 'none' | 'no_phone';
 export interface BankLinkOrg {
   orgId: string;
   owner: Awaited<ReturnType<typeof signUp>>;
-  admin: Awaited<ReturnType<typeof signUp>>;
   /** `ready`: merchant con của BTC; `conflict`: merchant đang chờ duyệt (không phải merchant của BTC); khác: `null`. */
   merchantId: number | null;
 }
 
 export async function bankLinkOrg(h: Harness, fake: TingeeFake, kind: MerchantKind = 'ready'): Promise<BankLinkOrg> {
   const owner = await signUp(h);
-  const admin = await signUp(h);
   const created = await createOrg(h, owner, { name: 'CLB Bank Link' });
   const orgId = created.id;
-  await h.db.orm.execute(
-    sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,
-  );
   let merchantId: number | null = null;
   if (kind === 'ready') {
     merchantId = fake.master.addMerchant().merchantId;
@@ -53,7 +48,7 @@ export async function bankLinkOrg(h: Harness, fake: TingeeFake, kind: MerchantKi
              contact_phone = ${kind === 'no_phone' ? null : uniquePhone()}
        WHERE id = ${orgId}`);
   }
-  return { orgId, owner, admin, merchantId };
+  return { orgId, owner, merchantId };
 }
 
 export interface AccountRowOf {

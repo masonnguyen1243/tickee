@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { JobQueue, TokenAlertEmailPayload } from '../src/jobs.js';
-import { NOTIFICATION_CATALOG, NotificationKind } from '../src/notifications.js';
+import { NOTIFICATION_CATALOG, notificationEventPermission, NotificationKind } from '../src/notifications.js';
 import {
   Permission,
+  isEventPermission,
   roleHasPermission,
   TOKEN_ALERT_SCAN_CRON,
   TOKEN_ALERT_THRESHOLD_MAX,
@@ -57,7 +58,7 @@ describe('Token (Story 4.5-a)', () => {
     expect(TokenReading.safeParse({ status: 'khac' }).success).toBe(false);
   });
 
-  it('link portal Tingee không bắt buộc (Admin không có); chỉ Owner có quyền mua Token', () => {
+  it('link portal Tingee không bắt buộc; chỉ Owner có quyền mua Token', () => {
     const reading = ok(1200, 500);
     const alert = { threshold: null, belowThresholdSince: null };
     expect(TokenOverview.parse({ reading, tingeePortalUrl: 'https://baas.tingee.vn', alert })).toEqual({
@@ -70,8 +71,9 @@ describe('Token (Story 4.5-a)', () => {
       alert,
     });
     expect(roleHasPermission('owner', Permission.TOKEN_PURCHASE)).toBe(true);
-    expect(roleHasPermission('admin', Permission.TOKEN_PURCHASE)).toBe(false);
-    expect(roleHasPermission('admin', Permission.TOKEN_VIEW)).toBe(true);
+    // Quyền Token là quyền cấp BTC: chỉ Owner (Story 10.1).
+    expect(isEventPermission(Permission.TOKEN_PURCHASE)).toBe(false);
+    expect(isEventPermission(Permission.TOKEN_VIEW)).toBe(false);
   });
 
   it('đường API', () => {
@@ -108,7 +110,7 @@ describe('Cảnh báo Token (Story 4.5-b)', () => {
   it('chỉ Owner đặt ngưỡng; đường API; cron mỗi giờ', () => {
     expect(Permission.TOKEN_ALERT_MANAGE).toBe('token_alert.manage');
     expect(roleHasPermission('owner', Permission.TOKEN_ALERT_MANAGE)).toBe(true);
-    expect(roleHasPermission('admin', Permission.TOKEN_ALERT_MANAGE)).toBe(false);
+    expect(isEventPermission(Permission.TOKEN_ALERT_MANAGE)).toBe(false);
     expect(tokenAlertThresholdApiPath(ID)).toBe(`/orgs/${ID}/token/alert-threshold`);
     expect(TOKEN_ALERT_SCAN_CRON).toBe('0 * * * *');
   });
@@ -133,8 +135,11 @@ describe('Cảnh báo Token (Story 4.5-b)', () => {
 
   it('danh mục thông báo: Token dưới ngưỡng gửi Owner qua email và banner, khóa (organization, lần vượt ngưỡng)', () => {
     expect(Object.keys(NOTIFICATION_CATALOG)).toEqual(Object.values(NotificationKind));
+    // Quyền cấp BTC (Story 10.5): chỉ Owner nhận.
+    expect(NOTIFICATION_CATALOG.token_below_threshold).not.toHaveProperty('recipients');
+    expect(notificationEventPermission(NotificationKind.TOKEN_BELOW_THRESHOLD)).toBeNull();
     expect(NOTIFICATION_CATALOG.token_below_threshold).toMatchObject({
-      recipients: ['owner'],
+      permission: 'token.view',
       channels: ['email', 'banner'],
       dedupeKey: ['organizationId', 'token_below_threshold_since'],
       emailQueue: JobQueue.TOKEN_ALERT_EMAIL,

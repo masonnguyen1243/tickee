@@ -55,6 +55,7 @@ export {
   type SalesTotals,
 } from './organization-sales-read.js';
 export {
+  eventIdOfOrder,
   eventRevenueOf,
   pendingPaymentCountOf,
   recentOrdersOf,

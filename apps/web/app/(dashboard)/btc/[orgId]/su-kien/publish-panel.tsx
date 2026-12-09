@@ -8,18 +8,16 @@ import {
   Permission,
   StatusNoticeCode,
   organizationSectionPath,
-  roleHasPermission,
   unmetConditions,
   type EventDetail,
   type PublishConditionCode,
-  type Role,
 } from '@tickee/contracts';
 import { CircleCheck } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { toast } from 'sonner';
 
-import { useCurrentOrganization } from '@/components/tickee/current-organization';
+import { useCurrentOrganization, useEventView } from '@/components/tickee/current-organization';
 import { StatusBanner } from '@/components/tickee/status-banner';
 import { Button } from '@/components/ui/button';
 import { handledElsewhere } from '@/lib/api/handled-elsewhere';
@@ -34,6 +32,7 @@ import {
 } from '@/lib/event/api';
 import { isLockError } from '@/lib/event/lock';
 import { refreshEventSaleStatus } from '@/lib/event/sale-status';
+import { viewerHasOrgPermission, type Viewer } from '@/lib/organizer/viewer';
 import { fetchStatusNotices, statusNoticesQueryKey } from '@/lib/reporting/api';
 import { statusNoticeContent } from '@/lib/reporting/status-notices';
 
@@ -93,15 +92,18 @@ export const PUBLISH_CONDITION_COPY: Readonly<Record<PublishConditionCode, Condi
   },
 };
 
-/** Ngữ cảnh của người xem để chọn câu: vai ở BTC. */
-type CopyContext = { role: Role };
+/** Thay cho nút "Mở bán" khi người xem không có quyền Vòng đời Sự kiện (Story 10.4). */
+const PUBLISH_FORBIDDEN = 'Nhờ Owner hoặc người có quyền mở bán.';
+
+/** Ngữ cảnh của người xem để chọn câu: Owner hay Thành viên Sự kiện. */
+type CopyContext = { viewer: Viewer };
 
 /**
  * Câu và lối sửa của một mã theo người xem.
- * - Tài khoản nhận tiền: chỉ ai có quyền quản lý (Owner) mới có link; Admin được nhắc nhờ Owner, như banner.
+ * - Tài khoản nhận tiền: chỉ ai có quyền quản lý (Owner) mới có link; `member` được nhắc nhờ Owner, như banner.
  */
-function conditionCopy(code: PublishConditionCode, { role }: CopyContext): ConditionCopy {
-  if (code === 'PAYOUT_ACCOUNT_LINKED' && !roleHasPermission(role, Permission.PAYOUT_ACCOUNT_MANAGE)) {
+function conditionCopy(code: PublishConditionCode, { viewer }: CopyContext): ConditionCopy {
+  if (code === 'PAYOUT_ACCOUNT_LINKED' && !viewerHasOrgPermission(viewer, Permission.PAYOUT_ACCOUNT_MANAGE)) {
     return { message: PUBLISH_CONDITION_COPY[code].message, hint: 'Nhờ Owner liên kết tài khoản nhận tiền.' };
   }
   return PUBLISH_CONDITION_COPY[code];
@@ -125,8 +127,11 @@ type PublishPanelProps = {
    * tiêu đề rồi xóa cờ.
    */
   focusOnFrozen?: RefObject<boolean>;
-  /** Chuyển wizard sang bước `step` (0 = Thông tin); dữ liệu đang nhập giữ nguyên. */
-  onGoToStep: (step: number) => void;
+  /**
+   * Chuyển wizard sang bước `step` (0 = Thông tin); dữ liệu đang nhập giữ nguyên. Không truyền (panel ở tab Cài đặt của
+   * người có Vòng đời mà không có Sửa Sự kiện, Story 10.4): điều kiện chưa đạt chỉ nêu câu, không có lối sửa theo bước.
+   */
+  onGoToStep?: (step: number) => void;
 };
 
 export function PublishPanel({ orgId, event, frozenReason = null, focusOnFrozen, onGoToStep }: PublishPanelProps) {
@@ -148,7 +153,10 @@ export function PublishPanel({ orgId, event, frozenReason = null, focusOnFrozen,
     refetchOnMount: 'always',
     enabled: isDraft && frozenReason === null,
   });
-  const copyContext: CopyContext = { role: organization.role };
+  const copyContext: CopyContext = { viewer: organization.viewer };
+  // "Mở bán" cần quyền Vòng đời Sự kiện (khối `publish` của `eventViewOf`, Story 10.4); người chỉ có Sửa Sự kiện vẫn
+  // thấy danh sách điều kiện, thay cho nút là câu nhờ người có quyền.
+  const canPublish = useEventView(event.id)?.view.blocks.publish ?? false;
 
   const publish = useMutation({
     mutationFn: () => publishEvent(orgId, event.id),
@@ -282,24 +290,30 @@ export function PublishPanel({ orgId, event, frozenReason = null, focusOnFrozen,
           }
         />
       ) : null}
-      <div className="flex min-w-0 flex-wrap items-center gap-stack">
-        <Button
-          type="button"
-          disabled={!ready && !publish.isPending}
-          loading={publish.isPending}
-          aria-describedby={reason ? reasonId : undefined}
-          onClick={() => {
-            if (ready && !publish.isPending) publish.mutate();
-          }}
-        >
-          Mở bán
-        </Button>
-        {reason ? (
-          <p id={reasonId} className="min-w-0 text-meta text-muted-foreground" data-slot="publish-reason">
-            {reason}
-          </p>
-        ) : null}
-      </div>
+      {canPublish ? (
+        <div className="flex min-w-0 flex-wrap items-center gap-stack">
+          <Button
+            type="button"
+            disabled={!ready && !publish.isPending}
+            loading={publish.isPending}
+            aria-describedby={reason ? reasonId : undefined}
+            onClick={() => {
+              if (ready && !publish.isPending) publish.mutate();
+            }}
+          >
+            Mở bán
+          </Button>
+          {reason ? (
+            <p id={reasonId} className="min-w-0 text-meta text-muted-foreground" data-slot="publish-reason">
+              {reason}
+            </p>
+          ) : null}
+        </div>
+      ) : (
+        <p className="text-body text-muted-foreground" data-slot="publish-forbidden">
+          {PUBLISH_FORBIDDEN}
+        </p>
+      )}
     </section>
   );
 }
@@ -313,7 +327,7 @@ function ConditionRow({
   code: PublishConditionCode;
   copy: ConditionCopy;
   orgId: string;
-  onGoToStep: (step: number) => void;
+  onGoToStep?: (step: number) => void;
 }) {
   const fix = copy.fix;
   return (
@@ -325,7 +339,7 @@ function ConditionRow({
         <p className="text-label break-words">{copy.message}</p>
         {copy.hint ? <p className="text-meta text-muted-foreground break-words">{copy.hint}</p> : null}
       </div>
-      {fix?.kind === 'step' ? (
+      {fix?.kind === 'step' && onGoToStep ? (
         <Button
           type="button"
           variant="link"

@@ -8,7 +8,7 @@ import {
   type Organization,
   type SetContactPhoneRequest,
 } from '@tickee/contracts';
-import { and, asc, count, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray } from 'drizzle-orm';
 import type { z } from 'zod';
 import { orgScope, type AccessContext } from '../../platform/access/index.js';
 import { audit } from '../../platform/audit/index.js';
@@ -91,49 +91,62 @@ export async function memberNamesOf(
 }
 
 /**
- * Read model người nhận thông báo của BTC trong `scope` (Story 6.6, email mất quyền Google Sheets của `integration`):
- * `userId` của thành viên có vai trong `roles`, Owner trước rồi Admin theo ngày vào (như người nhận email cảnh báo đổi tài
- * khoản nhận tiền). Danh sách vai rỗng → rỗng, không chạm DB.
+ * Read model người nhận thông báo cấp BTC, và phần Owner của thông báo về một Sự kiện (Story 10.5, AD-26; email mất quyền
+ * Google Sheets của `integration`): `userId` của Owner BTC trong `scope` lúc đọc. Mỗi BTC đúng một Owner (unique index),
+ * nên kết quả có tối đa một người; BTC không còn → rỗng.
  */
-export async function memberUserIdsOf(
-  db: DbExecutor,
-  scope: Pick<AccessContext, 'organizationId'>,
-  roles: readonly Role[],
-): Promise<string[]> {
-  if (roles.length === 0) return [];
+export async function ownerUserIdsOf(db: DbExecutor, scope: Pick<AccessContext, 'organizationId'>): Promise<string[]> {
   const rows = await db
     .select({ userId: members.userId })
     .from(members)
-    .where(and(orgScope(scope)(members), inArray(members.role, [...roles])))
-    .orderBy(sql`${members.role} = ${Role.OWNER} DESC`, asc(members.createdAt), asc(members.id));
+    .where(and(orgScope(scope)(members), eq(members.role, Role.OWNER)))
+    .orderBy(asc(members.createdAt), asc(members.id));
   return rows.map((row) => row.userId);
 }
 
 /**
- * Read model vai của `userId` ở BTC `organizationId`; `null` khi không là thành viên (kể cả BTC không tồn tại). Cổng
- * `AccessResolver` (`PermissionGuard`) và luồng không qua guard (nhận lời mời CTV, Story 5.2: Owner/Admin quét không
- * cần lời mời) cùng đọc ở đây; nhận `tx` để đọc trong transaction của bên gọi.
+ * `userId` có là Owner của BTC `organizationId` không; `false` khi không (kể cả BTC không tồn tại). Cổng `AccessResolver`
+ * (`PermissionGuard`) và luồng không qua guard (nhận link soát vé, Story 5.2: Owner quét không cần lời mời; người cấp
+ * Google Sheets) cùng đọc ở đây; nhận `tx` để đọc trong transaction của bên gọi. `lock: 'share'` khóa dòng Owner `FOR
+ * SHARE` cho tới hết `tx` (callback OAuth Google Sheets kiểm lại ngay trước khi ghi người cấp, Story 6.6).
  */
-export async function memberRoleOf(db: DbExecutor, userId: string, organizationId: string): Promise<Role | null> {
-  const [row] = await db
-    .select({ role: members.role })
+export async function isOwnerOf(
+  db: DbExecutor,
+  userId: string,
+  organizationId: string,
+  options: { lock?: 'share' } = {},
+): Promise<boolean> {
+  const query = db
+    .select({ id: members.id })
     .from(members)
-    .where(and(orgScope({ organizationId })(members), eq(members.userId, userId)));
-  return row?.role ?? null;
+    .where(and(orgScope({ organizationId })(members), eq(members.userId, userId), eq(members.role, Role.OWNER)));
+  const [row] = await (options.lock ? query.for(options.lock) : query);
+  return row !== undefined;
 }
 
-/**
- * Như `memberRoleOf` nhưng khóa dòng `members` của `userId` `FOR SHARE` trong `tx` của bên gọi (Story 6.6: callback OAuth
- * Google Sheets kiểm lại vai ngay trước khi ghi người cấp). Lệnh xóa thành viên đang chạy thì chờ nó commit rồi thấy dòng
- * đã mất (`null`); khóa được trước thì lệnh xóa chờ `tx` này commit rồi mới xóa, nên luôn thấy kết nối vừa ghi.
- */
-export async function lockMemberRole(tx: Tx, userId: string, organizationId: string): Promise<Role | null> {
-  const [row] = await tx
-    .select({ role: members.role })
+/** Tên của các BTC trong `organizationIds` (theo id); BTC không còn không có trong kết quả. Rỗng → không chạm DB. */
+export async function organizationNamesOf(
+  db: DbExecutor,
+  organizationIds: readonly string[],
+): Promise<Map<string, string>> {
+  const ids = [...new Set(organizationIds)];
+  if (ids.length === 0) return new Map();
+  const rows = await db
+    .select({ id: organizations.id, name: organizations.name })
+    .from(organizations)
+    .where(inArray(organizations.id, ids));
+  return new Map(rows.map((row) => [row.id, row.name]));
+}
+
+/** BTC mà `userId` là Owner, theo thời điểm tham gia tăng dần (`GET /v1/me/memberships`). Không có kênh liên hệ. */
+export function ownedOrganizationsOf(db: DbExecutor, userId: string): Promise<Membership[]> {
+  return db
+    .select({ organizationId: members.organizationId, name: organizations.name, role: members.role })
     .from(members)
-    .where(and(orgScope({ organizationId })(members), eq(members.userId, userId)))
-    .for('share');
-  return row?.role ?? null;
+    .innerJoin(organizations, eq(organizations.id, members.organizationId))
+    .where(and(eq(members.userId, userId), eq(members.role, Role.OWNER)))
+    .orderBy(asc(members.createdAt), asc(members.id))
+    .then((rows) => rows.map((row) => ({ ...row, role: Role.OWNER })));
 }
 
 /** Body tạo BTC (`CreateOrganizationRequest`) sau khi qua schema (tên đã trim, liên hệ trống → `null`). */
@@ -278,24 +291,13 @@ export class OrganizerService {
       })
       .from(organizations)
       .where(orgScope(ctx)({ organizationId: organizations.id }));
-    // Guard đã xác nhận thành viên; BTC biến mất giữa chừng thì coi như không còn là thành viên.
+    // Guard đã xác nhận Owner (`org.read`); BTC biến mất giữa chừng thì coi như không còn là thành viên.
     if (!org) throw new AppError(ErrorCode.NOT_A_MEMBER, 'Bạn không phải thành viên của BTC này.');
-    return { ...org, role: ctx.role, createdAt: org.createdAt.toISOString() };
+    return { ...org, role: Role.OWNER, createdAt: org.createdAt.toISOString() };
   }
 
-  /** BTC mà tài khoản là thành viên, theo thời điểm tham gia tăng dần. Không có kênh liên hệ. */
-  listMemberships(userId: string): Promise<Membership[]> {
-    return this.db.orm
-      .select({ organizationId: members.organizationId, name: organizations.name, role: members.role })
-      .from(members)
-      .innerJoin(organizations, eq(organizations.id, members.organizationId))
-      .where(eq(members.userId, userId))
-      .orderBy(asc(members.createdAt), asc(members.id));
-  }
-
-  /** Vai của `userId` ở BTC; `null` khi không là thành viên (kể cả BTC không tồn tại). */
-  async roleOf(userId: string, organizationId: string): Promise<{ role: Role } | null> {
-    const role = await memberRoleOf(this.db.orm, userId, organizationId);
-    return role ? { role } : null;
+  /** `userId` có là Owner của BTC không (cổng `AccessResolver`). */
+  isOwner(userId: string, organizationId: string): Promise<boolean> {
+    return isOwnerOf(this.db.orm, userId, organizationId);
   }
 }

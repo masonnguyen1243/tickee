@@ -6,7 +6,7 @@ import { apiError, me, mockIdentityApi, type Call, type Handler } from './identi
 import { fakeEventSource } from './live-mock';
 import {
   ALWAYS_CONDITIONS,
-  mockOrganizerApi,
+  memberships, mockOrganizerApi,
   organization,
   ORG_ID,
   ORG_LIVE_URL,
@@ -50,11 +50,9 @@ type State = {
   holdReadiness?: Promise<void>;
   /** Chặn phản hồi mở bán tới khi `release` được gọi. */
   holdPublish?: Promise<void>;
-  /** Vai của người xem ở BTC (mặc định Admin). */
-  role: 'owner' | 'admin';
   /** Giá các Hạng vé của Sự kiện (`GET …/ticket-types`); mặc định không có Hạng vé nào. */
   ticketPrices?: number[];
-  /** Tài khoản nhận tiền đang liên kết của BTC (`GET …/payout-account`, chỉ Owner đọc được). */
+  /** Tài khoản nhận tiền đang liên kết của BTC (`GET …/payout-account`). */
   payoutAccounts?: { id: string; bankName: string; bankBin: string; accountLast4: string; accountName: string; vaAccountNumber: string; isDefault: boolean }[];
   /** `GET /orgs/:id/notices`. */
   notices: unknown[];
@@ -102,14 +100,13 @@ async function openApi(page: Page, initial: Partial<State> = {}): Promise<{ call
     name: 'Giải chạy Hà Nội 2026',
     codes: ALWAYS_CONDITIONS,
     forcedUnmet: [],
-    role: 'admin',
     notices: [],
     saleReason: null,
     ...initial,
   };
   const handlers: Record<string, Handler> = {
-    [`GET /orgs/${ORG_ID}`]: () => organization({ role: state.role }),
-    'GET /me/memberships': () => ({ status: 200, body: [{ organizationId: ORG_ID, name: ORG_NAME, role: state.role }] }),
+    [`GET /orgs/${ORG_ID}`]: () => organization(),
+    'GET /me/memberships': () => memberships([{ organizationId: ORG_ID, name: ORG_NAME, role: 'owner' }]),
     [`GET /orgs/${ORG_ID}/notices`]: () => ({ status: 200, body: state.notices }),
     [`GET /orgs/${ORG_ID}/events`]: () => {
       const { id, slug, name, status, startsAt, endsAt, effectiveEndAt, imageUrl, payoutAccountId } = eventOf(state);
@@ -143,23 +140,20 @@ async function openApi(page: Page, initial: Partial<State> = {}): Promise<{ call
         updatedAt: '2026-11-03T03:00:00+07:00',
       })),
     }),
-    [`GET /orgs/${ORG_ID}/payout-account`]: () =>
-      state.role !== 'owner'
-        ? apiError(403, 'FORBIDDEN_ROLE')
-        : {
-            status: 200,
-            body: {
-              merchant: 'ready',
-              accounts: (state.payoutAccounts ?? []).map((a) => ({
-                ...a,
-                accountType: 'personal-account',
-                blocked: false,
-                linkedAt: '2026-11-01T03:00:00.000Z',
-              })),
-              platformPaused: false,
-              paymentService: { status: 'active', reason: null, since: null, checkedAt: null },
-            },
-          },
+    [`GET /orgs/${ORG_ID}/payout-account`]: () => ({
+      status: 200,
+      body: {
+        merchant: 'ready',
+        accounts: (state.payoutAccounts ?? []).map((a) => ({
+          ...a,
+          accountType: 'personal-account',
+          blocked: false,
+          linkedAt: '2026-11-01T03:00:00.000Z',
+        })),
+        platformPaused: false,
+        paymentService: { status: 'active', reason: null, since: null, checkedAt: null },
+      },
+    }),
     [`GET ${eventPath}/publish-readiness`]: async () => {
       if (state.holdReadiness) await state.holdReadiness;
       if (state.readinessFails) return apiError(500, 'INTERNAL_ERROR');
@@ -313,11 +307,11 @@ test('web thấy đủ nhưng server đã đổi (tài khoản nhận tiền v�
   await publishButton(page).click();
   await expect(page.getByText('Sự kiện chưa đủ điều kiện mở bán. Đang tải lại danh sách điều kiện.')).toBeVisible();
   await expect(unmetRows(page)).toHaveCount(1);
-  // Người xem là Admin: cùng câu nhờ Owner với banner `PAYOUT_ACCOUNT_NOT_LINKED`, không có link.
+  // Người xem là Owner: có link tới trang Tài khoản nhận tiền, không có câu nhờ Owner.
   await expect(unmetRows(page).first()).toHaveAttribute('data-code', 'PAYOUT_ACCOUNT_LINKED');
   await expect(unmetRows(page).first()).toContainText('Chưa có tài khoản nhận tiền.');
-  await expect(unmetRows(page).first()).toContainText('Nhờ Owner liên kết tài khoản nhận tiền.');
-  await expect(unmetRows(page).first().getByRole('link')).toHaveCount(0);
+  await expect(unmetRows(page).first()).not.toContainText('Nhờ Owner');
+  await expect(unmetRows(page).first().getByRole('link', { name: 'Liên kết tài khoản nhận tiền' })).toBeVisible();
   await expectDisabledWithReason(page, 'Chưa mở bán được: còn 1 điều kiện chưa đạt.');
   // Nút bị tắt: focus ở tiêu đề "Mở bán", ngay trên danh sách điều kiện.
   await expect(panel(page).getByRole('heading', { name: 'Mở bán' })).toBeFocused();
@@ -325,7 +319,7 @@ test('web thấy đủ nhưng server đã đổi (tài khoản nhận tiền v�
   await expect(panel(page).locator('[data-slot="public-event-link"]')).toHaveCount(0);
 });
 
-test('Sự kiện có phí còn thiếu (Admin): mỗi mã một dòng theo thứ tự, link sửa đúng nơi; tài khoản nhận tiền thì nhờ Owner', async ({
+test('Sự kiện có phí còn thiếu: mỗi mã một dòng theo thứ tự, link sửa đúng nơi; tài khoản nhận tiền có link tới trang của mục', async ({
   page,
 }) => {
   await openApi(page, {
@@ -343,10 +337,11 @@ test('Sự kiện có phí còn thiếu (Admin): mỗi mã một dòng theo th�
   ]);
   await expect(unmetRows(page).nth(1)).toContainText('Chưa có Hạng vé nào.');
   await expect(unmetRows(page).nth(2)).toContainText('Sự kiện đã kết thúc.');
-  // Admin không mở được trang tài khoản nhận tiền (chỉ Owner): không có link, chỉ nhắc nhờ Owner như banner.
   await expect(unmetRows(page).nth(3)).toContainText('Chưa có tài khoản nhận tiền.');
-  await expect(unmetRows(page).nth(3)).toContainText('Nhờ Owner liên kết tài khoản nhận tiền.');
-  await expect(unmetRows(page).nth(3).getByRole('link')).toHaveCount(0);
+  await expect(unmetRows(page).nth(3).getByRole('link', { name: 'Liên kết tài khoản nhận tiền' })).toHaveAttribute(
+    'href',
+    `/btc/${ORG_ID}/tai-khoan-nhan-tien`,
+  );
   await expectDisabledWithReason(page, 'Chưa mở bán được: còn 4 điều kiện chưa đạt.');
 
   await unmetRows(page).nth(2).getByRole('button', { name: 'Sửa thời gian' }).click();
@@ -359,7 +354,6 @@ test('Sự kiện có phí còn thiếu (Admin): mỗi mã một dòng theo th�
 
 test('Owner: tài khoản nhận tiền có link sửa, không có câu nhờ Owner', async ({ page }) => {
   await openApi(page, {
-    role: 'owner',
     codes: PAID_CONDITIONS,
     forcedUnmet: ['PAYOUT_ACCOUNT_LINKED'],
     notices: [statusNotice('PAYOUT_ACCOUNT_NOT_LINKED')],
@@ -662,7 +656,7 @@ const payoutPicker = (page: Page) => page.locator('[data-slot="event-payout-acco
 test('bước 4, Owner, Sự kiện có vé có phí, BTC có hai tài khoản: có mục chọn tài khoản nhận tiền, chọn sẵn mặc định, mỗi lựa chọn có tên ngân hàng đầy đủ và mã VA', async ({
   page,
 }) => {
-  await openApi(page, { role: 'owner', codes: PAID_CONDITIONS, ticketPrices: [0, 150_000], payoutAccounts: TWO_ACCOUNTS });
+  await openApi(page, { codes: PAID_CONDITIONS, ticketPrices: [0, 150_000], payoutAccounts: TWO_ACCOUNTS });
   await page.goto(`${base}/thiet-lap?buoc=4`);
   const picker = payoutPicker(page);
   await expect(picker.getByRole('heading', { name: 'Tài khoản nhận tiền' })).toBeVisible();
@@ -683,18 +677,13 @@ test('bước 4, Owner, Sự kiện có vé có phí, BTC có hai tài khoản: 
   expect(order).toBeTruthy();
 });
 
-test('bước 4 không có mục chọn tài khoản khi: Sự kiện chỉ có vé miễn phí; BTC chỉ có một tài khoản; người xem là Admin', async ({ page }) => {
-  await openApi(page, { role: 'owner', ticketPrices: [0], payoutAccounts: TWO_ACCOUNTS });
+test('bước 4 không có mục chọn tài khoản khi: Sự kiện chỉ có vé miễn phí; BTC chỉ có một tài khoản', async ({ page }) => {
+  await openApi(page, { ticketPrices: [0], payoutAccounts: TWO_ACCOUNTS });
   await page.goto(`${base}/thiet-lap?buoc=4`);
   await expect(panel(page)).toBeVisible();
   await expect(payoutPicker(page)).toHaveCount(0);
 
-  await openApi(page, { role: 'owner', codes: PAID_CONDITIONS, ticketPrices: [150_000], payoutAccounts: TWO_ACCOUNTS.slice(0, 1) });
-  await page.goto(`${base}/thiet-lap?buoc=4`);
-  await expect(panel(page)).toBeVisible();
-  await expect(payoutPicker(page)).toHaveCount(0);
-
-  await openApi(page, { role: 'admin', codes: PAID_CONDITIONS, ticketPrices: [150_000], payoutAccounts: TWO_ACCOUNTS });
+  await openApi(page, { codes: PAID_CONDITIONS, ticketPrices: [150_000], payoutAccounts: TWO_ACCOUNTS.slice(0, 1) });
   await page.goto(`${base}/thiet-lap?buoc=4`);
   await expect(panel(page)).toBeVisible();
   await expect(payoutPicker(page)).toHaveCount(0);

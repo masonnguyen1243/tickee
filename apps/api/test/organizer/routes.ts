@@ -1,15 +1,21 @@
 import { RequestMethod, type INestApplicationContext } from '@nestjs/common';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants.js';
 import { DiscoveryService, MetadataScanner, Reflector } from '@nestjs/core';
-import type { Permission } from '@tickee/contracts';
-import { REQUIRE_PERMISSION_KEY, REQUIRE_PLATFORM_ADMIN_KEY } from '../../src/platform/access/index.js';
+import { isEventPermission, type Permission } from '@tickee/contracts';
+import {
+  REQUIRE_PERMISSION_KEY,
+  REQUIRE_PLATFORM_ADMIN_KEY,
+  requiredPermissionsOf,
+  type RequiredPermission,
+} from '../../src/platform/access/index.js';
 import { PUBLIC_ROUTE_KEY } from '../../src/platform/http/index.js';
 
 export interface DiscoveredRoute {
   method: string;
   /** Đường dẫn đầy đủ kèm tiền tố `/v1`, vd. `/v1/orgs/:orgId`. */
   path: string;
-  permission: Permission | undefined;
+  /** Giá trị `@RequirePermission`: một quyền, hoặc mảng (đủ một trong số đó). */
+  permission: RequiredPermission | undefined;
   /** Mang `@RequirePlatformAdmin()` (ở handler hoặc controller). */
   platformAdmin: boolean;
   /** Mang `@Public()` / `@AllowAnonymous()`. */
@@ -28,6 +34,20 @@ export const CHECKIN_EVENT_ROUTE = /^\/v1\/checkin\/events\/:[^/]+(\/|$)/;
 
 /** Hai tiền tố duy nhất mà route `@RequirePermission` được nằm dưới (tham số đúng tên guard đọc). */
 export const PERMISSION_ROUTE_PREFIXES = [/^\/v1\/orgs\/:orgId(\/|$)/, /^\/v1\/checkin\/events\/:eventId(\/|$)/] as const;
+
+/**
+ * Nhánh `PermissionGuard` đi cho một route có quyền (AD-26, Story 10.1), suy từ nhóm quyền và tham số đường dẫn như chính
+ * guard: `event` (quyền cấp Sự kiện, có `:eventId`), `organization` (quyền cấp BTC: chỉ Owner, kể cả khi có `:eventId`),
+ * `aggregate` (quyền cấp Sự kiện, chỉ có `:orgId`: danh sách gộp, service phải lọc `eventScope`).
+ */
+export type GuardBranch = 'event' | 'organization' | 'aggregate';
+
+export function guardBranchOf(route: DiscoveredRoute): GuardBranch {
+  if (!route.permission) throw new Error(`Route không có @RequirePermission: ${route.method} ${route.path}`);
+  const required: readonly Permission[] = requiredPermissionsOf(route.permission);
+  if (!required.every(isEventPermission)) return 'organization';
+  return /\/:eventId(\/|$)/.test(route.path) ? 'event' : 'aggregate';
+}
 
 /** Route dưới `/v1/admin` — bắt buộc mang `@RequirePlatformAdmin()`. */
 export const ADMIN_ROUTE = /^\/v1\/admin(\/|$)/;
@@ -55,7 +75,7 @@ export function discoverRoutes(app: INestApplicationContext): DiscoveredRoute[] 
       if (methodPath === undefined) continue;
       const method = RequestMethod[Reflect.getMetadata(METHOD_METADATA, handler) as RequestMethod];
       const targets = [handler, metatype];
-      const permission = reflector.getAllAndOverride<Permission | undefined>(REQUIRE_PERMISSION_KEY, targets);
+      const permission = reflector.getAllAndOverride<RequiredPermission | undefined>(REQUIRE_PERMISSION_KEY, targets);
       const platformAdmin = reflector.getAllAndOverride<boolean | undefined>(REQUIRE_PLATFORM_ADMIN_KEY, targets) === true;
       const isPublic = reflector.getAllAndOverride<boolean | undefined>(PUBLIC_ROUTE_KEY, targets) === true;
       for (const c of controllerPaths) {

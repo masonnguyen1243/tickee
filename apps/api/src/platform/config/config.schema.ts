@@ -494,11 +494,11 @@ const workerConfigFields = z.object({
   ...common,
   DATABASE_URL: postgresUrl,
   /**
-   * Origin của web: link trong email (vd. lời mời Admin `<WEB_ORIGIN>/loi-moi-btc#…`) và nơi gọi revalidate trang Sự
+   * Origin của web: link trong email (vd. lời mời Sự kiện `<WEB_ORIGIN>/loi-moi-su-kien#…`) và nơi gọi revalidate trang Sự
    * kiện công khai (`<WEB_ORIGIN>/api/revalidate`).
    */
   WEB_ORIGIN: httpOrigin,
-  /** Gửi email từ job (lời mời Admin); cùng dạng với vai `api`. */
+  /** Gửi email từ job (vd. lời mời Sự kiện); cùng dạng với vai `api`. */
   SMTP_URL: smtpUrl,
   EMAIL_FROM: z.string().min(3),
   /**

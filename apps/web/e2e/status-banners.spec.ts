@@ -4,7 +4,7 @@ import { expect, test } from './fixtures';
 import { apiError, me, mockIdentityApi, WEB_ORIGIN, type Call, type Handler } from './identity-mock';
 import { fakeEventSource } from './live-mock';
 import {
-  mockOrganizerApi,
+  memberships, mockOrganizerApi,
   organization,
   ORG_ID,
   ORG_LIVE_URL,
@@ -43,12 +43,12 @@ type Notice = ReturnType<typeof statusNotice>;
 async function openDashboard(
   page: Page,
   notices: () => Notice[],
-  { role = 'owner', handlers = {} }: { role?: string; handlers?: Record<string, Handler> } = {},
+  { handlers = {} }: { handlers?: Record<string, Handler> } = {},
 ) {
   await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED) });
   const calls = await mockOrganizerApi(page, {
-    [`GET /orgs/${ORG_ID}`]: () => organization({ role }),
-    'GET /me/memberships': () => ({ status: 200, body: [{ organizationId: ORG_ID, name: ORG_NAME, role }] }),
+    [`GET /orgs/${ORG_ID}`]: () => organization(),
+    'GET /me/memberships': () => memberships([{ organizationId: ORG_ID, name: ORG_NAME, role: 'owner' }]),
     [`GET /orgs/${ORG_ID}/notices`]: () => ({ status: 200, body: notices() }),
     ...handlers,
   });
@@ -62,15 +62,17 @@ const banners = (page: Page) => stack(page).locator('[data-slot="status-banner"]
 const closeButtons = (page: Page) => page.getByRole('button', { name: 'Đóng thông báo' });
 const moreButton = (page: Page) => page.getByRole('button', { name: /^\+\d+ thông báo$/ });
 
-test('banner không đóng được, không hành động (Admin, chưa liên kết tài khoản nhận tiền): đầu <main>, có câu hướng dẫn, không nút', async ({
+test('banner không đóng được, không hành động (BTC bị khóa): đầu <main>, có câu hướng dẫn, không nút', async ({
   page,
 }) => {
-  const calls = await openDashboard(page, () => [statusNotice('PAYOUT_ACCOUNT_NOT_LINKED')], { role: 'admin' });
+  const calls = await openDashboard(page, () => [
+    statusNotice('ORGANIZATION_LOCKED', { data: { reason: 'Nhiều báo cáo lừa đảo' } }),
+  ]);
   await expect(banners(page)).toHaveCount(1);
   const banner = banners(page).first();
   await expect(banner).toHaveAttribute('data-tone', 'danger');
-  await expect(banner).toContainText(NOT_LINKED_TITLE);
-  await expect(banner).toContainText('Nhờ Owner liên kết tài khoản nhận tiền.');
+  await expect(banner).toContainText('BTC đang bị khóa — mọi Sự kiện ngừng nhận Đơn.');
+  await expect(banner).toContainText('Liên hệ Tingee');
   await expect(banner.getByRole('button')).toHaveCount(0);
   await expect(banner.getByRole('link')).toHaveCount(0);
   await expect(closeButtons(page)).toHaveCount(0);
@@ -175,15 +177,6 @@ test('chưa liên kết tài khoản nhận tiền: Owner thấy câu kêu gọi
   await expect(action).toHaveAttribute('href', `${base}/tai-khoan-nhan-tien`);
 });
 
-test('chưa liên kết tài khoản nhận tiền: Admin chỉ thấy lời nhắc nhờ Owner, không có nút', async ({ page }) => {
-  await openDashboard(page, () => [statusNotice('PAYOUT_ACCOUNT_NOT_LINKED')], { role: 'admin' });
-  const banner = banners(page).first();
-  await expect(banner).toContainText(NOT_LINKED_TITLE);
-  await expect(banner).toContainText('Nhờ Owner liên kết tài khoản nhận tiền.');
-  await expect(banner.getByRole('link')).toHaveCount(0);
-  await expect(banner.getByRole('button')).toHaveCount(0);
-});
-
 // ---------------------------------------------------------------------------------------------------------------
 // Dịch vụ thanh toán bị ngắt (Story 4.2-b)
 // ---------------------------------------------------------------------------------------------------------------
@@ -194,35 +187,31 @@ const TOKEN = 'PAYMENT_SERVICE_SUSPENDED_TOKEN';
 const TOKEN_TITLE = 'Mọi Sự kiện có phí đang Tạm ngừng bán';
 const tokenNotice = () => statusNotice(TOKEN, { data: { tingeePortalUrl: PORTAL } });
 
-/** Câu Mason chốt 13/11: tiêu đề, mô tả + hành động của Owner, câu của Admin. */
+/** Câu Mason chốt 13/11: tiêu đề, mô tả + hành động của Owner (câu của nhánh `member` kiểm ở test đơn vị). */
 const SERVICE_BANNERS = [
   {
     code: TOKEN,
     title: TOKEN_TITLE,
     owner: 'Tingee báo đã hết Token (gói dịch vụ hết hạn).',
     action: 'Mua thêm Token',
-    admin: 'Tingee báo đã hết Token. Nhờ Owner mua thêm Token.',
   },
   {
     code: 'PAYMENT_SERVICE_SUSPENDED_TINGEE_DISABLED',
     title: 'Tingee đang tạm ngừng dịch vụ thanh toán của BTC',
     owner: PAUSED,
     action: 'Xem chi tiết',
-    admin: `${PAUSED} Nhờ Owner liên hệ Tingee.`,
   },
   {
     code: 'PAYMENT_SERVICE_SUSPENDED_CREDENTIAL_INVALID',
     title: 'Key Tingee không còn dùng được',
     owner: PAUSED,
     action: 'Nhập lại key',
-    admin: `${PAUSED} Nhờ Owner cập nhật key Tingee.`,
   },
   {
     code: 'PAYMENT_SERVICE_SUSPENDED_GATEWAY_PERMISSION_MISSING',
     title: 'Key Tingee chưa được cấp quyền Cổng thanh toán',
     owner: PAUSED,
     action: 'Xem cách xử lý',
-    admin: `${PAUSED} Nhờ Owner cấp quyền Cổng thanh toán cho key Tingee.`,
   },
   // Story 4.2-d (Mason chốt 14/11): Tingee từ chối VA của tài khoản nhận tiền mặc định.
   {
@@ -230,7 +219,6 @@ const SERVICE_BANNERS = [
     title: 'Tài khoản nhận tiền chưa dùng được với Cổng thanh toán',
     owner: PAUSED,
     action: 'Xem cách xử lý',
-    admin: `${PAUSED} Nhờ Owner cho phép tài khoản trên Cổng thanh toán Tingee hoặc chọn tài khoản nhận tiền khác.`,
   },
 ];
 
@@ -264,21 +252,6 @@ test('dịch vụ thanh toán bị ngắt, Owner: mỗi mã một banner danger 
       await expect(action, copy.code).toHaveAttribute('href', `${base}/tai-khoan-nhan-tien`);
       await expect(action, copy.code).not.toHaveAttribute('target', '_blank');
     }
-  }
-});
-
-test('dịch vụ thanh toán bị ngắt, Admin: tiêu đề + câu nhờ Owner, không có hành động', async ({ page }) => {
-  let notices: Notice[] = [];
-  await openDashboard(page, () => notices, { role: 'admin' });
-  for (const copy of SERVICE_BANNERS) {
-    notices = [noticeOf(copy.code)];
-    await page.reload();
-    await expect(heading(page)).toBeVisible();
-    const banner = banners(page).first();
-    await expect(banner, copy.code).toContainText(copy.title);
-    await expect(banner, copy.code).toContainText(copy.admin);
-    await expect(banner.getByRole('link'), copy.code).toHaveCount(0);
-    await expect(banner.getByRole('button'), copy.code).toHaveCount(0);
   }
 });
 
@@ -545,7 +518,6 @@ const BELOW_TEXT = 'Mua thêm Token trước khi Sự kiện có phí bị Tạm
 const belowNotice = (version: string) =>
   statusNotice('token_below_threshold', {
     dismissible: true,
-    audience: ['owner'],
     data: { tingeePortalUrl: PORTAL },
     version,
   });
@@ -621,9 +593,7 @@ const sheetsNotice = (data: Record<string, unknown>, version = SHEETS_VERSION) =
 test('mất quyền Google Sheets: warning đóng được, mô tả nêu tên Sự kiện, "Kết nối lại" tới tab Cài đặt của Sự kiện đó (kèm cờ)', async ({
   page,
 }) => {
-  await openDashboard(page, () => [sheetsNotice({ eventId: SHEETS_EVENT, eventName: 'Giải bơi mùa đông' })], {
-    role: 'admin',
-  });
+  await openDashboard(page, () => [sheetsNotice({ eventId: SHEETS_EVENT, eventName: 'Giải bơi mùa đông' })]);
   await expect(banners(page)).toHaveCount(1);
   const banner = banners(page).first();
   await expect(banner).toHaveAttribute('data-tone', 'warning');

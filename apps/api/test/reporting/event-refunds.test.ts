@@ -13,11 +13,10 @@ import {
   IDEMPOTENCY_KEY_HEADER,
   JobQueue,
   ORDER_CODE_ALPHABET,
-  Role,
+  Permission,
   type BuyerOrderView,
   type ReviewAction,
 } from '@tickee/contracts';
-import { sql } from 'drizzle-orm';
 import pg from 'pg';
 import type { PgBoss } from 'pg-boss';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -37,6 +36,7 @@ import { BOSS } from '../../src/platform/jobs/index.js';
 import { REALTIME_CHANNEL } from '../../src/platform/realtime/index.js';
 import { databaseUrl, TEST_WEB_ORIGIN } from '../helpers.js';
 import { createHarness, FakeEmailTransport, signUp, type Harness } from '../identity/harness.js';
+import { MANAGER, SCANNER, signUpEventMember } from '../support/event-members.js';
 import {
   eventOnSale,
   ipnKeyOf,
@@ -267,8 +267,8 @@ const signalsOf = (orgId = org.orgId) => signals.filter((s) => s.organizationId 
 const ownerCtx = (target: Org = org): AccessContext => ({
   userId: target.owner.userId,
   organizationId: target.orgId,
-  role: Role.OWNER,
-  assignedEventIds: [],
+  isOwner: true,
+  eventPermissions: new Map(),
 });
 
 const view = async (placed: Pick<Placed, 'code' | 'buyer'>): Promise<BuyerOrderView> =>
@@ -362,14 +362,14 @@ describe('GET …/events/:eventId/refunds', () => {
     expect(list.summary).toEqual({ orders: 1, amount: placed.total, refundedOrders: 0 });
   });
 
-  it('Sự kiện chưa hủy → 409 EVENT_NOT_CANCELLED; lạ, sai dạng hoặc của BTC khác → 404 EVENT_NOT_FOUND; cursor hỏng → 400', async () => {
+  it('Sự kiện chưa hủy → 409 EVENT_NOT_CANCELLED; lạ hoặc sai dạng → 403 NOT_A_MEMBER (guard, kể cả với Owner); cursor hỏng → 400', async () => {
     const sale = await saleEvent();
     expect(await errorOf(await h.http.get(listPath(sale.event.id)).set('cookie', org.owner.cookie), 409)).toBe(
       'EVENT_NOT_CANCELLED',
     );
     for (const eventId of [randomUUID(), 'khong-phai-uuid']) {
-      expect(await errorOf(await h.http.get(listPath(eventId)).set('cookie', org.owner.cookie), 404)).toBe(
-        'EVENT_NOT_FOUND',
+      expect(await errorOf(await h.http.get(listPath(eventId)).set('cookie', org.owner.cookie), 403)).toBe(
+        'NOT_A_MEMBER',
       );
     }
     await cancelOk(sale.event.id);
@@ -418,28 +418,54 @@ describe('GET …/events/:eventId/refunds', () => {
     expect(second.orders.map((o) => o.code)).toEqual(codes.slice(2));
   });
 
-  it('Admin xem được; CTV của Sự kiện → 403 NOT_A_MEMBER; chưa đăng nhập → 401', async () => {
+  it('Thành viên có orders.view xem và xuất được; đánh dấu đã hoàn cần review_queue.handle; CTV của Sự kiện (bộ scanner) → 403 FORBIDDEN_ROLE; Thành viên Sự kiện khác cùng BTC → 403 NOT_A_MEMBER; chưa đăng nhập → 401', async () => {
     const sale = await saleEvent();
     const placed = await place(sale);
     await pay(placed);
     await cancelOk(sale.event.id);
-    const admin = await signUp(h);
-    await h.db.orm.execute(sql`INSERT INTO members (organization_id, user_id, role) VALUES (${org.orgId}, ${admin.userId}, 'admin')`);
-    expect((await listOf(sale.event.id, admin.cookie)).orders.map((o) => o.code)).toEqual([placed.code]);
-    const checker = await signUp(h);
-    await h.db.orm.execute(
-      sql`INSERT INTO checkers (organization_id, event_id, user_id, status) VALUES (${org.orgId}, ${sale.event.id}, ${checker.userId}, 'active')`,
-    );
+    const manager = await signUpEventMember(h, sale.event.id, MANAGER);
+    const viewer = await signUpEventMember(h, sale.event.id, [Permission.ORDERS_VIEW]);
+    const handler = await signUpEventMember(h, sale.event.id, [Permission.REVIEW_QUEUE_HANDLE]);
+    const checker = await signUpEventMember(h, sale.event.id, SCANNER);
+    const elsewhere = await signUpEventMember(h, (await saleEvent()).event.id, MANAGER);
+
+    // Đọc và xuất: `orders.view`.
+    for (const user of [manager, viewer]) {
+      expect((await listOf(sale.event.id, user.cookie)).orders.map((o) => o.code)).toEqual([placed.code]);
+      const exported = await h.http.get(exportPath(sale.event.id)).set('cookie', user.cookie);
+      expect(exported.status).toBe(200);
+      expect(exported.text).toContain(placed.code);
+    }
     for (const path of [listPath(sale.event.id), exportPath(sale.event.id)]) {
-      const res = await h.http.get(path).set('cookie', checker.cookie);
-      expect(await errorOf(res, 403)).toBe('NOT_A_MEMBER');
-      expect(res.text).not.toContain(placed.code);
+      for (const [user, code] of [
+        [checker, 'FORBIDDEN_ROLE'],
+        [handler, 'FORBIDDEN_ROLE'],
+        [elsewhere, 'NOT_A_MEMBER'],
+      ] as const) {
+        const res = await h.http.get(path).set('cookie', user.cookie);
+        expect(await errorOf(res, 403), path).toBe(code);
+        expect(res.text).not.toContain(placed.code);
+      }
       await h.http.get(path).expect(401);
     }
-    const denied = await refund(sale.event.id, placed.code, randomUUID(), checker.cookie);
-    expect(await errorOf(denied, 403)).toBe('NOT_A_MEMBER');
-    // Admin đánh dấu được (`review_queue.handle`).
-    expect((await refund(sale.event.id, placed.code, randomUUID(), admin.cookie)).status).toBe(200);
+
+    // Đánh dấu đã hoàn: `review_queue.handle`. Người chỉ xem Đơn, CTV → FORBIDDEN_ROLE; Đơn không đổi.
+    const before = await orderDbRow(placed.orderId);
+    for (const [user, code] of [
+      [viewer, 'FORBIDDEN_ROLE'],
+      [checker, 'FORBIDDEN_ROLE'],
+      [elsewhere, 'NOT_A_MEMBER'],
+    ] as const) {
+      const denied = await refund(sale.event.id, placed.code, randomUUID(), user.cookie);
+      expect(await errorOf(denied, 403)).toBe(code);
+    }
+    expect(await orderDbRow(placed.orderId)).toEqual(before);
+    expect(await refundAuditsOf(placed.orderId)).toEqual([]);
+    // Thành viên chỉ có `review_queue.handle` đánh dấu được; audit ghi đúng người.
+    expect((await refund(sale.event.id, placed.code, randomUUID(), handler.cookie)).status).toBe(200);
+    expect(await refundAuditsOf(placed.orderId)).toEqual([
+      { actor_user_id: handler.userId, organization_id: org.orgId },
+    ]);
   });
 });
 
@@ -551,18 +577,18 @@ describe('POST …/orders/:code/refund', () => {
     expect(await orderDbRow(otherPaid.orderId)).toMatchObject({ status: 'cancelled' });
   });
 
-  it('thiếu hay sai Idempotency-Key → 400 VALIDATION_FAILED trước mọi kiểm khác; không đổi gì', async () => {
+  it('thiếu hay sai Idempotency-Key → 400 VALIDATION_FAILED trước mọi kiểm của service (guard quyền theo Sự kiện vẫn chạy trước); không đổi gì', async () => {
     const { sale, a } = await mixedEvent();
     for (const key of [null, 'khong-phai-uuid']) {
       expect(await errorOf(await refund(sale.event.id, a.code, key), 400), String(key)).toBe('VALIDATION_FAILED');
-      // Kể cả Sự kiện lạ: header kiểm trước Sự kiện.
-      expect(await errorOf(await refund(randomUUID(), a.code, key), 400), String(key)).toBe('VALIDATION_FAILED');
+      // Sự kiện lạ: guard chặn trước khi đọc header (Story 10.1), kể cả với Owner.
+      expect(await errorOf(await refund(randomUUID(), a.code, key), 403), String(key)).toBe('NOT_A_MEMBER');
     }
     expect(await orderDbRow(a.orderId)).toMatchObject({ status: 'cancelled' });
     expect(await refundAuditsOf(a.orderId)).toEqual([]);
   });
 
-  it('BTC khác: Owner BTC A gọi Sự kiện/Đơn thật của BTC B qua /v1/orgs/A/… → 404; Sự kiện, Đơn của B không đổi, không audit', async () => {
+  it('BTC khác: Owner BTC A gọi Sự kiện/Đơn thật của BTC B qua /v1/orgs/A/… → 403 NOT_A_MEMBER (guard: Sự kiện không thuộc :orgId); Sự kiện, Đơn của B không đổi, không audit', async () => {
     const orgB = await paidReadyOrg(h, { name: 'BTC B hoàn tiền' });
     const saleB = await eventOnSale(orgB, [{ name: 'Vé mời', price: 0, capacity: 10 }]);
     const buyerB = await signUp(h);
@@ -573,9 +599,9 @@ describe('POST …/orders/:code/refund', () => {
     await cancelOk(saleB.event.id, orgB);
     const before = await orderDbRow(orderB);
 
-    expect(await errorOf(await refund(saleB.event.id, codeB), 404)).toBe('EVENT_NOT_FOUND');
+    expect(await errorOf(await refund(saleB.event.id, codeB), 403)).toBe('NOT_A_MEMBER');
     for (const path of [listPath(saleB.event.id), exportPath(saleB.event.id)]) {
-      expect(await errorOf(await h.http.get(path).set('cookie', org.owner.cookie), 404), path).toBe('EVENT_NOT_FOUND');
+      expect(await errorOf(await h.http.get(path).set('cookie', org.owner.cookie), 403), path).toBe('NOT_A_MEMBER');
     }
     // Đơn của B qua Sự kiện đã hủy của chính A → 404 ORDER_NOT_FOUND.
     const { sale } = await mixedEvent();
@@ -778,14 +804,14 @@ describe('GET …/refunds/export', () => {
     expect(formatVnTimestamp(olderPaidAt)).toBe('2026-11-20 08:02:03');
   });
 
-  it('Sự kiện chưa hủy → 409 EVENT_NOT_CANCELLED dạng JSON, không audit; Sự kiện lạ → 404', async () => {
+  it('Sự kiện chưa hủy → 409 EVENT_NOT_CANCELLED dạng JSON, không audit; Sự kiện lạ → 403 NOT_A_MEMBER (guard)', async () => {
     const sale = await saleEvent();
     const res = await h.http.get(exportPath(sale.event.id)).set('cookie', org.owner.cookie);
     expect(res.headers['content-type']).toMatch(/^application\/json/);
     expect(await errorOf(res, 409)).toBe('EVENT_NOT_CANCELLED');
     expect(await exportAuditsOf(sale.event.id)).toEqual([]);
-    expect(await errorOf(await h.http.get(exportPath(randomUUID())).set('cookie', org.owner.cookie), 404)).toBe(
-      'EVENT_NOT_FOUND',
+    expect(await errorOf(await h.http.get(exportPath(randomUUID())).set('cookie', org.owner.cookie), 403)).toBe(
+      'NOT_A_MEMBER',
     );
   });
 

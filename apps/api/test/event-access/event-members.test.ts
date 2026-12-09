@@ -1,0 +1,166 @@
+import { Permission } from '@tickee/contracts';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  activeMembershipsOfUser,
+  eventMemberNamesOf,
+  joinAsScanner,
+  memberStatusOf,
+  scannersOf,
+} from '../../src/modules/event-access/index.js';
+import type { AccessContext } from '../../src/platform/access/index.js';
+import { createHarness, signUp, type Harness } from '../identity/harness.js';
+import { createOrg } from '../organizer/org-fixtures.js';
+import { addEventMember, MANAGER, revokeEventMember, SCANNER } from '../support/event-members.js';
+
+/*
+ * Story 10.1: read model và lệnh ghi của `event-access` trên `event_members` (nguồn duy nhất về quyền của người không
+ * phải Owner). Guard và route nằm ở `guard.test.ts`, `test/checkin/*`; CHECK và quyền UPDATE theo cột ở
+ * `test/checkin/checker-accept.test.ts`.
+ */
+
+type User = Awaited<ReturnType<typeof signUp>>;
+
+let h: Harness;
+let owner: User;
+let orgId: string;
+let otherOrgId: string;
+let eventA: string;
+let eventB: string;
+let eventOther: string;
+
+const draft = {
+  name: 'Sự kiện kiểm event_members',
+  startsAt: '2099-11-16T07:00:00+07:00',
+  endsAt: '2099-11-16T17:00:00+07:00',
+  refundPolicy: 'Không hoàn vé.',
+};
+
+const createEvent = async (organizationId: string, user: User): Promise<string> =>
+  (await h.http.post(`/v1/orgs/${organizationId}/events`).set('cookie', user.cookie).send(draft).expect(201)).body.id;
+
+const ownerCtx = (): AccessContext => ({ userId: owner.userId, organizationId: orgId, isOwner: true, eventPermissions: new Map() });
+
+const rowsOf = async (userId: string) =>
+  (
+    await h.db.pool.query<{ event_id: string; status: string; revoked_by: string | null; permissions: string[]; invited_via: string }>(
+      'SELECT event_id, status, revoked_by, permissions, invited_via FROM event_members WHERE user_id = $1 ORDER BY created_at, id',
+      [userId],
+    )
+  ).rows;
+
+beforeAll(async () => {
+  h = await createHarness();
+  owner = await signUp(h);
+  const otherOwner = await signUp(h);
+  orgId = (await createOrg(h, owner, { name: 'BTC event_members' })).id;
+  otherOrgId = (await createOrg(h, otherOwner, { name: 'BTC khác' })).id;
+  eventA = await createEvent(orgId, owner);
+  eventB = await createEvent(orgId, owner);
+  eventOther = await createEvent(otherOrgId, otherOwner);
+});
+afterAll(async () => {
+  await h.close();
+});
+
+describe('đọc dòng thành viên', () => {
+  it('memberStatusOf: trạng thái và tập quyền ở đúng Sự kiện, trong đúng BTC; không có dòng → null', async () => {
+    const user = await signUp(h);
+    await addEventMember(h, { eventId: eventA, userId: user.userId, permissions: [Permission.ORDERS_VIEW] });
+    expect(await memberStatusOf(h.db.orm, { organizationId: orgId }, eventA, user.userId)).toEqual({
+      status: 'active',
+      permissions: ['orders.view'],
+    });
+    expect(await memberStatusOf(h.db.orm, { organizationId: orgId }, eventB, user.userId)).toBeNull();
+    // Sai BTC (orgScope): như không có.
+    expect(await memberStatusOf(h.db.orm, { organizationId: otherOrgId }, eventA, user.userId)).toBeNull();
+    await revokeEventMember(h, { eventId: eventA, userId: user.userId, revokedBy: owner.userId });
+    expect(await memberStatusOf(h.db.orm, { organizationId: orgId }, eventA, user.userId)).toEqual({
+      status: 'revoked',
+      permissions: ['orders.view'],
+    });
+  });
+
+  it('activeMembershipsOfUser: mọi dòng active của một người trên mọi BTC, theo lúc vào; dòng revoked không có', async () => {
+    const user = await signUp(h);
+    await addEventMember(h, { eventId: eventB, userId: user.userId, permissions: MANAGER });
+    await addEventMember(h, { eventId: eventOther, userId: user.userId, permissions: SCANNER, invitedVia: 'link' });
+    await addEventMember(h, { eventId: eventA, userId: user.userId, status: 'revoked', revokedBy: owner.userId });
+    expect(await activeMembershipsOfUser(h.db.orm, user.userId)).toEqual([
+      { eventId: eventB, organizationId: orgId, permissions: MANAGER },
+      { eventId: eventOther, organizationId: otherOrgId, permissions: SCANNER },
+    ]);
+  });
+
+  it('eventMemberNamesOf: chỉ tên của người còn dòng active trong BTC; Owner, người ngoài và người đã bị thu hồi không có', async () => {
+    const named = await signUp(h);
+    const unnamed = await signUp(h);
+    const gone = await signUp(h);
+    const elsewhere = await signUp(h);
+    await h.db.pool.query('UPDATE users SET name = $1 WHERE id = ANY($2::uuid[])', [
+      'Trần Minh Anh',
+      [named.userId, gone.userId, elsewhere.userId],
+    ]);
+    await addEventMember(h, { eventId: eventA, userId: named.userId });
+    await addEventMember(h, { eventId: eventB, userId: named.userId, status: 'revoked', revokedBy: owner.userId });
+    await addEventMember(h, { eventId: eventA, userId: unnamed.userId, permissions: SCANNER });
+    await addEventMember(h, { eventId: eventA, userId: gone.userId, status: 'revoked', revokedBy: owner.userId });
+    await addEventMember(h, { eventId: eventOther, userId: elsewhere.userId });
+    const names = await eventMemberNamesOf(h.db.orm, { organizationId: orgId }, [
+      named.userId,
+      named.userId,
+      unnamed.userId,
+      gone.userId,
+      elsewhere.userId,
+      owner.userId,
+    ]);
+    expect([...names].sort()).toEqual(
+      [
+        [named.userId, 'Trần Minh Anh'],
+        [unnamed.userId, ''],
+      ].sort(),
+    );
+    expect(await eventMemberNamesOf(h.db.orm, { organizationId: orgId }, [])).toEqual(new Map());
+  });
+});
+
+describe('joinAsScanner (nhận link soát vé)', () => {
+  it('ghi dòng active bộ scanner, invited_via link; lần hai không ghi gì; dòng đã có giữ nguyên tập quyền và trạng thái', async () => {
+    const fresh = await signUp(h);
+    const first = await h.db.transaction((tx) => joinAsScanner(tx, { organizationId: orgId }, eventA, fresh.userId));
+    expect(first).toMatchObject({ joined: true, status: 'active', permissions: SCANNER });
+    const again = await h.db.transaction((tx) => joinAsScanner(tx, { organizationId: orgId }, eventA, fresh.userId));
+    expect(again).toEqual({ id: first.id, joined: false, status: 'active', permissions: SCANNER });
+    expect(await rowsOf(fresh.userId)).toEqual([
+      { event_id: eventA, status: 'active', revoked_by: null, permissions: SCANNER, invited_via: 'link' },
+    ]);
+
+    const manager = await signUp(h);
+    await addEventMember(h, { eventId: eventA, userId: manager.userId, permissions: [Permission.EVENT_EDIT] });
+    const kept = await h.db.transaction((tx) => joinAsScanner(tx, { organizationId: orgId }, eventA, manager.userId));
+    expect(kept).toMatchObject({ joined: false, status: 'active', permissions: ['event.edit'] });
+    const revoked = await signUp(h);
+    await addEventMember(h, { eventId: eventA, userId: revoked.userId, status: 'revoked', revokedBy: owner.userId });
+    const stillRevoked = await h.db.transaction((tx) => joinAsScanner(tx, { organizationId: orgId }, eventA, revoked.userId));
+    expect(stillRevoked).toMatchObject({ joined: false, status: 'revoked' });
+    expect((await rowsOf(manager.userId))[0]).toMatchObject({ permissions: ['event.edit'], invited_via: 'email' });
+  });
+});
+
+describe('scannersOf', () => {
+  it('chỉ dòng có tập quyền nằm trong bộ scanner (kể cả đã thu hồi); thành viên có quyền khác không có', async () => {
+    const eventId = await createEvent(orgId, owner);
+    const scanner = await signUp(h);
+    const revoked = await signUp(h);
+    const manager = await signUp(h);
+    const mixed = await signUp(h);
+    await addEventMember(h, { eventId, userId: scanner.userId, permissions: SCANNER, invitedVia: 'link' });
+    await addEventMember(h, { eventId, userId: revoked.userId, permissions: SCANNER, status: 'revoked', revokedBy: owner.userId });
+    await addEventMember(h, { eventId, userId: manager.userId, permissions: MANAGER });
+    await addEventMember(h, { eventId, userId: mixed.userId, permissions: [...SCANNER, Permission.ORDERS_VIEW] });
+    const rows = await scannersOf(h.db.orm, { organizationId: orgId }, eventId);
+    expect(rows.map((row) => [row.userId, row.status])).toEqual([
+      [scanner.userId, 'active'],
+      [revoked.userId, 'revoked'],
+    ]);
+  });
+});

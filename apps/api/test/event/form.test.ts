@@ -1,19 +1,21 @@
 import { randomUUID } from 'node:crypto';
-import { EventDetail, EventForm, ErrorResponse, FormQuestion, Role } from '@tickee/contracts';
+import { EventDetail, EventForm, ErrorResponse, FormQuestion, Permission } from '@tickee/contracts';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { uniquePhone } from '../helpers.js';
 import { createOrg } from '../organizer/org-fixtures.js';
+import { addEventMember, signUpEventMember } from '../support/event-members.js';
 
 /*
  * Story 2.9: form mua vé (câu hỏi riêng) trên Postgres thật. Thêm/sửa/xóa từng câu và sắp thứ tự, mỗi lần ghi khóa dòng
- * `events` rồi ghi audit `event_form.*` trong cùng transaction.
+ * `events` rồi ghi audit `event_form.*` trong cùng transaction. Story 10.1: Owner tạo Sự kiện; người gọi mặc định là
+ * `member`, Thành viên bộ `manager` của đúng Sự kiện (`newEvent` tự thêm ở BTC chính); mọi route form cần `event.edit`.
  */
 
 let h: Harness;
 let owner: Awaited<ReturnType<typeof signUp>>;
-let admin: Awaited<ReturnType<typeof signUp>>;
+let member: Awaited<ReturnType<typeof signUp>>;
 let ownerB: Awaited<ReturnType<typeof signUp>>;
 let orgId: string;
 let orgB: string;
@@ -36,30 +38,30 @@ const club = (overrides: Record<string, unknown> = {}) => ({
 beforeAll(async () => {
   h = await createHarness();
   owner = await signUp(h);
-  admin = await signUp(h);
+  member = await signUp(h);
   ownerB = await signUp(h);
   orgId = (await createOrg(h, owner, { name: 'CLB Cầu Lông' })).id;
   orgB = (await createOrg(h, ownerB, { name: 'BTC B' })).id;
-  await h.db.orm.execute(
-    sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,
-  );
 });
 afterAll(async () => {
   await h.close();
 });
 
-async function newEvent(cookie = admin.cookie, org = orgId): Promise<EventDetail> {
-  return EventDetail.parse((await h.http.post(`/v1/orgs/${org}/events`).set('cookie', cookie).send(draft).expect(201)).body);
+/** Sự kiện nháp do Owner tạo; ở BTC chính thì `member` được thêm làm Thành viên bộ `manager` của đúng Sự kiện này. */
+async function newEvent(cookie = owner.cookie, org = orgId): Promise<EventDetail> {
+  const event = EventDetail.parse((await h.http.post(`/v1/orgs/${org}/events`).set('cookie', cookie).send(draft).expect(201)).body);
+  if (org === orgId) await addEventMember(h, { eventId: event.id, userId: member.userId });
+  return event;
 }
 
 const formPath = (eventId: string, org = orgId) => `/v1/orgs/${org}/events/${eventId}/form`;
 const questionPath = (eventId: string, questionId: string, org = orgId) =>
   `${formPath(eventId, org)}/questions/${questionId}`;
-const add = (eventId: string, body: unknown, cookie = admin.cookie) =>
+const add = (eventId: string, body: unknown, cookie = member.cookie) =>
   h.http.post(`${formPath(eventId)}/questions`).set('cookie', cookie).send(body as object);
-const patch = (eventId: string, questionId: string, body: unknown, cookie = admin.cookie) =>
+const patch = (eventId: string, questionId: string, body: unknown, cookie = member.cookie) =>
   h.http.patch(questionPath(eventId, questionId)).set('cookie', cookie).send(body as object);
-const reorder = (eventId: string, questionIds: unknown, cookie = admin.cookie) =>
+const reorder = (eventId: string, questionIds: unknown, cookie = member.cookie) =>
   h.http.put(`${formPath(eventId)}/order`).set('cookie', cookie).send({ questionIds });
 
 async function added(eventId: string, body: unknown = level()): Promise<FormQuestion> {
@@ -90,10 +92,39 @@ const issuePaths = (body: unknown) =>
   (errorOf(body).details as { issues: { path: string }[] }).issues.map((i) => i.path);
 
 describe('xem form', () => {
-  it('Sự kiện mới: chưa có câu hỏi riêng; Owner và Admin đều đọc được', async () => {
+  it('Sự kiện mới: chưa có câu hỏi riêng; Owner và Thành viên manager đều đọc được', async () => {
     const event = await newEvent();
     expect(await formOf(event.id)).toEqual({ questions: [] });
-    expect(await formOf(event.id, admin.cookie)).toEqual({ questions: [] });
+    expect(await formOf(event.id, member.cookie)).toEqual({ questions: [] });
+  });
+
+  it('tách quyền: chỉ event.edit đọc và ghi được form; thiếu event.edit → 403 FORBIDDEN_ROLE ở mọi route form; Sự kiện khác cùng BTC → 403 NOT_A_MEMBER', async () => {
+    const event = await newEvent();
+    const other = await newEvent();
+    const question = await added(event.id);
+    const editor = await signUpEventMember(h, event.id, [Permission.EVENT_EDIT]);
+    expect(await formOf(event.id, editor.cookie)).toEqual({ questions: [question] });
+    await patch(event.id, question.id, level({ label: 'Người sửa đổi nhãn' }), editor.cookie).expect(200);
+    expect(errorOf((await h.http.get(formPath(other.id)).set('cookie', editor.cookie).expect(403)).body).code).toBe('NOT_A_MEMBER');
+
+    const others = await signUpEventMember(h, event.id, [
+      Permission.EVENT_LIFECYCLE,
+      Permission.ORDERS_VIEW,
+      Permission.REVIEW_QUEUE_HANDLE,
+      Permission.CHECKERS_MANAGE,
+    ]);
+    const requests = [
+      h.http.get(formPath(event.id)).set('cookie', others.cookie),
+      add(event.id, level(), others.cookie),
+      patch(event.id, question.id, level({ label: 'Không được sửa' }), others.cookie),
+      h.http.delete(questionPath(event.id, question.id)).set('cookie', others.cookie),
+      reorder(event.id, [question.id], others.cookie),
+    ];
+    for (const res of await Promise.all(requests)) {
+      expect(res.status).toBe(403);
+      expect(errorOf(res.body)).toMatchObject({ code: 'FORBIDDEN_ROLE', details: { permission: 'event.edit' } });
+    }
+    expect((await formOf(event.id)).questions.map((q) => q.label)).toEqual(['Người sửa đổi nhãn']);
   });
 });
 
@@ -108,7 +139,7 @@ describe('thêm câu hỏi', () => {
     expect(first).toMatchObject({ label: 'Câu lạc bộ', kind: 'text', required: false, position: 0, options: [] });
     expect(await formOf(event.id)).toEqual({ questions: [first, question] });
     expect(await audits('event_form_question', question.id)).toEqual([
-      { action: 'event_form.question_added', actor_user_id: admin.userId, changed_fields: [] },
+      { action: 'event_form.question_added', actor_user_id: member.userId, changed_fields: [] },
     ]);
   });
 
@@ -177,8 +208,8 @@ describe('sửa câu hỏi', () => {
     const updated = FormQuestion.parse(res.body);
     expect(updated).toEqual({ ...question, label: 'Trình độ cầu lông' });
     expect(await audits('event_form_question', question.id)).toEqual([
-      { action: 'event_form.question_added', actor_user_id: admin.userId, changed_fields: [] },
-      { action: 'event_form.question_updated', actor_user_id: admin.userId, changed_fields: ['label'] },
+      { action: 'event_form.question_added', actor_user_id: member.userId, changed_fields: [] },
+      { action: 'event_form.question_updated', actor_user_id: member.userId, changed_fields: ['label'] },
     ]);
   });
 
@@ -256,7 +287,7 @@ describe('xóa câu hỏi', () => {
     const a = await added(event.id, club({ label: 'A' }));
     const b = await added(event.id, club({ label: 'B' }));
     const c = await added(event.id, club({ label: 'C' }));
-    await h.http.delete(questionPath(event.id, b.id)).set('cookie', admin.cookie).expect(204);
+    await h.http.delete(questionPath(event.id, b.id)).set('cookie', member.cookie).expect(204);
     const form = await formOf(event.id);
     expect(form.questions.map((q) => [q.id, q.position])).toEqual([
       [a.id, 0],
@@ -279,7 +310,7 @@ describe('xóa câu hỏi', () => {
       await added(event.id, club({ label: 'B' }));
       await added(event.id, club({ label: 'C' }));
       const [removed, inserted] = await Promise.all([
-        h.http.delete(questionPath(event.id, first.id)).set('cookie', admin.cookie),
+        h.http.delete(questionPath(event.id, first.id)).set('cookie', member.cookie),
         add(event.id, club({ label: 'D' })),
       ]);
       expect([removed.status, inserted.status]).toEqual([204, 201]);
@@ -289,7 +320,7 @@ describe('xóa câu hỏi', () => {
 
   it('câu hỏi lạ → 404 FORM_QUESTION_NOT_FOUND', async () => {
     const event = await newEvent();
-    const res = await h.http.delete(questionPath(event.id, randomUUID())).set('cookie', admin.cookie).expect(404);
+    const res = await h.http.delete(questionPath(event.id, randomUUID())).set('cookie', member.cookie).expect(404);
     expect(errorOf(res.body).code).toBe('FORM_QUESTION_NOT_FOUND');
   });
 });
@@ -311,8 +342,8 @@ describe('sắp thứ tự', () => {
     expect(form.questions[0]).toEqual({ ...b, position: 0 });
     expect(await formOf(event.id)).toEqual(form);
     expect(await audits('event', event.id)).toEqual([
-      { action: 'event.created', actor_user_id: admin.userId, changed_fields: [] },
-      { action: 'event_form.reordered', actor_user_id: admin.userId, changed_fields: [] },
+      { action: 'event.created', actor_user_id: owner.userId, changed_fields: [] },
+      { action: 'event_form.reordered', actor_user_id: member.userId, changed_fields: [] },
     ]);
   });
 
@@ -339,7 +370,7 @@ describe('sắp thứ tự', () => {
 });
 
 describe('cách ly và id sai dạng', () => {
-  it('câu hỏi thật của BTC B qua /orgs/A/… → 404, câu hỏi của B không đổi', async () => {
+  it('câu hỏi thật của BTC B qua /orgs/A/… → 404 (Sự kiện của A) hoặc 403 NOT_A_MEMBER (Sự kiện của B), câu hỏi của B không đổi', async () => {
     const eventA = await newEvent(owner.cookie);
     const eventB = await newEvent(ownerB.cookie, orgB);
     const questionB = FormQuestion.parse(
@@ -347,16 +378,16 @@ describe('cách ly và id sai dạng', () => {
         .body,
     );
     const cases = [
-      { eventId: eventA.id, code: 'FORM_QUESTION_NOT_FOUND' },
-      { eventId: eventB.id, code: 'EVENT_NOT_FOUND' },
+      { eventId: eventA.id, status: 404, code: 'FORM_QUESTION_NOT_FOUND' },
+      { eventId: eventB.id, status: 403, code: 'NOT_A_MEMBER' },
     ];
-    for (const { eventId, code } of cases) {
+    for (const { eventId, status, code } of cases) {
       const url = questionPath(eventId, questionB.id);
       const patched = await h.http.patch(url).set('cookie', owner.cookie).send(level({ label: 'Bị sửa' }));
-      expect(patched.status, url).toBe(404);
+      expect(patched.status, url).toBe(status);
       expect(errorOf(patched.body).code, url).toBe(code);
       const deleted = await h.http.delete(url).set('cookie', owner.cookie);
-      expect(deleted.status, url).toBe(404);
+      expect(deleted.status, url).toBe(status);
       expect(errorOf(deleted.body).code, url).toBe(code);
     }
     for (const request of [
@@ -365,8 +396,8 @@ describe('cách ly và id sai dạng', () => {
       () => h.http.put(`${formPath(eventB.id)}/order`).set('cookie', owner.cookie).send({ questionIds: [questionB.id] }),
     ]) {
       const res = await request();
-      expect(res.status).toBe(404);
-      expect(errorOf(res.body).code).toBe('EVENT_NOT_FOUND');
+      expect(res.status).toBe(403);
+      expect(errorOf(res.body).code).toBe('NOT_A_MEMBER');
     }
     // Sắp thứ tự Sự kiện A bằng id câu hỏi của B: không khớp tập câu hỏi của A.
     const mixed = await reorder(eventA.id, [questionB.id], owner.cookie).expect(400);
@@ -375,19 +406,21 @@ describe('cách ly và id sai dạng', () => {
     expect(EventForm.parse(own.body)).toEqual({ questions: [questionB] });
   });
 
-  it('eventId sai dạng với body hợp lệ → 404 EVENT_NOT_FOUND ở mọi route', async () => {
+  it('eventId sai dạng với body hợp lệ → 403 NOT_A_MEMBER ở mọi route (Thành viên lẫn Owner)', async () => {
     const bad = 'khong-phai-uuid';
-    const requests = [
-      () => h.http.get(formPath(bad)).set('cookie', admin.cookie),
-      () => h.http.post(`${formPath(bad)}/questions`).set('cookie', admin.cookie).send(level()),
-      () => h.http.patch(questionPath(bad, randomUUID())).set('cookie', admin.cookie).send(level()),
-      () => h.http.delete(questionPath(bad, randomUUID())).set('cookie', admin.cookie),
-      () => h.http.put(`${formPath(bad)}/order`).set('cookie', admin.cookie).send({ questionIds: [] }),
-    ];
-    for (const [index, request] of requests.entries()) {
-      const res = await request();
-      expect(res.status, String(index)).toBe(404);
-      expect(errorOf(res.body).code, String(index)).toBe('EVENT_NOT_FOUND');
+    for (const cookie of [member.cookie, owner.cookie]) {
+      const requests = [
+        () => h.http.get(formPath(bad)).set('cookie', cookie),
+        () => h.http.post(`${formPath(bad)}/questions`).set('cookie', cookie).send(level()),
+        () => h.http.patch(questionPath(bad, randomUUID())).set('cookie', cookie).send(level()),
+        () => h.http.delete(questionPath(bad, randomUUID())).set('cookie', cookie),
+        () => h.http.put(`${formPath(bad)}/order`).set('cookie', cookie).send({ questionIds: [] }),
+      ];
+      for (const [index, request] of requests.entries()) {
+        const res = await request();
+        expect(res.status, String(index)).toBe(403);
+        expect(errorOf(res.body).code, String(index)).toBe('NOT_A_MEMBER');
+      }
     }
   });
 });

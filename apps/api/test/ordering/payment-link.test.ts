@@ -7,7 +7,7 @@ import {
   EventPendingPaymentCount,
   JobQueue,
   PAYMENT_LINK_GRACE_SECONDS,
-  Role,
+  Permission,
   type BuyerOrderView,
 } from '@tickee/contracts';
 import { sql } from 'drizzle-orm';
@@ -55,6 +55,7 @@ import {
   type User,
   viewOrder,
 } from './order-fixtures.js';
+import { signUpEventMember } from '../support/event-members.js';
 
 /*
  * Story 3.4: tạo link thanh toán Gateway sau TX1 và thử lại cho cùng Đơn, trên Postgres thật và Tingee fake (server HTTP
@@ -826,7 +827,7 @@ describe('GET …/events/:eventId/pending-payment-count (E3-2)', () => {
   const countOf = (eventId: string, user: User = org.owner, orgId = org.orgId) =>
     h.http.get(`/v1/orgs/${orgId}/events/${eventId}/pending-payment-count`).set('cookie', user.cookie);
 
-  it('đếm Đơn pending có link còn hạn: 2 tính; chưa có link, link quá expires_at, paid, Sự kiện khác cùng BTC không tính; Owner và Admin', async () => {
+  it('đếm Đơn pending có link còn hạn: 2 tính; chưa có link, link quá expires_at, paid, Sự kiện khác cùng BTC không tính; Owner và Thành viên có event.edit hoặc event.lifecycle', async () => {
     const sale = await eventOnSale(org, [{ name: 'Đơn nam', price: 300_000, capacity: 10 }]);
     expect(EventPendingPaymentCount.parse((await countOf(sale.event.id).expect(200)).body)).toEqual({ orders: 0 });
     const buy = async (target = sale) => {
@@ -852,24 +853,33 @@ describe('GET …/events/:eventId/pending-payment-count (E3-2)', () => {
 
     expect((await countOf(sale.event.id).expect(200)).body).toEqual({ orders: 2 });
     expect((await countOf(otherSale.event.id).expect(200)).body).toEqual({ orders: 1 });
-    const admin = await signUp(h);
-    await h.db.orm.execute(
-      sql`INSERT INTO members (organization_id, user_id, role) VALUES (${org.orgId}, ${admin.userId}, ${Role.ADMIN})`,
-    );
-    expect((await countOf(sale.event.id, admin).expect(200)).body).toEqual({ orders: 2 });
-    // Không phải thành viên của chính BTC này (như CTV) → 403 NOT_A_MEMBER.
+    const manager = await signUpEventMember(h, sale.event.id);
+    expect((await countOf(sale.event.id, manager).expect(200)).body).toEqual({ orders: 2 });
+    // Thành viên của Sự kiện này gọi Sự kiện khác cùng BTC → 403 NOT_A_MEMBER.
+    expect(errorOf((await countOf(otherSale.event.id, manager).expect(403)).body).code).toBe('NOT_A_MEMBER');
+    // Người chỉ có `event.lifecycle` bấm được "Kết thúc" nên cũng đọc được số này (web hỏi trước `Dialog`); chỉ
+    // `event.edit` cũng được; thiếu cả hai → 403 FORBIDDEN_ROLE.
+    const lifecycle = await signUpEventMember(h, sale.event.id, [Permission.EVENT_LIFECYCLE]);
+    expect((await countOf(sale.event.id, lifecycle).expect(200)).body).toEqual({ orders: 2 });
+    const editor = await signUpEventMember(h, sale.event.id, [Permission.EVENT_EDIT]);
+    expect((await countOf(sale.event.id, editor).expect(200)).body).toEqual({ orders: 2 });
+    const viewer = await signUpEventMember(h, sale.event.id, [Permission.ORDERS_VIEW]);
+    expect(errorOf((await countOf(sale.event.id, viewer).expect(403)).body)).toMatchObject({
+      code: 'FORBIDDEN_ROLE',
+      details: { permission: 'event.edit', anyOf: ['event.edit', 'event.lifecycle'] },
+    });
+    // Người ngoài BTC → 403 NOT_A_MEMBER.
     const outsider = await signUp(h);
     expect(errorOf((await countOf(sale.event.id, outsider).expect(403)).body).code).toBe('NOT_A_MEMBER');
   });
 
-  // BTC chỉ có hai vai Owner và Admin (`Role`, `members_role_check`); CTV không phải thành viên BTC: người không phải
-  // thành viên (như CTV) → 403 NOT_A_MEMBER.
-  it('Sự kiện lạ, sai dạng hoặc của BTC khác → 404 EVENT_NOT_FOUND; không phải thành viên → 403; chưa đăng nhập → 401', async () => {
+  // Story 10.1: guard xét theo Sự kiện. Sự kiện lạ, sai dạng, của BTC khác hay người không có dòng nào đều cùng một mã.
+  it('Sự kiện lạ, sai dạng hoặc của BTC khác → 403 NOT_A_MEMBER (kể cả Owner); không phải thành viên → 403; chưa đăng nhập → 401', async () => {
     const other = await paidReadyOrg(h, { name: 'BTC khác', credential: NEXT, payout: NEXT_PAYOUT, fake });
     const theirs = await eventOnSale(other, [{ name: 'Vé', price: 300_000, capacity: 5 }]);
     for (const id of [randomUUID(), 'khong-phai-uuid', theirs.event.id]) {
-      const res = await countOf(id).expect(404);
-      expect(errorOf(res.body).code).toBe('EVENT_NOT_FOUND');
+      const res = await countOf(id).expect(403);
+      expect(errorOf(res.body).code).toBe('NOT_A_MEMBER');
     }
     const stranger = await signUp(h);
     const res = await countOf(theirs.event.id, stranger, other.orgId).expect(403);

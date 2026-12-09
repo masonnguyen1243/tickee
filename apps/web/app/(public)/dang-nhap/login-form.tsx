@@ -14,7 +14,14 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { hasErrorCode, signIn } from '@/lib/auth/api';
 import { signInMessage } from '@/lib/auth/form-errors';
-import { CONSENT_PATH, FORGOT_PASSWORD_PATH, REGISTER_PATH, withReturnTo } from '@/lib/auth/return-to';
+import {
+  CONSENT_PATH,
+  DEFAULT_RETURN_TO,
+  FORGOT_PASSWORD_PATH,
+  REGISTER_PATH,
+  withReturnTo,
+} from '@/lib/auth/return-to';
+import { landingAfterSignIn } from '@/lib/organizer/landing';
 
 type LoginFormProps = {
   /** Đích sau đăng nhập, đã qua `safeReturnTo`. */
@@ -45,7 +52,12 @@ export function LoginForm({ returnTo, passwordWasReset = false }: LoginFormProps
       // xem trước lời mời…), tải lại các query đang hiện (`me`, danh sách BTC ở header) rồi mới điều hướng. Không dùng
       // `clear()` như đăng xuất: header không unmount khi `returnTo` cùng layout nên sẽ không tải lại `me`.
       await queryClient.resetQueries();
-      router.replace(consentRequired ? withReturnTo(CONSENT_PATH, returnTo) : returnTo);
+      if (consentRequired) {
+        router.replace(withReturnTo(CONSENT_PATH, returnTo));
+        return;
+      }
+      // Không kèm `returnTo`: người được mời vào Sự kiện (không là Owner của BTC nào) tới trang đích `/btc` (Story 10.4).
+      router.replace(returnTo === DEFAULT_RETURN_TO ? await landingAfterSignIn(queryClient) : returnTo);
     },
     onError: (error) => {
       // Chỉ xóa ô khi mật khẩu sai; lỗi mạng, khóa hay lỗi khác giữ nguyên để người dùng thử lại không phải gõ lại.

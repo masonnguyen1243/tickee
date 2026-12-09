@@ -46,7 +46,7 @@ export const SheetConnectionStatus = {
   RETRYING: 'retrying',
   /**
    * Tickee mất quyền ghi (người cấp thu hồi quyền, `invalid_grant`, 401, 403, hoặc người cấp bị xóa khỏi BTC — Story
-   * 6.6): dừng thử lại, giữ dòng bẩn. Owner/Admin "Kết nối lại" trên chính kết nối này.
+   * 6.6): dừng thử lại, giữ dòng bẩn. Owner/Thành viên Sự kiện có quyền "Kết nối lại" trên chính kết nối này.
    */
   AUTH_REVOKED: 'auth_revoked',
 } as const;
@@ -128,7 +128,7 @@ export const SHEET_SYNC_ERROR_LABEL: Readonly<Record<SheetSyncErrorCode, string>
   [SheetSyncErrorCode.FORBIDDEN]: 'Google từ chối quyền ghi Sheet.',
   [SheetSyncErrorCode.UNEXPECTED_RESPONSE]: 'Google trả về phản hồi không mong đợi.',
   [SheetSyncErrorCode.CONFIGURATION]: 'Cấu hình Google của Tickee đang lỗi; Tickee sẽ tự thử lại khi đã sửa.',
-  [SheetSyncErrorCode.GRANTOR_REMOVED]: 'Người kết nối đã rời BTC.',
+  [SheetSyncErrorCode.GRANTOR_REMOVED]: 'Người kết nối không còn quyền ở Sự kiện.',
 };
 
 /**

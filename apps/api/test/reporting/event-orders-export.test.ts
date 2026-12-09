@@ -6,15 +6,16 @@ import {
   formatVnFileStamp,
   IDEMPOTENCY_KEY_HEADER,
   ORDER_CODE_ALPHABET,
+  Permission,
   type EventOrdersExportPathQuery,
 } from '@tickee/contracts';
-import { sql } from 'drizzle-orm';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventOrdersService } from '../../src/modules/reporting/event-orders.service.js';
 import type { TingeeCredential } from '../../src/modules/tingee/index.js';
 import { TEST_WEB_ORIGIN, TEST_MASTER } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
+import { MANAGER, SCANNER, signUpEventMember } from '../support/event-members.js';
 import {
   eventOnSale,
   eventsPath,
@@ -818,14 +819,14 @@ describe('quyền, phạm vi và lỗi', () => {
     expect(rows).toEqual([]);
   });
 
-  it('Sự kiện id ngẫu nhiên, sai dạng, hoặc của BTC khác → 404 EVENT_NOT_FOUND dạng JSON, không audit', async () => {
+  it('Sự kiện id ngẫu nhiên, sai dạng, hoặc của BTC khác → 403 NOT_A_MEMBER dạng JSON (guard, kể cả với Owner), không audit', async () => {
     const otherOrg = await paidReadyOrg(h, { name: 'BTC khác', credential: MAIN, payout: PAYOUT, fake });
     const foreign = await eventOnSale(otherOrg, [{ name: 'Vé mời', price: 0, capacity: 5 }]);
     for (const id of [randomUUID(), 'khong-phai-uuid', foreign.event.id]) {
       const res = await h.http.get(exportPath(id)).set('cookie', org.owner.cookie);
-      expect(res.status, id).toBe(404);
+      expect(res.status, id).toBe(403);
       expect(res.headers['content-type'], id).toMatch(/^application\/json/);
-      expect(ErrorResponse.parse(res.body).error.code, id).toBe('EVENT_NOT_FOUND');
+      expect(ErrorResponse.parse(res.body).error.code, id).toBe('NOT_A_MEMBER');
       const { rows } = await h.db.pool.query(
         `SELECT 1 FROM audit_events WHERE action = 'event_orders.exported' AND lower(target_id) = lower($1)`,
         [id],
@@ -838,19 +839,28 @@ describe('quyền, phạm vi và lỗi', () => {
     expect(ErrorResponse.parse(cross.body).error.code).toBe('NOT_A_MEMBER');
   });
 
-  it('Admin xuất được; chưa đăng nhập → 401; CTV được giao Sự kiện → 403 NOT_A_MEMBER (không lộ mã Đơn)', async () => {
+  it('Thành viên Sự kiện có orders.view (manager, hoặc chỉ orders.view) xuất được; chưa đăng nhập → 401; CTV được giao Sự kiện (bộ scanner) và Thành viên thiếu orders.view → 403 FORBIDDEN_ROLE; Thành viên Sự kiện khác cùng BTC → 403 NOT_A_MEMBER (không lộ mã Đơn)', async () => {
     const sale = await saleEvent();
     const placed = await place(sale);
-    const admin = await signUp(h);
-    await h.db.orm.execute(sql`INSERT INTO members (organization_id, user_id, role) VALUES (${org.orgId}, ${admin.userId}, 'admin')`);
-    expect(codesOf(await exportOf(sale.event.id, {}, admin.cookie))).toEqual([placed.code]);
+    for (const permissions of [MANAGER, [Permission.ORDERS_VIEW]]) {
+      const member = await signUpEventMember(h, sale.event.id, permissions);
+      expect(codesOf(await exportOf(sale.event.id, {}, member.cookie))).toEqual([placed.code]);
+    }
 
     await h.http.get(exportPath(sale.event.id)).expect(401);
-    const checker = await signUp(h);
-    await h.db.orm.execute(
-      sql`INSERT INTO checkers (organization_id, event_id, user_id, status) VALUES (${org.orgId}, ${sale.event.id}, ${checker.userId}, 'active')`,
+    const checker = await signUpEventMember(h, sale.event.id, SCANNER);
+    const noOrders = await signUpEventMember(
+      h,
+      sale.event.id,
+      MANAGER.filter((p) => p !== Permission.ORDERS_VIEW),
     );
-    const res = await h.http.get(exportPath(sale.event.id)).set('cookie', checker.cookie).expect(403);
+    for (const user of [checker, noOrders]) {
+      const res = await h.http.get(exportPath(sale.event.id)).set('cookie', user.cookie).expect(403);
+      expect(ErrorResponse.parse(res.body).error.code).toBe('FORBIDDEN_ROLE');
+      expect(res.text).not.toContain(placed.code);
+    }
+    const elsewhere = await signUpEventMember(h, (await saleEvent()).event.id, MANAGER);
+    const res = await h.http.get(exportPath(sale.event.id)).set('cookie', elsewhere.cookie).expect(403);
     expect(ErrorResponse.parse(res.body).error.code).toBe('NOT_A_MEMBER');
     expect(res.text).not.toContain(placed.code);
   });

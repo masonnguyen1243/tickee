@@ -12,7 +12,7 @@ import {
   WEB_ORIGIN,
   type Call,
 } from './identity-mock';
-import { mockOrganizerApi, ORG_ID } from './organizer-mock';
+import { memberships, mockOrganizerApi, ORG_ID } from './organizer-mock';
 
 /* Màn đăng nhập bằng mật khẩu và đồng ý NĐ 13 với API giả bằng `page.route` (xem `identity-mock.ts`). */
 
@@ -378,10 +378,8 @@ test('đăng nhập bằng tài khoản khác trong cùng tab (không đăng xu�
     },
   });
   await mockOrganizerApi(page, {
-    'GET /me/memberships': () => ({
-      status: 200,
-      body: user === 'a' ? [{ organizationId: ORG_ID, name: 'CLB Cờ Vua Quận 3', role: 'owner' }] : [],
-    }),
+    'GET /me/memberships': () =>
+      memberships(user === 'a' ? [{ organizationId: ORG_ID, name: 'CLB Cờ Vua Quận 3', role: 'owner' }] : []),
   });
 
   // Tài khoản A đang đăng nhập mở màn đăng nhập: cache có danh sách BTC của A.

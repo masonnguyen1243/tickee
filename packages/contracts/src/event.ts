@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { EventStatus, eventStatusSchema } from './event-status.js';
 import { organizationDashboardPath } from './organizer.js';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -14,15 +15,7 @@ export const EVENT_TIME_ZONE = 'Asia/Ho_Chi_Minh';
 const OFFSET = '+07:00';
 const OFFSET_MS = 7 * 60 * 60 * 1000;
 
-/** Trạng thái Sự kiện (`draft` → `published` ↔ `hidden`; `published`/`hidden` → `cancelled`). Story 2.7 chỉ ghi `draft`. */
-export const EventStatus = {
-  DRAFT: 'draft',
-  PUBLISHED: 'published',
-  HIDDEN: 'hidden',
-  CANCELLED: 'cancelled',
-} as const;
-export type EventStatus = (typeof EventStatus)[keyof typeof EventStatus];
-export const eventStatusSchema = z.enum(EventStatus);
+export { EventStatus, eventStatusSchema };
 
 export const EVENT_NAME_MAX = 200;
 export const EVENT_VENUE_MAX = 300;
@@ -103,7 +96,7 @@ export const EventImageKey = z.string().regex(EVENT_IMAGE_KEY_PATTERN);
 export const EventImageUrl = z.url({ protocol: /^https?$/ }).nullable();
 
 /**
- * `POST /v1/orgs/:orgId/event-images` (Owner và Admin, `events.manage`): xin URL upload một ảnh Sự kiện. Loại và dung
+ * `POST /v1/orgs/:orgId/event-images` (Owner, hoặc Thành viên có `event.edit` ở ít nhất một Sự kiện): xin URL upload một ảnh Sự kiện. Loại và dung
  * lượng kiểm ở đây; URL ký đúng `content-type` và `content-length` này, nên storage từ chối file khác số byte đã khai.
  */
 export const EventImageUploadInput = z.object({

@@ -18,7 +18,7 @@ const newEventImageKey = (organizationId: string, contentType: EventImageType): 
   `${eventImageKeyPrefix(organizationId)}${randomUUID()}.${EVENT_IMAGE_EXTENSIONS[contentType]}`;
 
 /**
- * Presign ảnh Sự kiện (Story 4.8-a, FR-7, AD-22): Owner và Admin (`events.manage`) xin URL PUT để trình duyệt upload
+ * Presign ảnh Sự kiện (Story 4.8-a, FR-7, AD-22): Owner, hoặc Thành viên có `event.edit` ở ít nhất một Sự kiện của BTC, xin URL PUT để trình duyệt upload
  * thẳng lên object storage. Cấp theo BTC, không theo Sự kiện (wizard upload trước khi Sự kiện có id); key đưa vào
  * `imageKey` khi tạo hoặc sửa Sự kiện. Chưa đổi dữ liệu nào nên không audit, không cần `Idempotency-Key`. Api không đọc
  * byte ảnh, không gọi mạng tới storage. Mang `@RequirePermission` nên tự rơi vào bộ test cách ly. Story 4.7-d: mỗi lần
@@ -41,7 +41,7 @@ export class EventImagesController {
    */
   @Post()
   @HttpCode(200)
-  @RequirePermission(Permission.EVENTS_MANAGE)
+  @RequirePermission(Permission.EVENT_EDIT)
   async presign(@Access() ctx: AccessContext, @Body() body: unknown): Promise<EventImageUpload> {
     const { contentType, contentLength } = parseRequest(EventImageUploadInput, body);
     const { userId, organizationId } = ctx;

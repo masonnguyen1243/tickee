@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
-import { sql } from 'drizzle-orm';
 import type { Job, JobResult, PgBoss } from 'pg-boss';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -8,6 +7,7 @@ import { defineQueue, JOB_COMPLETED, registerQueueWorker } from '../../src/platf
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { uniquePhone } from '../helpers.js';
 import { createOrg } from '../organizer/org-fixtures.js';
+import { addEventMember, SCANNER } from '../support/event-members.js';
 
 /*
  * Story 4.6-a, ngữ cảnh log (telemetry tắt, như mọi test khác): sau `PermissionGuard`, mọi log còn lại của request BTC
@@ -66,9 +66,7 @@ describe('log của request BTC', () => {
         })
         .expect(201)
     ).body.id as string;
-    await h.db.orm.execute(
-      sql`INSERT INTO checkers (organization_id, event_id, user_id, status) VALUES (${orgId}, ${eventId}, ${ctv.userId}, 'active')`,
-    );
+    await addEventMember(h, { eventId, userId: ctv.userId, permissions: SCANNER, invitedVia: 'link' });
 
     const allowed = `req-ctv-${randomUUID()}`;
     await h.http.get(`/v1/checkin/events/${eventId}`).set('cookie', ctv.cookie).set('x-request-id', allowed).expect(200);

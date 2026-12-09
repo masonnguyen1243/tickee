@@ -12,6 +12,7 @@ import { verifyPassword } from 'better-auth/crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TICKET_QR_KEY_MISSING_ALERT } from '../src/modules/ticketing/index.js';
 import { Database } from '../src/platform/db/index.js';
+import { BOSS_STOP_TIMEOUT_MS } from '../src/platform/jobs/index.js';
 import {
   apiConfig,
   databaseUrl,
@@ -83,6 +84,16 @@ function logLines(output: string): Record<string, unknown>[] {
 const MAIN = fileURLToPath(new URL('../dist/main.js', import.meta.url));
 const ADMIN_CLI = fileURLToPath(new URL('../dist/roles/admin-cli.js', import.meta.url));
 const SECRET = 's3cret-Gi4-tri';
+
+/** Chờ worker khởi động (bình thường khoảng 1 giây). */
+const WORKER_START_TIMEOUT_MS = 15_000;
+/** Phần dư sau thời hạn dừng êm của pg-boss: buộc dừng job dở, đóng pool, tắt SDK telemetry, thoát tiến trình. */
+const STOP_MARGIN_MS = 5_000;
+/**
+ * Thời hạn riêng của test dừng worker: dài hơn hẳn khởi động + thời hạn dừng êm (30 giây, bằng thời hạn mặc định của
+ * một test trong `vitest.config.ts`) + phần dư, để một lượt dừng phải chờ hết hạn vẫn không làm test hết giờ.
+ */
+const WORKER_STOP_TEST_TIMEOUT_MS = 60_000;
 
 interface Proc {
   child: ChildProcess;
@@ -372,7 +383,12 @@ describe('main.js theo APP_ROLE (tiến trình thật)', () => {
     });
   });
 
-  it('vai worker: chạy, không mở HTTP, SIGTERM → stop graceful, exit 0', async () => {
+  it('thời hạn của test dừng worker dài hơn khởi động + thời hạn dừng êm của pg-boss + phần dư', () => {
+    expect(BOSS_STOP_TIMEOUT_MS).toBe(30_000);
+    expect(WORKER_START_TIMEOUT_MS + BOSS_STOP_TIMEOUT_MS + STOP_MARGIN_MS).toBeLessThan(WORKER_STOP_TEST_TIMEOUT_MS);
+  });
+
+  it('vai worker: chạy, không mở HTTP, SIGTERM → stop graceful trong thời hạn khai rõ, exit 0', async () => {
     const c = apiConfig();
     const p = start({
       APP_ROLE: 'worker',
@@ -393,18 +409,23 @@ describe('main.js theo APP_ROLE (tiến trình thật)', () => {
       // Không có biến `S3_*`: object storage chỉ là việc của vai api (Story 4.8-a).
     });
     try {
-      await waitForOutput(p, 'worker đã chạy');
+      await waitForOutput(p, 'worker đã chạy', WORKER_START_TIMEOUT_MS);
       const out = p.output();
       expect(out).not.toContain('Nest application successfully started');
       expect(out).not.toContain('Mapped {');
       expect(out).not.toContain('đang nghe cổng');
+      // Dừng êm có thời hạn khai rõ (Story 10.5-c): worker thật lấy cả job các test khác để lại trong DB test, nên lúc
+      // SIGTERM có thể còn handler đang chờ mạng. Quá `BOSS_STOP_TIMEOUT_MS` thì pg-boss buộc dừng, tiến trình vẫn thoát 0,
+      // và cả lượt dừng nằm gọn trong thời hạn riêng của test này.
+      const stopStartedAt = Date.now();
       p.child.kill('SIGTERM');
       expect(await p.exit, p.output()).toBe(0);
+      expect(Date.now() - stopStartedAt, p.output()).toBeLessThan(BOSS_STOP_TIMEOUT_MS + STOP_MARGIN_MS);
       expect(p.output()).toContain('pg-boss đã dừng');
     } finally {
       if (p.child.exitCode === null && p.child.signalCode === null) p.child.kill('SIGKILL');
     }
-  });
+  }, WORKER_STOP_TEST_TIMEOUT_MS);
 });
 
 describe('CLI admin:grant / admin:revoke (tiến trình thật, role tickee_migrator)', () => {

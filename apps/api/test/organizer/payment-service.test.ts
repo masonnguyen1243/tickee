@@ -12,7 +12,6 @@ import {
   PaymentServiceStatus,
   PayoutAccountOverview,
   REAUTH_HEADER,
-  Role,
   StatusNoticeList,
   SuspendedPaymentServiceOrganizationList,
   type BuyerOrderView,
@@ -69,6 +68,7 @@ import {
   type User,
 } from '../ordering/order-fixtures.js';
 import { expectInvariants, orderState, postIpn } from '../payment/ipn-fixtures.js';
+import { signUpOrgMember } from './org-fixtures.js';
 import {
   ACCOUNTS_PATH,
   CREATE_LINK_PATH,
@@ -328,13 +328,8 @@ const ageLastCheck = (orgId: string) =>
     UPDATE organizations SET payment_service_checked_at = payment_service_checked_at - interval '31 seconds'
      WHERE id = ${orgId}`);
 
-async function addAdmin(org: Org): Promise<User> {
-  const admin = await signUp(h);
-  await h.db.orm.execute(
-    sql`INSERT INTO members (organization_id, user_id, role) VALUES (${org.orgId}, ${admin.userId}, ${Role.ADMIN})`,
-  );
-  return admin;
-}
+/** Người không phải Owner của BTC: Thành viên Sự kiện (bộ `manager`) của một Sự kiện nháp mới. */
+const addMember = (org: Org): Promise<User> => signUpOrgMember(h, org.orgId, org.owner);
 
 /** Thêm một tài khoản nhận tiền (không mặc định) đọc bằng credential hiện hành của BTC; trả id. */
 async function addAccount(org: Org, account: FakeAccount): Promise<string> {
@@ -916,15 +911,15 @@ describe('dò dịch vụ', () => {
     expect(h.logs.lines.find((l) => l.organizationId === org.orgId && l.result === 'stale_credential')).toBeDefined();
   });
 
-  it('"Kiểm tra lại": BTC active → trả trạng thái, không gọi Tingee; Admin → 403; Owner gọi 2 lần trong 30 giây → lần 2 không gọi Tingee; dịch vụ về → active', async () => {
+  it('"Kiểm tra lại": BTC active → trả trạng thái, không gọi Tingee; Thành viên Sự kiện (manager) → 403 FORBIDDEN_ROLE; Owner gọi 2 lần trong 30 giây → lần 2 không gọi Tingee; dịch vụ về → active', async () => {
     const org = await newOrg('CLB Golf');
-    const admin = await addAdmin(org);
+    const member = await addMember(org);
     expect(await checkResult(org)).toEqual({
       state: { status: 'active', reason: null, since: null, checkedAt: null },
       outcome: 'not_suspended',
       retryAfterSeconds: null,
     });
-    const forbidden = await check(org, admin.cookie);
+    const forbidden = await check(org, member.cookie);
     expect(forbidden.status).toBe(403);
     expect(errorOf(forbidden).code).toBe('FORBIDDEN_ROLE');
     expect(fake.calls(ACCOUNTS_PATH)).toEqual([]);
@@ -1415,9 +1410,9 @@ describe('cấu hình', () => {
 });
 
 describe('notices', () => {
-  it('BTC suspended: Owner và Admin thấy đúng một mã theo lý do, trước PAYOUT_ACCOUNT_NOT_LINKED; mã Token kèm tingeePortalUrl', async () => {
+  it('BTC suspended: Owner thấy đúng một mã theo lý do, trước PAYOUT_ACCOUNT_NOT_LINKED; mã Token kèm tingeePortalUrl; Thành viên Sự kiện thấy cùng banner chặn bán (Story 10.5), không có link portal', async () => {
     const org = await newOrg('CLB Cờ tướng');
-    const admin = await addAdmin(org);
+    const member = await addMember(org);
     await suspendVia(org, '1033');
     await h.db.orm.execute(
       sql`UPDATE payout_accounts SET is_default = false, retired_at = now() WHERE organization_id = ${org.orgId}`,
@@ -1434,21 +1429,22 @@ describe('notices', () => {
     const versions = new Set<string>();
     for (const [reason, code] of Object.entries(expected)) {
       await h.db.orm.execute(sql`UPDATE organizations SET payment_service_reason = ${reason} WHERE id = ${org.orgId}`);
-      for (const cookie of [org.owner.cookie, admin.cookie]) {
-        const res = await h.http.get(`/v1/orgs/${org.orgId}/notices`).set('cookie', cookie).expect(200);
-        const notices = StatusNoticeList.parse(res.body);
-        expect(notices.map((n) => n.code), reason).toEqual([code, 'PAYOUT_ACCOUNT_NOT_LINKED']);
-        const notice = notices[0]!;
-        expect(notice).toMatchObject({
-          severity: 'danger',
-          blocking: true,
-          dismissible: false,
-          scope: 'organization',
-          audience: ['owner', 'admin'],
-          data: reason === 'token' ? { tingeePortalUrl: PORTAL } : {},
-        });
-        versions.add(notice.version);
-      }
+      const res = await h.http.get(`/v1/orgs/${org.orgId}/notices`).set('cookie', org.owner.cookie).expect(200);
+      const notices = StatusNoticeList.parse(res.body);
+      expect(notices.map((n) => n.code), reason).toEqual([code, 'PAYOUT_ACCOUNT_NOT_LINKED']);
+      const notice = notices[0]!;
+      expect(notice).toMatchObject({
+        severity: 'danger',
+        blocking: true,
+        dismissible: false,
+        scope: 'organization',
+        permissions: ['payout_account.manage'],
+        data: reason === 'token' ? { tingeePortalUrl: PORTAL } : {},
+      });
+      versions.add(notice.version);
+      const forMember = await h.http.get(`/v1/orgs/${org.orgId}/notices`).set('cookie', member.cookie).expect(200);
+      // Story 10.5: banner cấp BTC đang chặn việc hiện cho thành viên có quyền dashboard; `data` không có link xử lý.
+      expect(StatusNoticeList.parse(forMember.body), reason).toEqual([{ ...notice, data: {} }, notices[1]]);
     }
     // Đổi lý do thì `version` đổi.
     expect(versions.size).toBe(5);

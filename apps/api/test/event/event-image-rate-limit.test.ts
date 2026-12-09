@@ -4,7 +4,8 @@ import {
   EventImageRateLimitedDetails,
   EventImageUpload,
   ErrorResponse,
-  Role,
+  EventDetail,
+  Permission,
 } from '@tickee/contracts';
 import { sql } from 'drizzle-orm';
 import type { Response } from 'supertest';
@@ -16,6 +17,7 @@ import {
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { uniquePhone } from '../helpers.js';
 import { createOrg } from '../organizer/org-fixtures.js';
+import { addEventMember } from '../support/event-members.js';
 
 /*
  * Story 4.7-d: giới hạn presign ảnh Sự kiện (`POST /v1/orgs/:orgId/event-images`) theo BTC (`perOrganization`) và theo
@@ -42,10 +44,17 @@ async function newOrg(owner: User): Promise<string> {
   return (await createOrg(h, owner, { name: 'BTC ảnh' })).id;
 }
 
-async function addAdmin(orgId: string, user: User): Promise<void> {
-  await h.db.orm.execute(
-    sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${user.userId}, ${Role.ADMIN})`,
-  );
+/**
+ * Story 10.1: `user` thành Thành viên có `event.edit` ở một Sự kiện mới của BTC (Owner tạo), đủ quyền xin presign của BTC
+ * đó (route gộp).
+ */
+async function addEditor(orgId: string, owner: User, user: User): Promise<void> {
+  const res = await h.http
+    .post(`/v1/orgs/${orgId}/events`)
+    .set('cookie', owner.cookie)
+    .send({ name: 'Sự kiện có ảnh', startsAt: '2099-11-16T07:00:00+07:00', endsAt: '2099-11-16T17:00:00+07:00' })
+    .expect(201);
+  await addEventMember(h, { eventId: EventDetail.parse(res.body).id, userId: user.userId, permissions: [Permission.EVENT_EDIT] });
 }
 
 const presign = (user: User, orgId: string, body: unknown = BODY) =>
@@ -122,35 +131,35 @@ describe('dưới trần', () => {
 });
 
 describe('chạm trần BTC', () => {
-  it('BTC đủ 50 lần do thành viên khác → Admin nhận 429 retryAfterSeconds, không ghi dòng; log warn marker; ở BTC khác vẫn cấp', async () => {
+  it('BTC đủ 50 lần do Owner → Thành viên có event.edit nhận 429 retryAfterSeconds, không ghi dòng; log warn marker; ở BTC khác vẫn cấp', async () => {
     const owner = await signUp(h);
-    const admin = await signUp(h);
+    const editor = await signUp(h);
     const orgId = await newOrg(owner);
-    await addAdmin(orgId, admin);
+    await addEditor(orgId, owner, editor);
     // 50 lần của Owner, cách đây 1 giờ: được cấp lại sau 23 giờ.
     await seed(orgId, owner.userId, PER_ORG);
 
-    const res = await presign(admin, orgId);
+    const res = await presign(editor, orgId);
     const retryAfterSeconds = expectLimited(res);
     expect(retryAfterSeconds).toBeLessThanOrEqual(WINDOW - 3_600);
     expect(retryAfterSeconds).toBeGreaterThan(WINDOW - 3_600 - 60);
     expect(await rowsOf('organization_id', orgId)).toBe(PER_ORG);
-    expect(await rowsOf('user_id', admin.userId)).toBe(0);
+    expect(await rowsOf('user_id', editor.userId)).toBe(0);
 
     const [line, ...rest] = limitedLines(res);
     expect(rest).toEqual([]);
     expect(line).toMatchObject({
       level: 40,
-      userId: admin.userId,
+      userId: editor.userId,
       organizationId: orgId,
       limits: ['organization'],
       retryAfterSeconds,
     });
-    expect(JSON.stringify(line)).not.toContain(admin.email);
+    expect(JSON.stringify(line)).not.toContain(editor.email);
     expect(issuedLines(res)).toEqual([]);
 
-    // Giới hạn theo BTC: Admin vẫn xin được ở BTC của mình.
-    await presign(admin, await newOrg(admin)).expect(200);
+    // Giới hạn theo BTC: Thành viên này vẫn xin được ở BTC của chính mình.
+    await presign(editor, await newOrg(editor)).expect(200);
   });
 });
 
@@ -172,9 +181,9 @@ describe('chạm trần tài khoản', () => {
     }
     expect(await rowsOf('user_id', owner.userId)).toBe(PER_USER);
 
-    const admin = await signUp(h);
-    await addAdmin(c, admin);
-    await presign(admin, c).expect(200);
+    const editor = await signUp(h);
+    await addEditor(c, owner, editor);
+    await presign(editor, c).expect(200);
     expect(await rowsOf('organization_id', c)).toBe(PER_USER - 80 + 1);
   });
 
@@ -218,15 +227,15 @@ describe('song song', () => {
   it('BTC còn 1 lượt, request cùng lúc của nhiều thành viên (mỗi người 2 lần) → đúng 1 lần 200, còn lại 429', async () => {
     const owner = await signUp(h);
     const orgId = await newOrg(owner);
-    const admins: User[] = [];
+    const editors: User[] = [];
     for (let i = 0; i < 3; i++) {
-      const admin = await signUp(h);
-      await addAdmin(orgId, admin);
-      admins.push(admin);
+      const editor = await signUp(h);
+      await addEditor(orgId, owner, editor);
+      editors.push(editor);
     }
     await seed(orgId, randomUUID(), PER_ORG - 1);
 
-    const members = [owner, ...admins];
+    const members = [owner, ...editors];
     const results = await Promise.all([...members, ...members].map((u) => presign(u, orgId)));
     expect(results.map((r) => r.status).sort()).toEqual([200, 429, 429, 429, 429, 429, 429, 429]);
     expect(await rowsOf('organization_id', orgId)).toBe(PER_ORG);

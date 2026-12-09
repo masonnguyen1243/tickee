@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
 import { apiError, me, mockIdentityApi, type Call, type Handler } from './identity-mock';
-import { emptyOrganizationDashboard, mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
+import { emptyOrganizationDashboard, memberships, mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
 
 /*
  * Trang "Tổng quan" cấp BTC `/btc/:id/tong-quan` với API giả (`GET /orgs/:id/dashboard?days=`): các thẻ số liệu, nút
@@ -72,7 +72,6 @@ function dashboardOf(days: number): Dashboard {
 }
 
 type Options = {
-  role?: 'owner' | 'admin';
   path?: string;
   /** Dữ liệu trả theo `days` được hỏi; mặc định `dashboardOf`. */
   data?: (days: number) => Dashboard;
@@ -83,13 +82,13 @@ type Options = {
 /** Mở trang; trả các giá trị `days` api nhận được theo thứ tự và mọi lời gọi. */
 async function openDashboard(
   page: Page,
-  { role = 'owner', path = dashboardPath, data = dashboardOf, openReviews = 3, handlers = {} }: Options = {},
+  { path = dashboardPath, data = dashboardOf, openReviews = 3, handlers = {} }: Options = {},
 ): Promise<{ days: (string | null)[]; calls: Call[] }> {
   const days: (string | null)[] = [];
   await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED) });
   const calls = await mockOrganizerApi(page, {
-    [`GET /orgs/${ORG_ID}`]: () => organization({ role }),
-    'GET /me/memberships': () => ({ status: 200, body: [{ organizationId: ORG_ID, name: ORG_NAME, role }] }),
+    [`GET /orgs/${ORG_ID}`]: () => organization(),
+    'GET /me/memberships': () => memberships([{ organizationId: ORG_ID, name: ORG_NAME, role: 'owner' }]),
     [`GET /orgs/${ORG_ID}/review-items/summary`]: () => ({ status: 200, body: { openCount: openReviews } }),
     [DASHBOARD_KEY]: (request) => {
       const asked = new URL(request.url()).searchParams.get('days');
@@ -174,8 +173,8 @@ test('Owner: thẻ Doanh thu, Đơn đã thanh toán, Vé đã bán (so với k�
   expect(new URL(page.url()).search).toBe('');
 });
 
-test('Cần xử lý bằng 0: "Không có gì cần xử lý", không có link; Admin cũng thấy đủ các thẻ', async ({ page }) => {
-  await openDashboard(page, { role: 'admin', openReviews: 0 });
+test('Cần xử lý bằng 0: "Không có gì cần xử lý", không có link; các thẻ khác vẫn đủ', async ({ page }) => {
+  await openDashboard(page, { openReviews: 0 });
   await expect(metricValue(page, 'metric-review')).toHaveText('0');
   await expect(metric(page, 'metric-review')).toContainText('Không có gì cần xử lý');
   await expect(metric(page, 'metric-review').getByRole('link')).toHaveCount(0);

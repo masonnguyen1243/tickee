@@ -2,7 +2,7 @@
 title: Tickee
 status: final
 created: 2026-10-27
-updated: 2026-11-28
+updated: 2026-12-06
 sources:
   - ../../prds/prd-tickee-2026-10-27/prd.md
   - ../../prds/prd-tickee-2026-10-27/addendum.md
@@ -21,13 +21,13 @@ Spine hành vi cho Tickee MVP. Nội dung sản phẩm (FR, NFR, persona, phạm
 - **Đa bề mặt, một codebase web.** Không app native, không check-in offline (PRD §11.2).
   - **Người mua** (trang Sự kiện → Checkout → Trang Đơn → trang thanh toán của Tingee → Trang Đơn → Vé của tôi): mobile-first trên trình duyệt điện thoại (Safari iOS, Chrome Android bản hiện hành — NFR-9). Mở từ link Zalo/Facebook, chưa đăng nhập.
   - **CTV** (màn quét, tra tay): mobile-first trên trình duyệt điện thoại, camera trình duyệt.
-  - **Dashboard BTC** (Owner/Admin): responsive đầy đủ — dùng tốt ngang nhau trên điện thoại (tại sự kiện) và laptop.
+  - **Dashboard BTC** (Owner và Thành viên Sự kiện): responsive đầy đủ — dùng tốt ngang nhau trên điện thoại (tại sự kiện) và laptop.
   - **Landing BTC** (`/`): trang marketing hướng tới BTC; CTA đưa BTC vào Flow 2 (quy tắc ở `landing-hero`).
   - **Quản trị Tingee**: công cụ nội bộ, desktop; dùng shadcn mặc định; trạng thái tối thiểu ở State Patterns › Quản trị Tingee.
 - **UI system:** shadcn/ui + Tailwind CSS. Spine này chỉ định phần hành vi khác với mặc định shadcn. `DESIGN.md` là tham chiếu nhận diện hình ảnh (hướng "Rạp tối").
 - **Chế độ màu:** light và dark. Mặc định theo cài đặt hệ thống (`prefers-color-scheme`), đổi theo ngay khi hệ thống đổi. Nút chuyển giao diện ở header (cạnh menu tài khoản, khách cũng thấy) đổi Sáng ↔ Tối, không có lựa chọn "theo hệ thống": icon chỉ đích đến (đang sáng hiện mặt trăng, đang tối hiện mặt trời), tên truy cập nói hành động ("Chuyển sang giao diện tối" / "… sáng"). Lần bấm đầu lưu lựa chọn trên trình duyệt; từ đó không theo hệ thống nữa. Các tab khác đang mở đổi theo ngay. Trình duyệt chặn lưu trữ thì lựa chọn chỉ giữ trong phiên. Không có JS thì luôn sáng và ẩn nút. *(Đổi 02/11/2026; trước đó MVP không có công tắc.)* Màn quét cũng theo theme đang dùng; chỉ kết quả quét phủ màu cố định.
 - **Ngôn ngữ:** chỉ tiếng Việt (NFR-9). Tiền: số nguyên đồng, "300.000đ" (NFR-12). Giờ hiển thị theo giờ Việt Nam, kèm ngày đầy đủ ("Chủ nhật, 16/11/2026 · 07:00 – 17:00").
-- **Một Tài khoản Tickee cho mọi vai trò** (`[ASSUMPTION]` kế thừa PRD (§3)): một người có thể vừa là Người mua, vừa là CTV, vừa thuộc nhiều BTC — chuyển ngữ cảnh qua BTC switcher (FR-2).
+- **Một Tài khoản Tickee cho mọi vai trò** (`[ASSUMPTION]` kế thừa PRD (§3)): một người có thể vừa là Người mua, vừa là Owner của nhiều BTC, vừa là Thành viên của nhiều Sự kiện thuộc BTC khác — chuyển ngữ cảnh qua BTC switcher (FR-2). *(06/12/2026: quyền cấp theo từng Sự kiện; không còn vai Admin toàn BTC.)*
 - **Mức độ:** Consumer (Closed Beta với BTC và Người mua thật). Chuẩn a11y: WCAG 2.2 AA.
 - **Hai rủi ro UX ưu tiên:** Minh bỏ ngang ở bước thanh toán → § Niềm tin khi thanh toán; Lan quét chậm ở cổng → § Check-in tại cổng.
 
@@ -56,43 +56,58 @@ Không có trang khám phá Sự kiện (PRD §10 — không phải chợ vé). 
 |---|---|---|
 | Vé của tôi | Menu tài khoản; link trong email Vé; nút sau "Thành công" | Ba nhóm: Vé còn hiệu lực · Đơn đang chờ / "BTC đang kiểm tra thanh toán" (`order-card`) · Lịch sử (FR-22, FR-24) |
 | Chi tiết Vé | Hàng Vé trong Vé của tôi; link Vé được chia sẻ (không cần đăng nhập, AD-29 — xem State Patterns › Chi tiết Vé qua link chia sẻ) | Mã QR vé, chia sẻ Vé bằng link/ảnh (FR-22), Social Ticket Card (FR-25, Should) |
-| Tài khoản | Menu tài khoản | **Bảo mật tài khoản**: bật/tắt xác thực hai lớp (FR-1); Xóa Tài khoản Tickee / rút đồng ý (FR-38). Dùng chung cho mọi vai (Người mua, Owner, Admin, CTV) vì cùng một Tài khoản Tickee. |
+| Tài khoản | Menu tài khoản | **Bảo mật tài khoản**: bật/tắt xác thực hai lớp (FR-1); Xóa Tài khoản Tickee / rút đồng ý (FR-38). Dùng chung cho mọi vai (Người mua, Owner, Thành viên Sự kiện). Thành viên Sự kiện có thêm "Rời Sự kiện" cho từng Sự kiện đang tham gia (FR-2) vì cùng một Tài khoản Tickee. |
 
 ### BTC (dashboard)
 
 Điều hướng hai cấp. Đầu sidebar là **BTC switcher** (FR-2).
 
-| Cấp | Bề mặt | Vai trò | Mục đích |
+*(06/12/2026, Epic 10.)* Cột "Ai thấy" ghi quyền cần có. **Owner thấy mọi bề mặt.** Thành viên Sự kiện chỉ thấy bề mặt của Sự kiện được giao mà họ có quyền ghi trong cột; bề mặt ghi "Owner" thì họ không thấy. Tên quyền: Sửa Sự kiện · Vòng đời Sự kiện · Xem Đơn · Xử lý "Cần xử lý" · Quản lý CTV · Soát vé (FR-4).
+
+| Cấp | Bề mặt | Ai thấy | Mục đích |
 |---|---|---|---|
-| BTC | Sự kiện | Owner, Admin | Danh sách Sự kiện + trạng thái; nút "Tạo Sự kiện" (FR-7) |
-| BTC | Cần xử lý (badge số) | Owner, Admin | Hàng việc gộp mọi Sự kiện của BTC (FR-21) |
-| BTC | Token | Owner (Admin chỉ xem) | Số dư, hạn mức, ngưỡng, "mua thêm Token" (FR-34) |
-| BTC | Thành viên | Owner | Mời/xóa Admin (FR-2, FR-4) |
+| BTC | Sự kiện | Owner; Thành viên thấy danh sách chỉ gồm Sự kiện được giao | Danh sách Sự kiện + trạng thái; nút "Tạo Sự kiện" chỉ Owner (FR-7) |
+| BTC | Cần xử lý (badge số) | Owner; Thành viên có Xử lý "Cần xử lý" | Hàng việc gộp. Thành viên chỉ thấy việc của Sự kiện họ có quyền này; badge đếm theo cùng phạm vi (FR-21) |
+| BTC | Token | Owner | Số dư, hạn mức, ngưỡng, "mua thêm Token" (FR-34) |
+| BTC | Thành viên | Owner | Bảng chỉ đọc: ai đang ở Sự kiện nào, với quyền gì; bấm một dòng mở tab Thành viên của Sự kiện đó (FR-2, FR-4) |
 | BTC | Tài khoản nhận tiền | Owner | Kết nối tài khoản Tingee, chọn, đặt mặc định và hủy liên kết tài khoản nhận tiền, URL IPN và hướng dẫn cấu hình (FR-5) |
-| BTC | Cài đặt | Owner, Admin | Thông tin BTC (tên, kênh liên hệ SĐT/email hiện cho Người mua khi cần liên hệ BTC), trạng thái Closed Beta (FR-37) |
-| Sự kiện | Tổng quan | Owner, Admin | Doanh thu, check-in, Vé theo Hạng vé, `needs-action-card`, `recent-orders-block`, cảnh báo (FR-31) |
-| Sự kiện | Đơn | Owner, Admin | Danh sách Đơn + câu trả lời form, bộ lọc "Cần xử lý", xuất CSV (FR-21, FR-31) |
-| Sự kiện | Hạng vé | Owner, Admin | Giá, số suất, mở/đóng bán, giới hạn Vé/Đơn (FR-8, FR-12) |
-| Sự kiện | Form mua | Owner, Admin | Trường mặc định, câu hỏi riêng (FR-9; trường dựng sẵn khác ngoài phạm vi MVP) |
-| Sự kiện | Check-in | Owner, Admin | Check-in real-time theo Hạng vé, danh sách CTV, link mời chung (FR-26, FR-30) |
-| Sự kiện | Cài đặt | Owner, Admin | Ẩn / Hủy / "Kết thúc" sớm / Google Sheets (FR-7, FR-32, FR-33) |
-| — | Tạo Sự kiện (wizard 4 bước) | Owner, Admin | Thông tin → Hạng vé → Form mua → Xem trước & mở bán |
-| — | Quét vé | Owner, Admin | Cùng màn quét của CTV (FR-27–FR-29) |
+| BTC | Cài đặt | Owner | Thông tin BTC (tên, kênh liên hệ SĐT/email hiện cho Người mua khi cần liên hệ BTC), trạng thái Closed Beta (FR-37), chuyển quyền Owner (FR-2) |
+| Sự kiện | Tổng quan | Xem Đơn | Doanh thu, check-in, Vé theo Hạng vé, `needs-action-card`, `recent-orders-block`, cảnh báo (FR-31) |
+| Sự kiện | Đơn | Xem Đơn | Danh sách Đơn + câu trả lời form, bộ lọc "Cần xử lý", xuất CSV (FR-21, FR-31). Thao tác xử lý trong bộ lọc "Cần xử lý" cần thêm Xử lý "Cần xử lý" |
+| Sự kiện | Hạng vé | Sửa Sự kiện | Giá, số suất, mở/đóng bán, giới hạn Vé/Đơn (FR-8, FR-12) |
+| Sự kiện | Form mua | Sửa Sự kiện | Trường mặc định, câu hỏi riêng (FR-9; trường dựng sẵn khác ngoài phạm vi MVP) |
+| Sự kiện | Check-in | Xem Đơn hoặc Quản lý CTV | Check-in real-time theo Hạng vé (Xem Đơn); link soát vé chung và danh sách người soát vé (Quản lý CTV) (FR-26, FR-30) |
+| Sự kiện | Thành viên | Owner | Mời qua email kèm bộ quyền, lời mời đang chờ, sửa quyền, thu hồi, khôi phục (FR-2) |
+| Sự kiện | Cài đặt | Sửa Sự kiện hoặc Vòng đời Sự kiện | Google Sheets (Sửa Sự kiện); Ẩn / Hủy / "Kết thúc" sớm (Vòng đời Sự kiện); tài khoản nhận tiền của Sự kiện chỉ Owner (FR-7, FR-32, FR-33) |
+| — | Tạo Sự kiện (wizard 4 bước) | Owner | Thông tin → Hạng vé → Form mua → Xem trước & mở bán |
+| — | Quét vé | Soát vé | Cùng màn quét của CTV (FR-27–FR-29) |
+
+**Trang đích sau đăng nhập** cho người không là Owner của BTC nào: danh sách "Sự kiện được giao", nhóm theo tên BTC. Chỉ có một Sự kiện thì vào thẳng Sự kiện đó, ở tab đầu tiên họ có quyền. Chỉ có quyền Soát vé ở Sự kiện đó thì vào thẳng Màn quét.
+
+**BTC switcher** liệt kê BTC mà người dùng là Owner, rồi một nhóm "Sự kiện được giao" chứa từng Sự kiện họ là thành viên (kèm tên BTC). Chọn một Sự kiện được giao thì vào Sự kiện đó; không có dashboard BTC cho người không phải Owner.
 
 "Cần xử lý" có ở **hai cấp**: mục riêng ở sidebar (gộp mọi Sự kiện, badge số) và bộ lọc theo Sự kiện trong tab Đơn. `[ASSUMPTION]` hàng gộp cấp BTC vượt phạm vi FR-31 (dashboard theo từng Sự kiện) — đây chỉ là hàng việc, không phải báo cáo gộp; cần PM xác nhận (Open Questions #5).
 
-Điều hướng: ≥ `lg` dùng `dashboard-sidebar`; < `md` dùng `bottom-tab-bar` (Sự kiện · Cần xử lý · Quét vé · Thêm); `md`–`lg`: xem Responsive & Platform. "Thêm" mở `Sheet` chứa Token, Thành viên, Tài khoản nhận tiền, Cài đặt, BTC switcher. Mục chỉ dành cho Owner bị **ẩn** với Admin (không hiện rồi khóa).
+Điều hướng: ≥ `lg` dùng `dashboard-sidebar`; < `md` dùng `bottom-tab-bar` (Sự kiện · Cần xử lý · Quét vé · Thêm); `md`–`lg`: xem Responsive & Platform. "Thêm" mở `Sheet` chứa Token, Thành viên, Tài khoản nhận tiền, Cài đặt, BTC switcher. Mục và tab người dùng không có quyền bị **ẩn** (không hiện rồi khóa); `bottom-tab-bar` của Thành viên Sự kiện chỉ còn các mục họ có quyền, ít nhất là "Sự kiện".
 
 ### CTV
 
 | Bề mặt | Vào từ | Mục đích |
 |---|---|---|
-| Nhận lời mời | Link mời chung của Sự kiện | Đăng nhập → nhận → vào thẳng Màn quét (FR-26) |
+| Nhận lời mời | Link soát vé chung của Sự kiện | Đăng nhập (hoặc tạo tài khoản ngay trên trang) → nhận → vào thẳng Màn quét (FR-26) |
 | Màn quét | Sau khi nhận; mở lại link | Quét Mã QR vé (FR-27, FR-28) |
 | Tra tay | Nút "Tra tay" trên Màn quét | Tìm Vé, check-in tay (FR-29) |
 | Hết quyền | Tự động khi Sự kiện kết thúc hoặc quyền CTV bị thu hồi | Báo hết quyền soát vé (FR-26) |
 
-CTV không thấy bất kỳ bề mặt nào khác của BTC (NFR-7). Owner/Admin dùng cùng Màn quét và Tra tay.
+CTV là Thành viên Sự kiện chỉ có quyền Soát vé: không thấy bất kỳ bề mặt nào khác của Sự kiện hay BTC (NFR-7). Owner và Thành viên khác có quyền Soát vé dùng cùng Màn quét và Tra tay.
+
+### Người được mời qua email
+
+| Bề mặt | Vào từ | Mục đích |
+|---|---|---|
+| Xem trước lời mời | Link trong email mời | Hiện tên Sự kiện, tên BTC và danh sách quyền sẽ nhận, trước khi đăng nhập (FR-2) |
+| Nhận lời mời | Nút "Nhận" sau khi đăng nhập bằng đúng email được mời | Thành Thành viên Sự kiện → vào Sự kiện, tab đầu tiên có quyền |
+| Nhận quyền Owner | Link trong email chuyển quyền Owner | Hiện tên BTC và hậu quả → "Nhận quyền Owner" → vào dashboard BTC (FR-2) |
 
 ### Quản trị Tingee (nội bộ)
 
@@ -187,14 +202,15 @@ Hành vi. Spec hình ảnh ở `DESIGN.md` › Components (hoặc mặc định 
 
 | Component | Dùng ở | Quy tắc hành vi |
 |---|---|---|
-| `dashboard-sidebar` | Dashboard ≥ `lg` | BTC switcher đầu sidebar: đổi BTC → về danh sách Sự kiện của BTC đó. Mục chỉ dành cho Owner bị ẩn với Admin. |
+| `dashboard-sidebar` | Dashboard ≥ `lg` | BTC switcher đầu sidebar: đổi BTC → về danh sách Sự kiện của BTC đó; chọn một "Sự kiện được giao" → vào Sự kiện đó. Mục người dùng không có quyền bị ẩn. |
 | `bottom-tab-bar` | Dashboard < `md` | 4 mục cố định; badge số ở "Cần xử lý" cập nhật real-time. "Quét vé" mở Màn quét của Sự kiện đang chọn; nếu nhiều Sự kiện đang diễn ra → chọn Sự kiện trước `[ASSUMPTION]`. |
 | `stat-card` | Tổng quan, Check-in | Số check-in cập nhật liên tục không reload (FR-30); doanh thu chỉ tính Đơn Đã thanh toán (FR-31). |
 | `needs-action-card` (thẻ Cần xử lý) | Tổng quan Sự kiện | Số mục Cần xử lý của Sự kiện, cập nhật real-time; link "Mở tab Đơn, lọc Cần xử lý" → tab Đơn với bộ lọc "Cần xử lý" bật sẵn. |
 | `recent-orders-block` (khối "Đơn gần đây") | Tổng quan Sự kiện | 5 Đơn mới nhất mọi trạng thái, tự cập nhật như tab Đơn (Đơn mới hiện đầu khối, không reload); "Xem tất cả Đơn" → tab Đơn. Chỉ là lối tắt — danh sách đầy đủ, bộ lọc và xuất CSV vẫn ở tab Đơn. |
 | `wizard-stepper` | Tạo Sự kiện | 4 bước; quay lại bước trước không mất dữ liệu. Bước "Xem trước & mở bán" liệt kê mọi điều kiện còn thiếu theo `publishReadiness` (chính sách hoàn vé, BTC không bị khóa; với Hạng vé có phí: Closed Beta, liên kết tài khoản, giá ≥ 2.000đ — AD-34) với link sửa nhanh; "Mở bán" chỉ bật khi đủ. Có thể "Lưu nháp" ở mọi bước. Tự lưu nháp: `[ASSUMPTION]`. |
 | `needs-action-row` | Cần xử lý (tab Đơn chỉ lọc và xem Đơn Cần xử lý, không có thao tác; lệch có chủ đích, Story 6.1, Mason chốt 26/11/2026) | Mở → `Sheet` chi tiết: giao dịch, Đơn liên quan, nhật ký. Thao tác theo loại (Story 4.4): "Lệch số tiền" / "Thanh toán mồ côi" → duyệt tay phát Vé (chỉ khi còn chỗ) hoặc từ chối; "Giao dịch chưa khớp" → ghép với một Đơn hết hạn hoặc Cần xử lý cùng số tiền; "Thanh toán trùng" và giao dịch không ghép → "Đã hoàn tay" hoặc "Bỏ qua" (lý do bắt buộc); Đơn đã hủy mà khách đã trả → "Đã hoàn tay" (FR-21). Sau thao tác: hàng rời hàng đợi + toast nêu kết quả. |
-| `checkin-progress` | Tab Check-in | Theo từng Hạng vé, real-time. Dưới đó: link mời CTV chung (nút "Sao chép link") + danh sách CTV đã nhận, mỗi người có "Thu hồi" (FR-26). |
+| `checkin-progress` | Tab Check-in | Theo từng Hạng vé, real-time. Phần số liệu cần Xem Đơn. Dưới đó, cần Quản lý CTV: link soát vé chung (nút "Sao chép link") + danh sách người chỉ có quyền Soát vé, mỗi người có "Thu hồi" hoặc "Khôi phục" (FR-26). Thành viên có quyền khác không hiện ở đây; Owner quản lý họ ở tab Thành viên. |
+| `event-members` *(06/12/2026)* | Tab Thành viên của Sự kiện (Owner) | Form mời: email + chọn bộ quyền bằng nhóm radio "Quản lý Sự kiện" · "Soát vé" · "Tùy chọn"; "Tùy chọn" mở nhóm checkbox sáu quyền, mỗi quyền một dòng mô tả ngắn; phải chọn ít nhất một. Danh sách thành viên: tên, email, quyền (dạng `status-badge` neutral), cách vào (email / link), trạng thái; mỗi dòng có "Sửa quyền" (mở `Dialog` cùng nhóm checkbox), "Thu hồi" hoặc "Khôi phục". Danh sách lời mời đang chờ: email, quyền, hạn, "Thu hồi lời mời". Dùng lại `Dialog`, `status-badge`, `empty-state`; không thêm thành phần vào DESIGN.md. |
 
 **Bố cục Tổng quan Sự kiện** (đã chốt; minh họa: [Tổng quan Sự kiện](mockups/key-dashboard-event.html)):
 
@@ -306,13 +322,13 @@ Minh họa: [Vé của tôi](mockups/key-success-ticket.html) (mục 3).
 | Chưa có Sự kiện | Sự kiện | `empty-state` "Chưa có Sự kiện nào." + "Tạo Sự kiện". |
 | "Chờ duyệt Closed Beta" | Mọi trang (banner) | Banner warning + hướng dẫn liên hệ Tingee; vẫn tạo được Sự kiện nháp và Sự kiện miễn phí (FR-37). |
 | Closed Beta bị thu hồi | Banner + Sự kiện | Banner danger; Sự kiện có phí "Tạm ngừng bán" (FR-37). |
-| Chưa liên kết tài khoản nhận tiền | Banner (Owner) / Wizard bước 4 | Owner: "Liên kết tài khoản nhận tiền để bán Vé có phí." Admin: "Nhờ Owner liên kết tài khoản nhận tiền." |
+| Chưa liên kết tài khoản nhận tiền | Banner (Owner) / Wizard bước 4 | Owner: "Liên kết tài khoản nhận tiền để bán Vé có phí." Thành viên Sự kiện không thấy banner cấp BTC; ở Wizard bước 4 và trang Sự kiện họ thấy "Nhờ Owner liên kết tài khoản nhận tiền." |
 | Chưa kết nối Tingee | Tài khoản nhận tiền | Hướng dẫn 3 bước (đăng ký merchant Tingee, liên kết ngân hàng, lấy API key) + form Client ID, Secret Token, nút "Kết nối" (FR-5). |
 | Đang kiểm tra key | Tài khoản nhận tiền | Nút loading; lỗi tại chỗ: "Client ID hoặc Secret Token không đúng." / "Tingee tạm lỗi, thử lại sau ít phút." + "Thử lại", giữ dữ liệu đã nhập. |
 | Chọn tài khoản | Tài khoản nhận tiền | Danh sách thẻ (ngân hàng, `•••• 1234` `tabular-nums`, tên chủ tài khoản in hoa); VietinBank mờ + "Chưa hỗ trợ VietinBank"; rỗng → `empty-state` + link portal Tingee + "Tải lại". |
 | Đã liên kết | Tài khoản nhận tiền | Danh sách tài khoản (ngân hàng, `•••• 1234`, tên chủ tài khoản); tài khoản mặc định có `status-badge` neutral "Mặc định", tài khoản khác có "Đặt làm mặc định"; mỗi tài khoản có "Hủy liên kết"; nút "Thêm tài khoản" mở danh sách Tingee (tài khoản đã liên kết hiện "Đã liên kết"). Khối "Cấu hình trên Tingee": URL IPN + "Sao chép" (toast "Đã sao chép"), checklist hai bước (bước 2: chọn mọi tài khoản đã liên kết). |
 | Hủy liên kết | Tài khoản nhận tiền | `Dialog` "Hủy liên kết tài khoản này?" nêu hậu quả: tài khoản mặc định → tài khoản nào thành mặc định, hoặc hủy tài khoản cuối thì không bán được Vé có phí; nhắc bỏ chọn trên portal Tingee; nút "Hủy liên kết" (danger) và "Giữ tài khoản". |
-| Key không còn dùng được | Tài khoản nhận tiền + `status-banner` danger | `status-badge` danger "Key Tingee không còn dùng được" + "Nhập lại key" (qua xác nhận lại, Story 2.13). Banner trên dashboard: Owner "Nhập lại key"; Admin "Nhờ Owner cập nhật key Tingee." (AD-32 `credential_invalid`). |
+| Key không còn dùng được | Tài khoản nhận tiền + `status-banner` danger | `status-badge` danger "Key Tingee không còn dùng được" + "Nhập lại key" (qua xác nhận lại, Story 2.13). Banner trên dashboard: Owner "Nhập lại key"; Thành viên Sự kiện không thấy banner này, chỉ thấy nhãn "Tạm ngừng bán" trên Sự kiện của mình kèm "Nhờ Owner cập nhật key Tingee." (AD-32 `credential_invalid`). |
 | Token dưới ngưỡng / chạm hạn mức | Banner + Token | Dưới ngưỡng: warning "Token khả dụng dưới ngưỡng cảnh báo." + hành động "mua thêm Token" (Owner). Chạm hạn mức: danger "Mọi Sự kiện có phí đang Tạm ngừng bán" (FR-34). |
 | Google Sheets | Cài đặt Sự kiện | Đã kết nối · đang đồng bộ · lỗi/thử lại · mất quyền → banner trên Tổng quan "Kết nối lại Google Sheets" (FR-32). |
 | Cần xử lý trống | Cần xử lý | "Không có gì cần xử lý." |
@@ -320,9 +336,17 @@ Minh họa: [Vé của tôi](mockups/key-success-ticket.html) (mục 3).
 | Chặn mở bán | Wizard bước 4 | Danh sách điều kiện còn thiếu, mỗi mục có link sửa. |
 | Giảm số suất dưới (đã bán + Giữ chỗ) | Hạng vé | Lỗi tại trường: "Tối thiểu {n} — đã bán và đang giữ chỗ." (FR-8) |
 | Sửa thời gian/địa điểm khi đã phát Vé | Sửa Sự kiện | `Dialog` báo sẽ email Người mua (`[ASSUMPTION]` kế thừa PRD (FR-7)). |
-| Lời mời CTV | Tab Check-in | Link chung còn hạn / hết hạn (tạo link mới); CTV đã nhận / đã thu hồi. |
-| Không có quyền (Admin mở URL dành cho Owner) | Thành viên, Tài khoản nhận tiền, mua Token | Không hiện trang lỗi chung: `empty-state` "Chỉ Owner xem được mục này." + nút về Tổng quan. Mục vẫn ẩn khỏi điều hướng `[ASSUMPTION]` (copy). |
-| Bị xóa khỏi BTC giữa phiên | Mọi trang của BTC đó | Thao tác kế tiếp (hoặc cập nhật real-time) → `Dialog` "Bạn không còn là thành viên của {BTC}." → về BTC khác trong switcher, hoặc trang Vé của tôi nếu không còn BTC nào `[ASSUMPTION]`. Không lưu thao tác dở. |
+| Link soát vé | Tab Check-in | Link chung còn hạn / hết hạn (tạo link mới); người soát vé đã nhận / đã thu hồi. |
+| Tab Thành viên chưa có ai | Tab Thành viên (Owner) | `empty-state` "Chưa mời ai vào Sự kiện này." + form mời ngay bên trên. |
+| Lời mời qua email | Tab Thành viên; trang lời mời | Đang chờ (hiện hạn) / đã nhận (chuyển thành dòng thành viên) / hết hạn hoặc đã thu hồi ("Mời lại"). Trang lời mời với link sai, hết hạn, đã dùng hoặc đã thu hồi: một thông báo chung "Lời mời đã hết hạn. Liên hệ người mời để nhận lời mời mới.", không lộ tên Sự kiện. Đăng nhập sai email: "Lời mời này gửi cho {email đã che}. Đăng nhập bằng email đó để nhận." |
+| Mở link soát vé khi đã là thành viên | Trang lời mời CTV | Đã có quyền Soát vé → vào Màn quét. Chưa có → "Bạn đã là thành viên của Sự kiện này. Nhờ Owner cấp thêm quyền Soát vé." |
+| Chuyển quyền Owner đang chờ | Cài đặt BTC (Owner) | Hiện email người nhận, hạn và "Hủy"; Owner vẫn là Owner cho tới khi người kia nhận. Trước khi gửi: xác nhận lại + `Dialog` gõ tên BTC, nêu rõ "Sau khi {email} nhận, bạn không còn quyền gì ở {BTC}." |
+| Thiếu quyền mở bán | Wizard bước 4, trang Sự kiện | Người có Sửa Sự kiện mà không có Vòng đời Sự kiện không thấy nút "Mở bán"; thấy "Nhờ Owner hoặc người có quyền mở bán." |
+| Không có quyền (mở thẳng URL) | Mục cấp BTC; tab của Sự kiện | Không hiện trang lỗi chung. Mục cấp BTC: `empty-state` "Chỉ Owner xem được mục này." + nút về danh sách Sự kiện. Tab của Sự kiện được giao mà thiếu quyền: `empty-state` "Bạn chưa được cấp quyền cho mục này. Liên hệ Owner của Sự kiện." + nút về tab đầu tiên có quyền. URL của Sự kiện không được giao: trang "Không tìm thấy Sự kiện", giống hệt Sự kiện không tồn tại. Mục vẫn ẩn khỏi điều hướng. |
+| Bị thu hồi khỏi Sự kiện giữa phiên | Mọi trang của Sự kiện đó | Thao tác kế tiếp (hoặc cập nhật real-time) → `Dialog` "Bạn không còn quyền ở Sự kiện {tên}." → về danh sách Sự kiện được giao còn lại, hoặc trang chủ nếu không còn Sự kiện nào. Không lưu thao tác dở. |
+| Quyền bị sửa giữa phiên | Mọi trang của Sự kiện đó | Thao tác kế tiếp bị từ chối → điều hướng tải lại theo quyền mới, không hiện `Dialog`; nếu đang ở tab vừa mất quyền thì hiện `empty-state` thiếu quyền ở dòng trên. |
+| Rời Sự kiện | Menu tài khoản | `Dialog` xác nhận "Rời Sự kiện {tên}? Bạn sẽ không vào lại được trừ khi Owner khôi phục." → về danh sách Sự kiện còn lại. |
+| Owner cũ sau khi chuyển quyền | Mọi trang của BTC đó | `Dialog` "{BTC} đã có Owner mới. Bạn không còn quyền ở BTC này." → về BTC khác trong switcher, hoặc trang chủ. |
 | BTC bị khóa (góc nhìn BTC) | Mọi trang của BTC | `status-banner` danger không đóng được "BTC đang bị khóa — mọi Sự kiện ngừng nhận Đơn." + "Liên hệ Tingee"; vẫn xem được Đơn, check-in, xuất CSV; không tạo/mở bán Sự kiện (FR-35) `[ASSUMPTION]` (quyền còn lại khi bị khóa — Open Questions #9). |
 | Sự kiện bị khóa (góc nhìn BTC) | Tổng quan Sự kiện | `status-banner` danger "Sự kiện bị khóa — ngừng nhận Đơn."; Vé đã phát vẫn check-in được trừ khi Quản trị Tingee vô hiệu (`[ASSUMPTION]` kế thừa PRD (FR-35)). Nút "Mở bán"/"Ẩn" tắt kèm lý do. |
 | Mất mạng | Dashboard | Toast một lần "Mất kết nối. Đang thử lại…"; số liệu real-time giữ giá trị cuối + nhãn "Cập nhật lúc HH:MM" `[ASSUMPTION]`. |
@@ -387,7 +411,7 @@ Minh họa: [Màn quét](mockups/key-checkin.html).
 - **Không reload để biết kết quả**: Trang Đơn, Check-in real-time, badge Cần xử lý đều tự cập nhật.
 - **Thanh toán bằng redirect toàn trang** sang trang của Tingee; quay về Tickee tự kiểm tra trạng thái. Không popup, không Deep Link (AD-6).
 - **Web Share API** cho chia sẻ Sự kiện và Vé; fallback sao chép link + toast "Đã sao chép".
-- **Sao chép**: link Sự kiện, link Vé, link mời CTV — luôn kèm toast xác nhận.
+- **Sao chép**: link Sự kiện, link Vé, link soát vé — luôn kèm toast xác nhận.
 - **Phản hồi xúc giác**: rung nhẹ khi "Thành công" (Người mua) nếu thiết bị hỗ trợ. Rung trên Màn quét: `[ASSUMPTION]` chưa quyết.
 - **Âm thanh**: chỉ trên Màn quét — kết quả đỏ luôn có âm thanh (FR-27); kết quả xanh: `[ASSUMPTION]` một tiếng "bíp" ngắn, nhẹ, khác hẳn tiếng đỏ.
 - **Phím tắt dashboard**: không có ở MVP `[ASSUMPTION]`; dashboard dùng tốt bằng bàn phím (Tab/Enter/Esc).
@@ -498,7 +522,7 @@ Minh họa: [Màn quét](mockups/key-checkin.html).
 
 Lan, sinh viên được CLB ABC nhờ soát vé, đứng cổng ngoài trời sáng ngày thi đấu cùng vài CTV khác, chỉ có điện thoại.
 
-1. Tối hôm trước, anh Tuấn sao chép link mời CTV chung ở tab Check-in và gửi vào nhóm CTV.
+1. Tối hôm trước, anh Tuấn sao chép link soát vé chung ở tab Check-in và gửi vào nhóm CTV.
 2. Lan mở link → đăng nhập Tài khoản Tickee → màn Nhận lời mời hiện tên giải + BTC → "Nhận soát vé" → vào thẳng Màn quét của đúng Sự kiện. Lan không thấy dữ liệu nào khác của BTC.
 3. Màn giải thích quyền camera → Lan bấm "Bật camera" → trình duyệt hỏi → cho phép.
 4. Khách đưa Vé; Lan đưa khung ngắm vào Mã QR vé.

@@ -86,7 +86,7 @@ export type TokenAlert = z.infer<typeof TokenAlert>;
 export const TOKEN_ALERT_SCAN_CRON = '0 * * * *';
 
 /**
- * `GET /v1/orgs/:orgId/token` (Owner và Admin, `token.view`): một lần đọc Token bằng key của tài khoản nhận tiền mặc
+ * `GET /v1/orgs/:orgId/token` (chỉ Owner: `token.view`): một lần đọc Token bằng key của tài khoản nhận tiền mặc
  * định (timeout 3 giây, không retry, không lưu); các lần xem cùng BTC, cùng credential dùng chung lời gọi Tingee đang
  * chạy và kết quả của nó (kể cả `unavailable`) thêm 5 giây sau khi lời gọi xong, chỉ trong bộ nhớ tiến trình api.
  * `tingeePortalUrl` (portal Tingee nơi mua Token, ứng với môi trường Tingee mà api đang gọi) chỉ có khi người gọi có

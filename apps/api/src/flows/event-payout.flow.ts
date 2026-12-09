@@ -15,8 +15,8 @@ import type { Database } from '../platform/db/index.js';
 
 /*
  * Đổi tài khoản nhận tiền của một Sự kiện (Owner, có xác nhận lại): một lệnh ghi `events.payout_account_id` (`event`),
- * kiểm tài khoản đích (`organizer`), tiêu lần xác nhận (`identity`), ghi audit và enqueue email cảnh báo cho Owner +
- * Admin (`organizer`) trong cùng một transaction, nên đặt ở flows. Lỗi (404, enqueue…) ném trong transaction thì cả
+ * kiểm tài khoản đích (`organizer`), tiêu lần xác nhận (`identity`), ghi audit và enqueue email cảnh báo cho Owner
+ * (`organizer`) trong cùng một transaction, nên đặt ở flows. Lỗi (404, enqueue…) ném trong transaction thì cả
  * lần tiêu xác nhận cũng rollback. Người gọi đã `EventPayoutQueues.ready()` trước transaction.
  */
 

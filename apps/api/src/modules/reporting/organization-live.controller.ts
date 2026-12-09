@@ -1,7 +1,7 @@
 import { Controller, Get, Inject, Req, Res } from '@nestjs/common';
-import { Permission, RealtimeTopic, roleHasPermission } from '@tickee/contracts';
+import { DASHBOARD_EVENT_PERMISSIONS, Permission, RealtimeTopic } from '@tickee/contracts';
 import type { Request, Response } from 'express';
-import { Access, RequirePermission, type AccessContext } from '../../platform/access/index.js';
+import { Access, inEventScope, RequirePermission, type AccessContext } from '../../platform/access/index.js';
 import { RealtimeHub } from '../../platform/realtime/index.js';
 
 /**
@@ -9,24 +9,32 @@ import { RealtimeHub } from '../../platform/realtime/index.js';
  * lại khi cờ dịch vụ thanh toán của BTC bật, đổi lý do hoặc tắt. Hiện chỉ cờ này phát `org_status_changed`: liên kết/hủy
  * liên kết tài khoản nhận tiền chưa phát (xem `deferred-work.md`), nên các banner đó chỉ
  * cập nhật khi mở trang hay quay lại tab. Story 4.3: cùng stream đẩy `org_review_items_changed` (mục Cần xử lý mới) để
- * badge, hàng Cần xử lý tải lại — web giữ đúng một EventSource cấp BTC. Owner và Admin (`org.read`, như `GET …/notices`);
- * không phải thành viên → `403 NOT_A_MEMBER` (guard, JSON, không mở stream).
+ * badge, hàng Cần xử lý tải lại — web giữ đúng một EventSource cấp BTC. Owner, hoặc Thành viên có một quyền dashboard ở ít
+ * nhất một Sự kiện (như `GET …/notices`); người ngoài → `403 NOT_A_MEMBER` (guard, JSON, không mở stream).
+ * `org_review_items_changed` lọc theo Sự kiện của mục (`inEventScope` với `review_queue.handle`): mục của Sự kiện người
+ * gọi không có quyền đó, và mục không gắn Đơn, chỉ tới Owner. Quyền chụp lúc mở stream; đổi quyền giữa chừng có hiệu lực
+ * ở lần mở lại.
  */
 @Controller('orgs/:orgId')
 export class OrganizationLiveController {
   constructor(@Inject(RealtimeHub) private readonly realtime: RealtimeHub) {}
 
   /**
-   * `GET /v1/orgs/:orgId/live`: chỉ đẩy tín hiệu cấp BTC (không có `eventId`) có `organizationId` khớp —
-   * `org_status_changed`, và `org_review_items_changed` khi vai có `review_queue.handle` — cùng `resync` khi hub vừa nối
-   * lại `LISTEN`. Dữ liệu chỉ `{ type }`: web tự tải lại REST. `LISTEN` chưa sẵn sàng hoặc api đang tắt → `503`.
+   * `GET /v1/orgs/:orgId/live`: chỉ đẩy tín hiệu cấp BTC có `organizationId` khớp — `org_status_changed`, và
+   * `org_review_items_changed` khi người gọi là Owner hoặc có `review_queue.handle` ở đúng Sự kiện của tín hiệu (tín hiệu
+   * không có `eventId` chỉ tới Owner) — cùng `resync` khi hub vừa nối lại `LISTEN`. Dữ liệu chỉ `{ type }`: web tự tải lại REST. `LISTEN` chưa sẵn sàng hoặc api đang tắt → `503`.
    */
   @Get('live')
-  @RequirePermission(Permission.ORG_READ)
+  @RequirePermission(DASHBOARD_EVENT_PERMISSIONS)
   live(@Access() ctx: AccessContext, @Req() req: Request, @Res() res: Response): void {
     const organization = ctx.organizationId;
-    const topics = new Set<RealtimeTopic>([RealtimeTopic.ORG_STATUS_CHANGED]);
-    if (roleHasPermission(ctx.role, Permission.REVIEW_QUEUE_HANDLE)) topics.add(RealtimeTopic.ORG_REVIEW_ITEMS_CHANGED);
-    this.realtime.open(req, res, (signal) => topics.has(signal.type) && signal.organizationId === organization);
+    this.realtime.open(req, res, (signal) => {
+      if (signal.organizationId !== organization) return false;
+      if (signal.type === RealtimeTopic.ORG_STATUS_CHANGED) return true;
+      return (
+        signal.type === RealtimeTopic.ORG_REVIEW_ITEMS_CHANGED &&
+        inEventScope(ctx, Permission.REVIEW_QUEUE_HANDLE, signal.eventId)
+      );
+    });
   }
 }

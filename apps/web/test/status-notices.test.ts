@@ -1,6 +1,7 @@
-import { StatusNoticeCode } from '@tickee/contracts';
+import { StatusNoticeCode, type EventMembership, type EventPermission } from '@tickee/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { OrganizationAccess } from '@/lib/organizer/viewer';
 import { StatusNoticesResponse } from '@/lib/reporting/api';
 import {
   EVENT_LOCKED_TITLE,
@@ -12,12 +13,13 @@ import {
   statusNoticeContent,
   statusNoticeDismissKey,
   statusNoticeLink,
+  statusNoticeLinkFor,
 } from '@/lib/reporting/status-notices';
 
 describe('nội dung status-banner theo mã (AD-34)', () => {
   it('mọi mã có tiêu đề; Token dưới ngưỡng đúng copy, nút mở portal Tingee', () => {
     for (const code of Object.values(StatusNoticeCode)) {
-      for (const role of ['owner', 'admin'] as const) {
+      for (const role of ['owner', 'member'] as const) {
         expect(statusNoticeContent(code, role).title.length, `${code} ${role}`).toBeGreaterThan(0);
       }
     }
@@ -34,38 +36,38 @@ describe('dịch vụ thanh toán bị ngắt (Story 4.2-b): câu theo vai, mộ
   const PAUSED = 'Mọi Sự kiện có phí đang Tạm ngừng bán.';
   const notice = (data: Record<string, unknown> = {}) => ({ data });
 
-  it('tiêu đề giữ của 4.2-a; Owner: mô tả + hành động; Admin: câu nhờ Owner, không hành động', () => {
+  it('tiêu đề giữ của 4.2-a; Owner: mô tả + hành động; `member`: câu nhờ Owner, không hành động', () => {
     const table = {
       PAYMENT_SERVICE_SUSPENDED_TOKEN: {
         title: 'Mọi Sự kiện có phí đang Tạm ngừng bán',
         owner: 'Tingee báo đã hết Token (gói dịch vụ hết hạn).',
         action: 'Mua thêm Token',
-        admin: 'Tingee báo đã hết Token. Nhờ Owner mua thêm Token.',
+        member: 'Tingee báo đã hết Token. Nhờ Owner mua thêm Token.',
       },
       PAYMENT_SERVICE_SUSPENDED_TINGEE_DISABLED: {
         title: 'Tingee đang tạm ngừng dịch vụ thanh toán của BTC',
         owner: PAUSED,
         action: 'Xem chi tiết',
-        admin: `${PAUSED} Nhờ Owner liên hệ Tingee.`,
+        member: `${PAUSED} Nhờ Owner liên hệ Tingee.`,
       },
       PAYMENT_SERVICE_SUSPENDED_CREDENTIAL_INVALID: {
         title: 'Key Tingee không còn dùng được',
         owner: PAUSED,
         action: 'Nhập lại key',
-        admin: `${PAUSED} Nhờ Owner cập nhật key Tingee.`,
+        member: `${PAUSED} Nhờ Owner cập nhật key Tingee.`,
       },
       PAYMENT_SERVICE_SUSPENDED_GATEWAY_PERMISSION_MISSING: {
         title: 'Key Tingee chưa được cấp quyền Cổng thanh toán',
         owner: PAUSED,
         action: 'Xem cách xử lý',
-        admin: `${PAUSED} Nhờ Owner cấp quyền Cổng thanh toán cho key Tingee.`,
+        member: `${PAUSED} Nhờ Owner cấp quyền Cổng thanh toán cho key Tingee.`,
       },
       // Story 4.2-d (Mason chốt 14/11/2026).
       PAYMENT_SERVICE_SUSPENDED_PAYOUT_ACCOUNT_NOT_ALLOWED: {
         title: 'Tài khoản nhận tiền chưa dùng được với Cổng thanh toán',
         owner: PAUSED,
         action: 'Xem cách xử lý',
-        admin: `${PAUSED} Nhờ Owner cho phép tài khoản trên Cổng thanh toán Tingee hoặc chọn tài khoản nhận tiền khác.`,
+        member: `${PAUSED} Nhờ Owner cho phép tài khoản trên Cổng thanh toán Tingee hoặc chọn tài khoản nhận tiền khác.`,
       },
     } as const;
     for (const [code, copy] of Object.entries(table) as [keyof typeof table, (typeof table)[keyof typeof table]][]) {
@@ -73,10 +75,10 @@ describe('dịch vụ thanh toán bị ngắt (Story 4.2-b): câu theo vai, mộ
       expect(owner.title, code).toBe(copy.title);
       expect(owner.description, code).toBe(copy.owner);
       expect(owner.action?.label, code).toBe(copy.action);
-      const admin = statusNoticeContent(code, 'admin');
-      expect(admin.title, code).toBe(copy.title);
-      expect(admin.description, code).toBe(copy.admin);
-      expect(admin.action, code).toBeUndefined();
+      const member = statusNoticeContent(code, 'member');
+      expect(member.title, code).toBe(copy.title);
+      expect(member.description, code).toBe(copy.member);
+      expect(member.action, code).toBeUndefined();
     }
   });
 
@@ -111,16 +113,16 @@ describe('dịch vụ thanh toán bị ngắt (Story 4.2-b): câu theo vai, mộ
 });
 
 describe('chưa liên kết tài khoản nhận tiền: câu theo vai (Story 2.6)', () => {
-  it('Owner có nút "Liên kết ngay" tới Tài khoản nhận tiền; Admin chỉ được nhắc nhờ Owner', () => {
+  it('Owner có nút "Liên kết ngay" tới Tài khoản nhận tiền; `member` chỉ được nhắc nhờ Owner', () => {
     expect(statusNoticeContent('PAYOUT_ACCOUNT_NOT_LINKED', 'owner')).toMatchObject({
       description: 'Liên kết tài khoản nhận tiền để bán Vé có phí.',
       action: { label: 'Liên kết ngay', section: 'payout-account' },
     });
-    const admin = statusNoticeContent('PAYOUT_ACCOUNT_NOT_LINKED', 'admin');
-    expect(admin.description).toBe('Nhờ Owner liên kết tài khoản nhận tiền.');
-    expect(admin.action).toBeUndefined();
+    const member = statusNoticeContent('PAYOUT_ACCOUNT_NOT_LINKED', 'member');
+    expect(member.description).toBe('Nhờ Owner liên kết tài khoản nhận tiền.');
+    expect(member.action).toBeUndefined();
     // Mã không theo vai: cùng nội dung cho mọi vai.
-    expect(statusNoticeContent('token_below_threshold', 'admin')).toBe(
+    expect(statusNoticeContent('token_below_threshold', 'member')).toBe(
       statusNoticeContent('token_below_threshold', 'owner'),
     );
   });
@@ -196,7 +198,7 @@ describe('Token dưới ngưỡng cảnh báo (Story 4.5-b)', () => {
         blocking: false,
         dismissible: true,
         scope: 'organization',
-        audience: ['owner'],
+        permissions: ['org.read'],
         data: { tingeePortalUrl: 'https://baas.tingee.vn' },
         version: '2026-11-16T03:04:05.123Z',
       },
@@ -212,7 +214,7 @@ describe('đọc danh sách thông báo dễ dãi', () => {
     blocking: true,
     dismissible: false,
     scope: 'organization',
-    audience: ['owner', 'admin'],
+    permissions: ['org.read'],
     data: {},
     version: 'v1',
   });
@@ -237,7 +239,7 @@ describe('mất quyền ghi Google Sheets (Story 6.6)', () => {
   const OTHER_EVENT = '019a3b2c-0713-7abc-8def-0123456789ab';
   const KEPT = 'Thay đổi trong lúc mất quyền được giữ lại và ghi lên Sheet khi kết nối lại.';
 
-  it('tiêu đề, mô tả nêu tên Sự kiện kèm câu giữ dòng bẩn, "Kết nối lại"; như nhau cho Owner và Admin', () => {
+  it('tiêu đề, mô tả nêu tên Sự kiện kèm câu giữ dòng bẩn, "Kết nối lại"; như nhau cho Owner và `member`', () => {
     const data = { eventId: EVENT, eventName: 'Giải bơi mùa đông' };
     const owner = statusNoticeContent('SHEETS_AUTH_REVOKED', 'owner', data);
     expect(owner).toEqual({
@@ -246,7 +248,7 @@ describe('mất quyền ghi Google Sheets (Story 6.6)', () => {
       action: { label: 'Kết nối lại', sheetsReconnect: 'eventId' },
     });
     expect(SHEETS_AUTH_REVOKED_TITLE).toBe('Mất quyền ghi Google Sheets');
-    expect(statusNoticeContent('SHEETS_AUTH_REVOKED', 'admin', data)).toEqual(owner);
+    expect(statusNoticeContent('SHEETS_AUTH_REVOKED', 'member', data)).toEqual(owner);
     // Thiếu tên (hay tên rỗng, không phải chuỗi): câu chung, vẫn có tiêu đề và hành động.
     for (const bad of [{}, { eventName: '  ' }, { eventName: 42 }]) {
       expect(statusNoticeContent('SHEETS_AUTH_REVOKED', 'owner', bad).description, JSON.stringify(bad)).toBe(
@@ -266,6 +268,44 @@ describe('mất quyền ghi Google Sheets (Story 6.6)', () => {
     for (const data of [{}, { eventId: 42 }, { eventId: 'khong-phai-uuid' }, { eventId: '../../admin' }, { eventId: '' }]) {
       expect(statusNoticeLink(action, { data }, ORG), JSON.stringify(data)).toBeNull();
     }
+  });
+
+  it('Story 10.5: "Kết nối lại" chỉ có khi người xem có khối sheets của đúng Sự kiện đó (Owner, hoặc thành viên có event.edit ở Sự kiện ấy)', () => {
+    const action = statusNoticeContent('SHEETS_AUTH_REVOKED', 'member', { eventId: EVENT }).action!;
+    const notice = { data: { eventId: EVENT, eventName: 'X' } };
+    const assigned = (eventId: string, permissions: EventPermission[]): EventMembership => ({
+      eventId,
+      eventName: 'X',
+      status: 'published',
+      ended: false,
+      startsAt: '2099-11-16T07:00:00+07:00',
+      organizationId: ORG,
+      organizationName: 'BTC',
+      permissions,
+    });
+    const access = (viewer: 'owner' | 'member', events: EventMembership[] = []): OrganizationAccess => ({
+      id: ORG,
+      name: 'BTC',
+      viewer,
+      events,
+    });
+    const link = { label: 'Kết nối lại', href: `/btc/${ORG}/su-kien/${EVENT}?tab=cai-dat&ket-noi-lai=1`, external: false };
+    expect(statusNoticeLinkFor(action, notice, access('owner'))).toEqual(link);
+    expect(statusNoticeLinkFor(action, notice, access('member', [assigned(EVENT, ['event.edit'])]))).toEqual(link);
+    // Id Sự kiện trên memberships và trên notice so không phân biệt hoa thường.
+    expect(statusNoticeLinkFor(action, notice, access('member', [assigned(EVENT.toUpperCase(), ['event.edit'])]))).toEqual(link);
+    // Thiếu `event.edit` ở Sự kiện đó, chỉ có ở Sự kiện khác, hoặc không được giao: không nút.
+    for (const events of [
+      [assigned(EVENT, ['orders.view', 'event.lifecycle'])],
+      [assigned(EVENT, ['orders.view']), assigned(OTHER_EVENT, ['event.edit'])],
+      [],
+    ]) {
+      expect(statusNoticeLinkFor(action, notice, access('member', events)), JSON.stringify(events)).toBeNull();
+    }
+    expect(statusNoticeLinkFor(action, { data: {} }, access('owner'))).toBeNull();
+    // Hành động khác không đổi: link mục của BTC, link ngoài.
+    const section = statusNoticeContent('PAYOUT_ACCOUNT_NOT_LINKED', 'owner').action!;
+    expect(statusNoticeLinkFor(section, { data: {} }, access('owner'))).toEqual(statusNoticeLink(section, { data: {} }, ORG));
   });
 
   it('khóa đóng thêm id Sự kiện: hai kết nối mất quyền cùng lúc (cùng version) đóng riêng; khóa cũ không đổi', () => {
@@ -295,7 +335,7 @@ describe('mất quyền ghi Google Sheets (Story 6.6)', () => {
         blocking: false,
         dismissible: true,
         scope: 'event',
-        audience: ['owner', 'admin'],
+        permissions: ['org.read'],
         data: { eventId: EVENT, eventName: 'Giải bơi mùa đông' },
         version: '2026-11-28T03:04:05.123Z',
       },
@@ -307,7 +347,7 @@ describe('mất quyền ghi Google Sheets (Story 6.6)', () => {
 describe('BTC hoặc Sự kiện bị khóa (Story 7.4)', () => {
   const EVENT = '019a3b2c-0714-7abc-8def-0123456789ab';
 
-  it('BTC bị khóa: tiêu đề của UX, mô tả có lý do và chữ "Liên hệ Tingee", không hành động; như nhau cho Owner và Admin', () => {
+  it('BTC bị khóa: tiêu đề của UX, mô tả có lý do và chữ "Liên hệ Tingee", không hành động; `member` thấy "Nhờ Owner liên hệ Tingee."', () => {
     const data = { reason: 'Nhiều báo cáo lừa đảo chưa được làm rõ' };
     const owner = statusNoticeContent('ORGANIZATION_LOCKED', 'owner', data);
     expect(owner).toEqual({
@@ -315,7 +355,12 @@ describe('BTC hoặc Sự kiện bị khóa (Story 7.4)', () => {
       description: 'Lý do: Nhiều báo cáo lừa đảo chưa được làm rõ. Liên hệ Tingee.',
     });
     expect(ORGANIZATION_LOCKED_TITLE).toBe(owner.title);
-    expect(statusNoticeContent('ORGANIZATION_LOCKED', 'admin', data)).toEqual(owner);
+    // Thành viên Sự kiện (Story 10.5): cùng tiêu đề và lý do, câu "Nhờ Owner liên hệ Tingee.", không hành động.
+    expect(statusNoticeContent('ORGANIZATION_LOCKED', 'member', data)).toEqual({
+      title: owner.title,
+      description: 'Lý do: Nhiều báo cáo lừa đảo chưa được làm rõ. Nhờ Owner liên hệ Tingee.',
+    });
+    expect(statusNoticeContent('ORGANIZATION_LOCKED', 'member', {}).description).toBe('Nhờ Owner liên hệ Tingee.');
     // Lý do đã có dấu câu cuối: không lặp dấu chấm.
     expect(statusNoticeContent('ORGANIZATION_LOCKED', 'owner', { reason: '  Vi phạm điều khoản.  ' }).description).toBe(
       'Lý do: Vi phạm điều khoản. Liên hệ Tingee.',
@@ -336,7 +381,7 @@ describe('BTC hoặc Sự kiện bị khóa (Story 7.4)', () => {
       description: 'Sự kiện “Đêm nhạc mùa đông”. Lý do: Thông tin vé sai sự thật. Liên hệ Tingee.',
     });
     expect(EVENT_LOCKED_TITLE).toBe('Sự kiện bị khóa — ngừng nhận Đơn.');
-    expect(statusNoticeContent('EVENT_LOCKED', 'admin', data)).toEqual(statusNoticeContent('EVENT_LOCKED', 'owner', data));
+    expect(statusNoticeContent('EVENT_LOCKED', 'member', data)).toEqual(statusNoticeContent('EVENT_LOCKED', 'owner', data));
     expect(statusNoticeContent('EVENT_LOCKED', 'owner', { eventId: EVENT }).description).toBe('Liên hệ Tingee.');
   });
 
@@ -348,7 +393,7 @@ describe('BTC hoặc Sự kiện bị khóa (Story 7.4)', () => {
         blocking: true,
         dismissible: false,
         scope: 'organization',
-        audience: ['owner', 'admin'],
+        permissions: ['org.read'],
         data: { reason: 'Vi phạm' },
         version: '2026-11-29T03:04:05.123Z',
       },
@@ -358,7 +403,7 @@ describe('BTC hoặc Sự kiện bị khóa (Story 7.4)', () => {
         blocking: true,
         dismissible: false,
         scope: 'event',
-        audience: ['owner', 'admin'],
+        permissions: ['org.read'],
         data: { eventId: EVENT, eventName: 'Đêm nhạc', reason: 'Vi phạm' },
         version: '2026-11-29T03:04:05.123Z',
       },

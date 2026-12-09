@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { DiscoveryModule } from '@nestjs/core';
 import {
   adminEventLockApiPath,
+  DASHBOARD_EVENT_PERMISSIONS,
   adminEventReportApiPath,
   adminEventUnlockApiPath,
   adminOrganizationLockApiPath,
@@ -51,6 +52,7 @@ import {
 import { discoverRoutes, ORG_ROUTE } from '../organizer/routes.js';
 import { orderState, postIpn, reviewItemsOf } from '../payment/ipn-fixtures.js';
 import { sleep } from '../platform/sse-client.js';
+import { signUpEventMember } from '../support/event-members.js';
 import {
   fakeAccount,
   fakeIpnPayload,
@@ -410,7 +412,7 @@ describe('khóa và mở khóa Sự kiện', () => {
         blocking: true,
         dismissible: false,
         scope: 'event',
-        audience: ['owner', 'admin'],
+        permissions: [...DASHBOARD_EVENT_PERMISSIONS],
         data: { eventId: sale.event.id, eventName: sale.event.name, reason: REASON },
         version: locked.lock!.lockedAt,
       },
@@ -640,24 +642,19 @@ describe('khóa và mở khóa BTC', () => {
     await expectAvailability(hidden.event.slug, 'locked');
     await expectOrderRejected(published);
 
-    const admins = await signUp(h);
-    await h.db.pool.query("INSERT INTO members (organization_id, user_id, role) VALUES ($1, $2, 'admin')", [
-      owner.orgId,
-      admins.userId,
-    ]);
-    for (const cookie of [owner.owner.cookie, admins.cookie]) {
-      const notices = await noticesOf(owner, cookie);
-      expect(notices[0]).toEqual({
-        code: 'ORGANIZATION_LOCKED',
-        severity: 'danger',
-        blocking: true,
-        dismissible: false,
-        scope: 'organization',
-        audience: ['owner', 'admin'],
-        data: { reason: REASON },
-        version: locked.lock!.lockedAt,
-      });
-    }
+    expect((await noticesOf(owner, owner.owner.cookie))[0]).toEqual({
+      code: 'ORGANIZATION_LOCKED',
+      severity: 'danger',
+      blocking: true,
+      dismissible: false,
+      scope: 'organization',
+      permissions: ['org.read'],
+      data: { reason: REASON },
+      version: locked.lock!.lockedAt,
+    });
+    // Thành viên Sự kiện (manager của Sự kiện đang bán): banner BTC bị khóa đang chặn việc của họ nên cũng hiện (Story 10.5).
+    const member = await signUpEventMember(h, published.event.id);
+    expect((await noticesOf(owner, member.cookie)).map((n) => n.code)).toContain('ORGANIZATION_LOCKED');
     expect((await eventDetailOf(owner, published.event.id)).organizationLocked).toBe(true);
     expect((await eventDetailOf(owner, draft.id)).organizationLocked).toBe(true);
 
@@ -1032,7 +1029,7 @@ async function expectBtcStillWorks(owner: Org, sale: SaleEvent, free: Placed): P
   );
   const checker = await signUp(h);
   await h.http.post('/v1/checkin/invites/accept').set('cookie', checker.cookie).send({ token: invite.token }).expect(200);
-  const { rows } = await h.db.pool.query<{ id: string }>('SELECT id FROM checkers WHERE event_id = $1 AND user_id = $2', [
+  const { rows } = await h.db.pool.query<{ id: string }>('SELECT id FROM event_members WHERE event_id = $1 AND user_id = $2', [
     sale.event.id,
     checker.userId,
   ]);

@@ -1,5 +1,6 @@
 import { Module, type DynamicModule } from '@nestjs/common';
 import { CheckinJobsModule } from './modules/checkin/index.js';
+import { EventAccessJobsModule } from './modules/event-access/index.js';
 import { EventJobsModule } from './modules/event/index.js';
 import { IdentityJanitorModule } from './modules/identity/index.js';
 import { IntegrationJobsModule } from './modules/integration/index.js';
@@ -17,7 +18,7 @@ import { createLoggerModule, UsePinoLoggerBeforeBootstrap } from './platform/log
 import { TelemetryModule } from './platform/telemetry/index.js';
 
 /**
- * Gốc DI của vai `worker`: không mở HTTP, chạy pg-boss, các job định kỳ, job gửi email (lời mời Admin, email Vé,
+ * Gốc DI của vai `worker`: không mở HTTP, chạy pg-boss, các job định kỳ, job gửi email (lời mời vào Sự kiện, email Vé,
  * email tiền về muộn và email đổi giờ/địa điểm cho Người mua), job revalidate trang Sự kiện công khai (gọi
  * `<WEB_ORIGIN>/api/revalidate`), job hết hạn Giữ chỗ của Đơn và job Đối soát bù (Story 4.1: tra Tingee khi IPN trễ
  * hoặc mất, đi cùng đường xử lý với IPN qua `IpnProcessor` và `OrderPayments`; cờ `TINGEE_ORDER_STATUS_QUERY`), job
@@ -53,6 +54,7 @@ export class WorkerModule {
         PaymentJobsModule.forRoot(config),
         // Job của mô-đun miền (chỉ vai `worker` đăng ký lịch và handler).
         IdentityJanitorModule,
+        // Gồm email mời nhận quyền Owner (token sinh lúc gửi) và email báo quyền Owner đã chuyển (Story 10.5-a).
         OrganizerJobsModule.forRoot({
           WEB_ORIGIN: config.WEB_ORIGIN,
           TINGEE_CREDENTIAL_KEYS: config.TINGEE_CREDENTIAL_KEYS,
@@ -65,6 +67,8 @@ export class WorkerModule {
           OPS_ALERT_ISSUANCE_MIN_ORDERS: config.OPS_ALERT_ISSUANCE_MIN_ORDERS,
           OPS_ALERT_ISSUANCE_RATIO: config.OPS_ALERT_ISSUANCE_RATIO,
         }),
+        // Email mời vào Sự kiện (Story 10.2): worker sinh token lúc gửi.
+        EventAccessJobsModule.forRoot({ WEB_ORIGIN: config.WEB_ORIGIN }),
         // Dọn bộ đếm tra tay mỗi 10 phút (Story 5.5).
         CheckinJobsModule,
         // Lần đẩy đầu lên Google Sheets: tạo Sheet trong Drive của người cấp, ghi Đơn hiện có (Story 6.4); đánh dấu dòng

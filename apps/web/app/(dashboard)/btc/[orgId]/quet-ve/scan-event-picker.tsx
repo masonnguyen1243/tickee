@@ -16,7 +16,7 @@ import { handledElsewhere } from '@/lib/api/handled-elsewhere';
 import { messageOf } from '@/lib/api/message-of';
 import { eventsQueryKey, fetchEvents } from '@/lib/event/api';
 
-import { scannableEvents } from './scannable-events';
+import { scannableAssignedEvents, scannableEvents, type ScannableEvent } from './scannable-events';
 
 function PickerSkeleton() {
   return (
@@ -32,16 +32,22 @@ function PickerSkeleton() {
 /**
  * Tab "Quét vé" của dashboard (Story 5.3, Mason chốt 25/11/2026): chọn Sự kiện để mở Màn quét. Không còn Sự kiện nào
  * quét được → `empty-state` có link về "Sự kiện"; đúng một → chuyển thẳng tới Màn quét (`replace`, Back không quay lại
- * trang chọn); từ hai trở lên → danh sách để chọn. Lỗi tải → banner "Thử lại".
+ * trang chọn); từ hai trở lên → danh sách để chọn. Lỗi tải → banner "Thử lại". Owner đọc danh sách Sự kiện của BTC;
+ * Thành viên Sự kiện đọc các Sự kiện được giao có quyền Soát vé từ memberships (Story 10.4), không gọi API.
  */
 export function ScanEventPicker({ title }: { title: string }) {
   const organization = useCurrentOrganization();
   const router = useRouter();
+  const member = organization.viewer === 'member';
   const events = useQuery({
     queryKey: eventsQueryKey(organization.id),
     queryFn: ({ signal }) => fetchEvents(organization.id, signal),
+    enabled: !member,
   });
-  const scannable = useMemo(() => (events.data ? scannableEvents(events.data) : undefined), [events.data]);
+  const scannable = useMemo<ScannableEvent[] | undefined>(() => {
+    if (member) return scannableAssignedEvents(organization.events);
+    return events.data ? scannableEvents(events.data) : undefined;
+  }, [member, organization.events, events.data]);
   const onlyEventId = scannable?.length === 1 ? scannable[0]!.id : null;
 
   useEffect(() => {

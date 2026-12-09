@@ -1,12 +1,13 @@
 import type { Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
-import { apiError, EMAIL, me, mockIdentityApi, PASSWORD, PHONE, USER_ID, type Call, type Reply } from './identity-mock';
-import { mockOrganizerApi, organization, ORG_ID, OTHER_ORG_ID } from './organizer-mock';
+import { apiError, EMAIL, me, mockIdentityApi, PHONE, USER_ID } from './identity-mock';
+import { eventMembership, memberships, mockOrganizerApi, organization, ORG_ID, OTHER_ORG_ID } from './organizer-mock';
 
 /*
- * Trang Thành viên (Story 2.4) với API giả: mời Admin, thu hồi lời mời,
- * xóa Admin, và `Dialog` khi bị xóa khỏi BTC giữa phiên.
+ * Trang Thành viên với API giả: dòng Owner (Story 10.1) và bảng chỉ đọc "ai đang ở Sự kiện nào" (Story 10.5-c): mỗi Sự
+ * kiện có thành viên một thẻ với từng người, bộ quyền, trạng thái và link sang tab Thành viên của Sự kiện; không có thao
+ * tác nào trên trang. Và `Dialog` khi BTC trả `NOT_A_MEMBER` giữa phiên.
  */
 
 const CONSENTED = '2026-10-29T01:02:03.000Z';
@@ -14,246 +15,279 @@ const ORG_NAME = 'CLB Cờ Vua Quận 3';
 const OTHER_NAME = 'Giải Chạy Bộ Sáng';
 const base = `/btc/${ORG_ID}`;
 const MEMBERS_PATH = `${base}/thanh-vien`;
-const ADMIN_EMAIL = 'binh.tran@vidu.vn';
-const ADMIN_MEMBER_ID = '019a3b2c-0002-7abc-8def-0123456789ab';
-const PENDING_ID = '019a3b2c-0003-7abc-8def-0123456789ab';
-const EXPIRED_ID = '019a3b2c-0004-7abc-8def-0123456789ab';
-const NEW_ID = '019a3b2c-0005-7abc-8def-0123456789ab';
+const EVENT_MEMBERS_HINT = 'Mời người vào từng Sự kiện ở tab Thành viên của Sự kiện.';
+const NO_EVENT_MEMBERS = 'Chưa có thành viên ở Sự kiện nào.';
+const BOARD_PATH = `/orgs/${ORG_ID}/event-members`;
+const EVENT_A = '019a3b2c-0e0a-7abc-8def-0123456789ab';
+const EVENT_B = '019a3b2c-0e0b-7abc-8def-0123456789ab';
+const MANAGER = ['event.edit', 'event.lifecycle', 'orders.view', 'review_queue.handle', 'checkers.manage', 'checkin.scan', 'checkin.lookup'];
+const SCANNER = ['checkin.scan', 'checkin.lookup'];
 
-type Member = { id: string; userId: string; role: 'owner' | 'admin'; email: string; phone: string | null; name: string; joinedAt: string };
-type Invitation = { id: string; email: string; expiresAt: string; expired: boolean; createdAt: string };
+type BoardMember = {
+  id: string;
+  name: string | null;
+  email: string | null;
+  phone: string | null;
+  permissions: string[];
+  invitedVia: 'email' | 'link';
+  joinedAt: string;
+  status: 'active' | 'revoked';
+  left: boolean;
+};
+type BoardEvent = { eventId: string; eventName: string; status: string; ended: boolean; members: BoardMember[] };
 
-function initialState(): { members: Member[]; invitations: Invitation[] } {
-  return {
+const boardMember = (n: number, overrides: Partial<BoardMember> = {}): BoardMember => ({
+  id: `019a3b2c-0c00-7abc-8def-${String(n).padStart(12, '0')}`,
+  name: 'Trần Thị Bình',
+  email: 'binh@vidu.vn',
+  phone: '0901234567',
+  permissions: MANAGER,
+  invitedVia: 'email',
+  joinedAt: '2026-12-01T10:04:00+07:00',
+  status: 'active',
+  left: false,
+  ...overrides,
+});
+
+/** Bảng mẫu: Sự kiện mới nhất trước (như api), đủ ba trạng thái và một người chỉ có số điện thoại. */
+const BOARD: BoardEvent[] = [
+  {
+    eventId: EVENT_B,
+    eventName: 'Đêm nhạc Mùa Thu',
+    status: 'published',
+    ended: false,
     members: [
-      { id: '019a3b2c-0001-7abc-8def-0123456789ab', userId: USER_ID, role: 'owner', email: EMAIL, phone: PHONE, name: '', joinedAt: CONSENTED },
-      {
-        id: ADMIN_MEMBER_ID,
-        userId: '019a3b2c-1111-7abc-8def-0123456789ab',
-        role: 'admin',
-        email: ADMIN_EMAIL,
-        phone: null,
-        name: 'Trần Bình',
-        joinedAt: '2026-10-30T01:02:03.000Z',
-      },
+      boardMember(1),
+      boardMember(2, { name: null, email: null, phone: '0912345678', permissions: SCANNER, invitedVia: 'link' }),
     ],
-    invitations: [
-      {
-        id: PENDING_ID,
-        email: 'cuong.le@vidu.vn',
-        expiresAt: '2026-11-08T03:00:00.000Z',
-        expired: false,
-        createdAt: '2026-11-01T03:00:00.000Z',
-      },
-      {
-        id: EXPIRED_ID,
-        email: 'dung.pham@vidu.vn',
-        expiresAt: '2026-10-25T03:00:00.000Z',
-        expired: true,
-        createdAt: '2026-10-18T03:00:00.000Z',
-      },
+  },
+  {
+    eventId: EVENT_A,
+    eventName: 'Giải chạy Hà Nội 2026',
+    status: 'published',
+    ended: true,
+    members: [
+      boardMember(3, { name: 'Lê Văn An', email: 'an@vidu.vn', permissions: ['orders.view', 'review_queue.handle'], status: 'revoked' }),
+      boardMember(4, { name: 'Phạm Chi', email: 'chi@vidu.vn', permissions: SCANNER, status: 'revoked', left: true }),
     ],
-  };
-}
+  },
+];
 
-/** Mở trang Thành viên với API giả có trạng thái; `inviteReply` thay phản hồi mặc định (201) của POST mời. */
-async function openMembers(
-  page: Page,
-  { inviteReply }: { inviteReply?: (email: string) => Reply | null } = {},
-) {
-  const state = initialState();
+type Member = { id: string; userId: string; role: 'owner'; email: string; phone: string | null; name: string; joinedAt: string };
+
+const owner = (overrides: Partial<Member> = {}): Member => ({
+  id: '019a3b2c-0001-7abc-8def-0123456789ab',
+  userId: USER_ID,
+  role: 'owner',
+  email: EMAIL,
+  phone: PHONE,
+  name: '',
+  joinedAt: CONSENTED,
+  ...overrides,
+});
+
+/**
+ * Mở trang Thành viên với API giả: `GET …/members` trả `members` (chỉ Owner), `GET …/event-members` trả bảng `board`
+ * (mặc định chưa có ai ở Sự kiện nào).
+ */
+async function openMembers(page: Page, members: Member[] = [owner()], board: BoardEvent[] = []) {
   await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED) });
   const calls = await mockOrganizerApi(page, {
     [`GET /orgs/${ORG_ID}`]: () => organization(),
-    'GET /me/memberships': () => ({ status: 200, body: [{ organizationId: ORG_ID, name: ORG_NAME, role: 'owner' }] }),
-    [`GET /orgs/${ORG_ID}/members`]: () => ({ status: 200, body: state }),
-    [`POST /orgs/${ORG_ID}/invitations`]: (request) => {
-      const { email } = request.postDataJSON() as { email: string };
-      const custom = inviteReply?.(email);
-      if (custom) return custom;
-      const invitation: Invitation = {
-        id: NEW_ID,
-        email,
-        expiresAt: '2026-11-09T03:00:00.000Z',
-        expired: false,
-        createdAt: '2026-11-02T03:00:00.000Z',
-      };
-      state.invitations.unshift(invitation);
-      return { status: 201, body: invitation };
-    },
-    [`DELETE /orgs/${ORG_ID}/invitations/${PENDING_ID}`]: () => {
-      state.invitations = state.invitations.filter((i) => i.id !== PENDING_ID);
-      return { status: 204 };
-    },
-    [`DELETE /orgs/${ORG_ID}/members/${ADMIN_MEMBER_ID}`]: () => {
-      state.members = state.members.filter((m) => m.id !== ADMIN_MEMBER_ID);
-      return { status: 204 };
-    },
+    'GET /me/memberships': () => memberships([{ organizationId: ORG_ID, name: ORG_NAME, role: 'owner' }]),
+    [`GET /orgs/${ORG_ID}/members`]: () => ({ status: 200, body: { members } }),
+    [`GET ${BOARD_PATH}`]: () => ({ status: 200, body: { events: board } }),
   });
   await page.goto(MEMBERS_PATH);
   await expect(page.getByRole('heading', { name: 'Thành viên', level: 1 })).toBeVisible();
   return calls;
 }
 
-const memberRow = (page: Page, email: string) => page.locator('[data-slot="member-row"]').filter({ hasText: email });
-const invitationRow = (page: Page, email: string) =>
-  page.locator('[data-slot="invitation-row"]').filter({ hasText: email });
-const emailInput = (page: Page) => page.getByRole('textbox', { name: 'Email' });
-const sendButton = (page: Page) => page.getByRole('button', { name: 'Mời', exact: true });
-const callsTo = (calls: Call[], method: string, path: string) =>
-  calls.filter((c) => c.method === method && c.path === path);
+const memberRows = (page: Page) => page.locator('[data-slot="member-row"]');
+const board = (page: Page) => page.locator('[data-slot="event-members-board"]');
+const boardEvents = (page: Page) => page.locator('[data-slot="board-event"]');
+const boardRows = (scope: ReturnType<Page['locator']>) => scope.locator('[data-slot="board-member-row"]');
 const horizontalOverflow = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
-test('danh sách: Owner không có nút Xóa, Admin có; lời mời chờ hiện hạn hoặc "Đã hết hạn" kèm "Thu hồi"; không cuộn ngang', async ({
+test('chưa có ai ở Sự kiện nào: dòng Owner không nút nào; empty-state "Chưa có thành viên ở Sự kiện nào."; không còn mời Admin, lời mời chờ, chuyển quyền; không cuộn ngang', async ({
   page,
 }) => {
-  await openMembers(page);
-  await expect(memberRow(page, EMAIL)).toContainText('Owner');
-  await expect(memberRow(page, EMAIL).getByRole('button')).toHaveCount(0);
-  await expect(memberRow(page, ADMIN_EMAIL)).toContainText('Admin');
-  await expect(memberRow(page, ADMIN_EMAIL)).toContainText('Trần Bình');
-  await expect(memberRow(page, ADMIN_EMAIL).getByRole('button', { name: `Xóa ${ADMIN_EMAIL}` })).toBeVisible();
+  const calls = await openMembers(page);
+  await expect(memberRows(page)).toHaveCount(1);
+  await expect(memberRows(page).first()).toContainText(EMAIL);
+  await expect(memberRows(page).first()).toContainText('Owner');
+  await expect(memberRows(page).first().getByRole('button')).toHaveCount(0);
 
-  // expiresAt 2026-11-08T03:00:00Z = 10:00 giờ Việt Nam.
-  await expect(invitationRow(page, 'cuong.le@vidu.vn')).toContainText('Hết hạn 10:00 08/11/2026');
-  await expect(invitationRow(page, 'cuong.le@vidu.vn')).not.toContainText('Đã hết hạn');
-  await expect(invitationRow(page, 'dung.pham@vidu.vn')).toContainText('Đã hết hạn');
-  for (const email of ['cuong.le@vidu.vn', 'dung.pham@vidu.vn']) {
-    await expect(invitationRow(page, email).getByRole('button', { name: `Thu hồi lời mời tới ${email}` })).toBeVisible();
-  }
+  const hint = board(page).locator('[data-slot="empty-state"]');
+  await expect(hint).toContainText(NO_EVENT_MEMBERS);
+  await expect(hint).toContainText(EVENT_MEMBERS_HINT);
+  await expect(boardEvents(page)).toHaveCount(0);
+  await expect(hint.getByRole('button')).toHaveCount(0);
+  await expect(hint.getByRole('link')).toHaveCount(0);
+
+  // Ba thao tác đã gỡ: không form mời, không danh sách lời mời chờ, không mục chuyển quyền.
+  const main = page.getByRole('main');
+  await expect(main.getByRole('textbox')).toHaveCount(0);
+  await expect(main.getByRole('button', { name: 'Mời', exact: true })).toHaveCount(0);
+  await expect(main.getByRole('heading', { name: 'Mời Admin' })).toHaveCount(0);
+  await expect(main.getByRole('heading', { name: 'Lời mời đang chờ' })).toHaveCount(0);
+  await expect(main.getByRole('heading', { name: 'Chuyển quyền Owner' })).toHaveCount(0);
+  await expect(page.locator('[data-slot="invitation-row"]')).toHaveCount(0);
+  expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
 });
 
-test('thành viên không có email: hiện tên và số điện thoại; xóa và chọn Owner mới gọi bằng số điện thoại', async ({ page }) => {
-  const PHONE_ADMIN = '0912345678';
-  const state = initialState();
-  state.members.push({
-    id: '019a3b2c-0007-7abc-8def-0123456789ab',
-    userId: '019a3b2c-2222-7abc-8def-0123456789ab',
-    role: 'admin',
-    email: '',
-    phone: PHONE_ADMIN,
-    name: 'Lê Dũng',
-    joinedAt: '2026-10-31T01:02:03.000Z',
-  });
+test('bảng "ai đang ở Sự kiện nào": mỗi Sự kiện một thẻ theo thứ tự api trả, kèm trạng thái Sự kiện, từng người (tên, email hoặc số điện thoại, bộ quyền, trạng thái) và link sang tab Thành viên; chỉ đọc', async ({
+  page,
+}) => {
+  const calls = await openMembers(page, [owner()], BOARD);
+  await expect(board(page).getByRole('heading', { name: 'Thành viên theo Sự kiện' })).toBeVisible();
+  await expect(boardEvents(page)).toHaveCount(2);
+  await expect(board(page).locator('[data-slot="empty-state"]')).toHaveCount(0);
+
+  const first = boardEvents(page).nth(0);
+  await expect(first.getByRole('heading', { name: 'Đêm nhạc Mùa Thu' })).toBeVisible();
+  await expect(first).toContainText('Đang mở bán');
+  await expect(first.locator('[data-slot="board-event-summary"]')).toHaveText('2 đang hoạt động · 2 người');
+  await expect(first.getByRole('link', { name: 'Quản lý thành viên của Đêm nhạc Mùa Thu' })).toHaveAttribute(
+    'href',
+    `${base}/su-kien/${EVENT_B}?tab=thanh-vien`,
+  );
+  const binh = boardRows(first).nth(0);
+  await expect(binh.locator('[data-slot="board-member-name"]')).toHaveText('Trần Thị Bình');
+  await expect(binh.locator('[data-slot="board-member-contact"]')).toHaveText('binh@vidu.vn');
+  await expect(binh.locator('[data-slot="board-member-permissions"]')).toHaveText('Quản lý Sự kiện');
+  await expect(binh).toContainText('Đang hoạt động');
+  // Tài khoản chỉ có số điện thoại (vào bằng link soát vé): dòng chính là số điện thoại.
+  const phoneOnly = boardRows(first).nth(1);
+  await expect(phoneOnly.locator('[data-slot="board-member-name"]')).toHaveText('0912345678');
+  await expect(phoneOnly.locator('[data-slot="board-member-contact"]')).toHaveCount(0);
+  await expect(phoneOnly.locator('[data-slot="board-member-permissions"]')).toHaveText('Soát vé');
+
+  const second = boardEvents(page).nth(1);
+  await expect(second.getByRole('heading', { name: 'Giải chạy Hà Nội 2026' })).toBeVisible();
+  await expect(second).toContainText('Đã kết thúc');
+  await expect(second.locator('[data-slot="board-event-summary"]')).toHaveText('0 đang hoạt động · 2 người');
+  await expect(boardRows(second).nth(0)).toContainText('Lê Văn An');
+  await expect(boardRows(second).nth(0)).toContainText('Xem Đơn');
+  await expect(boardRows(second).nth(0)).toContainText('Xử lý "Cần xử lý"');
+  await expect(boardRows(second).nth(0)).toContainText('Đã thu hồi');
+  await expect(boardRows(second).nth(1)).toContainText('Phạm Chi');
+  await expect(boardRows(second).nth(1)).toContainText('Đã rời');
+
+  // Chỉ đọc: không nút, không ô nhập; thao tác duy nhất là link sang tab Thành viên của từng Sự kiện.
+  await expect(board(page).getByRole('button')).toHaveCount(0);
+  await expect(board(page).getByRole('textbox')).toHaveCount(0);
+  await expect(board(page).getByRole('link')).toHaveCount(2);
+  expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
+});
+
+test('link của một Sự kiện trong bảng mở tab Thành viên của Sự kiện đó', async ({ page }) => {
+  await openMembers(page, [owner()], BOARD);
+  await boardEvents(page).nth(1).getByRole('link', { name: /^Quản lý thành viên/ }).click();
+  await page.waitForURL(`**/btc/${ORG_ID}/su-kien/${EVENT_A}?tab=thanh-vien`);
+});
+
+test('320px: bảng với tên Sự kiện, tên và email dài, nhiều quyền không làm cuộn ngang', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 667 });
+  const long: BoardEvent = {
+    eventId: EVENT_A,
+    eventName: 'Hội nghị Thường niên Cộng đồng Người làm Sự kiện Việt Nam lần thứ Mười Hai tại Thành phố Hồ Chí Minh',
+    status: 'hidden',
+    ended: false,
+    members: [
+      boardMember(1, {
+        name: 'Nguyễn Thị Phương Thảo Hoàng Lê Minh Châu',
+        email: 'nguyen.thi.phuong.thao.hoang.le.minh.chau.2026@congty-to-chuc-su-kien-rat-dai.vn',
+        permissions: ['event.edit', 'orders.view', 'review_queue.handle', 'checkers.manage', 'checkin.scan', 'checkin.lookup'],
+      }),
+      boardMember(2, { name: null, email: null, phone: null, status: 'revoked' }),
+    ],
+  };
+  await openMembers(page, [owner()], [long]);
+  await expect(boardRows(boardEvents(page).first())).toHaveCount(2);
+  await expect(boardRows(boardEvents(page).first()).nth(1)).toContainText('Tài khoản đã xóa');
+  expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+  const link = boardEvents(page).first().getByRole('link');
+  const box = (await link.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(320);
+});
+
+test('bảng tải lỗi: banner riêng kèm "Thử lại", dòng Owner vẫn hiện', async ({ page }) => {
+  let failing = true;
   await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED) });
   await mockOrganizerApi(page, {
     [`GET /orgs/${ORG_ID}`]: () => organization(),
-    'GET /me/memberships': () => ({ status: 200, body: [{ organizationId: ORG_ID, name: ORG_NAME, role: 'owner' }] }),
-    [`GET /orgs/${ORG_ID}/members`]: () => ({ status: 200, body: state }),
+    'GET /me/memberships': () => memberships([{ organizationId: ORG_ID, name: ORG_NAME, role: 'owner' }]),
+    [`GET /orgs/${ORG_ID}/members`]: () => ({ status: 200, body: { members: [owner()] } }),
+    [`GET ${BOARD_PATH}`]: () => (failing ? apiError(500, 'INTERNAL_ERROR') : { status: 200, body: { events: BOARD } }),
   });
   await page.goto(MEMBERS_PATH);
-  const row = page.locator('[data-slot="member-row"]').filter({ hasText: 'Lê Dũng' });
+  const banner = page.locator('[data-slot="status-banner"]').filter({ hasText: 'Chưa tải được thành viên theo Sự kiện' });
+  await expect(banner).toBeVisible();
+  await expect(memberRows(page)).toHaveCount(1);
+  failing = false;
+  await banner.getByRole('button', { name: 'Thử lại' }).click();
+  await expect(boardEvents(page)).toHaveCount(2);
+  await expect(banner).toHaveCount(0);
+});
+
+test('Thành viên Sự kiện mở trang Thành viên của BTC: empty-state "Chỉ Owner", không gọi api của trang', async ({ page }) => {
+  await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED) });
+  const calls = await mockOrganizerApi(page, {
+    'GET /me/memberships': () =>
+      memberships([], [eventMembership(EVENT_A, MANAGER, { organizationId: ORG_ID, organizationName: ORG_NAME })]),
+  });
+  await page.goto(MEMBERS_PATH);
+  await expect(page.getByText('Chỉ Owner xem được mục này.')).toBeVisible();
+  await expect(board(page)).toHaveCount(0);
+  expect(calls.filter((c) => c.path === BOARD_PATH || c.path === `/orgs/${ORG_ID}/members`)).toEqual([]);
+});
+
+test('Owner không có email: hiện tên và số điện thoại', async ({ page }) => {
+  await openMembers(page, [owner({ email: '', name: 'Lê Dũng' })]);
+  const row = memberRows(page).filter({ hasText: 'Lê Dũng' });
   await expect(row.locator('[data-slot="member-primary"]')).toHaveText('Lê Dũng');
-  await expect(row.locator('[data-slot="member-secondary"]')).toHaveText(PHONE_ADMIN);
+  await expect(row.locator('[data-slot="member-secondary"]')).toHaveText(PHONE);
   await expect(row).not.toContainText('@');
-  await expect(row.getByRole('button', { name: `Xóa ${PHONE_ADMIN}` })).toBeVisible();
-  await expect(page.getByRole('option', { name: `Lê Dũng (${PHONE_ADMIN})` })).toBeAttached();
+  await expect(row).toContainText('Owner');
 });
 
-test('mời: email sai dạng → lỗi tại ô, không gọi api; hợp lệ → POST email đã chuẩn hóa, toast, ô trống, lời mời hiện trong danh sách', async ({
-  page,
-}) => {
-  const calls = await openMembers(page);
-  const invites = () => callsTo(calls, 'POST', `/orgs/${ORG_ID}/invitations`);
-
-  await sendButton(page).click();
-  await expect(page.getByText('Nhập email người bạn muốn mời.')).toBeVisible();
-  await emailInput(page).fill('khong-phai-email');
-  await sendButton(page).click();
-  await expect(page.getByText('Email chưa đúng định dạng.')).toBeVisible();
-  await expect(emailInput(page)).toHaveAttribute('aria-invalid', 'true');
-  expect(invites()).toHaveLength(0);
-
-  await emailInput(page).fill('  Em.Hoang@Vidu.VN ');
-  await expect(page.getByText('Email chưa đúng định dạng.')).toHaveCount(0);
-  await sendButton(page).click();
-  await expect(page.getByText('Đã gửi lời mời tới em.hoang@vidu.vn.')).toBeVisible();
-  expect(invites().map((c) => c.body)).toEqual([{ email: 'em.hoang@vidu.vn' }]);
-  await expect(emailInput(page)).toHaveValue('');
-  await expect(invitationRow(page, 'em.hoang@vidu.vn')).toBeVisible();
+test('chưa tải được danh sách Owner: banner "Thử lại" tải lại; bảng theo Sự kiện vẫn hiện', async ({ page }) => {
+  let failing = true;
+  await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED) });
+  await mockOrganizerApi(page, {
+    [`GET /orgs/${ORG_ID}`]: () => organization(),
+    'GET /me/memberships': () => memberships([{ organizationId: ORG_ID, name: ORG_NAME, role: 'owner' }]),
+    [`GET /orgs/${ORG_ID}/members`]: () =>
+      failing ? apiError(500, 'INTERNAL_ERROR') : { status: 200, body: { members: [owner()] } },
+  });
+  await page.goto(MEMBERS_PATH);
+  await expect(page.getByText('Chưa tải được danh sách thành viên')).toBeVisible();
+  await expect(page.getByText(NO_EVENT_MEMBERS)).toBeVisible();
+  failing = false;
+  await page.getByRole('main').getByRole('button', { name: 'Thử lại' }).click();
+  await expect(memberRows(page)).toHaveCount(1);
+  await expect(page.getByText('Chưa tải được danh sách thành viên')).toHaveCount(0);
 });
 
-test('mời email đã là thành viên → lỗi tại ô; quá giới hạn 24 giờ → banner; lỗi máy chủ → banner "Thử lại" giữ email', async ({
-  page,
-}) => {
-  let reply: Reply | null = apiError(409, 'ALREADY_A_MEMBER', { field: 'email' });
-  const calls = await openMembers(page, { inviteReply: () => reply });
-
-  await emailInput(page).fill(ADMIN_EMAIL);
-  await sendButton(page).click();
-  await expect(page.getByText('Email này đã là thành viên của BTC.')).toBeVisible();
-  await expect(emailInput(page)).toHaveAttribute('aria-invalid', 'true');
-
-  reply = apiError(429, 'INVITATION_LIMIT_REACHED');
-  await emailInput(page).fill('moi@vidu.vn');
-  await sendButton(page).click();
-  await expect(page.getByText('Đã đạt giới hạn lời mời')).toBeVisible();
-  await expect(page.getByText('Mỗi BTC gửi tối đa 20 lời mời trong 24 giờ. Vui lòng thử lại sau.')).toBeVisible();
-
-  reply = apiError(500, 'INTERNAL_ERROR');
-  await sendButton(page).click();
-  await expect(page.getByText('Chưa gửi được lời mời')).toBeVisible();
-  await expect(emailInput(page)).toHaveValue('moi@vidu.vn');
-  reply = null;
-  await page.getByRole('button', { name: 'Thử lại' }).click();
-  await expect(page.getByText('Đã gửi lời mời tới moi@vidu.vn.')).toBeVisible();
-  await expect(page.getByText('Chưa gửi được lời mời')).toHaveCount(0);
-  expect(callsTo(calls, 'POST', `/orgs/${ORG_ID}/invitations`)).toHaveLength(4);
-});
-
-test('thu hồi: DELETE đúng lời mời, lời mời rời danh sách, toast', async ({ page }) => {
-  const calls = await openMembers(page);
-  await invitationRow(page, 'cuong.le@vidu.vn').getByRole('button', { name: /Thu hồi/ }).click();
-  await expect(page.getByText('Đã thu hồi lời mời tới cuong.le@vidu.vn.')).toBeVisible();
-  await expect(invitationRow(page, 'cuong.le@vidu.vn')).toHaveCount(0);
-  await expect(invitationRow(page, 'dung.pham@vidu.vn')).toBeVisible();
-  expect(callsTo(calls, 'DELETE', `/orgs/${ORG_ID}/invitations/${PENDING_ID}`)).toHaveLength(1);
-});
-
-test('xóa Admin: Dialog nêu hậu quả; Hủy không gọi api; Xóa → DELETE, toast, Admin rời danh sách', async ({ page }) => {
-  const calls = await openMembers(page);
-  const dialog = page.getByRole('dialog', { name: 'Xóa Admin khỏi BTC?' });
-  const deletes = () => callsTo(calls, 'DELETE', `/orgs/${ORG_ID}/members/${ADMIN_MEMBER_ID}`);
-
-  await memberRow(page, ADMIN_EMAIL).getByRole('button', { name: `Xóa ${ADMIN_EMAIL}` }).click();
-  await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText(`${ADMIN_EMAIL} sẽ không còn quản lý Sự kiện, Đơn và các mục khác của ${ORG_NAME}.`);
-  // Story 6.6: kết nối Google Sheets người này tạo dừng đồng bộ, quyền CTV bị thu hồi.
-  await expect(dialog).toContainText(
-    'Kết nối Google Sheets người này đã tạo sẽ dừng đồng bộ (Owner và Admin được báo để kết nối lại), và quyền soát vé (CTV) của người này bị thu hồi.',
-  );
-  await dialog.getByRole('button', { name: 'Hủy' }).click();
-  await expect(dialog).toBeHidden();
-  expect(deletes()).toHaveLength(0);
-
-  await memberRow(page, ADMIN_EMAIL).getByRole('button', { name: `Xóa ${ADMIN_EMAIL}` }).click();
-  await dialog.getByRole('button', { name: 'Xóa', exact: true }).click();
-  await expect(dialog).toBeHidden();
-  await expect(page.getByText(`Đã xóa ${ADMIN_EMAIL} khỏi BTC.`)).toBeVisible();
-  await expect(memberRow(page, ADMIN_EMAIL)).toHaveCount(0);
-  await expect(memberRow(page, EMAIL)).toBeVisible();
-  expect(deletes()).toHaveLength(1);
-});
-
-/** Admin đang ở dashboard; `removed()` bật thì API trả NOT_A_MEMBER cho BTC này. */
-async function openAsAdmin(page: Page, remaining: { organizationId: string; name: string; role: string }[]) {
+/** Owner đang ở dashboard; `removeAndRefetch()` bật thì API trả NOT_A_MEMBER cho BTC này (không còn là thành viên). */
+async function openThenLoseAccess(page: Page, remaining: { organizationId: string; name: string; role: string }[]) {
   let removed = false;
   await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED) });
   const calls = await mockOrganizerApi(page, {
-    [`GET /orgs/${ORG_ID}`]: () => (removed ? apiError(403, 'NOT_A_MEMBER') : organization({ role: 'admin' })),
+    [`GET /orgs/${ORG_ID}`]: () => (removed ? apiError(403, 'NOT_A_MEMBER') : organization()),
     [`GET /orgs/${OTHER_ORG_ID}`]: () => organization({ id: OTHER_ORG_ID, name: OTHER_NAME, role: 'owner' }),
-    'GET /me/memberships': () => ({
-      status: 200,
-      body: removed ? remaining : [{ organizationId: ORG_ID, name: ORG_NAME, role: 'admin' }, ...remaining],
-    }),
+    'GET /me/memberships': () =>
+      memberships(removed ? remaining : [{ organizationId: ORG_ID, name: ORG_NAME, role: 'owner' }, ...remaining]),
   });
   await page.goto(base);
   await expect(page.getByRole('heading', { name: ORG_NAME })).toBeVisible();
   return {
     calls,
-    /** Bị xóa rồi request kế tiếp (tải lại BTC khi quay lại tab sau `staleTime`) nhận NOT_A_MEMBER. */
+    /** Mất quyền rồi request kế tiếp (tải lại BTC khi quay lại tab sau `staleTime`) nhận NOT_A_MEMBER. */
     async removeAndRefetch() {
       removed = true;
       await page.clock.setFixedTime(Date.now() + 60_000);
@@ -262,11 +296,12 @@ async function openAsAdmin(page: Page, remaining: { organizationId: string; name
   };
 }
 
-const removedDialog = (page: Page) => page.getByRole('dialog', { name: `Bạn không còn là thành viên của ${ORG_NAME}.` });
+// Story 10.5-a: Owner chỉ mất BTC khi người được mời nhận quyền Owner; `Dialog` nêu đúng việc đó.
+const removedDialog = (page: Page) => page.getByRole('dialog', { name: `${ORG_NAME} đã có Owner mới.` });
 
-test('bị xóa giữa phiên: Dialog không đóng được; "Đồng ý" → BTC đầu tiên còn lại', async ({ page }) => {
-  const admin = await openAsAdmin(page, [{ organizationId: OTHER_ORG_ID, name: OTHER_NAME, role: 'owner' }]);
-  await admin.removeAndRefetch();
+test('BTC trả NOT_A_MEMBER giữa phiên: Dialog không đóng được; "Đồng ý" → BTC đầu tiên còn lại', async ({ page }) => {
+  const session = await openThenLoseAccess(page, [{ organizationId: OTHER_ORG_ID, name: OTHER_NAME, role: 'owner' }]);
+  await session.removeAndRefetch();
 
   await expect(removedDialog(page)).toBeVisible();
   await expect(removedDialog(page).getByRole('button', { name: 'Đóng' })).toHaveCount(0);
@@ -280,9 +315,11 @@ test('bị xóa giữa phiên: Dialog không đóng được; "Đồng ý" → B
   await expect(removedDialog(page)).toHaveCount(0);
 });
 
-test('bị xóa giữa phiên, không còn BTC nào: "Đồng ý" → trạng thái "chưa thuộc ban tổ chức nào"', async ({ page }) => {
-  const admin = await openAsAdmin(page, []);
-  await admin.removeAndRefetch();
+test('BTC trả NOT_A_MEMBER giữa phiên, không còn BTC nào: "Đồng ý" → trạng thái "chưa thuộc ban tổ chức nào"', async ({
+  page,
+}) => {
+  const session = await openThenLoseAccess(page, []);
+  await session.removeAndRefetch();
   await removedDialog(page).getByRole('button', { name: 'Đồng ý' }).click();
   await page.waitForURL((url) => url.pathname === '/btc');
   await expect(page.getByText('Tài khoản này chưa thuộc ban tổ chức nào')).toBeVisible();
@@ -296,186 +333,4 @@ test('mở BTC lần đầu đã không có quyền: giữ empty-state, không c
   await page.goto(`/btc/${OTHER_ORG_ID}`);
   await expect(page.getByText('Bạn không có quyền xem BTC này.')).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-});
-
-// ---------------------------------------------------------------------------------------------------------------
-// Story 2.14: chuyển quyền Owner
-// ---------------------------------------------------------------------------------------------------------------
-
-const TRANSFER_PATH = `/orgs/${ORG_ID}/members/${ADMIN_MEMBER_ID}/ownership-transfer`;
-const transferSection = (page: Page) =>
-  page.getByRole('region', { name: 'Chuyển quyền Owner' });
-const transferDialog = (page: Page) => page.getByRole('dialog', { name: 'Chuyển quyền Owner?' });
-const reauthDialog = (page: Page) => page.getByRole('dialog', { name: 'Xác nhận để tiếp tục' });
-/** Qua dialog xác nhận lại: nhập mật khẩu đúng rồi bấm Xác nhận. */
-async function confirmReauth(page: Page) {
-  await reauthDialog(page).getByLabel('Mật khẩu', { exact: true }).fill(PASSWORD);
-  await reauthDialog(page).getByRole('button', { name: 'Xác nhận', exact: true }).click();
-}
-
-/**
- * Trang Thành viên với API giả cho luồng chuyển quyền: xác nhận lại bằng mật khẩu (`PASSWORD`), POST
- * chuyển quyền đòi header `x-reauth-token` (thiếu hay đã dùng → `REAUTH_REQUIRED`). Chuyển xong thì vai của người xem
- * thành `admin` ở mọi API. `transferReply` thay phản hồi sau khi đã qua xác nhận lại.
- */
-async function openForTransfer(
-  page: Page,
-  {
-    withAdmin = true,
-    transferReply,
-  }: { withAdmin?: boolean; transferReply?: (demote: () => void) => Reply | null } = {},
-) {
-  const state = initialState();
-  if (!withAdmin) state.members = state.members.filter((m) => m.role === 'owner');
-  let role: 'owner' | 'admin' = 'owner';
-  const issued = new Set<string>();
-  const transferHeaders: (string | null)[] = [];
-  let grants = 0;
-  await mockIdentityApi(page, {
-    'GET /identity/me': () => me(CONSENTED),
-    'POST /identity/reauth': (request) => {
-      if ((request.postDataJSON() as { password: string }).password !== PASSWORD) {
-        return apiError(401, 'INVALID_CREDENTIALS');
-      }
-      grants += 1;
-      const reauthToken = `tok-${grants}`;
-      issued.add(reauthToken);
-      return { status: 200, body: { reauthToken, expiresAt: '2026-11-09T03:09:00.000Z' } };
-    },
-  });
-  const calls = await mockOrganizerApi(page, {
-    [`GET /orgs/${ORG_ID}`]: () => organization({ role }),
-    'GET /me/memberships': () => ({ status: 200, body: [{ organizationId: ORG_ID, name: ORG_NAME, role }] }),
-    [`GET /orgs/${ORG_ID}/members`]: () =>
-      role === 'owner' ? { status: 200, body: state } : apiError(403, 'FORBIDDEN_ROLE'),
-    [`POST ${TRANSFER_PATH}`]: (request) => {
-      const token = request.headers()['x-reauth-token'] ?? null;
-      transferHeaders.push(token);
-      if (!token || !issued.has(token)) return apiError(403, 'REAUTH_REQUIRED', { method: 'password' });
-      issued.delete(token);
-      const custom = transferReply?.(() => {
-        role = 'admin';
-      });
-      if (custom) return custom;
-      role = 'admin';
-      state.members = state.members.map((m) => ({ ...m, role: m.id === ADMIN_MEMBER_ID ? 'owner' : 'admin' }));
-      return { status: 204 };
-    },
-  });
-  await page.goto(MEMBERS_PATH);
-  await expect(page.getByRole('heading', { name: 'Thành viên', level: 1 })).toBeVisible();
-  return { calls, state, transferHeaders };
-}
-
-test('chuyển quyền: BTC chưa có Admin → nút tắt kèm "Mời một Admin trước rồi chuyển quyền."', async ({ page }) => {
-  await openForTransfer(page, { withAdmin: false });
-  const section = transferSection(page);
-  await expect(section.getByRole('button', { name: 'Chuyển quyền Owner' })).toBeDisabled();
-  await expect(section.getByText('Mời một Admin trước rồi chuyển quyền.')).toBeVisible();
-  await expect(section.getByRole('combobox')).toHaveCount(0);
-});
-
-test('chuyển quyền: gõ sai tên BTC thì không gửi được; đúng tên → xác nhận lại (mã email) → 204, toast, về trang BTC, mất mục chỉ Owner', async ({
-  page,
-}) => {
-  const { calls, transferHeaders } = await openForTransfer(page);
-  const transfers = () => callsTo(calls, 'POST', TRANSFER_PATH);
-  const section = transferSection(page);
-  await expect(section.getByRole('combobox', { name: 'Admin nhận quyền' })).toHaveValue(ADMIN_MEMBER_ID);
-  await section.getByRole('button', { name: 'Chuyển quyền Owner' }).click();
-
-  const dialog = transferDialog(page);
-  await expect(dialog).toContainText(
-    'Trần Bình sẽ là Owner, quản lý tài khoản nhận tiền và Token. Bạn sẽ thành Admin.',
-  );
-  const confirm = dialog.getByRole('button', { name: 'Chuyển quyền', exact: true });
-  const nameInput = dialog.getByRole('textbox', { name: 'Gõ tên BTC để xác nhận' });
-  await expect(confirm).toBeDisabled();
-  await expect(dialog.getByText(`Gõ đúng "${ORG_NAME}" để bật nút Chuyển quyền.`)).toBeVisible();
-
-  // Sai tên (kể cả khác hoa thường): nút vẫn tắt, Enter không gửi.
-  await nameInput.fill('clb cờ vua quận 3');
-  await expect(confirm).toBeDisabled();
-  await nameInput.press('Enter');
-  await nameInput.fill('CLB Cờ Vua');
-  await expect(confirm).toBeDisabled();
-  expect(transfers()).toHaveLength(0);
-
-  // Đúng tên (khoảng trắng đầu/cuối bỏ qua).
-  await nameInput.fill(`  ${ORG_NAME} `);
-  await expect(confirm).toBeEnabled();
-  await confirm.click();
-
-  // Api đòi xác nhận lại: Dialog chuyển quyền đóng, dialog xác nhận mở; mã đúng → tự gửi lại kèm lần xác nhận.
-  await expect(reauthDialog(page)).toBeVisible();
-  await expect(dialog).toBeHidden();
-  await confirmReauth(page);
-  await expect(reauthDialog(page)).toBeHidden();
-
-  await expect(page.getByText('Đã chuyển quyền Owner cho Trần Bình.')).toBeVisible();
-  await page.waitForURL((url) => url.pathname === base);
-  expect(transferHeaders).toEqual([null, 'tok-1']);
-  expect(transfers()).toHaveLength(2);
-
-  // Cache vai đã làm mới (chưa tải lại trang): Sheet "Thêm" không còn mục chỉ Owner.
-  await page.locator('[data-slot="bottom-tab-bar"]').getByRole('button', { name: 'Thêm' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Thêm' });
-  await expect(sheet.getByRole('link', { name: 'Đơn hàng' })).toBeVisible();
-  await expect(sheet.getByRole('link', { name: 'Thành viên' })).toHaveCount(0);
-  await expect(sheet.getByRole('link', { name: 'Tài khoản nhận tiền' })).toHaveCount(0);
-  await page.keyboard.press('Escape');
-
-  // Owner cũ (nay là Admin) mở lại trang Thành viên: empty-state, mục chỉ Owner bị ẩn.
-  await page.goto(MEMBERS_PATH);
-  await expect(page.getByText('Chỉ Owner xem được mục này.')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Chuyển quyền Owner' })).toHaveCount(0);
-});
-
-test('chuyển quyền: Admin đã bị xóa giữa chừng → 404 → toast, làm mới danh sách; không rời trang', async ({ page }) => {
-  let gone = false;
-  const { calls, state } = await openForTransfer(page, {
-    transferReply: () => {
-      gone = true;
-      state.members = state.members.filter((m) => m.id !== ADMIN_MEMBER_ID);
-      return apiError(404, 'NOT_FOUND');
-    },
-  });
-  await transferSection(page).getByRole('button', { name: 'Chuyển quyền Owner' }).click();
-  await transferDialog(page).getByRole('textbox', { name: 'Gõ tên BTC để xác nhận' }).fill(ORG_NAME);
-  await transferDialog(page).getByRole('button', { name: 'Chuyển quyền', exact: true }).click();
-  await confirmReauth(page);
-
-  await expect(page.getByText('Thành viên này không còn là Admin của BTC.')).toBeVisible();
-  expect(gone).toBe(true);
-  await expect(memberRow(page, ADMIN_EMAIL)).toHaveCount(0);
-  await expect(transferSection(page).getByText('Mời một Admin trước rồi chuyển quyền.')).toBeVisible();
-  expect(new URL(page.url()).pathname).toBe(MEMBERS_PATH);
-  expect(callsTo(calls, 'GET', `/orgs/${ORG_ID}/members`).length).toBeGreaterThanOrEqual(2);
-});
-
-test('chuyển quyền: đã chuyển ở tab khác → 403 FORBIDDEN_ROLE → toast, Dialog đóng, không banner lỗi, "Chỉ Owner xem được mục này."', async ({
-  page,
-}) => {
-  await openForTransfer(page, {
-    transferReply: (demote) => {
-      demote();
-      return apiError(403, 'FORBIDDEN_ROLE');
-    },
-  });
-  await transferSection(page).getByRole('button', { name: 'Chuyển quyền Owner' }).click();
-  await transferDialog(page).getByRole('textbox', { name: 'Gõ tên BTC để xác nhận' }).fill(ORG_NAME);
-  await transferDialog(page).getByRole('button', { name: 'Chuyển quyền', exact: true }).click();
-  await confirmReauth(page);
-
-  await expect(page.getByText('Bạn không còn là Owner của BTC này.')).toBeVisible();
-  await expect(transferDialog(page)).toHaveCount(0);
-  await expect(page.getByText('Chưa chuyển quyền được')).toHaveCount(0);
-  await expect(page.getByText('Chỉ Owner xem được mục này.')).toBeVisible();
-});
-
-test('Admin mở trang Thành viên: "Chỉ Owner xem được mục này.", không có mục "Chuyển quyền Owner"', async ({ page }) => {
-  await openAsAdmin(page, []);
-  await page.goto(MEMBERS_PATH);
-  await expect(page.getByText('Chỉ Owner xem được mục này.')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Chuyển quyền Owner' })).toHaveCount(0);
 });

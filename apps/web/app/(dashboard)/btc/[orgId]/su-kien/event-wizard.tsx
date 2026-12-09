@@ -29,7 +29,7 @@ import {
   type EventInfoField,
   type EventInfoValues,
 } from './event-info-form';
-import { useCurrentOrganization } from '@/components/tickee/current-organization';
+import { useEventView } from '@/components/tickee/current-organization';
 import { PublishPanel } from './publish-panel';
 import { WizardPayoutAccount } from './[eventId]/event-payout-account';
 import { PurchaseFormEditor, PurchaseFormReview } from './purchase-form-editor';
@@ -86,7 +86,6 @@ export function EventWizard({
   const router = useRouter();
   const goToLogin = useGoToLogin();
   const queryClient = useQueryClient();
-  const organization = useCurrentOrganization();
   const [ownStep, setOwnStep] = useState(() => Math.min(Math.max(initialStep, 0), event ? LAST_STEP : 0));
   const step = controlledStep ?? ownStep;
   const setStep = onStepChange ?? setOwnStep;
@@ -96,6 +95,8 @@ export function EventWizard({
   const [leaving, setLeaving] = useState(false);
   const eventId = event?.id;
   const freeze = event ? eventFreezeOf(event) : null;
+  // Cùng nguồn với tab Cài đặt: khối `payout` của `eventViewOf` (chỉ Owner). Bước này chỉ có khi Sự kiện đã tạo.
+  const canManagePayout = useEventView(eventId ?? '')?.view.blocks.payout ?? false;
   const image = useEventImage({
     orgId,
     initialKey: event?.imageKey ?? null,
@@ -198,7 +199,13 @@ export function EventWizard({
         <div className="flex min-w-0 flex-col gap-section">
           <PurchaseFormReview orgId={orgId} eventId={event.id} />
           {/* Chọn nơi nhận tiền ngay trước khi mở bán (Sự kiện đã khóa thì đổi ở tab Cài đặt). */}
-          {freeze ? null : <WizardPayoutAccount orgId={orgId} event={event} role={organization.role} />}
+          {freeze ? null : (
+            <WizardPayoutAccount
+              orgId={orgId}
+              event={event}
+              canManage={canManagePayout}
+            />
+          )}
           <PublishPanel
             orgId={orgId}
             event={event}

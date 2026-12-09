@@ -1,4 +1,4 @@
-import type { EventSaleReason, EventSaleStatus, EventStatus, EventSummary } from '@tickee/contracts';
+import type { EventMembership, EventSaleReason, EventSaleStatus, EventStatus, EventSummary } from '@tickee/contracts';
 
 import type { StatusTone } from '@/components/tickee/tone';
 
@@ -13,6 +13,15 @@ export const EVENT_STATUS_BADGE: Readonly<Record<EventStatus, Badge>> = {
 };
 
 const ENDED_BADGE: Badge = { label: 'Đã kết thúc', tone: 'neutral' };
+
+/**
+ * Badge của một Sự kiện được giao (Story 10.4), từ memberships: "Đã kết thúc" khi Sự kiện đã đăng mà api báo `ended`
+ * (đồng hồ api, không tính ở máy khách), còn lại theo status.
+ */
+export const assignedEventBadge = (event: Pick<EventMembership, 'status' | 'ended'>): Badge =>
+  (event.status === 'published' || event.status === 'hidden') && event.ended
+    ? ENDED_BADGE
+    : EVENT_STATUS_BADGE[event.status];
 
 /**
  * Toast khi trạng thái Sự kiện ở server khác thứ đang hiện (409: người khác vừa Ẩn, Kết thúc, Hủy…) và trang vừa tải

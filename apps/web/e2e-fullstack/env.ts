@@ -38,6 +38,17 @@ export const ORGANIZER_EMAIL = 'btc.demo@tickee.local';
 /** Mật khẩu demo của `db:seed` (`DEV_SEED_PASSWORD` ở `apps/api/test/dev-seed/seed.ts`); chỉ có nghĩa với DB `tickee_e2e`. */
 export const ORGANIZER_PASSWORD = 'Demo@12345';
 
+/**
+ * Hai tài khoản có sẵn của stack cho ca chuyển quyền Owner (Story 10.5-a), mỗi project Playwright một cặp: stack chạy
+ * `db:seed --email` cho từng email (`TRANSFER_SEED_EMAILS` ở `apps/api/test/e2e-stack/main.ts`), nên mỗi tài khoản là
+ * Owner của một BTC demo riêng và đăng nhập bằng `ORGANIZER_PASSWORD`. Ca đó đổi Owner của BTC nên không dùng BTC demo
+ * chung của các ca khác.
+ */
+export const transferAccounts = (project: string): { a: string; b: string } => ({
+  a: `e2e-chuyen-quyen-a-${project}@tickee.local`,
+  b: `e2e-chuyen-quyen-b-${project}@tickee.local`,
+});
+
 /** Sự kiện có phí mà `global-setup.ts` tạo và mở bán qua API thật; chuyển sang worker bằng biến môi trường. */
 export type TestEvent = { slug: string; name: string; tierName: string };
 

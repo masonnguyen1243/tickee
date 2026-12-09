@@ -25,6 +25,9 @@ describe('dependency-cruiser (AD-10, AD-25)', () => {
     const { status, output } = cruise(fixtureRoot);
     expect(status).not.toBe(0);
     expect(output).toContain('module-direction-identity');
+    // Story 10.1: `event-access` chỉ được gọi `event` và `identity`; `checkin → event-access` được phép.
+    expect(output).toMatch(/module-direction-event-access: src\/modules\/event-access\/index\.ts.*organizer\/index\.ts/);
+    expect(output).not.toContain('src/modules/checkin/index.ts');
     expect(output).toMatch(/module-public-api-only.*event\/index\.ts.*organizer\/internal\.ts/);
     expect(output).toContain('module-not-to-flows');
     expect(output).toMatch(/platform-not-to-domain: src\/platform\/x\.ts/);

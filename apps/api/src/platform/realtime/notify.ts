@@ -1,4 +1,4 @@
-import { RealtimeSignal, type OrganizationRealtimeTopic, type RealtimeTopic } from '@tickee/contracts';
+import { RealtimeSignal, RealtimeTopic, type OrganizationRealtimeTopic } from '@tickee/contracts';
 import { sql } from 'drizzle-orm';
 import type { Tx } from '../db/index.js';
 
@@ -32,10 +32,30 @@ export const realtime = {
   /**
    * Tín hiệu cấp BTC (`ORGANIZATION_REALTIME_TOPICS`, vd. `org_status_changed` của Story 4.2) trong `tx`, như `notify`:
    * payload `{type, id: organizationId, organizationId}`, không có `eventId`, nên bộ lọc của stream một Sự kiện không
-   * khớp. Chỉ nhận topic cấp BTC (kiểu `OrganizationRealtimeTopic`).
+   * khớp. Chỉ nhận topic cấp BTC không gắn Sự kiện; `org_review_items_changed` bị loại ở kiểu, phải phát qua
+   * `notifyReviewItems` (mang Sự kiện của mục).
    */
-  async notifyOrganization(tx: Tx, topic: OrganizationRealtimeTopic, organizationId: string): Promise<void> {
+  async notifyOrganization(
+    tx: Tx,
+    topic: Exclude<OrganizationRealtimeTopic, typeof RealtimeTopic.ORG_REVIEW_ITEMS_CHANGED>,
+    organizationId: string,
+  ): Promise<void> {
     const payload = RealtimeSignal.parse({ type: topic, id: organizationId, organizationId });
+    await tx.execute(sql`SELECT pg_notify(${REALTIME_CHANNEL}, ${JSON.stringify(payload)})`);
+  },
+
+  /**
+   * `org_review_items_changed` của BTC `organizationId` trong `tx` (AD-17, Story 10.4). `eventId`: Sự kiện của Đơn gắn với
+   * mục vừa đổi; stream chỉ đẩy cho Owner và thành viên có `review_queue.handle` ở đúng Sự kiện đó. `null` (mục không gắn
+   * Đơn): payload không có `eventId`, chỉ Owner nhận.
+   */
+  async notifyReviewItems(tx: Tx, organizationId: string, eventId: string | null): Promise<void> {
+    const payload = RealtimeSignal.parse({
+      type: RealtimeTopic.ORG_REVIEW_ITEMS_CHANGED,
+      id: organizationId,
+      organizationId,
+      ...(eventId ? { eventId } : {}),
+    });
     await tx.execute(sql`SELECT pg_notify(${REALTIME_CHANNEL}, ${JSON.stringify(payload)})`);
   },
 };
