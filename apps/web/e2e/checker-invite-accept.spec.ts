@@ -239,7 +239,7 @@ test('đã bị thu hồi (accept 403 EVENT_ACCESS_REVOKED): "Bạn không còn 
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 });
 
-test('đã là thành viên, thiếu quyền Soát vé (accept 200 canScan: false): "Bạn đã là thành viên của Sự kiện này." / "Nhờ Owner cấp thêm quyền Soát vé.", không vào Màn quét, không nút; token vẫn giữ: tải lại về xem trước (không phải "Link mời đã hết hạn."), Owner cấp quyền rồi thì nhận được; 320px không cuộn ngang', async ({
+test('đã là thành viên, thiếu quyền Soát vé (accept 200 canScan: false): "Bạn đã là thành viên của Sự kiện này." / "Nhờ BTC cấp thêm quyền Soát vé.", không vào Màn quét, không nút; token vẫn giữ: tải lại về xem trước (không phải "Link mời đã hết hạn."), Owner cấp quyền rồi thì nhận được; 320px không cuộn ngang', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 667 });
@@ -254,7 +254,7 @@ test('đã là thành viên, thiếu quyền Soát vé (accept 200 canScan: fals
   await page.goto(INVITE_URL);
   await inviteButton(page).click();
   await expect(page.getByRole('heading', { name: 'Bạn đã là thành viên của Sự kiện này.', exact: true })).toBeVisible();
-  await expect(page.getByText('Nhờ Owner cấp thêm quyền Soát vé.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Nhờ BTC cấp thêm quyền Soát vé.', { exact: true })).toBeVisible();
   await expect(inviteButton(page)).toHaveCount(0);
   expect(new URL(page.url()).pathname).toBe(INVITE_PATH);
   expect(callsTo(calls, `/checkin/events/${EVENT_ID}`)).toHaveLength(0);

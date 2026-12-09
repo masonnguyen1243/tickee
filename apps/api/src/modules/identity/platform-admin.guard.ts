@@ -16,7 +16,7 @@ import type { RequestWithSession } from './session.guard.js';
 type PlatformAdminRequest = RequestWithSession & RequestWithPlatformAdmin & { route?: { path?: unknown } };
 
 /**
- * Guard toàn cục số 3 của `identity` (sau `SessionGuard`, `ConsentGuard`), chỉ chạy ở route
+ * Guard toàn cục số 4 của `identity` (sau `SessionGuard`, `MemberAccountGuard`, `ConsentGuard`), chỉ chạy ở route
  * `@RequirePlatformAdmin()` (khu `/v1/admin/*`, AD-26). Đọc **mới từ DB** `users.platform_admin` ở mỗi request (không
  * qua session của Better Auth), nên thu cờ có hiệu lực ngay ở request kế tiếp. Không cờ → 403 `FORBIDDEN_ROLE`. Qua thì
  * gắn `req.platformAdminContext`. Route `@RequirePlatformAdmin()` có mẫu đường dẫn ngoài

@@ -8,6 +8,7 @@ import {
   SheetRevokedEmailWorker,
   type SheetsRevokedEmailSettings,
 } from './sheet-revoked-email-jobs.js';
+import { SheetOwnerOnlyWorker } from './sheet-owner-only-jobs.js';
 import { SheetSyncWorker } from './sheet-sync-jobs.js';
 
 /** Cấu hình `integration` ở vai worker: nhóm Google Sheets và origin web (link "Kết nối lại" trong email, Story 6.6). */
@@ -21,7 +22,8 @@ export interface IntegrationJobsOptions {
 
 /**
  * Job nền của `integration` cho vai `worker`: lần đẩy đầu lên Google Sheets (Story 6.4), đánh dấu dòng bẩn
- * (`sheet_row_changed`) và flush (Story 6.5), email mất quyền cho Owner (Story 6.6). Cần `DbModule`, `JobsModule`
+ * (`sheet_row_changed`) và flush (Story 6.5), email mất quyền cho Owner (Story 6.6), job một lần thu hồi kết nối do người
+ * không phải Owner cấp (Story 11.1). Cần `DbModule`, `JobsModule`
  * và `EmailModule` (toàn cục) ở gốc DI.
  */
 @Module({})
@@ -42,6 +44,7 @@ export class IntegrationJobsModule {
         SheetSyncWorker,
         SheetFlushWorker,
         SheetRevokedEmailWorker,
+        SheetOwnerOnlyWorker,
       ],
     };
   }

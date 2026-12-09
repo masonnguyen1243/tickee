@@ -178,8 +178,7 @@ function tokenAlertNotices(
 
 /**
  * Thông báo mất quyền Google Sheets (Story 6.6): mỗi kết nối `auth_revoked` → một `SHEETS_AUTH_REVOKED` (warning, không
- * chặn bán, đóng được; quyền theo danh mục thông báo: `event.edit`, tức Owner và thành viên có quyền Sửa Sự kiện ở Sự kiện
- * đó), `data = { eventId, eventName }` (hành động "Kết
+ * chặn bán, đóng được; quyền theo danh mục thông báo: `sheets.manage`, tức chỉ Owner — Story 11.1), `data = { eventId, eventName }` (hành động "Kết
  * nối lại" tới tab Cài đặt của Sự kiện), `version` = lúc mất quyền: mỗi banner một khóa đóng, mất quyền lần mới thì hiện
  * lại. Thứ tự theo lúc mất quyền. Sự kiện không còn (hay của BTC khác) → bỏ qua.
  */

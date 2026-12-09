@@ -10,8 +10,7 @@ export interface SheetsAuthRevokedEmailInput {
 }
 
 /**
- * Email báo Tickee mất quyền ghi Google Sheet của một Sự kiện (Story 6.6, FR-32), gửi Owner của BTC và Thành viên Sự kiện có quyền
- * Sửa Sự kiện ở Sự kiện đó (Story 10.5; câu cuối email đúng cho cả hai, Owner có sẵn mọi quyền): tên Sự kiện,
+ * Email báo Tickee mất quyền ghi Google Sheet của một Sự kiện (Story 6.6, FR-32), chỉ gửi Owner của BTC (Story 11.1, `sheets.manage`): tên Sự kiện,
  * lý do, câu "thay đổi được giữ lại" và link "Kết nối lại" tới tab Cài đặt của Sự kiện. Không bao giờ có token, link
  * Sheet hay email/SĐT người mua. Tên Sự kiện được escape trong HTML.
  */
@@ -19,7 +18,7 @@ export function buildSheetsAuthRevokedEmail(input: SheetsAuthRevokedEmailInput):
   const summary = (event: string) => `Tickee không còn ghi được lên Google Sheet của Sự kiện ${event}.`;
   const reason = `Lý do: ${input.reason}`;
   const action = 'Mở tab Cài đặt của Sự kiện và bấm "Kết nối lại" để Tickee ghi tiếp lên Sheet.';
-  const footer = (event: string) => `Bạn nhận email này vì có quyền Sửa Sự kiện ở ${event}.`;
+  const footer = (event: string) => `Bạn nhận email này vì là Owner của BTC tổ chức ${event}.`;
   const settings = escapeHtml(input.settingsUrl);
   const p = (html: string) => `      <p style="margin:0 0 16px;font-size:15px;line-height:1.5">${html}</p>`;
   return {

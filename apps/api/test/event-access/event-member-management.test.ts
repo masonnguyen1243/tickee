@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { ErrorResponse, EventMemberList, JobQueue, MembershipList, Permission } from '@tickee/contracts';
+import { ErrorResponse, EventMemberList, JobQueue, MembershipList, Permission, type EventPermission } from '@tickee/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness, newEmail, signUp, signUpPhoneOnly, type Harness } from '../identity/harness.js';
 import { createOrg } from '../organizer/org-fixtures.js';
@@ -274,6 +274,14 @@ describe('lời mời đang chờ của thành viên khi Owner sửa quyền ho�
     const res = await h.http.post('/v1/event-invitations/preview').send({ token });
     return res.status === 200 ? 200 : `${res.status} ${errorOf(res.body).code}`;
   };
+  /**
+   * Lời mời gửi theo email (Story 10.2, còn tới Story 11.5): người nhận là tài khoản Tickee có email. Dòng của họ không
+   * cho quyền gì (Story 11.1, Quyết định 1), nhưng lệnh sửa quyền/thu hồi của Owner vẫn đi qua dòng đó.
+   */
+  const tickeeEventMember = async (eventId: string, permissions: readonly EventPermission[]) => {
+    const user = await signUp(h);
+    return { ...user, memberId: await addEventMember(h, { eventId, userId: user.userId, permissions }) };
+  };
   const REVOKED_AUDITS = () => [
     { action: 'event_member.invited', actor_user_id: owner.userId },
     { action: 'event_invitation.revoked', actor_user_id: owner.userId },
@@ -281,7 +289,7 @@ describe('lời mời đang chờ của thành viên khi Owner sửa quyền ho�
 
   it('thu hẹp quyền → lời mời đang chờ của email người đó ở Sự kiện bị thu hồi (audit, link 404); sửa không đổi gì thì giữ; email khác và Sự kiện khác không bị đụng', async () => {
     const event = await createEvent();
-    const member = await signUpEventMember(h, event, MANAGER);
+    const member = await tickeeEventMember(event, MANAGER);
     const mine = await inviteWithToken(h, { orgId, eventId: event, owner, email: member.email, permissions: MANAGER });
     const others = await inviteWithToken(h, { orgId, eventId: event, owner, email: newEmail(), permissions: MANAGER });
     const elsewhere = await inviteWithToken(h, { orgId, eventId: siblingId, owner, email: member.email, permissions: MANAGER });
@@ -307,7 +315,7 @@ describe('lời mời đang chờ của thành viên khi Owner sửa quyền ho�
 
   it('thu hồi thành viên → lời mời đang chờ của email người đó bị thu hồi, khôi phục xong link vẫn 404; thu hồi lặp không đụng lời mời mới; email khác và Sự kiện khác không bị đụng', async () => {
     const event = await createEvent();
-    const member = await signUpEventMember(h, event, [Permission.ORDERS_VIEW]);
+    const member = await tickeeEventMember(event, [Permission.ORDERS_VIEW]);
     const mine = await inviteWithToken(h, { orgId, eventId: event, owner, email: member.email, permissions: MANAGER });
     const others = await inviteWithToken(h, { orgId, eventId: event, owner, email: newEmail(), permissions: MANAGER });
     const elsewhere = await inviteWithToken(h, { orgId, eventId: siblingId, owner, email: member.email, permissions: MANAGER });
@@ -327,7 +335,7 @@ describe('lời mời đang chờ của thành viên khi Owner sửa quyền ho�
     const fresh = await inviteWithToken(h, { orgId, eventId: event, owner, email: member.email, permissions: MANAGER });
     await act(member.memberId, 'revoke', event).expect(204);
     expect((await invitationState(fresh.invitation.id)).revoked_at).toBeInstanceOf(Date);
-    const repeat = await signUpEventMember(h, event, MANAGER);
+    const repeat = await tickeeEventMember(event, MANAGER);
     await act(repeat.memberId, 'revoke', event).expect(204);
     // Lời mời còn chờ của người đã `revoked` (chèn thẳng DB: API chặn mời người đang bị thu hồi).
     const { rows } = await h.db.pool.query<{ id: string }>(

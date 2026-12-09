@@ -2,7 +2,7 @@ import { Controller, Get, Header, Inject, Param, Req, Res } from '@nestjs/common
 import { Permission, RealtimeTopic, type EventOverview } from '@tickee/contracts';
 import type { Request, Response } from 'express';
 import { Access, inEventScope, RequirePermission, type AccessContext } from '../../platform/access/index.js';
-import { RealtimeHub } from '../../platform/realtime/index.js';
+import { RealtimeHub, streamSubscriberOf } from '../../platform/realtime/index.js';
 import { EventOverviewService } from './event-overview.service.js';
 
 /** Topic theo Sự kiện mà Tổng quan tải lại: Đơn (Story 3.11) và check-in (Story 6.2). */
@@ -54,6 +54,7 @@ export class EventOverviewController {
         ((EVENT_TOPICS.has(signal.type) && signal.eventId === event) ||
           (signal.type === RealtimeTopic.ORG_REVIEW_ITEMS_CHANGED &&
             inEventScope(ctx, Permission.REVIEW_QUEUE_HANDLE, signal.eventId))),
+      streamSubscriberOf(req, { userId: ctx.userId, organizationId: organization, eventId: event }),
     );
   }
 

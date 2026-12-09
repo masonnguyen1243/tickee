@@ -7,6 +7,7 @@ import type { PgBoss } from 'pg-boss';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { GoogleSheetsClient, type CellBlock } from '../../src/modules/integration/google-client.js';
 import { IntegrationJobsModule } from '../../src/modules/integration/index.js';
+import { REVOKE_NON_OWNER_SHEET_GRANTS_KEY } from '../../src/modules/integration/sheet-owner-only-jobs.js';
 import { GOOGLE_SHEETS_CLIENT } from '../../src/modules/integration/integration.config.js';
 import { SHEET_FLUSH_WINDOW_SECONDS } from '../../src/modules/integration/sheet-flush-queue.js';
 import { sheetOrderRow } from '../../src/modules/integration/sheet-rows.js';
@@ -193,6 +194,16 @@ async function atSlotStart(afterMs = 100): Promise<void> {
   const windowMs = W * 1_000;
   await sleep(windowMs - (Date.now() % windowMs) + afterMs);
 }
+
+describe('job một lần Story 11.1', () => {
+  it('worker khởi động thì có job integration.revoke-non-owner-sheet-grants với singletonKey cố định', async () => {
+    const { rows } = await h.db.pool.query<{ state: string }>(
+      'SELECT state FROM pgboss.job WHERE name = $1 AND singleton_key = $2',
+      [JobQueue.INTEGRATION_REVOKE_NON_OWNER_SHEET_GRANTS, REVOKE_NON_OWNER_SHEET_GRANTS_KEY],
+    );
+    expect(rows.length).toBeGreaterThan(0);
+  });
+});
 
 describe('worker thật: flush theo debounce', () => {
   it('cấu hình queue: flush policy singleton, retry như lần đẩy đầu, có dead-letter; sheet_row_changed có dead-letter', async () => {

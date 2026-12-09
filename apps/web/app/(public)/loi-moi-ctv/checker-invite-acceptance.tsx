@@ -28,7 +28,7 @@ const INVALID_DESCRIPTION = 'Liên hệ BTC để nhận link mới.';
 const REVOKED_TITLE = 'Bạn không còn quyền ở Sự kiện này.';
 /** Đã là Thành viên Sự kiện nhưng không có quyền Soát vé (`canScan: false`, Story 10.3): link không cấp thêm quyền. */
 const MEMBER_WITHOUT_SCAN_TITLE = 'Bạn đã là thành viên của Sự kiện này.';
-const MEMBER_WITHOUT_SCAN_DESCRIPTION = 'Nhờ Owner cấp thêm quyền Soát vé.';
+const MEMBER_WITHOUT_SCAN_DESCRIPTION = 'Nhờ BTC cấp thêm quyền Soát vé.';
 
 /** `returnTo` luôn là `/loi-moi-ctv`, không bao giờ kèm token. */
 const LOGIN_TO_ACCEPT = withReturnTo(LOGIN_PATH, CHECKER_INVITE_PATH);
@@ -115,7 +115,7 @@ export function CheckerInviteAcceptance() {
   const accept = useMutation({
     mutationFn: acceptCheckerInvite,
     onSuccess: ({ eventId, canScan }) => {
-      // Thiếu quyền Soát vé: ở lại trang, hiện màn "Nhờ Owner…" (Màn quét sẽ trả 403). Token vẫn giữ: link không hỏng,
+      // Thiếu quyền Soát vé: ở lại trang, hiện màn "Nhờ BTC…" (Màn quét sẽ trả 403). Token vẫn giữ: link không hỏng,
       // tải lại thì thấy lại xem trước và nhận được ngay khi Owner cấp quyền.
       if (!canScan) return;
       forgetCheckerInviteToken();

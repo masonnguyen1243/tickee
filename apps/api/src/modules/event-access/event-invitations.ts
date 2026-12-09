@@ -14,7 +14,7 @@ import { audit } from '../../platform/audit/index.js';
 import type { DbExecutor, Tx } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
 import { userContacts } from '../identity/index.js';
-import { eventMemberRevoked, memberStatusOf } from './event-members.js';
+import { eventMemberRevoked, memberRowOf } from './event-members.js';
 import { enqueueEventInvitation, resubmitEventInvitation } from './invitation-jobs.js';
 import { hashCheckerInviteToken } from './invite-token.js';
 import { eventInvitations } from './schema.js';
@@ -108,7 +108,7 @@ export async function createEventInvitation(
   input: CreateEventInvitationInput,
 ): Promise<EventInvitation> {
   if (input.inviteeUserId) {
-    const member = await memberStatusOf(tx, ctx, input.eventId, input.inviteeUserId);
+    const member = await memberRowOf(tx, ctx, input.eventId, input.inviteeUserId);
     if (member?.status === 'revoked') throw eventMemberRevoked();
   }
 

@@ -7,12 +7,14 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { ReauthDialog } from '@/components/tickee/reauth-dialog';
 import { hasErrorCode } from '@/lib/auth/api';
-import { CONSENT_PATH, withReturnTo } from '@/lib/auth/return-to';
+import { ACCOUNT_DISABLED_LOGIN_PATH, CONSENT_PATH, LOGIN_PATH, withReturnTo } from '@/lib/auth/return-to';
 import { shouldRetryQuery } from '@/lib/api/retry';
 
-function makeQueryClient(onConsentRequired: () => void): QueryClient {
+function makeQueryClient(onConsentRequired: () => void, onAccountDisabled: () => void): QueryClient {
   const handle = (error: unknown) => {
     if (hasErrorCode(error, ErrorCode.CONSENT_REQUIRED)) onConsentRequired();
+    // Tài khoản Thành viên bị BTC khóa giữa phiên (Story 11.1): api đã xóa phiên; bỏ cache, về đăng nhập.
+    if (hasErrorCode(error, ErrorCode.ACCOUNT_DISABLED)) onAccountDisabled();
   };
   return new QueryClient({
     // Tài khoản chưa đồng ý NĐ 13 gọi API nào (ngoài me/consent/sign-out) cũng nhận CONSENT_REQUIRED → màn đồng ý.
@@ -42,13 +44,23 @@ export function Providers({ children }: { children: ReactNode }) {
     document.documentElement.dataset.hydrated = '';
   }, []);
 
-  const [queryClient] = useState(() =>
-    makeQueryClient(() => {
-      if (window.location.pathname === CONSENT_PATH) return;
-      // `replace`: Back từ màn đồng ý không quay lại trang vừa báo CONSENT_REQUIRED (tránh vòng lặp).
-      routerRef.current.replace(withReturnTo(CONSENT_PATH, currentLocation()));
-    }),
-  );
+  const clientRef = useRef<QueryClient | null>(null);
+  const [queryClient] = useState(() => {
+    const client = makeQueryClient(
+      () => {
+        if (window.location.pathname === CONSENT_PATH) return;
+        // `replace`: Back từ màn đồng ý không quay lại trang vừa báo CONSENT_REQUIRED (tránh vòng lặp).
+        routerRef.current.replace(withReturnTo(CONSENT_PATH, currentLocation()));
+      },
+      () => {
+        clientRef.current?.clear();
+        if (window.location.pathname === LOGIN_PATH) return;
+        routerRef.current.replace(ACCOUNT_DISABLED_LOGIN_PATH);
+      },
+    );
+    clientRef.current = client;
+    return client;
+  });
 
   return (
     <QueryClientProvider client={queryClient}>

@@ -16,7 +16,7 @@ import { createHarness, newEmail, newPhone, sessionCookie, signUp, signUpPhoneOn
  * này không chặn các file test khác chạy song song (cùng một DB, cùng IP loopback).
  */
 
-const GENERIC_MESSAGE = 'Số điện thoại, email hoặc mật khẩu chưa đúng.';
+const GENERIC_MESSAGE = 'SĐT, email, tên đăng nhập hoặc mật khẩu chưa đúng.';
 let h: Harness;
 
 beforeAll(async () => {
@@ -187,7 +187,10 @@ describe('khóa', () => {
     for (let i = 0; i < 5; i++) await signInReq(user.email, 'Sai-mat-khau1', ip);
     await signInReq(user.email, TEST_PASSWORD, ip).expect(429);
     const hmac = h.app.get(SignInRateLimiter).identifierHmac(`email:${user.email}`);
+    // Story 11.1: cùng lúc khóa theo tài khoản (`user:<id>`); thời gian trôi cho cả hai khóa.
+    const userHmac = h.app.get(SignInRateLimiter).identifierHmac(`user:${user.userId}`);
     await ageSignIn('identifier_hmac', hmac, 16);
+    await ageSignIn('identifier_hmac', userHmac, 16);
     await signInReq(user.email, TEST_PASSWORD, ip).expect(200);
   });
 
@@ -196,18 +199,24 @@ describe('khóa', () => {
     const ip = uniqueIp();
     for (let i = 0; i < 4; i++) await signInReq(user.email, 'Sai-mat-khau1', ip).expect(401);
     const hmac = h.app.get(SignInRateLimiter).identifierHmac(`email:${user.email}`);
-    await ageSignIn('identifier_hmac', hmac, 14);
+    // Story 11.1: lượt sai cũng đếm vào khóa theo tài khoản (`user:<id>`); thời gian trôi cho cả hai.
+    const userHmac = h.app.get(SignInRateLimiter).identifierHmac(`user:${user.userId}`);
+    const age = async (minutes: number) => {
+      await ageSignIn('identifier_hmac', hmac, minutes);
+      await ageSignIn('identifier_hmac', userHmac, minutes);
+    };
+    await age(14);
     const fifth = await signInReq(user.email, 'Sai-mat-khau1', ip);
     expect(errorOf(fifth.body).code).toBe('SIGN_IN_LOCKED');
     expect(SignInLockedDetails.parse(errorOf(fifth.body).details).retryAfterSeconds).toBeGreaterThan(15 * 60 - 10);
     // 10 phút sau lượt thứ 5: còn khóa khoảng 5 phút.
-    await ageSignIn('identifier_hmac', hmac, 10);
+    await age(10);
     const still = await signInReq(user.email, TEST_PASSWORD, ip);
     expect(still.status).toBe(429);
     const left = SignInLockedDetails.parse(errorOf(still.body).details).retryAfterSeconds;
     expect(left).toBeGreaterThan(4 * 60);
     expect(left).toBeLessThanOrEqual(5 * 60 + 5);
-    await ageSignIn('identifier_hmac', hmac, 6);
+    await age(6);
     await signInReq(user.email, TEST_PASSWORD, ip).expect(200);
   });
 

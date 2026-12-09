@@ -1,4 +1,11 @@
-import { ErrorCode, PASSWORD_MAX, PASSWORD_MIN, type EmailInUseDetails } from '@tickee/contracts';
+import {
+  ErrorCode,
+  PASSWORD_MAX,
+  PASSWORD_MIN,
+  type AccountKind,
+  type EmailInUseDetails,
+  type SignInIdentifier,
+} from '@tickee/contracts';
 import { hashPassword as defaultHashPassword } from 'better-auth/crypto';
 import { and, eq, ne, sql } from 'drizzle-orm';
 import { uniqueViolation, type DbExecutor, type Tx } from '../../platform/db/index.js';
@@ -134,7 +141,16 @@ export async function createAccount(tx: Tx, auth: Auth, input: CreateAccountInpu
   if (reuseId) {
     await tx
       .update(users)
-      .set({ name: input.name, phone: input.phone, consentedAt, updatedAt: sql`now()` })
+      // Dòng người mua thành tài khoản đăng nhập: `buyer_record` → `owner_account` (lần đổi `kind` duy nhất trigger
+      // `users_kind_guard` cho phép).
+      .set({
+        name: input.name,
+        phone: input.phone,
+        consentedAt,
+        consentBasis: input.consented ? 'self' : null,
+        kind: 'owner_account',
+        updatedAt: sql`now()`,
+      })
       .where(eq(users.id, reuseId));
     userId = reuseId;
   } else {
@@ -159,7 +175,15 @@ async function insertUser(
   const [created] = await tx
     .insert(users)
     // `email_verified` đặt `true` như dòng người mua: đăng nhập bằng mật khẩu không đòi xác minh email.
-    .values({ name: input.name, email, phone: input.phone, emailVerified: true, consentedAt })
+    .values({
+      name: input.name,
+      email,
+      phone: input.phone,
+      emailVerified: true,
+      consentedAt,
+      consentBasis: consentedAt ? 'self' : null,
+      kind: 'owner_account',
+    })
     // Chỉ nuốt xung đột email (đã kiểm dưới khóa nên hiếm); xung đột khác (vd. `users.phone`) vẫn là lỗi unique để lớp trên dịch.
     .onConflictDoNothing({ target: users.email })
     .returning({ id: users.id });
@@ -237,8 +261,15 @@ export async function sealNewAccount(tx: Tx, userId: string): Promise<void> {
     .where(and(eq(accounts.userId, userId), eq(accounts.providerId, CREDENTIAL_PROVIDER)));
 }
 
-/** Ghi hash vào dòng `accounts` `credential` của user; tạo dòng nếu chưa có. */
+/**
+ * Ghi hash vào dòng `accounts` `credential` của user; tạo dòng nếu chưa có. Dòng người mua (`buyer_record`) có mật khẩu
+ * thì thành tài khoản đăng nhập (`owner_account`, Story 11.1; trigger `users_kind_guard` chỉ cho đúng chiều này).
+ */
 async function upsertCredential(tx: Tx, userId: string, passwordHash: string): Promise<void> {
+  await tx
+    .update(users)
+    .set({ kind: 'owner_account' })
+    .where(and(eq(users.id, userId), eq(users.kind, 'buyer_record')));
   await tx
     .insert(accounts)
     .values({ userId, accountId: userId, providerId: CREDENTIAL_PROVIDER, password: passwordHash })
@@ -302,18 +333,50 @@ export async function verifyPassword(db: DbExecutor, auth: Auth, userId: string,
   return ctx.password.verify({ hash: row.password, password });
 }
 
+/** Tài khoản tra được từ một `identifier` đăng nhập, kèm loại và trạng thái để `signInWithPassword` quyết định. */
+export interface SignInAccount {
+  userId: string;
+  /** `email` đang lưu (có thể là địa chỉ nội bộ) cho `signInEmail`; không ra khỏi `identity`. */
+  email: string;
+  kind: AccountKind;
+  disabled: boolean;
+  deleted: boolean;
+}
+
 /**
- * Tài khoản khớp `identifier` đã chuẩn hóa (`parseSignInIdentifier`). Địa chỉ thuộc miền nội bộ không bao giờ khớp.
- * Trả thêm `email` đang lưu (có thể là địa chỉ nội bộ) cho `signInEmail`; giá trị này không ra khỏi `identity`.
+ * Tài khoản khớp `identifier` đã chuẩn hóa (`parseSignInIdentifier`): theo email, số điện thoại hoặc tên đăng nhập. Địa
+ * chỉ thuộc miền nội bộ không bao giờ khớp (từ chối trước khi tra). Trả cả loại tài khoản và trạng thái khóa/xóa: bên
+ * gọi từ chối `member_account` ở nhánh email/SĐT, loại khác ở nhánh tên đăng nhập, và tài khoản đã khóa hay đã xóa trước
+ * khi so mật khẩu.
  */
 export async function findAccountByIdentifier(
   db: DbExecutor,
-  identifier: { kind: 'email' | 'phone'; value: string },
-): Promise<{ userId: string; email: string } | null> {
+  identifier: SignInIdentifier,
+): Promise<SignInAccount | null> {
   if (identifier.kind === 'email' && isInternalEmail(identifier.value)) return null;
+  const match =
+    identifier.kind === 'email'
+      ? eq(users.email, identifier.value)
+      : identifier.kind === 'phone'
+        ? eq(users.phone, identifier.value)
+        : eq(users.username, identifier.value);
   const [row] = await db
-    .select({ id: users.id, email: users.email })
+    .select({
+      id: users.id,
+      email: users.email,
+      kind: users.kind,
+      disabledAt: users.disabledAt,
+      deletedAt: users.deletedAt,
+    })
     .from(users)
-    .where(identifier.kind === 'email' ? eq(users.email, identifier.value) : eq(users.phone, identifier.value));
-  return row ? { userId: row.id, email: row.email } : null;
+    .where(match);
+  return row
+    ? {
+        userId: row.id,
+        email: row.email,
+        kind: row.kind,
+        disabled: row.disabledAt !== null,
+        deleted: row.deletedAt !== null,
+      }
+    : null;
 }

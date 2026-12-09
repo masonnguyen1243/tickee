@@ -170,10 +170,8 @@ describe('GET /v1/orgs/:orgId/dashboard', () => {
     expect((await dashboardOf(org, 7)).days).toBe(7);
     const member = await signUpOrgMember(h, org.orgId, org.owner);
     const forbidden = await h.http.get(`/v1/orgs/${org.orgId}/dashboard`).set('cookie', member.cookie).expect(403);
-    expect(ErrorResponse.parse(forbidden.body).error).toMatchObject({
-      code: 'FORBIDDEN_ROLE',
-      details: { permission: 'org_reports.view' },
-    });
+    // Story 11.1: Tài khoản Thành viên bị `MemberAccountGuard` chặn trước (route ngoài danh sách, không kèm `details`).
+    expect(ErrorResponse.parse(forbidden.body).error.code).toBe('FORBIDDEN_ROLE');
     const outsider = await signUp(h);
     const denied = await h.http.get(`/v1/orgs/${org.orgId}/dashboard`).set('cookie', outsider.cookie).expect(403);
     expect(ErrorResponse.parse(denied.body).error.code).toBe('NOT_A_MEMBER');

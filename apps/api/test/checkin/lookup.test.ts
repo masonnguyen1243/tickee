@@ -4,7 +4,6 @@ import {
   CHECKIN_LOOKUP_RATE_LIMITS,
   CheckinLookupRateLimitedDetails,
   CheckinLookupResult,
-  CreatedCheckerInvite,
   ErrorResponse,
   IDEMPOTENCY_KEY_HEADER,
   JobQueue,
@@ -39,7 +38,7 @@ import {
   type SaleEvent,
   type User,
 } from '../ordering/order-fixtures.js';
-import { addEventMember, MANAGER, revokeEventMember, signUpEventMember } from '../support/event-members.js';
+import { addEventMember, MANAGER, revokeEventMember, SCANNER, signUpEventMember, signUpMember } from '../support/event-members.js';
 
 /*
  * Story 5.5: tra tay (`POST /v1/checkin/events/:eventId/lookups`) và check-in tay (`POST …/tickets/:ticketId/check-in`,
@@ -65,7 +64,8 @@ const signals: Record<string, unknown>[] = [];
 beforeAll(async () => {
   h = await createHarness({}, { overrides: [rejectingTingee] });
   org = await paidReadyOrg(h, { name: 'CLB Pickleball Sóng Xanh' });
-  manager = await signUp(h);
+  // Story 11.1 (Quyết định 1): người có quyền qua `event_members` là Tài khoản Thành viên.
+  manager = await signUpMember(h, org.orgId);
   main = await freeEvent();
   await addEventMember(h, { eventId: main.event.id, userId: manager.userId, permissions: MANAGER });
   ctv = await checkerOf(main);
@@ -91,15 +91,15 @@ const resetLookupLimit = () => h.db.orm.execute(sql`DELETE FROM checkin_lookup_a
 /** Sự kiện 0đ đã mở bán của BTC `owner` (mặc định BTC chính). */
 const freeEvent = (owner: Org = org) => eventOnSale(owner, [{ name: TIER, price: 0, capacity: 100 }]);
 
-/** Tài khoản mới nhận lời mời CTV của Sự kiện (Owner tạo link mới). */
+/**
+ * CTV mới của Sự kiện: Tài khoản Thành viên có dòng bộ Soát vé `invited_via = 'link'` (Story 11.1, Quyết định 1: dòng
+ * của tài khoản Tickee nhận link không cho quyền; luồng nhận link kiểm ở `checker-accept.test.ts`).
+ */
 async function checkerOf(sale: SaleEvent, owner: Org = org): Promise<User> {
-  const created = await signUp(h);
-  const res = await h.http
-    .post(`/v1/orgs/${owner.orgId}/events/${sale.event.id}/checker-invite`)
-    .set('cookie', owner.owner.cookie)
-    .expect(201);
-  const { token } = CreatedCheckerInvite.parse(res.body);
-  await h.http.post('/v1/checkin/invites/accept').set('cookie', created.cookie).send({ token }).expect(200);
+  const created = await signUpMember(h, owner.orgId);
+  // Ca `checkedBy` theo vai cần người không tên như tài khoản Tickee mới đăng ký (fixture đặt `name` = tên hiển thị).
+  await h.db.orm.execute(sql`UPDATE users SET name = '' WHERE id = ${created.userId}`);
+  await addEventMember(h, { eventId: sale.event.id, userId: created.userId, permissions: SCANNER, invitedVia: 'link' });
   return created;
 }
 

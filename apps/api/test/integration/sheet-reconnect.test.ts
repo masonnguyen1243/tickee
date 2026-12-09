@@ -45,7 +45,13 @@ import { createHarness, FakeEmailTransport, signUp, type Harness, signUpPhoneOnl
 import { paidReadyOrg, rejectingTingee, resetOrderRateLimit, type Org, type User } from '../ordering/order-fixtures.js';
 import { createOrg } from '../organizer/org-fixtures.js';
 import { sleep } from '../platform/sse-client.js';
-import { addEventMember, revokeEventMember, setEventMemberPermissions, signUpEventMember } from '../support/event-members.js';
+import {
+  addEventMember,
+  revokeEventMember,
+  setEventMemberPermissions,
+  signUpEventMember,
+  signUpMember,
+} from '../support/event-members.js';
 import {
   connectAndSync,
   connectionStateOf,
@@ -70,12 +76,12 @@ import {
 /*
  * Story 6.6: mất quyền Google Sheets và kết nối lại, theo từng dòng phía api của I/O Matrix, với Google fake và Postgres
  * thật. Mất quyền (flush hay lần đẩy đầu nhận `invalid_grant`/401/403): `auth_revoked` + mốc, đúng một job email theo
- * (kết nối, mốc), `org_status_changed`, banner cho Owner và Thành viên của đúng Sự kiện; lỗi lặp không đổi mốc, không email thứ hai. Email: job
- * gốc chốt Owner và Thành viên `active` có `event.edit` ở đúng Sự kiện (Story 10.5), mỗi người một job con, một email; người nhận tính lại lúc gửi; email trễ (đã kết nối lại, đã ngắt) bỏ qua. Kết nối lại: cùng tài
+ * (kết nối, mốc), `org_status_changed`, banner chỉ cho Owner (Story 11.1); lỗi lặp không đổi mốc, không email thứ hai. Email: job
+ * gốc chỉ chốt Owner (Story 11.1, `sheets.manage`), mỗi người một job con, một email; người nhận tính lại lúc gửi; email trễ (đã kết nối lại, đã ngắt) bỏ qua. Kết nối lại: cùng tài
  * khoản Google dùng lại Sheet (flush dòng bẩn rồi `active`), grant không mở được Sheet cũ (404, 403, mất tab) → Sheet mới,
  * mất quyền trước khi lần đẩy đầu xong → lần đẩy đầu chạy lại với id job mới, dò Sheet lỗi tạm thời → `sheets-failed`,
- * CAS hai người, kết nối bị xóa giữa chừng, từ chối trên Google. Story 10.1: người kết nối lại không phải Owner là Thành
- * viên `active` có `event.edit` ở đúng Sự kiện (`editorOf`), kiểm lại trong transaction ghi. Banner: mỗi kết nối một thông báo, thứ tự ưu tiên. Ca
+ * CAS hai lượt, kết nối bị xóa giữa chừng, từ chối trên Google. Story 11.1: chỉ Owner kết nối lại (Thành viên có
+ * `event.edit` — `editorOf` — bị chặn `403`); vai Owner kiểm lại trong transaction ghi. Banner: mỗi kết nối một thông báo, thứ tự ưu tiên. Ca
  * cuối chạy worker thật qua pg-boss (job gốc → job con → email).
  *
  * Google fake: mặc định mỗi grant là một tài khoản riêng (grant mới nhận 404 với Sheet của grant cũ); `fake.account` đặt
@@ -141,7 +147,7 @@ afterAll(async () => {
   await fake.close();
 });
 
-/** Tài khoản mới là Thành viên Sự kiện chỉ có `event.edit` ở `eventId` (đủ quyền kết nối, kết nối lại Google Sheets). */
+/** Tài khoản Thành viên mới chỉ có `event.edit` ở `eventId` (Story 11.1: không kết nối/kết nối lại Google Sheets được). */
 const editorOf = (eventId: string): Promise<User> => signUpEventMember(h, eventId, [Permission.EVENT_EDIT]);
 
 const deps = () => sheetDeps(env);
@@ -274,7 +280,7 @@ async function syncedThenRevoked(options: { account?: string | null; orders?: nu
 // ---------------------------------------------------------------------------------------------------------------
 
 describe('mất quyền', () => {
-  it('flush nhận invalid_grant → auth_revoked + mốc, đúng một job email theo (kết nối, mốc), org_status_changed, banner cho Owner và Thành viên của đúng Sự kiện; không retry, giữ dòng bẩn', async () => {
+  it('flush nhận invalid_grant → auth_revoked + mốc, đúng một job email theo (kết nối, mốc), org_status_changed, banner chỉ cho Owner (Story 11.1); không retry, giữ dòng bẩn', async () => {
     const sale = await freeSheetEvent(org);
     const [order] = await seedOrders(env, sale.event.id, [{ status: 'paid' }]);
     fake.account = ACCOUNT;
@@ -299,13 +305,15 @@ describe('mất quyền', () => {
     expect(roots[0]!.data).toEqual({ connectionId, authRevokedAt: state.auth_revoked_at!.toISOString() });
     await signalsSettled(org.orgId, signals + 1);
 
-    // Banner: Owner và Thành viên có `event.edit` ở đúng Sự kiện cùng thấy (Story 10.5), data chỉ id và tên Sự kiện,
-    // version = mốc. Thành viên chỉ `orders.view` của Sự kiện đó không thấy.
+    // Banner: chỉ Owner thấy (Story 11.1, `sheets.manage`), data chỉ id và tên Sự kiện, version = mốc. Thành viên của
+    // Sự kiện đó (kể cả bộ `manager`, có `event.edit`) không thấy.
     const manager = await signUpEventMember(h, sale.event.id);
     const editor = await signUpEventMember(h, sale.event.id, [Permission.EVENT_EDIT]);
     const viewer = await signUpEventMember(h, sale.event.id, [Permission.ORDERS_VIEW]);
-    expect((await sheetsNoticesOf(viewer)).filter((n) => n.data.eventId === sale.event.id)).toEqual([]);
-    for (const user of [org.owner, manager, editor]) {
+    for (const user of [viewer, manager, editor]) {
+      expect((await sheetsNoticesOf(user)).filter((n) => n.data.eventId === sale.event.id)).toEqual([]);
+    }
+    for (const user of [org.owner]) {
       const mine = (await sheetsNoticesOf(user)).filter((n) => n.data.eventId === sale.event.id);
       expect(mine).toEqual([
         {
@@ -314,7 +322,7 @@ describe('mất quyền', () => {
           blocking: false,
           dismissible: true,
           scope: 'event',
-          permissions: ['event.edit'],
+          permissions: ['sheets.manage'],
           data: { eventId: sale.event.id, eventName: sale.event.name },
           version: state.auth_revoked_at!.toISOString(),
         },
@@ -364,28 +372,28 @@ describe('mất quyền', () => {
 });
 
 describe('email mất quyền', () => {
-  it('Story 10.5: job gốc chốt Owner và Thành viên active có event.edit ở đúng Sự kiện (khử trùng); thành viên chỉ orders.view, thành viên của Sự kiện khác, thành viên revoked không nhận; mỗi người đúng một email: tên Sự kiện, lý do, câu giữ dòng bẩn, link tab Cài đặt; không token, không dữ liệu người mua', async () => {
+  it('Story 11.1: job gốc chỉ chốt Owner (khử trùng); mọi Thành viên Sự kiện (kể cả bộ manager, có event.edit), thành viên của Sự kiện khác, thành viên revoked không nhận; mỗi người đúng một email: tên Sự kiện, lý do, câu giữ dòng bẩn, link tab Cài đặt; không token, không dữ liệu người mua', async () => {
     const { eventId, connectionId, spreadsheetId } = await syncedThenRevoked();
     await h.db.pool.query(`UPDATE events SET name = 'Giải <bơi> & "mùa đông"' WHERE id = $1`, [eventId]);
     const manager = await signUpEventMember(h, eventId);
     const editor = await editorOf(eventId);
     const viewer = await signUpEventMember(h, eventId, [Permission.ORDERS_VIEW]);
     const elsewhere = await signUpEventMember(h, (await freeSheetEvent(org)).event.id);
-    const revoked = await signUp(h);
+    const revoked = await signUpMember(h, org.orgId);
     await addEventMember(h, { eventId, userId: revoked.userId, status: 'revoked', revokedBy: org.owner.userId });
     // Dữ liệu lệch: Owner có cả dòng thành viên `event.edit` ở Sự kiện của chính BTC mình → vẫn chỉ một email.
     const strayOwnerRow = await addEventMember(h, { eventId, userId: org.owner.userId, permissions: [Permission.EVENT_EDIT] });
     const [root] = (await emailJobsOf(connectionId)).roots;
     const payload = SheetsAuthRevokedEmailPayload.parse(root!.data);
-    // Owner trước, rồi thành viên theo lúc vào; mỗi tài khoản một lần.
-    expect(await sheetsAuthRevokedRecipients(h.db, payload)).toEqual([org.owner.userId, manager.userId, editor.userId]);
-    // Job con lỡ có cho người không liên quan cũng bỏ qua.
-    for (const user of [viewer, elsewhere, revoked]) {
+    // Chỉ Owner, một lần.
+    expect(await sheetsAuthRevokedRecipients(h.db, payload)).toEqual([org.owner.userId]);
+    // Job con lỡ có cho người không phải Owner cũng bỏ qua.
+    for (const user of [manager, editor, viewer, elsewhere, revoked]) {
       expect(await sendSheetsAuthRevokedEmail(notifier(), payload, user.userId)).toBe('skipped');
     }
 
     const { sent } = await deliverRevokedEmails(connectionId);
-    expect(sent.map((m) => m.to)).toEqual([org.owner.email, manager.email, editor.email]);
+    expect(sent.map((m) => m.to)).toEqual([org.owner.email]);
     await h.db.pool.query('DELETE FROM event_members WHERE id = $1', [strayOwnerRow]);
     const settings = `${TEST_WEB_ORIGIN}/btc/${org.orgId}/su-kien/${eventId}?tab=cai-dat`;
     for (const message of sent) {
@@ -394,10 +402,9 @@ describe('email mất quyền', () => {
       expect(message.text).toContain('Lý do: Quyền truy cập Google Drive đã bị thu hồi.');
       expect(message.text).toContain(SHEETS_KEPT_CHANGES_NOTE);
       expect(message.text).toContain(settings);
-      // Câu cuối đúng cho cả Owner lẫn thành viên có quyền Sửa Sự kiện (không còn "vì là Owner của BTC").
-      expect(message.text).toContain('Bạn nhận email này vì có quyền Sửa Sự kiện ở Giải <bơi> & "mùa đông".');
-      expect(message.text).not.toContain('Owner của BTC');
-      expect(message.html).toContain('Bạn nhận email này vì có quyền Sửa Sự kiện ở Giải &lt;bơi&gt; &amp; &quot;mùa đông&quot;.');
+      // Story 11.1: chỉ Owner nhận (`sheets.manage`), câu cuối nói đúng điều đó.
+      expect(message.text).toContain('Bạn nhận email này vì là Owner của BTC tổ chức Giải <bơi> & "mùa đông".');
+      expect(message.html).toContain('Bạn nhận email này vì là Owner của BTC tổ chức Giải &lt;bơi&gt; &amp; &quot;mùa đông&quot;.');
       expect(message.html).toContain('Giải &lt;bơi&gt; &amp; &quot;mùa đông&quot;');
       expect(message.html).not.toContain('<bơi>');
       expect(message.html).toContain(`href="${settings}"`);
@@ -415,36 +422,19 @@ describe('email mất quyền', () => {
     }
   });
 
-  it('Story 10.5: người nhận tính lại lúc gửi — thành viên mất event.edit, bị thu hồi hoặc tự rời sau khi job con đã tạo thì không nhận; người còn quyền vẫn nhận', async () => {
+  it('Story 11.1: người nhận tính lại lúc gửi — job con lỡ có cho Thành viên (kể cả có event.edit) bị bỏ qua; Owner vẫn nhận', async () => {
     const { eventId, connectionId } = await syncedThenRevoked();
-    const demoted = await signUpEventMember(h, eventId, [Permission.EVENT_EDIT, Permission.ORDERS_VIEW]);
-    const removed = await signUpEventMember(h, eventId);
-    const leaver = await signUpEventMember(h, eventId);
-    const kept = await signUpEventMember(h, eventId, [Permission.EVENT_EDIT]);
+    const editor = await signUpEventMember(h, eventId, [Permission.EVENT_EDIT]);
+    const manager = await signUpEventMember(h, eventId);
     const [root] = (await emailJobsOf(connectionId)).roots;
     const payload = SheetsAuthRevokedEmailPayload.parse(root!.data);
-    // Job gốc đã chốt bốn thành viên và tạo job con cho từng người.
-    expect(await sheetsAuthRevokedRecipients(h.db, payload)).toEqual([
-      org.owner.userId,
-      demoted.userId,
-      removed.userId,
-      leaver.userId,
-      kept.userId,
-    ]);
-
-    // Quyền đổi giữa job gốc và job con.
-    await setEventMemberPermissions(h, { eventId, userId: demoted.userId, permissions: [Permission.ORDERS_VIEW] });
-    await revokeEventMember(h, { eventId, userId: removed.userId, revokedBy: org.owner.userId });
-    await h.http.post(`/v1/me/events/${eventId}/leave`).set('cookie', leaver.cookie).expect(204);
-
+    expect(await sheetsAuthRevokedRecipients(h.db, payload)).toEqual([org.owner.userId]);
     const before = h.email.sent.length;
-    for (const user of [demoted, removed, leaver]) {
+    for (const user of [editor, manager]) {
       expect(await sendSheetsAuthRevokedEmail(notifier(), payload, user.userId)).toBe('skipped');
     }
-    expect(await sendSheetsAuthRevokedEmail(notifier(), payload, kept.userId)).toBe('sent');
-    expect(h.email.sent.slice(before).map((m) => m.to)).toEqual([kept.email]);
-    // Job gốc chạy lại lúc này cũng chỉ còn Owner và người còn quyền.
-    expect(await sheetsAuthRevokedRecipients(h.db, payload)).toEqual([org.owner.userId, kept.userId]);
+    expect(await sendSheetsAuthRevokedEmail(notifier(), payload, org.owner.userId)).toBe('sent');
+    expect(h.email.sent.slice(before).map((m) => m.to)).toEqual([org.owner.email]);
   });
 
   it('email trễ: kết nối lại trước khi job gốc chạy → bỏ qua, không gửi; job con đã tạo trước khi kết nối lại cũng bỏ qua', async () => {
@@ -513,12 +503,13 @@ describe('kết nối lại', () => {
   it('POST connect khi auth_revoked → 200 (lượt OAuth mới); khi đang hoạt động → 409 SHEETS_ALREADY_CONNECTED', async () => {
     const { eventId } = await syncedThenRevoked();
     expect((await startConnect(eventId)).status).toBe(200);
-    expect((await startConnect(eventId, await editorOf(eventId))).status).toBe(200);
-    // Thành viên thiếu `event.edit`, hay chỉ có `event.edit` ở Sự kiện khác: không bắt đầu được lượt OAuth.
+    // Story 11.1: mọi Thành viên (kể cả có `event.edit`) không bắt đầu được lượt OAuth.
     const viewer = await signUpEventMember(h, eventId, [Permission.ORDERS_VIEW, Permission.EVENT_LIFECYCLE]);
-    const denied = await startConnect(eventId, viewer);
-    expect(denied.status).toBe(403);
-    expect(denied.body.error.code).toBe('FORBIDDEN_ROLE');
+    for (const member of [await editorOf(eventId), viewer]) {
+      const denied = await startConnect(eventId, member);
+      expect(denied.status).toBe(403);
+      expect(denied.body.error.code).toBe('FORBIDDEN_ROLE');
+    }
 
     const sale = await freeSheetEvent(org);
     await connectAndSync(env, sale.event.id);
@@ -583,7 +574,7 @@ describe('kết nối lại', () => {
   });
 
   const unreachable: [string, string | null, (spreadsheetId: string) => void][] = [
-    ['Thành viên có event.edit kết nối lại, grant mới không mở được Sheet cũ (404)', null, () => undefined],
+    ['Owner kết nối lại bằng tài khoản Google khác, grant mới không mở được Sheet cũ (404)', null, () => undefined],
     ['403 khi dò Sheet cũ', ACCOUNT, () => void fake.sheetsReplies.push({ status: 403 })],
     [
       'Sheet cũ mất tab Đơn',
@@ -600,7 +591,8 @@ describe('kết nối lại', () => {
     expect(await markSheetRowChanged(deps(), { eventId, orderId: placed.id })).toBe('marked');
     script(spreadsheetId);
 
-    const editor = await editorOf(eventId);
+    // Story 11.1: chỉ Owner kết nối lại.
+    const editor = org.owner;
     expect(await reconnect(eventId, { user: editor, account })).toBe(returnUrl(eventId, 'sheets-reconnected'));
     expect(await connectionStateOf(h, connectionId)).toMatchObject({
       status: 'syncing',
@@ -691,18 +683,20 @@ describe('kết nối lại', () => {
     expect(await connectionStateOf(h, connectionId)).toMatchObject({ status: 'syncing', auth_revoked_at: null });
   });
 
-  it('hai người cùng kết nối lại: một thắng, người sau sheets-already-connected; một audit', async () => {
+  it('hai lượt cùng kết nối lại (Owner ở hai tab; Story 11.1 chỉ Owner): một thắng, lượt sau sheets-already-connected; một audit', async () => {
     const { eventId, connectionId } = await syncedThenRevoked();
     const editor = await editorOf(eventId);
+    // Thành viên có event.edit không bắt đầu được (Story 11.1).
+    expect((await startConnect(eventId, editor)).status).toBe(403);
     const first = await consent(await startConnect(eventId, org.owner), ACCOUNT);
-    const second = await consent(await startConnect(eventId, editor), ACCOUNT);
-    const results = await Promise.all([callback(first, org.owner), callback(second, editor)]);
+    const second = await consent(await startConnect(eventId, org.owner), ACCOUNT);
+    const results = await Promise.all([callback(first, org.owner), callback(second, org.owner)]);
     expect(results.sort()).toEqual(
       [returnUrl(eventId, 'sheets-already-connected'), returnUrl(eventId, 'sheets-reconnected')].sort(),
     );
     const state = (await connectionStateOf(h, connectionId))!;
     expect(state.status).toBe('syncing');
-    expect([org.owner.userId, editor.userId]).toContain(state.granted_by_user_id);
+    expect(state.granted_by_user_id).toBe(org.owner.userId);
     expect(await auditRows('sheet_connection.reconnected', eventId)).toHaveLength(1);
   });
 
@@ -752,39 +746,50 @@ describe('kết nối lại', () => {
     expect(rows).toHaveLength(1);
   });
 
-  it('người kết nối lại bị thu hồi khỏi Sự kiện (hoặc bị gỡ event.edit) giữa lúc dò và transaction → sheets-failed (forbidden), kết nối giữ nguyên người cấp cũ; đường tạo kết nối cũng kiểm lại', async () => {
+  it('Story 11.1: người kết nối lại không còn là Owner (vừa chuyển quyền) giữa lúc dò và transaction → sheets-failed (forbidden), kết nối giữ nguyên; đường tạo kết nối cũng kiểm lại', async () => {
+    const successor = await signUp(h);
+    /** Mô phỏng chuyển quyền Owner: dòng Owner sang `successor`; `restore` trả lại. */
+    const transfer = () =>
+      h.db.pool.query("UPDATE members SET user_id = $3 WHERE organization_id = $1 AND user_id = $2 AND role = 'owner'", [
+        org.orgId,
+        org.owner.userId,
+        successor.userId,
+      ]);
+    const restore = () =>
+      h.db.pool.query("UPDATE members SET user_id = $3 WHERE organization_id = $1 AND user_id = $2 AND role = 'owner'", [
+        org.orgId,
+        successor.userId,
+        org.owner.userId,
+      ]);
     const { eventId, connectionId } = await syncedThenRevoked();
     const before = await rawConnection(connectionId);
-    const leaving = await editorOf(eventId);
-    const demoted = await signUpEventMember(h, eventId, [Permission.EVENT_EDIT, Permission.ORDERS_VIEW]);
-    const losses: [User, () => Promise<void>][] = [
-      [leaving, () => revokeEventMember(h, { eventId, userId: leaving.userId, revokedBy: org.owner.userId })],
-      [demoted, () => setEventMemberPermissions(h, { eventId, userId: demoted.userId, permissions: [Permission.ORDERS_VIEW] })],
-    ];
-    for (const [user, lose] of losses) {
-      beforeProbe = lose;
+    try {
+      beforeProbe = async () => {
+        await transfer();
+      };
       const logged = h.logs.lines.length;
-      expect(await reconnect(eventId, { user, account: ACCOUNT })).toBe(returnUrl(eventId, 'sheets-failed'));
+      expect(await reconnect(eventId, { account: ACCOUNT })).toBe(returnUrl(eventId, 'sheets-failed'));
       expect(beforeProbe).toBeNull();
       expect(h.logs.lines.slice(logged).some((line) => line.reason === 'forbidden')).toBe(true);
       expect(await rawConnection(connectionId)).toEqual(before);
-      expect(await connectionStateOf(h, connectionId)).toMatchObject({
-        status: 'auth_revoked',
-        granted_by_user_id: org.owner.userId,
-      });
       expect(await auditRows('sheet_connection.reconnected', eventId)).toEqual([]);
+    } finally {
+      await restore();
     }
 
     // Kết nối bị xóa giữa chừng nên rơi vào đường tạo kết nối của 6.4: vẫn kiểm lại vai, không tạo kết nối nào.
     const gone = await syncedThenRevoked();
-    const leaving2 = await editorOf(gone.eventId);
-    beforeProbe = async () => {
-      await h.db.pool.query('DELETE FROM sheet_connections WHERE id = $1', [gone.connectionId]);
-      await revokeEventMember(h, { eventId: gone.eventId, userId: leaving2.userId, revokedBy: org.owner.userId });
-    };
-    expect(await reconnect(gone.eventId, { user: leaving2, account: ACCOUNT })).toBe(returnUrl(gone.eventId, 'sheets-failed'));
-    const { rows } = await h.db.pool.query('SELECT id FROM sheet_connections WHERE event_id = $1', [gone.eventId]);
-    expect(rows).toEqual([]);
+    try {
+      beforeProbe = async () => {
+        await h.db.pool.query('DELETE FROM sheet_connections WHERE id = $1', [gone.connectionId]);
+        await transfer();
+      };
+      expect(await reconnect(gone.eventId, { account: ACCOUNT })).toBe(returnUrl(gone.eventId, 'sheets-failed'));
+      const { rows } = await h.db.pool.query('SELECT id FROM sheet_connections WHERE event_id = $1', [gone.eventId]);
+      expect(rows).toEqual([]);
+    } finally {
+      await restore();
+    }
   });
 
   it('ngắt kết nối mất quyền → org_status_changed cùng transaction, banner mất', async () => {
@@ -829,7 +834,7 @@ describe('kết nối lại', () => {
 });
 
 describe('banner mất quyền (reporting.notices)', () => {
-  it('mỗi kết nối auth_revoked một banner theo lúc mất quyền, xếp sau chặn bán và trước Token dưới ngưỡng; Thành viên có event.edit chỉ thấy banner của Sự kiện mình, người chỉ orders.view không thấy; không ai ngoài Owner thấy Token', async () => {
+  it('mỗi kết nối auth_revoked một banner theo lúc mất quyền, xếp sau chặn bán và trước Token dưới ngưỡng; Story 11.1: banner Sheets chỉ Owner thấy (Thành viên có event.edit hay bộ manager không thấy); không ai ngoài Owner thấy Token', async () => {
     const other = await paidReadyOrg(h, { name: 'CLB Cầu lông Thủ Đức' });
     const otherEnv: SheetEnv = { h, fake, org: other };
     expect(await noticesOf(other.owner, other)).toEqual([]);
@@ -859,11 +864,11 @@ describe('banner mất quyền (reporting.notices)', () => {
       ]);
       const versions = await revokedSheetConnectionsOf(h.db.orm, { organizationId: other.orgId });
       expect(owner.slice(0, 2).map((n) => n.version)).toEqual(versions.map((v) => v.authRevokedAt.toISOString()));
-      expect((await noticesOf(otherManager, other)).map((n) => n.data)).toEqual(owner.slice(0, 2).map((n) => n.data));
-      // Story 10.5: banner Sheets cần `event.edit` ở đúng Sự kiện; chỉ `orders.view` thì không thấy.
+      // Story 11.1: banner Sheets chỉ Owner (`sheets.manage`).
+      expect(await noticesOf(otherManager, other)).toEqual([]);
       expect(await noticesOf(viewerOfB, other)).toEqual([]);
       const editorOfB = await signUpEventMember(h, b.eventId, [Permission.EVENT_EDIT]);
-      expect((await noticesOf(editorOfB, other)).map((n) => [n.code, n.data.eventId])).toEqual([['SHEETS_AUTH_REVOKED', b.eventId]]);
+      expect(await noticesOf(editorOfB, other)).toEqual([]);
 
       // Chặn bán (BTC không còn tài khoản nhận tiền hiện hành) đứng trước.
       await h.db.orm.execute(sql`UPDATE payout_accounts SET retired_at = now() WHERE organization_id = ${other.orgId}`);
@@ -874,11 +879,7 @@ describe('banner mất quyền (reporting.notices)', () => {
         'token_below_threshold',
       ]);
       // Story 10.5: banner cấp BTC đang chặn việc hiện cho thành viên có quyền dashboard; Token dưới ngưỡng chỉ Owner.
-      expect((await noticesOf(otherManager, other)).map((n) => n.code)).toEqual([
-        'PAYOUT_ACCOUNT_NOT_LINKED',
-        'SHEETS_AUTH_REVOKED',
-        'SHEETS_AUTH_REVOKED',
-      ]);
+      expect((await noticesOf(otherManager, other)).map((n) => n.code)).toEqual(['PAYOUT_ACCOUNT_NOT_LINKED']);
       expect((await noticesOf(viewerOfB, other)).map((n) => n.code)).toEqual(['PAYOUT_ACCOUNT_NOT_LINKED']);
       // BTC khác không thấy kết nối của BTC này.
       expect((await sheetsNoticesOf(org.owner)).some((n) => n.data.eventId === a.eventId)).toBe(false);
@@ -910,7 +911,7 @@ describe('worker thật', () => {
     await worker?.close();
   });
 
-  it('mất quyền khi flush → job gốc tạo job con cho Owner và Thành viên có event.edit (id cố định), mỗi người đúng một email, thành viên chỉ orders.view không nhận; job completed', async () => {
+  it('mất quyền khi flush → job gốc tạo job con chỉ cho Owner (Story 11.1; id cố định), đúng một email, Thành viên (bộ manager, chỉ orders.view) không nhận; job completed', async () => {
     const sale = await freeSheetEvent(org);
     const manager = await signUpEventMember(h, sale.event.id);
     const viewer = await signUpEventMember(h, sale.event.id, [Permission.ORDERS_VIEW]);
@@ -920,24 +921,22 @@ describe('worker thật', () => {
     expect(await recordGoogleFailure(deps(), connectionId, unauthorized)).toEqual({ result: 'auth_revoked', code: 'unauthorized' });
 
     const forEvent = () => workerEmail.sent.filter((m) => m.text.includes(sale.event.id));
-    await expect.poll(() => forEvent().length, { timeout: 20_000, interval: 100 }).toBe(2);
-    expect(forEvent().map((m) => m.to).sort()).toEqual([org.owner.email, manager.email].sort());
+    await expect.poll(() => forEvent().length, { timeout: 20_000, interval: 100 }).toBe(1);
+    expect(forEvent().map((m) => m.to)).toEqual([org.owner.email]);
     for (const m of forEvent()) expect(m.text).toContain('Lý do: Quyền truy cập Google Drive không còn hiệu lực.');
 
     const workerBoss = worker.get<PgBoss>(BOSS);
     const { roots, children } = await emailJobsOf(connectionId);
     expect(roots).toHaveLength(1);
     const root = roots[0]!;
-    expect(children.map((job) => job.id).sort()).toEqual(
-      [childJobId(root.id, org.owner.userId), childJobId(root.id, manager.userId)].sort(),
-    );
+    expect(children.map((job) => job.id)).toEqual([childJobId(root.id, org.owner.userId)]);
     for (const job of [root, ...children]) {
       await expect
         .poll(async () => (await workerBoss.getJobById(EMAIL_QUEUE, job.id))?.state, { timeout: 10_000 })
         .toBe('completed');
     }
-    // Mọi job đã xong: mỗi người đúng một email, không email nào tới thành viên thiếu `event.edit`.
-    expect(forEvent().map((m) => m.to).sort()).toEqual([org.owner.email, manager.email].sort());
-    expect(workerEmail.sent.some((m) => m.to === viewer.email)).toBe(false);
+    // Mọi job đã xong: Owner đúng một email, không email nào tới Thành viên.
+    expect(forEvent().map((m) => m.to)).toEqual([org.owner.email]);
+    for (const member of [manager, viewer]) expect(workerEmail.sent.some((m) => m.to === member.email)).toBe(false);
   });
 });

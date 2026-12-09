@@ -4,7 +4,7 @@ import type { Request, Response } from 'express';
 import { can, EventAccess, RequirePermission, type EventAccessContext } from '../../platform/access/index.js';
 import { DATABASE, type Database } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
-import { RealtimeHub } from '../../platform/realtime/index.js';
+import { RealtimeHub, streamSubscriberOf } from '../../platform/realtime/index.js';
 import { checkinEventById, ticketTypesOf } from '../event/index.js';
 import { checkinCountsByTicketType } from '../ticketing/index.js';
 
@@ -29,8 +29,8 @@ export class CheckinEventController {
    * `event_orders_changed` của Sự kiện (Story 6.2, mục hoãn của 5.7): Vé mới phát chỉ phát tín hiệu Đơn, nên mẫu số N ở
    * tab Check-in tăng mà không cần chờ lần check-in kế tiếp. Người chỉ Soát vé không nhận topic Đơn (AD-17). Dữ liệu chỉ `{ type }`: web tự tải lại
    * `GET /v1/checkin/events/:eventId`. Guard nhánh Sự kiện quyết quyền trước khi mở stream (`403` là JSON, không treo);
-   * `LISTEN` chưa sẵn sàng → `503`. Không kiểm lại quyền trên stream đang mở: thu hồi hay hết giờ không đóng stream,
-   * lần tải lại kế tiếp nhận `403` và web tự đóng stream.
+   * `LISTEN` chưa sẵn sàng → `503`. Stream đóng khi quyền đổi (`access_changed`), hết trần 15 phút, và — với người không
+   * phải Owner — ở `accessEndsAt` (quyền Soát vé hết, Story 11.1): mở lại thì guard trả `403 EVENT_ENDED`.
    */
   @Get('live')
   @RequirePermission(Permission.CHECKIN_SCAN)
@@ -46,6 +46,7 @@ export class CheckinEventController {
           (seesOrders && signal.type === RealtimeTopic.EVENT_ORDERS_CHANGED)) &&
         signal.eventId === eventId &&
         signal.organizationId === organizationId,
+      streamSubscriberOf(req, { userId: ctx.userId, organizationId, eventId }, ctx.isOwner ? null : ctx.accessEndsAt),
     );
   }
 

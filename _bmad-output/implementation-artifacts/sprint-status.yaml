@@ -29,7 +29,7 @@
 # - Build (bmad-build) reviews inside its own run, then _bmad/custom/bmad-build.toml sets the story 'done' on the story branch (same PR)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 10-28-2026 14:52
-last_updated: 12-09-2026 11:30
+last_updated: 12-09-2026 17:15
 project: tickee
 project_key: NOKEY
 tracking_system: file-system
@@ -142,8 +142,8 @@ development_status:
   # Thứ tự làm: 11.1 -> 11.2 -> 11.3; 11.4 song song với 11.2, 11.3 sau 11.1; 11.5 cuối.
   # AC đã viết trong planning-artifacts/epics.md (09/12/2026). PM tách story 11.2 của đề xuất thành 11.2 + 11.3.
   # Migration phiên bản 2 ở 11.5 chờ Mason xác nhận M11.
-  epic-11: backlog
-  11-1-nền-tài-khoản-thành-viên: backlog
+  epic-11: in-progress
+  11-1-nền-tài-khoản-thành-viên: review
   11-2-owner-quản-lý-tài-khoản-thành-viên: backlog
   11-3-gán-tài-khoản-thành-viên-vào-sự-kiện: backlog
   11-4-hết-quyền-theo-sự-kiện: backlog
@@ -616,6 +616,10 @@ action_items:
     owner: "Mason"
     status: open
     ref: "_bmad-output/implementation-artifacts/epic-5-retro-2026-11-26.md"
+    note: "09/12/2026: phần \"server đóng stream sau khoảng 15 phút\" làm ở Story 11.1
+      (spec-11-1-nen-tai-khoan-thanh-vien.md): hub đóng stream sau 15 phút + ngẫu
+      nhiên ≤ 60 giây, ở validUntil và khi quyền đổi (access_changed). Còn: E3-4,
+      jitter khi resync."
   - id: "epic-5-retro-e5-3-kiem-thiet-bi-that"
     epic: 5
     action: "E5-3 (trước Sự kiện thật đầu tiên dùng check-in): checklist iPhone Safari
@@ -652,7 +656,9 @@ action_items:
     note: "Phần helper xong qua _bmad-output/implementation-artifacts/spec-7-3-nguoi-mua-bao-cao-su-kien.md
       (29/11/2026, Mason chọn ở Story 7.3): platform/rate-limit dùng chung cho 4 bộ
       đếm cũ và bộ báo cáo, clientIp và idempotencyKeyOf ở platform/http. Còn: hash
-      token vào platform/crypto, tách checkin-event-screen.tsx, cột checkin_method."
+      token vào platform/crypto, tách checkin-event-screen.tsx, cột checkin_method.
+      09/12/2026: tách checkin-event-screen.tsx (CameraStep, NoAccessScreen, header)
+      xong ở Story 11.1. Còn: hash token vào platform/crypto, cột checkin_method."
   - id: "epic-5-retro-e5-6-quy-trinh-build"
     epic: 5
     action: "E5-6 (trước Story 6.1): bmad-build.toml bước 02 đọc action_items chưa
@@ -839,7 +845,7 @@ action_items:
     owner: "Mason"
     status: open
     ref: "_bmad-output/implementation-artifacts/epic-10-retro-2026-12-08.md"
-    note: "09/12/2026: viết lại theo migration của Story 11.4 (bỏ event_invitations,
+    note: "09/12/2026: viết lại theo migration của Story 11.5 (bỏ event_invitations,
       checker_invites)."
   - id: "epic-10-retro-a5-dong-bo-dac-ta"
     epic: 10

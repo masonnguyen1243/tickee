@@ -412,27 +412,15 @@ describe('POST /v1/event-invitations/accept', () => {
       },
     ]);
 
+    // Story 11.1 (Quyết định 1): dòng được ghi, nhưng người nhận là tài khoản Tickee nên dòng không cho quyền gì.
     const memberships = MembershipList.parse((await h.http.get('/v1/me/memberships').set('cookie', invitee.cookie).expect(200)).body);
-    expect(memberships.organizations).toEqual([]);
-    expect(memberships.events).toEqual([
-      {
-        eventId,
-        eventName: EVENT_NAME,
-        // Story 10.4: trạng thái Sự kiện đi kèm (trang đích của người được mời).
-        status: 'draft',
-        ended: false,
-        startsAt: '2099-11-16T00:00:00.000Z',
-        organizationId: orgId,
-        organizationName: ORG_NAME,
-        permissions: MANAGER,
-      },
-    ]);
-    await h.http.get(base()).set('cookie', invitee.cookie).expect(200);
-    await h.http.get(`${base()}/orders`).set('cookie', invitee.cookie).expect(200);
-    for (const path of ['', '/orders', '/ticket-types', '/checker-invite']) {
-      const other = await h.http.get(`${base(siblingId)}${path}`).set('cookie', invitee.cookie);
-      expect(other.status, path).toBe(403);
-      expect(errorOf(other.body).code, path).toBe('NOT_A_MEMBER');
+    expect(memberships).toEqual({ organizations: [], events: [] });
+    for (const [event, path] of [eventId, siblingId].flatMap((id) =>
+      ['', '/orders', '/ticket-types', '/checker-invite'].map((p) => [id, p] as const),
+    )) {
+      const res = await h.http.get(`${base(event)}${path}`).set('cookie', invitee.cookie);
+      expect(res.status, path).toBe(403);
+      expect(errorOf(res.body).code, path).toBe('NOT_A_MEMBER');
     }
     // Lời mời đã dùng: không nhận lại được, kể cả bởi chính người đó.
     expect(errorOf((await accept(token, invitee.cookie)).body).code).toBe('EVENT_INVITATION_INVALID');

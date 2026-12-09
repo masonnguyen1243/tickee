@@ -323,15 +323,14 @@ describe('Owner mời chuyển quyền', () => {
     const manager = await signUpEventMember(h, eventId, MANAGER);
     const outsider = await signUp(h);
     const body = { email: newEmail(), organizationName: ORG_NAME };
+    // Tài khoản Thành viên không xác nhận lại được (`MemberAccountGuard`): gửi không kèm token xác nhận lại.
     const calls = async (user: { cookie: string }) => [
       await h.http.get(path(orgId)).set('cookie', user.cookie),
-      await postInvite(orgId, user, body),
+      await postInvite(orgId, user, body, user === manager ? null : undefined),
       await h.http.post(`${path(orgId)}/cancel`).set('cookie', user.cookie),
     ];
-    for (const res of await calls(manager)) {
-      expectError(res, 403, 'FORBIDDEN_ROLE');
-      expect(errorOf(res).details).toEqual({ permission: Permission.MEMBERS_MANAGE });
-    }
+    // Story 11.1: `MemberAccountGuard` chặn trước `PermissionGuard`, không kèm `details`.
+    for (const res of await calls(manager)) expectError(res, 403, 'FORBIDDEN_ROLE');
     for (const res of await calls(outsider)) expectError(res, 403, 'NOT_A_MEMBER');
     expectError(await h.http.get(path(orgId)), 401, 'UNAUTHENTICATED');
     expect(await transferCount(orgId)).toBe(0);
@@ -493,9 +492,9 @@ describe('nhận quyền Owner', () => {
     const otherEvent = await createDraftEvent(h, other.orgId, other.owner);
     await addEventMember(h, { eventId: otherEvent, userId: invitee.userId });
 
+    // Story 11.1 (Quyết định 1): dòng của tài khoản Tickee không cho quyền gì, nhưng vẫn bị xóa khi nhận quyền Owner.
     const before = MembershipList.parse((await h.http.get('/v1/me/memberships').set('cookie', invitee.cookie).expect(200)).body);
-    expect(before.organizations).toEqual([]);
-    expect(before.events.map((e) => e.eventId).sort()).toEqual([activeEvent, otherEvent].sort());
+    expect(before).toEqual({ organizations: [], events: [] });
 
     const { token } = await invite(orgId, owner, invitee.email);
     await accept(token, invitee.cookie).expect(200);
@@ -505,7 +504,7 @@ describe('nhận quyền Owner', () => {
     expect(await eventMemberRows(other.orgId, invitee.userId)).toEqual([{ event_id: otherEvent, status: 'active' }]);
     const after = MembershipList.parse((await h.http.get('/v1/me/memberships').set('cookie', invitee.cookie).expect(200)).body);
     expect(after.organizations).toEqual([expect.objectContaining({ organizationId: orgId, name: ORG_NAME })]);
-    expect(after.events.map((e) => e.eventId)).toEqual([otherEvent]);
+    expect(after.events).toEqual([]);
     // Sự kiện từng bị thu hồi nay mở được với tư cách Owner.
     await h.http.get(`/v1/orgs/${orgId}/events/${revokedEvent}`).set('cookie', invitee.cookie).expect(200);
   });

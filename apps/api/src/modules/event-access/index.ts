@@ -1,4 +1,11 @@
 // Mô-đun `event-access`: API công khai cho mô-đun khác chỉ xuất từ file này (AD-10).
+// Một hàm quyền duy nhất (Story 11.1, AD-30): mọi đọc quyền của người không phải Owner đi qua đây.
+export {
+  effectivePermissions,
+  type EffectiveAccess,
+  type EffectiveEventWindow,
+  type EventMemberRowState,
+} from './effective-permissions.js';
 export { EventAccessModule } from './event-access.module.js';
 // Nhận link soát vé (Story 5.2): `flows.previewCheckerInvite`, `flows.acceptCheckerInvite`.
 export {
@@ -7,6 +14,7 @@ export {
   checkerInviteInvalid,
   eventAccessRevoked,
   joinAsScanner,
+  memberRowOf,
   memberStatusOf,
   type CheckerInviteRef,
   type EventMemberState,

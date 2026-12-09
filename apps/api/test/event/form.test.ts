@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { uniquePhone } from '../helpers.js';
 import { createOrg } from '../organizer/org-fixtures.js';
-import { addEventMember, signUpEventMember } from '../support/event-members.js';
+import { addEventMember, signUpEventMember, signUpMember } from '../support/event-members.js';
 
 /*
  * Story 2.9: form mua vé (câu hỏi riêng) trên Postgres thật. Thêm/sửa/xóa từng câu và sắp thứ tự, mỗi lần ghi khóa dòng
@@ -38,9 +38,10 @@ const club = (overrides: Record<string, unknown> = {}) => ({
 beforeAll(async () => {
   h = await createHarness();
   owner = await signUp(h);
-  member = await signUp(h);
   ownerB = await signUp(h);
   orgId = (await createOrg(h, owner, { name: 'CLB Cầu Lông' })).id;
+  // Story 11.1: chỉ Tài khoản Thành viên của BTC có quyền qua `event_members`.
+  member = await signUpMember(h, orgId);
   orgB = (await createOrg(h, ownerB, { name: 'BTC B' })).id;
 });
 afterAll(async () => {

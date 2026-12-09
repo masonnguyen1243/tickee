@@ -69,7 +69,7 @@ import {
 } from '../ordering/order-fixtures.js';
 import { orderState, postIpn } from '../payment/ipn-fixtures.js';
 import { listen, openSse, sleep, type SseClient } from '../platform/sse-client.js';
-import { signUpEventMember } from '../support/event-members.js';
+import { addEventMember, SCANNER, signUpEventMember, signUpMember } from '../support/event-members.js';
 import {
   fakeAccount,
   fakeIpnPayload,
@@ -1155,6 +1155,16 @@ async function checkerOf(sale: SaleEvent): Promise<User> {
   return created;
 }
 
+/**
+ * Story 11.1: CTV có quyền thật phải là Tài khoản Thành viên của BTC (dòng của tài khoản Tickee nhận qua link không cho
+ * quyền gì). Chèn thẳng dòng `event_members` bộ Soát vé (`invited_via = 'link'`) cho một Tài khoản Thành viên mới.
+ */
+async function memberCheckerOf(sale: SaleEvent): Promise<User> {
+  const created = await signUpMember(h, org.orgId);
+  await addEventMember(h, { eventId: sale.event.id, userId: created.userId, permissions: SCANNER, invitedVia: 'link' });
+  return created;
+}
+
 async function checkerIdOf(sale: SaleEvent, user: User): Promise<string> {
   const { rows } = await h.db.pool.query<{ id: string }>('SELECT id FROM event_members WHERE event_id = $1 AND user_id = $2', [
     sale.event.id,
@@ -1168,8 +1178,8 @@ describe('route CTV khi Sự kiện đã hủy (Quyết định 3)', () => {
     const sale = await eventOnSale(org, [{ name: 'Vé mời', price: 0, capacity: 20 }]);
     const free = await place(sale, 0, 1);
     const ticket = free.order.tickets[0]!;
-    const active = await checkerOf(sale);
-    const revoked = await checkerOf(sale);
+    const active = await memberCheckerOf(sale);
+    const revoked = await memberCheckerOf(sale);
     const base = eventsPath(org, sale.event.id);
     await h.http.post(`${base}/checkers/${await checkerIdOf(sale, revoked)}/revoke`).set('cookie', org.owner.cookie).expect(204);
     await cancelOk(sale.event.id);

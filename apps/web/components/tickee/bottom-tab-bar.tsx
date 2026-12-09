@@ -7,6 +7,7 @@ import { usePathname } from 'next/navigation';
 import { useState } from 'react';
 
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
+import { useIsMemberAccount } from '@/lib/auth/use-me';
 import { navAccessibleName, visibleSections, type NavSectionKey } from '@/lib/organizer/nav';
 import type { OrganizationAccess } from '@/lib/organizer/viewer';
 import { cn } from '@/lib/utils';
@@ -46,7 +47,8 @@ function TabLabel({ icon: Icon, label, count }: { icon: LucideIcon; label: strin
 /**
  * `bottom-tab-bar` (< `md`): cố định ở đáy, nền `bar`, cao `tab-bar-height` + safe-area. Sự kiện · Cần xử lý ·
  * Quét vé · Thêm; "Thêm" mở Sheet gồm các mục còn lại (đã lọc theo quyền) và BTC switcher. "Cần xử lý" có badge số ở góc
- * trên icon (Story 4.3); khi có badge, tên truy cập của tab kèm số mục.
+ * trên icon (Story 4.3); khi có badge, tên truy cập của tab kèm số mục. Tài khoản Thành viên (Story 11.1): chỉ các mục có
+ * quyền, không "Thêm" khi không còn mục nào cho Sheet; một mục thì ẩn cả thanh.
  */
 export function BottomTabBar({ organization, memberships, active, reviewCount }: BottomTabBarProps) {
   const pathname = usePathname();
@@ -58,8 +60,12 @@ export function BottomTabBar({ organization, memberships, active, reviewCount }:
     setOpenPathname(pathname);
     setMoreOpen(false);
   }
+  const memberAccount = useIsMemberAccount();
   const tabs = visibleSections(organization, 'tab');
   const more = visibleSections(organization, 'sheet');
+  // Tài khoản Thành viên (Story 11.1): không BTC switcher, nên "Thêm" chỉ có khi còn mục; chỉ một mục thì ẩn cả thanh.
+  const showMore = !memberAccount || more.length > 0;
+  if (memberAccount && tabs.length + more.length <= 1) return null;
   const activeInMore = more.some((s) => s.key === active);
   const close = () => setMoreOpen(false);
 
@@ -87,49 +93,51 @@ export function BottomTabBar({ organization, memberships, active, reviewCount }:
             </li>
           );
         })}
-        <li className="min-w-0">
-          <Sheet open={moreOpen} onOpenChange={setMoreOpen}>
-            <SheetTrigger aria-current={activeInMore ? 'page' : undefined} className={tabClass(activeInMore)}>
-              <TabLabel icon={Ellipsis} label="Thêm" />
-            </SheetTrigger>
-            <SheetContent side="bottom" data-slot="bottom-tab-bar-sheet">
-              <SheetHeader>
-                <SheetTitle>Thêm</SheetTitle>
-                <SheetDescription className="sr-only">Các mục khác của BTC và đổi BTC.</SheetDescription>
-              </SheetHeader>
-              <ul className="flex flex-col gap-0.5">
-                {more.map(({ key, label, icon: Icon }) => {
-                  const current = key === active;
-                  return (
-                    <li key={key}>
-                      <Link
-                        href={organizationSectionPath(organization.id, key)}
-                        aria-current={current ? 'page' : undefined}
-                        onClick={close}
-                        className={cn(
-                          'flex min-h-12 items-center gap-3 rounded-md px-3 text-label hover:bg-accent',
-                          current && 'bg-accent font-bold',
-                        )}
-                      >
-                        <Icon
-                          aria-hidden="true"
-                          className={cn('size-5 shrink-0', current ? 'text-brand-text' : 'text-muted-foreground')}
-                        />
-                        <span className="min-w-0 truncate">{label}</span>
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-              <OrganizationSwitcher
-                organization={organization}
-                memberships={memberships}
-                variant="sheet"
-                onNavigate={close}
-              />
-            </SheetContent>
-          </Sheet>
-        </li>
+        {showMore ? (
+          <li className="min-w-0">
+            <Sheet open={moreOpen} onOpenChange={setMoreOpen}>
+              <SheetTrigger aria-current={activeInMore ? 'page' : undefined} className={tabClass(activeInMore)}>
+                <TabLabel icon={Ellipsis} label="Thêm" />
+              </SheetTrigger>
+              <SheetContent side="bottom" data-slot="bottom-tab-bar-sheet">
+                <SheetHeader>
+                  <SheetTitle>Thêm</SheetTitle>
+                  <SheetDescription className="sr-only">Các mục khác của BTC và đổi BTC.</SheetDescription>
+                </SheetHeader>
+                <ul className="flex flex-col gap-0.5">
+                  {more.map(({ key, label, icon: Icon }) => {
+                    const current = key === active;
+                    return (
+                      <li key={key}>
+                        <Link
+                          href={organizationSectionPath(organization.id, key)}
+                          aria-current={current ? 'page' : undefined}
+                          onClick={close}
+                          className={cn(
+                            'flex min-h-12 items-center gap-3 rounded-md px-3 text-label hover:bg-accent',
+                            current && 'bg-accent font-bold',
+                          )}
+                        >
+                          <Icon
+                            aria-hidden="true"
+                            className={cn('size-5 shrink-0', current ? 'text-brand-text' : 'text-muted-foreground')}
+                          />
+                          <span className="min-w-0 truncate">{label}</span>
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <OrganizationSwitcher
+                  organization={organization}
+                  memberships={memberships}
+                  variant="sheet"
+                  onNavigate={close}
+                />
+              </SheetContent>
+            </Sheet>
+          </li>
+        ) : null}
       </ul>
     </nav>
   );

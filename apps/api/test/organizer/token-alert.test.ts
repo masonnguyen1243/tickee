@@ -294,13 +294,14 @@ describe('đặt ngưỡng cảnh báo (PUT …/token/alert-threshold)', () => {
     for (const threshold of [800, null]) {
       const res = await put(org, org.member.cookie, { threshold });
       expect(res.status).toBe(403);
-      expect(errorOf(res.body)).toMatchObject({ code: 'FORBIDDEN_ROLE', details: { permission: 'token_alert.manage' } });
+      // Story 11.1: `MemberAccountGuard` chặn trước `PermissionGuard`, không kèm `details`.
+      expect(errorOf(res.body).code).toBe('FORBIDDEN_ROLE');
     }
     expect(await alertRow(org.orgId)).toEqual({ threshold: 500, since: null });
     setAvailable(1_700);
     const read = await h.http.get(`/v1/orgs/${org.orgId}/token`).set('cookie', org.member.cookie);
     expect(read.status).toBe(403);
-    expect(errorOf(read.body)).toMatchObject({ code: 'FORBIDDEN_ROLE', details: { permission: 'token.view' } });
+    expect(errorOf(read.body).code).toBe('FORBIDDEN_ROLE');
     expect((await overviewOf(org, org.owner.cookie)).alert).toEqual({ threshold: 500, belowThresholdSince: null });
   });
 
@@ -308,11 +309,15 @@ describe('đặt ngưỡng cảnh báo (PUT …/token/alert-threshold)', () => {
     const org = await newOrg();
     const other = await newOrg();
     const stranger = await signUp(h);
-    for (const cookie of [other.owner.cookie, other.member.cookie, stranger.cookie]) {
+    for (const cookie of [other.owner.cookie, stranger.cookie]) {
       const res = await put(org, cookie, { threshold: 500 });
       expect(res.status).toBe(403);
       expect(errorOf(res.body).code).toBe('NOT_A_MEMBER');
     }
+    // Story 11.1: Tài khoản Thành viên của BTC khác bị `MemberAccountGuard` chặn (`:orgId` khác BTC của tài khoản).
+    const foreign = await put(org, other.member.cookie, { threshold: 500 });
+    expect(foreign.status).toBe(403);
+    expect(errorOf(foreign.body).code).toBe('FORBIDDEN_ROLE');
     const anonymous = await h.http.put(`/v1/orgs/${org.orgId}/token/alert-threshold`).send({ threshold: 500 });
     expect(anonymous.status).toBe(401);
     expect(await alertRow(org.orgId)).toEqual({ threshold: null, since: null });

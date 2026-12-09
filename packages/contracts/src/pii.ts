@@ -3,7 +3,8 @@
  * thì khai báo cột ở đây; log tự che theo danh sách này.
  */
 export const PII_COLUMNS = {
-  identity: ['email', 'name', 'ip_address', 'user_agent'],
+  // `display_name`, `username`: tên hiển thị và tên đăng nhập của Tài khoản Thành viên (Story 11.1, AD-19).
+  identity: ['email', 'name', 'ip_address', 'user_agent', 'display_name', 'username'],
   // `email`: email người được mời nhận quyền Owner (`ownership_transfers.email`).
   // `account_name`, `account_last4`: tên chủ và 4 số cuối tài khoản nhận tiền (`payout_accounts`).
   organizer: ['contact_phone', 'contact_email', 'contact_address', 'email', 'account_name', 'account_last4'],

@@ -7,7 +7,7 @@ import { randomSlugSuffix } from '../../src/modules/event/event.service.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { uniquePhone } from '../helpers.js';
 import { createOrg } from '../organizer/org-fixtures.js';
-import { addEventMember, signUpEventMember } from '../support/event-members.js';
+import { addEventMember, signUpEventMember, signUpMember } from '../support/event-members.js';
 
 /*
  * Story 2.7: Owner tạo, Owner và Thành viên Sự kiện (Story 10.1: quyền theo từng Sự kiện) sửa, đọc Sự kiện nháp trên Postgres thật. Giờ nhận và trả ISO 8601 có offset +07:00;
@@ -46,9 +46,10 @@ beforeAll(async () => {
     },
   );
   owner = await signUp(h);
-  member = await signUp(h);
   ownerB = await signUp(h);
   orgId = (await createOrg(h, owner, { name: 'CLB Chạy Bộ' })).id;
+  // Story 11.1: chỉ Tài khoản Thành viên của BTC có quyền qua `event_members`.
+  member = await signUpMember(h, orgId);
   orgB = (await createOrg(h, ownerB, { name: 'BTC B' })).id;
 });
 afterAll(async () => {
@@ -124,10 +125,9 @@ describe('tạo Sự kiện nháp', () => {
     const existing = await created();
     const manager = await asManager(existing.id);
     const res = await create(draft({ name: 'Thành viên tự tạo' }), manager.cookie).expect(403);
-    expect(ErrorResponse.parse(res.body).error).toMatchObject({
-      code: 'FORBIDDEN_ROLE',
-      details: { permission: 'events.create' },
-    });
+    // Story 11.1: Tài khoản Thành viên bị `MemberAccountGuard` chặn trước `PermissionGuard` (route quyền cấp BTC không
+    // thuộc danh sách cho phép), nên lỗi không kèm `details.permission`.
+    expect(ErrorResponse.parse(res.body).error).toMatchObject({ code: 'FORBIDDEN_ROLE', details: null });
     const count = await h.db.orm.execute<{ n: number }>(
       sql`SELECT count(*)::int AS n FROM events WHERE organization_id = ${orgId} AND name = 'Thành viên tự tạo'`,
     );

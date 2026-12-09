@@ -37,7 +37,7 @@ const NO_EVENT_PERMISSIONS: OrganizationEventPermissions = new Map();
 const ALL_EVENT_PERMISSIONS: readonly EventPermission[] = Object.values(EventPermission);
 
 /**
- * Guard toàn cục số 4 (sau ba guard của `identity`: `SessionGuard`, `ConsentGuard`, `PlatformAdminGuard`): chỉ chạy ở
+ * Guard toàn cục số 5 (sau bốn guard của `identity`: `SessionGuard`, `MemberAccountGuard`, `ConsentGuard`, `PlatformAdminGuard`): chỉ chạy ở
  * route `@RequirePermission`. Hai nguồn quyền: cổng `ACCESS_RESOLVER` (ai là Owner của BTC) và `EVENT_ACCESS_RESOLVER`
  * (tập quyền của người không phải Owner ở từng Sự kiện). Chọn nhánh theo nhóm quyền route khai báo và tham số đường dẫn
  * (AD-26):
@@ -144,7 +144,14 @@ export class PermissionGuard implements CanActivate {
 
     if (await this.owners.isOwner(userId, organizationId)) {
       req.accessContext = { userId, organizationId, isOwner: true, eventPermissions: NO_EVENT_PERMISSIONS };
-      req.eventAccessContext = { userId, organizationId, eventId, isOwner: true, permissions: ALL_EVENT_PERMISSIONS };
+      req.eventAccessContext = {
+        userId,
+        organizationId,
+        eventId,
+        isOwner: true,
+        permissions: ALL_EVENT_PERMISSIONS,
+        accessEndsAt: null,
+      };
     } else {
       if (event.status === 'revoked') {
         throw new AppError(ErrorCode.EVENT_ACCESS_REVOKED, 'Bạn không còn quyền ở Sự kiện này.');
@@ -161,7 +168,14 @@ export class PermissionGuard implements CanActivate {
       }
       const { permissions } = event;
       req.accessContext = { userId, organizationId, isOwner: false, eventPermissions: new Map([[eventId, permissions]]) };
-      req.eventAccessContext = { userId, organizationId, eventId, isOwner: false, permissions };
+      req.eventAccessContext = {
+        userId,
+        organizationId,
+        eventId,
+        isOwner: false,
+        permissions,
+        accessEndsAt: event.accessEndsAt,
+      };
     }
     assignLogContext({ organizationId });
   }

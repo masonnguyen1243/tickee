@@ -21,7 +21,10 @@ export const ErrorCode = {
   OTP_LOCKED: 'OTP_LOCKED',
   /** Đăng nhập thất bại (không có tài khoản, không có mật khẩu hoặc sai mật khẩu: cùng một mã và một thông báo). */
   INVALID_CREDENTIALS: 'INVALID_CREDENTIALS',
-  /** Đăng nhập sai quá nhiều lần (theo `identifier` hoặc theo IP); `details.retryAfterSeconds`. */
+  /**
+   * Đăng nhập sai quá nhiều lần (theo tài khoản: `identifier` hoặc user đã tra ra; hoặc theo IP); `details`:
+   * `SignInLockedDetails` (`retryAfterSeconds`, `scope`).
+   */
   SIGN_IN_LOCKED: 'SIGN_IN_LOCKED',
   /**
    * Nhập sai mật khẩu quá nhiều lần ở bước xác nhận lại hoặc đổi mật khẩu: khóa tài khoản 15 phút;
@@ -354,6 +357,31 @@ export const ErrorCode = {
    * `details`: `EventReportRateLimitedDetails` (`retryAfterSeconds` theo giới hạn chặn lâu nhất).
    */
   EVENT_REPORT_RATE_LIMITED: 'EVENT_REPORT_RATE_LIMITED',
+  /**
+   * Tài khoản Thành viên đã bị Owner khóa (`users.disabled_at`, Story 11.1, AD-26): `MemberAccountGuard` trả mã này và xóa
+   * session vừa dùng. Web xóa cache và về màn đăng nhập với "Tài khoản đã bị khóa. Liên hệ BTC."
+   */
+  ACCOUNT_DISABLED: 'ACCOUNT_DISABLED',
+  /**
+   * Id hay tên đăng nhập không phải Tài khoản Thành viên chưa xóa của BTC trong đường dẫn (`memberAccountScope`, AD-13):
+   * tài khoản lạ, của BTC khác, của `owner_account` hay đã xóa — một mã, một câu.
+   */
+  MEMBER_ACCOUNT_NOT_FOUND: 'MEMBER_ACCOUNT_NOT_FOUND',
+  /** Tên đăng nhập đã có, kể cả của tài khoản đã xóa (tên đã xóa không dùng lại, AD-19). Story 11.2. */
+  USERNAME_TAKEN: 'USERNAME_TAKEN',
+  /** Tiền tố tên đăng nhập đã thuộc BTC khác (kể cả khi vỡ unique lúc commit). Story 11.2. */
+  USERNAME_PREFIX_TAKEN: 'USERNAME_PREFIX_TAKEN',
+  /** BTC đã chốt tiền tố mà request gửi tiền tố khác. `details.prefix`: tiền tố đã chốt. Story 11.2. */
+  USERNAME_PREFIX_LOCKED: 'USERNAME_PREFIX_LOCKED',
+  /** BTC đã có `MEMBER_ACCOUNTS_PER_ORG` Tài khoản Thành viên chưa xóa. Story 11.2. */
+  MEMBER_ACCOUNT_LIMIT: 'MEMBER_ACCOUNT_LIMIT',
+  /**
+   * Quyền cấp Sự kiện (ngoài Soát vé) của người không phải Owner đã hết: quá `accessEndsAt` + `MEMBER_GRACE_DAYS`
+   * (AD-14, AD-26). `details.permission`. Story 11.4.
+   */
+  EVENT_ACCESS_EXPIRED: 'EVENT_ACCESS_EXPIRED',
+  /** Gán, khôi phục hay thêm một quyền đã hết hạn ở Sự kiện (AD-26). `details.permission`. Story 11.4. */
+  EVENT_ACCESS_WINDOW_CLOSED: 'EVENT_ACCESS_WINDOW_CLOSED',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

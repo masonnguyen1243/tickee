@@ -10,8 +10,10 @@ import { orgScope, type AccessContext, type EventMemberStatus } from '../../plat
 import { audit, type AuditAction } from '../../platform/audit/index.js';
 import type { Database, DbExecutor, Tx } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
+import { realtime } from '../../platform/realtime/index.js';
 import { eventCancelled, lockEventForCheckerInvite, type LockedCheckinEventRef } from '../event/index.js';
-import { userContacts } from '../identity/index.js';
+import { memberAccountStatesOf, userContacts } from '../identity/index.js';
+import { effectivePermissions } from './effective-permissions.js';
 import { inviteActiveSql, type InviteEventState } from './invite-rule.js';
 import { hashCheckerInviteToken } from './invite-token.js';
 import { checkerInvites, eventMembers } from './schema.js';
@@ -90,11 +92,11 @@ export interface EventMemberState {
 }
 
 /**
- * Dòng thành viên của `userId` ở Sự kiện `eventId` của BTC `scope`; chưa từng vào → `null`. `lock: 'share'` khóa dòng
- * `FOR SHARE` trong `tx` của bên gọi (người cấp Google Sheets, `integration`): lệnh thu hồi đang chạy thì chờ nó commit
- * rồi thấy dòng đã `revoked`; khóa được trước thì lệnh thu hồi chờ `tx` này.
+ * Dòng thành viên THÔ của `userId` ở Sự kiện `eventId` của BTC `scope` (mọi loại tài khoản); chưa từng vào → `null`.
+ * Chỉ cho đường ghi cần trạng thái dòng (lời mời, link soát vé, "Rời Sự kiện"); đọc quyền dùng `memberStatusOf`. `lock:
+ * 'share'` khóa dòng `FOR SHARE` trong `tx` của bên gọi.
  */
-export async function memberStatusOf(
+export async function memberRowOf(
   db: DbExecutor,
   scope: Scope,
   eventId: string,
@@ -109,24 +111,85 @@ export async function memberStatusOf(
   return row ? { status: row.status, permissions: permissionsOf(row) } : null;
 }
 
-/** Tập quyền của mọi dòng `active` của `userId` trong BTC `scope`, theo Sự kiện (cổng quyền, nhánh chỉ có `:orgId`). */
+/**
+ * Quyền còn hiệu lực (`effectivePermissions`, Story 11.1) của `userId` ở Sự kiện `eventId` của BTC `scope`: `null` khi như
+ * không có dòng (không có, dòng của Tài khoản Tickee, tài khoản khóa hay xóa); `revoked` khi dòng của Tài khoản Thành viên
+ * đã bị thu hồi. `lock: 'share'` khóa dòng `FOR SHARE` trong `tx` của bên gọi (người cấp Google Sheets, `integration`):
+ * lệnh thu hồi đang chạy thì chờ nó commit rồi thấy dòng đã `revoked`; khóa được trước thì lệnh thu hồi chờ `tx` này.
+ */
+export async function memberStatusOf(
+  db: DbExecutor,
+  scope: Scope,
+  eventId: string,
+  userId: string,
+  options: { lock?: 'share' } = {},
+): Promise<EventMemberState | null> {
+  const row = await memberRowOf(db, scope, eventId, userId, options);
+  if (!row) return null;
+  const accounts = await memberAccountStatesOf(db, [userId]);
+  const access = effectivePermissions(
+    { organizationId: scope.organizationId, ...row },
+    null,
+    accounts.get(userId),
+    new Date(),
+  );
+  return access.status ? { status: access.status, permissions: [...access.permissions] } : null;
+}
+
+/**
+ * Tập quyền còn hiệu lực (`effectivePermissions`) của `userId` ở từng Sự kiện của BTC `scope` (cổng quyền, nhánh chỉ có
+ * `:orgId`): Sự kiện không còn quyền nào không có trong map.
+ */
 export async function activePermissionsInOrganization(
   db: DbExecutor,
   scope: Scope,
   userId: string,
 ): Promise<Map<string, EventPermission[]>> {
   const rows = await db
-    .select({ eventId: em.eventId, permissions: em.permissions })
+    .select({ eventId: em.eventId, organizationId: em.organizationId, status: em.status, permissions: em.permissions })
     .from(em)
-    .where(and(orgScope(scope)(em), eq(em.userId, userId), eq(em.status, 'active')));
-  return new Map(rows.map((row) => [row.eventId, permissionsOf(row)]));
+    .where(and(orgScope(scope)(em), eq(em.userId, userId)));
+  if (rows.length === 0) return new Map();
+  const account = (await memberAccountStatesOf(db, [userId])).get(userId);
+  const now = new Date();
+  const result = new Map<string, EventPermission[]>();
+  for (const row of rows) {
+    const { permissions } = effectivePermissions({ ...row, permissions: permissionsOf(row) }, null, account, now);
+    if (permissions.length > 0) result.set(row.eventId, [...permissions]);
+  }
+  return result;
+}
+
+/**
+ * Lọc các dòng thô `rows` theo `effectivePermissions`: giữ dòng còn ít nhất một quyền (và có `permission` khi truyền), kèm
+ * tập quyền còn hiệu lực. Một lần đọc trạng thái tài khoản cho cả danh sách.
+ */
+async function withEffectivePermissions<
+  T extends { userId: string; organizationId: string; status: EventMemberStatus; permissions: string[] },
+>(db: DbExecutor, rows: readonly T[], permission?: EventPermission): Promise<(T & { effective: EventPermission[] })[]> {
+  if (rows.length === 0) return [];
+  const accounts = await memberAccountStatesOf(
+    db,
+    rows.map((row) => row.userId),
+  );
+  const now = new Date();
+  return rows.flatMap((row) => {
+    const { permissions } = effectivePermissions(
+      { organizationId: row.organizationId, status: row.status, permissions: permissionsOf(row) },
+      null,
+      accounts.get(row.userId),
+      now,
+    );
+    if (permissions.length === 0 || (permission && !permissions.includes(permission))) return [];
+    return [{ ...row, effective: [...permissions] }];
+  });
 }
 
 /**
  * Read model tên hiển thị (nhật ký thao tác của `reporting`, người cấp Google Sheets của `integration`): tên của các tài
- * khoản trong `userIds` đang là Thành viên Sự kiện `active` ở ít nhất một Sự kiện của BTC `scope`, chỉ tên (không email).
- * Tài khoản không có tên → chuỗi rỗng; id không có dòng `active` nào (kể cả đã bị thu hồi) không có trong kết quả — bên
- * gọi hiện tên chung. Bổ sung cho `organizer.memberNamesOf` (chỉ Owner). Danh sách rỗng → không chạm DB.
+ * khoản trong `userIds` còn quyền (`effectivePermissions`) ở ít nhất một Sự kiện của BTC `scope`, chỉ tên (không email).
+ * Tài khoản không có tên → chuỗi rỗng; id không còn quyền ở đâu (kể cả đã bị thu hồi) không có trong kết quả — bên gọi
+ * hiện tên chung. Bổ sung cho `organizer.memberNamesOf` (chỉ Owner). Danh sách rỗng → không chạm DB.
  */
 export async function eventMemberNamesOf(
   db: DbExecutor,
@@ -136,21 +199,19 @@ export async function eventMemberNamesOf(
   const ids = [...new Set(userIds)];
   if (ids.length === 0) return new Map();
   const rows = await db
-    .selectDistinct({ userId: em.userId })
+    .select({ userId: em.userId, organizationId: em.organizationId, status: em.status, permissions: em.permissions })
     .from(em)
-    .where(and(orgScope(scope)(em), inArray(em.userId, ids), eq(em.status, 'active')));
-  const contacts = await userContacts(
-    db,
-    rows.map((row) => row.userId),
-  );
-  return new Map(rows.map((row) => [row.userId, contacts.get(row.userId)?.name ?? '']));
+    .where(and(orgScope(scope)(em), inArray(em.userId, ids)));
+  const holders = [...new Set((await withEffectivePermissions(db, rows)).map((row) => row.userId))];
+  const contacts = await userContacts(db, holders);
+  return new Map(holders.map((userId) => [userId, contacts.get(userId)?.name ?? '']));
 }
 
 /**
- * Read model người nhận thông báo của một Sự kiện (Story 10.5, AD-26; email mất quyền Google Sheets của `integration`):
- * `userId` của mọi Thành viên Sự kiện `active` ở đúng Sự kiện `eventId` (BTC `scope`) có quyền `permission`, theo lúc vào
- * tăng dần (rồi id). Đọc lúc gọi: người vừa bị thu hồi, vừa rời hay vừa mất quyền đó không có trong kết quả. Owner không
- * có dòng ở đây; bên gọi tự thêm Owner (`organizer.ownerUserIdsOf`).
+ * Read model người nhận thông báo của một Sự kiện (Story 10.5, AD-26): `userId` của mọi Thành viên Sự kiện còn quyền
+ * `permission` (`effectivePermissions`) ở đúng Sự kiện `eventId` (BTC `scope`), theo lúc vào tăng dần (rồi id). Đọc lúc
+ * gọi: người vừa bị thu hồi, vừa rời, vừa mất quyền đó, bị khóa hay không phải Tài khoản Thành viên không có trong kết
+ * quả. Owner không có dòng ở đây; bên gọi tự thêm Owner (`organizer.ownerUserIdsOf`).
  */
 export async function activeMemberUserIdsWithPermission(
   db: DbExecutor,
@@ -159,35 +220,41 @@ export async function activeMemberUserIdsWithPermission(
   permission: EventPermission,
 ): Promise<string[]> {
   const rows = await db
-    .select({ userId: em.userId })
+    .select({ userId: em.userId, organizationId: em.organizationId, status: em.status, permissions: em.permissions })
     .from(em)
-    .where(
-      and(
-        orgScope(scope)(em),
-        eq(em.eventId, eventId),
-        eq(em.status, 'active'),
-        sql`${permission} = ANY(${em.permissions})`,
-      ),
-    )
+    .where(and(orgScope(scope)(em), eq(em.eventId, eventId)))
     .orderBy(asc(em.createdAt), asc(em.id));
-  return rows.map((row) => row.userId);
+  return (await withEffectivePermissions(db, rows, permission)).map((row) => row.userId);
 }
 
-/** Một Sự kiện mà một người là thành viên `active` (cho `GET /v1/me/memberships`; tên đọc ở `flows`). */
+/** Một Sự kiện mà một người còn quyền (cho `GET /v1/me/memberships`; tên đọc ở `flows`). */
 export interface ActiveMembershipRow {
   eventId: string;
   organizationId: string;
   permissions: EventPermission[];
 }
 
-/** Mọi dòng `active` của `userId` trên mọi BTC, theo lúc vào tăng dần (rồi id). Dòng `revoked` không có. */
+/**
+ * Mọi Sự kiện trên mọi BTC mà `userId` còn quyền (`effectivePermissions`), theo lúc vào tăng dần (rồi id). Dòng `revoked`
+ * và dòng của người không phải Tài khoản Thành viên không có.
+ */
 export async function activeMembershipsOfUser(db: DbExecutor, userId: string): Promise<ActiveMembershipRow[]> {
   const rows = await db
-    .select({ eventId: em.eventId, organizationId: em.organizationId, permissions: em.permissions })
+    .select({
+      eventId: em.eventId,
+      organizationId: em.organizationId,
+      userId: em.userId,
+      status: em.status,
+      permissions: em.permissions,
+    })
     .from(em)
-    .where(and(eq(em.userId, userId), eq(em.status, 'active')))
+    .where(eq(em.userId, userId))
     .orderBy(asc(em.createdAt), asc(em.id));
-  return rows.map((row) => ({ ...row, permissions: permissionsOf(row) }));
+  return (await withEffectivePermissions(db, rows)).map((row) => ({
+    eventId: row.eventId,
+    organizationId: row.organizationId,
+    permissions: row.effective,
+  }));
 }
 
 /**
@@ -315,7 +382,7 @@ const selfLeftRestoreForbidden = () =>
  *    mọi lời mời email đang chờ gửi tới email của người đó ở Sự kiện (audit `event_invitation.revoked` với actor là
  *    người bấm), như "Thu hồi" ở tab Thành viên: lời mời cũ không dùng được sau "Khôi phục". Bên gọi truyền
  *    `event-invitations.revokePendingEventInvitationsOfUser`: file đó đã import file này, nên không import ngược.
- * Không đẩy realtime: Màn quét đang mở đổi ở request kế tiếp (quyền đọc lại ở mỗi request).
+ * Phát `access_changed` (Story 11.1): stream SSE đang mở của người đó đóng, web mở lại qua guard.
  */
 export async function setScannerStatus(
   db: Database,
@@ -362,6 +429,8 @@ export async function setScannerStatus(
       changedFields: ['status'],
     });
     if (action === CheckerAction.REVOKE) await revokePendingInvitationsOfUser(tx, ctx, event.id, changed.userId);
+    // Stream SSE của người đó đóng khi `tx` commit (Story 11.1, AD-17): mở lại qua guard với quyền mới.
+    await realtime.accessChanged(tx, { userId: changed.userId, organizationId: ctx.organizationId, eventId: event.id });
   });
 }
 
@@ -624,16 +693,17 @@ export async function revokeMemberOfEvent(
  * "Khôi phục" thành viên `memberId` về `active` với tập quyền cũ, trong `tx` của bên gọi đã khóa Sự kiện `event`
  * (`FOR UPDATE`). Đã `active` → không ghi gì. Dòng chỉ có quyền Soát vé theo luật của route CTV
  * (`assertScannerRestorable`: Sự kiện đã hủy hoặc đã kết thúc → `409`); dòng có quyền khác khôi phục được ở mọi trạng
- * thái Sự kiện. Không có dòng → `404 NOT_FOUND`. Audit `event_member.restored`.
+ * thái Sự kiện. Không có dòng → `404 NOT_FOUND`. Audit `event_member.restored`. Trả tài khoản của dòng vừa khôi phục
+ * (`null` khi đã `active`, không ghi gì) để bên gọi phát `access_changed`.
  */
 export async function restoreEventMember(
   tx: Tx,
   ctx: Pick<AccessContext, 'organizationId' | 'userId'>,
   event: LockedCheckinEventRef,
   memberId: string,
-): Promise<void> {
+): Promise<string | null> {
   const member = await lockEventMember(tx, ctx, event.id, memberId);
-  if (member.status === 'active') return;
+  if (member.status === 'active') return null;
   if (member.permissions.every((permission) => SCANNER_PERMISSIONS.includes(permission))) {
     assertScannerRestorable(event);
   }
@@ -646,4 +716,5 @@ export async function restoreEventMember(
     target: { type: 'event_member', id: member.id },
     changedFields: ['status'],
   });
+  return member.userId;
 }

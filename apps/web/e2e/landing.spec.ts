@@ -1,7 +1,7 @@
 import { test as baseTest, type Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
-import { apiError, me, mockIdentityApi, unauthenticated, WEB_ORIGIN, type Call } from './identity-mock';
+import { apiError, me, memberMe, mockIdentityApi, unauthenticated, WEB_ORIGIN, type Call } from './identity-mock';
 import { eventMembership, memberships, mockOrganizerApi, ORG_ID, OTHER_ORG_ID } from './organizer-mock';
 
 /* Landing BTC `/`: nội dung tĩnh và luật CTA (hero + cuối trang) theo `me` và memberships, với API giả. */
@@ -139,6 +139,17 @@ test('không là Owner mà có Sự kiện được giao (Story 10.4): 2 CTA "V�
   await expectHrefs(page, (p) => p.getByRole('link', { name: 'Vào Sự kiện được giao' }), NO_ORG_HREF);
   await expect(joinCtas(page)).toHaveCount(0);
   await expect(dashboardCtas(page)).toHaveCount(0);
+});
+
+test('Tài khoản Thành viên (Story 11.1): 2 CTA "Vào trang làm việc" → /btc, không CTA đăng ký', async ({ page }) => {
+  await mockIdentityApi(page, { 'GET /identity/me': () => memberMe() });
+  await mockOrganizerApi(page, {
+    'GET /me/memberships': () => memberships([], [eventMembership('019a3b2c-0a01-7abc-8def-0123456789ab', ['orders.view'])]),
+  });
+  await page.goto('/');
+  await expectHrefs(page, (p) => p.getByRole('link', { name: 'Vào trang làm việc' }), NO_ORG_HREF);
+  await expect(joinCtas(page)).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Đăng ký' })).toHaveCount(0);
 });
 
 test('me lỗi 5xx: giữ CTA mặc định (đăng nhập), không hiện lỗi trên landing', async ({ page }) => {

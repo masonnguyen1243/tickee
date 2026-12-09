@@ -8,6 +8,7 @@ import {
   EventList,
   EventSaleStatusList,
   IDEMPOTENCY_KEY_HEADER,
+  MEMBER_ACCOUNT_ROUTES,
   Permission,
   REAUTH_HEADER,
   REVIEW_ACTIONS,
@@ -21,7 +22,7 @@ import { DATABASE, type Database } from '../../src/platform/db/index.js';
 import { Public } from '../../src/platform/http/index.js';
 import { createHarness, reauthToken, signUp, type Harness } from '../identity/harness.js';
 import { listen, openSse } from '../platform/sse-client.js';
-import { addEventMember, MANAGER, SCANNER, signUpEventMember } from '../support/event-members.js';
+import { addEventMember, MANAGER, SCANNER, signUpEventMember, signUpMember } from '../support/event-members.js';
 import {
   CHECKIN_EVENT_ROUTE,
   discoverRoutes,
@@ -299,9 +300,9 @@ describe('cách ly BTC', () => {
     expect(routes.find((r) => r.method === 'POST' && r.path === '/v1/orgs/:orgId/events/:eventId/cancel')?.handler).toMatch(
       /^EventCancelController\./,
     );
-    expect(permissionOf('/v1/orgs/:orgId/events/:eventId/google-sheets')).toBe(Permission.EVENT_EDIT);
-    expect(permissionOf('/v1/orgs/:orgId/events/:eventId/google-sheets/connect', 'POST')).toBe(Permission.EVENT_EDIT);
-    expect(permissionOf('/v1/orgs/:orgId/events/:eventId/google-sheets', 'DELETE')).toBe(Permission.EVENT_EDIT);
+    expect(permissionOf('/v1/orgs/:orgId/events/:eventId/google-sheets')).toBe(Permission.SHEETS_MANAGE);
+    expect(permissionOf('/v1/orgs/:orgId/events/:eventId/google-sheets/connect', 'POST')).toBe(Permission.SHEETS_MANAGE);
+    expect(permissionOf('/v1/orgs/:orgId/events/:eventId/google-sheets', 'DELETE')).toBe(Permission.SHEETS_MANAGE);
     expect(permissionOf('/v1/orgs/:orgId/members')).toBe(Permission.MEMBERS_MANAGE);
     expect(permissionOf('/v1/orgs/:orgId')).toBe(Permission.ORG_READ);
     expect(permissionOf('/v1/orgs/:orgId/live')).toEqual(DASHBOARD_EVENT_PERMISSIONS);
@@ -525,7 +526,7 @@ describe('cách ly BTC', () => {
     const otherEventA = (await h.http.post(`/v1/orgs/${orgA}/events`).set('cookie', ownerA.cookie).send(draft).expect(201))
       .body.id as string;
     const ctvOther = await signUpEventMember(h, otherEventA, SCANNER);
-    const ctvRevoked = await signUp(h);
+    const ctvRevoked = await signUpMember(h, orgA);
     await addEventMember(h, {
       eventId: eventA,
       userId: ctvRevoked.userId,
@@ -635,6 +636,11 @@ describe('cách ly BTC', () => {
         const hasBody = route.method === 'PATCH' || route.path.endsWith('/invitations');
         expect(res.status, label(route)).toBe(hasBody ? 400 : 404);
         expect(ErrorResponse.parse(res.body).error.code, label(route)).toBe(hasBody ? 'VALIDATION_FAILED' : 'EVENT_NOT_FOUND');
+      } else if (route.path.startsWith('/v1/orgs/:orgId/events/:eventId/google-sheets')) {
+        // Story 11.1: Google Sheets thành quyền cấp BTC (`sheets.manage`); guard không tra Sự kiện, service trả 404 hay
+        // 400 (body) cho Sự kiện lạ, không bao giờ 403.
+        expect(branch, label(route)).toBe('organization');
+        expect([400, 404], label(route)).toContain(res.status);
       } else {
         // Route quyền cấp BTC có `:eventId` (tài khoản nhận tiền của Sự kiện): guard không tra Sự kiện, body {} → 400.
         expect(branch, label(route)).toBe('organization');
@@ -655,7 +661,7 @@ const LEAKY_ROUTE = 'GET /v1/orgs/:orgId/test-leaky-events';
  */
 describe('cách ly theo Sự kiện (Story 10.1)', () => {
   const SIBLING_NAME = 'Sự kiện anh em không được lộ';
-  let manager: Awaited<ReturnType<typeof signUp>>;
+  let manager: { cookie: string; userId: string };
   let siblingA: string;
 
   /**
@@ -702,7 +708,8 @@ describe('cách ly theo Sự kiện (Story 10.1)', () => {
       `UPDATE events SET locked_at = now(), locked_by = $2, lock_reason = 'Kiểm cách ly' WHERE id = $1`,
       [siblingA, ownerA.userId],
     );
-    manager = await signUp(h);
+    // Story 11.1: chỉ Tài khoản Thành viên có quyền qua `event_members`.
+    manager = await signUpMember(h, orgA);
     await addEventMember(h, { eventId: eventA, userId: manager.userId, permissions: MANAGER });
   });
 
@@ -812,6 +819,82 @@ describe('cách ly theo Sự kiện (Story 10.1)', () => {
       const code = res.status === 403 ? ErrorResponse.parse(res.body).error.code : null;
       // Sau khi vòng lặp tự hủy Sự kiện A, route Soát vé trả mã hết quyền theo Sự kiện (AD-14): vẫn là nhận ra thành viên.
       expect(['NOT_A_MEMBER', 'FORBIDDEN_ROLE', 'EVENT_ACCESS_REVOKED'], label(route)).not.toContain(code);
+    }
+  });
+});
+
+/*
+ * Story 11.1 (AD-19, AD-26): lượt cách ly của Tài khoản Thành viên. `member` là Tài khoản Thành viên của BTC A, được giao
+ * riêng `assigned` (bộ `manager`); `unassigned` là Sự kiện khác của BTC A. `MemberAccountGuard` giữ tài khoản trong danh
+ * sách route cho phép (`MEMBER_ACCOUNT_ROUTES`): mọi route của BTC khác, mọi route quyền cấp BTC, mọi route không khai
+ * quyền cấp Sự kiện (trừ danh sách tường minh và route công khai) → `403 FORBIDDEN_ROLE`; Sự kiện không được giao → 403;
+ * Sự kiện được giao qua như Thành viên Sự kiện.
+ */
+describe('cách ly Tài khoản Thành viên (Story 11.1)', () => {
+  let member: { cookie: string; userId: string };
+  let assigned: string;
+  let unassigned: string;
+
+  beforeAll(async () => {
+    const create = async () =>
+      (await h.http.post(`/v1/orgs/${orgA}/events`).set('cookie', ownerA.cookie).send(draft).expect(201)).body.id as string;
+    assigned = await create();
+    unassigned = await create();
+    member = await signUpMember(h, orgA);
+    await addEventMember(h, { eventId: assigned, userId: member.userId, permissions: MANAGER });
+  });
+
+  const forbiddenRole = async (route: DiscoveredRoute, path: string) => {
+    const res = await request(route, path, member.cookie);
+    expect(res.status, label(route)).toBe(403);
+    expect(ErrorResponse.parse(res.body).error.code, label(route)).toBe('FORBIDDEN_ROLE');
+    expect(res.text, label(route)).not.toContain(draft.name);
+  };
+
+  it('mọi route có :orgId với BTC khác → 403 FORBIDDEN_ROLE (kể cả route Sự kiện của BTC B)', async () => {
+    const guarded = orgRoutes();
+    expect(guarded.length).toBeGreaterThan(50);
+    for (const route of guarded) await forbiddenRole(route, fill(route.path, orgB, eventB));
+  });
+
+  it('mọi route quyền cấp BTC của chính BTC mình → 403 FORBIDDEN_ROLE', async () => {
+    const ownerOnly = orgRoutes().filter((r) => guardBranchOf(r) === 'organization');
+    expect(ownerOnly.map((r) => `${r.method} ${r.path}`)).toContain('GET /v1/orgs/:orgId/payout-account');
+    for (const route of ownerOnly) await forbiddenRole(route, fill(route.path, orgA, assigned));
+  });
+
+  it('mọi route đăng nhập không khai quyền cấp Sự kiện, ngoài danh sách tường minh → 403 FORBIDDEN_ROLE', async () => {
+    const explicit = new Set<string>(MEMBER_ACCOUNT_ROUTES.explicit.map((r) => `${r.method} ${r.path}`));
+    const others = routes.filter(
+      (r) => !r.isPublic && !r.permission && !explicit.has(`${r.method} ${r.path}`),
+    );
+    expect(others.map((r) => `${r.method} ${r.path}`)).toEqual(
+      expect.arrayContaining(['POST /v1/ownership-transfers/accept', 'POST /v1/identity/reauth']),
+    );
+    for (const route of others) {
+      if (route.path === '/v1/integrations/google-sheets/callback') {
+        // Callback OAuth đổi mọi lỗi (kể cả 403 của guard) thành redirect về trang lỗi kết nối.
+        const res = await request(route, route.path, member.cookie);
+        expect(res.status, label(route)).toBe(302);
+        expect(res.headers.location, label(route)).toContain('sheets-failed');
+        continue;
+      }
+      await forbiddenRole(route, fill(route.path, orgA, assigned));
+    }
+  });
+
+  it('Sự kiện không được giao của chính BTC → 403; Sự kiện được giao → qua', async () => {
+    const eventRoutes = orgRoutes().filter((r) => guardBranchOf(r) === 'event');
+    for (const route of eventRoutes) {
+      const res = await call(route, orgA, member.cookie, unassigned);
+      expect(res.status, label(route)).toBe(403);
+      expect(ErrorResponse.parse(res.body).error.code, label(route)).toBe('NOT_A_MEMBER');
+    }
+    const own = await h.http.get(`/v1/orgs/${orgA}/events/${assigned}`).set('cookie', member.cookie).expect(200);
+    expect(own.body.id).toBe(assigned);
+    await h.http.get(`/v1/checkin/events/${assigned}`).set('cookie', member.cookie).expect(200);
+    for (const path of ['/v1/identity/me', '/v1/me/memberships']) {
+      await h.http.get(path).set('cookie', member.cookie).expect(200);
     }
   });
 });

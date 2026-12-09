@@ -17,9 +17,20 @@ import {
   type CheckinHandler,
 } from './checkin-mock';
 import { expect, test } from './fixtures';
-import { apiError, me, mockIdentityApi, unauthenticated, type Call } from './identity-mock';
+import {
+  apiError,
+  corsHeaders,
+  me,
+  MEMBER_DISPLAY_NAME,
+  memberMe,
+  mockIdentityApi,
+  unauthenticated,
+  WEB_ORIGIN,
+  type Call,
+  type Reply,
+} from './identity-mock';
 import { fakeEventSource, setVisibility } from './live-mock';
-import { mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
+import { eventMembership, mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
 import { recordWakeLock } from './wake-lock-mock';
 
 /*
@@ -72,6 +83,10 @@ const SENDING_TEXT = 'Đang gửi…';
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 type Setup = {
+  /** Sự kiện được giao trong `GET /me/memberships` (Story 11.1: hơn một thì tên Sự kiện là link về "Sự kiện được giao"). */
+  assignedEvents?: readonly unknown[];
+  /** `GET /identity/me`; mặc định Tài khoản Tickee đã đồng ý. */
+  account?: Reply;
   camera?: CameraMode;
   cameraSize?: CameraSize;
   scan?: CheckinHandler;
@@ -79,11 +94,24 @@ type Setup = {
 };
 
 /** Đã đăng nhập; camera giả, âm thanh và Wake Lock ghi lại; API CTV giả. */
-async function openScanScreen(page: Page, { camera: mode = 'grant', cameraSize, scan, event }: Setup = {}) {
+async function openScanScreen(
+  page: Page,
+  { camera: mode = 'grant', cameraSize, scan, event, assignedEvents = [], account }: Setup = {},
+) {
   const camera = await fakeCamera(page, mode, cameraSize);
   const sound = await recordScanSound(page);
   const wakeLock = await recordWakeLock(page);
-  await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED) });
+  await mockIdentityApi(page, { 'GET /identity/me': () => account ?? me(CONSENTED) });
+  // Menu tài khoản và tên Sự kiện ở đỉnh Màn quét (Story 11.1) đọc memberships.
+  await page.route('**/v1/me/memberships', (route) =>
+    route.request().method() === 'OPTIONS'
+      ? route.fulfill({ status: 204, headers: corsHeaders(WEB_ORIGIN) })
+      : route.fulfill({
+          status: 200,
+          headers: { ...corsHeaders(WEB_ORIGIN), 'content-type': 'application/json' },
+          body: JSON.stringify({ organizations: [], events: assignedEvents }),
+        }),
+  );
   const calls = await mockCheckinApi(page, {
     [`GET ${EVENT_API}`]: event ?? (() => checkinEvent(EVENT_ID, EVENT_NAME, { checkedInCount: 3, validTicketCount: 10 })),
     ...(scan ? { [`POST ${SCAN_API}`]: scan } : {}),
@@ -208,6 +236,36 @@ test('vào màn: "Bật camera" có tên Sự kiện, chưa xin camera; không S
   // Trang khác giữ viewport gốc (không `cover`).
   await page.goto('/xem-ve');
   await expect(page.locator('meta[name="viewport"]')).not.toHaveAttribute('content', /viewport-fit/);
+});
+
+test('Story 11.1: đỉnh Màn quét có tên Sự kiện và menu tài khoản (cả lúc camera chạy); một Sự kiện được giao thì tên không là link', async ({
+  page,
+}) => {
+  const { camera } = await openScanScreen(page, {
+    account: memberMe(),
+    assignedEvents: [eventMembership(EVENT_ID, ['checkin.scan', 'checkin.lookup'], { eventName: EVENT_NAME })],
+  });
+  const menuButton = page.getByRole('button', { name: `Tài khoản: ${MEMBER_DISPLAY_NAME}` });
+  await expect(menuButton).toBeVisible();
+  await expect(page.getByRole('heading', { name: EVENT_NAME })).toBeVisible();
+  await expect(page.locator('[data-slot="checkin-event-title-link"]')).toHaveCount(0);
+  await startCamera(page, camera);
+  await expect(viewport(page).getByRole('button', { name: `Tài khoản: ${MEMBER_DISPLAY_NAME}` })).toBeVisible();
+  await menuButton.click();
+  await expect(page.getByRole('menu').getByRole('menuitem')).toHaveText(['Chuyển giao diện', 'Đăng xuất']);
+});
+
+test('Story 11.1: được giao nhiều Sự kiện → chạm tên Sự kiện về "Sự kiện được giao" (/btc)', async ({ page }) => {
+  await openScanScreen(page, {
+    account: memberMe(),
+    assignedEvents: [
+      eventMembership(EVENT_ID, ['checkin.scan', 'checkin.lookup'], { eventName: EVENT_NAME }),
+      eventMembership('019a3b2c-0a02-7abc-8def-0123456789ab', ['orders.view'], { eventName: 'Sự kiện khác' }),
+    ],
+  });
+  const link = page.locator('[data-slot="checkin-event-title-link"]');
+  await expect(link).toHaveAttribute('href', '/btc');
+  await expect(link).toContainText(EVENT_NAME);
 });
 
 test('quét xanh: body POST có đúng code + scanId uuid; overlay xanh, bíp nhẹ, tự đóng rồi tải lại số đã check-in; giữ màn hình sáng', async ({

@@ -9,7 +9,7 @@ import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { resetPaymentService } from '../ordering/order-fixtures.js';
 import { listen, openSse, sleep, type SseClient } from '../platform/sse-client.js';
 import { createDraftEvent, createOrg } from '../organizer/org-fixtures.js';
-import { addEventMember, MANAGER, SCANNER } from '../support/event-members.js';
+import { addEventMember, MANAGER, SCANNER, signUpMember } from '../support/event-members.js';
 
 /*
  * Story 4.2-b: stream SSE cấp BTC `GET /v1/orgs/:orgId/live` (`reporting`, một quyền dashboard bất kỳ) trên Postgres thật, server HTTP
@@ -42,13 +42,14 @@ beforeAll(async () => {
   h = await createHarness();
   http = await listen(h.app);
   owner = await signUp(h);
-  manager = await signUp(h);
-  viewer = await signUp(h);
-  scanner = await signUp(h);
   platformAdmin = await signUpPlatformAdmin(h);
   orgA = await newOrgId(owner, 'CLB Cờ Tướng Quận 5');
   orgB = await newOrgId(await signUp(h), 'CLB Bóng bàn Quận 1');
-  handlerB = await signUp(h);
+  // Story 11.1: Thành viên Sự kiện là Tài khoản Thành viên của BTC A.
+  manager = await signUpMember(h, orgA);
+  viewer = await signUpMember(h, orgA);
+  scanner = await signUpMember(h, orgA);
+  handlerB = await signUpMember(h, orgA);
   eventA = await createDraftEvent(h, orgA, owner);
   eventB = await createDraftEvent(h, orgA, owner);
   const eventId = eventA;

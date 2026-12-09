@@ -28,7 +28,10 @@ export const APPEND_ONLY_TABLES = [
  * không khai báo trường này nên không nhận từ input, và không code nào khác INSERT `users`.
  */
 export const UPDATE_PROTECTED_COLUMNS: Readonly<Record<string, readonly string[]>> = {
-  'public.users': ['platform_admin'],
+  // `organization_id` (Story 11.1, AD-19): BTC của Tài khoản Thành viên không đổi sau khi tạo. `kind` không nằm ở đây vì
+  // đăng ký bằng email của dòng người mua chuyển `buyer_record` → `owner_account`; trigger `users_kind_guard` (migration
+  // 0060) chặn mọi lần đổi `kind` khác ở DB.
+  'public.users': ['platform_admin', 'organization_id'],
   // Bản chụp bất biến của Đơn lúc đặt (Story 3.2): chỉ `status`, `payment_link`, `expires_at`, `updated_at` (và cột thêm
   // sau, vd. `cancel_reason` của Story 4.4) ghi được.
   'public.orders': [

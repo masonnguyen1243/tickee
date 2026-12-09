@@ -23,6 +23,17 @@ export {
 export type { Auth } from './auth.js';
 export { realEmailOf } from './internal-email.js';
 export { clearSignInLockoutsOfUser } from './sign-in-rate-limit.js';
+// Tài khoản Thành viên (Story 11.1, AD-13, AD-30): scope cho mọi đọc/ghi trong request, khóa dòng cho lệnh ghi ở `flows`,
+// read model trạng thái cho `event-access.effectivePermissions`, loại tài khoản cho `flows.acceptOwnershipTransfer`.
+export {
+  accountKindOf,
+  lockMemberAccount,
+  memberAccountNotFound,
+  memberAccountScope,
+  memberAccountStatesOf,
+  type LockedMemberAccount,
+  type MemberAccountState,
+} from './member-accounts.js';
 export { IdentityRegistrationPort, IdentityRegistrationPortModule } from './registration-port.js';
 export { ConsentExempt } from './consent.guard.js';
 export { forwardSetCookies } from './cookies.js';

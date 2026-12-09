@@ -260,7 +260,7 @@ export const EVENT_PERMISSION_OPTIONS: readonly EventPermissionOption[] = [
     key: 'event.edit',
     permissions: [EventPermission.EVENT_EDIT],
     label: 'Sửa Sự kiện',
-    description: 'Sửa thông tin, Hạng vé, form mua vé và kết nối Google Sheets.',
+    description: 'Sửa thông tin, Hạng vé và form mua vé.',
   },
   {
     key: 'event.lifecycle',

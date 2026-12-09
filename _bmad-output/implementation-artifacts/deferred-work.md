@@ -1797,3 +1797,23 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   story: E2-8
   summary: Sau Story 10.5-c: lỗi fixture số điện thoại trùng và worker hết giờ dừng không còn xuất hiện (bộ api xanh trọn 2630 và 2634 test ở hai lượt chạy toàn bộ). Còn lại (08/12/2026): (1) `pnpm test:e2e:fullstack` đỏ hai lượt liên tiếp ngay sau lượt chạy Playwright mock dài: lượt đầu "Process from config.webServer was not able to start", lượt sau hai bài mời (`event-invitation`, `ownership-transfer`, `ios-webkit`) không thấy email trong 20 giây; năm lượt chạy lại sau đó (ba trực tiếp, hai qua lệnh gốc) đều xanh 9/9. Nghi stack của lượt trước chưa dừng hẳn (worker giờ dừng êm tối đa 30 giây), chưa kiểm. (2) `e2e/purchase.spec.ts:1354` (`android-chromium`, "chưa có link → … Thử lại") đỏ một lần. (3) `e2e/event-image.spec.ts:348,:523` đã thêm bước chờ ở story này; lượt chạy toàn bộ sau đó không còn đỏ ở hai ca này, nhưng lỗi gốc của `:523` chưa tái hiện được nên chưa chắc đã hết.
   evidence: `verify2-10-5c.log`, `fs-10-5c-*.log`, `fsroot-10-5c-*.log` của lượt làm Story 10.5-c.
+- source_spec: `_bmad-output/implementation-artifacts/spec-11-1-nen-tai-khoan-thanh-vien.md`
+  story: 11.5
+  summary: Trong lúc triển khai cuốn chiếu migration 0060, bản api cũ (`findOrCreateUserByEmail` không đặt `kind`) chèn dòng người mua với mặc định `owner_account`; `users_kind_guard` cấm đổi ngược nên dòng đó sai loại mãi. Migration phiên bản 2 (11.5) chạy lại backfill `buyer_record` theo quy tắc `isBuyerRow` (tắt trigger trong lệnh đó) sau khi bản cũ đã rút hết. Giá của việc hoãn: chưa golive nên chưa có dòng nào; nếu lên production trước 11.5 thì người mua mới tạo trong lúc cuốn chiếu bị xếp nhầm Tài khoản Tickee.
+  evidence: `apps/api/drizzle/0060_member_accounts.sql:16,51-61`. Lớp blind-hunter và edge-case-hunter của review 11.1.
+- source_spec: `_bmad-output/implementation-artifacts/spec-11-1-nen-tai-khoan-thanh-vien.md`
+  story: 11.5
+  summary: Chưa rõ: `Me` giờ là discriminated union bắt buộc `kind`; nếu web mới lên trước api thì `fetchMe` không parse được, mọi trang hỏng. Nếu đúng: medium. Cần chốt thứ tự triển khai (api trước web) trong điều kiện deploy của A4, hoặc cho `kind` mặc định `owner_account` khi thiếu.
+  evidence: `packages/contracts/src/identity.ts` (`Me`). Để chốt: tìm thứ tự deploy api/web trong runbook hoặc CI; chưa thấy ghi ở đâu. Lớp blind-hunter của review 11.1.
+- source_spec: `_bmad-output/implementation-artifacts/spec-11-1-nen-tai-khoan-thanh-vien.md`
+  story: 11.5
+  summary: Job một lần `integration.revoke-non-owner-sheet-grants` (`SheetOwnerOnlyWorker`) được xếp lại mỗi lần worker khởi động, không có hạn gỡ. Gỡ worker và queue khi dọn ở 11.5. Giá của việc hoãn: thêm một lượt quét `sheet_connections` mỗi lần khởi động; chạy lại không đổi gì.
+  evidence: `apps/api/src/modules/integration/sheet-owner-only-jobs.ts:41-56`. Lớp blind-hunter của review 11.1.
+- source_spec: `_bmad-output/implementation-artifacts/spec-11-1-nen-tai-khoan-thanh-vien.md`
+  story: 11.2
+  summary: Nhánh tài khoản đã xóa của `MemberAccountGuard` (xóa session, `401 UNAUTHENTICATED`) chưa có test; viết cùng route xóa Tài khoản Thành viên của 11.2. Giá của việc hoãn: thấp, chưa đường nào đặt `deleted_at` ngoài test.
+  evidence: `apps/api/src/modules/identity/member-account.guard.ts:51-53`; grep `deleted_at` trong `apps/api/test` chỉ thấy ca đăng nhập và test migration. Lớp verification-gap của review 11.1.
+- source_spec: `_bmad-output/implementation-artifacts/spec-11-1-nen-tai-khoan-thanh-vien.md`
+  story: E2-8
+  summary: Test chập chờn ở lượt làm Story 11.1 (09/12/2026), ở file story không sửa, xanh khi chạy lại riêng: Playwright `e2e/public-event-revalidate.spec.ts` (`android-chromium`) đỏ một lần, chạy riêng xanh 2/2; worker test `event-change-email`, `invitation-resend`, `sheet-flush-worker` đỏ khi các fork chạy file song song trên cùng DB, xanh khi chạy tuần tự.
+  evidence: Báo cáo của subagent implement 11.1. `e2e-fullstack` chưa chạy ở lượt này.

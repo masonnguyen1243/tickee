@@ -5,6 +5,9 @@ import {
   apiError,
   EMAIL,
   me,
+  MEMBER_ORG_ID,
+  MEMBER_USERNAME,
+  memberMe,
   mockIdentityApi,
   PASSWORD,
   PHONE,
@@ -12,7 +15,7 @@ import {
   WEB_ORIGIN,
   type Call,
 } from './identity-mock';
-import { memberships, mockOrganizerApi, ORG_ID } from './organizer-mock';
+import { eventMembership, memberships, mockOrganizerApi, ORG_ID } from './organizer-mock';
 
 /* Màn đăng nhập bằng mật khẩu và đồng ý NĐ 13 với API giả bằng `page.route` (xem `identity-mock.ts`). */
 
@@ -25,21 +28,23 @@ async function openLogin(page: Page, returnTo = RETURN_TO): Promise<void> {
 }
 
 async function fillAndSubmit(page: Page, identifier = PHONE, password = PASSWORD): Promise<void> {
-  await page.getByLabel('Số điện thoại hoặc email').fill(identifier);
+  await page.getByLabel('SĐT, email hoặc tên đăng nhập').fill(identifier);
   await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
 }
 
-test('trang đăng nhập: ô số điện thoại hoặc email + mật khẩu, link Quên mật khẩu và Đăng ký, không còn ô mã 6 số', async ({
+test('trang đăng nhập: ô SĐT, email hoặc tên đăng nhập + mật khẩu, link Quên mật khẩu và Đăng ký, không còn ô mã 6 số', async ({
   page,
 }) => {
   await mockIdentityApi(page);
   await openLogin(page);
-  const identifier = page.getByLabel('Số điện thoại hoặc email');
+  const identifier = page.getByLabel('SĐT, email hoặc tên đăng nhập');
   await expect(identifier).toHaveAttribute('autocomplete', 'username');
-  await expect(identifier).toHaveAttribute('inputmode', 'email');
+  await expect(identifier).toHaveAttribute('type', 'text');
+  await expect(identifier).not.toHaveAttribute('inputmode', /.*/);
   await expect(identifier).toHaveAttribute('autocapitalize', 'none');
   await expect(identifier).toHaveAttribute('autocorrect', 'off');
+  await expect(identifier).toHaveAttribute('spellcheck', 'false');
   const password = page.getByLabel('Mật khẩu', { exact: true });
   await expect(password).toHaveAttribute('autocomplete', 'current-password');
   await expect(password).toHaveAttribute('type', 'password');
@@ -71,7 +76,7 @@ test('nút hiện/ẩn mật khẩu có tên truy cập và đổi kiểu ô', a
 test('đăng nhập đúng bằng số điện thoại: gửi số đã chuẩn hóa, về đúng returnTo; Enter gửi form', async ({ page }) => {
   const calls = await mockIdentityApi(page, { 'POST /identity/sign-in': ok });
   await openLogin(page);
-  await page.getByLabel('Số điện thoại hoặc email').fill('+84 901 234 567');
+  await page.getByLabel('SĐT, email hoặc tên đăng nhập').fill('+84 901 234 567');
   await page.getByLabel('Mật khẩu', { exact: true }).fill(PASSWORD);
   await page.keyboard.press('Enter');
   await page.waitForURL('**/su-kien/a?x=1');
@@ -90,15 +95,15 @@ test('thiếu ô hoặc sai dạng: báo tại ô, không gọi api', async ({ p
   const calls = await mockIdentityApi(page, { 'POST /identity/sign-in': ok });
   await openLogin(page);
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-  await expect(page.getByText('Nhập số điện thoại hoặc email.')).toBeVisible();
-  await expect(page.getByLabel('Số điện thoại hoặc email')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByText('Nhập số điện thoại, email hoặc tên đăng nhập.')).toBeVisible();
+  await expect(page.getByLabel('SĐT, email hoặc tên đăng nhập')).toHaveAttribute('aria-invalid', 'true');
 
-  await page.getByLabel('Số điện thoại hoặc email').fill('abc');
+  await page.getByLabel('SĐT, email hoặc tên đăng nhập').fill('abc');
   await page.getByLabel('Mật khẩu', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-  await expect(page.getByText('Số điện thoại hoặc email chưa đúng định dạng.')).toBeVisible();
+  await expect(page.getByText('Số điện thoại, email hoặc tên đăng nhập chưa đúng định dạng.')).toBeVisible();
 
-  await page.getByLabel('Số điện thoại hoặc email').fill(PHONE);
+  await page.getByLabel('SĐT, email hoặc tên đăng nhập').fill(PHONE);
   await page.getByLabel('Mật khẩu', { exact: true }).fill('');
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await expect(page.getByText('Nhập mật khẩu.')).toBeVisible();
@@ -109,17 +114,17 @@ test('INVALID_CREDENTIALS: một thông báo chung, ô mật khẩu được xó
   await mockIdentityApi(page, { 'POST /identity/sign-in': () => apiError(401, 'INVALID_CREDENTIALS') });
   await openLogin(page);
   await fillAndSubmit(page);
-  const message = page.getByText('Số điện thoại, email hoặc mật khẩu chưa đúng.');
+  const message = page.getByText('SĐT, email, tên đăng nhập hoặc mật khẩu chưa đúng.');
   await expect(message).toBeVisible();
   await expect(message).toHaveCount(1);
   await expect(page.getByLabel('Mật khẩu', { exact: true })).toHaveValue('');
-  await expect(page.getByLabel('Số điện thoại hoặc email')).toHaveValue(PHONE);
+  await expect(page.getByLabel('SĐT, email hoặc tên đăng nhập')).toHaveValue(PHONE);
   // Lỗi gắn vào cả hai ô bằng aria-describedby.
   const describedBy = await page.getByLabel('Mật khẩu', { exact: true }).getAttribute('aria-describedby');
   expect(describedBy).toBeTruthy();
   expect(
     await page.evaluate((ids) => ids.split(' ').map((id) => document.getElementById(id)?.textContent ?? ''), describedBy!),
-  ).toContain('Số điện thoại, email hoặc mật khẩu chưa đúng.');
+  ).toContain('SĐT, email, tên đăng nhập hoặc mật khẩu chưa đúng.');
   expect(page.url()).toContain('/dang-nhap');
 });
 
@@ -127,12 +132,12 @@ test('mật khẩu không đạt quy tắc đặt mới (abc12345) vẫn đượ
   const calls = await mockIdentityApi(page, { 'POST /identity/sign-in': () => apiError(401, 'INVALID_CREDENTIALS') });
   await openLogin(page);
   await fillAndSubmit(page, PHONE, 'abc12345');
-  await expect(page.getByText('Số điện thoại, email hoặc mật khẩu chưa đúng.')).toBeVisible();
+  await expect(page.getByText('SĐT, email, tên đăng nhập hoặc mật khẩu chưa đúng.')).toBeVisible();
   expect(signInCalls(calls).map((c) => c.body)).toEqual([{ identifier: PHONE, password: 'abc12345' }]);
 });
 
 test('chỉ INVALID_CREDENTIALS mới xóa ô mật khẩu: bị khóa hay lỗi máy chủ thì giữ nguyên để thử lại', async ({ page }) => {
-  let reply = apiError(429, 'SIGN_IN_LOCKED', { retryAfterSeconds: 900 });
+  let reply = apiError(429, 'SIGN_IN_LOCKED', { retryAfterSeconds: 900, scope: 'account' });
   await mockIdentityApi(page, { 'POST /identity/sign-in': () => reply });
   await openLogin(page);
   await fillAndSubmit(page);
@@ -146,7 +151,7 @@ test('chỉ INVALID_CREDENTIALS mới xóa ô mật khẩu: bị khóa hay lỗi
 
 test('SIGN_IN_LOCKED: thông báo kèm thời gian chờ', async ({ page }) => {
   await mockIdentityApi(page, {
-    'POST /identity/sign-in': () => apiError(429, 'SIGN_IN_LOCKED', { retryAfterSeconds: 900 }),
+    'POST /identity/sign-in': () => apiError(429, 'SIGN_IN_LOCKED', { retryAfterSeconds: 900, scope: 'account' }),
   });
   await openLogin(page);
   await fillAndSubmit(page);
@@ -366,6 +371,7 @@ test('đăng nhập bằng tài khoản khác trong cùng tab (không đăng xu�
             status: 200,
             body: {
               id: '019a3b2c-4321-7abc-8def-0123456789ab',
+              kind: 'owner_account',
               email: OTHER_EMAIL,
               phone: '0912345678',
               name: 'Bình',
@@ -397,4 +403,76 @@ test('đăng nhập bằng tài khoản khác trong cùng tab (không đăng xu�
   await expect(page.getByRole('menuitem', { name: 'Đổi mật khẩu' })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: 'Dashboard BTC' })).toHaveCount(0);
   await expect(page.getByRole('menuitem', { name: /Tạo BTC/ })).toHaveCount(0);
+});
+
+/* Story 11.1: Tài khoản Thành viên đăng nhập bằng tên đăng nhập. */
+
+const MEMBER_UNLOCK_HINT = 'Tài khoản do BTC cấp: BTC có thể gỡ tạm khóa cho bạn.';
+
+test('tên đăng nhập: gửi dạng đã chuẩn hóa (cắt khoảng trắng, chữ thường); chưa được giao Sự kiện nào → trạng thái rỗng + "Đăng xuất"', async ({
+  page,
+}) => {
+  let signedIn = false;
+  const calls = await mockIdentityApi(page, {
+    'GET /identity/me': () => (signedIn ? memberMe() : unauthenticated()),
+    'POST /identity/sign-in': () => {
+      signedIn = true;
+      return ok();
+    },
+  });
+  await mockOrganizerApi(page, { 'GET /me/memberships': () => memberships([], []) });
+  await page.goto('/dang-nhap');
+  await fillAndSubmit(page, '  ClbCoVua.Lan ');
+  await page.waitForURL('**/btc');
+  expect(signInCalls(calls).map((c) => c.body)).toEqual([{ identifier: MEMBER_USERNAME, password: PASSWORD }]);
+  await expect(page.getByText('Bạn chưa được giao Sự kiện nào', { exact: true })).toBeVisible();
+  await expect(page.getByText('Liên hệ BTC đã cấp tài khoản cho bạn.')).toBeVisible();
+  await expect(page.getByRole('main').getByRole('button', { name: 'Đăng xuất' })).toBeVisible();
+});
+
+test('Tài khoản Thành viên: menu tài khoản chỉ có tên hiển thị, tên đăng nhập, chuyển giao diện, "Đăng xuất"', async ({ page }) => {
+  await mockIdentityApi(page, { 'GET /identity/me': () => memberMe() });
+  await mockOrganizerApi(page, {
+    'GET /me/memberships': () =>
+      memberships([], [eventMembership('019a3b2c-0712-7abc-8def-0123456789ab', ['orders.view'], { organizationId: MEMBER_ORG_ID })]),
+  });
+  await page.goto('/chinh-sach-du-lieu');
+  await page.getByRole('button', { name: 'Tài khoản: Lan Soát vé' }).click();
+  const menu = page.getByRole('menu');
+  await expect(menu.locator('[data-slot="account-username"]')).toHaveText(MEMBER_USERNAME);
+  await expect(menu.getByRole('menuitem')).toHaveText(['Chuyển giao diện', 'Đăng xuất']);
+});
+
+test('tạm khóa theo tài khoản với tên đăng nhập: thêm câu BTC gỡ được; khóa theo IP thì không', async ({ page }) => {
+  let scope = 'account';
+  await mockIdentityApi(page, {
+    'POST /identity/sign-in': () => apiError(429, 'SIGN_IN_LOCKED', { retryAfterSeconds: 900, scope }),
+  });
+  await openLogin(page);
+  await fillAndSubmit(page, MEMBER_USERNAME);
+  await expect(page.getByText(`Bạn đã đăng nhập sai quá nhiều lần. Thử lại sau 15 phút. ${MEMBER_UNLOCK_HINT}`)).toBeVisible();
+  scope = 'ip';
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+  await expect(page.getByText('Bạn đã đăng nhập sai quá nhiều lần. Thử lại sau 15 phút.', { exact: true })).toBeVisible();
+  // SĐT bị khóa theo tài khoản: không có câu của Tài khoản Thành viên.
+  scope = 'account';
+  await page.getByLabel('SĐT, email hoặc tên đăng nhập').fill(PHONE);
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+  await expect(page.getByText('Bạn đã đăng nhập sai quá nhiều lần. Thử lại sau 15 phút.', { exact: true })).toBeVisible();
+});
+
+test('ACCOUNT_DISABLED giữa phiên: về /dang-nhap?ly-do=khoa với "Tài khoản đã bị khóa. Liên hệ BTC."', async ({ page }) => {
+  let disabled = false;
+  await mockIdentityApi(page, {
+    'GET /identity/me': () => (disabled ? apiError(403, 'ACCOUNT_DISABLED') : memberMe()),
+  });
+  await mockOrganizerApi(page, {
+    'GET /me/memberships': () => (disabled ? apiError(403, 'ACCOUNT_DISABLED') : memberships([], [])),
+  });
+  await page.goto('/btc');
+  await expect(page.getByText('Bạn chưa được giao Sự kiện nào', { exact: true })).toBeVisible();
+  disabled = true;
+  await page.reload();
+  await page.waitForURL('**/dang-nhap?ly-do=khoa');
+  await expect(page.getByText('Tài khoản đã bị khóa. Liên hệ BTC.')).toBeVisible();
 });

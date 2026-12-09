@@ -1,9 +1,24 @@
 import { RealtimeSignal, RealtimeTopic, type OrganizationRealtimeTopic } from '@tickee/contracts';
+import { z } from 'zod';
 import { sql } from 'drizzle-orm';
 import type { Tx } from '../db/index.js';
 
 /** Kênh Postgres duy nhất của realtime (AD-17): mọi topic đi chung, hub lọc theo payload. */
 export const REALTIME_CHANNEL = 'tickee_realtime';
+
+/**
+ * Topic nội bộ `access_changed` (Story 11.1, AD-17): quyền của `userId` ở BTC (và Sự kiện `eventId`, nếu có) vừa đổi —
+ * khóa, xóa, đặt lại mật khẩu Tài khoản Thành viên, gán, sửa quyền, thu hồi, khôi phục, chuyển quyền Owner. Đi chung kênh
+ * `REALTIME_CHANNEL` nhưng KHÔNG bao giờ đẩy ra client: hub đóng mọi stream của người đó để client mở lại qua guard.
+ */
+export const ACCESS_CHANGED = 'access_changed';
+export const AccessChangedSignal = z.strictObject({
+  type: z.literal(ACCESS_CHANGED),
+  userId: z.uuid(),
+  organizationId: z.uuid(),
+  eventId: z.uuid().optional(),
+});
+export type AccessChangedSignal = z.infer<typeof AccessChangedSignal>;
 
 /** Đối tượng vừa đổi: id (vd. id Đơn), BTC và Sự kiện của nó. */
 export interface RealtimeIds {
@@ -56,6 +71,15 @@ export const realtime = {
       organizationId,
       ...(eventId ? { eventId } : {}),
     });
+    await tx.execute(sql`SELECT pg_notify(${REALTIME_CHANNEL}, ${JSON.stringify(payload)})`);
+  },
+
+  /**
+   * `access_changed` (nội bộ, Story 11.1) trong `tx` của lệnh đổi quyền: hub đóng mọi stream của `userId` (khớp `eventId`
+   * khi có) khi `tx` commit; rollback thì không ai nhận gì.
+   */
+  async accessChanged(tx: Tx, ids: { userId: string; organizationId: string; eventId?: string }): Promise<void> {
+    const payload = AccessChangedSignal.parse({ type: ACCESS_CHANGED, ...ids });
     await tx.execute(sql`SELECT pg_notify(${REALTIME_CHANNEL}, ${JSON.stringify(payload)})`);
   },
 };

@@ -89,8 +89,8 @@ describe('quyền', () => {
     const scanner = await signUpOrgMember(h, orgId, owner, { eventId: manager.eventId, permissions: SCANNER });
     for (const member of [manager, scanner]) {
       const res = await h.http.get(`/v1/orgs/${orgId}/members`).set('cookie', member.cookie);
+      // Story 11.1: Tài khoản Thành viên bị `MemberAccountGuard` chặn (route quyền cấp BTC), không kèm `details`.
       expectError(res, 403, 'FORBIDDEN_ROLE');
-      expect(errorOf(res).details).toEqual({ permission: Permission.MEMBERS_MANAGE });
     }
     const outsider = await signUp(h);
     const otherOwner = await signUp(h);

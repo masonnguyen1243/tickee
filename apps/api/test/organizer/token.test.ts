@@ -206,10 +206,8 @@ describe('Trang Token: đọc số dư và hạn mức (Story 4.5-a)', () => {
     const member = await signUpOrgMember(h, org.orgId, org.owner);
     const res = await tokenOf(org, member.cookie);
     expect(res.status).toBe(403);
-    expect(ErrorResponse.parse(res.body).error).toMatchObject({
-      code: 'FORBIDDEN_ROLE',
-      details: { permission: 'token.view' },
-    });
+    // Story 11.1: `MemberAccountGuard` chặn trước `PermissionGuard`, không kèm `details`.
+    expect(ErrorResponse.parse(res.body).error.code).toBe('FORBIDDEN_ROLE');
     expect(fake.calls(TOKEN_BALANCE_PATH)).toEqual([]);
     const body = await overviewOf(org, org.owner.cookie);
     expect(body).toEqual({
@@ -327,11 +325,15 @@ describe('Trang Token: đọc số dư và hạn mức (Story 4.5-a)', () => {
     // Thành viên Sự kiện của BTC khác cũng là người ngoài ở BTC này.
     const otherMember = await signUpOrgMember(h, other.orgId, other.owner);
     const stranger = await signUp(h);
-    for (const cookie of [other.owner.cookie, otherMember.cookie, stranger.cookie]) {
+    for (const cookie of [other.owner.cookie, stranger.cookie]) {
       const res = await tokenOf(org, cookie);
       expect(res.status).toBe(403);
       expect(ErrorResponse.parse(res.body).error.code).toBe('NOT_A_MEMBER');
     }
+    // Story 11.1: Tài khoản Thành viên của BTC khác bị `MemberAccountGuard` chặn (`:orgId` khác BTC của tài khoản).
+    const foreign = await tokenOf(org, otherMember.cookie);
+    expect(foreign.status).toBe(403);
+    expect(ErrorResponse.parse(foreign.body).error.code).toBe('FORBIDDEN_ROLE');
     const anonymous = await h.http.get(`/v1/orgs/${org.orgId}/token`);
     expect(anonymous.status).toBe(401);
     expect(fake.calls(TOKEN_BALANCE_PATH)).toEqual([]);

@@ -17,7 +17,7 @@ import {
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { uniquePhone } from '../helpers.js';
 import { createOrg } from '../organizer/org-fixtures.js';
-import { addEventMember } from '../support/event-members.js';
+import { addEventMember, signUpMember } from '../support/event-members.js';
 
 /*
  * Story 4.7-d: giới hạn presign ảnh Sự kiện (`POST /v1/orgs/:orgId/event-images`) theo BTC (`perOrganization`) và theo
@@ -45,16 +45,18 @@ async function newOrg(owner: User): Promise<string> {
 }
 
 /**
- * Story 10.1: `user` thành Thành viên có `event.edit` ở một Sự kiện mới của BTC (Owner tạo), đủ quyền xin presign của BTC
- * đó (route gộp).
+ * Story 10.1: một Tài khoản Thành viên mới của BTC (Story 11.1: chỉ loại tài khoản này có quyền qua `event_members`) thành
+ * Thành viên có `event.edit` ở một Sự kiện mới của BTC (Owner tạo), đủ quyền xin presign của BTC đó (route gộp).
  */
-async function addEditor(orgId: string, owner: User, user: User): Promise<void> {
+async function addEditor(orgId: string, owner: User): Promise<User> {
+  const user = await signUpMember(h, orgId);
   const res = await h.http
     .post(`/v1/orgs/${orgId}/events`)
     .set('cookie', owner.cookie)
     .send({ name: 'Sự kiện có ảnh', startsAt: '2099-11-16T07:00:00+07:00', endsAt: '2099-11-16T17:00:00+07:00' })
     .expect(201);
   await addEventMember(h, { eventId: EventDetail.parse(res.body).id, userId: user.userId, permissions: [Permission.EVENT_EDIT] });
+  return user;
 }
 
 const presign = (user: User, orgId: string, body: unknown = BODY) =>
@@ -133,9 +135,8 @@ describe('dưới trần', () => {
 describe('chạm trần BTC', () => {
   it('BTC đủ 50 lần do Owner → Thành viên có event.edit nhận 429 retryAfterSeconds, không ghi dòng; log warn marker; ở BTC khác vẫn cấp', async () => {
     const owner = await signUp(h);
-    const editor = await signUp(h);
     const orgId = await newOrg(owner);
-    await addEditor(orgId, owner, editor);
+    const editor = await addEditor(orgId, owner);
     // 50 lần của Owner, cách đây 1 giờ: được cấp lại sau 23 giờ.
     await seed(orgId, owner.userId, PER_ORG);
 
@@ -158,8 +159,9 @@ describe('chạm trần BTC', () => {
     expect(JSON.stringify(line)).not.toContain(editor.email);
     expect(issuedLines(res)).toEqual([]);
 
-    // Giới hạn theo BTC: Thành viên này vẫn xin được ở BTC của chính mình.
-    await presign(editor, await newOrg(editor)).expect(200);
+    // Giới hạn theo BTC: ở BTC khác vẫn cấp. Story 11.1: Tài khoản Thành viên thuộc đúng một BTC (không tạo BTC riêng
+    // được), nên kiểm bằng Owner (đã có 50 lượt tính vào giới hạn theo tài khoản, chưa tới `perUser`) ở một BTC mới.
+    await presign(owner, await newOrg(owner)).expect(200);
   });
 });
 
@@ -181,8 +183,7 @@ describe('chạm trần tài khoản', () => {
     }
     expect(await rowsOf('user_id', owner.userId)).toBe(PER_USER);
 
-    const editor = await signUp(h);
-    await addEditor(c, owner, editor);
+    const editor = await addEditor(c, owner);
     await presign(editor, c).expect(200);
     expect(await rowsOf('organization_id', c)).toBe(PER_USER - 80 + 1);
   });
@@ -229,8 +230,7 @@ describe('song song', () => {
     const orgId = await newOrg(owner);
     const editors: User[] = [];
     for (let i = 0; i < 3; i++) {
-      const editor = await signUp(h);
-      await addEditor(orgId, owner, editor);
+      const editor = await addEditor(orgId, owner);
       editors.push(editor);
     }
     await seed(orgId, randomUUID(), PER_ORG - 1);

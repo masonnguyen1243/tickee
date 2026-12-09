@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { hasErrorCode, signIn } from '@/lib/auth/api';
-import { signInMessage } from '@/lib/auth/form-errors';
+import { ACCOUNT_DISABLED_MESSAGE, signInMessage } from '@/lib/auth/form-errors';
 import {
   CONSENT_PATH,
   DEFAULT_RETURN_TO,
@@ -28,10 +28,15 @@ type LoginFormProps = {
   returnTo: string;
   /** Vừa đặt lại mật khẩu xong (từ màn quên mật khẩu): hiện thông báo thành công. */
   passwordWasReset?: boolean;
+  /** Tài khoản vừa bị BTC khóa giữa phiên (`?ly-do=khoa`, Story 11.1). */
+  accountDisabled?: boolean;
 };
 
-/** Màn đăng nhập: số điện thoại hoặc email + mật khẩu. Mọi thất bại danh tính là một câu chung. */
-export function LoginForm({ returnTo, passwordWasReset = false }: LoginFormProps) {
+/**
+ * Màn đăng nhập: số điện thoại, email hoặc tên đăng nhập (Tài khoản Thành viên, Story 11.1) + mật khẩu. Mọi thất bại danh
+ * tính là một câu chung.
+ */
+export function LoginForm({ returnTo, passwordWasReset = false, accountDisabled = false }: LoginFormProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const ids = useId();
@@ -62,7 +67,7 @@ export function LoginForm({ returnTo, passwordWasReset = false }: LoginFormProps
     onError: (error) => {
       // Chỉ xóa ô khi mật khẩu sai; lỗi mạng, khóa hay lỗi khác giữ nguyên để người dùng thử lại không phải gõ lại.
       if (hasErrorCode(error, ErrorCode.INVALID_CREDENTIALS)) setPassword('');
-      setFormError(signInMessage(error));
+      setFormError(signInMessage(error, identifier));
     },
   });
 
@@ -74,8 +79,8 @@ export function LoginForm({ returnTo, passwordWasReset = false }: LoginFormProps
     const idError = parsed
       ? null
       : missingIdentifier
-        ? 'Nhập số điện thoại hoặc email.'
-        : 'Số điện thoại hoặc email chưa đúng định dạng.';
+        ? 'Nhập số điện thoại, email hoặc tên đăng nhập.'
+        : 'Số điện thoại, email hoặc tên đăng nhập chưa đúng định dạng.';
     const pwError = password === '' ? 'Nhập mật khẩu.' : null;
     setIdentifierError(idError);
     setPasswordError(pwError);
@@ -98,20 +103,21 @@ export function LoginForm({ returnTo, passwordWasReset = false }: LoginFormProps
           description="Đăng nhập bằng mật khẩu mới của bạn."
         />
       ) : null}
+      {accountDisabled ? <StatusBanner tone="danger" title={ACCOUNT_DISABLED_MESSAGE} /> : null}
 
       <form method="post" noValidate onSubmit={submit} className="flex flex-col gap-section">
         <div className="flex flex-col gap-stack">
-          <Label htmlFor={identifierId}>Số điện thoại hoặc email</Label>
+          <Label htmlFor={identifierId}>SĐT, email hoặc tên đăng nhập</Label>
           <Input
             id={identifierId}
             name="identifier"
-            inputMode="email"
+            type="text"
             autoComplete="username"
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}
             autoFocus
-            placeholder="0901 234 567 hoặc ban@vidu.vn"
+            placeholder="0901 234 567, ban@vidu.vn hoặc btc.ten"
             value={identifier}
             onChange={(event) => {
               setIdentifier(event.target.value);

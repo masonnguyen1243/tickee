@@ -13,10 +13,12 @@ export {
 export { SheetFlushWorker } from './sheet-flush-jobs.js';
 export {
   revokedSheetConnectionsOf,
+  revokeNonOwnerSheetGrants,
   revokeSheetConnectionOfGrantorForEvent,
   revokeSheetConnectionsOfGrantor,
   SheetRevocationQueues,
   type RevokedSheetConnection,
 } from './sheet-revocation.js';
 export { SheetRevokedEmailWorker } from './sheet-revoked-email-jobs.js';
+export { REVOKE_NON_OWNER_SHEET_GRANTS_QUEUE, SheetOwnerOnlyWorker } from './sheet-owner-only-jobs.js';
 export { SheetSyncWorker } from './sheet-sync-jobs.js';

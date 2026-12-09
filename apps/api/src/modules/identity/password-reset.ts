@@ -173,8 +173,13 @@ export class PasswordService {
       if (!account) return { error: attemptsExceeded(), countFailure: false };
       await setPassword(tx, this.auth.instance, row.userId, newPassword);
       await revokeAllSessions(tx, row.userId);
-      // Người tự khóa mình (5 lần sai) đăng nhập được ngay sau khi đặt lại: xóa bộ đếm theo email thật và số điện thoại.
-      await this.signInLimiter.clearAccount(tx, { email: realEmailOf(account.email), phone: account.phone });
+      // Người tự khóa mình (5 lần sai) đăng nhập được ngay sau khi đặt lại: xóa bộ đếm theo email thật, số điện thoại và
+      // theo tài khoản (`user:<id>`).
+      await this.signInLimiter.clearAccount(tx, {
+        email: realEmailOf(account.email),
+        phone: account.phone,
+        userId: row.userId,
+      });
       await tx.delete(passwordResetCodes).where(eq(passwordResetCodes.emailHmac, emailHmac));
       return { done: true };
     });

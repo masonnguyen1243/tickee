@@ -45,7 +45,7 @@ const INVALID_TITLE = 'Lời mời đã hết hạn.';
 const INVALID_DESCRIPTION = 'Liên hệ người mời để nhận lời mời mới.';
 /** Người đã bị thu hồi ở Sự kiện không vào lại được bằng lời mời. */
 const REVOKED_TITLE = 'Bạn không còn quyền ở Sự kiện này.';
-const REVOKED_DESCRIPTION = 'Liên hệ Owner của BTC nếu bạn cần vào lại.';
+const REVOKED_DESCRIPTION = 'Liên hệ BTC nếu bạn cần vào lại.';
 
 /** `returnTo` luôn là `/loi-moi-su-kien`, không bao giờ kèm token. */
 const LOGIN_TO_ACCEPT = withReturnTo(LOGIN_PATH, EVENT_INVITATION_PATH);

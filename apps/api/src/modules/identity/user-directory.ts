@@ -52,7 +52,8 @@ export async function findOrCreateUserByEmail(db: DbExecutor, email: string): Pr
   if (existing) return existing;
   const [created] = await db
     .insert(users)
-    .values({ email, name: '', emailVerified: true })
+    // Dòng người mua (Story 11.1, AD-19): không đăng nhập được; đăng ký bằng email này chuyển nó thành `owner_account`.
+    .values({ email, name: '', emailVerified: true, kind: 'buyer_record' })
     .onConflictDoNothing({ target: users.email })
     .returning({ id: users.id });
   if (created) return created.id;

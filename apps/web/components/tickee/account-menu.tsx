@@ -1,8 +1,8 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { organizationDashboardPath } from '@tickee/contracts';
-import { CalendarDays, CircleUserRound, DoorOpen, KeyRound, LayoutDashboard, LogOut } from 'lucide-react';
+import { isMemberAccountMe, organizationDashboardPath, type MemberAccountMe } from '@tickee/contracts';
+import { CalendarDays, CircleUserRound, DoorOpen, KeyRound, LayoutDashboard, LogOut, SunMoon } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
@@ -25,6 +25,7 @@ import {
   withReturnTo,
 } from '@/lib/auth/return-to';
 import { useSignOut } from '@/lib/auth/use-sign-out';
+import { toggleTheme } from '@/lib/theme';
 import { fetchMemberships, MEMBERSHIPS_QUERY_KEY } from '@/lib/organizer/api';
 import { landsOnAssignedEvents } from '@/lib/organizer/viewer';
 
@@ -38,6 +39,8 @@ import { LeaveEventDialog, preselectedLeaveEvent } from './leave-event-dialog';
  * giao" mở trang đích `/btc`, Story 10.4), "Rời Sự kiện" khi tài khoản là Thành viên Sự kiện ở ít nhất một Sự kiện (Story
  * 10.5-b: một Sự kiện thì rời Sự kiện đó, nhiều Sự kiện thì chọn trong `Dialog`; Owner không có dòng thành viên ở BTC của
  * mình nên không có mục này cho BTC đó), "Đổi mật khẩu" và "Đăng xuất" (hủy session ở server, xóa cache, về trang chủ).
+ * Tài khoản Thành viên (Story 11.1): nút mang tên hiển thị; menu chỉ có tên hiển thị, tên đăng nhập, "Chuyển giao diện"
+ * và "Đăng xuất" (không đổi mật khẩu, không rời Sự kiện, không lối vào BTC).
  * Đặt trong `<Suspense>` vì dùng `useSearchParams`.
  */
 export function AccountMenu() {
@@ -74,6 +77,10 @@ export function AccountMenu() {
         <Link href={withReturnTo(LOGIN_PATH, here)}>Đăng nhập</Link>
       </Button>
     );
+  }
+
+  if (isMemberAccountMe(me.data)) {
+    return <MemberAccountMenu me={me.data} signingOut={logout.isPending} onSignOut={() => logout.mutate()} />;
   }
 
   return (
@@ -153,5 +160,61 @@ export function AccountMenu() {
         initialEventId={preselectedLeaveEvent(assignedEvents, pathname)}
       />
     </>
+  );
+}
+
+/** Menu tài khoản của Tài khoản Thành viên (Story 11.1, EXPERIENCE.md): tên hiển thị, tên đăng nhập, giao diện, đăng xuất. */
+export function MemberAccountMenu({
+  me,
+  signingOut,
+  onSignOut,
+}: {
+  me: MemberAccountMe;
+  signingOut: boolean;
+  onSignOut: () => void;
+}) {
+  const label = accountLabel(me);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="max-w-[60vw] min-w-0 shrink font-medium [&>span]:min-w-0"
+          aria-label={`Tài khoản: ${label}`}
+        >
+          <CircleUserRound aria-hidden="true" />
+          <span className="truncate">{label}</span>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuLabel data-slot="account-identity" className="flex flex-col gap-0.5 break-all">
+          <span data-slot="account-name">{me.displayName.trim() || me.username}</span>
+          <span data-slot="account-username" className="font-mono font-normal text-muted-foreground">
+            {me.username}
+          </span>
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onSelect={(event) => {
+            event.preventDefault();
+            toggleTheme();
+          }}
+        >
+          <SunMoon aria-hidden="true" />
+          Chuyển giao diện
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={signingOut}
+          onSelect={(event) => {
+            event.preventDefault();
+            onSignOut();
+          }}
+        >
+          <LogOut aria-hidden="true" />
+          Đăng xuất
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

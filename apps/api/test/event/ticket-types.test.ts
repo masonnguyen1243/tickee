@@ -8,7 +8,7 @@ import { BOSS } from '../../src/platform/jobs/index.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { uniquePhone } from '../helpers.js';
 import { createOrg } from '../organizer/org-fixtures.js';
-import { addEventMember, signUpEventMember } from '../support/event-members.js';
+import { addEventMember, signUpEventMember, signUpMember } from '../support/event-members.js';
 
 /*
  * Story 2.8: Hạng vé và tồn kho trên Postgres thật. Tạo/sửa/xóa đi qua flows (ghi `ticket_types` của `event` và
@@ -38,9 +38,10 @@ beforeAll(async () => {
   h = await createHarness();
   boss = h.app.get<PgBoss>(BOSS);
   owner = await signUp(h);
-  member = await signUp(h);
   ownerB = await signUp(h);
   orgId = (await createOrg(h, owner, { name: 'CLB Chạy Bộ' })).id;
+  // Story 11.1: chỉ Tài khoản Thành viên của BTC có quyền qua `event_members`.
+  member = await signUpMember(h, orgId);
   orgB = (await createOrg(h, ownerB, { name: 'BTC B' })).id;
 });
 afterAll(async () => {

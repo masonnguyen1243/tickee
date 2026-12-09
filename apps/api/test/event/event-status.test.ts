@@ -8,7 +8,7 @@ import { BOSS } from '../../src/platform/jobs/index.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { uniquePhone } from '../helpers.js';
 import { createOrg } from '../organizer/org-fixtures.js';
-import { addEventMember, signUpEventMember } from '../support/event-members.js';
+import { addEventMember, signUpEventMember, signUpMember } from '../support/event-members.js';
 
 /*
  * Story 2.12: Ẩn (`published` → `hidden`), Hiện lại (`hidden` → `published`) và Kết thúc sớm (`ended_manually_at` =
@@ -39,12 +39,13 @@ beforeAll(async () => {
   boss = h.app.get<PgBoss>(BOSS);
   await h.app.get(PublicPageQueues).ready();
   owner = await signUp(h);
-  member = await signUp(h);
   ownerB = await signUp(h);
 });
 beforeEach(async () => {
   orgId = (await createOrg(h, owner, { name: 'CLB Chạy Bộ' }))
     .id as string;
+  // Story 11.1: chỉ Tài khoản Thành viên của BTC có quyền qua `event_members`.
+  member = await signUpMember(h, orgId);
 });
 afterAll(async () => {
   await h.close();

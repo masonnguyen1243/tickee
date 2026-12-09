@@ -13,7 +13,7 @@ import {
   createEventInvitation,
   eventMembersOf,
   eventMemberUserOf,
-  memberStatusOf,
+  memberRowOf,
   pendingEventInvitationsOf,
   resendEventInvitationEmail,
   restoreEventMember as restoreMemberRow,
@@ -31,6 +31,7 @@ import { isOwnerOf, organizationNameOf } from '../modules/organizer/index.js';
 import type { AccessContext } from '../platform/access/index.js';
 import type { Database, Tx } from '../platform/db/index.js';
 import { AppError } from '../platform/http/index.js';
+import { realtime } from '../platform/realtime/index.js';
 
 /*
  * Owner mời và quản lý Thành viên Sự kiện (Story 10.2, FR-4, AD-25, AD-26, AD-30). Ở flows vì mỗi lệnh ghép `event-access`
@@ -172,6 +173,8 @@ export async function revokeEventMember(
 ): Promise<boolean> {
   const revokedId = await revokeMemberOfEvent(tx, scope, eventId, userId, actorUserId, reason);
   if (revokedId === null) return false;
+  // Stream SSE của người đó ở Sự kiện (và cấp BTC) đóng khi `tx` commit (Story 11.1, AD-17).
+  await realtime.accessChanged(tx, { userId, organizationId: scope.organizationId, eventId });
   await revokeSheetConnectionOfGrantorForEvent(tx, boss, scope, eventId, userId);
   await revokePendingEventInvitationsOfUser(
     tx,
@@ -227,7 +230,7 @@ export async function leaveEvent(deps: EventMembersDeps, userId: string, eventId
       throw err;
     }
     if (await isOwnerOf(tx, userId, scope.organizationId)) throw notAMemberOfEvent();
-    const member = await memberStatusOf(tx, scope, event.id, userId, { lock: 'share' });
+    const member = await memberRowOf(tx, scope, event.id, userId, { lock: 'share' });
     if (!member) throw notAMemberOfEvent();
     if (member.status === 'revoked') return;
     const revoked = await revokeEventMember(tx, deps.boss, scope, event.id, userId, userId, 'left');
@@ -245,7 +248,10 @@ export async function restoreEventMember(
 ): Promise<void> {
   await db.transaction(async (tx) => {
     const event = await lockEventForCheckerInvite(tx, ctx, eventId);
-    await restoreMemberRow(tx, ctx, event, memberId);
+    const restoredUserId = await restoreMemberRow(tx, ctx, event, memberId);
+    if (restoredUserId) {
+      await realtime.accessChanged(tx, { userId: restoredUserId, organizationId: ctx.organizationId, eventId: event.id });
+    }
   });
 }
 
@@ -266,6 +272,8 @@ export async function changeEventMemberPermissions(
     const event = await lockEventForCheckerInvite(tx, ctx, eventId);
     const change = await setEventMemberPermissions(tx, ctx, event.id, memberId, permissions);
     if (!change.changed) return;
+    // Bộ lọc stream chụp quyền lúc mở: đóng để web mở lại với tập quyền mới (Story 11.1, AD-17).
+    await realtime.accessChanged(tx, { userId: change.userId, organizationId: ctx.organizationId, eventId: event.id });
     // Tập quyền thực sự đổi: lời mời đang chờ của email người đó không còn đúng ý Owner.
     await revokePendingEventInvitationsOfUser(tx, ctx, event.id, change.userId);
     const edit: EventPermission = Permission.EVENT_EDIT;

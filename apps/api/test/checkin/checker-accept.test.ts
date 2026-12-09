@@ -15,7 +15,7 @@ import { Database } from '../../src/platform/db/index.js';
 import { migrationDatabaseUrl } from '../helpers.js';
 import { createHarness, newEmail, signIn, signUp, type Harness } from '../identity/harness.js';
 import { createOrg } from '../organizer/org-fixtures.js';
-import { addEventMember, MANAGER, revokeEventMember, SCANNER } from '../support/event-members.js';
+import { addEventMember, MANAGER, revokeEventMember, SCANNER, signUpMember } from '../support/event-members.js';
 
 /*
  * Story 5.2-a: xem trước và nhận lời mời CTV (`POST /v1/checkin/invites/{preview,accept}`) trên Postgres thật. Mỗi test
@@ -23,6 +23,11 @@ import { addEventMember, MANAGER, revokeEventMember, SCANNER } from '../support/
  * (Story 10.1, chèn bằng `addEventMember`). Trạng thái Sự kiện đặt thẳng bằng SQL (role `tickee_app`); hạn lưu của link
  * (`expires_at`, cột khóa với `tickee_app`) đổi bằng role migrator. Thu hồi đặt bằng SQL. Người nhận link được ghi vào
  * `event_members` với bộ Soát vé, `invited_via = 'link'`.
+ *
+ * Story 11.1 (Quyết định 1): `manager` là Tài khoản Thành viên của BTC của test. Dòng mà luồng nhận link ghi cho tài khoản
+ * Tickee (`checker`) không cho quyền gì nữa: nhận link vẫn ghi dòng như cũ nhưng `canScan: false`, xem trước
+ * `scanEventId: null`. Tài khoản Thành viên gọi xem trước/nhận link → `403 FORBIDDEN_ROLE` (route ngoài danh sách của
+ * `MemberAccountGuard`).
  */
 
 const ORG_NAME = 'CLB Chạy Bộ';
@@ -30,7 +35,7 @@ const ORG_NAME = 'CLB Chạy Bộ';
 let h: Harness;
 let migrator: Database;
 let owner: Awaited<ReturnType<typeof signUp>>;
-let manager: Awaited<ReturnType<typeof signUp>>;
+let manager: Awaited<ReturnType<typeof signUpMember>>;
 let orgId: string;
 let checker: Awaited<ReturnType<typeof signUp>>;
 
@@ -45,10 +50,11 @@ beforeAll(async () => {
   h = await createHarness();
   migrator = new Database({ connectionString: migrationDatabaseUrl(), max: 1 });
   owner = await signUp(h);
-  manager = await signUp(h);
 });
 beforeEach(async () => {
   orgId = (await createOrg(h, owner, { name: ORG_NAME })).id as string;
+  // Story 11.1 (Quyết định 1): Thành viên `manager` là Tài khoản Thành viên của BTC của test.
+  manager = await signUpMember(h, orgId);
   checker = await signUp(h);
 });
 afterAll(async () => {
@@ -226,20 +232,25 @@ describe('POST /v1/checkin/invites/preview', () => {
   });
 
   it.each(['valid', ...BROKEN_STATES] as const)(
-    'người đã có quyền quét (CTV active, Owner, Thành viên manager) → scanEventId, kể cả khi link không còn hiệu lực (%s)',
+    'Owner → scanEventId, kể cả khi link không còn hiệu lực; CTV tài khoản Tickee → null; Tài khoản Thành viên → 403 (%s)',
     async (state) => {
       const { event, invite } = await eventWithInvite();
       await accept(invite.token, checker.cookie).expect(200);
       if (state !== 'valid') await BROKEN[state](event.id, invite);
-      for (const cookie of [checker.cookie, owner.cookie, manager.cookie]) {
-        const res = await preview(invite.token, cookie).expect(200);
-        expect(res.headers['cache-control']).toBe('no-store');
-        expect(CheckerInvitePreview.parse(res.body)).toEqual({
-          eventName: draft.name,
-          organizationName: ORG_NAME,
-          scanEventId: event.id,
-        });
+      const res = await preview(invite.token, owner.cookie).expect(200);
+      expect(res.headers['cache-control']).toBe('no-store');
+      expect(CheckerInvitePreview.parse(res.body)).toEqual({
+        eventName: draft.name,
+        organizationName: ORG_NAME,
+        scanEventId: event.id,
+      });
+      // Story 11.1 (Quyết định 1): dòng của tài khoản Tickee không cho quyền quét.
+      if (state === 'valid') {
+        expect(CheckerInvitePreview.parse((await preview(invite.token, checker.cookie).expect(200)).body).scanEventId).toBeNull();
       }
+      const member = await preview(invite.token, manager.cookie);
+      expect(member.status).toBe(403);
+      expect(errorOf(member.body).code).toBe('FORBIDDEN_ROLE');
     },
   );
 
@@ -290,7 +301,10 @@ describe('POST /v1/checkin/invites/accept', () => {
     const { event, invite } = await eventWithInvite();
     const res = await accept(invite.token, checker.cookie).expect(200);
     expect(res.headers['cache-control']).toBe('no-store');
-    expect(AcceptedCheckerInvite.parse(res.body)).toEqual({ eventId: event.id, canScan: true });
+    // Story 11.1 (Quyết định 1): dòng ghi như cũ nhưng không cho quyền quét (tài khoản Tickee).
+    expect(AcceptedCheckerInvite.parse(res.body)).toEqual({ eventId: event.id, canScan: false });
+    const scan = await h.http.get(`/v1/checkin/events/${event.id}`).set('cookie', checker.cookie);
+    expect(scan.status).toBe(403);
 
     const rows = await checkerRows(event.id);
     expect(rows).toEqual([
@@ -325,19 +339,20 @@ describe('POST /v1/checkin/invites/accept', () => {
     const { event, invite } = await eventWithInvite();
     await accept(invite.token, checker.cookie).expect(200);
     const before = await checkerRows(event.id);
-    expect((await accept(invite.token, checker.cookie).expect(200)).body).toEqual({ eventId: event.id, canScan: true });
+    expect((await accept(invite.token, checker.cookie).expect(200)).body).toEqual({ eventId: event.id, canScan: false });
     await BROKEN.cancelled(event.id);
-    expect((await accept(invite.token, checker.cookie).expect(200)).body).toEqual({ eventId: event.id, canScan: true });
+    expect((await accept(invite.token, checker.cookie).expect(200)).body).toEqual({ eventId: event.id, canScan: false });
     expect(await checkerRows(event.id)).toEqual(before);
     expect(await joinedAudits(event.id)).toHaveLength(1);
   });
 
-  it('Owner/Thành viên manager nhận → 200 canScan true, không ghi dòng hay audit (quét không cần lời mời)', async () => {
+  it('Owner nhận → 200 canScan true; Tài khoản Thành viên manager → 403 FORBIDDEN_ROLE; không ghi dòng hay audit', async () => {
     const { event, invite } = await eventWithInvite();
     const before = await memberRows(event.id);
-    for (const cookie of [owner.cookie, manager.cookie]) {
-      expect((await accept(invite.token, cookie).expect(200)).body).toEqual({ eventId: event.id, canScan: true });
-    }
+    expect((await accept(invite.token, owner.cookie).expect(200)).body).toEqual({ eventId: event.id, canScan: true });
+    const member = await accept(invite.token, manager.cookie);
+    expect(member.status).toBe(403);
+    expect(errorOf(member.body).code).toBe('FORBIDDEN_ROLE');
     expect(await checkerRows(event.id)).toEqual([]);
     // Dòng `manager` giữ nguyên tập quyền và cách vào (không bị ghi đè thành bộ Soát vé).
     expect(await memberRows(event.id)).toEqual(before);
@@ -358,7 +373,8 @@ describe('POST /v1/checkin/invites/accept', () => {
     expect(CheckerInvitePreview.parse((await preview(invite.token, viewer.cookie).expect(200)).body).scanEventId).toBeNull();
     const scan = await h.http.get(`/v1/checkin/events/${event.id}`).set('cookie', viewer.cookie);
     expect(scan.status).toBe(403);
-    expect(errorOf(scan.body).code).toBe('FORBIDDEN_ROLE');
+    // Story 11.1 (Quyết định 1): dòng của tài khoản Tickee như không có.
+    expect(errorOf(scan.body).code).toBe('NOT_A_MEMBER');
 
     // Link đã hỏng: người đã `active` vẫn 200, không ghi gì.
     await BROKEN.cancelled(event.id);
@@ -374,13 +390,16 @@ describe('POST /v1/checkin/invites/accept', () => {
 
   it('Thành viên có quyền khác đã bị thu hồi nhận link → 403 EVENT_ACCESS_REVOKED, dòng giữ nguyên', async () => {
     const { event, invite } = await eventWithInvite();
-    await revoke(event.id, manager.userId);
-    const res = await accept(invite.token, manager.cookie);
+    // Tài khoản Tickee (Tài khoản Thành viên không gọi được route nhận link): luồng nhận đọc dòng thô.
+    const former = await signUp(h);
+    await addEventMember(h, { eventId: event.id, userId: former.userId, permissions: MANAGER });
+    await revoke(event.id, former.userId);
+    const res = await accept(invite.token, former.cookie);
     expect(res.status).toBe(403);
     expect(errorOf(res.body).code).toBe('EVENT_ACCESS_REVOKED');
-    expect((await memberRows(event.id)).map((r) => [r.user_id, r.status, r.permissions])).toEqual([
-      [manager.userId, 'revoked', MANAGER],
-    ]);
+    expect(
+      (await memberRows(event.id)).filter((r) => r.user_id === former.userId).map((r) => [r.user_id, r.status, r.permissions]),
+    ).toEqual([[former.userId, 'revoked', MANAGER]]);
     expect(await joinedAudits(event.id)).toEqual([]);
   });
 
@@ -434,7 +453,7 @@ describe('POST /v1/checkin/invites/accept', () => {
       3,
       () => [1, 2, 3].map(() => accept(invite.token, checker.cookie).then((res) => res)),
     );
-    expect(results.map((r) => [r.status, r.body])).toEqual(results.map(() => [200, { eventId: event.id, canScan: true }]));
+    expect(results.map((r) => [r.status, r.body])).toEqual(results.map(() => [200, { eventId: event.id, canScan: false }]));
     expect(await checkerRows(event.id)).toHaveLength(1);
     expect(await joinedAudits(event.id)).toHaveLength(1);
   });
@@ -462,7 +481,7 @@ describe('POST /v1/checkin/invites/accept', () => {
         () => [accept(invite.token, checker.cookie).then((r) => r)],
       );
       expect(res!.status).toBe(expected);
-      if (expected === 200) expect(res!.body).toEqual({ eventId: event.id, canScan: true });
+      if (expected === 200) expect(res!.body).toEqual({ eventId: event.id, canScan: false });
       else expect(errorOf(res!.body).code).toBe('EVENT_ACCESS_REVOKED');
       expect((await checkerRows(event.id)).map((r) => r.status)).toEqual([status]);
       expect(await joinedAudits(event.id)).toEqual([]);
@@ -507,12 +526,10 @@ describe('POST /v1/checkin/invites/accept', () => {
   });
 
   it.each(BROKEN_STATES)(
-    'Owner/Thành viên manager nhận trên link không còn hiệu lực (%s) → 200 {eventId}, không ghi dòng hay audit',
+    'Owner nhận trên link không còn hiệu lực (%s) → 200 {eventId}, không ghi dòng hay audit',
     async (state) => {
       const { event, invite } = await brokenInvite(state);
-      for (const cookie of [owner.cookie, manager.cookie]) {
-        expect((await accept(invite.token, cookie).expect(200)).body).toEqual({ eventId: event.id, canScan: true });
-      }
+      expect((await accept(invite.token, owner.cookie).expect(200)).body).toEqual({ eventId: event.id, canScan: true });
       expect(await checkerRows(event.id)).toEqual([]);
       expect(await joinedAudits(event.id)).toEqual([]);
     },
@@ -580,6 +597,8 @@ describe('ràng buộc DB của event_members', () => {
       'revoked_by',
       'revoked_at',
       'created_at',
+      // Story 11.1: người gán Sự kiện cho Tài khoản Thành viên (Story 11.3 ghi).
+      'assigned_by',
     ]);
 
     const { event, invite } = await eventWithInvite();

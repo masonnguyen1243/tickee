@@ -13,6 +13,12 @@ export {
   safeReturnTo,
 } from '@tickee/contracts';
 
+/** `?ly-do=khoa` của màn đăng nhập: Tài khoản Thành viên vừa bị BTC khóa giữa phiên (Story 11.1). */
+export const SIGN_IN_REASON_PARAM = 'ly-do';
+export const SIGN_IN_REASON_DISABLED = 'khoa';
+/** Đường về màn đăng nhập khi gặp `ACCOUNT_DISABLED`. */
+export const ACCOUNT_DISABLED_LOGIN_PATH = `${LOGIN_PATH}?${SIGN_IN_REASON_PARAM}=${SIGN_IN_REASON_DISABLED}`;
+
 const PROBE_ORIGIN = 'http://tickee.invalid';
 
 /** Các màn trong luồng tài khoản nhận `?returnTo=`. */

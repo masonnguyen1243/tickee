@@ -199,7 +199,7 @@ export const EVENT_ENDED_NOTE = 'Sự kiện đã kết thúc.';
 export const EVENT_CANCELLED_NOTE = 'Sự kiện đã hủy.';
 /** Thành viên của Sự kiện mở Màn quét mà không có quyền Soát vé (`FORBIDDEN_ROLE`, Story 10.4). */
 export const NO_SCAN_PERMISSION = 'Bạn chưa có quyền Soát vé ở Sự kiện này.';
-export const NO_SCAN_PERMISSION_NOTE = 'Nhờ Owner cấp thêm quyền.';
+export const NO_SCAN_PERMISSION_NOTE = 'Nhờ BTC cấp thêm quyền.';
 
 /**
  * `403` của route CTV làm Màn quét thành màn hết quyền (lúc tải, quét, tra tay và check-in tay): người xem không quét

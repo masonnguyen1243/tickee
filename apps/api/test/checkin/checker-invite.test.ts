@@ -14,7 +14,7 @@ import { Database } from '../../src/platform/db/index.js';
 import { migrationDatabaseUrl } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { createOrg } from '../organizer/org-fixtures.js';
-import { addEventMember, revokeEventMember, SCANNER, signUpEventMember } from '../support/event-members.js';
+import { addEventMember, revokeEventMember, SCANNER, signUpEventMember, signUpMember } from '../support/event-members.js';
 
 /*
  * Story 5.1: link mời CTV chung của Sự kiện trên Postgres thật. Mỗi test dùng một BTC mới (Owner chung); `manager` là
@@ -28,7 +28,7 @@ const DAY_MS = 86_400_000;
 let h: Harness;
 let migrator: Database;
 let owner: Awaited<ReturnType<typeof signUp>>;
-let manager: Awaited<ReturnType<typeof signUp>>;
+let manager: Awaited<ReturnType<typeof signUpMember>>;
 let ownerB: Awaited<ReturnType<typeof signUp>>;
 let orgId: string;
 let orgB: string;
@@ -44,13 +44,14 @@ beforeAll(async () => {
   h = await createHarness();
   migrator = new Database({ connectionString: migrationDatabaseUrl(), max: 1 });
   owner = await signUp(h);
-  manager = await signUp(h);
   ownerB = await signUp(h);
   orgB = (await createOrg(h, ownerB, { name: 'BTC B' })).id;
 });
 beforeEach(async () => {
   orgId = (await createOrg(h, owner, { name: 'CLB Chạy Bộ' }))
     .id as string;
+  // Story 11.1 (Quyết định 1): `manager` là Tài khoản Thành viên của BTC của test.
+  manager = await signUpMember(h, orgId);
 });
 afterAll(async () => {
   await migrator.close();
@@ -332,15 +333,15 @@ describe('cách ly và quyền', () => {
   it('Sự kiện của BTC khác qua BTC của mình → 403 NOT_A_MEMBER (kể cả Sự kiện nháp: guard kiểm Sự kiện trước trạng thái)', async () => {
     const event = await newEvent();
     // Gọi tuần tự (supertest mở server khi gửi, không tạo trước cả hai request).
-    for (const call of [
-      () => read(event.id, ownerB.cookie, orgB),
-      () => create(event.id, ownerB.cookie, orgB),
-      // Thành viên của đúng Sự kiện nhưng sai BTC trên đường dẫn.
-      () => read(event.id, manager.cookie, orgB),
-      () => create(event.id, manager.cookie, orgB),
-    ]) {
+    for (const call of [() => read(event.id, ownerB.cookie, orgB), () => create(event.id, ownerB.cookie, orgB)]) {
       const res = await call().expect(403);
       expect(errorOf(res.body).code).toBe('NOT_A_MEMBER');
+    }
+    // Thành viên của đúng Sự kiện nhưng sai BTC trên đường dẫn: Tài khoản Thành viên bị `MemberAccountGuard` chặn trước
+    // (`:orgId` khác BTC của tài khoản → 403 FORBIDDEN_ROLE, Story 11.1).
+    for (const call of [() => read(event.id, manager.cookie, orgB), () => create(event.id, manager.cookie, orgB)]) {
+      const res = await call().expect(403);
+      expect(errorOf(res.body).code).toBe('FORBIDDEN_ROLE');
     }
     expect(await rows(event.id)).toEqual([]);
   });

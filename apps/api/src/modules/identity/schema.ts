@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { boolean, index, integer, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, check, index, integer, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { createdAt, id, timestamptz } from '../../platform/db/index.js';
 
 /*
@@ -35,9 +35,58 @@ export const users = pgTable(
     platformAdmin: boolean('platform_admin').notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
+    /**
+     * Loại tài khoản (Story 11.1, AD-19): `owner_account` | `member_account` | `buyer_record`. Chỉ `identity` ghi. Trigger
+     * `users_kind_guard` chặn mọi lần đổi trừ `buyer_record` → `owner_account` (đăng ký bằng email của dòng người mua);
+     * `member_account` không bao giờ đổi loại, không dòng nào đổi thành `member_account`.
+     */
+    kind: text('kind', { enum: ['owner_account', 'member_account', 'buyer_record'] })
+      .notNull()
+      .default('owner_account'),
+    /**
+     * BTC sở hữu Tài khoản Thành viên; có khi và chỉ khi `kind = 'member_account'` (CHECK). Không FK: `identity` không phụ
+     * thuộc mô-đun nào (AD-10). `tickee_app` không UPDATE được (`UPDATE_PROTECTED_COLUMNS`).
+     */
+    organizationId: uuid('organization_id'),
+    /** Tên đăng nhập `<tiền tố>.<tên>` của Tài khoản Thành viên; unique tính cả dòng đã xóa (tên đã xóa không dùng lại). */
+    username: text('username'),
+    /** Tên hiển thị của Tài khoản Thành viên (Owner đặt). */
+    displayName: text('display_name'),
+    /** Owner khóa Tài khoản Thành viên ("Đã khóa"); `null` = đang dùng. */
+    disabledAt: timestamptz('disabled_at'),
+    /** Owner xóa Tài khoản Thành viên; dòng giữ lại cho tên trong lịch sử. */
+    deletedAt: timestamptz('deleted_at'),
+    /** `Idempotency-Key` của lệnh tạo Tài khoản Thành viên (Story 11.2); unique theo `organization_id`. */
+    creationIdempotencyKey: text('creation_idempotency_key'),
+    /**
+     * Cơ sở của đồng ý NĐ 13: `self` (người dùng tự đồng ý) hoặc `owner_attested` (Owner xác nhận đã báo người dùng, lúc
+     * tạo Tài khoản Thành viên). `null` khi chưa đồng ý.
+     */
+    consentBasis: text('consent_basis', { enum: ['self', 'owner_attested'] }),
   },
-  (t) => [uniqueIndex('users_phone_key').on(t.phone).where(sql`${t.phone} IS NOT NULL`)],
+  (t) => [
+    uniqueIndex('users_phone_key').on(t.phone).where(sql`${t.phone} IS NOT NULL`),
+    uniqueIndex('users_username_key').on(t.username),
+    uniqueIndex('users_organization_id_creation_idempotency_key_key')
+      .on(t.organizationId, t.creationIdempotencyKey)
+      .where(sql`${t.creationIdempotencyKey} IS NOT NULL`),
+    // Danh sách Tài khoản Thành viên của một BTC (Story 11.2) và bộ đếm `MEMBER_ACCOUNTS_PER_ORG`.
+    index('users_organization_id_idx').on(t.organizationId).where(sql`${t.organizationId} IS NOT NULL`),
+    check('users_kind_check', sql`${t.kind} IN ('owner_account', 'member_account', 'buyer_record')`),
+    check('users_member_account_organization_check', sql`(${t.kind} = 'member_account') = (${t.organizationId} IS NOT NULL)`),
+    check('users_consent_basis_check', sql`${t.consentBasis} IS NULL OR ${t.consentBasis} IN ('self', 'owner_attested')`),
+  ],
 );
+
+/**
+ * Tiền tố tên đăng nhập của một BTC (Story 11.1, AD-19): ghi trong transaction tạo Tài khoản Thành viên đầu tiên của BTC
+ * rồi không đổi; `prefix` unique toàn hệ thống. `organization_id` không FK (`identity` không phụ thuộc mô-đun nào).
+ */
+export const memberUsernamePrefixes = pgTable('member_username_prefixes', {
+  organizationId: uuid('organization_id').primaryKey(),
+  prefix: text('prefix').notNull().unique(),
+  createdAt: createdAt(),
+});
 
 export const sessions = pgTable(
   'sessions',

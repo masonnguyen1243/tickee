@@ -76,9 +76,20 @@ export async function checkinEventOf(db: DbExecutor, ctx: AccessContext, eventId
  * (`PermissionGuard`; CTV hết quyền khi Sự kiện đã kết thúc, Story 5.6, AD-14), Màn quét và nhận lời mời CTV (Story 5.2),
  * nơi chỉ có id Sự kiện.
  */
-export type CheckinEventDetail = LockedCheckinEventRef & { organizationId: string; name: string };
+export type CheckinEventDetail = LockedCheckinEventRef & {
+  organizationId: string;
+  name: string;
+  /** Lúc hủy (Story 11.1); `null` khi chưa hủy. */
+  cancelledAt: Date | null;
+};
 
-const detailColumns = { ...columns, ended: checkinEnded, organizationId: events.organizationId, name: events.name };
+const detailColumns = {
+  ...columns,
+  ended: checkinEnded,
+  organizationId: events.organizationId,
+  name: events.name,
+  cancelledAt: events.cancelledAt,
+};
 
 /** Đọc (không khóa) Sự kiện theo id, không cần ctx. Id sai dạng hoặc không tồn tại → `null`. */
 export async function checkinEventById(db: DbExecutor, eventId: string): Promise<CheckinEventDetail | null> {

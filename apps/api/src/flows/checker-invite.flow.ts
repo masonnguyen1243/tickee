@@ -10,6 +10,7 @@ import {
   checkerInviteInvalid,
   eventAccessRevoked,
   joinAsScanner,
+  memberRowOf,
   memberStatusOf,
 } from '../modules/event-access/index.js';
 import { checkinEventById, lockCheckinEventByIdForShare, type CheckinEventDetail } from '../modules/event/index.js';
@@ -97,8 +98,10 @@ export async function acceptCheckerInviteWithin(tx: Tx, userId: string, token: s
   if (!event) throw checkerInviteInvalid();
 
   if (await isOwnerOf(tx, userId, event.organizationId)) return { eventId: event.id, canScan: true };
-  const member = await memberStatusOf(tx, event, event.id, userId);
-  if (member?.status === 'active') return { eventId: event.id, canScan: scans(member) };
+  // Trạng thái dòng (đường ghi) đọc thô; `canScan` theo quyền còn hiệu lực (`memberStatusOf`, Story 11.1: dòng của Tài
+  // khoản Tickee không cho quyền gì).
+  const member = await memberRowOf(tx, event, event.id, userId);
+  if (member?.status === 'active') return { eventId: event.id, canScan: await scansNow(tx, event, userId) };
   if (member?.status === 'revoked') throw eventAccessRevoked();
   if (!(await checkerInviteActive(tx, invite, event))) throw checkerInviteInvalid();
 
@@ -107,7 +110,7 @@ export async function acceptCheckerInviteWithin(tx: Tx, userId: string, token: s
     // Dòng đã có do một lần nhận song song (link này, hoặc lời mời email với tập quyền khác): không đổi gì; bị thu hồi
     // xen giữa thì không kích hoạt lại.
     if (joined.status === 'revoked') throw eventAccessRevoked();
-    return { eventId: event.id, canScan: scans(joined) };
+    return { eventId: event.id, canScan: await scansNow(tx, event, userId) };
   }
   await audit.record(tx, {
     actorUserId: userId,
@@ -115,5 +118,10 @@ export async function acceptCheckerInviteWithin(tx: Tx, userId: string, token: s
     action: 'event_member.joined',
     target: { type: 'event_member', id: joined.id },
   });
-  return { eventId: event.id, canScan: true };
+  return { eventId: event.id, canScan: await scansNow(tx, event, userId) };
+}
+
+/** Quyền quét còn hiệu lực của `userId` ở Sự kiện (`effectivePermissions` qua `memberStatusOf`). */
+async function scansNow(db: DbExecutor, event: CheckinEventDetail, userId: string): Promise<boolean> {
+  return scans(await memberStatusOf(db, event, event.id, userId));
 }

@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ErrorCode, type EventDetail, type EventStatus, type EventStatusConflictDetails } from '@tickee/contracts';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { PgBoss } from 'pg-boss';
 import { orgScope, type AccessContext } from '../../platform/access/index.js';
 import { audit, type AuditAction } from '../../platform/audit/index.js';
@@ -97,7 +97,8 @@ export async function cancelEventRow(tx: Tx, ctx: AccessContext, eventId: string
   if (!CANCELLABLE.includes(current.status)) throw statusConflict(current.status);
   const [cancelled] = await tx
     .update(events)
-    .set({ status: 'cancelled' })
+    // `cancelled_at` cùng lệnh chuyển `cancelled` (Story 11.1, CHECK `events_cancelled_at_check`): mốc `accessEndsAt`.
+    .set({ status: 'cancelled', cancelledAt: sql`now()` })
     .where(and(scoped, inArray(events.status, [...CANCELLABLE])))
     .returning();
   if (!cancelled) throw statusConflict(current.status);

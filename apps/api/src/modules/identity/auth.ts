@@ -24,6 +24,14 @@ export function createAuth(config: IdentityConfig, db: Database) {
         consentedAt: { type: 'date', required: false, input: false },
         // Số điện thoại đăng nhập; chỉ `accounts.ts` ghi, client không tự đặt được.
         phone: { type: 'string', required: false, input: false },
+        // Tài khoản Thành viên (Story 11.1, AD-19): `MemberAccountGuard` và `Me` đọc các cột này từ session (Better Auth đọc
+        // lại dòng `users` ở mỗi request). Chỉ `identity` ghi; client không tự đặt được.
+        kind: { type: 'string', required: false, input: false },
+        organizationId: { type: 'string', required: false, input: false },
+        username: { type: 'string', required: false, input: false },
+        displayName: { type: 'string', required: false, input: false },
+        disabledAt: { type: 'date', required: false, input: false },
+        deletedAt: { type: 'date', required: false, input: false },
       },
     },
     // Chỉ để `signInEmail` (gọi phía server trong `IdentityService`) và hàm băm có hiệu lực; không `/v1/auth/*` nào mở

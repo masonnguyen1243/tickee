@@ -7,7 +7,7 @@ import { BOSS } from '../../src/platform/jobs/index.js';
 import { createHarness, reauthToken, signUp, type Harness } from '../identity/harness.js';
 import { uniquePhone } from '../helpers.js';
 import { createOrg } from '../organizer/org-fixtures.js';
-import { addEventMember } from '../support/event-members.js';
+import { addEventMember, signUpMember } from '../support/event-members.js';
 
 /*
  * Owner đổi tài khoản nhận tiền của Sự kiện (`PUT /v1/orgs/:orgId/events/:eventId/payout-account`): chỉ Owner, cần xác
@@ -55,9 +55,10 @@ async function insertAccount(org: string, user: string, last4: string, retired =
 beforeAll(async () => {
   h = await createHarness();
   owner = await signUp(h);
-  manager = await signUp(h);
   ownerB = await signUp(h);
   orgId = (await createOrg(h, owner, { name: 'CLB Chạy Bộ' })).id;
+  // Story 11.1: chỉ Tài khoản Thành viên của BTC có quyền qua `event_members`.
+  manager = await signUpMember(h, orgId);
   orgB = (await createOrg(h, ownerB, { name: 'BTC B' })).id;
   accountOfB = await insertAccount(orgB, ownerB.userId, '9999');
 });
@@ -151,12 +152,15 @@ describe('PUT payout-account của Sự kiện', () => {
   });
 
   it('Thành viên manager của chính Sự kiện → 403 FORBIDDEN_ROLE (quyền cấp BTC payout_account.manage); người ngoài → 403 NOT_A_MEMBER', async () => {
+    // Story 11.1: Thành viên là Tài khoản Thành viên — không xác nhận lại được (`/identity/reauth` ngoài danh sách route
+    // cho phép) và bị `MemberAccountGuard` chặn trước `PermissionGuard`, nên lỗi không kèm `details.permission`. Gửi token
+    // của Owner để chắc lỗi đến từ quyền, không từ thiếu xác nhận lại.
     const error = errorOf(
-      await put({ payoutAccountId: accountB }, { cookie: manager.cookie, token: await reauthToken(h, manager) }),
+      await put({ payoutAccountId: accountB }, { cookie: manager.cookie, token: await reauthToken(h, owner) }),
       403,
       'FORBIDDEN_ROLE',
     );
-    expect(error.details).toEqual({ permission: 'payout_account.manage' });
+    expect(error.details).toBeNull();
     errorOf(await put({ payoutAccountId: accountB }, { cookie: ownerB.cookie, token: await reauthToken(h, ownerB) }), 403, 'NOT_A_MEMBER');
     expect(await storedAccount()).toBeNull();
     expect(await jobs()).toEqual([]);
@@ -232,7 +236,7 @@ describe('PUT payout-account của Sự kiện', () => {
     await h.db.orm.execute(sql`UPDATE events SET status = 'cancelled' WHERE id = ${eventId}`);
     expect((await put({ payoutAccountId: accountA })).status).toBe(200);
     await h.db.orm.execute(
-      sql`UPDATE events SET status = 'published', locked_at = now(), locked_by = '00000000-0000-4000-8000-000000000001', lock_reason = 'vi phạm' WHERE id = ${eventId}`,
+      sql`UPDATE events SET status = 'published', cancelled_at = NULL, locked_at = now(), locked_by = '00000000-0000-4000-8000-000000000001', lock_reason = 'vi phạm' WHERE id = ${eventId}`,
     );
     expect((await put({ payoutAccountId: accountB })).status).toBe(200);
     expect(await storedAccount()).toBe(accountB);

@@ -7,7 +7,7 @@ import { defineQueue, JOB_COMPLETED, registerQueueWorker } from '../../src/platf
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { uniquePhone } from '../helpers.js';
 import { createOrg } from '../organizer/org-fixtures.js';
-import { addEventMember, SCANNER } from '../support/event-members.js';
+import { addEventMember, SCANNER, signUpMember } from '../support/event-members.js';
 
 /*
  * Story 4.6-a, ngữ cảnh log (telemetry tắt, như mọi test khác): sau `PermissionGuard`, mọi log còn lại của request BTC
@@ -51,9 +51,10 @@ describe('log của request BTC', () => {
 
   it('route CTV (Story 5.2): CTV active → dòng kết thúc request mang organizationId của BTC sở hữu; người khác (403 NOT_A_MEMBER) → không', async () => {
     const owner = await signUp(h);
-    const ctv = await signUp(h);
     const other = await signUp(h);
     const orgId = (await createOrg(h, owner, { name: 'CLB Soát vé' })).id as string;
+    // Story 11.1: chỉ Tài khoản Thành viên có quyền qua `event_members`.
+    const ctv = await signUpMember(h, orgId);
     const eventId = (
       await h.http
         .post(`/v1/orgs/${orgId}/events`)

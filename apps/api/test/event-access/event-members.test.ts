@@ -7,10 +7,11 @@ import {
   memberStatusOf,
   scannersOf,
 } from '../../src/modules/event-access/index.js';
-import type { AccessContext } from '../../src/platform/access/index.js';
+import { EVENT_ACCESS_RESOLVER, type AccessContext, type EventAccessResolver } from '../../src/platform/access/index.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { createOrg } from '../organizer/org-fixtures.js';
-import { addEventMember, MANAGER, revokeEventMember, SCANNER } from '../support/event-members.js';
+import { addEventMember, MANAGER, revokeEventMember, SCANNER, signUpMember } from '../support/event-members.js';
+import { createMemberAccount } from '../support/member-accounts.js';
 
 /*
  * Story 10.1: read model và lệnh ghi của `event-access` trên `event_members` (nguồn duy nhất về quyền của người không
@@ -18,7 +19,7 @@ import { addEventMember, MANAGER, revokeEventMember, SCANNER } from '../support/
  * `test/checkin/checker-accept.test.ts`.
  */
 
-type User = Awaited<ReturnType<typeof signUp>>;
+type User = { cookie: string; userId: string };
 
 let h: Harness;
 let owner: User;
@@ -64,7 +65,7 @@ afterAll(async () => {
 
 describe('đọc dòng thành viên', () => {
   it('memberStatusOf: trạng thái và tập quyền ở đúng Sự kiện, trong đúng BTC; không có dòng → null', async () => {
-    const user = await signUp(h);
+    const user = await signUpMember(h, orgId);
     await addEventMember(h, { eventId: eventA, userId: user.userId, permissions: [Permission.ORDERS_VIEW] });
     expect(await memberStatusOf(h.db.orm, { organizationId: orgId }, eventA, user.userId)).toEqual({
       status: 'active',
@@ -74,28 +75,39 @@ describe('đọc dòng thành viên', () => {
     // Sai BTC (orgScope): như không có.
     expect(await memberStatusOf(h.db.orm, { organizationId: otherOrgId }, eventA, user.userId)).toBeNull();
     await revokeEventMember(h, { eventId: eventA, userId: user.userId, revokedBy: owner.userId });
+    // Story 11.1 (`effectivePermissions`): dòng revoked không cho quyền nào.
     expect(await memberStatusOf(h.db.orm, { organizationId: orgId }, eventA, user.userId)).toEqual({
       status: 'revoked',
-      permissions: ['orders.view'],
+      permissions: [],
     });
+    // Quyết định 1: dòng của tài khoản Tickee như không có.
+    const tickee = await signUp(h);
+    await addEventMember(h, { eventId: eventA, userId: tickee.userId, permissions: [Permission.ORDERS_VIEW] });
+    expect(await memberStatusOf(h.db.orm, { organizationId: orgId }, eventA, tickee.userId)).toBeNull();
   });
 
-  it('activeMembershipsOfUser: mọi dòng active của một người trên mọi BTC, theo lúc vào; dòng revoked không có', async () => {
-    const user = await signUp(h);
+  it('activeMembershipsOfUser: mọi dòng active của một người, theo lúc vào; dòng revoked không có; tài khoản Tickee không có gì', async () => {
+    // Story 11.1: Tài khoản Thành viên chỉ ở một BTC.
+    const user = await signUpMember(h, orgId);
+    const eventC = await createEvent(orgId, owner);
     await addEventMember(h, { eventId: eventB, userId: user.userId, permissions: MANAGER });
-    await addEventMember(h, { eventId: eventOther, userId: user.userId, permissions: SCANNER, invitedVia: 'link' });
+    await addEventMember(h, { eventId: eventC, userId: user.userId, permissions: SCANNER, invitedVia: 'link' });
     await addEventMember(h, { eventId: eventA, userId: user.userId, status: 'revoked', revokedBy: owner.userId });
     expect(await activeMembershipsOfUser(h.db.orm, user.userId)).toEqual([
       { eventId: eventB, organizationId: orgId, permissions: MANAGER },
-      { eventId: eventOther, organizationId: otherOrgId, permissions: SCANNER },
+      { eventId: eventC, organizationId: orgId, permissions: SCANNER },
     ]);
+    const tickee = await signUp(h);
+    await addEventMember(h, { eventId: eventOther, userId: tickee.userId, permissions: SCANNER, invitedVia: 'link' });
+    expect(await activeMembershipsOfUser(h.db.orm, tickee.userId)).toEqual([]);
   });
 
   it('eventMemberNamesOf: chỉ tên của người còn dòng active trong BTC; Owner, người ngoài và người đã bị thu hồi không có', async () => {
-    const named = await signUp(h);
-    const unnamed = await signUp(h);
-    const gone = await signUp(h);
-    const elsewhere = await signUp(h);
+    const named = await signUpMember(h, orgId);
+    const unnamed = await signUpMember(h, orgId);
+    const gone = await signUpMember(h, orgId);
+    const elsewhere = await signUpMember(h, otherOrgId);
+    await h.db.pool.query('UPDATE users SET name = $1 WHERE id = $2', ['', unnamed.userId]);
     await h.db.pool.query('UPDATE users SET name = $1 WHERE id = ANY($2::uuid[])', [
       'Trần Minh Anh',
       [named.userId, gone.userId, elsewhere.userId],
@@ -162,5 +174,27 @@ describe('scannersOf', () => {
       [scanner.userId, 'active'],
       [revoked.userId, 'revoked'],
     ]);
+  });
+});
+
+describe('effectivePermissions: dòng active nhưng không cho quyền (Story 11.1)', () => {
+  const noAccess = async (userId: string, organizationId: string, eventId: string) => {
+    expect(await memberStatusOf(h.db.orm, { organizationId }, eventId, userId)).toBeNull();
+    const state = await h.app.get<EventAccessResolver>(EVENT_ACCESS_RESOLVER).resolveEvent(userId, eventId);
+    expect(state).toMatchObject({ status: null, permissions: [] });
+  };
+
+  it('Tài khoản Thành viên của BTC A có dòng active ở Sự kiện của BTC B → không quyền', async () => {
+    const account = await createMemberAccount(h, orgId);
+    await addEventMember(h, { eventId: eventOther, userId: account.userId, permissions: MANAGER });
+    await noAccess(account.userId, otherOrgId, eventOther);
+  });
+
+  it.each(['disabled_at', 'deleted_at'])('Tài khoản Thành viên có %s, dòng active → không quyền', async (column) => {
+    const account = await createMemberAccount(h, orgId);
+    await addEventMember(h, { eventId: eventA, userId: account.userId, permissions: MANAGER });
+    expect(await memberStatusOf(h.db.orm, { organizationId: orgId }, eventA, account.userId)).toMatchObject({ status: 'active' });
+    await h.db.pool.query(`UPDATE users SET ${column} = now() WHERE id = $1`, [account.userId]);
+    await noAccess(account.userId, orgId, eventA);
   });
 });

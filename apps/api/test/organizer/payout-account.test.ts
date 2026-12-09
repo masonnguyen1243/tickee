@@ -34,7 +34,7 @@ import {
   type Harness,
 } from '../identity/harness.js';
 import { fakeAccount, startTingeeFake, type FakeAccount, type TingeeFake } from '../tingee-fake/server.js';
-import { addEventMember } from '../support/event-members.js';
+import { addEventMember, signUpMember } from '../support/event-members.js';
 import { createDraftEvent, createOrg } from './org-fixtures.js';
 
 /*
@@ -72,7 +72,7 @@ let fake: TingeeFake;
 let h: Harness;
 let owner: Awaited<ReturnType<typeof signUp>>;
 /** Người không phải Owner: thành Thành viên Sự kiện (manager) của BTC hiện tại khi test gọi `joinAsMember()`. */
-let member: Awaited<ReturnType<typeof signUp>>;
+let member: { cookie: string; userId: string };
 let orgId: string;
 /** Danh sách của MAIN ở test hiện tại: MB (chọn được), VietinBank (mờ), BIDV `inactive` (không hiện). */
 let mb: FakeAccount;
@@ -129,7 +129,6 @@ beforeAll(async () => {
     { overrides: [{ provide: TINGEE_CLIENT, useValue: client }, NO_MERCHANT_PROVISIONING] },
   );
   owner = await signUp(h);
-  member = await signUp(h);
 });
 beforeEach(async () => {
   resetFake();
@@ -145,6 +144,8 @@ beforeEach(async () => {
 
 /** Thêm `member` làm Thành viên Sự kiện (bộ `manager`) của một Sự kiện nháp mới trong BTC hiện tại. */
 async function joinAsMember(): Promise<void> {
+  // Story 11.1: chỉ Tài khoản Thành viên (của đúng BTC) có quyền qua `event_members`.
+  member = await signUpMember(h, orgId);
   await addEventMember(h, { eventId: await createDraftEvent(h, orgId, owner), userId: member.userId });
 }
 afterAll(async () => {
@@ -1534,9 +1535,9 @@ describe('quyền', () => {
     resetFake();
     expectError(await unlink(account.id, { cookie: member.cookie }), 403, 'FORBIDDEN_ROLE');
     expectError(await setDefault(account.id, { cookie: member.cookie }), 403, 'FORBIDDEN_ROLE');
-    // Kiểm quyền trước xác nhận lại: Thành viên có lần xác nhận hợp lệ của chính mình vẫn FORBIDDEN_ROLE, và lần xác nhận đó
-    // không bị tiêu.
-    const memberToken = await reauthToken(h, member);
+    // Kiểm quyền trước xác nhận lại. Story 11.1: Tài khoản Thành viên không xác nhận lại được (`MemberAccountGuard` chặn
+    // `/identity/reauth`), nên gửi kèm token của một lần xác nhận hợp lệ của Owner: vẫn FORBIDDEN_ROLE, không bị tiêu.
+    const memberToken = await reauthToken(h, owner);
     expectError(await unlink(account.id, { cookie: member.cookie, token: memberToken }), 403, 'FORBIDDEN_ROLE');
     expectError(await setDefault(account.id, { cookie: member.cookie, token: memberToken }), 403, 'FORBIDDEN_ROLE');
     // Đổi key Tingee (2.13-b): ba bước, có hay không có lần xác nhận.

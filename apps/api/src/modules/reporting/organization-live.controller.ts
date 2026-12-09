@@ -2,7 +2,7 @@ import { Controller, Get, Inject, Req, Res } from '@nestjs/common';
 import { DASHBOARD_EVENT_PERMISSIONS, Permission, RealtimeTopic } from '@tickee/contracts';
 import type { Request, Response } from 'express';
 import { Access, inEventScope, RequirePermission, type AccessContext } from '../../platform/access/index.js';
-import { RealtimeHub } from '../../platform/realtime/index.js';
+import { RealtimeHub, streamSubscriberOf } from '../../platform/realtime/index.js';
 
 /**
  * Stream SSE cấp BTC (Story 4.2-b, AD-17): báo dải `status-banner` của dashboard (và tổng quan Tài khoản nhận tiền) tải
@@ -12,8 +12,8 @@ import { RealtimeHub } from '../../platform/realtime/index.js';
  * badge, hàng Cần xử lý tải lại — web giữ đúng một EventSource cấp BTC. Owner, hoặc Thành viên có một quyền dashboard ở ít
  * nhất một Sự kiện (như `GET …/notices`); người ngoài → `403 NOT_A_MEMBER` (guard, JSON, không mở stream).
  * `org_review_items_changed` lọc theo Sự kiện của mục (`inEventScope` với `review_queue.handle`): mục của Sự kiện người
- * gọi không có quyền đó, và mục không gắn Đơn, chỉ tới Owner. Quyền chụp lúc mở stream; đổi quyền giữa chừng có hiệu lực
- * ở lần mở lại.
+ * gọi không có quyền đó, và mục không gắn Đơn, chỉ tới Owner. Quyền chụp lúc mở stream; quyền đổi (`access_changed`) hay
+ * hết trần 15 phút thì hub đóng stream và web mở lại qua guard (Story 11.1).
  */
 @Controller('orgs/:orgId')
 export class OrganizationLiveController {
@@ -35,6 +35,6 @@ export class OrganizationLiveController {
         signal.type === RealtimeTopic.ORG_REVIEW_ITEMS_CHANGED &&
         inEventScope(ctx, Permission.REVIEW_QUEUE_HANDLE, signal.eventId)
       );
-    });
+    }, streamSubscriberOf(req, { userId: ctx.userId, organizationId: organization }));
   }
 }

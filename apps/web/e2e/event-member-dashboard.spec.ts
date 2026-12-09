@@ -1,7 +1,16 @@
 import type { Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
-import { apiError, me, mockIdentityApi, signInThroughForm, type Call, type Handler, type Reply } from './identity-mock';
+import {
+  apiError,
+  me,
+  memberMe,
+  mockIdentityApi,
+  signInThroughForm,
+  type Call,
+  type Handler,
+  type Reply,
+} from './identity-mock';
 import {
   eventMembership,
   memberships,
@@ -46,7 +55,6 @@ const DASHBOARD = ['event.edit', 'event.lifecycle', 'orders.view', 'review_queue
 const NO_PERMISSION = 'Bạn chưa được cấp quyền cho mục này.';
 const OWNER_ONLY = 'Chỉ Owner xem được mục này.';
 const EVENT_NOT_FOUND = 'Không tìm thấy Sự kiện này.';
-const EMPTY_TITLE = 'Tài khoản này chưa thuộc ban tổ chức nào';
 
 type Status = 'draft' | 'published' | 'hidden' | 'cancelled';
 type Assigned = ReturnType<typeof eventMembership>;
@@ -106,7 +114,9 @@ function eventRouteNeeds(method: string, rest: string): readonly string[] | 'own
   if (rest === '') return method === 'GET' ? DASHBOARD : ['event.edit'];
   if (rest === '/ticket-types') return method === 'GET' ? DASHBOARD : ['event.edit'];
   if (/^\/(overview|orders|refunds)(\/|$)/.test(rest) && method === 'GET') return ['orders.view'];
-  if (/^\/(form|google-sheets|ticket-types|order-limit|buyer-count)(\/|$)/.test(rest)) return ['event.edit'];
+  // Google Sheets chỉ Owner (`sheets.manage`, Story 11.1).
+  if (/^\/google-sheets(\/|$)/.test(rest)) return 'owner';
+  if (/^\/(form|ticket-types|order-limit|buyer-count)(\/|$)/.test(rest)) return ['event.edit'];
   if (/^\/(publish-readiness|pending-payment-count)$/.test(rest)) return ['event.edit', 'event.lifecycle'];
   if (/^\/(publish|hide|unhide|end|cancel|cancel-preview)$/.test(rest)) return ['event.lifecycle'];
   if (/^\/(checker-invite|checkers)(\/|$)/.test(rest)) return ['checkers.manage'];
@@ -198,10 +208,21 @@ function trackFailures(page: Page): string[] {
   return failures;
 }
 
+/**
+ * Tài khoản đang xem (Story 11.1): không là Owner BTC nào và mọi Sự kiện được giao thuộc một BTC → Tài khoản Thành viên của
+ * BTC đó (chỉ Tài khoản Thành viên có quyền qua `event_members`); còn lại (Owner, hoặc Sự kiện ở nhiều BTC — chỉ còn tới
+ * Story 11.5) → Tài khoản Tickee.
+ */
+function meOf(state: World): Reply {
+  const organizations = new Set(state.events.map((event) => event.organizationId));
+  if (state.owned.length > 0 || organizations.size > 1) return me(CONSENTED);
+  return memberMe({ organizationId: [...organizations][0] ?? ORG_ID });
+}
+
 /** Đã đăng nhập, API giả theo `state`. Trả lời gọi API BTC và danh sách response lỗi. */
 async function openApi(page: Page, state: World): Promise<{ calls: Call[]; failures: string[] }> {
   await mockIdentityApi(page, {
-    'GET /identity/me': () => me(CONSENTED),
+    'GET /identity/me': () => meOf(state),
     'POST /identity/sign-in': () => ({ status: 200, body: { consentRequired: false } }),
   });
   const handlers = new Proxy({} as Record<string, Handler>, {
@@ -271,7 +292,7 @@ test.describe('chỉ Soát vé (bộ scanner)', () => {
     for (const url of [eventUrl(), eventUrl('don'), eventUrl('cai-dat')]) {
       await page.goto(url);
       await expect(main(page).getByText(NO_PERMISSION)).toBeVisible();
-      await expect(main(page).getByText('Liên hệ Owner của Sự kiện.')).toBeVisible();
+      await expect(main(page).getByText('Liên hệ BTC của Sự kiện.')).toBeVisible();
       await expect(page.getByRole('heading', { name: EVENT_NAME, level: 1 })).toBeVisible();
       await expect(page.locator('[data-slot="event-forbidden-back"]')).toHaveAttribute('href', `/events/${EVENT_ID}`);
       await expect(page.getByRole('tablist')).toHaveCount(0);
@@ -395,7 +416,7 @@ test.describe('Xem Đơn + Xử lý "Cần xử lý"', () => {
     await openApi(page, state());
     await page.goto(`/events/${EVENT_ID}`);
     await expect(page.getByRole('heading', { name: 'Bạn chưa có quyền Soát vé ở Sự kiện này.' })).toBeVisible();
-    await expect(page.getByText('Nhờ Owner cấp thêm quyền.')).toBeVisible();
+    await expect(page.getByText('Nhờ BTC cấp thêm quyền.')).toBeVisible();
   });
 });
 
@@ -425,7 +446,8 @@ test.describe('Quản lý Sự kiện (bộ manager)', () => {
     await tab(page, 'Cài đặt').click();
     await expect(page.locator('[data-slot="event-settings-info"]')).toBeVisible();
     await expect(page.locator('[data-slot="event-status-actions"]')).toBeVisible();
-    await expect(page.locator('[data-slot="google-sheets"]')).toBeVisible();
+    // Google Sheets chỉ Owner (Story 11.1).
+    await expect(page.locator('[data-slot="google-sheets"]')).toHaveCount(0);
     await expect(page.locator('[data-slot="cancel-event"]')).toBeVisible();
     await expect(page.locator('[data-slot="event-payout-account"]')).toHaveCount(0);
 
@@ -473,7 +495,7 @@ test.describe('Quản lý Sự kiện (bộ manager)', () => {
 // Khối theo quyền
 // ---------------------------------------------------------------------------------------------------------------
 
-test('Cài đặt: chỉ Sửa Sự kiện → thông tin và Google Sheets, không có Ẩn/Kết thúc/Hủy; chỉ Vòng đời → chỉ nhóm vòng đời', async ({
+test('Cài đặt: chỉ Sửa Sự kiện → thông tin (không Google Sheets: chỉ Owner), không có Ẩn/Kết thúc/Hủy; chỉ Vòng đời → chỉ nhóm vòng đời', async ({
   page,
 }) => {
   const state = world([eventMembership(EVENT_ID, ['event.edit'], { eventName: EVENT_NAME })]);
@@ -484,7 +506,7 @@ test('Cài đặt: chỉ Sửa Sự kiện → thông tin và Google Sheets, kh�
   await expect.poll(() => tabNames(page)).toEqual(['Hạng vé', 'Form mua', 'Cài đặt']);
   await tab(page, 'Cài đặt').click();
   await expect(page.locator('[data-slot="event-settings-info"]')).toBeVisible();
-  await expect(page.locator('[data-slot="google-sheets"]')).toBeVisible();
+  await expect(page.locator('[data-slot="google-sheets"]')).toHaveCount(0);
   await expect(page.locator('[data-slot="event-status-actions"]')).toHaveCount(0);
   await expect(page.locator('[data-slot="cancel-event"]')).toHaveCount(0);
   await expect(page.locator('[data-slot="event-payout-account"]')).toHaveCount(0);
@@ -500,7 +522,7 @@ test('Cài đặt: chỉ Sửa Sự kiện → thông tin và Google Sheets, kh�
   expect(failures).toEqual([]);
 });
 
-test('"Mở bán": có Sửa Sự kiện mà không có Vòng đời → không có nút, hiện "Nhờ Owner hoặc người có quyền mở bán."', async ({
+test('"Mở bán": có Sửa Sự kiện mà không có Vòng đời → không có nút, hiện "Nhờ BTC hoặc người có quyền mở bán."', async ({
   page,
 }) => {
   const draft = { eventName: EVENT_NAME, status: 'draft' };
@@ -508,7 +530,7 @@ test('"Mở bán": có Sửa Sự kiện mà không có Vòng đời → không 
   const { failures } = await openApi(page, state);
   await page.goto(`/btc/${ORG_ID}/su-kien/${EVENT_ID}/thiet-lap?buoc=4`);
   const panel = page.locator('[data-slot="publish-panel"]');
-  await expect(panel.locator('[data-slot="publish-forbidden"]')).toHaveText('Nhờ Owner hoặc người có quyền mở bán.');
+  await expect(panel.locator('[data-slot="publish-forbidden"]')).toHaveText('Nhờ BTC hoặc người có quyền mở bán.');
   await expect(panel.getByRole('button', { name: 'Mở bán' })).toHaveCount(0);
   expect(failures).toEqual([]);
 
@@ -933,7 +955,8 @@ test('bị thu hồi giữa phiên (403 EVENT_ACCESS_REVOKED): Dialog "Bạn kh�
 
   await dialog.getByRole('button', { name: 'Đồng ý' }).click();
   await page.waitForURL((url) => url.pathname === '/btc');
-  await expect(page.getByText(EMPTY_TITLE)).toBeVisible();
+  // Tài khoản Thành viên không còn Sự kiện nào: trạng thái rỗng của Tài khoản Thành viên (Story 11.1).
+  await expect(page.getByText('Bạn chưa được giao Sự kiện nào', { exact: true })).toBeVisible();
 });
 
 test('bị thu hồi một trong hai Sự kiện: "Đồng ý" về trang đích là Sự kiện còn lại', async ({ page }) => {
@@ -987,7 +1010,7 @@ test('bị thu hồi ở Sự kiện khác cùng BTC trong lúc đang ở Sự k
 const banners = (page: Page) => page.locator('[data-slot="status-banner-stack"] [data-slot="status-banner"]');
 const PORTAL = 'https://baas.tingee.vn';
 
-test('banner cấp BTC đang chặn việc: thành viên thấy câu "Nhờ Owner …", không nút, không link xử lý; 320px không cuộn ngang', async ({
+test('banner cấp BTC đang chặn việc: thành viên thấy câu "Nhờ BTC …", không nút, không link xử lý; 320px không cuộn ngang', async ({
   page,
 }) => {
   const state = world([eventMembership(EVENT_ID, ['orders.view'], { eventName: EVENT_NAME })]);
@@ -996,17 +1019,17 @@ test('banner cấp BTC đang chặn việc: thành viên thấy câu "Nhờ Owne
       // Api không trả link portal cho thành viên; lỡ có thì web cũng không dựng nút.
       notice: statusNotice('PAYMENT_SERVICE_SUSPENDED_TOKEN', { data: { tingeePortalUrl: PORTAL } }),
       title: 'Mọi Sự kiện có phí đang Tạm ngừng bán',
-      text: 'Tingee báo đã hết Token. Nhờ Owner mua thêm Token.',
+      text: 'Tingee báo đã hết Token. Nhờ BTC mua thêm Token.',
     },
     {
       notice: statusNotice('PAYOUT_ACCOUNT_NOT_LINKED'),
       title: 'Chưa liên kết tài khoản nhận tiền',
-      text: 'Nhờ Owner liên kết tài khoản nhận tiền.',
+      text: 'Nhờ BTC liên kết tài khoản nhận tiền.',
     },
     {
       notice: statusNotice('ORGANIZATION_LOCKED', { data: { reason: 'Nhiều báo cáo chưa được làm rõ' } }),
       title: 'BTC đang bị khóa — mọi Sự kiện ngừng nhận Đơn.',
-      text: 'Lý do: Nhiều báo cáo chưa được làm rõ. Nhờ Owner liên hệ Tingee.',
+      text: 'Lý do: Nhiều báo cáo chưa được làm rõ. Nhờ BTC liên hệ Tingee.',
     },
   ];
   await page.setViewportSize({ width: 320, height: 640 });
@@ -1026,30 +1049,22 @@ test('banner cấp BTC đang chặn việc: thành viên thấy câu "Nhờ Owne
   }
 });
 
-test('banner mất quyền Google Sheets: thành viên có Sửa Sự kiện thấy "Kết nối lại" tới tab Cài đặt của Sự kiện đó; không có khối sheets (api cũ hơn web) → không nút', async ({
+test('banner mất quyền Google Sheets (Story 11.1: chỉ Owner): thành viên có Sửa Sự kiện không có "Kết nối lại"', async ({
   page,
 }) => {
   const sheets = statusNotice('SHEETS_AUTH_REVOKED', {
     dismissible: true,
     scope: 'event',
-    permissions: ['event.edit'],
+    permissions: ['sheets.manage'],
     data: { eventId: EVENT_ID, eventName: EVENT_NAME },
   });
   const state = world([eventMembership(EVENT_ID, ['event.edit', 'orders.view'], { eventName: EVENT_NAME })]);
+  // Api thật không trả banner này cho người không phải Owner; nếu vẫn tới thì web không dựng nút dẫn vào màn thiếu quyền.
   state.notices = [sheets];
   await openApi(page, state);
   await page.goto(eventUrl('tong-quan'));
   await expect(banners(page)).toHaveCount(1);
   await expect(banners(page).first()).toContainText('Mất quyền ghi Google Sheets');
-  await expect(banners(page).first().getByRole('link', { name: 'Kết nối lại' })).toHaveAttribute(
-    'href',
-    `/btc/${ORG_ID}/su-kien/${EVENT_ID}?tab=cai-dat&ket-noi-lai=1`,
-  );
-
-  // Api thật không trả banner này cho người thiếu `event.edit`; nếu vẫn tới thì web không dựng nút dẫn vào màn thiếu quyền.
-  state.events = [eventMembership(EVENT_ID, ['orders.view'], { eventName: EVENT_NAME })];
-  await page.goto(eventUrl('tong-quan'));
-  await expect(banners(page)).toHaveCount(1);
   await expect(banners(page).first().getByRole('link')).toHaveCount(0);
 });
 
@@ -1079,4 +1094,43 @@ test('chỉ Soát vé: không có dải banner, không gọi GET …/notices (ap
   await expect(page.locator('[data-slot="status-banner-stack"]')).toHaveCount(0);
   expect(callsTo(calls, /\/notices$/)).toEqual([]);
   expect(failures).toEqual([]);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Tài khoản Thành viên (Story 11.1)
+// ---------------------------------------------------------------------------------------------------------------
+
+test('Tài khoản Thành viên: đầu sidebar là tên BTC (không switcher) + bộ chọn "Sự kiện được giao" (đang diễn ra → sắp → đã kết thúc)', async ({
+  page,
+}) => {
+  await page.setViewportSize(DESKTOP);
+  const state = world([
+    eventMembership(SECOND_EVENT_ID, VIEWER, { eventName: 'Đã xong', ended: true }),
+    eventMembership(EVENT_ID, MANAGER, { eventName: EVENT_NAME }),
+  ]);
+  const { failures } = await openApi(page, state);
+  await page.goto(eventUrl('tong-quan'));
+  const sidebar = page.locator('[data-slot="dashboard-sidebar"]');
+  await expect(sidebar.locator('[data-slot="organization-switcher"]')).toHaveCount(0);
+  await expect(sidebar.getByRole('button', { name: /Đổi BTC/ })).toHaveCount(0);
+  await expect(sidebar.locator('[data-slot="organization-switcher-name"]')).toHaveText(ORG_NAME);
+  await sidebar.getByRole('button', { name: 'Sự kiện được giao' }).click();
+  const items = page.getByRole('menu').locator('[data-slot="assigned-event-item"]');
+  await expect(items).toHaveCount(2);
+  await expect(items.nth(0)).toContainText(EVENT_NAME);
+  await expect(items.nth(1)).toContainText('Đã xong');
+  expect(failures).toEqual([]);
+});
+
+test('Tài khoản Thành viên, thanh tab dưới: chỉ mục có quyền, không "Thêm"; một mục thì ẩn cả thanh', async ({ page }) => {
+  const state = world([eventMembership(EVENT_ID, VIEWER, { eventName: EVENT_NAME })]);
+  await openApi(page, state);
+  await page.goto(`/btc/${ORG_ID}`);
+  await expect(tabBarLinks(page)).toHaveText([/Sự kiện/, /Cần xử lý/]);
+  await expect(page.locator('[data-slot="bottom-tab-bar"]').getByRole('button', { name: 'Thêm' })).toHaveCount(0);
+
+  state.events = [eventMembership(EVENT_ID, ['orders.view'], { eventName: EVENT_NAME })];
+  await page.goto(`/btc/${ORG_ID}`);
+  await expect(page.getByRole('heading', { name: ORG_NAME, level: 1 })).toBeVisible();
+  await expect(page.locator('[data-slot="bottom-tab-bar"]')).toHaveCount(0);
 });

@@ -1,4 +1,4 @@
-import { ErrorResponse, EventMemberList, OrganizationEventMembers, Permission } from '@tickee/contracts';
+import { ErrorResponse, EventMemberList, OrganizationEventMembers, Permission, type EventPermission } from '@tickee/contracts';
 import type { Response } from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness, signUp, signUpPhoneOnly, type Harness } from '../identity/harness.js';
@@ -47,6 +47,12 @@ const createEvent = async (name: string, organizationId = orgId, user = owner): 
       .expect(201)
   ).body.id;
 
+/** Tài khoản Tickee có dòng `event_members` (lời mời email/link còn tới Story 11.5; dòng không cho quyền gì). */
+async function tickeeEventMember(eventId: string, permissions: readonly EventPermission[]) {
+  const user = await signUp(h);
+  return { ...user, memberId: await addEventMember(h, { eventId, userId: user.userId, permissions }) };
+}
+
 const path = (organizationId = orgId) => `/v1/orgs/${organizationId}/event-members`;
 const list = async (cookie = owner.cookie, organizationId = orgId): Promise<OrganizationEventMembers> =>
   OrganizationEventMembers.parse((await h.http.get(path(organizationId)).set('cookie', cookie).expect(200)).body);
@@ -66,7 +72,9 @@ describe('GET /v1/orgs/:orgId/event-members', () => {
     await createEvent('Sự kiện không có ai');
     const second = await createEvent('Sự kiện tạo sau');
 
-    const manager = await signUpEventMember(h, first, MANAGER);
+    // Danh sách liệt kê mọi dòng (kể cả dòng của tài khoản Tickee, còn tới Story 11.5): dùng tài khoản Tickee để có email
+    // thật và đi được "Rời Sự kiện" (Tài khoản Thành viên không gọi được route đó).
+    const manager = await tickeeEventMember(first, MANAGER);
     const revoked = await signUp(h);
     const revokedId = await addEventMember(h, {
       eventId: first,
@@ -76,7 +84,7 @@ describe('GET /v1/orgs/:orgId/event-members', () => {
       revokedBy: owner.userId,
     });
     // Tự rời: dòng `revoked` mà người thu hồi là chính họ.
-    const left = await signUpEventMember(h, first, SCANNER);
+    const left = await tickeeEventMember(first, SCANNER);
     await h.http.post(`/v1/me/events/${first}/leave`).set('cookie', left.cookie).expect(204);
     // Vào bằng link soát vé, tài khoản chỉ có số điện thoại; và cùng một người ở hai Sự kiện với hai tập quyền.
     const phoneOnly = await signUpPhoneOnly(h);
@@ -152,7 +160,7 @@ describe('GET /v1/orgs/:orgId/event-members', () => {
     const soloOrg = (await createOrg(h, solo, { name: 'BTC có Sự kiện hủy' })).id;
     const event = await createEvent('Sự kiện sẽ hủy', soloOrg, solo);
     const member = await signUpEventMember(h, event, MANAGER);
-    await h.db.pool.query(`UPDATE events SET status = 'cancelled' WHERE id = $1`, [event]);
+    await h.db.pool.query(`UPDATE events SET status = 'cancelled', cancelled_at = now() WHERE id = $1`, [event]);
     const { events } = await list(solo.cookie, soloOrg);
     expect(events).toEqual([
       expect.objectContaining({ eventId: event, status: 'cancelled', members: [expect.objectContaining({ id: member.memberId })] }),
@@ -188,8 +196,8 @@ describe('GET /v1/orgs/:orgId/event-members', () => {
     const scanner = await signUpEventMember(h, event, SCANNER);
     for (const member of [manager, scanner]) {
       const res = await h.http.get(path()).set('cookie', member.cookie);
+      // Story 11.1: Tài khoản Thành viên bị `MemberAccountGuard` chặn (route quyền cấp BTC), không kèm `details`.
       expectError(res, 403, 'FORBIDDEN_ROLE');
-      expect(errorOf(res).details).toEqual({ permission: Permission.MEMBERS_MANAGE });
       expect(res.text).not.toContain(manager.email);
     }
     const outsider = await signUp(h);

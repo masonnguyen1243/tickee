@@ -93,7 +93,7 @@ const rolesOf = async (userId: string) =>
   (await h.db.orm.execute<{ organization_id: string; role: string }>(sql`SELECT organization_id, role FROM members WHERE user_id = ${userId}`)).rows;
 
 describe('register-invited: link soát vé (CTV)', () => {
-  it('token hợp lệ → 201, có quyền soát vé sự kiện đó, không BTC mới, không gọi nhà cung cấp', async () => {
+  it('token hợp lệ → 201, ghi dòng soát vé (Story 11.1: không cho quyền gì), không BTC mới, không gọi nhà cung cấp', async () => {
     const { event, invite } = await eventWithInvite();
     const before = await totals();
     const body = person({ checkerInviteToken: invite.token });
@@ -110,10 +110,11 @@ describe('register-invited: link soát vé (CTV)', () => {
       invited_via: 'link',
       organization_id: orgId,
     });
-    // Không thành thành viên cấp BTC; cookie dùng được để vào Màn quét ngay, không vào được BTC.
+    // Không thành thành viên cấp BTC. Story 11.1 (Quyết định 1): dòng của tài khoản Tickee không cho quyền gì, nên cookie
+    // không vào được Màn quét lẫn BTC (luồng link vẫn ghi dòng tới Story 11.5).
     expect(await rolesOf(me.id)).toEqual([]);
-    await h.http.get(`/v1/checkin/events/${event.id}`).set('cookie', cookie).expect(200);
-    expect(errorOf((await h.http.get(`/v1/orgs/${orgId}`).set('cookie', cookie).expect(403)).body).code).toBe('FORBIDDEN_ROLE');
+    expect(errorOf((await h.http.get(`/v1/checkin/events/${event.id}`).set('cookie', cookie).expect(403)).body).code).toBe('NOT_A_MEMBER');
+    expect(errorOf((await h.http.get(`/v1/orgs/${orgId}`).set('cookie', cookie).expect(403)).body).code).toBe('NOT_A_MEMBER');
     const after = await totals();
     expect(after).toEqual({ ...before, users: before.users + 1, accounts: before.accounts + 1, eventMembers: before.eventMembers + 1 });
     expect(createCalls()).toHaveLength(0);
@@ -277,7 +278,7 @@ describe('register-invited: lời mời Sự kiện qua email (Story 10.2)', () 
       )
     ).rows[0]!;
 
-  it('token hợp lệ → 201: tài khoản tạo với email của lời mời, vào Sự kiện với đúng tập quyền, lời mời accepted; không BTC mới, không gọi nhà cung cấp', async () => {
+  it('token hợp lệ → 201: tài khoản tạo với email của lời mời, dòng Sự kiện đúng tập quyền (Story 11.1: không cho quyền gì), lời mời accepted; không BTC mới, không gọi nhà cung cấp', async () => {
     const { event, invitation, token, email } = await eventWithInvitation();
     const before = await totals();
     const body = person({ eventInvitationToken: token });
@@ -306,9 +307,9 @@ describe('register-invited: lời mời Sự kiện qua email (Story 10.2)', () 
     });
     expect(await invitationOf(invitation.id)).toEqual({ accepted_by: me.id, revoked_at: null });
     expect(await rolesOf(me.id)).toEqual([]);
-    // Cookie dùng được ngay ở Sự kiện được mời; route cấp BTC vẫn chỉ Owner.
-    await h.http.get(`/v1/orgs/${orgId}/events/${event.id}/orders`).set('cookie', cookie).expect(200);
-    expect(errorOf((await h.http.get(`/v1/orgs/${orgId}`).set('cookie', cookie).expect(403)).body).code).toBe('FORBIDDEN_ROLE');
+    // Story 11.1 (Quyết định 1): dòng của tài khoản Tickee không cho quyền gì, kể cả ở Sự kiện được mời.
+    expect(errorOf((await h.http.get(`/v1/orgs/${orgId}/events/${event.id}/orders`).set('cookie', cookie).expect(403)).body).code).toBe('NOT_A_MEMBER');
+    expect(errorOf((await h.http.get(`/v1/orgs/${orgId}`).set('cookie', cookie).expect(403)).body).code).toBe('NOT_A_MEMBER');
     expect(await totals()).toEqual({ ...before, users: before.users + 1, accounts: before.accounts + 1, eventMembers: before.eventMembers + 1 });
     expect(createCalls()).toHaveLength(0);
     expect(h.logs.text).not.toContain(token);

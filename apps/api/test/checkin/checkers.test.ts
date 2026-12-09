@@ -29,7 +29,7 @@ import {
   type User,
 } from '../ordering/order-fixtures.js';
 import { inviteWithToken } from '../support/event-invitations.js';
-import { addEventMember, MANAGER, SCANNER, signUpEventMember } from '../support/event-members.js';
+import { addEventMember, MANAGER, SCANNER, signUpEventMember, signUpMember } from '../support/event-members.js';
 
 /*
  * Story 5.6: danh sách CTV (`GET /v1/orgs/:orgId/events/:eventId/checkers`, flows), "Thu hồi" / "Khôi phục"
@@ -51,7 +51,8 @@ beforeAll(async () => {
   h = await createHarness({}, { overrides: [rejectingTingee] });
   org = await paidReadyOrg(h, { name: 'CLB Bơi Lội Quận 7' });
   orgB = await paidReadyOrg(h, { name: 'CLB Cầu Lông' });
-  manager = await signUp(h);
+  // Story 11.1 (Quyết định 1): Thành viên `manager` là Tài khoản Thành viên của BTC chính.
+  manager = await signUpMember(h, org.orgId);
 });
 beforeEach(async () => {
   await resetOrderRateLimit(h);
@@ -89,6 +90,18 @@ const accept = (token: string, caller: Pick<Caller, 'cookie'>) =>
 async function checkerOf(sale: SaleEvent, owner: Org = org): Promise<User> {
   const created = await signUp(h);
   await accept(await inviteToken(sale, owner), created).expect(200);
+  return created;
+}
+
+/**
+ * CTV là Tài khoản Thành viên (Story 11.1, Quyết định 1: chỉ dòng của `member_account` cho quyền): dòng bộ Soát vé
+ * `invited_via = 'link'` chèn thẳng (Tài khoản Thành viên không gọi được route nhận link). Dùng ở ca kiểm quyền của chính
+ * CTV (quét, tra tay, hết giờ, bị thu hồi); `checkerOf` (tài khoản Tickee nhận link thật) giữ cho ca chỉ kiểm danh sách,
+ * thu hồi/khôi phục dòng, tự rời, lời mời email.
+ */
+async function scannerOf(sale: SaleEvent, owner: Org = org): Promise<User> {
+  const created = await signUpMember(h, owner.orgId);
+  await addEventMember(h, { eventId: sale.event.id, userId: created.userId, permissions: SCANNER, invitedVia: 'link' });
   return created;
 }
 
@@ -377,7 +390,8 @@ describe('GET /v1/orgs/:orgId/events/:eventId/checkers', () => {
     const mixed = await signUpEventMember(h, sale.event.id, [...SCANNER, Permission.ORDERS_VIEW]);
     for (const caller of [org.owner, manager, full]) {
       const { checkers } = await listOk(sale.event.id, caller);
-      expect(checkers.map((c) => c.email)).toEqual([ctv.email, scanOnly.email]);
+      // Tài khoản Thành viên không có email thật (danh sách trả `null`): so theo id dòng.
+      expect(checkers.map((c) => c.id)).toEqual([await checkerIdOf(sale, ctv), scanOnly.memberId]);
       expect(checkers.map((c) => c.id)).not.toContain(full.memberId);
       expect(checkers.map((c) => c.id)).not.toContain(mixed.memberId);
     }
@@ -387,7 +401,10 @@ describe('GET /v1/orgs/:orgId/events/:eventId/checkers', () => {
 describe('POST …/checkers/:checkerId/revoke và …/restore', () => {
   it('Thành viên có checkers.manage thu hồi → 204; dòng revoked + người/lúc thu hồi; 1 audit; CTV quét, tra tay → 403 EVENT_ACCESS_REVOKED, nhận lại lời mời → 403 EVENT_ACCESS_REVOKED', async () => {
     const sale = await freeEvent();
-    const ctv = await checkerOf(sale);
+    const ctv = await scannerOf(sale);
+    // CTV tài khoản Tickee nhận link: nhận lại sau khi bị thu hồi vẫn gặp dòng `revoked` (luồng nhận đọc dòng thô).
+    const linkCtv = await checkerOf(sale);
+    const linkId = await checkerIdOf(sale, linkCtv);
     const id = await checkerIdOf(sale, ctv);
     const ticket = await issue(sale);
 
@@ -402,7 +419,8 @@ describe('POST …/checkers/:checkerId/revoke và …/restore', () => {
       expect(res.status, label).toBe(403);
       expect(errorOf(res.body), label).toEqual({ code: 'EVENT_ACCESS_REVOKED', message: ACCESS_REVOKED, details: null });
     }
-    const again = await accept(await inviteToken(sale), ctv);
+    await actOk(sale.event.id, linkId, 'revoke', manager);
+    const again = await accept(await inviteToken(sale), linkCtv);
     expect(again.status).toBe(403);
     expect(errorOf(again.body)).toEqual({ code: 'EVENT_ACCESS_REVOKED', message: ACCESS_REVOKED, details: null });
   });
@@ -553,7 +571,7 @@ describe('POST …/checkers/:checkerId/revoke và …/restore', () => {
 
   it('thu hồi rồi khôi phục → CTV quét lại như CTV mới (không cần link mới); dòng active, revoked_* NULL; audit đủ revoked, restored; khôi phục lặp → 204 không audit', async () => {
     const sale = await freeEvent();
-    const ctv = await checkerOf(sale);
+    const ctv = await scannerOf(sale);
     const id = await checkerIdOf(sale, ctv);
     const ticket = await issue(sale);
 
@@ -669,7 +687,7 @@ describe('POST …/checkers/:checkerId/revoke và …/restore', () => {
 
   it('CTV (chỉ có quyền Soát vé) gọi danh sách, thu hồi → 403 FORBIDDEN_ROLE (details.permission checkers.manage); người ngoài → 403 NOT_A_MEMBER', async () => {
     const sale = await freeEvent();
-    const ctv = await checkerOf(sale);
+    const ctv = await scannerOf(sale);
     const id = await checkerIdOf(sale, ctv);
     for (const res of [await list(sale.event.id, ctv), await act(sale.event.id, id, 'revoke', ctv)]) {
       expect(res.status).toBe(403);
@@ -875,8 +893,8 @@ describe('hết quyền theo thời gian (AD-14): guard nhánh Sự kiện', () 
     'Sự kiện đã kết thúc (%s): CTV active và Thành viên manager → 403 EVENT_ENDED ở cả 4 route CTV, không ghi gì; Owner vẫn vào, quét ra invalid EVENT_ENDED; CTV bị thu hồi → EVENT_ACCESS_REVOKED',
     async (state) => {
       const sale = await freeEvent();
-      const ctv = await checkerOf(sale);
-      const revoked = await checkerOf(sale);
+      const ctv = await scannerOf(sale);
+      const revoked = await scannerOf(sale);
       await actOk(sale.event.id, await checkerIdOf(sale, revoked), 'revoke');
       // Thành viên bộ `manager`: quyền Soát vé của họ cũng hết theo Sự kiện (chỉ Owner không bị chặn theo thời gian).
       const full = await signUpEventMember(h, sale.event.id, MANAGER);
@@ -942,7 +960,7 @@ describe('hết quyền theo thời gian (AD-14): guard nhánh Sự kiện', () 
 
   it('đọc lại ở mỗi request (không cache): mốc kết thúc lùi lại tương lai → CTV vào lại được', async () => {
     const sale = await freeEvent();
-    const ctv = await checkerOf(sale);
+    const ctv = await scannerOf(sale);
     const path = `/v1/checkin/events/${sale.event.id}`;
     await h.http.get(path).set('cookie', ctv.cookie).expect(200);
     await CLOSE.time_ended(sale.event.id);

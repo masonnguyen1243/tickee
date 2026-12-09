@@ -24,7 +24,10 @@ export type EventMemberStatus = 'active' | 'revoked';
 export interface EventAccessState {
   /** BTC sở hữu Sự kiện. */
   organizationId: string;
-  /** Trạng thái dòng thành viên của người gọi ở Sự kiện; `null` khi không có dòng nào. */
+  /**
+   * Trạng thái dòng thành viên của người gọi ở Sự kiện theo `effectivePermissions` (Story 11.1); `null` khi như không có
+   * dòng nào (kể cả dòng của người không phải Tài khoản Thành viên, tài khoản đã khóa hay đã xóa).
+   */
   status: EventMemberStatus | null;
   /** Tập quyền của dòng đó (kể cả dòng `revoked`: tập quyền cũ); không có dòng → rỗng. */
   permissions: readonly EventPermission[];
@@ -35,6 +38,11 @@ export interface EventAccessState {
    * `ended` của cổng check-in). Quyền Soát vé của người không phải Owner hết từ mốc này.
    */
   ended: boolean;
+  /**
+   * Mốc hết quyền của người không phải Owner (AD-14, Story 11.1): min(`effective_end_at`, `cancelled_at`). Stream SSE Soát
+   * vé đóng ở mốc này (`validUntil`); Story 11.4 dùng thêm cho ân hạn.
+   */
+  accessEndsAt: Date;
 }
 
 /** Tập quyền của một người ở các Sự kiện của một BTC mà họ là thành viên `active`: id Sự kiện → quyền. */

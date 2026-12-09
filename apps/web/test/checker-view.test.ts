@@ -252,7 +252,7 @@ describe('màn hết quyền của Màn quét', () => {
   it('FORBIDDEN_ROLE (Story 10.4): thành viên thiếu quyền Soát vé thấy câu cố định, không phải câu chung của api', () => {
     expect(noAccessView(apiError(ErrorCode.FORBIDDEN_ROLE, 'Bạn không có quyền thực hiện thao tác này.'))).toEqual({
       title: 'Bạn chưa có quyền Soát vé ở Sự kiện này.',
-      description: 'Nhờ Owner cấp thêm quyền.',
+      description: 'Nhờ BTC cấp thêm quyền.',
     });
   });
 

@@ -9,7 +9,7 @@ export const viewport: Viewport = { width: 'device-width', initialScale: 1, view
 
 /**
  * Màn quét của Thành viên Sự kiện có quyền Soát vé và Owner (Epic 5), `/events/{eventId}`: toàn màn hình, dọc,
- * mobile-first, không `SiteHeader`, theo theme đang dùng; padding safe-area ở cả bốn phía. Phiên nằm ở origin API nên
+ * mobile-first, không `SiteHeader` (đỉnh màn có tên Sự kiện và menu tài khoản riêng, Story 11.1), theo theme đang dùng; padding safe-area ở cả bốn phía. Phiên nằm ở origin API nên
  * server web không biết ai đang xem: trang tự chặn chưa đăng nhập ở trình duyệt.
  */
 export default function CheckinLayout({ children }: { children: ReactNode }) {

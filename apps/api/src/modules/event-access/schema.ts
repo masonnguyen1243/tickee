@@ -120,6 +120,8 @@ export const eventMembers = pgTable(
     revokedBy: uuid('revoked_by'),
     revokedAt: timestamptz('revoked_at'),
     createdAt: createdAt(),
+    /** Người gán Tài khoản Thành viên vào Sự kiện (Story 11.3); `null` ở dòng vào bằng lời mời hay link. Không FK. */
+    assignedBy: uuid('assigned_by'),
   },
   (t) => [
     uniqueIndex('event_members_event_id_user_id_key').on(t.eventId, t.userId),

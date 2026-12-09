@@ -138,3 +138,33 @@ const VIEWER_LABELS: Readonly<Record<Viewer, string>> = { owner: 'Owner', member
 
 /** Nhãn của người xem ở BTC switcher. */
 export const viewerLabel = (viewer: Viewer): string => VIEWER_LABELS[viewer];
+
+/** Nhóm thời gian của một Sự kiện được giao (Story 11.1): đang diễn ra, sắp diễn ra, đã kết thúc (kể cả đã hủy). */
+export type AssignedEventPhase = 'ongoing' | 'upcoming' | 'ended';
+
+export function assignedEventPhase(
+  event: Pick<EventMembership, 'status' | 'ended' | 'startsAt'>,
+  now: number = Date.now(),
+): AssignedEventPhase {
+  if (event.ended || event.status === 'cancelled') return 'ended';
+  return new Date(event.startsAt).getTime() <= now ? 'ongoing' : 'upcoming';
+}
+
+const PHASE_ORDER: Readonly<Record<AssignedEventPhase, number>> = { ongoing: 0, upcoming: 1, ended: 2 };
+
+/**
+ * Thứ tự danh sách "Sự kiện được giao" (EXPERIENCE.md, Story 11.1): đang diễn ra → sắp diễn ra → đã kết thúc. Hai nhóm
+ * đầu theo giờ bắt đầu tăng dần (sắp tới trước); nhóm đã kết thúc theo giờ bắt đầu giảm dần (mới kết thúc trước).
+ */
+export function sortAssignedEvents<T extends Pick<EventMembership, 'status' | 'ended' | 'startsAt'>>(
+  events: readonly T[],
+  now: number = Date.now(),
+): T[] {
+  return [...events].sort((a, b) => {
+    const pa = assignedEventPhase(a, now);
+    const pb = assignedEventPhase(b, now);
+    if (pa !== pb) return PHASE_ORDER[pa] - PHASE_ORDER[pb];
+    const diff = new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime();
+    return pa === 'ended' ? -diff : diff;
+  });
+}

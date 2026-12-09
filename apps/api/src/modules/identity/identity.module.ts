@@ -10,6 +10,7 @@ import { ConsentGuard } from './consent.guard.js';
 import { IDENTITY_CONFIG, type IdentityConfig } from './identity.config.js';
 import { IdentityController } from './identity.controller.js';
 import { IdentityService } from './identity.service.js';
+import { MemberAccountGuard } from './member-account.guard.js';
 import { OtpRateLimiter } from './otp-rate-limit.js';
 import { IdentityRegistrationAdapter } from './registration-port.js';
 import { RegisterRateLimiter } from './register-rate-limit.js';
@@ -53,8 +54,8 @@ export function parsesAsJson(req: IncomingMessage): boolean {
 
 /**
  * Tài khoản Tickee (AD-19): Better Auth mount ở `/v1/auth/*`, endpoint của web ở `/v1/identity/*`,
- * và ba guard toàn cục — `SessionGuard`, `ConsentGuard` rồi `PlatformAdminGuard` (chỉ ở route
- * `@RequirePlatformAdmin()`); Nest chạy theo đúng thứ tự khai báo ở đây.
+ * và bốn guard toàn cục — `SessionGuard`, `MemberAccountGuard` (Story 11.1), `ConsentGuard` rồi `PlatformAdminGuard`
+ * (chỉ ở route `@RequirePlatformAdmin()`); Nest chạy theo đúng thứ tự khai báo ở đây, trước `PermissionGuard`.
  * Cần `DbModule` và `EmailModule` (toàn cục) có mặt ở gốc DI.
  */
 @Module({})
@@ -95,6 +96,7 @@ export class IdentityModule {
         IdentityRegistrationAdapter,
         ReauthService,
         { provide: APP_GUARD, useClass: SessionGuard },
+        { provide: APP_GUARD, useClass: MemberAccountGuard },
         { provide: APP_GUARD, useClass: ConsentGuard },
         { provide: APP_GUARD, useClass: PlatformAdminGuard },
       ],

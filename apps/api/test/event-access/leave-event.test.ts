@@ -7,6 +7,7 @@ import {
   leaveEventApiPath,
   MembershipList,
   Permission,
+  type EventPermission,
 } from '@tickee/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness, signUp, signUpPhoneOnly, type Harness } from '../identity/harness.js';
@@ -20,6 +21,10 @@ import { addEventMember, MANAGER, SCANNER, signUpEventMember } from '../support/
  * họ cấp chuyển `auth_revoked`, lời mời đang chờ của email họ bị thu hồi. Rời được ở mọi trạng thái Sự kiện và với mọi tập
  * quyền; không tự vào lại được bằng lời mời hay link soát vé; Owner "Khôi phục" được. Không có dòng, Sự kiện lạ, id sai
  * dạng hoặc là Owner → `404 NOT_FOUND`, cùng một câu.
+ *
+ * Story 11.1: "Rời Sự kiện" còn tới Story 11.5 và chỉ tài khoản Tickee gọi được (Tài khoản Thành viên bị
+ * `MemberAccountGuard` chặn: route không khai quyền cấp Sự kiện). Dòng của tài khoản Tickee không cho quyền gì
+ * (Quyết định 1), nên test kiểm luồng ghi (dòng, audit, Sheets, lời mời) và kiểm rằng dòng không mở route nào.
  */
 
 type User = Awaited<ReturnType<typeof signUp>>;
@@ -104,6 +109,19 @@ const revokedEmailJobs = async (connectionId: string) =>
 const invitationState = async (id: string) =>
   (await h.db.pool.query<{ revoked_at: Date | null }>('SELECT revoked_at FROM event_invitations WHERE id = $1', [id])).rows[0]!;
 
+/** Tài khoản Tickee có dòng `event_members` (luồng lời mời/link còn tới Story 11.5). */
+async function tickeeEventMember(eventId: string, permissions: readonly EventPermission[]) {
+  const user = await signUp(h);
+  return { ...user, memberId: await addEventMember(h, { eventId, userId: user.userId, permissions }) };
+}
+
+/** Dòng của tài khoản Tickee không mở route nào ở Sự kiện (Story 11.1, Quyết định 1). */
+async function expectNoAccess(eventId: string, user: { cookie: string }, path = '/orders') {
+  const res = await h.http.get(`${base(eventId)}${path}`).set('cookie', user.cookie);
+  expect(res.status, path).toBe(403);
+  expect(errorOf(res.body).code, path).toBe('NOT_A_MEMBER');
+}
+
 const membershipsOf = async (user: { cookie: string }) =>
   MembershipList.parse((await h.http.get('/v1/me/memberships').set('cookie', user.cookie).expect(200)).body);
 
@@ -121,9 +139,9 @@ describe('POST /v1/me/events/:eventId/leave', () => {
     const eventId = await createEvent();
     const siblingId = await createEvent();
     const custom = [Permission.EVENT_EDIT, Permission.ORDERS_VIEW];
-    const member = await signUpEventMember(h, eventId, custom);
+    const member = await tickeeEventMember(eventId, custom);
     const siblingMemberId = await addEventMember(h, { eventId: siblingId, userId: member.userId, permissions: MANAGER });
-    await h.http.get(`${base(eventId)}/orders`).set('cookie', member.cookie).expect(200);
+    await expectNoAccess(eventId, member);
 
     const res = await leave(eventId, member.cookie);
     expect(res.status, res.text).toBe(204);
@@ -135,19 +153,15 @@ describe('POST /v1/me/events/:eventId/leave', () => {
       { action: 'event_member.left', actor_user_id: member.userId, changed_fields: ['status'] },
     ]);
 
-    for (const path of ['', '/orders', '/ticket-types']) {
-      const denied = await h.http.get(`${base(eventId)}${path}`).set('cookie', member.cookie);
-      expect(denied.status, path).toBe(403);
-      expect(errorOf(denied.body).code, path).toBe('EVENT_ACCESS_REVOKED');
-    }
-    expect((await membershipsOf(member)).events.map((e) => e.eventId)).toEqual([siblingId]);
+    for (const path of ['', '/orders', '/ticket-types']) await expectNoAccess(eventId, member, path);
+    expect((await membershipsOf(member)).events).toEqual([]);
     expect(await memberOf(siblingMemberId)).toMatchObject({ status: 'active', revoked_by: null });
-    await h.http.get(`${base(siblingId)}/orders`).set('cookie', member.cookie).expect(200);
+    await expectNoAccess(siblingId, member);
   });
 
   it('rời lần hai (dòng đã revoked, kể cả do Owner thu hồi) → 204, không ghi gì: giữ người và lúc thu hồi cũ, không audit thêm', async () => {
     const eventId = await createEvent();
-    const member = await signUpEventMember(h, eventId, [Permission.ORDERS_VIEW]);
+    const member = await tickeeEventMember(eventId, [Permission.ORDERS_VIEW]);
     await leave(eventId, member.cookie).expect(204);
     const first = await memberOf(member.memberId);
     const before = await auditCount();
@@ -156,7 +170,7 @@ describe('POST /v1/me/events/:eventId/leave', () => {
     expect(await auditCount()).toBe(before);
 
     // Dòng do Owner thu hồi: rời không đổi người thu hồi thành chính họ.
-    const removed = await signUpEventMember(h, eventId, MANAGER);
+    const removed = await tickeeEventMember(eventId, MANAGER);
     await h.http.post(`${base(eventId)}/members/${removed.memberId}/revoke`).set('cookie', owner.cookie).expect(204);
     await leave(eventId, removed.cookie).expect(204);
     expect(await memberOf(removed.memberId)).toMatchObject({ status: 'revoked', revoked_by: owner.userId });
@@ -167,8 +181,8 @@ describe('POST /v1/me/events/:eventId/leave', () => {
     const eventId = await createEvent();
     const siblingId = await createEvent();
     const otherEventId = await createEvent();
-    const grantor = await signUpEventMember(h, eventId, MANAGER);
-    const bystander = await signUpEventMember(h, otherEventId, MANAGER);
+    const grantor = await tickeeEventMember(eventId, MANAGER);
+    const bystander = await tickeeEventMember(otherEventId, MANAGER);
     await addEventMember(h, { eventId: siblingId, userId: grantor.userId, permissions: MANAGER });
     const mine = await connectSheet(eventId, grantor.userId);
     const siblings = await connectSheet(siblingId, grantor.userId);
@@ -199,7 +213,7 @@ describe('POST /v1/me/events/:eventId/leave', () => {
     const eventId = await createEvent();
     const siblingId = await createEvent();
     const outsider = await signUp(h);
-    const elsewhere = await signUpEventMember(h, siblingId, MANAGER);
+    const elsewhere = await tickeeEventMember(siblingId, MANAGER);
     const before = await auditCount();
 
     const attempts: [string, string, string][] = [
@@ -249,7 +263,7 @@ describe('POST /v1/me/events/:eventId/leave', () => {
 
   it('không tự vào lại được: lời mời email mới gửi sau khi rời bị chặn từ lúc mời, lời mời cũ đã bị thu hồi → 404, link soát vé → 403 EVENT_ACCESS_REVOKED; dòng vẫn revoked', async () => {
     const eventId = await publishedEvent();
-    const member = await signUpEventMember(h, eventId, [Permission.ORDERS_VIEW]);
+    const member = await tickeeEventMember(eventId, [Permission.ORDERS_VIEW]);
     const old = await inviteWithToken(h, { orgId, eventId, owner, email: member.email, permissions: MANAGER });
     const link = CreatedCheckerInvite.parse(
       (await h.http.post(`${base(eventId)}/checker-invite`).set('cookie', owner.cookie).expect(201)).body,
@@ -276,7 +290,7 @@ describe('POST /v1/me/events/:eventId/leave', () => {
 
   it('lời mời email còn hiệu lực gặp dòng đã rời → 403 EVENT_ACCESS_REVOKED, lời mời giữ nguyên', async () => {
     const eventId = await createEvent();
-    const member = await signUpEventMember(h, eventId, [Permission.ORDERS_VIEW]);
+    const member = await tickeeEventMember(eventId, [Permission.ORDERS_VIEW]);
     await leave(eventId, member.cookie).expect(204);
     // API chặn mời thẳng người đang `revoked`, nên mời một email chưa có tài khoản rồi đổi email tài khoản của người đã
     // rời sang đúng địa chỉ đó: lời mời còn hiệu lực, đúng email, gặp dòng `revoked`.
@@ -294,11 +308,11 @@ describe('POST /v1/me/events/:eventId/leave', () => {
   it('Owner thấy dòng "Đã thu hồi" ở tab Thành viên và "Khôi phục" được: active với tập quyền cũ, request kế tiếp qua; audit left rồi restored', async () => {
     const eventId = await createEvent();
     const custom = [Permission.EVENT_LIFECYCLE, Permission.ORDERS_VIEW];
-    const member = await signUpEventMember(h, eventId, custom);
+    const member = await tickeeEventMember(eventId, custom);
     await leave(eventId, member.cookie).expect(204);
 
     // Dòng do Owner thu hồi ở cùng Sự kiện: `left` phân biệt tự rời với bị thu hồi (Mason, 08/12/2026).
-    const removed = await signUpEventMember(h, eventId, [Permission.ORDERS_VIEW]);
+    const removed = await tickeeEventMember(eventId, [Permission.ORDERS_VIEW]);
     await h.http.post(`${base(eventId)}/members/${removed.memberId}/revoke`).set('cookie', owner.cookie).expect(204);
     const membersOf = async () =>
       EventMemberList.parse((await h.http.get(`${base(eventId)}/members`).set('cookie', owner.cookie).expect(200)).body).members;
@@ -310,8 +324,8 @@ describe('POST /v1/me/events/:eventId/leave', () => {
     await h.http.post(`${base(eventId)}/members/${member.memberId}/restore`).set('cookie', owner.cookie).expect(204);
     expect(await memberOf(member.memberId)).toEqual({ status: 'active', permissions: custom, revoked_by: null, revoked_at: null });
     expect((await membersOf())[0]).toMatchObject({ id: member.memberId, status: 'active', left: false });
-    await h.http.get(`${base(eventId)}/orders`).set('cookie', member.cookie).expect(200);
-    expect((await membershipsOf(member)).events.map((e) => e.eventId)).toEqual([eventId]);
+    await expectNoAccess(eventId, member);
+    expect((await membershipsOf(member)).events).toEqual([]);
     expect(await audits(member.memberId)).toEqual([
       { action: 'event_member.left', actor_user_id: member.userId, changed_fields: ['status'] },
       { action: 'event_member.restored', actor_user_id: owner.userId, changed_fields: ['status'] },
@@ -324,5 +338,14 @@ describe('POST /v1/me/events/:eventId/leave', () => {
       'event_member.restored',
       'event_member.left',
     ]);
+  });
+
+  it('Story 11.1: Tài khoản Thành viên gọi rời → 403 FORBIDDEN_ROLE (MemberAccountGuard), dòng giữ nguyên', async () => {
+    const eventId = await createEvent();
+    const member = await signUpEventMember(h, eventId, MANAGER);
+    const res = await leave(eventId, member.cookie);
+    expect(res.status).toBe(403);
+    expect(errorOf(res.body).code).toBe('FORBIDDEN_ROLE');
+    expect(await memberOf(member.memberId)).toMatchObject({ status: 'active', revoked_by: null });
   });
 });

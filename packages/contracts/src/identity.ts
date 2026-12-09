@@ -7,6 +7,7 @@ import {
   isInternalEmailAddress,
 } from './organizer/organization.js';
 import { eventPermissionsSchema } from './organizer/roles.js';
+import { AccountKind, USERNAME } from './member-accounts.js';
 
 /** Thông số mã email (đặt lại mật khẩu) dùng chung web và api (AD-19). */
 export const OTP_LENGTH = 6;
@@ -49,7 +50,10 @@ export const Password = z
   .regex(/\p{Lu}/u, PASSWORD_RULE_MESSAGE)
   .regex(/[^\p{L}\p{N}\s]/u, PASSWORD_RULE_MESSAGE);
 
-/** `POST /v1/identity/sign-in` — `identifier` là số điện thoại hoặc email. Mật khẩu không bị cắt hay chuẩn hóa. */
+/**
+ * `POST /v1/identity/sign-in` — `identifier` là số điện thoại, email hoặc tên đăng nhập. Mật khẩu không bị cắt hay chuẩn
+ * hóa.
+ */
 export const SignInRequest = z.object({
   identifier: z.string().min(1).max(254),
   password: z.string().min(1).max(PASSWORD_MAX),
@@ -59,19 +63,26 @@ export type SignInRequest = z.input<typeof SignInRequest>;
 export const SignInResponse = z.object({ consentRequired: z.boolean() });
 export type SignInResponse = z.infer<typeof SignInResponse>;
 
+/** Dạng của một `identifier` đăng nhập đã phân loại. */
+export type SignInIdentifier =
+  | { kind: 'email'; value: string }
+  | { kind: 'phone'; value: string }
+  | { kind: 'username'; value: string };
+
 /**
- * Phân loại `identifier`: có `@` thì là email (chuẩn hóa như `EmailAddress`), không thì là số điện thoại (chuẩn hóa
- * như `ContactPhone`). Không hợp lệ → `null`.
+ * Phân loại `identifier` (AD-19): bỏ khoảng trắng hai đầu, chữ thường, rồi theo thứ tự — có `@` → email (chuẩn hóa như
+ * `EmailAddress`, miền nội bộ bị loại); khớp `ContactPhone` → số điện thoại; khớp `USERNAME` → tên đăng nhập; còn lại →
+ * `null`. `member_account` chỉ đăng nhập qua nhánh `username`, tài khoản loại khác chỉ qua hai nhánh kia.
  */
-export function parseSignInIdentifier(
-  raw: string,
-): { kind: 'email'; value: string } | { kind: 'phone'; value: string } | null {
-  if (raw.includes('@')) {
-    const email = EmailAddress.safeParse(raw);
+export function parseSignInIdentifier(raw: string): SignInIdentifier | null {
+  const value = raw.trim().toLowerCase();
+  if (value.includes('@')) {
+    const email = EmailAddress.safeParse(value);
     return email.success ? { kind: 'email', value: email.data } : null;
   }
-  const phone = ContactPhone.safeParse(raw);
-  return phone.success ? { kind: 'phone', value: phone.data } : null;
+  const phone = ContactPhone.safeParse(value);
+  if (phone.success) return { kind: 'phone', value: phone.data };
+  return USERNAME.test(value) ? { kind: 'username', value } : null;
 }
 
 /**
@@ -170,22 +181,49 @@ export type RegisterRateLimitedDetails = z.infer<typeof RegisterRateLimitedDetai
 export const EmailInUseDetails = z.strictObject({ resolution: z.enum(['sign_in', 'reset_password']) });
 export type EmailInUseDetails = z.infer<typeof EmailInUseDetails>;
 
+/**
+ * Phạm vi của một lần tạm khóa đăng nhập: `account` — theo tài khoản (`identifier` hoặc user đã tra ra; Owner gỡ được cho
+ * Tài khoản Thành viên); `ip` — theo mạng, không ai gỡ được.
+ */
+export const SignInLockScope = { ACCOUNT: 'account', IP: 'ip' } as const;
+export type SignInLockScope = (typeof SignInLockScope)[keyof typeof SignInLockScope];
+
 /** `details` của lỗi `SIGN_IN_LOCKED`. */
-export const SignInLockedDetails = z.object({ retryAfterSeconds: z.number().int().positive() });
+export const SignInLockedDetails = z.object({
+  retryAfterSeconds: z.number().int().positive(),
+  scope: z.enum(SignInLockScope),
+});
 export type SignInLockedDetails = z.infer<typeof SignInLockedDetails>;
 
-/** `GET /v1/identity/me`, cũng là kết quả của `POST /v1/identity/consent`. */
-export const Me = z.object({
+const MeBase = {
   id: z.uuid(),
-  /** `null` với tài khoản đăng ký không có email. */
+  /** `null` với tài khoản đăng ký không có email, và luôn `null` với Tài khoản Thành viên. */
   email: z.email().nullable(),
-  /** Số điện thoại đăng nhập (10 số, bắt đầu `0`); `null` với tài khoản cũ chưa có số. */
+  /** Số điện thoại đăng nhập (10 số, bắt đầu `0`); `null` với tài khoản cũ chưa có số và với Tài khoản Thành viên. */
   phone: z.string().nullable(),
   name: z.string(),
   /** Thời điểm đồng ý NĐ 13 (ISO 8601); `null` = chưa đồng ý. */
   consentedAt: z.iso.datetime().nullable(),
-});
+};
+
+/**
+ * `GET /v1/identity/me`, cũng là kết quả của `POST /v1/identity/consent`. `kind` (AD-19): Tài khoản Thành viên
+ * (`member_account`) có thêm tên đăng nhập, tên hiển thị và BTC sở hữu; `email` và `phone` luôn `null`.
+ */
+export const Me = z.discriminatedUnion('kind', [
+  z.object({ ...MeBase, kind: z.enum([AccountKind.OWNER_ACCOUNT, AccountKind.BUYER_RECORD]) }),
+  z.object({
+    ...MeBase,
+    kind: z.literal(AccountKind.MEMBER_ACCOUNT),
+    username: z.string(),
+    displayName: z.string(),
+    organizationId: z.uuid(),
+  }),
+]);
 export type Me = z.infer<typeof Me>;
+/** `Me` của Tài khoản Thành viên. */
+export type MemberAccountMe = Extract<Me, { kind: typeof AccountKind.MEMBER_ACCOUNT }>;
+export const isMemberAccountMe = (me: Me): me is MemberAccountMe => me.kind === AccountKind.MEMBER_ACCOUNT;
 
 /** `details` của lỗi `OTP_RATE_LIMITED`. */
 export const OtpRateLimitedDetails = z.object({ retryAfterSeconds: z.number().int().positive() });

@@ -310,7 +310,7 @@ test('web thấy đủ nhưng server đã đổi (tài khoản nhận tiền v�
   // Người xem là Owner: có link tới trang Tài khoản nhận tiền, không có câu nhờ Owner.
   await expect(unmetRows(page).first()).toHaveAttribute('data-code', 'PAYOUT_ACCOUNT_LINKED');
   await expect(unmetRows(page).first()).toContainText('Chưa có tài khoản nhận tiền.');
-  await expect(unmetRows(page).first()).not.toContainText('Nhờ Owner');
+  await expect(unmetRows(page).first()).not.toContainText('Nhờ BTC');
   await expect(unmetRows(page).first().getByRole('link', { name: 'Liên kết tài khoản nhận tiền' })).toBeVisible();
   await expectDisabledWithReason(page, 'Chưa mở bán được: còn 1 điều kiện chưa đạt.');
   // Nút bị tắt: focus ở tiêu đề "Mở bán", ngay trên danh sách điều kiện.
@@ -361,7 +361,7 @@ test('Owner: tài khoản nhận tiền có link sửa, không có câu nhờ Ow
   await page.goto(`${base}/thiet-lap?buoc=4`);
   await expect(unmetRows(page)).toHaveCount(1);
   await expect(unmetRows(page).first()).toContainText('Chưa có tài khoản nhận tiền.');
-  await expect(unmetRows(page).first()).not.toContainText('Nhờ Owner');
+  await expect(unmetRows(page).first()).not.toContainText('Nhờ BTC');
   await expect(unmetRows(page).first().getByRole('link', { name: 'Liên kết tài khoản nhận tiền' })).toHaveAttribute(
     'href',
     `/btc/${ORG_ID}/tai-khoan-nhan-tien`,

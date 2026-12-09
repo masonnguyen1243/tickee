@@ -33,7 +33,8 @@ export const EVENT_TAB_PERMISSIONS: Readonly<Record<EventTabKey, EventViewRequir
 
 /**
  * Khối con trong tab và ngoài tab:
- * - `info` (form thông tin ở Cài đặt), `sheets` (Google Sheets), `setup` (trình thiết lập Sự kiện nháp): Sửa Sự kiện;
+ * - `info` (form thông tin ở Cài đặt), `setup` (trình thiết lập Sự kiện nháp): Sửa Sự kiện;
+ * - `sheets` (Google Sheets): chỉ Owner (`sheets.manage`, Story 11.1);
  * - `lifecycle` (Ẩn, Hiện lại, Kết thúc, Hủy), `publish` (nút "Mở bán"): Vòng đời Sự kiện;
  * - `payout` (chọn tài khoản nhận tiền): chỉ Owner;
  * - `review-handle` (nút xử lý mục Cần xử lý, lối sang trang "Cần xử lý"): Xử lý "Cần xử lý";
@@ -43,7 +44,7 @@ export const EVENT_TAB_PERMISSIONS: Readonly<Record<EventTabKey, EventViewRequir
  */
 export const EVENT_BLOCK_PERMISSIONS = {
   info: [EventPermission.EVENT_EDIT],
-  sheets: [EventPermission.EVENT_EDIT],
+  sheets: OWNER_ONLY,
   setup: [EventPermission.EVENT_EDIT],
   lifecycle: [EventPermission.EVENT_LIFECYCLE],
   publish: [EventPermission.EVENT_LIFECYCLE],

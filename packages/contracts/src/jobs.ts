@@ -212,6 +212,13 @@ export const JobQueue = {
   INTEGRATION_SHEETS_AUTH_REVOKED_EMAIL: 'integration.sheets-auth-revoked-email',
   /** Dead-letter của `INTEGRATION_SHEETS_AUTH_REVOKED_EMAIL`: job hết lượt retry được chép sang đây. */
   INTEGRATION_SHEETS_AUTH_REVOKED_EMAIL_DEAD_LETTER: 'integration.sheets-auth-revoked-email.dead-letter',
+  /**
+   * Job chạy một lần (Story 11.1, AD-23, AD-30): Google Sheets chỉ Owner kết nối (`sheets.manage`), nên mọi kết nối chưa
+   * `auth_revoked` do người không phải Owner hiện tại của BTC cấp chuyển `auth_revoked` (`grantor_removed`), refresh token
+   * bị xóa trắng trong cùng UPDATE (không xóa dòng). Worker enqueue lúc khởi động với `singletonKey` cố định; chạy lại vô
+   * hại. Payload rỗng.
+   */
+  INTEGRATION_REVOKE_NON_OWNER_SHEET_GRANTS: 'integration.revoke-non-owner-sheet-grants',
 } as const;
 export type JobQueue = (typeof JobQueue)[keyof typeof JobQueue];
 

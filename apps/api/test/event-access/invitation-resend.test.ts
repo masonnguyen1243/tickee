@@ -230,8 +230,8 @@ describe('POST …/invitations/:invitationId/resend', () => {
     const invitation = await invite();
     const manager = await signUpEventMember(h, eventId, MANAGER);
     const res = await resend(invitation.id, manager.cookie);
+    // Story 11.1: Tài khoản Thành viên bị `MemberAccountGuard` chặn (route quyền cấp BTC), không kèm `details`.
     expectError(res, 403, 'FORBIDDEN_ROLE');
-    expect(errorOf(res).details).toEqual({ permission: Permission.MEMBERS_MANAGE });
     expectError(await h.http.post(`${base()}/invitations/${invitation.id}/resend`), 401, 'UNAUTHENTICATED');
     expect(await eventJobs(invitation.id)).toHaveLength(1);
   });

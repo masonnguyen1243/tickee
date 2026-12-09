@@ -29,6 +29,11 @@ export interface EventAccessContext {
   eventId: string;
   isOwner: boolean;
   permissions: readonly EventPermission[];
+  /**
+   * Mốc hết quyền của người không phải Owner ở Sự kiện (AD-14): min(`effective_end_at`, `cancelled_at`); `null` với Owner.
+   * Stream SSE dùng làm `validUntil` cho quyền hết ở mốc này (Soát vé).
+   */
+  accessEndsAt: Date | null;
 }
 
 /** Request sau `PermissionGuard` ở route `@RequirePermission`. */
