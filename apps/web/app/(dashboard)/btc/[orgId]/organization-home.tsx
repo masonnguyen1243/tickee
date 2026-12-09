@@ -27,6 +27,8 @@ import { ORGANIZATION_LOCKED_REASON } from '@/lib/event/lock';
 import { useEventSaleStatus } from '@/lib/event/sale-status';
 import { fetchStatusNotices, statusNoticesQueryKey } from '@/lib/reporting/api';
 
+import { AssignedEventList } from '../assigned-events';
+
 import { eventSaleBadge } from './su-kien/event-status';
 
 /** Thumbnail 56px của `event-card` (Story 4.8-b): ảnh Sự kiện; không có ảnh hoặc ảnh tải lỗi → ô nền thay thế. */
@@ -206,13 +208,31 @@ function EventListSection() {
   );
 }
 
-/** Tên BTC + danh sách Sự kiện. */
-export function OrganizationHome() {
+/**
+ * Danh sách của Thành viên Sự kiện (Story 10.4): chỉ các Sự kiện được giao ở BTC này, đọc từ memberships (không gọi API
+ * danh sách Sự kiện: người chỉ Soát vé không có quyền gọi), không có "Tạo Sự kiện". Mỗi dòng vào thẳng tab đầu tiên có
+ * quyền, hoặc Màn quét khi chỉ Soát vé.
+ */
+function AssignedEventSection() {
   const organization = useCurrentOrganization();
   return (
+    <section aria-labelledby="org-events" className="flex flex-col gap-stack">
+      <h2 id="org-events" className="text-title">
+        Sự kiện được giao
+      </h2>
+      <AssignedEventList events={organization.events} grouped={false} />
+    </section>
+  );
+}
+
+/** Tên BTC + danh sách Sự kiện (Owner: mọi Sự kiện của BTC; Thành viên Sự kiện: Sự kiện được giao). */
+export function OrganizationHome() {
+  const organization = useCurrentOrganization();
+  const owner = organization.viewer === 'owner';
+  return (
     <div className="flex flex-col gap-section pt-2">
-      <PageHeading eyebrow="Dashboard BTC" title={organization.name} />
-      <EventListSection />
+      <PageHeading eyebrow={owner ? 'Dashboard BTC' : 'Ban tổ chức'} title={organization.name} />
+      {owner ? <EventListSection /> : <AssignedEventSection />}
     </div>
   );
 }

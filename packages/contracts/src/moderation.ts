@@ -28,7 +28,7 @@ export const LOCK_REASON_MAX = 500;
 export const LockRequest = z.object({ reason: z.string().trim().min(LOCK_REASON_MIN).max(LOCK_REASON_MAX) });
 export type LockRequest = z.input<typeof LockRequest>;
 
-/** Khóa đang có của một Sự kiện hay một BTC: lúc khóa và lý do khóa (chỉ Quản trị Tingee và Owner/Admin qua `notices`). */
+/** Khóa đang có của một Sự kiện hay một BTC: lúc khóa và lý do khóa (chỉ Quản trị Tingee và Owner/Thành viên Sự kiện có quyền qua `notices`). */
 export const LockState = z.object({
   lockedAt: z.iso.datetime(),
   reason: z.string(),

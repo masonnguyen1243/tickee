@@ -1,4 +1,4 @@
-import { EventAvailability, EventDetail, ErrorResponse, JobQueue, Role, TicketTypeDetail } from '@tickee/contracts';
+import { EventAvailability, EventDetail, ErrorResponse, JobQueue, Permission, TicketTypeDetail } from '@tickee/contracts';
 import { sql } from 'drizzle-orm';
 import type { PgBoss } from 'pg-boss';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -8,11 +8,13 @@ import { BOSS } from '../../src/platform/jobs/index.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { uniquePhone } from '../helpers.js';
 import { createOrg } from '../organizer/org-fixtures.js';
+import { addEventMember, signUpEventMember } from '../support/event-members.js';
 
 /*
  * Story 2.12: Ẩn (`published` → `hidden`), Hiện lại (`hidden` → `published`) và Kết thúc sớm (`ended_manually_at` =
  * `effective_end_at` = lúc bấm, status giữ nguyên) trên Postgres thật. Mỗi test dùng một BTC mới. Đồng hồ của
- * availability tiêm được: mỗi lần đọc lại dời đồng hồ qua hạn memo 2 giây.
+ * availability tiêm được: mỗi lần đọc lại dời đồng hồ qua hạn memo 2 giây. Story 10.1: người bấm mặc định là `member`,
+ * Thành viên bộ `manager` của đúng Sự kiện (`newEvent` tự thêm); ba thao tác cần quyền `event.lifecycle`.
  */
 
 const QUEUE = JobQueue.EVENT_REVALIDATE_PUBLIC_PAGE;
@@ -20,7 +22,7 @@ const QUEUE = JobQueue.EVENT_REVALIDATE_PUBLIC_PAGE;
 let h: Harness;
 let boss: PgBoss;
 let owner: Awaited<ReturnType<typeof signUp>>;
-let admin: Awaited<ReturnType<typeof signUp>>;
+let member: Awaited<ReturnType<typeof signUp>>;
 let ownerB: Awaited<ReturnType<typeof signUp>>;
 let orgId: string;
 let clockOffset = 0;
@@ -37,15 +39,12 @@ beforeAll(async () => {
   boss = h.app.get<PgBoss>(BOSS);
   await h.app.get(PublicPageQueues).ready();
   owner = await signUp(h);
-  admin = await signUp(h);
+  member = await signUp(h);
   ownerB = await signUp(h);
 });
 beforeEach(async () => {
   orgId = (await createOrg(h, owner, { name: 'CLB Chạy Bộ' }))
     .id as string;
-  await h.db.orm.execute(
-    sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,
-  );
 });
 afterAll(async () => {
   await h.close();
@@ -53,13 +52,16 @@ afterAll(async () => {
 
 const eventsPath = (org = orgId) => `/v1/orgs/${org}/events`;
 type Action = 'hide' | 'unhide' | 'end';
-const act = (action: Action, eventId: string, cookie = admin.cookie, org = orgId) =>
+const act = (action: Action, eventId: string, cookie = member.cookie, org = orgId) =>
   h.http.post(`${eventsPath(org)}/${eventId}/${action}`).set('cookie', cookie);
 
 const errorOf = (body: unknown) => ErrorResponse.parse(body).error;
 
+/** Sự kiện nháp do Owner tạo; ở BTC của test thì `member` được thêm làm Thành viên bộ `manager` của đúng Sự kiện này. */
 async function newEvent(cookie = owner.cookie, org = orgId): Promise<EventDetail> {
-  return EventDetail.parse((await h.http.post(eventsPath(org)).set('cookie', cookie).send(draft).expect(201)).body);
+  const event = EventDetail.parse((await h.http.post(eventsPath(org)).set('cookie', cookie).send(draft).expect(201)).body);
+  if (org === orgId) await addEventMember(h, { eventId: event.id, userId: member.userId });
+  return event;
 }
 
 /** Sự kiện miễn phí đã mở bán; `started` thì dời `starts_at` về trước bây giờ (Kết thúc được). */
@@ -112,7 +114,7 @@ describe('POST …/hide và …/unhide', () => {
     const res = await act('hide', event.id).expect(200);
     expect(EventDetail.parse(res.body)).toMatchObject({ id: event.id, status: 'hidden', endedManuallyAt: null });
     expect(await statusAudits(event.id)).toEqual([
-      { action: 'event.hidden', actor_user_id: admin.userId, changed_fields: [] },
+      { action: 'event.hidden', actor_user_id: member.userId, changed_fields: [] },
     ]);
     expect(await jobCount(event.slug)).toBe(jobs + 1);
     await h.http.get(`/v1/events/${event.slug}`).expect(200);
@@ -218,7 +220,7 @@ describe('POST …/end', () => {
       expect(stored.ended_ms).toBeLessThanOrEqual(Date.now());
       expect((await statusAudits(event.id)).at(-1)).toEqual({
         action: 'event.ended',
-        actor_user_id: admin.userId,
+        actor_user_id: member.userId,
         changed_fields: [],
       });
       expect(await jobCount(event.slug)).toBe(jobs + 1);
@@ -291,16 +293,44 @@ describe('POST …/end', () => {
   });
 });
 
-describe('cách ly', () => {
+describe('cách ly và quyền', () => {
   it.each(['hide', 'unhide', 'end'] as const)(
-    '%s: Sự kiện của BTC khác, id lạ hoặc sai dạng → 404 EVENT_NOT_FOUND',
+    '%s: Sự kiện của BTC khác, id lạ hoặc sai dạng → 403 NOT_A_MEMBER (kể cả Owner)',
     async (action) => {
       const orgB = (await createOrg(h, ownerB, { name: 'BTC B' })).id as string;
       const eventB = await newEvent(ownerB.cookie, orgB);
+      // Sự kiện khác cùng BTC mà `member` là Thành viên: để `member` có dòng active trong BTC.
+      await newEvent();
       for (const id of [eventB.id, '019a0000-0000-7000-8000-000000000000', 'abc']) {
-        expect(errorOf((await act(action, id).expect(404)).body).code).toBe('EVENT_NOT_FOUND');
+        for (const cookie of [member.cookie, owner.cookie]) {
+          expect(errorOf((await act(action, id, cookie).expect(403)).body).code).toBe('NOT_A_MEMBER');
+        }
       }
       expect((await row(eventB.id)).status).toBe('draft');
+    },
+  );
+
+  it.each(['hide', 'unhide', 'end'] as const)(
+    '%s: Thành viên chỉ có event.edit hoặc orders.view → 403 FORBIDDEN_ROLE, không ghi; chỉ event.lifecycle thì bấm được',
+    async (action) => {
+      const { event } = await publishedEvent();
+      if (action === 'unhide') await act('hide', event.id, owner.cookie).expect(200);
+      const before = await row(event.id);
+      const audits = (await statusAudits(event.id)).length;
+      for (const permission of [Permission.EVENT_EDIT, Permission.ORDERS_VIEW]) {
+        const user = await signUpEventMember(h, event.id, [permission]);
+        const res = await act(action, event.id, user.cookie).expect(403);
+        expect(errorOf(res.body)).toMatchObject({ code: 'FORBIDDEN_ROLE', details: { permission: 'event.lifecycle' } });
+      }
+      expect(await row(event.id)).toEqual(before);
+      expect(await statusAudits(event.id)).toHaveLength(audits);
+
+      const lifecycle = await signUpEventMember(h, event.id, [Permission.EVENT_LIFECYCLE]);
+      await act(action, event.id, lifecycle.cookie).expect(200);
+      expect((await statusAudits(event.id)).at(-1)).toMatchObject({ actor_user_id: lifecycle.userId });
+      // Người chỉ có `event.lifecycle` không sửa được nội dung Sự kiện (`event.edit`).
+      const patch = await h.http.patch(`${eventsPath()}/${event.id}`).set('cookie', lifecycle.cookie).send(draft).expect(403);
+      expect(errorOf(patch.body)).toMatchObject({ code: 'FORBIDDEN_ROLE', details: { permission: 'event.edit' } });
     },
   );
 });

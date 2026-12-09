@@ -16,8 +16,8 @@ import { lockEvent, lockOrganization, unlockEvent, unlockOrganization } from './
 type Moderate = (db: Database, boss: PgBoss, ctx: PlatformAdminContext, id: string, reason: string) => Promise<LockStatus>;
 
 /**
- * Khóa và mở khóa Sự kiện hoặc BTC của Quản trị Tingee (Story 7.4). Ở flows vì mỗi lệnh ghi `event`/`organizer`, `admin`
- * (nhật ký) và job revalidate trong một transaction (mô-đun không gọi được flows). Route nằm dưới `/v1/admin` nên vẫn
+ * Khóa và mở khóa Sự kiện hoặc BTC của Quản trị Tingee (Story 7.4). Ở flows vì mỗi lệnh ghi `event`/`organizer`,
+ * `admin` (nhật ký) và job revalidate trong một transaction (mô-đun không gọi được flows). Route nằm dưới `/v1/admin` nên vẫn
  * chịu giới hạn IP của `AdminModule` (middleware khớp theo đường dẫn) và mang `@RequirePlatformAdmin()` (cờ
  * `platform_admin`). Thứ tự kiểm: header `Idempotency-Key` (uuid, không lưu) → body
  * `LockRequest` (lý do 5–500 ký tự sau `trim`; sai → `400 VALIDATION_FAILED`) → đối tượng (`404`). `200 LockStatus`,

@@ -10,7 +10,7 @@ import {
   eventImageUploadUrl,
   eventImageUrl,
   mockImageStorage,
-  mockOrganizerApi,
+  memberships, mockOrganizerApi,
   organization,
   ORG_ID,
   presignReply,
@@ -125,7 +125,7 @@ async function openApi(page: Page, options: ApiOptions = {}): Promise<Api> {
   const rejected = () => apiError(400, 'VALIDATION_FAILED', { issues: [{ path: 'imageKey', code: 'custom' }] });
   const handlers: Record<string, Handler> = {
     [`GET /orgs/${ORG_ID}`]: () => organization({ role: 'owner' }),
-    'GET /me/memberships': () => ({ status: 200, body: [{ organizationId: ORG_ID, name: ORG_NAME, role: 'owner' }] }),
+    'GET /me/memberships': () => memberships([{ organizationId: ORG_ID, name: ORG_NAME, role: 'owner' }]),
     [`GET /orgs/${ORG_ID}/events`]: () => ({ status: 200, body: state.event ? [summaryOf(state.event)] : [] }),
     [`POST /orgs/${ORG_ID}/events`]: (request) => {
       if (state.rejectImage) return rejected();
@@ -133,10 +133,10 @@ async function openApi(page: Page, options: ApiOptions = {}): Promise<Api> {
       return { status: 201, body: detailOf(state.event) };
     },
     [`GET ${eventApiPath}`]: () =>
-      state.event ? { status: 200, body: detailOf(state.event) } : apiError(404, 'EVENT_NOT_FOUND'),
+      state.event ? { status: 200, body: detailOf(state.event) } : apiError(403, 'NOT_A_MEMBER'),
     [`PATCH ${eventApiPath}`]: async (request) => {
       if (options.holdPatch) await options.holdPatch;
-      if (!state.event) return apiError(404, 'EVENT_NOT_FOUND');
+      if (!state.event) return apiError(403, 'NOT_A_MEMBER');
       if (state.rejectImage) return rejected();
       if (state.event.status === 'cancelled') return apiError(409, 'EVENT_CANCELLED');
       state.event = write(request.postDataJSON(), state.event.status);
@@ -375,7 +375,8 @@ test('presign bị giới hạn (429 EVENT_IMAGE_RATE_LIMITED): "Bạn đã tả
   await expect(retryButton(page)).toHaveCount(0);
   await expect(preview(page)).toHaveAttribute('src', /^blob:/);
   expect(presignCalls(calls)).toHaveLength(3);
-  expect(puts.map((p) => p.key)).toEqual([eventImageKey(3, 'webp')]);
+  // Ảnh xem trước (blob) hiện ngay khi chọn file; lệnh PUT lên storage tới sau đó một nhịp.
+  await expect.poll(() => puts.map((p) => p.key)).toEqual([eventImageKey(3, 'webp')]);
 
   await page.getByRole('button', { name: 'Lưu thay đổi' }).click();
   await expect.poll(() => writes(calls).length).toBe(1);
@@ -534,6 +535,10 @@ test('máy offline: "Chưa tải được ảnh." + "Thử lại" (không treo);
     (route) => (offline ? route.abort('internetdisconnected') : route.fallback()),
   );
   await page.goto(settingsUrl);
+  // Chờ form tải xong (dữ liệu Sự kiện và mã của trang) trước khi ngắt mạng: ngắt sớm thì ô chọn ảnh không bao giờ hiện
+  // và `setInputFiles` chờ tới hết giờ.
+  await expect(chooseButton(page)).toBeVisible();
+  await expect(fileInput(page)).toBeAttached();
   offline = true;
   await context.setOffline(true);
 

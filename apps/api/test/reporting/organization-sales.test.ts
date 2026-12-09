@@ -1,10 +1,11 @@
 import { TEST_MASTER } from '../helpers.js';
-import { ErrorResponse, OrganizationDashboard, OrganizationOrderPage, Role } from '@tickee/contracts';
+import { ErrorResponse, OrganizationDashboard, OrganizationOrderPage } from '@tickee/contracts';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startOfVnDay, vnDateOf } from '../../src/modules/reporting/organization-sales.service.js';
 import type { TingeeCredential } from '../../src/modules/tingee/index.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
+import { signUpOrgMember } from '../organizer/org-fixtures.js';
 import { orderState, postIpn } from '../payment/ipn-fixtures.js';
 import {
   fakeAccount,
@@ -162,15 +163,17 @@ describe('GET /v1/orgs/:orgId/dashboard', () => {
     expect(month.daily.find((day) => day.date === tenDaysAgo)).toMatchObject({ revenue: PRICE, paidOrders: 1 });
   });
 
-  it('days lạ → 400; Admin xem được; người ngoài BTC → 403 NOT_A_MEMBER; chưa đăng nhập → 401', async () => {
+  it('days lạ → 400; Thành viên Sự kiện (manager) → 403 FORBIDDEN_ROLE (org_reports.view chỉ Owner); người ngoài BTC → 403 NOT_A_MEMBER; chưa đăng nhập → 401', async () => {
     const org = await newOrg('CLB Quyền');
     const res = await h.http.get(`/v1/orgs/${org.orgId}/dashboard?days=14`).set('cookie', org.owner.cookie).expect(400);
     expect(ErrorResponse.parse(res.body).error.code).toBe('VALIDATION_FAILED');
-    const admin = await signUp(h);
-    await h.db.orm.execute(
-      sql`INSERT INTO members (organization_id, user_id, role) VALUES (${org.orgId}, ${admin.userId}, ${Role.ADMIN})`,
-    );
-    expect((await dashboardOf(org, 7, admin.cookie)).days).toBe(7);
+    expect((await dashboardOf(org, 7)).days).toBe(7);
+    const member = await signUpOrgMember(h, org.orgId, org.owner);
+    const forbidden = await h.http.get(`/v1/orgs/${org.orgId}/dashboard`).set('cookie', member.cookie).expect(403);
+    expect(ErrorResponse.parse(forbidden.body).error).toMatchObject({
+      code: 'FORBIDDEN_ROLE',
+      details: { permission: 'org_reports.view' },
+    });
     const outsider = await signUp(h);
     const denied = await h.http.get(`/v1/orgs/${org.orgId}/dashboard`).set('cookie', outsider.cookie).expect(403);
     expect(ErrorResponse.parse(denied.body).error.code).toBe('NOT_A_MEMBER');
@@ -251,7 +254,7 @@ describe('GET /v1/orgs/:orgId/orders', () => {
     expect(secondOnly.counts).toEqual({ all: 2, paid: 1, pending: 0, needs_action: 0, expired: 1, cancelled: 0, refunded: 0 });
   });
 
-  it('eventId của BTC khác → 404 EVENT_NOT_FOUND; query sai → 400; người ngoài → 403', async () => {
+  it('eventId của BTC khác → 404 EVENT_NOT_FOUND; query sai → 400; người ngoài → 403 NOT_A_MEMBER; Thành viên Sự kiện (manager, kể cả lọc đúng Sự kiện của mình) → 403 FORBIDDEN_ROLE', async () => {
     const org = await newOrg('CLB Chặn');
     const other = await newOrg('CLB Lạ');
     const foreign = await saleEvent(other);
@@ -264,6 +267,13 @@ describe('GET /v1/orgs/:orgId/orders', () => {
       const res = await h.http.get(`/v1/orgs/${org.orgId}/orders${query}`).set('cookie', org.owner.cookie);
       expect(res.status, query).toBe(400);
     }
-    await h.http.get(`/v1/orgs/${org.orgId}/orders`).set('cookie', other.owner.cookie).expect(403);
+    const denied = await h.http.get(`/v1/orgs/${org.orgId}/orders`).set('cookie', other.owner.cookie).expect(403);
+    expect(ErrorResponse.parse(denied.body).error.code).toBe('NOT_A_MEMBER');
+    const own = await saleEvent(org);
+    const member = await signUpOrgMember(h, org.orgId, org.owner, { eventId: own.event.id });
+    for (const query of ['', `?eventId=${own.event.id}`]) {
+      const res = await h.http.get(`/v1/orgs/${org.orgId}/orders${query}`).set('cookie', member.cookie).expect(403);
+      expect(ErrorResponse.parse(res.body).error.code, query).toBe('FORBIDDEN_ROLE');
+    }
   });
 });

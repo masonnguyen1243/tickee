@@ -11,9 +11,10 @@ module.exports = {
   ordering: ['ticketing', 'event', 'organizer', 'tingee', 'identity'],
   payment: ['ordering', 'organizer', 'tingee'],
   ticketing: ['event'],
-  checkin: ['ticketing', 'event'],
-  reporting: ['ordering', 'ticketing', 'payment', 'event', 'organizer', 'integration'],
-  integration: ['ordering', 'ticketing', 'event', 'organizer', 'identity'],
+  checkin: ['ticketing', 'event', 'event-access'],
+  'event-access': ['event', 'identity'],
+  reporting: ['ordering', 'ticketing', 'payment', 'event', 'organizer', 'integration', 'event-access'],
+  integration: ['ordering', 'ticketing', 'event', 'organizer', 'identity', 'event-access'],
   admin: ['organizer', 'event', 'identity'],
   tingee: [],
 };

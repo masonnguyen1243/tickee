@@ -19,6 +19,7 @@ import { AppError } from '../../src/platform/http/index.js';
 import { migrationDatabaseUrl, uniquePhone } from '../helpers.js';
 import { createHarness, newEmail, newPhone, signUp, TEST_PASSWORD, type Harness } from './harness.js';
 import { createOrg } from '../organizer/org-fixtures.js';
+import { addEventMember, MANAGER, SCANNER } from '../support/event-members.js';
 
 let h: Harness;
 beforeAll(async () => {
@@ -255,11 +256,12 @@ describe('dùng lại dòng người mua (isBuyerRow)', () => {
     const owner = await signUp(h);
     const orgId = (await createOrg(h, owner, { name: 'CLB A' })).id as string;
     await notBuyer(async (userId) => {
-      await h.db.orm.execute(sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${userId}, 'admin')`);
+      // Cấp BTC chỉ còn Owner (Story 10.1) và mỗi BTC một Owner: chuyển dòng Owner của BTC sang người này.
+      await h.db.orm.execute(sql`UPDATE members SET user_id = ${userId} WHERE organization_id = ${orgId}`);
     });
   });
 
-  it('là CTV của một Sự kiện → không phải dòng người mua', async () => {
+  it('là Thành viên Sự kiện (bộ Soát vé hay manager, kể cả dòng đã bị thu hồi) → không phải dòng người mua', async () => {
     const owner = await signUp(h);
     const orgId = (await createOrg(h, owner, { name: 'CLB B' })).id as string;
     const eventId = (
@@ -275,9 +277,13 @@ describe('dùng lại dòng người mua (isBuyerRow)', () => {
         .expect(201)
     ).body.id as string;
     await notBuyer(async (userId) => {
-      await h.db.orm.execute(
-        sql`INSERT INTO checkers (organization_id, event_id, user_id, status) VALUES (${orgId}, ${eventId}, ${userId}, 'active')`,
-      );
+      await addEventMember(h, { eventId, userId, permissions: SCANNER, invitedVia: 'link' });
+    });
+    await notBuyer(async (userId) => {
+      await addEventMember(h, { eventId, userId, permissions: MANAGER });
+    });
+    await notBuyer(async (userId) => {
+      await addEventMember(h, { eventId, userId, permissions: SCANNER, status: 'revoked', revokedBy: owner.userId });
     });
   });
 });

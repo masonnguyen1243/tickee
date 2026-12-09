@@ -110,7 +110,7 @@ export const EventSaleStatus = z.object({
 export type EventSaleStatus = z.infer<typeof EventSaleStatus>;
 
 /**
- * `GET /v1/orgs/:orgId/event-sale-status` (Owner và Admin, `events.manage`): trạng thái bán của mọi Sự kiện không còn nháp
+ * `GET /v1/orgs/:orgId/event-sale-status` (Owner, hoặc Thành viên Sự kiện có quyền dashboard: chỉ Sự kiện của họ): trạng thái bán của mọi Sự kiện không còn nháp
  * của BTC. Sự kiện nháp không có trong danh sách (web tự hiện "Nháp").
  */
 export const EventSaleStatusList = z.object({ events: z.array(EventSaleStatus) });

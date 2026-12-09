@@ -62,6 +62,43 @@ describe('apiRequest', () => {
     expect(error).toMatchObject({ code, message: 'Thông báo lỗi', details: { field: 'email' }, status });
   });
 
+  it.each([
+    '/orgs/019a3b2c-5678-7abc-8def-0123456789ab/events/019a3b2c-5678-7abc-8def-0123456789ac',
+    '/orgs/019a3b2c-5678-7abc-8def-0123456789ab/events/abc/orders?page=2',
+    '/orgs/019a3b2c-5678-7abc-8def-0123456789ab/events/abc/ticket-types',
+  ])('Story 10.1: `403 NOT_A_MEMBER` của request một Sự kiện (%s) → EVENT_NOT_FOUND, giữ câu và status của api', async (path) => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(403, { error: { code: 'NOT_A_MEMBER', message: 'Bạn không có quyền ở Sự kiện này.', details: null } }),
+    );
+
+    const error = await catchApiError(apiRequest(path, { schema: Health }));
+    expect(error).toMatchObject({ code: 'EVENT_NOT_FOUND', message: 'Bạn không có quyền ở Sự kiện này.', status: 403 });
+  });
+
+  it.each([
+    '/orgs/019a3b2c-5678-7abc-8def-0123456789ab',
+    '/orgs/019a3b2c-5678-7abc-8def-0123456789ab/events',
+    '/orgs/019a3b2c-5678-7abc-8def-0123456789ab/events?status=draft',
+    '/orgs/019a3b2c-5678-7abc-8def-0123456789ab/event-sale-status',
+    '/orgs/019a3b2c-5678-7abc-8def-0123456789ab/members',
+    '/me/memberships',
+    '/checkin/events/019a3b2c-5678-7abc-8def-0123456789ac',
+  ])('`NOT_A_MEMBER` của request cấp BTC hay Màn quét (%s) giữ nguyên mã', async (path) => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(403, { error: { code: 'NOT_A_MEMBER', message: 'Bạn không phải thành viên của BTC này.', details: null } }),
+    );
+
+    const error = await catchApiError(apiRequest(path, { schema: Health }));
+    expect(error).toMatchObject({ code: 'NOT_A_MEMBER', status: 403 });
+  });
+
+  it('mã lỗi khác của request một Sự kiện giữ nguyên', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(403, { error: { code: 'FORBIDDEN_ROLE', message: 'x', details: null } }));
+
+    const error = await catchApiError(apiRequest('/orgs/o/events/e/orders', { schema: Health }));
+    expect(error.code).toBe('FORBIDDEN_ROLE');
+  });
+
   it('body lỗi không đúng dạng chuẩn → INTERNAL_ERROR', async () => {
     fetchMock.mockResolvedValue(jsonResponse(500, { message: 'oops' }));
 

@@ -21,6 +21,7 @@ import {
   checkerName,
   checkerRowView,
   isCheckerGone,
+  isRestoreForbidden,
   NO_CHECKERS,
   restoreStaleMessage,
   type CheckerEventState,
@@ -34,7 +35,8 @@ import { ActionWithReason } from './action-with-reason';
  * Khối "CTV soát vé" của tab Check-in (Story 5.6, FR-26, UX-DR39): mọi CTV đã nhận lời mời của Sự kiện, theo lúc nhận
  * (hàng không đổi chỗ khi đổi trạng thái). Mỗi hàng: tên (không có thì email hay số điện thoại), email (không có thì số điện thoại), "Nhận lúc …", trạng thái và nút
  * "Thu hồi" (`destructive`) hoặc "Khôi phục" (`secondary`). Sự kiện đã kết thúc (cùng nguồn `isEventEnded` với "Tạo link
- * mới") hoặc đã hủy (Story 7.1): "Khôi phục" tắt kèm lý do, "Thu hồi" vẫn bấm được. Cả hai thao tác hỏi trước bằng
+ * mới") hoặc đã hủy (Story 7.1): "Khôi phục" tắt kèm lý do, "Thu hồi" vẫn bấm được. CTV tự "Rời Sự kiện" hiện "Đã rời";
+ * chỉ Owner khôi phục được (người khác: nút tắt kèm lý do). Cả hai thao tác hỏi trước bằng
  * `ConfirmDialog` nêu hậu quả. Không realtime: Màn quét đang mở của CTV đổi ở lượt request kế tiếp.
  */
 
@@ -53,13 +55,16 @@ function ListSkeleton() {
 function CheckerRow({
   checker,
   eventState,
+  owner,
   onAction,
 }: {
   checker: CheckerListItem;
   eventState: CheckerEventState;
+  /** Người xem là Owner của BTC. */
+  owner: boolean;
   onAction: (target: Target) => void;
 }) {
-  const view = checkerRowView(checker, eventState);
+  const view = checkerRowView(checker, eventState, owner);
   return (
     <li className="flex items-center gap-3 py-3" data-slot="checker-row">
       <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -100,7 +105,8 @@ function CheckerRow({
 /**
  * Hộp xác nhận "Thu hồi" / "Khôi phục" (mẫu `RemoveDialog`). Xong → đóng, toast, tải lại danh sách. `404` (CTV hay Sự kiện không còn)
  * → đóng, toast, tải lại danh sách; `409 EVENT_ALREADY_ENDED` hoặc `EVENT_CANCELLED` (Story 7.1) khi khôi phục → đóng,
- * toast, tải lại Sự kiện và danh sách; `401` → đăng nhập; lỗi khác hiện trong `Dialog`. `target` giữ lần mở gần nhất
+ * toast, tải lại Sự kiện và danh sách; `403 FORBIDDEN_ROLE` khi khôi phục (CTV vừa tự rời, chỉ Owner khôi phục được) →
+ * đóng, toast câu của api, tải lại danh sách; `401` → đăng nhập; lỗi khác hiện trong `Dialog`. `target` giữ lần mở gần nhất
  * để nội dung không đổi khi đang đóng.
  */
 function CheckerActionDialog({
@@ -130,7 +136,7 @@ function CheckerActionDialog({
       toast.success(checkerDialogView(action, checkerName(checker)).success);
       void queryClient.invalidateQueries({ queryKey: listKey });
     },
-    onError: (error) => {
+    onError: (error, { action }) => {
       const stale = restoreStaleMessage(error);
       if (hasErrorCode(error, ErrorCode.UNAUTHENTICATED)) goToLogin();
       else if (isCheckerGone(error)) {
@@ -143,12 +149,23 @@ function CheckerActionDialog({
         void queryClient.invalidateQueries({ queryKey: eventQueryKey(orgId, eventId) });
         void queryClient.invalidateQueries({ queryKey: eventsQueryKey(orgId) });
         void queryClient.invalidateQueries({ queryKey: listKey });
+      } else if (isRestoreForbidden(action, error)) {
+        onClose();
+        toast.info(messageOf(error));
+        void queryClient.invalidateQueries({ queryKey: listKey });
       }
     },
   });
   const error = mutation.error;
   const failure =
-    error && !handledElsewhere(error) && !isCheckerGone(error) && !restoreStaleMessage(error) ? error : null;
+    error &&
+    !handledElsewhere(error) &&
+    !isCheckerGone(error) &&
+    !restoreStaleMessage(error) &&
+    // Hành động của lần gọi đã lỗi, không phải của hộp đang mở: 403 của "Khôi phục" không hiện lại ở hộp "Thu hồi".
+    !(mutation.variables && isRestoreForbidden(mutation.variables.action, error))
+      ? error
+      : null;
   const view = target ? checkerDialogView(target.action, checkerName(target.checker)) : null;
 
   return (
@@ -173,8 +190,8 @@ function CheckerActionDialog({
   );
 }
 
-/** Khối "CTV soát vé", đặt sau khối "Link mời CTV". */
-export function CheckerList({ orgId, event }: { orgId: string; event: EventDetail }) {
+/** Khối "CTV soát vé", đặt sau khối "Link mời CTV". `owner`: người xem là Owner của BTC (khôi phục được CTV tự rời). */
+export function CheckerList({ orgId, event, owner }: { orgId: string; event: EventDetail; owner: boolean }) {
   const titleId = useId();
   const [target, setTarget] = useState<Target | null>(null);
   const [open, setOpen] = useState(false);
@@ -200,7 +217,7 @@ export function CheckerList({ orgId, event }: { orgId: string; event: EventDetai
       ) : (
         <ul className="flex min-w-0 flex-col divide-y divide-border">
           {checkers.map((checker) => (
-            <CheckerRow key={checker.id} checker={checker} eventState={eventState} onAction={onAction} />
+            <CheckerRow key={checker.id} checker={checker} eventState={eventState} owner={owner} onAction={onAction} />
           ))}
         </ul>
       );
@@ -231,7 +248,8 @@ export function CheckerList({ orgId, event }: { orgId: string; event: EventDetai
         CTV soát vé
       </h2>
       <p className="text-meta text-muted-foreground">
-        CTV đã nhận lời mời của Sự kiện này. Thu hồi có hiệu lực từ lượt quét kế tiếp của CTV.
+        CTV đã nhận lời mời của Sự kiện này. Thu hồi có hiệu lực từ lượt quét kế tiếp của CTV. Người có quyền khác
+        quản lý ở tab Thành viên.
       </p>
       {body}
       <CheckerActionDialog

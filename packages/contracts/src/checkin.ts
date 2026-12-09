@@ -15,7 +15,7 @@ import { BuyerPhone } from './order.js';
  * riêng). Hạn link = min(lúc tạo + `CHECKER_INVITE_TTL_DAYS` ngày, `effective_end_at` của Sự kiện).
  */
 
-/** Màn nhận lời mời CTV của web (Story 5.2); token sau `#`, như `/loi-moi-btc`. */
+/** Màn nhận lời mời CTV của web (Story 5.2); token sau `#`, như `/loi-moi-su-kien`. */
 export const CHECKER_INVITE_PATH = '/loi-moi-ctv';
 
 /** Link mời CTV hết hạn sau chừng này ngày kể từ lúc tạo, hoặc sớm hơn ở `effective_end_at` của Sự kiện (AD-30). */
@@ -65,13 +65,13 @@ export type CreatedCheckerInvite = z.infer<typeof CreatedCheckerInvite>;
 // ---------------------------------------------------------------------------------------------------------------
 
 /*
- * Owner và Admin (`checkers.manage`) xem CTV đã nhận lời mời của Sự kiện, "Thu hồi" và "Khôi phục". Thu hồi có hiệu lực
+ * Owner và Thành viên Sự kiện có quyền (`checkers.manage`) xem CTV đã nhận lời mời của Sự kiện, "Thu hồi" và "Khôi phục". Thu hồi có hiệu lực
  * ở request kế tiếp của CTV (quyền đọc lại ở mỗi request, không cache); CTV bị thu hồi không tự nhận lại bằng link mời.
  * Khôi phục xóa người/lúc thu hồi (lịch sử nằm ở audit) và chỉ được khi Sự kiện chưa kết thúc. Sự kiện lạ, sai dạng hoặc
- * của BTC khác → `404 EVENT_NOT_FOUND`, kiểm trước mọi thứ khác. Mọi response `cache-control: no-store`.
+ * của BTC khác → `403 NOT_A_MEMBER` (guard). Mọi response `cache-control: no-store`.
  */
 
-/** Trạng thái của một CTV ở Sự kiện: `active` quét và tra tay được; `revoked` bị Owner/Admin thu hồi. */
+/** Trạng thái của một CTV ở Sự kiện: `active` quét và tra tay được; `revoked` bị Owner/Thành viên Sự kiện có quyền thu hồi. */
 export const CheckerStatus = { ACTIVE: 'active', REVOKED: 'revoked' } as const;
 export type CheckerStatus = (typeof CheckerStatus)[keyof typeof CheckerStatus];
 
@@ -94,7 +94,8 @@ export const checkerActionApiPath = (
 /**
  * Một CTV của Sự kiện. `name`: tên hiển thị của tài khoản (đã trim), không có (tài khoản OTP, hoặc tài khoản không còn)
  * → `null`; `email`: `null` khi tài khoản không còn. `acceptedAt`: lúc nhận lời mời lần đầu. `revokedAt`: lúc bị thu hồi,
- * `null` khi `active` (khôi phục xóa mốc này).
+ * `null` khi `active` (khôi phục xóa mốc này). `left`: dòng `revoked` do chính người đó tự "Rời Sự kiện" (cùng nghĩa
+ * `EventMember.left`); `false` khi `active` hoặc do người khác thu hồi.
  */
 export const CheckerListItem = z.object({
   id: z.uuid(),
@@ -105,6 +106,7 @@ export const CheckerListItem = z.object({
   acceptedAt: EventDateTime,
   status: z.enum(CheckerStatus),
   revokedAt: EventDateTime.nullable(),
+  left: z.boolean(),
 });
 export type CheckerListItem = z.infer<typeof CheckerListItem>;
 
@@ -119,7 +121,9 @@ export type CheckerList = z.infer<typeof CheckerList>;
  * `POST /v1/orgs/:orgId/events/:eventId/checkers/:checkerId/{revoke,restore}` (`checkers.manage`, không body, `204`):
  * - CTV đã ở trạng thái đích (kể cả hai người bấm cùng lúc) → `204`, không ghi gì;
  * - `checkerId` sai dạng, lạ hoặc của Sự kiện khác → `404 NOT_FOUND`;
- * - "Khôi phục" khi Sự kiện đã kết thúc (kể cả "Kết thúc" sớm) → `409 EVENT_ALREADY_ENDED`; "Thu hồi" luôn được.
+ * - "Khôi phục" khi Sự kiện đã kết thúc (kể cả "Kết thúc" sớm) → `409 EVENT_ALREADY_ENDED`; "Thu hồi" luôn được;
+ * - "Khôi phục" dòng `left` mà người gọi không phải Owner → `403 FORBIDDEN_ROLE`;
+ * - "Thu hồi" thu hồi luôn lời mời email đang chờ của người đó ở Sự kiện.
  * Không nhận `Idempotency-Key`: gửi lại luôn ra cùng trạng thái đích.
  */
 
@@ -140,9 +144,9 @@ export const CHECKER_INVITE_ACCEPT_API_PATH = '/checkin/invites/accept';
 export const checkinEventApiPath = (eventId: string): string => `/checkin/events/${encodeURIComponent(eventId)}`;
 
 /**
- * Đường SSE (sau `/v1`) của số liệu check-in một Sự kiện (Story 5.7, FR-30, AD-17; `checkin.scan`): Owner, Admin và CTV
+ * Đường SSE (sau `/v1`) của số liệu check-in một Sự kiện (Story 5.7, FR-30, AD-17; `checkin.scan`): Owner và người có quyền Soát vé
  * `active` được giao (cùng guard nhánh Sự kiện với `GET …/checkin/events/:eventId`, kể cả `403 EVENT_ENDED` cho CTV)
- * nhận `event_checkins_changed` của Sự kiện này cùng `resync`. Owner/Admin (quyền `orders.view`) nhận thêm
+ * nhận `event_checkins_changed` của Sự kiện này cùng `resync`. Owner/Thành viên Sự kiện có quyền (quyền `orders.view`) nhận thêm
  * `event_orders_changed` của Sự kiện này (Story 6.2): Vé mới phát chỉ phát tín hiệu Đơn, nên mẫu số N ở tab Check-in
  * tăng mà không cần lần check-in nào. CTV không nhận topic Đơn (AD-17). Web tải lại `CheckinEvent` (tab Check-in và đỉnh Màn quét). Stream đang mở
  * không bị đóng khi CTV bị thu hồi hay hết giờ: lần tải lại kế tiếp nhận `403`, web tự đóng stream.
@@ -165,7 +169,7 @@ export type CheckerInviteTokenRequest = z.input<typeof CheckerInviteTokenRequest
 
 /**
  * `POST /v1/checkin/invites/preview` (không bắt buộc đăng nhập): tên Sự kiện và tên BTC của link. `scanEventId`: id Sự
- * kiện khi người xem đã đăng nhập và đã có quyền quét (CTV `active`, hoặc Owner/Admin của BTC sở hữu), kể cả khi link đã
+ * kiện khi người xem đã đăng nhập và đã có quyền quét (Thành viên Sự kiện `active` có `checkin.scan`, hoặc Owner của BTC sở hữu), kể cả khi link đã
  * hết hiệu lực (mở lại link để quay lại Màn quét); còn lại `null`.
  */
 export const CheckerInvitePreview = z.object({
@@ -176,10 +180,14 @@ export const CheckerInvitePreview = z.object({
 export type CheckerInvitePreview = z.infer<typeof CheckerInvitePreview>;
 
 /**
- * `POST /v1/checkin/invites/accept` (cần đăng nhập): tài khoản đang đăng nhập quét được Sự kiện `eventId`. Nhận lại khi
- * đã là CTV `active`, hoặc là Owner/Admin, trả cùng kết quả mà không ghi gì. Đã bị thu hồi → `403 CHECKER_REVOKED`.
+ * `POST /v1/checkin/invites/accept` (cần đăng nhập): Sự kiện `eventId` của link và `canScan` = tài khoản đang đăng nhập
+ * là Owner của BTC sở hữu, hoặc có dòng Thành viên Sự kiện `active` với `checkin.scan` (người mới vừa nhận bộ Soát vé
+ * cũng vậy). Chỉ xét quyền, không xét trạng thái Sự kiện: vẫn `true` khi Sự kiện đã kết thúc hoặc đã hủy (Màn quét khi
+ * đó tự hiện màn hết quyền). Thành viên `active` không có `checkin.scan` → `canScan: false`: link không đổi tập quyền
+ * của dòng đã có (Story 10.3), web hiện "Nhờ Owner cấp thêm quyền Soát vé." thay vì vào Màn quét. Nhận lại không ghi
+ * gì. Đã bị thu hồi → `403 EVENT_ACCESS_REVOKED`, không kích hoạt lại.
  */
-export const AcceptedCheckerInvite = z.object({ eventId: z.uuid() });
+export const AcceptedCheckerInvite = z.object({ eventId: z.uuid(), canScan: z.boolean() });
 export type AcceptedCheckerInvite = z.infer<typeof AcceptedCheckerInvite>;
 
 /**
@@ -247,9 +255,9 @@ export type ScanOutcome = (typeof ScanOutcome)[keyof typeof ScanOutcome];
  * - `VOIDED`: Vé bị vô hiệu (`cancel_reason = 'voided'`);
  * - `OTHER_EVENT`: Vé của Sự kiện khác (cùng hoặc khác BTC; không lộ gì thêm);
  * - `EVENT_ENDED`: Sự kiện đã kết thúc (đã bấm "Kết thúc", hoặc đồng hồ DB đã tới `effective_end_at`). Từ Story 5.6 chỉ
- *   Owner/Admin còn nhận `invalid EVENT_ENDED`: CTV bị guard chặn trước bằng `403 EVENT_ENDED`.
- * `EXPIRED` và `CHECKER_REVOKED` của AD-15 không có ở đây: Vé hết hiệu lực đúng lúc Sự kiện kết thúc (trùng
- * `EVENT_ENDED`), còn CTV bị thu hồi nhận `403 CHECKER_REVOKED` từ guard.
+ *   Owner còn nhận `invalid EVENT_ENDED`: người không phải Owner bị guard chặn trước bằng `403 EVENT_ENDED`.
+ * Lý do "hết hạn" và "người quét bị thu hồi" của AD-15 không có ở đây: Vé hết hiệu lực đúng lúc Sự kiện kết thúc (trùng
+ * `EVENT_ENDED`), còn người bị thu hồi nhận `403 EVENT_ACCESS_REVOKED` từ guard.
  */
 export const ScanInvalidReason = {
   BAD_SIGNATURE: 'BAD_SIGNATURE',
@@ -261,13 +269,16 @@ export const ScanInvalidReason = {
 export type ScanInvalidReason = (typeof ScanInvalidReason)[keyof typeof ScanInvalidReason];
 export const scanInvalidReasonSchema = z.enum(ScanInvalidReason);
 
-/** Vai của người quét trước khi không có tên: Owner, Admin của BTC, hoặc CTV (không phải thành viên BTC). */
-export const ScanCheckerRole = { OWNER: 'owner', ADMIN: 'admin', CHECKER: 'checker' } as const;
+/**
+ * Vai của người quét trước khi không có tên: `owner` (Owner của BTC), hoặc `member` (mọi Thành viên Sự kiện, kể cả tài
+ * khoản không còn).
+ */
+export const ScanCheckerRole = { OWNER: 'owner', MEMBER: 'member' } as const;
 export type ScanCheckerRole = (typeof ScanCheckerRole)[keyof typeof ScanCheckerRole];
 
 /**
  * Người đã check-in Vé (kết quả `already`), không bao giờ là email: chính người đang quét → `self` ("bạn"); có tên (tài
- * khoản Google, đã trim) → `name`; còn lại → vai trong BTC, hoặc `checker` khi không phải thành viên ("CTV khác").
+ * khoản Google, đã trim) → `name`; còn lại → `owner` ("Owner") hoặc `member` ("Thành viên khác").
  */
 export const ScanCheckedBy = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('self') }),
@@ -303,7 +314,7 @@ export type ScanResult = z.infer<typeof ScanResult>;
 // ---------------------------------------------------------------------------------------------------------------
 
 /*
- * Khách không mở được Mã QR vé: CTV (hoặc Owner/Admin) tra Vé của Sự kiện theo SĐT hoặc email **đầy đủ** của Người mua
+ * Khách không mở được Mã QR vé: người có `checkin.lookup` (hoặc Owner) tra Vé của Sự kiện theo SĐT hoặc email **đầy đủ** của Người mua
  * (bản chụp trên Đơn lúc đặt, không theo tài khoản hiện tại), rồi check-in tay một Vé. Cả hai route cần `checkin.lookup`.
  * Giá trị đã tra chỉ đi trong body `POST`, không bao giờ trên URL, log, span hay `details` của lỗi.
  */

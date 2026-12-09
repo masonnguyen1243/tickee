@@ -4,7 +4,7 @@
  */
 export const PII_COLUMNS = {
   identity: ['email', 'name', 'ip_address', 'user_agent'],
-  // `email`: email người được mời (`organization_invitations.email`).
+  // `email`: email người được mời nhận quyền Owner (`ownership_transfers.email`).
   // `account_name`, `account_last4`: tên chủ và 4 số cuối tài khoản nhận tiền (`payout_accounts`).
   organizer: ['contact_phone', 'contact_email', 'contact_address', 'email', 'account_name', 'account_last4'],
   // Bản chụp Người mua của Đơn (`orders.buyer_*`) và câu trả lời form (`order_answers.answer`).

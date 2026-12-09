@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
-import { roleSchema } from './roles.js';
+import { eventStatusSchema } from '../event-status.js';
+import { eventPermissionsSchema, roleSchema } from './roles.js';
 
 // ---------------------------------------------------------------------------------------------------------------
 // BTC: tạo, xem, các BTC của mình, đường dẫn dashboard
@@ -68,7 +69,7 @@ export const CreatedOrganization = z.object({
 });
 export type CreatedOrganization = z.infer<typeof CreatedOrganization>;
 
-/** `GET /v1/orgs/:orgId` — `role` là vai của người gọi ở BTC này. */
+/** `GET /v1/orgs/:orgId` (chỉ Owner) — `role` là vai của người gọi ở BTC này. */
 export const Organization = z.object({
   id: z.uuid(),
   name: z.string(),
@@ -80,7 +81,7 @@ export const Organization = z.object({
 });
 export type Organization = z.infer<typeof Organization>;
 
-/** Một phần tử của `GET /v1/me/memberships` (không có kênh liên hệ). */
+/** Một BTC mà tài khoản là Owner (không có kênh liên hệ). */
 export const Membership = z.object({
   organizationId: z.uuid(),
   name: z.string(),
@@ -88,8 +89,31 @@ export const Membership = z.object({
 });
 export type Membership = z.infer<typeof Membership>;
 
-/** `GET /v1/me/memberships`: theo thời điểm tham gia tăng dần. */
-export const MembershipList = z.array(Membership);
+/**
+ * Một Sự kiện mà tài khoản là Thành viên Sự kiện `active`, kèm BTC sở hữu và tập quyền ở đúng Sự kiện đó. `status`,
+ * `ended` (đồng hồ api đã quá mốc kết thúc thực tế, AD-14) và `startsAt` cho trang đích "Sự kiện được giao" hiện trạng
+ * thái mà không gọi thêm route (Story 10.4).
+ */
+export const EventMembership = z.object({
+  eventId: z.uuid(),
+  eventName: z.string(),
+  status: eventStatusSchema,
+  ended: z.boolean(),
+  startsAt: z.iso.datetime({ offset: true }),
+  organizationId: z.uuid(),
+  organizationName: z.string(),
+  permissions: eventPermissionsSchema,
+});
+export type EventMembership = z.infer<typeof EventMembership>;
+
+/**
+ * `GET /v1/me/memberships` (AD-26): `organizations` là các BTC tài khoản là Owner; `events` là từng Sự kiện tài khoản là
+ * thành viên `active` (dòng `revoked` không có). Cả hai theo thời điểm tham gia tăng dần.
+ */
+export const MembershipList = z.object({
+  organizations: z.array(Membership),
+  events: z.array(EventMembership),
+});
 export type MembershipList = z.infer<typeof MembershipList>;
 
 /** Trang đích dashboard của một BTC. */

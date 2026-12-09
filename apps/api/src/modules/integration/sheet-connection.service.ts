@@ -4,7 +4,6 @@ import {
   GOOGLE_SHEETS_SCOPE,
   Permission,
   RealtimeTopic,
-  roleHasPermission,
   SheetConnectionStatus,
   SHEETS_OAUTH_STATE_TTL_SECONDS,
   SheetsNotice,
@@ -17,13 +16,14 @@ import type { PgBoss } from 'pg-boss';
 import type { AccessContext } from '../../platform/access/index.js';
 import { audit } from '../../platform/audit/index.js';
 import type { SecretBox } from '../../platform/crypto/index.js';
-import { DATABASE, type Database, type Tx } from '../../platform/db/index.js';
+import { DATABASE, type Database, type DbExecutor, type Tx } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
 import { BOSS } from '../../platform/jobs/index.js';
 import { dbErrorSummary, isDatabaseError } from '../../platform/logging/index.js';
 import { realtime } from '../../platform/realtime/index.js';
 import { assertEventOfOrganization } from '../event/index.js';
-import { lockMemberRole, memberNamesOf, memberRoleOf } from '../organizer/index.js';
+import { eventMemberNamesOf, memberStatusOf } from '../event-access/index.js';
+import { isOwnerOf, memberNamesOf } from '../organizer/index.js';
 import { GoogleApiError, type GoogleSheetsClient } from './google-client.js';
 import { GOOGLE_SHEETS_CLIENT, SHEETS_SECRET_BOX } from './integration.config.js';
 import { hashOauthState, newOauthSecret, OAUTH_SECRET_PATTERN, pkceChallengeOf } from './oauth-secrets.js';
@@ -49,7 +49,7 @@ export interface SheetsCallbackTarget {
 
 /**
  * Lý do callback không tạo kết nối (chỉ cho log; không bao giờ có `code`, `state` hay token): `state` sai dạng, lạ hoặc đã
- * dùng, hết hạn, khác người dùng (kể cả không có session), mất quyền `events.manage` (lúc nhận callback, hay lúc kiểm lại
+ * dùng, hết hạn, khác người dùng (kể cả không có session), mất quyền `event.edit` ở Sự kiện (lúc nhận callback, hay lúc kiểm lại
  * trong transaction ghi kết nối — Story 6.6: bị xóa khỏi BTC giữa chừng), Google báo lỗi (người dùng từ chối…),
  * thiếu `code`, không giải mã được `code_verifier`, đổi token lỗi (kèm mã), thiếu refresh token, thiếu scope, dò Sheet cũ
  * khi kết nối lại lỗi tạm thời (kèm mã, Story 6.6), kết nối đã mất quyền lần mới trong lúc kết nối lại, lỗi khác.
@@ -109,11 +109,11 @@ const notConnected = () => new AppError(ErrorCode.SHEETS_NOT_CONNECTED, 'Sự ki
 
 /**
  * Kết quả transaction kết nối lại (Story 6.6): xong, kết nối đã bị xóa, đã khác `auth_revoked`, mất quyền lần mới, hay
- * người kết nối lại không còn `events.manage` trong BTC.
+ * người kết nối lại không còn `event.edit` ở Sự kiện.
  */
 type ReconnectOutcome = 'reconnected' | 'gone' | 'changed' | 'revoked_again' | 'forbidden';
 
-/** Kết quả transaction tạo kết nối: đã tạo, Sự kiện đã có kết nối (thua race), hay người cấp không còn `events.manage`. */
+/** Kết quả transaction tạo kết nối: đã tạo, Sự kiện đã có kết nối (thua race), hay người cấp không còn `event.edit`. */
 type CreateOutcome = 'created' | 'conflict' | 'forbidden';
 
 /** Kết quả dò Sheet cũ bằng token mới (Story 6.6): dùng lại được, phải tạo Sheet mới, hay lỗi tạm thời (kèm mã). */
@@ -122,7 +122,7 @@ type SheetProbe = 'reachable' | 'unreachable' | { failure: SheetSyncErrorCode };
 /**
  * Kết nối Google Sheets của Sự kiện (Story 6.4, FR-32, AD-23): trạng thái, bắt đầu OAuth, callback OAuth và ngắt kết nối;
  * "Kết nối lại" một kết nối `auth_revoked` đi chung hai route OAuth (Story 6.6). Route BTC đã qua `PermissionGuard`
- * (`events.manage`); Sự kiện được kiểm thuộc BTC trước mọi thao tác. Không gọi Google trong transaction DB. Refresh token,
+ * (`event.edit`); Sự kiện được kiểm thuộc BTC trước mọi thao tác. Không gọi Google trong transaction DB. Refresh token,
  * `code`, `state`, `code_verifier` không bao giờ được log hay trả về web.
  */
 @Injectable()
@@ -140,13 +140,17 @@ export class SheetConnectionService {
 
   /**
    * Kết nối của Sự kiện (`connection: null` khi chưa kết nối). Tên người cấp chỉ khi người đó còn trong BTC và có tên.
-   * Sự kiện lạ, sai dạng hoặc của BTC khác → `404 EVENT_NOT_FOUND`.
+   * Guard đã kiểm Sự kiện (lạ, sai dạng, của BTC khác → `403 NOT_A_MEMBER`); biến mất giữa chừng → `404 EVENT_NOT_FOUND`.
    */
   async status(ctx: AccessContext, eventId: string): Promise<EventSheetConnectionResponse> {
     await assertEventOfOrganization(this.db.orm, ctx, eventId);
     const row = await connectionOfEvent(this.db.orm, ctx, eventId);
     if (!row) return { connection: null };
-    const names = await memberNamesOf(this.db.orm, ctx, [row.grantedByUserId]);
+    // Owner (`organizer`) hoặc Thành viên Sự kiện còn `active` trong BTC (`event-access`).
+    const names = new Map([
+      ...(await eventMemberNamesOf(this.db.orm, ctx, [row.grantedByUserId])),
+      ...(await memberNamesOf(this.db.orm, ctx, [row.grantedByUserId])),
+    ]);
     return {
       connection: {
         status: row.status,
@@ -218,7 +222,7 @@ export class SheetConnectionService {
 
   /**
    * Callback OAuth (`GET /v1/integrations/google-sheets/callback`). Xóa dòng `state` bằng `DELETE … RETURNING` (dùng một
-   * lần) rồi kiểm: còn hạn, người dùng của session trùng người tạo `state`, người đó vẫn có `events.manage` trong BTC. Google
+   * lần) rồi kiểm: còn hạn, người dùng của session trùng người tạo `state`, người đó vẫn là Owner hoặc có `event.edit` ở Sự kiện. Google
    * báo lỗi (`access_denied`) → `sheets-denied` (kết nối có sẵn giữ nguyên). Sự kiện đã có kết nối khác `auth_revoked` →
    * `sheets-already-connected` (không đổi `code`). Đổi `code` lấy token ngoài transaction; không có refresh token (hoặc
    * thiếu scope `drive.file`) → thất bại. Rồi:
@@ -246,8 +250,7 @@ export class SheetConnectionService {
       target = { organizationId: row.organizationId, eventId: row.eventId };
       if (!row.live) return this.failed(target, 'state_expired');
       if (!userId || userId !== row.userId) return this.failed(target, 'user_mismatch');
-      const role = await memberRoleOf(this.db.orm, userId, row.organizationId);
-      if (!role || !roleHasPermission(role, Permission.EVENTS_MANAGE)) return this.failed(target, 'forbidden');
+      if (!(await this.canGrant(this.db.orm, userId, target))) return this.failed(target, 'forbidden');
 
       const googleError = text(query.error);
       if (googleError) {
@@ -305,7 +308,7 @@ export class SheetConnectionService {
 
   /**
    * Đường tạo kết nối của Story 6.4: kết nối mới → `sheets-connected`; thua race → `sheets-already-connected`; người cấp
-   * vừa bị xóa khỏi BTC (hay mất `events.manage`) → `sheets-failed`, không ghi gì.
+   * vừa mất `event.edit` ở Sự kiện → `sheets-failed`, không ghi gì.
    */
   private async connectNew(
     target: SheetsCallbackTarget,
@@ -323,13 +326,21 @@ export class SheetConnectionService {
   }
 
   /**
-   * Kiểm lại vai của người cấp trong `tx` ghi kết nối, khóa dòng `members` `FOR SHARE` (Story 6.6): vai đã kiểm lúc nhận
-   * callback, nhưng đổi `code` và dò Sheet mất vài giây; Admin bị xóa trong lúc đó không được thành người cấp (lệnh xóa
-   * không thấy kết nối chưa commit nên không chuyển nó sang `auth_revoked`).
+   * `userId` được làm người cấp Google Sheets của Sự kiện `target`: là Owner của BTC, hoặc Thành viên Sự kiện `active` có
+   * `event.edit` ở đúng Sự kiện đó (Story 10.1; đọc qua `organizer` và `event-access`, callback OAuth không qua guard).
+   * `lock: 'share'` (trong `tx` ghi kết nối, Story 6.6): quyền đã kiểm lúc nhận callback, nhưng đổi `code` và dò Sheet mất
+   * vài giây; khóa dòng quyền `FOR SHARE` để người bị thu hồi trong lúc đó không thành người cấp. Kết nối đã có của
+   * người bị thu hồi hay mất `event.edit` chuyển `auth_revoked` trong lệnh đó (`flows/event-members.flow.ts`, Story 10.2).
    */
-  private async canGrant(tx: Tx, userId: string, organizationId: string): Promise<boolean> {
-    const role = await lockMemberRole(tx, userId, organizationId);
-    return role !== null && roleHasPermission(role, Permission.EVENTS_MANAGE);
+  private async canGrant(
+    db: DbExecutor,
+    userId: string,
+    target: SheetsCallbackTarget,
+    options: { lock?: 'share' } = {},
+  ): Promise<boolean> {
+    if (await isOwnerOf(db, userId, target.organizationId, options)) return true;
+    const member = await memberStatusOf(db, target, target.eventId, userId, options);
+    return member?.status === 'active' && member.permissions.includes(Permission.EVENT_EDIT);
   }
 
   /**
@@ -338,7 +349,7 @@ export class SheetConnectionService {
    *    (`spreadsheetInfo`, tìm tab theo `sheet_tab_id`). Mở được, có tab → dùng lại; 404, 401, 403 hay mất tab → Sheet mới
    *    (grant mới không có quyền với file đó: `drive.file`); lỗi tạm thời (429, 5xx, timeout, mạng, quota, cấu hình) →
    *    `sheets-failed`, kết nối giữ nguyên. Lần đẩy đầu chưa xong → không dò, Sheet mới;
-   * 2. một transaction: kiểm lại vai của người kết nối lại (khóa dòng thành viên; không còn `events.manage` →
+   * 2. một transaction: kiểm lại quyền của người kết nối lại (khóa dòng quyền; không còn `event.edit` →
    *    `sheets-failed`, kết nối giữ nguyên), rồi CAS `status = 'auth_revoked'` ở đúng lần mất quyền đã đọc: thay refresh
    *    token (đã mã hóa),
    *    `granted_by_user_id` = người kết nối lại, xóa `auth_revoked_at` và `last_error_code`, rồi
@@ -393,7 +404,7 @@ export class SheetConnectionService {
     sealedRefreshToken: string,
     reuse: boolean,
   ): Promise<ReconnectOutcome> {
-    if (!(await this.canGrant(tx, userId, target.organizationId))) return 'forbidden';
+    if (!(await this.canGrant(tx, userId, target, { lock: 'share' }))) return 'forbidden';
     const revokedAt = revoked.authRevokedAt!;
     const granted = {
       refreshToken: sealedRefreshToken,
@@ -479,7 +490,7 @@ export class SheetConnectionService {
 
   /**
    * Tạo kết nối `syncing` + audit + enqueue trong một transaction, sau khi kiểm lại vai của người cấp (`canGrant`). Sự
-   * kiện đã có kết nối (thua race) → `conflict`; người cấp không còn `events.manage` → `forbidden`; không ghi gì.
+   * kiện đã có kết nối (thua race) → `conflict`; người cấp không còn `event.edit` → `forbidden`; không ghi gì.
    */
   private async createConnection(
     target: SheetsCallbackTarget,
@@ -489,7 +500,7 @@ export class SheetConnectionService {
     // pg-boss đã start và queue đã có (ngoài transaction): `boss.send` cần cả hai.
     await this.queues.ready();
     return this.db.transaction(async (tx): Promise<CreateOutcome> => {
-      if (!(await this.canGrant(tx, userId, target.organizationId))) return 'forbidden';
+      if (!(await this.canGrant(tx, userId, target, { lock: 'share' }))) return 'forbidden';
       const [created] = await tx
         .insert(sheetConnections)
         .values({

@@ -5,15 +5,27 @@ import {
   type ReviewItemType,
 } from '@tickee/contracts';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
-import { orgScope, type AccessContext } from '../../platform/access/index.js';
+import { orgScope, type AccessContext, type EventScopeFilter } from '../../platform/access/index.js';
 import type { DbExecutor } from '../../platform/db/index.js';
+import { eventIdOfOrder } from '../ordering/index.js';
 import { paymentEvents, reviewItems } from './schema.js';
 
 /*
  * Read model Cần xử lý (Story 3.11, 4.3, AD-33): `reporting` đọc qua các hàm này (xuất từ `index.ts`), không join bảng
  * `review_items`/`payment_events`. Mỗi hàm một câu (không N+1). Hàm theo BTC lọc `orgScope` trên `review_items`; chỉ trả
  * các trường của khoản tiền mà màn BTC cần, không bao giờ `bill_id`, `merchant_id`, `request_id`.
+ *
+ * Cách ly theo Sự kiện (AD-13, Story 10.1): hàm của route cấp BTC nhận `visible` (`eventScope(ctx, quyền)` của người
+ * gọi) và lọc qua Sự kiện của Đơn gắn với mục (`reviewItemInScope`). Mục không gắn Đơn (`unmatched`) không thuộc Sự kiện
+ * nào nên chỉ Owner thấy.
  */
+
+/**
+ * `visible` áp lên một dòng `review_items`: Sự kiện của Đơn gắn với mục (`order_id`) nằm trong phạm vi của người gọi.
+ * Dùng chung với `ReviewActionsService` (khóa mục trước khi thao tác).
+ */
+export const reviewItemInScope = (visible: EventScopeFilter) => visible({ eventId: eventIdOfOrder(reviewItems.orderId) });
+
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -69,9 +81,14 @@ export interface OpenReviewItemRow {
 /**
  * Mọi mục `open` của BTC, cũ nhất trước (`created_at` rồi `id`, tăng dần; index
  * `review_items_organization_id_status_created_at_idx`), kèm số tiền đã nhận và lúc tiền về. Không phân trang: mục `open`
- * của một BTC thường chỉ vài chục.
+ * của một BTC thường chỉ vài chục. `visible`: route cấp BTC truyền `eventScope` của người gọi; route của một Sự kiện
+ * (guard đã kiểm quyền ở Sự kiện đó, bên gọi tự lọc theo Sự kiện) và route chỉ Owner bỏ trống.
  */
-export function openReviewItemsOf(db: DbExecutor, scope: ReviewScope): Promise<OpenReviewItemRow[]> {
+export function openReviewItemsOf(
+  db: DbExecutor,
+  scope: ReviewScope,
+  visible?: EventScopeFilter,
+): Promise<OpenReviewItemRow[]> {
   return db
     .select({
       id: reviewItems.id,
@@ -85,7 +102,13 @@ export function openReviewItemsOf(db: DbExecutor, scope: ReviewScope): Promise<O
     })
     .from(reviewItems)
     .innerJoin(paymentEvents, eq(paymentEvents.id, reviewItems.paymentEventId))
-    .where(and(orgScope(scope)(reviewItems), eq(reviewItems.status, ReviewItemStatus.OPEN)))
+    .where(
+      and(
+        orgScope(scope)(reviewItems),
+        visible ? reviewItemInScope(visible) : undefined,
+        eq(reviewItems.status, ReviewItemStatus.OPEN),
+      ),
+    )
     .orderBy(asc(reviewItems.createdAt), asc(reviewItems.id));
 }
 
@@ -109,12 +132,12 @@ export function reviewItemsOfOrder(db: DbExecutor, scope: ReviewScope, orderId: 
     .orderBy(asc(reviewItems.createdAt), asc(reviewItems.id));
 }
 
-/** Số mục `open` của BTC (badge "Cần xử lý"). */
-export async function openReviewCountOf(db: DbExecutor, scope: ReviewScope): Promise<number> {
+/** Số mục `open` của BTC mà người gọi thấy được (`visible`; badge "Cần xử lý"). */
+export async function openReviewCountOf(db: DbExecutor, scope: ReviewScope, visible: EventScopeFilter): Promise<number> {
   const [row] = await db
     .select({ count: sql<number>`count(*)::int`.mapWith(Number) })
     .from(reviewItems)
-    .where(and(orgScope(scope)(reviewItems), eq(reviewItems.status, ReviewItemStatus.OPEN)));
+    .where(and(orgScope(scope)(reviewItems), reviewItemInScope(visible), eq(reviewItems.status, ReviewItemStatus.OPEN)));
   return row?.count ?? 0;
 }
 
@@ -148,13 +171,15 @@ export interface ReviewItemDetailRow {
 }
 
 /**
- * Mục `itemId` của BTC ở mọi trạng thái; id sai dạng, không tồn tại hoặc của BTC khác → `null` (sai dạng thì không chạm
- * DB). Mục `unmatched` đã ghép kèm Đơn được ghép (`matchedOrderId`, Story 4.4-b).
+ * Mục `itemId` của BTC ở mọi trạng thái; id sai dạng, không tồn tại, của BTC khác hoặc ngoài `visible` (`eventScope` của
+ * người gọi) → `null` (sai dạng thì không chạm DB). Mục `unmatched` đã ghép kèm Đơn được ghép (`matchedOrderId`, Story
+ * 4.4-b).
  */
 export async function reviewItemDetailOf(
   db: DbExecutor,
   scope: ReviewScope,
   itemId: string,
+  visible: EventScopeFilter,
 ): Promise<ReviewItemDetailRow | null> {
   if (!UUID.test(itemId)) return null;
   const [row] = await db
@@ -177,6 +202,6 @@ export async function reviewItemDetailOf(
     })
     .from(reviewItems)
     .innerJoin(paymentEvents, eq(paymentEvents.id, reviewItems.paymentEventId))
-    .where(and(orgScope(scope)(reviewItems), eq(reviewItems.id, itemId)));
+    .where(and(orgScope(scope)(reviewItems), reviewItemInScope(visible), eq(reviewItems.id, itemId)));
   return row ?? null;
 }

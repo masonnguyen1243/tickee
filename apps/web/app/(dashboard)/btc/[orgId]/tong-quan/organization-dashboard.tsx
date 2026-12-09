@@ -8,7 +8,6 @@ import {
   OrganizationSection,
   organizationSectionPath,
   Permission,
-  roleHasPermission,
   type DashboardRange,
   type DashboardRecentOrder,
   type DashboardTopEvent,
@@ -30,6 +29,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { handledElsewhere } from '@/lib/api/handled-elsewhere';
 import { messageOf } from '@/lib/api/message-of';
+import { canAccess } from '@/lib/organizer/nav';
 import { fetchReviewQueueSummary, reviewQueueSummaryQueryKey } from '@/lib/reporting/api';
 import {
   checkinRateLabel,
@@ -225,7 +225,7 @@ function DashboardSkeleton() {
 
 function DashboardBody({ orgId, data }: { orgId: string; data: OrganizationDashboard }) {
   const organization = useCurrentOrganization();
-  const canReview = roleHasPermission(organization.role, Permission.REVIEW_QUEUE_HANDLE);
+  const canReview = canAccess(organization, Permission.REVIEW_QUEUE_HANDLE);
   // Cùng khóa với badge "Cần xử lý" của khung dashboard (đã có sẵn trong cache).
   const review = useQuery({
     queryKey: reviewQueueSummaryQueryKey(orgId),

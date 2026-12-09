@@ -15,7 +15,8 @@ import { ReviewQueueService } from './review-queue.service.js';
 /**
  * Hàng Cần xử lý của BTC (Story 4.3, FR-21): danh sách mục `open` gộp mọi Sự kiện, số mục cho badge, chi tiết một mục,
  * Đơn ứng viên của "Ghép với Đơn" (Story 4.4-b).
- * Chỉ Owner và Admin (`review_queue.handle`); không phải thành viên (kể cả CTV) → `403 NOT_A_MEMBER` (guard). Dữ liệu
+ * Owner, hoặc Thành viên có `review_queue.handle` ở ít nhất một Sự kiện (chỉ thấy mục của các Sự kiện đó); thành viên
+ * không có quyền này ở Sự kiện nào (kể cả người chỉ Soát vé) → `403 FORBIDDEN_ROLE`; người ngoài → `403 NOT_A_MEMBER` (guard). Dữ liệu
  * thanh toán nên `no-store`. `summary` khai báo trước `:itemId` để không bị nuốt. Badge, hàng và `needs-action-card` tải
  * lại theo `org_review_items_changed` của stream `GET …/live` cấp BTC.
  */

@@ -8,7 +8,7 @@ import {
   ErrorResponse,
   IDEMPOTENCY_KEY_HEADER,
   JobQueue,
-  Role,
+  Permission,
   ScanResult,
   toEventIso,
   type BuyerTicket,
@@ -39,11 +39,12 @@ import {
   type SaleEvent,
   type User,
 } from '../ordering/order-fixtures.js';
+import { addEventMember, MANAGER, revokeEventMember, signUpEventMember } from '../support/event-members.js';
 
 /*
  * Story 5.5: tra tay (`POST /v1/checkin/events/:eventId/lookups`) và check-in tay (`POST …/tickets/:ticketId/check-in`,
  * `Idempotency-Key`) trên Postgres thật. Vé lấy từ Đơn 0đ (`markPaid` nguồn `free`); mỗi test dùng SĐT ngẫu nhiên riêng để
- * không khớp Đơn của test khác. Sự kiện chính có hai CTV `active`; BTC có Owner và Admin. Bộ đếm tra tay và bộ đếm tạo Đơn
+ * không khớp Đơn của test khác. Sự kiện chính có hai CTV `active` và Thành viên Sự kiện `manager` (bộ `manager`, Story 10.1); BTC có Owner. Bộ đếm tra tay và bộ đếm tạo Đơn
  * được xóa trước mỗi test. Tín hiệu realtime đọc bằng kết nối `LISTEN` riêng. Ca song song giữ khóa dòng Vé bằng một kết
  * nối riêng tới khi mọi request đang chờ khóa (như `scan.test.ts`).
  */
@@ -53,7 +54,7 @@ const BUYER_NAME = 'Nguyễn Văn Minh';
 
 let h: Harness;
 let org: Org;
-let admin: User;
+let manager: User;
 let ctv: User;
 let ctv2: User;
 let main: SaleEvent;
@@ -64,11 +65,9 @@ const signals: Record<string, unknown>[] = [];
 beforeAll(async () => {
   h = await createHarness({}, { overrides: [rejectingTingee] });
   org = await paidReadyOrg(h, { name: 'CLB Pickleball Sóng Xanh' });
-  admin = await signUp(h);
-  await h.db.orm.execute(
-    sql`INSERT INTO members (organization_id, user_id, role) VALUES (${org.orgId}, ${admin.userId}, ${Role.ADMIN})`,
-  );
+  manager = await signUp(h);
   main = await freeEvent();
+  await addEventMember(h, { eventId: main.event.id, userId: manager.userId, permissions: MANAGER });
   ctv = await checkerOf(main);
   ctv2 = await checkerOf(main);
   listener = new pg.Client({ connectionString: databaseUrl() });
@@ -375,10 +374,10 @@ describe('POST /v1/checkin/events/:eventId/lookups', () => {
     expect(await attempts()).toBe(2);
   });
 
-  it('Owner và Admin của BTC tra được không cần lời mời', async () => {
+  it('Owner của BTC và Thành viên manager của Sự kiện tra được không cần link soát vé', async () => {
     const phone = newPhone();
     const { tickets } = await issue(main, phone.typed, 1);
-    for (const caller of [org.owner, admin]) {
+    for (const caller of [org.owner, manager]) {
       expect(await lookupOk(main.event.id, caller, phone.typed)).toEqual({ tickets: [rowOf(tickets[0]!)] });
     }
   });
@@ -454,7 +453,7 @@ describe('giới hạn tốc độ tra tay (AD-31)', () => {
       INSERT INTO checkin_lookup_attempts (user_id, ip_hmac)
       SELECT uuidv7(), ${ipHmac} FROM generate_series(1, ${perIp - 2})`);
     await lookupOk(main.event.id, ctv2, phone.typed);
-    for (const caller of [org.owner, admin]) {
+    for (const caller of [org.owner, manager]) {
       const res = await lookup(main.event.id, caller, phone.typed);
       expect(res.status).toBe(429);
       const error = errorOf(res.body);
@@ -532,18 +531,18 @@ describe('POST /v1/checkin/events/:eventId/tickets/:ticketId/check-in', () => {
     expect(await checkInOk(main.event.id, ctv2, ticket.id)).toEqual({
       outcome: 'already',
       checkedInAt: toEventIso(row.checked_in_at!),
-      checkedBy: { kind: 'role', role: 'checker' },
+      checkedBy: { kind: 'role', role: 'member' },
     });
     expect(await checkInOk(main.event.id, ctv, ticket.id)).toEqual({ outcome: 'recent' });
     expect(await ticketRow(ticket.id)).toEqual(row);
   });
 
-  it('Owner và Admin check-in tay không cần lời mời; checked_in_by là người bấm', async () => {
+  it('Owner và Thành viên manager check-in tay không cần link soát vé; checked_in_by là người bấm', async () => {
     const { tickets } = await issue(main, newPhone().typed, 2);
     expect(await checkInOk(main.event.id, org.owner, tickets[0]!.id)).toEqual(okOf(tickets[0]!));
-    expect(await checkInOk(main.event.id, admin, tickets[1]!.id)).toEqual(okOf(tickets[1]!));
+    expect(await checkInOk(main.event.id, manager, tickets[1]!.id)).toEqual(okOf(tickets[1]!));
     expect((await ticketRow(tickets[0]!.id)).checked_in_by).toBe(org.owner.userId);
-    expect((await ticketRow(tickets[1]!.id)).checked_in_by).toBe(admin.userId);
+    expect((await ticketRow(tickets[1]!.id)).checked_in_by).toBe(manager.userId);
   });
 
   it('Vé không có → invalid BAD_SIGNATURE; Vé của Sự kiện khác → invalid OTHER_EVENT; không ghi gì', async () => {
@@ -574,23 +573,24 @@ describe('POST /v1/checkin/events/:eventId/tickets/:ticketId/check-in', () => {
 });
 
 describe('quyền: tra tay và check-in tay', () => {
-  it('CTV Sự kiện khác, người lạ, Owner BTC khác → 403 NOT_A_MEMBER; CTV bị thu hồi → 403 CHECKER_REVOKED; chưa đăng nhập → 401; không ghi gì, không đếm', async () => {
+  it('CTV Sự kiện khác, Thành viên manager của Sự kiện khác, người lạ, Owner BTC khác → 403 NOT_A_MEMBER; CTV bị thu hồi → 403 EVENT_ACCESS_REVOKED; Thành viên thiếu checkin.lookup → 403 FORBIDDEN_ROLE; chưa đăng nhập → 401; không ghi gì, không đếm', async () => {
     const other = await freeEvent();
     const ctvOther = await checkerOf(other);
     const stranger = await signUp(h);
     const orgB = await paidReadyOrg(h, { name: 'CLB Bóng Bàn' });
     const revoked = await checkerOf(main);
-    await h.db.orm.execute(
-      sql`UPDATE checkers SET status = 'revoked', revoked_at = now(), revoked_by = ${org.owner.userId}
-          WHERE event_id = ${main.event.id} AND user_id = ${revoked.userId}`,
-    );
+    await revokeEventMember(h, { eventId: main.event.id, userId: revoked.userId, revokedBy: org.owner.userId });
+    const managerOther = await signUpEventMember(h, other.event.id, MANAGER);
+    const viewer = await signUpEventMember(h, main.event.id, [Permission.ORDERS_VIEW, Permission.CHECKERS_MANAGE]);
     const phone = newPhone();
     const { tickets } = await issue(main, phone.typed, 1);
     const cases: [Caller, string][] = [
       [ctvOther, 'NOT_A_MEMBER'],
+      [managerOther, 'NOT_A_MEMBER'],
       [stranger, 'NOT_A_MEMBER'],
       [orgB.owner, 'NOT_A_MEMBER'],
-      [revoked, 'CHECKER_REVOKED'],
+      [revoked, 'EVENT_ACCESS_REVOKED'],
+      [viewer, 'FORBIDDEN_ROLE'],
     ];
     for (const [caller, code] of cases) {
       for (const res of [await lookup(main.event.id, caller, phone.typed), await checkIn(main.event.id, caller, tickets[0]!.id)]) {

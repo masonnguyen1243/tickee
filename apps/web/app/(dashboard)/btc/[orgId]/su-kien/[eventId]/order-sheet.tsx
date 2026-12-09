@@ -14,6 +14,7 @@ import {
 import Link from 'next/link';
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 
+import { useEventView } from '@/components/tickee/current-organization';
 import { StatusBadge } from '@/components/tickee/status-badge';
 import { StatusBanner } from '@/components/tickee/status-banner';
 import { Button } from '@/components/ui/button';
@@ -60,12 +61,14 @@ function SheetSection({ title, slot, children }: { title: string; slot: string; 
 
 /**
  * Năm phần của `Sheet`: khối Cần xử lý (khi Đơn còn mục `open`: dòng loại và link sang trang Cần xử lý, không thao tác
- * ở đây), Người mua, câu trả lời form, Vé, Số tiền và lịch sử. Không bao giờ có Mã QR vé.
+ * ở đây; link chỉ hiện với người có quyền Xử lý "Cần xử lý"), Người mua, câu trả lời form, Vé, Số tiền và lịch sử. Không bao giờ có Mã QR vé.
  */
 function OrderDetailView({ orgId, eventId, detail }: { orgId: string; eventId: string; detail: EventOrderDetail }) {
   const badge = orderStatusBadge(detail.status);
   const review = reviewItemLine(detail);
   const amount = orderAmountLines(detail);
+  // Xem Đơn thấy trạng thái Cần xử lý; lối sang trang "Cần xử lý" cần quyền xử lý (khối `review-handle`, Story 10.4).
+  const canHandleReview = useEventView(eventId)?.view.blocks['review-handle'] ?? false;
   return (
     <div className="flex flex-col gap-section text-label">
       {review ? (
@@ -75,12 +78,14 @@ function OrderDetailView({ orgId, eventId, detail }: { orgId: string; eventId: s
             title="Cần xử lý"
             description={review}
             action={
-              <Link
-                href={reviewQueuePath(orgId, eventId)}
-                className="text-label font-bold underline underline-offset-4"
-              >
-                {ORDER_REVIEW_LINK}
-              </Link>
+              canHandleReview ? (
+                <Link
+                  href={reviewQueuePath(orgId, eventId)}
+                  className="text-label font-bold underline underline-offset-4"
+                >
+                  {ORDER_REVIEW_LINK}
+                </Link>
+              ) : undefined
             }
           />
         </div>

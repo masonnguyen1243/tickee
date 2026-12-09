@@ -1,7 +1,7 @@
 import type { OrganizationMember } from '@tickee/contracts';
 
 /*
- * Cách gọi một thành viên BTC ở danh sách, hộp xác nhận và toast. Tài khoản đăng ký chỉ bằng số điện thoại không có email
+ * Cách gọi một thành viên BTC ở danh sách. Tài khoản đăng ký chỉ bằng số điện thoại không có email
  * (`email` rỗng): hiện tên và số điện thoại thay cho email.
  */
 
@@ -19,10 +19,4 @@ export function memberRowLines(member: Contactable): { primary: string; secondar
   if (member.email) return { primary: member.email, secondary: name || null };
   if (name) return { primary: name, secondary: member.phone };
   return { primary: member.phone ?? '', secondary: null };
-}
-
-/** Dòng trong danh sách chọn Admin nhận quyền: "Tên (liên hệ)" hoặc chỉ liên hệ khi chưa có tên. */
-export function memberOption(member: Contactable): string {
-  const name = member.name.trim();
-  return name ? `${name} (${memberContact(member)})` : memberContact(member);
 }

@@ -42,11 +42,10 @@ export const SCAN_INVALID_REASON_TEXT: Readonly<Record<ScanInvalidReason, string
   [ScanInvalidReason.EVENT_ENDED]: 'Sự kiện đã kết thúc',
 };
 
-/** Người quét trước theo vai, khi tài khoản không có tên. */
+/** Người quét trước theo vai, khi tài khoản không có tên: Owner của BTC, hoặc một Thành viên Sự kiện. */
 const CHECKER_ROLE_TEXT: Readonly<Record<ScanCheckerRole, string>> = {
   [ScanCheckerRole.OWNER]: 'Owner',
-  [ScanCheckerRole.ADMIN]: 'Admin',
-  [ScanCheckerRole.CHECKER]: 'CTV khác',
+  [ScanCheckerRole.MEMBER]: 'Thành viên khác',
 };
 
 /** "{người}" trong "bởi {người}": "bạn", tên, hoặc vai. Không bao giờ là email. */

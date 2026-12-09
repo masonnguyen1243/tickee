@@ -8,8 +8,8 @@ import { EventRefundsService } from './event-refunds.service.js';
 
 /**
  * Danh sách hoàn tiền của Sự kiện đã hủy (Story 7.2, FR-33, AD-28): danh sách theo Đơn (phân trang `cursor`) và CSV mỗi
- * khoản một dòng. Chỉ Owner và Admin (`orders.view`, như CSV tab Đơn); không phải thành viên (kể cả CTV) → `403
- * NOT_A_MEMBER` (guard). Sự kiện lạ → `404 EVENT_NOT_FOUND`; chưa hủy → `409 EVENT_NOT_CANCELLED`. Dữ liệu Người mua nên
+ * khoản một dòng. Chỉ Owner và Thành viên Sự kiện có `orders.view` (như CSV tab Đơn); thành viên thiếu quyền (kể cả người chỉ Soát vé) →
+ * `403 FORBIDDEN_ROLE`; người ngoài hoặc Sự kiện lạ → `403 NOT_A_MEMBER` (guard); chưa hủy → `409 EVENT_NOT_CANCELLED`. Dữ liệu Người mua nên
  * `no-store`. Tự cập nhật theo tín hiệu của stream Tổng quan (`…/overview/live`), không có stream riêng. "Đã hoàn tay"
  * phần 1 là route của `ordering` (`POST …/orders/:code/refund`), phần 2 là thao tác của mục Cần xử lý.
  */

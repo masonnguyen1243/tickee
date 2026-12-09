@@ -14,19 +14,36 @@ export type AuditAction =
   | 'organization.merchant_conflict'
   /** Quản trị duyệt tài khoản nhận tiền của BTC `conflict` → `ready` (actor: Quản trị; `changedFields: ['tingee_merchant_state']`). */
   | 'organization.merchant_accepted'
-  /** Owner mời một email làm Admin (đối tượng: lời mời; không ghi email). */
+  /** Mô hình cũ (đã gỡ ở Story 10.1), giữ để đọc nhật ký đã ghi: Owner mời một email vào BTC (đối tượng: lời mời; không ghi email). */
   | 'member.invited'
-  /** Lời mời còn treo bị thu hồi: Owner bấm "Thu hồi" hoặc mời lại cùng email. */
+  /** Mô hình cũ, giữ để đọc nhật ký đã ghi: lời mời vào BTC còn treo bị thu hồi (Owner bấm "Thu hồi" hoặc mời lại cùng email). */
   | 'member.invitation_revoked'
-  /** Người được mời nhận lời mời và thành Admin (đối tượng: tài khoản). */
+  /** Mô hình cũ, giữ để đọc nhật ký đã ghi: người được mời nhận lời mời và thành thành viên cấp BTC (đối tượng: tài khoản). */
   | 'member.joined'
-  /** Owner xóa một Admin khỏi BTC (đối tượng: tài khoản bị xóa). */
+  /** Mô hình cũ, giữ để đọc nhật ký đã ghi: Owner xóa một thành viên cấp BTC (đối tượng: tài khoản bị xóa). */
   | 'member.removed'
   /**
-   * Owner chuyển quyền Owner cho một Admin (Story 2.14): Owner cũ thành Admin, Admin được chọn thành Owner (đối tượng:
-   * tài khoản Owner mới; actor: Owner cũ).
+   * Quyền Owner của BTC chuyển sang tài khoản khác (Story 10.5-a): người được mời nhận lời mời chuyển quyền; Owner cũ
+   * không còn dòng nào ở BTC (đối tượng: tài khoản Owner mới; actor: chính Owner mới, người bấm "Nhận quyền Owner";
+   * `changedFields: ['role']`). Người mời (Owner cũ) nằm ở dòng `ownership_transfer.invited` của lời mời. Dòng cũ của
+   * Story 2.14 (chuyển cho một thành viên cấp BTC của mô hình cũ; actor: Owner cũ) cũng mang action này.
    */
   | 'member.ownership_transferred'
+  /**
+   * Owner mời một email nhận quyền Owner của BTC (Story 10.5-a; đối tượng: `{ type: 'ownership_transfer', id }`). Không
+   * ghi email (kể cả dạng đã che), token hay hash: email nằm ở dòng lời mời.
+   */
+  | 'ownership_transfer.invited'
+  /**
+   * Lời mời chuyển quyền Owner đang chờ bị thu hồi (Story 10.5-a; đối tượng: `{ type: 'ownership_transfer', id }`): Owner
+   * bấm "Hủy", hoặc mời lại (cùng transaction với `ownership_transfer.invited` của lời mời mới).
+   */
+  | 'ownership_transfer.cancelled'
+  /**
+   * Owner bấm "Gửi lại" cho lời mời chuyển quyền Owner đang chờ mà email chưa gửi được (Story 10.5-c; đối tượng:
+   * `{ type: 'ownership_transfer', id }`): xếp lại job gửi email, lời mời không đổi.
+   */
+  | 'ownership_transfer.email_resent'
   /** CLI cấp cờ Quản trị Tingee (actor: tài khoản `--by`; đối tượng: tài khoản được cấp; không thuộc BTC nào). */
   | 'platform_admin.granted'
   /** CLI thu cờ Quản trị Tingee (actor: tài khoản `--by`; đối tượng: tài khoản bị thu). */
@@ -101,23 +118,23 @@ export type AuditAction =
    * mặc định khiến tài khoản liên kết sớm nhất còn lại thành mặc định, hoặc đổi key Tingee (tài khoản đã chọn).
    */
   | 'payout_account.default_changed'
-  /** Owner/Admin tạo Sự kiện nháp (Story 2.7). */
+  /** Owner tạo Sự kiện nháp (Story 2.7). */
   | 'event.created'
-  /** Owner/Admin sửa Sự kiện (`changedFields`: tên trường trong `EVENT_DRAFT_FIELDS` đã đổi, hoặc
+  /** Owner/Thành viên Sự kiện có quyền sửa Sự kiện (`changedFields`: tên trường trong `EVENT_DRAFT_FIELDS` đã đổi, hoặc
    * `['maxTicketsPerOrder']` khi đổi giới hạn Vé/Đơn; không ghi giá trị). */
   | 'event.updated'
   /** Owner đặt hoặc bỏ tài khoản nhận tiền riêng của Sự kiện (`changedFields: ['payout_account_id']`, không ghi giá trị). */
   | 'event.payout_account_changed'
-  /** Owner/Admin mở bán Sự kiện (Story 2.10): `draft` → `published` sau khi đủ điều kiện mở bán. */
+  /** Owner/Thành viên Sự kiện có quyền mở bán Sự kiện (Story 2.10): `draft` → `published` sau khi đủ điều kiện mở bán. */
   | 'event.published'
-  /** Owner/Admin ẩn Sự kiện (Story 2.12): `published` → `hidden`; link vẫn mở được nhưng không nhận Đơn mới. */
+  /** Owner/Thành viên Sự kiện có quyền ẩn Sự kiện (Story 2.12): `published` → `hidden`; link vẫn mở được nhưng không nhận Đơn mới. */
   | 'event.hidden'
-  /** Owner/Admin hiện lại Sự kiện đã ẩn (Story 2.12): `hidden` → `published`. */
+  /** Owner/Thành viên Sự kiện có quyền hiện lại Sự kiện đã ẩn (Story 2.12): `hidden` → `published`. */
   | 'event.unhidden'
-  /** Owner/Admin bấm "Kết thúc" (Story 2.12): `ended_manually_at` = `effective_end_at` = lúc bấm; status giữ nguyên. */
+  /** Owner/Thành viên Sự kiện có quyền bấm "Kết thúc" (Story 2.12): `ended_manually_at` = `effective_end_at` = lúc bấm; status giữ nguyên. */
   | 'event.ended'
   /**
-   * Owner/Admin hủy Sự kiện (Story 7.1, `flows.cancelEvent`): `published`/`hidden` → `cancelled`, cùng transaction với hủy
+   * Owner/Thành viên Sự kiện có quyền hủy Sự kiện (Story 7.1, `flows.cancelEvent`): `published`/`hidden` → `cancelled`, cùng transaction với hủy
    * Đơn và Vé. Người và lúc hủy chỉ lưu ở dòng này (không có cột `cancelled_by`/`cancelled_at`).
    */
   | 'event.cancelled'
@@ -142,22 +159,22 @@ export type AuditAction =
    * `closed_by`). Không ghi lý do, mô tả hay người báo cáo.
    */
   | 'event_report.closed'
-  /** Owner/Admin thêm Hạng vé (kèm dòng tồn kho) cho Sự kiện (Story 2.8). */
+  /** Owner/Thành viên Sự kiện có quyền thêm Hạng vé (kèm dòng tồn kho) cho Sự kiện (Story 2.8). */
   | 'ticket_type.created'
-  /** Owner/Admin sửa Hạng vé (`changedFields`: tên trường trong `TICKET_TYPE_FIELDS` đã đổi, không ghi giá trị). */
+  /** Owner/Thành viên Sự kiện có quyền sửa Hạng vé (`changedFields`: tên trường trong `TICKET_TYPE_FIELDS` đã đổi, không ghi giá trị). */
   | 'ticket_type.updated'
-  /** Owner/Admin xóa Hạng vé chưa bán và chưa giữ chỗ (kèm dòng tồn kho). */
+  /** Owner/Thành viên Sự kiện có quyền xóa Hạng vé chưa bán và chưa giữ chỗ (kèm dòng tồn kho). */
   | 'ticket_type.deleted'
-  /** Owner/Admin thêm câu hỏi riêng vào form mua của Sự kiện (Story 2.9; đối tượng: câu hỏi; không ghi nhãn). */
+  /** Owner/Thành viên Sự kiện có quyền thêm câu hỏi riêng vào form mua của Sự kiện (Story 2.9; đối tượng: câu hỏi; không ghi nhãn). */
   | 'event_form.question_added'
   /**
-   * Owner/Admin sửa câu hỏi riêng (`changedFields`: tên trường trong `FORM_QUESTION_FIELDS` đã đổi — `label`, `kind`,
+   * Owner/Thành viên Sự kiện có quyền sửa câu hỏi riêng (`changedFields`: tên trường trong `FORM_QUESTION_FIELDS` đã đổi — `label`, `kind`,
    * `required`, `options`; không ghi nhãn hay phương án).
    */
   | 'event_form.question_updated'
-  /** Owner/Admin xóa câu hỏi riêng (Đơn đã đặt vẫn giữ câu trả lời đã chụp). */
+  /** Owner/Thành viên Sự kiện có quyền xóa câu hỏi riêng (Đơn đã đặt vẫn giữ câu trả lời đã chụp). */
   | 'event_form.question_removed'
-  /** Owner/Admin đổi thứ tự câu hỏi riêng (đối tượng: Sự kiện). */
+  /** Owner/Thành viên Sự kiện có quyền đổi thứ tự câu hỏi riêng (đối tượng: Sự kiện). */
   | 'event_form.reordered'
   /**
    * Đơn chuyển `paid` và Vé được phát (`ordering.markPaid`, Story 3.3; đối tượng: Đơn). Một dòng cho mỗi lần chuyển
@@ -209,54 +226,90 @@ export type AuditAction =
    */
   | 'ticket.share_link_regenerated'
   /**
-   * Owner/Admin "Tạo link mới" mời CTV của Sự kiện (Story 5.1, AD-30; đối tượng: `{ type: 'checker_invite', id }`).
+   * Owner/Thành viên Sự kiện có quyền "Tạo link mới" mời CTV của Sự kiện (Story 5.1, AD-30; đối tượng: `{ type: 'checker_invite', id }`).
    * Không ghi token hay hash.
    */
   | 'checker_invite.created'
   /**
-   * Link mời CTV bị thu hồi vì Owner/Admin tạo link mới cho cùng Sự kiện (Story 5.1; cùng transaction với
+   * Link mời CTV bị thu hồi vì Owner/Thành viên Sự kiện có quyền tạo link mới cho cùng Sự kiện (Story 5.1; cùng transaction với
    * `checker_invite.created`; đối tượng: link cũ). CTV đã nhận lời mời vẫn giữ quyền.
    */
   | 'checker_invite.revoked'
   /**
-   * Tài khoản nhận lời mời CTV lần đầu (Story 5.2, `flows.acceptCheckerInvite`; actor: chính tài khoản đó; đối tượng:
-   * `{ type: 'checker', id }`; `organizationId`: BTC sở hữu Sự kiện). Nhận lại khi đã là CTV `active` không ghi. Không
-   * ghi token hay hash.
+   * Tài khoản vào một Sự kiện làm Thành viên Sự kiện (Story 10.1; nhận link soát vé lần đầu, `flows.acceptCheckerInvite`,
+   * hoặc nhận lời mời email, `flows.acceptEventInvitation`, Story 10.2;
+   * actor: chính tài khoản đó; đối tượng: `{ type: 'event_member', id }`; `organizationId`: BTC sở hữu Sự kiện). Nhận lại
+   * khi đã là thành viên `active` không ghi. Không ghi token hay hash.
    */
-  | 'checker.joined'
+  | 'event_member.joined'
   /**
-   * Owner/Admin "Thu hồi" một CTV `active` của Sự kiện (Story 5.6, FR-26; đối tượng: `{ type: 'checker', id }`;
+   * "Thu hồi" một Thành viên Sự kiện `active` (Story 5.6, 10.1; đối tượng: `{ type: 'event_member', id }`;
    * `changedFields: ['status']`). Thu hồi lặp (dòng đã `revoked`) không ghi.
    */
-  | 'checker.revoked'
+  | 'event_member.revoked'
   /**
-   * Owner/Admin "Khôi phục" một CTV đã bị thu hồi khi Sự kiện chưa kết thúc (Story 5.6; đối tượng: `{ type: 'checker',
-   * id }`; `changedFields: ['status']`). Người và lúc thu hồi trước đó chỉ còn ở dòng `checker.revoked`.
+   * Thành viên Sự kiện tự "Rời Sự kiện" (Story 10.5; actor: chính họ; đối tượng: `{ type: 'event_member', id }`;
+   * `changedFields: ['status']`). Dòng thành `revoked` như khi bị thu hồi, nhưng lần rời ghi action này thay cho
+   * `event_member.revoked`. Rời lặp (dòng đã `revoked`) không ghi.
    */
+  | 'event_member.left'
+  /**
+   * "Khôi phục" một Thành viên Sự kiện đã bị thu hồi khi Sự kiện chưa kết thúc (Story 5.6, 10.1; đối tượng: `{ type:
+   * 'event_member', id }`; `changedFields: ['status']`). Người và lúc thu hồi trước đó chỉ còn ở dòng
+   * `event_member.revoked`.
+   */
+  | 'event_member.restored'
+  /**
+   * Owner mời một email vào Sự kiện (Story 10.2; đối tượng: `{ type: 'event_invitation', id }`; `changedFields:
+   * ['permissions']`). Không ghi email (kể cả dạng đã che), token hay hash: email nằm ở dòng lời mời.
+   */
+  | 'event_member.invited'
+  /**
+   * Tập quyền của một Thành viên Sự kiện `active` đổi (Story 10.2; đối tượng: `{ type: 'event_member', id }`;
+   * `changedFields: ['permissions']`): Owner "Sửa quyền" (actor: Owner), hoặc người đó nhận một lời mời khi đã là thành
+   * viên nên tập quyền thành hợp của hai tập (actor: chính họ). Tập quyền không đổi thì không ghi.
+   */
+  | 'event_member.permissions_changed'
+  /**
+   * Lời mời Sự kiện đang chờ bị thu hồi (Story 10.2; đối tượng: `{ type: 'event_invitation', id }`): Owner bấm "Thu hồi
+   * lời mời", hoặc mời lại cùng email (cùng transaction với `event_member.invited` của lời mời mới).
+   */
+  | 'event_invitation.revoked'
+  /**
+   * Owner bấm "Gửi lại" cho lời mời Sự kiện đang chờ mà email chưa gửi được (Story 10.5-c; đối tượng:
+   * `{ type: 'event_invitation', id }`): xếp lại job gửi email, lời mời không đổi.
+   */
+  | 'event_invitation.email_resent'
+  /**
+   * Tên cũ của ba action trên (Story 5.2, 5.6; đối tượng `{ type: 'checker', id }`, cùng id với dòng `event_members` chép
+   * sang ở migration 0056). KHÔNG còn code nào ghi; giữ trong union vì dòng cũ trong `audit_events` còn mang giá trị này.
+   */
+  | 'checker.joined'
+  | 'checker.revoked'
   | 'checker.restored'
   /**
-   * Owner/Admin xuất CSV danh sách Đơn của Sự kiện (Story 6.3, FR-31; đối tượng: `{ type: 'event', id }`), một dòng mỗi
+   * Owner/Thành viên Sự kiện có quyền xuất CSV danh sách Đơn của Sự kiện (Story 6.3, FR-31; đối tượng: `{ type: 'event', id }`), một dòng mỗi
    * lần xuất, trong transaction riêng, trước byte đầu tiên của file. `changedFields` ghi bộ lọc: `status:<chip>`
    * (`EventOrderFilter`) và `q:<code|email|phone>` (loại giá trị tìm); không bao giờ ghi giá trị tìm.
    */
   | 'event_orders.exported'
   /**
-   * Owner/Admin xuất CSV danh sách hoàn tiền của Sự kiện đã hủy (Story 7.2, FR-33; đối tượng: `{ type: 'event', id }`),
+   * Owner/Thành viên Sự kiện có quyền xuất CSV danh sách hoàn tiền của Sự kiện đã hủy (Story 7.2, FR-33; đối tượng: `{ type: 'event', id }`),
    * một dòng mỗi lần xuất, trong transaction riêng, trước byte đầu tiên của file. Không có bộ lọc, không ghi giá trị.
    */
   | 'event_refunds.exported'
   /**
-   * Owner/Admin kết nối Google Sheets cho Sự kiện (Story 6.4, FR-32; actor: người cấp OAuth; đối tượng: `{ type: 'event',
+   * Owner/Thành viên Sự kiện có quyền kết nối Google Sheets cho Sự kiện (Story 6.4, FR-32; actor: người cấp OAuth; đối tượng: `{ type: 'event',
    * id }`), cùng transaction tạo kết nối và enqueue lần đẩy đầu, ở callback OAuth. Không ghi token, `code` hay `state`.
    */
   | 'sheet_connection.created'
   /**
-   * Owner/Admin ngắt kết nối Google Sheets của Sự kiện (Story 6.4; đối tượng: `{ type: 'event', id }`): xóa kết nối cùng
+   * Owner/Thành viên Sự kiện có quyền ngắt kết nối Google Sheets của Sự kiện (Story 6.4; đối tượng: `{ type: 'event', id }`): xóa kết nối cùng
    * refresh token, dừng đồng bộ; Sheet giữ nguyên trong Drive. Không gọi Google.
    */
   | 'sheet_connection.deleted'
   /**
-   * Owner/Admin "Kết nối lại" Google Sheets cho kết nối `auth_revoked` của Sự kiện (Story 6.6; actor: người kết nối lại,
+   * Owner/Thành viên Sự kiện có quyền "Kết nối lại" Google Sheets cho kết nối `auth_revoked` của Sự kiện (Story 6.6; actor: người kết nối lại,
    * nay là người cấp OAuth; đối tượng: `{ type: 'event', id }`), cùng transaction thay refresh token và xóa mốc mất quyền,
    * ở callback OAuth. `changedFields`: `granted_by_user_id`, `refresh_token`, `status`, thêm `spreadsheet_id` khi phải tạo
    * Sheet mới (lần đẩy đầu chạy lại). Không ghi token, `code` hay `state`.

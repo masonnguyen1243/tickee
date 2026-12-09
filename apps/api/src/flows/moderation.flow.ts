@@ -9,7 +9,7 @@ import {
   type EventLock,
 } from '../modules/event/index.js';
 import { clearOrganizationLock, setOrganizationLock, type OrganizationLock } from '../modules/organizer/index.js';
-import type { PlatformAdminContext } from '../platform/access/index.js';
+import { everyEvent, type PlatformAdminContext } from '../platform/access/index.js';
 import { audit } from '../platform/audit/index.js';
 import type { Database, Tx } from '../platform/db/index.js';
 import { realtime } from '../platform/realtime/index.js';
@@ -107,7 +107,7 @@ async function moderateOrganization(
         changedFields: LOCK_COLUMNS,
       });
       await realtime.notifyOrganization(tx, RealtimeTopic.ORG_STATUS_CHANGED, id);
-      for (const event of await saleEventsOfOrganization(tx, { organizationId: id })) {
+      for (const event of await saleEventsOfOrganization(tx, { organizationId: id }, everyEvent)) {
         await enqueuePublicPageRevalidation(boss, tx, event.slug);
       }
     }

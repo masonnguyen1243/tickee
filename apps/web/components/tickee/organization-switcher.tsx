@@ -1,11 +1,14 @@
 'use client';
 
 import {
+  EVENT_PERMISSION_BUNDLE_LABELS,
+  eventPermissionBundleOf,
   organizationDashboardPath,
+  type EventMembership,
   type Membership,
-  type Organization,
+  type MembershipList,
 } from '@tickee/contracts';
-import { Check, ChevronsUpDown } from 'lucide-react';
+import { CalendarDays, Check, ChevronsUpDown } from 'lucide-react';
 import Link from 'next/link';
 
 import {
@@ -13,16 +16,18 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { organizationInitial, roleLabel } from '@/lib/organizer/nav';
+import { assignedEventPath, viewerLabel, type OrganizationAccess } from '@/lib/organizer/viewer';
 import { cn } from '@/lib/utils';
 
-export type MembershipsState = { data: readonly Membership[] | undefined; isError: boolean };
+export type MembershipsState = { data: MembershipList | undefined; isError: boolean };
 
 type OrganizationSwitcherProps = {
-  /** BTC đang mở (`GET /v1/orgs/:orgId`): tên và vai ở nút lấy từ đây, không từ memberships. */
-  organization: Organization;
+  /** BTC đang mở và người xem ở đó: tên và nhãn ở nút lấy từ đây, không từ memberships. */
+  organization: OrganizationAccess;
   memberships: MembershipsState;
   /**
    * `sidebar` — trên nền stage; `md`–`lg` chỉ còn avatar, từ `lg` đủ avatar + tên + vai + chevron.
@@ -48,21 +53,35 @@ export function OrganizationAvatar({ name, className }: { name: string; classNam
   );
 }
 
-/** Danh sách memberships, BTC hiện tại luôn có mặt (memberships có thể cũ hơn) và lấy tên/vai từ `organization`. */
-function switcherItems(organization: Organization, memberships: readonly Membership[] | undefined): Membership[] {
-  const current: Membership = { organizationId: organization.id, name: organization.name, role: organization.role };
-  const list = memberships ?? [];
-  const hasCurrent = list.some((m) => m.organizationId === organization.id);
-  return hasCurrent ? list.map((m) => (m.organizationId === organization.id ? current : m)) : [current, ...list];
-}
+const sameId = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
 /**
- * BTC switcher: liệt kê BTC của tài khoản (tên + vai), đánh dấu BTC hiện tại. Chọn một BTC → `/btc/{id}` (danh sách
- * Sự kiện của BTC đó). BTC chỉ được tạo cùng lúc đăng ký tài khoản nên không có mục tạo BTC.
+ * Các BTC tài khoản là Owner. BTC đang mở với vai Owner luôn có mặt (memberships có thể cũ hơn) và lấy tên từ
+ * `organization`; BTC đang mở ở chế độ thành viên không nằm trong nhóm này (không có dashboard BTC cho thành viên).
+ */
+function ownedItems(organization: OrganizationAccess, memberships: readonly Membership[] | undefined): Membership[] {
+  const list = memberships ?? [];
+  if (organization.viewer !== 'owner') return [...list];
+  const current: Membership = { organizationId: organization.id, name: organization.name, role: 'owner' };
+  const hasCurrent = list.some((m) => sameId(m.organizationId, organization.id));
+  return hasCurrent ? list.map((m) => (sameId(m.organizationId, organization.id) ? current : m)) : [current, ...list];
+}
+
+/** Dòng phụ của một Sự kiện được giao: tên BTC và bộ quyền ("Quản lý Sự kiện", "Soát vé", "Tùy chọn"). */
+const assignedEventMeta = (event: EventMembership): string =>
+  `${event.organizationName} · ${EVENT_PERMISSION_BUNDLE_LABELS[eventPermissionBundleOf(event.permissions)]}`;
+
+/**
+ * BTC switcher (UX-DR34): nhóm "BTC của bạn" liệt kê các BTC tài khoản là Owner (`memberships.organizations`; tên + vai),
+ * đánh dấu BTC hiện tại; chọn một BTC → `/btc/{id}` (danh sách Sự kiện của BTC đó). Nhóm "Sự kiện được giao" (Story 10.4)
+ * liệt kê từng Sự kiện tài khoản là Thành viên Sự kiện (`memberships.events`); chọn thì vào thẳng Sự kiện đó (tab đầu
+ * tiên có quyền, hoặc Màn quét khi chỉ Soát vé), không vào dashboard của BTC sở hữu. BTC chỉ được tạo cùng lúc đăng ký
+ * tài khoản nên không có mục tạo BTC.
  */
 export function OrganizationSwitcher({ organization, memberships, variant, onNavigate }: OrganizationSwitcherProps) {
-  const role = roleLabel(organization.role);
-  const items = switcherItems(organization, memberships.data);
+  const role = viewerLabel(organization.viewer);
+  const owned = ownedItems(organization, memberships.data?.organizations);
+  const assigned = memberships.data?.events ?? organization.events;
   const onStage = variant === 'sidebar';
 
   return (
@@ -94,10 +113,10 @@ export function OrganizationSwitcher({ organization, memberships, variant, onNav
           />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-72">
-        <DropdownMenuLabel>BTC của bạn</DropdownMenuLabel>
-        {items.map((m) => {
-          const current = m.organizationId === organization.id;
+      <DropdownMenuContent align="start" className="w-72 max-w-[calc(100vw-2rem)]">
+        {owned.length > 0 || memberships.data === undefined ? <DropdownMenuLabel>BTC của bạn</DropdownMenuLabel> : null}
+        {owned.map((m) => {
+          const current = organization.viewer === 'owner' && sameId(m.organizationId, organization.id);
           return (
             <DropdownMenuItem key={m.organizationId} asChild onSelect={onNavigate}>
               <Link
@@ -124,6 +143,28 @@ export function OrganizationSwitcher({ organization, memberships, variant, onNav
           <DropdownMenuItem disabled className="text-meta text-muted-foreground">
             {memberships.isError ? 'Chưa tải được danh sách BTC.' : 'Đang tải danh sách BTC…'}
           </DropdownMenuItem>
+        ) : null}
+        {assigned.length > 0 ? (
+          <>
+            {owned.length > 0 || memberships.data === undefined ? <DropdownMenuSeparator /> : null}
+            <DropdownMenuLabel>Sự kiện được giao</DropdownMenuLabel>
+            {assigned.map((event) => (
+              <DropdownMenuItem key={event.eventId} asChild onSelect={onNavigate}>
+                <Link href={assignedEventPath(event)} data-slot="assigned-event-item" className="py-1.5">
+                  <span
+                    aria-hidden="true"
+                    className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground"
+                  >
+                    <CalendarDays className="size-4" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate">{event.eventName}</span>
+                    <span className="block truncate text-meta text-muted-foreground">{assignedEventMeta(event)}</span>
+                  </span>
+                </Link>
+              </DropdownMenuItem>
+            ))}
+          </>
         ) : null}
       </DropdownMenuContent>
     </DropdownMenu>

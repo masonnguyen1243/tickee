@@ -6,7 +6,6 @@ import {
   PayoutAccountOptions,
   PayoutAccountOverview,
   REAUTH_HEADER,
-  Role,
   StatusNoticeList,
   TingeeKeyPreview,
 } from '@tickee/contracts';
@@ -35,7 +34,8 @@ import {
   type Harness,
 } from '../identity/harness.js';
 import { fakeAccount, startTingeeFake, type FakeAccount, type TingeeFake } from '../tingee-fake/server.js';
-import { createOrg } from './org-fixtures.js';
+import { addEventMember } from '../support/event-members.js';
+import { createDraftEvent, createOrg } from './org-fixtures.js';
 
 /*
  * Story 2.6: BTC kết nối API key Tingee của mình, thêm một hay nhiều tài khoản nhận tiền, đặt mặc định và hủy liên
@@ -71,7 +71,8 @@ const IPN_PREFIX = 'http://api.tickee.test/v1/payments/tingee/ipn/';
 let fake: TingeeFake;
 let h: Harness;
 let owner: Awaited<ReturnType<typeof signUp>>;
-let admin: Awaited<ReturnType<typeof signUp>>;
+/** Người không phải Owner: thành Thành viên Sự kiện (manager) của BTC hiện tại khi test gọi `joinAsMember()`. */
+let member: Awaited<ReturnType<typeof signUp>>;
 let orgId: string;
 /** Danh sách của MAIN ở test hiện tại: MB (chọn được), VietinBank (mờ), BIDV `inactive` (không hiện). */
 let mb: FakeAccount;
@@ -128,7 +129,7 @@ beforeAll(async () => {
     { overrides: [{ provide: TINGEE_CLIENT, useValue: client }, NO_MERCHANT_PROVISIONING] },
   );
   owner = await signUp(h);
-  admin = await signUp(h);
+  member = await signUp(h);
 });
 beforeEach(async () => {
   resetFake();
@@ -140,10 +141,12 @@ beforeEach(async () => {
   fake.merchant(OTHER.clientId).accounts = [trackedAccount({ bankName: 'Vietcombank', bankBin: '970436' })];
   orgId = (await createOrg(h, owner, { name: 'CLB Cờ Vua' }))
     .id as string;
-  await h.db.orm.execute(
-    sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,
-  );
 });
+
+/** Thêm `member` làm Thành viên Sự kiện (bộ `manager`) của một Sự kiện nháp mới trong BTC hiện tại. */
+async function joinAsMember(): Promise<void> {
+  await addEventMember(h, { eventId: await createDraftEvent(h, orgId, owner), userId: member.userId });
+}
 afterAll(async () => {
   await h.close();
   await fake.close();
@@ -276,7 +279,7 @@ async function warningJobs(org = orgId) {
 }
 
 describe('chưa kết nối Tingee', () => {
-  it('overview rỗng, chưa có URL IPN; Owner và Admin cùng thấy PAYOUT_ACCOUNT_NOT_LINKED (danger, không đóng được)', async () => {
+  it('overview rỗng, chưa có URL IPN; Owner và Thành viên Sự kiện có quyền dashboard thấy PAYOUT_ACCOUNT_NOT_LINKED (danger, không đóng được; Story 10.5)', async () => {
     expect(await overview()).toEqual({
       // Đợt 2: BTC có số điện thoại nhưng (ở suite này) chưa mở được merchant con.
       merchant: 'pending',
@@ -289,9 +292,16 @@ describe('chưa kết nối Tingee', () => {
       // Story 4.2: dịch vụ thanh toán của BTC mới chưa bao giờ bị ngắt.
       paymentService: { status: 'active', reason: null, since: null, checkedAt: null },
     });
-    const res = await h.http.get(`/v1/orgs/${orgId}/notices`).set('cookie', admin.cookie).expect(200);
+    const res = await h.http.get(`/v1/orgs/${orgId}/notices`).set('cookie', owner.cookie).expect(200);
     const notice = StatusNoticeList.parse(res.body).find((n) => n.code === 'PAYOUT_ACCOUNT_NOT_LINKED');
-    expect(notice).toMatchObject({ severity: 'danger', blocking: true, dismissible: false, audience: ['owner', 'admin'] });
+    expect(notice).toMatchObject({
+      severity: 'danger',
+      blocking: true,
+      dismissible: false,
+      permissions: ['payout_account.manage'],
+    });
+    await joinAsMember();
+    expect(await noticeCodes(member.cookie)).toEqual(['PAYOUT_ACCOUNT_NOT_LINKED']);
     expect(await noticeCodes(owner.cookie)).toContain('PAYOUT_ACCOUNT_NOT_LINKED');
   });
 
@@ -479,7 +489,6 @@ describe('chọn tài khoản nhận tiền', () => {
     expect(view.canReplaceKey).toBe(false);
     expect(view.ipnUrl).toBe(`${IPN_PREFIX}${await ipnKey()}`);
     expect(await noticeCodes(owner.cookie)).not.toContain('PAYOUT_ACCOUNT_NOT_LINKED');
-    expect(await noticeCodes(admin.cookie)).not.toContain('PAYOUT_ACCOUNT_NOT_LINKED');
 
     const [row] = await accountRows();
     expect(row).toMatchObject({
@@ -718,7 +727,7 @@ describe('nhiều tài khoản: thêm, hủy liên kết, đặt mặc định',
     ]);
   });
 
-  it('hủy cả hai → accounts [], NOT_LINKED hiện lại cho Owner và Admin, audit có hai dòng payout_account.unlinked', async () => {
+  it('hủy cả hai → accounts [], NOT_LINKED hiện lại cho Owner và Thành viên Sự kiện, audit có hai dòng payout_account.unlinked', async () => {
     const added = await link(acb);
     expectOk(await unlink(mbLinked.id));
     const view = PayoutAccountOverview.parse(expectOk(await unlink(added.id)));
@@ -726,7 +735,8 @@ describe('nhiều tài khoản: thêm, hủy liên kết, đặt mặc định',
     expect(view.credential).not.toBeNull();
     expect(view.ipnUrl).toBe(`${IPN_PREFIX}${await ipnKey()}`);
     expect(await noticeCodes(owner.cookie)).toContain('PAYOUT_ACCOUNT_NOT_LINKED');
-    expect(await noticeCodes(admin.cookie)).toContain('PAYOUT_ACCOUNT_NOT_LINKED');
+    await joinAsMember();
+    expect(await noticeCodes(member.cookie)).toContain('PAYOUT_ACCOUNT_NOT_LINKED');
     expect((await audits()).filter((a) => a.action === 'payout_account.unlinked')).toHaveLength(2);
     expect(await accountRows()).toHaveLength(2);
     await expectOneDefault();
@@ -1252,7 +1262,7 @@ describe('đổi key Tingee (Story 2.13-b)', () => {
         'payout_account.linked',
         'payout_account.default_changed',
       ]);
-      expect(await noticeCodes(admin.cookie)).not.toContain('PAYOUT_ACCOUNT_NOT_LINKED');
+      expect(await noticeCodes(owner.cookie)).not.toContain('PAYOUT_ACCOUNT_NOT_LINKED');
     });
 
     it('key mới của cùng merchant (thay key, cùng VA): MB cũ gỡ mềm, MB dòng mới gắn credential mới', async () => {
@@ -1511,35 +1521,36 @@ describe('ràng buộc DB', () => {
 });
 
 describe('quyền', () => {
-  it('Admin gọi mọi route (kể cả đổi key Tingee) → 403 FORBIDDEN_ROLE, không gọi Tingee', async () => {
-    expectError(await tracked(h.http.get(base()).set('cookie', admin.cookie)), 403, 'FORBIDDEN_ROLE');
-    expectError(await connect(MAIN, admin.cookie), 403, 'FORBIDDEN_ROLE');
-    expectError(await options(admin.cookie), 403, 'FORBIDDEN_ROLE');
-    expectError(await select(String(mb.vaAccountNumber), admin.cookie), 403, 'FORBIDDEN_ROLE');
+  it('Thành viên Sự kiện (manager) gọi mọi route (kể cả đổi key Tingee) → 403 FORBIDDEN_ROLE, không gọi Tingee', async () => {
+    await joinAsMember();
+    expectError(await tracked(h.http.get(base()).set('cookie', member.cookie)), 403, 'FORBIDDEN_ROLE');
+    expectError(await connect(MAIN, member.cookie), 403, 'FORBIDDEN_ROLE');
+    expectError(await options(member.cookie), 403, 'FORBIDDEN_ROLE');
+    expectError(await select(String(mb.vaAccountNumber), member.cookie), 403, 'FORBIDDEN_ROLE');
     expect(fake.requests).toHaveLength(0);
     // Hủy liên kết và đặt mặc định trên tài khoản có thật.
     expectOk(await connect(MAIN));
     const account = PayoutAccount.parse(expectOk(await select(String(mb.vaAccountNumber))));
     resetFake();
-    expectError(await unlink(account.id, { cookie: admin.cookie }), 403, 'FORBIDDEN_ROLE');
-    expectError(await setDefault(account.id, { cookie: admin.cookie }), 403, 'FORBIDDEN_ROLE');
-    // Kiểm quyền trước xác nhận lại: Admin có lần xác nhận hợp lệ của chính mình vẫn FORBIDDEN_ROLE, và lần xác nhận đó
+    expectError(await unlink(account.id, { cookie: member.cookie }), 403, 'FORBIDDEN_ROLE');
+    expectError(await setDefault(account.id, { cookie: member.cookie }), 403, 'FORBIDDEN_ROLE');
+    // Kiểm quyền trước xác nhận lại: Thành viên có lần xác nhận hợp lệ của chính mình vẫn FORBIDDEN_ROLE, và lần xác nhận đó
     // không bị tiêu.
-    const adminToken = await reauthToken(h, admin);
-    expectError(await unlink(account.id, { cookie: admin.cookie, token: adminToken }), 403, 'FORBIDDEN_ROLE');
-    expectError(await setDefault(account.id, { cookie: admin.cookie, token: adminToken }), 403, 'FORBIDDEN_ROLE');
+    const memberToken = await reauthToken(h, member);
+    expectError(await unlink(account.id, { cookie: member.cookie, token: memberToken }), 403, 'FORBIDDEN_ROLE');
+    expectError(await setDefault(account.id, { cookie: member.cookie, token: memberToken }), 403, 'FORBIDDEN_ROLE');
     // Đổi key Tingee (2.13-b): ba bước, có hay không có lần xác nhận.
-    for (const token of [adminToken, null]) {
+    for (const token of [memberToken, null]) {
       const replacement = (step: string, body: object = {}) =>
         withReauth(() => h.http.post(`${base()}/credential/replacement${step}`).send(body), {
-          cookie: admin.cookie,
+          cookie: member.cookie,
           token,
         });
       expectError(await replacement('/begin'), 403, 'FORBIDDEN_ROLE');
       expectError(await replacement('/preview', OTHER), 403, 'FORBIDDEN_ROLE');
       expectError(await replacement('', { ...OTHER, vaAccountNumber: '9600000000' }), 403, 'FORBIDDEN_ROLE');
     }
-    expect(await grantUsed(adminToken)).toBe(false);
+    expect(await grantUsed(memberToken)).toBe(false);
     expect(fake.requests).toHaveLength(0);
     expect((await overview()).accounts).toEqual([account]);
   });

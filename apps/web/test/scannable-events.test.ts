@@ -1,7 +1,13 @@
-import type { EventStatus, EventSummary } from '@tickee/contracts';
+import {
+  EVENT_PERMISSION_PRESETS,
+  type EventMembership,
+  type EventPermission,
+  type EventStatus,
+  type EventSummary,
+} from '@tickee/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { scannableEvents } from '@/app/(dashboard)/btc/[orgId]/quet-ve/scannable-events';
+import { scannableAssignedEvents, scannableEvents } from '@/app/(dashboard)/btc/[orgId]/quet-ve/scannable-events';
 
 /*
  * Sự kiện của tab "Quét vé" (Story 5.3): chỉ `published`/`hidden` chưa kết thúc; giờ bắt đầu gần bây giờ nhất trước
@@ -61,5 +67,42 @@ describe('scannableEvents', () => {
     const events = [event('B', { startsAt: iso(NOW + 2 * HOUR) }), event('A', { startsAt: iso(NOW + HOUR) })];
     scannableEvents(events, NOW);
     expect(names(events)).toEqual(['B', 'A']);
+  });
+});
+
+describe('scannableAssignedEvents (Story 10.4)', () => {
+  const ORG = '019a3b2c-0e00-7abc-8def-0000000000ff';
+  let n = 0;
+  const assigned = (
+    name: string,
+    overrides: Partial<EventMembership> = {},
+    permissions: EventPermission[] = [...EVENT_PERMISSION_PRESETS.scanner],
+  ): EventMembership => {
+    n += 1;
+    return {
+      eventId: `019a3b2c-0e00-7abc-8def-1${String(n).padStart(11, '0')}`,
+      eventName: name,
+      status: 'published',
+      ended: false,
+      startsAt: iso(NOW),
+      organizationId: ORG,
+      organizationName: 'CLB',
+      permissions,
+      ...overrides,
+    };
+  };
+
+  it('chỉ Sự kiện được giao có quyền Soát vé, đã đăng và chưa kết thúc (ended do api báo); gần bây giờ nhất trước', () => {
+    const events = [
+      assigned('Xa', { startsAt: iso(NOW + 48 * HOUR) }),
+      assigned('Gần', { startsAt: iso(NOW - HOUR), status: 'hidden' }),
+      assigned('Không có Soát vé', {}, ['orders.view']),
+      assigned('Nháp', { status: 'draft' }),
+      assigned('Đã hủy', { status: 'cancelled' }),
+      assigned('Đã kết thúc', { ended: true }),
+    ];
+    const result = scannableAssignedEvents(events, NOW);
+    expect(result.map((event) => event.name)).toEqual(['Gần', 'Xa']);
+    expect(result[0]).toEqual({ id: events[1]!.eventId, name: 'Gần', startsAt: events[1]!.startsAt });
   });
 });

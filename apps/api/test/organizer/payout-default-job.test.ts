@@ -19,12 +19,13 @@ import { BOSS, childJobId } from '../../src/platform/jobs/index.js';
 import { WorkerModule } from '../../src/worker.module.js';
 import { workerConfig } from '../helpers.js';
 import { createHarness, FakeEmailTransport, reauthToken, signUp, type Harness, signUpPhoneOnly } from '../identity/harness.js';
-import { createOrg } from './org-fixtures.js';
+import { addEventMember } from '../support/event-members.js';
+import { createDraftEvent, createOrg } from './org-fixtures.js';
 
 /*
  * Job `organizer.notify-default-payout-changed` (Story 2.13-a, 2.13-b): mỗi lần tài khoản nhận tiền mặc định đổi (kể
- * cả đổi key Tingee khi BTC đã hủy hết tài khoản: `previousAccountId` null), worker gửi email cảnh báo cho Owner và mọi
- * Admin của BTC (tên BTC, 4 số cuối cũ → mới, người đổi, giờ Việt Nam). Job gốc enqueue bằng chính `tx` của thay đổi
+ * cả đổi key Tingee khi BTC đã hủy hết tài khoản: `previousAccountId` null), worker gửi email cảnh báo cho Owner của
+ * BTC (chỉ Owner, Story 10.1; tên BTC, 4 số cuối cũ → mới, người đổi, giờ Việt Nam). Job gốc enqueue bằng chính `tx` của thay đổi
  * (rollback thì không có job, không có email), chốt danh sách người nhận rồi tạo mỗi người một job con (E2-5); job con
  * gửi đúng một email. Email đi qua transport giả.
  */
@@ -45,7 +46,8 @@ let orgSuffix: string;
 
 let h: Harness;
 let owner: Awaited<ReturnType<typeof signUp>>;
-let admins: Awaited<ReturnType<typeof signUp>>[];
+/** Thành viên Sự kiện bộ `manager` của một Sự kiện trong BTC: không nhận cảnh báo (Story 10.1: chỉ Owner). */
+let managers: Awaited<ReturnType<typeof signUp>>[];
 /** Có tài khoản nhưng không thuộc BTC: không bao giờ nhận email. */
 let outsider: Awaited<ReturnType<typeof signUp>>;
 let orgId: string;
@@ -56,7 +58,7 @@ let email: FakeEmailTransport;
 beforeAll(async () => {
   h = await createHarness();
   owner = await signUp(h);
-  admins = [await signUp(h), await signUp(h)];
+  managers = [await signUp(h), await signUp(h)];
   outsider = await signUp(h);
   await h.app.get(DefaultPayoutQueues).ready();
 });
@@ -70,11 +72,8 @@ beforeEach(async () => {
   orgName = `${ORG_NAME} ${orgSuffix}`;
   orgId = (await createOrg(h, owner, { name: orgName }))
     .id as string;
-  for (const admin of admins) {
-    await h.db.orm.execute(
-      sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,
-    );
-  }
+  const memberEvent = await createDraftEvent(h, orgId, owner);
+  for (const manager of managers) await addEventMember(h, { eventId: memberEvent, userId: manager.userId });
   // Credential và tài khoản chèn thẳng (không qua Tingee): job chỉ đọc DB.
   const credential = await h.db.orm.execute<{ id: string }>(
     sql`INSERT INTO tingee_credentials (organization_id, client_id, secret_token_ciphertext, created_by)
@@ -105,7 +104,7 @@ const payload = (overrides: Partial<DefaultPayoutChangedPayload> = {}): DefaultP
   ...overrides,
 });
 const notifier = () => ({ db: h.db, email });
-const recipients = () => [owner.email, ...admins.map((a) => a.email)];
+const recipients = () => [owner.email];
 
 /** Như worker: job gốc tính người nhận, rồi mỗi người một job con (ở đây gọi tuần tự). */
 async function notifyAll(p: DefaultPayoutChangedPayload): Promise<number | 'skipped'> {
@@ -119,15 +118,16 @@ async function notifyAll(p: DefaultPayoutChangedPayload): Promise<number | 'skip
 }
 
 describe('defaultPayoutRecipients (job gốc) và sendDefaultPayoutChangedEmail (job con)', () => {
-  it('người nhận theo thứ tự: Owner rồi mọi Admin (không ai khác); job gốc không gửi gì', async () => {
-    expect(await defaultPayoutRecipients(h.db, payload())).toEqual([owner.userId, ...admins.map((a) => a.userId)]);
+  it('người nhận: chỉ Owner (Thành viên Sự kiện manager không nhận); job gốc không gửi gì', async () => {
+    expect(await defaultPayoutRecipients(h.db, payload())).toEqual([owner.userId]);
     expect(email.sent).toEqual([]);
   });
 
-  it('gửi Owner và mọi Admin (không ai khác): tên BTC, ••••cũ → ••••mới, người đổi, giờ Việt Nam, lời khuyên', async () => {
-    expect(await notifyAll(payload())).toBe(3);
+  it('gửi Owner (không ai khác): tên BTC, ••••cũ → ••••mới, người đổi, giờ Việt Nam, lời khuyên', async () => {
+    expect(await notifyAll(payload())).toBe(1);
     expect(email.sent.map((m) => m.to)).toEqual(recipients());
     expect(email.sent.some((m) => m.to === outsider.email)).toBe(false);
+    expect(email.sent.some((m) => managers.some((u) => u.email === m.to))).toBe(false);
 
     const [message] = email.sent;
     expect(message?.subject).toBe(`Tài khoản nhận tiền mặc định của ${orgName} vừa đổi`);
@@ -150,14 +150,14 @@ describe('defaultPayoutRecipients (job gốc) và sendDefaultPayoutChangedEmail 
     await h.db.orm.execute(
       sql`UPDATE payout_accounts SET retired_at = now(), is_default = false WHERE organization_id = ${orgId}`,
     );
-    expect(await notifyAll(payload({ nextAccountId: null }))).toBe(3);
+    expect(await notifyAll(payload({ nextAccountId: null }))).toBe(1);
     const [message] = email.sent;
     expect(message?.text).toContain('MB Bank ••••1111 → không còn tài khoản nhận tiền');
     expect(message?.text).toContain('BTC chưa bán được Vé có phí cho tới khi liên kết một tài khoản nhận tiền khác.');
   });
 
   it('đổi key Tingee khi BTC đã hủy hết (Story 2.13-b): "chưa có tài khoản nhận tiền → ACB ••••2222"', async () => {
-    expect(await notifyAll(payload({ previousAccountId: null }))).toBe(3);
+    expect(await notifyAll(payload({ previousAccountId: null }))).toBe(1);
     const [message] = email.sent;
     expect(message?.text).toContain('chưa có tài khoản nhận tiền → ACB ••••2222');
     expect(message?.text).toContain('Đơn mới sẽ nhận tiền vào ACB ••••2222 (trừ Sự kiện đã chọn tài khoản riêng).');
@@ -166,7 +166,7 @@ describe('defaultPayoutRecipients (job gốc) và sendDefaultPayoutChangedEmail 
   });
 
   it('đổi key Tingee (reason tingee_key_replaced): tiêu đề và câu mở đầu nói key Tingee vừa đổi, mọi tài khoản cũ bị hủy liên kết; giữ dòng ••••cũ → ••••mới', async () => {
-    expect(await notifyAll(payload({ reason: 'tingee_key_replaced' }))).toBe(3);
+    expect(await notifyAll(payload({ reason: 'tingee_key_replaced' }))).toBe(1);
     expect(email.sent.map((m) => m.to)).toEqual(recipients());
     const [message] = email.sent;
     expect(message?.subject).toBe(`Key Tingee của ${orgName} vừa đổi`);
@@ -202,22 +202,43 @@ describe('defaultPayoutRecipients (job gốc) và sendDefaultPayoutChangedEmail 
     ).toBe(false);
   });
 
-  it('Admin không email: job con skipped (kết thúc, không retry), người khác vẫn nhận; tên người đổi không email thay cho email', async () => {
+  it('Owner không email: job con skipped (kết thúc, không retry); tên người đổi không email thay cho email', async () => {
     const phoneOnly = await signUpPhoneOnly(h);
-    await h.db.orm.execute(
-      sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${phoneOnly.userId}, ${Role.ADMIN})`,
-    );
-    expect(await defaultPayoutRecipients(h.db, payload())).toContain(phoneOnly.userId);
-    expect(await sendDefaultPayoutChangedEmail(notifier(), payload(), phoneOnly.userId)).toBe('skipped');
-    expect(email.sent).toEqual([]);
-    expect(await notifyAll(payload())).toBe(3);
-    expect(email.sent.map((m) => m.to)).toEqual(recipients());
-
-    // Người đổi là tài khoản không email: thư ghi tên, không bao giờ ghi địa chỉ nội bộ.
+    // Người đổi là tài khoản không email: thư ghi tên, không bao giờ ghi địa chỉ nội bộ. (Gửi khi `owner` còn là Owner.)
     const byPhoneOnly = new FakeEmailTransport();
     await sendDefaultPayoutChangedEmail({ db: h.db, email: byPhoneOnly }, payload({ actorUserId: phoneOnly.userId }), owner.userId);
     expect(byPhoneOnly.sent[0]?.text).toContain('Người Dùng Test');
     expect(`${byPhoneOnly.sent[0]?.text}${byPhoneOnly.sent[0]?.html}`).not.toContain('no-email.tickee.invalid');
+
+    // Owner của BTC là tài khoản chỉ có số điện thoại.
+    await h.db.orm.execute(
+      sql`UPDATE members SET user_id = ${phoneOnly.userId} WHERE organization_id = ${orgId} AND role = ${Role.OWNER}`,
+    );
+    expect(await defaultPayoutRecipients(h.db, payload())).toEqual([phoneOnly.userId]);
+    expect(await sendDefaultPayoutChangedEmail(notifier(), payload(), phoneOnly.userId)).toBe('skipped');
+    expect(email.sent).toEqual([]);
+    expect(await notifyAll(payload())).toBe(0);
+    expect(email.sent).toEqual([]);
+  });
+
+  it('quyền Owner đã chuyển lúc job con chạy (job của Owner cũ đang retry): Owner cũ → skipped, không email nào tới Owner cũ; người còn là Owner vẫn sent', async () => {
+    const next = managers[0]!;
+    // Còn là Owner: gửi như thường.
+    expect(await sendDefaultPayoutChangedEmail(notifier(), payload(), owner.userId)).toBe('sent');
+    expect(email.sent.map((m) => m.to)).toEqual([owner.email]);
+    // Chuyển quyền: dòng Owner của BTC sang người khác (như `flows.acceptOwnershipTransfer`).
+    await h.db.orm.execute(
+      sql`UPDATE members SET user_id = ${next.userId} WHERE organization_id = ${orgId} AND role = ${Role.OWNER}`,
+    );
+    email.sent.length = 0;
+    expect(await sendDefaultPayoutChangedEmail(notifier(), payload(), owner.userId)).toBe('skipped');
+    expect(email.sent).toEqual([]);
+    // Thành viên Sự kiện (không phải Owner) cũng không nhận, dù có job con mang id của họ.
+    expect(await sendDefaultPayoutChangedEmail(notifier(), payload(), managers[1]!.userId)).toBe('skipped');
+    expect(email.sent).toEqual([]);
+    // Job con của Owner hiện tại vẫn gửi.
+    expect(await sendDefaultPayoutChangedEmail(notifier(), payload(), next.userId)).toBe('sent');
+    expect(email.sent.map((m) => m.to)).toEqual([next.email]);
   });
 
   it('BTC hay tài khoản không còn lúc job con chạy, hoặc người nhận không còn tài khoản → job con skipped', async () => {
@@ -244,9 +265,10 @@ describe('defaultPayoutRecipients (job gốc) và sendDefaultPayoutChangedEmail 
     const err = await sendDefaultPayoutChangedEmail(notifier(), payload(), owner.userId).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(Error);
     expect((err as Error).message).toBe('Không gửi được email cảnh báo đổi tài khoản nhận tiền (Error)');
-    // Người khác vẫn gửi được.
-    expect(await sendDefaultPayoutChangedEmail(notifier(), payload(), admins[0]!.userId)).toBe('sent');
-    expect(email.sent.map((m) => m.to)).toEqual([admins[0]!.email]);
+    // Hết lỗi: lần retry của job con đó gửi được.
+    email.failFor.clear();
+    expect(await sendDefaultPayoutChangedEmail(notifier(), payload(), owner.userId)).toBe('sent');
+    expect(email.sent.map((m) => m.to)).toEqual([owner.email]);
   });
 });
 
@@ -308,7 +330,7 @@ describe('worker', () => {
   const sentForOrg = () =>
     workerEmail.sent.filter((m) => m.subject === `Tài khoản nhận tiền mặc định của ${orgName} vừa đổi`);
 
-  it('Owner đổi mặc định qua api (có xác nhận lại) → worker gửi Owner + 2 Admin, đúng 4 số cuối; job completed', async () => {
+  it('Owner đổi mặc định qua api (có xác nhận lại) → worker gửi đúng Owner (Thành viên Sự kiện không nhận), đúng 4 số cuối; job completed', async () => {
     const token = await reauthToken(h, owner);
     await h.http
       .post(`/v1/orgs/${orgId}/payout-account/${accounts.vcb}/default`)
@@ -323,7 +345,7 @@ describe('worker', () => {
       })
       .catch(() => undefined);
 
-    await expect.poll(() => sentForOrg().length, { timeout: 15_000, interval: 100 }).toBe(3);
+    await expect.poll(() => sentForOrg().length, { timeout: 15_000, interval: 100 }).toBe(1);
     expect(sentForOrg().map((m) => m.to).sort()).toEqual(recipients().sort());
     for (const m of sentForOrg()) expect(m.text).toContain('MB Bank ••••1111 → Vietcombank ••••3333');
     expect(sentForOrg().some((m) => m.text.includes('ACB ••••2222'))).toBe(false);
@@ -334,7 +356,7 @@ describe('worker', () => {
     const root = roots[0]!;
     expect(root.data).toMatchObject({ previousAccountId: accounts.mb, nextAccountId: accounts.vcb, actorUserId: owner.userId });
     expect(children.map((j) => j.id).sort()).toEqual(
-      [owner, ...admins].map((u) => childJobId(root.id, u.userId)).sort(),
+      [childJobId(root.id, owner.userId)],
     );
     for (const job of [root, ...children]) {
       await expect.poll(async () => (await boss.getJobById(QUEUE, job.id))?.state, { timeout: 10_000 }).toBe('completed');
@@ -351,7 +373,7 @@ describe('worker', () => {
         .set(REAUTH_HEADER, token)
         .expect(200);
       const boss = worker.get<PgBoss>(BOSS);
-      await expect.poll(async () => (await jobsForOrg()).children.length, { timeout: 15_000, interval: 100 }).toBe(3);
+      await expect.poll(async () => (await jobsForOrg()).children.length, { timeout: 15_000, interval: 100 }).toBe(1);
       const { roots, children } = await jobsForOrg();
       expect(roots).toHaveLength(1);
       await expect.poll(async () => (await boss.getJobById(QUEUE, roots[0]!.id))?.state, { timeout: 10_000 }).toBe('completed');

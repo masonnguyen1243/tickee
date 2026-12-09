@@ -126,12 +126,12 @@ describe('submitScan', () => {
 
   it('lỗi của api trước 3 giây (403) → ApiError giữ status, không phải lỗi mạng; timer đã xóa', async () => {
     fetchMock.mockResolvedValue(
-      jsonResponse(403, { error: { code: 'CHECKER_REVOKED', message: 'Bạn không còn quyền.', details: null } }),
+      jsonResponse(403, { error: { code: 'EVENT_ACCESS_REVOKED', message: 'Bạn không còn quyền.', details: null } }),
     );
 
     const result = await settled(submitScan(EVENT_ID, BODY));
     const { error } = result as { error: unknown };
-    expect(error).toMatchObject({ code: 'CHECKER_REVOKED', status: 403 });
+    expect(error).toMatchObject({ code: 'EVENT_ACCESS_REVOKED', status: 403 });
     expect(isNetworkError(error)).toBe(false);
     expect(vi.getTimerCount()).toBe(0);
   });

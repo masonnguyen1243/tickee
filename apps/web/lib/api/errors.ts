@@ -16,6 +16,20 @@ export class ApiError extends Error {
   }
 }
 
+/** Request của một Sự kiện trong dashboard: `/orgs/:orgId/events/:eventId[/…]` (không gồm danh sách `/orgs/:orgId/events`). */
+const EVENT_SCOPED_PATH = /^\/orgs\/[^/?#]+\/events\/[^/?#]+/;
+
+/**
+ * Mã lỗi web dùng cho response lỗi của `path`. Từ Story 10.1 guard của api trả `403 NOT_A_MEMBER` cho mọi request
+ * `/orgs/:orgId/events/:eventId/…` khi Sự kiện không tồn tại, id sai dạng hoặc không thuộc BTC (trước là `404
+ * EVENT_NOT_FOUND`), kể cả với Owner. Với web hai trường hợp là một ("không tìm thấy Sự kiện"), nên đổi về
+ * `EVENT_NOT_FOUND` ngay tại API client: màn Sự kiện giữ `empty-state` cũ và `DashboardShell` không nhầm thành "bị xóa
+ * khỏi BTC" (`NOT_A_MEMBER` của request cấp BTC giữ nguyên).
+ */
+export function errorCodeFor(path: string, code: ErrorCode): ErrorCode {
+  return code === ErrorCode.NOT_A_MEMBER && EVENT_SCOPED_PATH.test(path) ? ErrorCode.EVENT_NOT_FOUND : code;
+}
+
 export function serviceUnavailableError(cause: unknown): ApiError {
   const error = new ApiError(
     ErrorCode.SERVICE_UNAVAILABLE,

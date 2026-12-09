@@ -1,19 +1,22 @@
-import { EventDetail, EventList, ErrorResponse, PublishReadiness, Role } from '@tickee/contracts';
+import { EventDetail, EventList, ErrorResponse, Permission, PublishReadiness } from '@tickee/contracts';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { signUpPlatformAdmin } from '../admin/platform-admin.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { uniquePhone } from '../helpers.js';
 import { createOrg } from '../organizer/org-fixtures.js';
+import { addEventMember, signUpEventMember } from '../support/event-members.js';
 
 /*
  * Story 2.10: điều kiện mở bán (`GET …/publish-readiness`) và mở bán (`POST …/publish`) trên Postgres thật. Mỗi test
- * dùng một BTC mới để trạng thái tài khoản nhận tiền không lẫn giữa các test.
+ * dùng một BTC mới để trạng thái tài khoản nhận tiền không lẫn giữa các test. Story 10.1: Owner tạo Sự kiện; người gọi mặc
+ * định là `member`, Thành viên bộ `manager` của đúng Sự kiện (`newEvent` tự thêm). Mở bán cần `event.lifecycle`, đọc điều
+ * kiện mở bán cần `event.edit` hoặc `event.lifecycle`.
  */
 
 let h: Harness;
 let owner: Awaited<ReturnType<typeof signUp>>;
-let admin: Awaited<ReturnType<typeof signUp>>;
+let member: Awaited<ReturnType<typeof signUp>>;
 let ownerB: Awaited<ReturnType<typeof signUp>>;
 let platformAdmin: Awaited<ReturnType<typeof signUpPlatformAdmin>>;
 let orgId: string;
@@ -30,16 +33,13 @@ const PAID = ['PAYOUT_ACCOUNT_LINKED', 'PAID_PRICE_MINIMUM'];
 beforeAll(async () => {
   h = await createHarness();
   owner = await signUp(h);
-  admin = await signUp(h);
+  member = await signUp(h);
   ownerB = await signUp(h);
   platformAdmin = await signUpPlatformAdmin(h);
 });
 beforeEach(async () => {
   orgId = (await createOrg(h, owner, { name: 'CLB Chạy Bộ' }))
     .id as string;
-  await h.db.orm.execute(
-    sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,
-  );
 });
 afterAll(async () => {
   await h.close();
@@ -47,21 +47,24 @@ afterAll(async () => {
 
 const eventsPath = (org = orgId) => `/v1/orgs/${org}/events`;
 
-async function newEvent(body: Record<string, unknown> = draft, cookie = admin.cookie, org = orgId): Promise<EventDetail> {
-  return EventDetail.parse((await h.http.post(eventsPath(org)).set('cookie', cookie).send(body).expect(201)).body);
+/** Sự kiện nháp do Owner tạo; ở BTC của test thì `member` được thêm làm Thành viên bộ `manager` của đúng Sự kiện này. */
+async function newEvent(body: Record<string, unknown> = draft, cookie = owner.cookie, org = orgId): Promise<EventDetail> {
+  const event = EventDetail.parse((await h.http.post(eventsPath(org)).set('cookie', cookie).send(body).expect(201)).body);
+  if (org === orgId) await addEventMember(h, { eventId: event.id, userId: member.userId });
+  return event;
 }
 
 async function addTicketType(eventId: string, price: number, capacity = 50): Promise<void> {
   await h.http
     .post(`${eventsPath()}/${eventId}/ticket-types`)
-    .set('cookie', admin.cookie)
+    .set('cookie', member.cookie)
     .send({ name: price > 0 ? 'Có phí' : 'Miễn phí', price, capacity })
     .expect(201);
 }
 
-const readinessRes = (eventId: string, cookie = admin.cookie, org = orgId) =>
+const readinessRes = (eventId: string, cookie = member.cookie, org = orgId) =>
   h.http.get(`${eventsPath(org)}/${eventId}/publish-readiness`).set('cookie', cookie);
-const publish = (eventId: string, cookie = admin.cookie, org = orgId) =>
+const publish = (eventId: string, cookie = member.cookie, org = orgId) =>
   h.http.post(`${eventsPath(org)}/${eventId}/publish`).set('cookie', cookie);
 
 async function readiness(eventId: string): Promise<Record<string, boolean>> {
@@ -166,15 +169,32 @@ describe('GET …/publish-readiness', () => {
     expect(await readiness(event.id)).toMatchObject({ PAYOUT_ACCOUNT_LINKED: false });
   });
 
-  it('Owner cũng đọc được; id lạ, sai dạng hoặc Sự kiện của BTC khác → 404 EVENT_NOT_FOUND', async () => {
+  it('Owner cũng đọc được; id lạ, sai dạng hoặc Sự kiện của BTC khác → 403 NOT_A_MEMBER (kể cả Owner)', async () => {
     const event = await newEvent();
     await readinessRes(event.id, owner.cookie).expect(200);
-    const res = await readinessRes('khong-phai-uuid').expect(404);
-    expect(errorOf(res.body).code).toBe('EVENT_NOT_FOUND');
     const orgB = (await createOrg(h, ownerB, { name: 'BTC B' }))
       .id as string;
     const eventB = await newEvent(draft, ownerB.cookie, orgB);
-    expect(errorOf((await readinessRes(eventB.id).expect(404)).body).code).toBe('EVENT_NOT_FOUND');
+    for (const id of ['khong-phai-uuid', '019a0000-0000-7000-8000-000000000000', eventB.id]) {
+      for (const cookie of [member.cookie, owner.cookie]) {
+        expect(errorOf((await readinessRes(id, cookie).expect(403)).body).code).toBe('NOT_A_MEMBER');
+      }
+    }
+  });
+
+  it('tách quyền: event.edit hoặc event.lifecycle đều đọc được điều kiện mở bán; quyền khác → 403 FORBIDDEN_ROLE kèm anyOf', async () => {
+    const event = await newEvent();
+    await addTicketType(event.id, 0);
+    for (const permission of [Permission.EVENT_EDIT, Permission.EVENT_LIFECYCLE]) {
+      const user = await signUpEventMember(h, event.id, [permission]);
+      const res = await readinessRes(event.id, user.cookie).expect(200);
+      expect(PublishReadiness.parse(res.body).conditions.map((c) => c.code)).toEqual(ALWAYS);
+    }
+    const viewer = await signUpEventMember(h, event.id, [Permission.ORDERS_VIEW, Permission.CHECKERS_MANAGE]);
+    expect(errorOf((await readinessRes(event.id, viewer.cookie).expect(403)).body)).toMatchObject({
+      code: 'FORBIDDEN_ROLE',
+      details: { permission: 'event.edit', anyOf: ['event.edit', 'event.lifecycle'] },
+    });
   });
 });
 
@@ -190,7 +210,7 @@ describe('POST …/publish', () => {
     expect(EventDetail.parse(res.body)).toMatchObject({ id: event.id, status: 'published', slug: event.slug });
     expect(await statusOf(event.id)).toBe('published');
     expect(await publishAudits(event.id)).toEqual([
-      { action: 'event.published', actor_user_id: admin.userId, changed_fields: [] },
+      { action: 'event.published', actor_user_id: member.userId, changed_fields: [] },
     ]);
     const list = EventList.parse((await h.http.get(eventsPath()).set('cookie', owner.cookie).expect(200)).body);
     expect(list.find((e) => e.id === event.id)?.status).toBe('published');
@@ -284,15 +304,35 @@ describe('POST …/publish', () => {
     expect(await publishAudits(event.id)).toHaveLength(1);
   });
 
-  it('Sự kiện của BTC khác, id lạ hoặc sai dạng → 404 EVENT_NOT_FOUND, không đổi', async () => {
+  it('tách quyền: chỉ event.edit (hoặc orders.view) → 403 FORBIDDEN_ROLE, không đổi, không audit; chỉ event.lifecycle mở bán được', async () => {
+    const event = await newEvent();
+    await addTicketType(event.id, 0);
+    for (const permission of [Permission.EVENT_EDIT, Permission.ORDERS_VIEW]) {
+      const user = await signUpEventMember(h, event.id, [permission]);
+      expect(errorOf((await publish(event.id, user.cookie).expect(403)).body)).toMatchObject({
+        code: 'FORBIDDEN_ROLE',
+        details: { permission: 'event.lifecycle' },
+      });
+    }
+    expect(await statusOf(event.id)).toBe('draft');
+    expect(await publishAudits(event.id)).toEqual([]);
+    const lifecycle = await signUpEventMember(h, event.id, [Permission.EVENT_LIFECYCLE]);
+    await publish(event.id, lifecycle.cookie).expect(200);
+    expect(await publishAudits(event.id)).toEqual([
+      { action: 'event.published', actor_user_id: lifecycle.userId, changed_fields: [] },
+    ]);
+  });
+
+  it('Sự kiện của BTC khác, id lạ hoặc sai dạng → 403 NOT_A_MEMBER (kể cả Owner), không đổi', async () => {
     const orgB = (await createOrg(h, ownerB, { name: 'BTC B' }))
       .id as string;
     const eventB = await newEvent(draft, ownerB.cookie, orgB);
-    expect(errorOf((await publish(eventB.id).expect(404)).body).code).toBe('EVENT_NOT_FOUND');
-    expect(errorOf((await publish('019a0000-0000-7000-8000-000000000000').expect(404)).body).code).toBe(
-      'EVENT_NOT_FOUND',
-    );
-    expect(errorOf((await publish('abc').expect(404)).body).code).toBe('EVENT_NOT_FOUND');
+    await newEvent();
+    for (const id of [eventB.id, '019a0000-0000-7000-8000-000000000000', 'abc']) {
+      for (const cookie of [member.cookie, owner.cookie]) {
+        expect(errorOf((await publish(id, cookie).expect(403)).body).code).toBe('NOT_A_MEMBER');
+      }
+    }
     const res = await h.http.get(`${eventsPath(orgB)}/${eventB.id}`).set('cookie', ownerB.cookie).expect(200);
     expect(EventDetail.parse(res.body).status).toBe('draft');
   });

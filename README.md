@@ -43,7 +43,7 @@ pnpm db:seed
   động: turbo dừng và in lỗi kết nối.
 - api: `tsc --watch` cùng `node --watch` với `APP_ROLE=api`, đọc `.env` ở gốc repo. Log in qua `pino-pretty` (cấu hình ở `apps/api/.pino-prettyrc`), chỉ ở chế độ dev; production vẫn log JSON.
 - worker: `node --watch` với `APP_ROLE=worker` trên cùng `dist/` (tự chạy lại khi api build lại), đọc `.env` ở gốc repo
-  (cần `REVALIDATE_SECRET`, có sẵn trong `.env.example`). Gửi email từ job (lời mời Admin…) và revalidate trang Sự kiện
+  (cần `REVALIDATE_SECRET`, có sẵn trong `.env.example`). Gửi email từ job (lời mời vào Sự kiện…) và revalidate trang Sự kiện
   công khai.
 - Tingee fake (`dev:tingee`): Tingee giả ở cổng 4010 (`.env.example` đã trỏ `TINGEE_BASE_URL` vào đây), có hai merchant
   demo (`apps/api/test/tingee-fake/demo-merchants.ts`) và trang thanh toán giả gửi IPN tới api (xem "Thanh toán Đơn có
@@ -110,7 +110,7 @@ MinIO bật CORS cho `http://localhost:3000` (cả `GET` lẫn `PUT`, vì trình
 trỏ các biến `S3_*` vào đây; `.env` chép từ trước Story 4.8-a thì thêm nhóm `S3_*` của `.env.example`, nếu không api dừng
 và nêu tên biến thiếu.
 
-- Api không tải hay đọc byte ảnh nào: `POST /v1/orgs/{orgId}/event-images` (Owner/Admin, body `{ contentType,
+- Api không tải hay đọc byte ảnh nào: `POST /v1/orgs/{orgId}/event-images` (Owner hoặc Thành viên Sự kiện có quyền Sửa Sự kiện, body `{ contentType,
   contentLength }`, JPEG/PNG/WebP ≤ 5 MB) trả `{ key, uploadUrl, expiresAt }`. URL ký đúng `content-type` và
   `content-length` đã khai, hạn 5 phút: PUT file khác số byte thì MinIO trả 403.
 - Giới hạn presign (Story 4.7-d, `EVENT_IMAGE_PRESIGN_LIMITS`): 50 lần mỗi BTC và 100 lần mỗi tài khoản (gộp mọi BTC)
@@ -353,7 +353,8 @@ docker compose exec postgres psql -U postgres -d tickee -c "DELETE FROM sign_in_
 | Tạo Đơn: 10 lần mỗi tài khoản và 600 lần mỗi IP trong 10 phút (`ORDER_RATE_LIMITED`) | `order_create_attempts` | `DELETE FROM order_create_attempts` |
 | Tra check-in: 60 lần mỗi tài khoản và 600 lần mỗi IP trong 10 phút | `checkin_lookup_attempts` | `DELETE FROM checkin_lookup_attempts` |
 | Presign ảnh Sự kiện: 50 lần mỗi BTC và 100 lần mỗi tài khoản trong 24 giờ (`EVENT_IMAGE_RATE_LIMITED`) | `event_image_presigns` | `DELETE FROM event_image_presigns` |
-| Lời mời Admin: 20 lời mời mỗi BTC trong 24 giờ, kể cả lời mời đã thu hồi (`INVITATION_LIMIT_REACHED`) | `organization_invitations` | `UPDATE organization_invitations SET created_at = created_at - interval '1 day'` (giữ lời mời, chỉ đẩy giờ tạo ra khỏi cửa sổ) |
+| Lời mời vào Sự kiện: 20 lời mời mỗi Sự kiện trong 24 giờ, kể cả lời mời đã thu hồi; "Gửi lại" email không tính (`EVENT_INVITATION_LIMIT_REACHED`) | `event_invitations` | `UPDATE event_invitations SET created_at = created_at - interval '1 day'` (giữ lời mời, chỉ đẩy giờ tạo ra khỏi cửa sổ) |
+| Lời mời chuyển quyền Owner: 5 lời mời mỗi BTC trong 24 giờ, kể cả lời mời đã hủy; "Gửi lại" email không tính (`OWNERSHIP_TRANSFER_LIMIT_REACHED`) | `ownership_transfers` | `UPDATE ownership_transfers SET created_at = created_at - interval '1 day'` |
 | Mỗi Người mua chỉ có một Đơn chờ thanh toán cho mỗi Sự kiện (`PENDING_ORDER_EXISTS`) | `orders` | Không có bộ đếm: bấm "Hết hạn" hoặc "Hủy" trên trang thanh toán giả của Tingee fake, hoặc chờ Đơn hết hạn |
 
 ### Chạy từ bản build
@@ -473,7 +474,7 @@ Muốn thử lại ngay khi chạm giới hạn ở local: xóa dòng trong bả
 
 ### Google Sheets
 
-Owner/Admin nối một Sự kiện với một Google Sheet ở tab Cài đặt › "Google Sheets" (Story 6.4): OAuth client riêng (đăng nhập
+Owner hoặc Thành viên Sự kiện có quyền Sửa Sự kiện nối một Sự kiện với một Google Sheet ở tab Cài đặt › "Google Sheets" (Story 6.4): OAuth client riêng (đăng nhập
 bằng mật khẩu), scope `drive.file` (Tickee chỉ đọc/ghi file do chính Tickee tạo; scope không nhạy cảm nên không cần Google thẩm
 định app). Xong OAuth, worker tạo spreadsheet "Tickee · <tên Sự kiện>" trong Drive của người cấp, ghi hàng tiêu đề và
 mọi Đơn `paid`/`review`/`cancelled`/`refunded`, rồi kết nối chuyển "Đã kết nối". Refresh token lưu mã hóa bằng
@@ -512,10 +513,12 @@ Sheets API chưa bật: `SERVICE_DISABLED`/`accessNotConfigured`) thì kết n�
 backoff, hết lượt thì job vào dead-letter (cảnh báo vận hành tự báo; sửa cấu hình rồi requeue từ `/admin`); mất quyền
 (`invalid_grant`, các 401/403 khác) thì "Mất quyền", không thử lại.
 
-Mất quyền và kết nối lại (Story 6.6): kết nối chuyển "Mất quyền" khi Google trả `invalid_grant`/401/403, hoặc khi Owner
-xóa Admin đã cấp OAuth khỏi BTC (mã `grantor_removed`, cùng transaction xóa thành viên). Thay đổi trong lúc mất quyền
-được giữ (dòng bẩn), Owner và mỗi Admin nhận một email cho mỗi lần mất quyền (worker gửi lại sau khi sập giữa chừng thì
-hiếm khi một người nhận hai lần), dashboard hiện banner "Mất quyền ghi Google Sheets". Owner hoặc Admin bấm "Kết nối lại"
+Mất quyền và kết nối lại (Story 6.6): kết nối chuyển "Mất quyền" khi Google trả `invalid_grant`/401/403, hoặc khi người đã
+cấp OAuth mất quyền Sửa Sự kiện ở Sự kiện đó: bị Owner thu hồi hoặc bỏ quyền, tự rời Sự kiện, hoặc là Owner cũ sau khi
+chuyển quyền Owner (mã `grantor_removed`, cùng transaction với thay đổi đó). Thay đổi trong lúc mất quyền được giữ (dòng
+bẩn), Owner và mỗi Thành viên Sự kiện có quyền Sửa Sự kiện nhận một email cho mỗi lần mất quyền (worker gửi lại sau khi
+sập giữa chừng thì hiếm khi một người nhận hai lần), dashboard hiện banner "Mất quyền ghi Google Sheets". Owner hoặc
+Thành viên Sự kiện có quyền Sửa Sự kiện bấm "Kết nối lại"
 (banner hoặc tab Cài đặt): token mới mở được Sheet cũ thì dùng lại và ghi bù các thay đổi, không thì tạo Sheet mới và đẩy
 lại toàn bộ Đơn. Tickee không bao giờ gọi endpoint revoke của Google.
 
@@ -582,7 +585,7 @@ chưa đăng nhập) từ IP nằm trong `ADMIN_ALLOWED_CIDRS`. Mọi method đ�
 trả lời nó trước khi kiểm IP (không dữ liệu, không log chặn) để trình duyệt đọc được mã 403 của request thật. IP client
 là `req.ip` của Express: `TRUST_PROXY_HOPS` phải bằng đúng số proxy trước api. Thấp hơn thì api so IP của LB (với `0`,
 `X-Forwarded-For` do client gửi bị bỏ qua); cao hơn thì mục `X-Forwarded-For` do client tự gửi thành `req.ip` và ai cũng
-tự nhận được một IP trong dải. Admin bị chặn sau deploy thì sửa `TRUST_PROXY_HOPS`, **không bao giờ** thêm dải nội bộ
+tự nhận được một IP trong dải. Quản trị Tingee bị chặn sau deploy thì sửa `TRUST_PROXY_HOPS`, **không bao giờ** thêm dải nội bộ
 của load balancer hay VPC vào `ADMIN_ALLOWED_CIDRS`: mọi request đi qua LB sẽ vào được. IPv4 dạng `::ffff:a.b.c.d`
 được so như IPv4; dải IPv6 chồng lên `::ffff:0:0/96` (vd. `::/1`) bị từ chối vì sẽ khớp mọi client IPv4. IP ngoài dải
 nhận `403 ADMIN_IP_NOT_ALLOWED` trước mọi guard (không chạm DB) và api log `warn` có marker `admin_ip_blocked` kèm
@@ -814,10 +817,10 @@ Biến môi trường được kiểm bằng Zod theo vai khi khởi động; th
 | `ADMIN_ALLOWED_CIDRS`    | api         | bắt buộc khi `NODE_ENV=production` (cả staging; thiếu hoặc sai thì api không khởi động); dải IP được gọi `/v1/admin/*`: CIDR IPv4/IPv6 cách nhau bằng dấu phẩy (`203.0.113.0/24,2001:db8::/32`; IP trần = `/32`/`/128`; không nhận `/0` hay dải IPv6 chồng lên `::ffff:0:0/96`). Có biến thì api log `info` số dải lúc khởi động; development/test để trống = không giới hạn, api log `warn`. Không bao giờ thêm dải nội bộ của LB/VPC (xem "Quản trị Tingee") |
 | `BETTER_AUTH_SECRET`     | api         | ≥ 32 ký tự; ký session/cookie và khóa gốc HMAC các bộ đếm đăng nhập, đăng ký, mã đặt lại mật khẩu |
 | `API_PUBLIC_URL`         | api         | origin công khai của api; Better Auth ở `/v1/auth`, URL IPN của BTC ở `/v1/payments/tingee/ipn/{ipnKey}`. Tingee fake (local) cũng đọc để biết URL IPN của BTC demo |
-| `WEB_ORIGIN`             | api, worker, web | api: origin duy nhất được CORS kèm cookie; worker: gốc link trong email (lời mời Admin `<WEB_ORIGIN>/loi-moi-btc#…`) và nơi gọi `<WEB_ORIGIN>/api/revalidate`; web: server-only, `metadataBase` cho `og:image` của `/e/{slug}`, bắt buộc và phải `https` khi web chạy thật (xem "Web chạy thật") |
+| `WEB_ORIGIN`             | api, worker, web | api: origin duy nhất được CORS kèm cookie; worker: gốc link trong email (lời mời vào Sự kiện `<WEB_ORIGIN>/loi-moi-su-kien#…`) và nơi gọi `<WEB_ORIGIN>/api/revalidate`; web: server-only, `metadataBase` cho `og:image` của `/e/{slug}`, bắt buộc và phải `https` khi web chạy thật (xem "Web chạy thật") |
 | `REVALIDATE_SECRET`      | worker, web | worker: bắt buộc, ≥ 32 ký tự; gửi `Authorization: Bearer …` tới `<WEB_ORIGIN>/api/revalidate`. web: server-only, cùng giá trị; thiếu thì route trả 503 (trang chỉ tự làm mới sau 30 giây). Web chạy thật thì bắt buộc, ≥ 32 ký tự, khác giá trị mẫu: sai thì server không khởi động và route trả 503. Sinh bằng `openssl rand -base64 32` |
 | `AUTH_COOKIE_DOMAIN`     | api         | tùy chọn; tên miền cha cho cookie session (vd. `tickee.vn`). Đặt thì phải là miền cha của host `API_PUBLIC_URL` và `WEB_ORIGIN` (mọi môi trường); bắt buộc ở production khi hai host khác nhau |
-| `SMTP_URL`, `EMAIL_FROM` | api, worker | api gửi email mã đặt lại mật khẩu; worker gửi email từ job (lời mời Admin); local là Mailpit `smtp://localhost:1025` |
+| `SMTP_URL`, `EMAIL_FROM` | api, worker | api gửi email mã đặt lại mật khẩu; worker gửi email từ job (lời mời vào Sự kiện, lời mời nhận quyền Owner…); local là Mailpit `smtp://localhost:1025` |
 | `GOOGLE_SHEETS_CLIENT_ID`, `GOOGLE_SHEETS_CLIENT_SECRET` | api, worker | bắt buộc (Story 6.4); OAuth client Google của Google Sheets (scope `drive.file`), redirect URI `<API_PUBLIC_URL>/v1/integrations/google-sheets/callback`. Secret: không log, không commit (xem "Google Sheets") |
 | `GOOGLE_SHEETS_TOKEN_KEYS` | api, worker | bắt buộc (Story 6.4); khóa AES-256-GCM mã hóa refresh token Google (và `code_verifier` PKCE đang chờ), cùng dạng `TINGEE_CREDENTIAL_KEYS` nhưng là khóa khác (dùng chung với `TINGEE_CREDENTIAL_KEYS` hay `TICKET_QR_KEYS` thì api/worker dừng, ở mọi môi trường). **Không bao giờ đổi giá trị của phiên bản đã dùng**: muốn đổi thì thêm `v<k+1>`. Sinh khóa: `openssl rand -base64 32` |
 | `GOOGLE_OAUTH_AUTHORIZE_URL`, `GOOGLE_OAUTH_TOKEN_URL`, `GOOGLE_SHEETS_API_URL` | api, worker | mặc định endpoint thật của Google (`https://accounts.google.com/o/oauth2/v2/auth`, `https://oauth2.googleapis.com/token`, `https://sheets.googleapis.com`); chỉ đặt khi trỏ vào Google fake (test, stack e2e). `NODE_ENV=production` bắt `https` |
@@ -851,7 +854,7 @@ Nếu volume Postgres đã tồn tại từ trước khi có `docker/postgres/in
   - bắt buộc qua PR (không bắt buộc số người duyệt) và bắt buộc check `ci` xanh;
   - `strict` tắt: `ci` xanh trên base cũ vẫn đủ điều kiện merge, nên nhánh đã tụt xa `main` thì tự merge `main` vào rồi
     chờ `ci` chạy lại;
-  - `enforce_admins` tắt: Owner/admin không bị chặn. `git push` thẳng lên `main` vẫn thành công, chỉ kèm thông báo
+  - `enforce_admins` tắt: chủ và quản trị viên của repo không bị chặn. `git push` thẳng lên `main` vẫn thành công, chỉ kèm thông báo
     "bypassed rule violations"; merge PR khi `ci` đỏ thì phải tick ô bypass.
 - Mô tả PR theo `.github/pull_request_template.md`: Tóm tắt, Spec, Kiểm tra.
 - `sprint-status.yaml` cập nhật ngay trong PR của story: Build (`bmad-build`, override ở

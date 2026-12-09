@@ -4,7 +4,7 @@ import type { EventSaleReason } from '@tickee/contracts';
 import { expect, test } from './fixtures';
 import { apiError, me, mockIdentityApi, unauthenticated, type Call, type Handler, type Reply } from './identity-mock';
 import { fakeEventSource, setVisibility } from './live-mock';
-import { emptyOverview, mockOrganizerApi, organization, ORG_ID, saleStatus } from './organizer-mock';
+import { emptyOverview, memberships, mockOrganizerApi, organization, ORG_ID, saleStatus } from './organizer-mock';
 
 /*
  * Story 3.11: tab Tổng quan của Sự kiện đã rời nháp có `stat-card` doanh thu và `recent-orders-block` (5 Đơn gần đây) nằm
@@ -139,7 +139,7 @@ async function openApi(
   await mockIdentityApi(page, { 'GET /identity/me': () => (state.signedOut ? unauthenticated() : me(CONSENTED)) });
   const calls = await mockOrganizerApi(page, {
     [`GET /orgs/${ORG_ID}`]: () => organization(),
-    'GET /me/memberships': () => ({ status: 200, body: [{ organizationId: ORG_ID, name: 'CLB Cầu lông', role: 'owner' }] }),
+    'GET /me/memberships': () => memberships([{ organizationId: ORG_ID, name: 'CLB Cầu lông', role: 'owner' }]),
     [`GET ${eventPath}`]: () => ({ status: 200, body: eventOf(state.status) }),
     [`GET ${SALE_STATUS_PATH}`]: () => state.sale ?? { status: 200, body: { events: [] } },
     [`GET ${overviewPath}`]: () => {

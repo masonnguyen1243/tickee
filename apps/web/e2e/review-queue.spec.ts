@@ -3,7 +3,7 @@ import type { Page, Request } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { apiError, me, mockIdentityApi, type Call, type Handler, type Reply } from './identity-mock';
 import { fakeEventSource } from './live-mock';
-import { mockOrganizerApi, organization, ORG_ID, ORG_LIVE_URL } from './organizer-mock';
+import { memberships, mockOrganizerApi, organization, ORG_ID, ORG_LIVE_URL } from './organizer-mock';
 
 /*
  * Story 4.3: hàng "Cần xử lý" của BTC với API giả — trang `/btc/:id/can-xu-ly` (bảng từ `md`, thẻ dưới `md`), lọc theo
@@ -267,7 +267,7 @@ type State = {
 async function openApi(
   page: Page,
   initial: Partial<State> = {},
-  { role = 'owner', handlers = {} }: { role?: string; handlers?: Record<string, Handler> } = {},
+  { handlers = {} }: { handlers?: Record<string, Handler> } = {},
 ): Promise<{ state: State; calls: Call[] }> {
   const state: State = {
     items: ITEMS,
@@ -282,8 +282,8 @@ async function openApi(
   };
   await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED) });
   const calls = await mockOrganizerApi(page, {
-    [`GET /orgs/${ORG_ID}`]: () => organization({ role, name: ORG_NAME }),
-    'GET /me/memberships': () => ({ status: 200, body: [{ organizationId: ORG_ID, name: ORG_NAME, role }] }),
+    [`GET /orgs/${ORG_ID}`]: () => organization({ name: ORG_NAME }),
+    'GET /me/memberships': () => memberships([{ organizationId: ORG_ID, name: ORG_NAME, role: 'owner' }]),
     [`GET ${SUMMARY_PATH}`]: () => ({ status: 200, body: { openCount: state.openCount } }),
     [`GET ${REVIEW_PATH}`]: (request) => {
       const eventId = new URL(request.url()).searchParams.get('eventId');
@@ -723,9 +723,9 @@ test.describe('badge "Cần xử lý"', () => {
     expect(await all.count()).toBe(1);
   });
 
-  test('desktop: badge sidebar nền brand, chữ on-brand; tên truy cập "Cần xử lý, 3 mục"; Admin cũng thấy', async ({ page }) => {
+  test('desktop: badge sidebar nền brand, chữ on-brand; tên truy cập "Cần xử lý, 3 mục"', async ({ page }) => {
     await page.setViewportSize(DESKTOP);
-    await openApi(page, { openCount: 3 }, { role: 'admin' });
+    await openApi(page, { openCount: 3 });
     await page.goto(base);
     await expect(sidebarBadge(page)).toHaveText('3');
     await expect(sidebarBadge(page)).toHaveClass(/bg-primary/);

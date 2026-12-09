@@ -10,8 +10,18 @@ import {
 } from '@nestjs/common';
 import type { PgBoss } from 'pg-boss';
 import { createBoss, type BossMode, type BossOptions } from './boss.js';
+import { deleteRetiredQueues } from './retired-queues.js';
 
 export const BOSS = Symbol('BOSS');
+
+/**
+ * Thời hạn dừng êm của pg-boss, khai rõ (Story 10.5-c) và bằng mặc định 30 giây của pg-boss: `boss.stop` chờ handler đang
+ * chạy tối đa chừng này rồi buộc dừng (job dở bị đánh dấu lỗi; queue `retryLimit: 0` thì mất lượt chạy đó), tiến trình
+ * vẫn thoát 0. Không rút ngắn: một lô lành mạnh (handler chạy lần lượt, mỗi lần gọi ngoài có timeout 5 đến 10 giây) cần
+ * tới chừng đó, rút ngắn thì mỗi lần deploy buộc lỗi job đang chạy. Test tiến trình (`test/roles.process.test.ts`) tự đặt
+ * thời hạn test dài hơn khởi động + thời hạn này.
+ */
+export const BOSS_STOP_TIMEOUT_MS = 30_000;
 const BOSS_MODE = Symbol('BOSS_MODE');
 
 @Injectable()
@@ -38,17 +48,19 @@ class BossLifecycle implements OnModuleInit, OnApplicationShutdown {
       return;
     }
     await this.boss.start();
+    // Chỉ vai `worker`: dọn queue đã gỡ khỏi mã (idempotent; lỗi chỉ ghi log).
+    await deleteRetiredQueues(this.boss, this.logger);
     this.logger.log('pg-boss đã chạy');
   }
 
   async onApplicationShutdown(): Promise<void> {
-    await this.boss.stop({ graceful: true, close: true });
+    await this.boss.stop({ graceful: true, close: true, timeout: BOSS_STOP_TIMEOUT_MS });
     this.logger.log('pg-boss đã dừng');
   }
 }
 
 /**
- * Hàng đợi job pg-boss: start khi khởi động, `stop({ graceful: true })` khi tắt. Vai `api` dùng `mode: 'producer'`
+ * Hàng đợi job pg-boss: start khi khởi động, `stop({ graceful: true })` khi tắt (chờ tối đa `BOSS_STOP_TIMEOUT_MS`). Vai `api` dùng `mode: 'producer'`
  * (chỉ enqueue); vai `worker` chạy bảo trì, lịch và handler.
  */
 @Global()

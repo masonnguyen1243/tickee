@@ -29,7 +29,7 @@ import {
   saveStatusNoticeDismissed,
   statusNoticeContent,
   statusNoticeDismissKey,
-  statusNoticeLink,
+  statusNoticeLinkFor,
 } from '@/lib/reporting/status-notices';
 
 import { useCurrentOrganization } from './current-organization';
@@ -80,8 +80,8 @@ function useNoticeSetChange(key: string | undefined, connected: boolean, onChang
 
 function NoticeBanner({ notice, onDismiss }: { notice: StatusNotice; onDismiss: (notice: StatusNotice) => void }) {
   const organization = useCurrentOrganization();
-  const content = statusNoticeContent(notice.code, organization.role, notice.data);
-  const link = content.action ? statusNoticeLink(content.action, notice, organization.id) : null;
+  const content = statusNoticeContent(notice.code, organization.viewer, notice.data);
+  const link = content.action ? statusNoticeLinkFor(content.action, notice, organization) : null;
   return (
     <StatusBanner
       tone={notice.severity}
@@ -105,8 +105,9 @@ function NoticeBanner({ notice, onDismiss }: { notice: StatusNotice; onDismiss: 
 
 /**
  * Dải `status-banner` đầu vùng nội dung dashboard một BTC (UX-DR8, AD-34): dữ liệu từ `GET /v1/orgs/:orgId/notices`
- * (đã lọc theo vai và sắp theo ưu tiên ở api), web chỉ ánh xạ `code` (+ vai người xem) sang nội dung và nút (link trong
- * app, hoặc liên kết ngoài mở tab mới). Hiện tối đa `STATUS_BANNER_LIMIT` banner, còn lại gộp "+N thông báo" mở `Sheet`.
+ * (đã lọc theo quyền và sắp theo ưu tiên ở api), web chỉ ánh xạ `code` (+ người xem) sang nội dung và nút (link trong
+ * app, hoặc liên kết ngoài mở tab mới). Thành viên Sự kiện (Story 10.5) thấy ba nhóm banner cấp BTC đang chặn việc bằng
+ * câu "Nhờ Owner…", không nút; "Kết nối lại" chỉ có khi họ có khối `sheets` của Sự kiện đó. Hiện tối đa `STATUS_BANNER_LIMIT` banner, còn lại gộp "+N thông báo" mở `Sheet`.
  * Banner `dismissible` đóng được và ẩn theo BTC + `code` + `version` tới hết phiên trình duyệt. Thay đổi được đọc qua
  * `aria-live="polite"` (vùng luôn có trong DOM). Lỗi tải thì không hiện gì: 401 và bị xóa khỏi BTC do khung
  * dashboard / `Providers` xử lý. Nội dung có thể đọc `notice.data` (vd. tên Sự kiện của banner mất quyền Google Sheets,

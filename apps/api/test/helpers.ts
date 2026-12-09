@@ -1,5 +1,6 @@
 import { randomInt } from 'node:crypto';
 import { Writable } from 'node:stream';
+import pg from 'pg';
 import type { ApiConfig, WorkerConfig } from '../src/platform/config/index.js';
 
 export const databaseUrl = (): string => {
@@ -150,16 +151,63 @@ export class LogCapture extends Writable {
   }
 }
 
-const usedPhones = new Set<string>();
+const randomPhone = (): string => `09${String(randomInt(0, 100_000_000)).padStart(8, '0')}`;
+
 /**
- * SĐT hợp lệ `0xxxxxxxxx` ngẫu nhiên (`09` + 8 chữ số), không lặp lại trong cùng tiến trình. Giữa các tiến trình và
- * các lần chạy (DB test được giữ lại) chỉ trùng do ngẫu nhiên, khoảng 1e-8 mỗi cặp.
+ * Kho số điện thoại test của tiến trình này, đặt trên `globalThis` để file setup (`test/setup-phones.ts`) và mọi bản
+ * nạp của module này dùng chung một kho.
+ */
+interface PhonePool {
+  /** Số đã kiểm là chưa có trong DB test, chưa phát. */
+  verified: string[];
+  /** Mọi số đã phát trong tiến trình này. */
+  used: Set<string>;
+}
+const phonePool = ((globalThis as { __tickeeTestPhones?: PhonePool }).__tickeeTestPhones ??= {
+  verified: [],
+  used: new Set<string>(),
+});
+
+/** Số ứng viên mỗi lượt nạp kho; một file test dùng ít hơn nhiều. */
+const PHONE_POOL_SIZE = 4000;
+
+/**
+ * Nạp kho số điện thoại của tiến trình: sinh `size` số ngẫu nhiên rồi bỏ mọi số DB test đã có (`users.phone`,
+ * `organizations.contact_phone`). DB test giữ dữ liệu qua các lượt chạy (hàng chục nghìn BTC), nên số chỉ ngẫu nhiên
+ * trùng một BTC `ready` cũ đủ thường để làm đỏ một lượt chạy (`CONTACT_PHONE_IN_USE`). `test/setup-phones.ts` gọi một
+ * lần trước mỗi file test; các file chạy lần lượt (`fileParallelism: false`) nên số đã kiểm không bị tiến trình khác lấy.
+ */
+export async function reserveTestPhones(connectionString: string, size = PHONE_POOL_SIZE): Promise<void> {
+  const candidates = new Set<string>();
+  while (candidates.size < size) {
+    const phone = randomPhone();
+    if (!phonePool.used.has(phone)) candidates.add(phone);
+  }
+  const client = new pg.Client({ connectionString, application_name: 'tickee-test-phones' });
+  await client.connect();
+  try {
+    const { rows } = await client.query<{ phone: string }>(
+      `SELECT c.phone FROM unnest($1::text[]) AS c(phone)
+       WHERE c.phone IN (SELECT phone FROM users WHERE phone IS NOT NULL UNION ALL SELECT contact_phone FROM organizations)`,
+      [[...candidates]],
+    );
+    for (const { phone } of rows) candidates.delete(phone);
+  } finally {
+    await client.end();
+  }
+  phonePool.verified.push(...candidates);
+}
+
+/**
+ * SĐT hợp lệ `0xxxxxxxxx` (`09` + 8 chữ số), không lặp lại trong tiến trình và chưa có trong DB test lúc file test bắt
+ * đầu (lấy từ kho `reserveTestPhones`). Kho chưa nạp (chương trình ngoài vitest) hoặc đã cạn thì trả số ngẫu nhiên chưa
+ * kiểm với DB.
  */
 export const uniquePhone = (): string => {
   for (;;) {
-    const phone = `09${String(randomInt(0, 100_000_000)).padStart(8, '0')}`;
-    if (!usedPhones.has(phone)) {
-      usedPhones.add(phone);
+    const phone = phonePool.verified.pop() ?? randomPhone();
+    if (!phonePool.used.has(phone)) {
+      phonePool.used.add(phone);
       return phone;
     }
   }

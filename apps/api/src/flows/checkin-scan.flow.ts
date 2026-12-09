@@ -8,7 +8,7 @@ import {
   type ScanResult,
 } from '@tickee/contracts';
 import { userContacts } from '../modules/identity/index.js';
-import { memberRoleOf } from '../modules/organizer/index.js';
+import { isOwnerOf } from '../modules/organizer/index.js';
 import type { PgBoss } from 'pg-boss';
 import {
   checkIn,
@@ -22,8 +22,8 @@ import type { Database, DbExecutor } from '../platform/db/index.js';
 import { measured, type MeasuredOutcome } from '../platform/telemetry/index.js';
 
 /*
- * Quét Mã QR vé (Story 5.3, FR-27, FR-28, AD-15, AD-16). Ở flows vì kết quả `already` cần tên (`identity`) và vai trong
- * BTC (`organizer`) của người quét trước, mà `checkin` và `ticketing` không được gọi hai mô-đun đó. Mã QR vé chỉ được
+ * Quét Mã QR vé (Story 5.3, FR-27, FR-28, AD-15, AD-16). Ở flows vì kết quả `already` cần tên (`identity`) và biết người
+ * quét trước có là Owner của BTC không (`organizer`), mà `checkin` và `ticketing` không được gọi hai mô-đun đó. Mã QR vé chỉ được
  * kiểm chữ ký ở đây: không vào DB, log, span hay response.
  */
 
@@ -40,8 +40,8 @@ function scanOutcome(result: ScanResult): MeasuredOutcome {
 
 /**
  * Người đã check-in Vé, theo thứ tự: chính người đang quét → `self`; tài khoản có tên (đã trim; tài khoản OTP không có)
- * → `name`; còn lại → vai trong BTC sở hữu Sự kiện, hoặc `checker` khi không phải thành viên (kể cả tài khoản không còn,
- * hoặc Vé không ghi người quét). Không bao giờ dùng email.
+ * → `name`; còn lại → `owner` khi là Owner của BTC sở hữu Sự kiện, không thì `member` (mọi Thành viên Sự kiện, kể cả tài
+ * khoản không còn, hoặc Vé không ghi người quét). Không bao giờ dùng email.
  */
 async function checkedByOf(
   db: DbExecutor,
@@ -49,11 +49,11 @@ async function checkedByOf(
   checkedInBy: string | null,
 ): Promise<ScanCheckedBy> {
   if (checkedInBy === ctx.userId) return { kind: 'self' };
-  if (checkedInBy === null) return { kind: 'role', role: ScanCheckerRole.CHECKER };
+  if (checkedInBy === null) return { kind: 'role', role: ScanCheckerRole.MEMBER };
   const name = (await userContacts(db, [checkedInBy])).get(checkedInBy)?.name.trim();
   if (name) return { kind: 'name', name };
-  const role = await memberRoleOf(db, checkedInBy, ctx.organizationId);
-  return { kind: 'role', role: role ?? ScanCheckerRole.CHECKER };
+  const owner = await isOwnerOf(db, checkedInBy, ctx.organizationId);
+  return { kind: 'role', role: owner ? ScanCheckerRole.OWNER : ScanCheckerRole.MEMBER };
 }
 
 /**

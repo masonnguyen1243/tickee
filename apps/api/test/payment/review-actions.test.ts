@@ -7,11 +7,11 @@ import {
   JobQueue,
   MatchCandidates,
   ORDER_CODE_ALPHABET,
+  Permission,
   RealtimeTopic,
   ReviewActionResult,
   ReviewItemDetail,
   ReviewQueue,
-  Role,
   type ReviewAction,
   type SendBuyerEmailPayload,
 } from '@tickee/contracts';
@@ -42,6 +42,13 @@ import {
   viewOrder,
 } from '../ordering/order-fixtures.js';
 import { sleep } from '../platform/sse-client.js';
+import {
+  addEventMember,
+  MANAGER,
+  revokeEventMember,
+  SCANNER,
+  signUpEventMember,
+} from '../support/event-members.js';
 import {
   fakeAccount,
   fakeIpnPayload,
@@ -310,13 +317,8 @@ async function signalsAfter(orgId: string, before: number, expected: number) {
     .map((s) => s.type);
 }
 
-async function addAdmin(org: Org): Promise<User> {
-  const admin = await signUp(h);
-  await h.db.orm.execute(
-    sql`INSERT INTO members (organization_id, user_id, role) VALUES (${org.orgId}, ${admin.userId}, ${Role.ADMIN})`,
-  );
-  return admin;
-}
+/** Thành viên Sự kiện mới (người không phải Owner): bộ `manager` của đúng Sự kiện `eventId`. */
+const addManager = (eventId: string): Promise<User> => signUpEventMember(h, eventId, MANAGER);
 
 const setName = (userId: string, name: string) => h.db.pool.query('UPDATE users SET name = $1 WHERE id = $2', [name, userId]);
 
@@ -435,6 +437,12 @@ describe('Duyệt tay phát Vé', () => {
     expect((await signalsAfter(org.orgId, before, 3)).sort()).toEqual(
       [RealtimeTopic.EVENT_ORDERS_CHANGED, RealtimeTopic.ORDER_CHANGED, RealtimeTopic.ORG_REVIEW_ITEMS_CHANGED].sort(),
     );
+    // Story 10.4: tín hiệu của mục mang Sự kiện của Đơn (stream lọc người nhận theo quyền ở Sự kiện đó).
+    expect(
+      signalsOf(org.orgId)
+        .slice(before)
+        .find((signal) => signal.type === RealtimeTopic.ORG_REVIEW_ITEMS_CHANGED),
+    ).toEqual({ type: 'org_review_items_changed', id: org.orgId, organizationId: org.orgId, eventId: sale.event.id });
 
     // Người mua thấy Đơn đã thanh toán kèm Vé.
     const view = (await viewOrder(h, placed.code));
@@ -548,9 +556,10 @@ describe('Duyệt tay phát Vé', () => {
 describe('Từ chối và Đã hoàn tay', () => {
   it('mồ côi: Từ chối → Đơn cancelled (rejected), email order_rejected, Người mua thấy "Đã hủy"; mục open ở lại hàng, chỉ còn "Đã hoàn tay"; Hoàn tay → Đơn refunded, mục rời hàng', async () => {
     const org = await freshOrg();
-    const admin = await addAdmin(org);
-    await setName(admin.userId, 'Đặng Thu Trang');
     const { placed, itemId } = await orphanItem(org);
+    // Người từ chối: Thành viên Sự kiện (manager) của đúng Sự kiện của Đơn.
+    const manager = await addManager(placed.sale.event.id);
+    await setName(manager.userId, 'Đặng Thu Trang');
     expect(await detailOf(org, itemId)).toMatchObject({
       type: 'orphan',
       reason: 'event_ended',
@@ -559,7 +568,7 @@ describe('Từ chối và Đã hoàn tay', () => {
     });
 
     let before = signalsOf(org.orgId).length;
-    const rejected = await actOk(org, itemId, 'reject', { cookie: admin.cookie });
+    const rejected = await actOk(org, itemId, 'reject', { cookie: manager.cookie });
     expect(rejected).toEqual({
       itemId,
       action: 'reject',
@@ -589,13 +598,22 @@ describe('Từ chối và Đã hoàn tay', () => {
       actions: ['refund'],
       approveBlockedReason: null,
     });
+    // Nhật ký hiện tên Thành viên Sự kiện còn `active` đã làm thao tác (đọc qua `event-access`).
     expect(afterReject.log.at(-1)).toEqual({ kind: 'rejected', at: expect.any(String), actorName: 'Đặng Thu Trang' });
+    // Thành viên cũng đọc được chi tiết mục của Sự kiện mình, cùng nhật ký.
+    const forManager = await h.http
+      .get(`/v1/orgs/${org.orgId}/review-items/${itemId}`)
+      .set('cookie', manager.cookie)
+      .expect(200);
+    expect(ReviewItemDetail.parse(forManager.body)).toEqual(afterReject);
     // Không có "Bỏ qua" cho Đơn đã từ chối, không duyệt lại được.
     expect((await actError(org, itemId, 'dismiss', 409)).code).toBe('REVIEW_ACTION_NOT_ALLOWED');
     expect((await actError(org, itemId, 'approve', 409)).code).toBe('REVIEW_ACTION_NOT_ALLOWED');
-    // Admin đã làm bị xóa khỏi BTC → không còn tên thành viên: chuỗi rỗng (web hiện "Thành viên BTC").
-    await h.db.pool.query('DELETE FROM members WHERE organization_id = $1 AND user_id = $2', [org.orgId, admin.userId]);
+    // Người đã làm bị thu hồi khỏi Sự kiện → vẫn tên chung.
+    await revokeEventMember(h, { eventId: placed.sale.event.id, userId: manager.userId, revokedBy: org.owner.userId });
     expect((await detailOf(org, itemId)).log.at(-1)).toEqual({ kind: 'rejected', at: expect.any(String), actorName: '' });
+    // Owner có tên: nhật ký hiện đúng tên Owner ở dòng thao tác của Owner.
+    await setName(org.owner.userId, 'Lý Quốc Khánh');
 
     before = signalsOf(org.orgId).length;
     const refunded = await actOk(org, itemId, 'refund');
@@ -613,18 +631,20 @@ describe('Từ chối và Đã hoàn tay', () => {
     expect(await emailJobsOf(placed.orderId)).toHaveLength(1);
 
     expect(await auditOf(org.orgId, [itemId, placed.orderId])).toEqual([
-      expect.objectContaining({ action: 'order.rejected', target_id: placed.orderId, actor_user_id: admin.userId }),
-      expect.objectContaining({ action: 'review_item.reject', target_id: itemId, actor_user_id: admin.userId }),
+      expect.objectContaining({ action: 'order.rejected', target_id: placed.orderId, actor_user_id: manager.userId }),
+      expect.objectContaining({ action: 'review_item.reject', target_id: itemId, actor_user_id: manager.userId }),
       expect.objectContaining({ action: 'order.refunded', target_id: placed.orderId, actor_user_id: org.owner.userId }),
       expect.objectContaining({ action: 'review_item.refund', target_id: itemId, actor_user_id: org.owner.userId }),
     ]);
     const detail = await detailOf(org, itemId);
     expect(detail).toMatchObject({ status: 'resolved', resolution: 'refunded', order: { status: 'refunded' }, actions: [] });
-    // Owner chưa có tên (đăng nhập OTP) → chuỗi rỗng, web hiện "Thành viên BTC".
     expect(detail.log.slice(2)).toEqual([
       { kind: 'rejected', at: expect.any(String), actorName: '' },
-      { kind: 'refunded', at: expect.any(String), actorName: '' },
+      { kind: 'refunded', at: expect.any(String), actorName: 'Lý Quốc Khánh' },
     ]);
+    // Tài khoản không có tên → chuỗi rỗng, web hiện "Thành viên BTC".
+    await setName(org.owner.userId, '');
+    expect((await detailOf(org, itemId)).log.at(-1)).toMatchObject({ kind: 'refunded', actorName: '' });
   });
 
   it('không có review → refunded: "Đã hoàn tay" trên mục lệch tiền khi Đơn còn review → 409, không đổi gì', async () => {
@@ -834,13 +854,14 @@ describe('gửi lại và cuộc đua', () => {
 
   it('hai thành viên cùng lúc (A Duyệt, B Từ chối) → đúng một bên thắng, bên thua 409 REVIEW_ACTION_NOT_ALLOWED', async () => {
     const org = await freshOrg();
-    const admin = await addAdmin(org);
     const sale = await eventOnSale(org, [TIER]);
+    // A: Owner; B: Thành viên Sự kiện (manager) của Sự kiện này.
+    const manager = await addManager(sale.event.id);
     for (let round = 0; round < 4; round++) {
       const { placed, itemId } = await mismatchItem(org, sale, 90_000, [1]);
       const [a, b] = await Promise.all([
         act(org, itemId, 'approve'),
-        act(org, itemId, 'reject', { cookie: admin.cookie }),
+        act(org, itemId, 'reject', { cookie: manager.cookie }),
       ]);
       const statuses = [a.status, b.status].sort();
       expect(statuses, JSON.stringify([a.body, b.body])).toEqual([200, 409]);
@@ -910,12 +931,16 @@ describe('đầu vào, cách ly và quyền', () => {
     expect(await itemRow(itemId)).toMatchObject({ status: 'open' });
   });
 
-  it('Admin làm được như Owner', async () => {
+  it('Thành viên Sự kiện (manager) của đúng Sự kiện của mục làm được như Owner; audit ghi đúng người', async () => {
     const org = await freshOrg();
-    const admin = await addAdmin(org);
     const sale = await eventOnSale(org, [TIER]);
-    const { itemId } = await mismatchItem(org, sale, 1_000, [1]);
-    expect(await actOk(org, itemId, 'approve', { cookie: admin.cookie })).toMatchObject({ resolution: 'approved' });
+    const manager = await addManager(sale.event.id);
+    const { placed, itemId } = await mismatchItem(org, sale, 1_000, [1]);
+    expect(await actOk(org, itemId, 'approve', { cookie: manager.cookie })).toMatchObject({ resolution: 'approved' });
+    expect(await orderRowOf(placed.orderId)).toMatchObject({ status: 'paid', paid_source: 'manual' });
+    expect((await auditOf(org.orgId, [itemId])).map((a) => [a.action, a.actor_user_id])).toEqual([
+      ['review_item.approve', manager.userId],
+    ]);
   });
 });
 
@@ -1046,6 +1071,13 @@ describe('Ghép với Đơn (Story 4.4-b)', () => {
     expect((await signalsAfter(org.orgId, before, 3)).sort()).toEqual(
       [RealtimeTopic.EVENT_ORDERS_CHANGED, RealtimeTopic.ORDER_CHANGED, RealtimeTopic.ORG_REVIEW_ITEMS_CHANGED].sort(),
     );
+    // Story 10.4: mục `unmatched` không gắn Sự kiện nào trước khi ghép; tín hiệu sau khi ghép mang Sự kiện của Đơn vừa
+    // ghép, để thành viên có `review_queue.handle` ở Sự kiện đó nhận được.
+    expect(
+      signalsOf(org.orgId)
+        .slice(before)
+        .find((signal) => signal.type === RealtimeTopic.ORG_REVIEW_ITEMS_CHANGED),
+    ).toEqual({ type: 'org_review_items_changed', id: org.orgId, organizationId: org.orgId, eventId: sale.event.id });
 
     // Người mua thấy Đơn đã thanh toán kèm Vé.
     const view = (await viewOrder(h, placed.code));
@@ -1305,13 +1337,13 @@ describe('Ghép với Đơn (Story 4.4-b)', () => {
 
   it('hai giao dịch vào một Đơn cùng lúc → đúng một bên thắng, bên thua 409 MATCH_ORDER_NOT_ELIGIBLE (mục open, liên kết không ghi)', async () => {
     const org = await freshOrg();
-    const admin = await addAdmin(org);
     const sale = await eventOnSale(org, [TIER]);
     for (let round = 0; round < 4; round++) {
       const placed = await expiredOrder(org, sale, [1]);
       const x = await unmatchedItem(org, placed.total);
       const y = await unmatchedItem(org, placed.total);
-      const [a, b] = await Promise.all([match(org, x, placed.code), match(org, y, placed.code, { cookie: admin.cookie })]);
+      // Ghép chỉ Owner làm được (mục `unmatched` không gắn Sự kiện nào): hai request đồng thời của Owner.
+      const [a, b] = await Promise.all([match(org, x, placed.code), match(org, y, placed.code)]);
       expect([a.status, b.status].sort(), JSON.stringify([a.body, b.body])).toEqual([200, 409]);
       const [winner, loser] = a.status === 200 ? [x, y] : [y, x];
       expect(ErrorResponse.parse((a.status === 409 ? a : b).body).error.code).toBe('MATCH_ORDER_NOT_ELIGIBLE');
@@ -1325,15 +1357,14 @@ describe('Ghép với Đơn (Story 4.4-b)', () => {
     await expectInvariants(h, sale.event.id);
   });
 
-  it('một giao dịch vào hai Đơn cùng lúc (hai thành viên) → đúng một Đơn được ghép', async () => {
+  it('một giao dịch vào hai Đơn cùng lúc (hai tab của Owner) → đúng một Đơn được ghép', async () => {
     const org = await freshOrg();
-    const admin = await addAdmin(org);
     const sale = await eventOnSale(org, [TIER]);
     for (let round = 0; round < 3; round++) {
       const d1 = await expiredOrder(org, sale, [1]);
       const d2 = await expiredOrder(org, sale, [1]);
       const itemId = await unmatchedItem(org, d1.total);
-      const [a, b] = await Promise.all([match(org, itemId, d1.code), match(org, itemId, d2.code, { cookie: admin.cookie })]);
+      const [a, b] = await Promise.all([match(org, itemId, d1.code), match(org, itemId, d2.code)]);
       // Bên sau gặp mục đã `approved` → 200 trạng thái hiện tại (cùng Đơn của bên thắng).
       expect([a.status, b.status]).toEqual([200, 200]);
       expect(ReviewActionResult.parse(a.body).orderCode).toBe(ReviewActionResult.parse(b.body).orderCode);
@@ -1343,7 +1374,7 @@ describe('Ghép với Đơn (Story 4.4-b)', () => {
     await expectInvariants(h, sale.event.id);
   });
 
-  it('đầu vào, cách ly và quyền: thiếu khóa → 400; mục lạ/của BTC khác → 404 (kiểm trước body); người ngoài, Owner BTC khác → 403 NOT_A_MEMBER; Admin làm được', async () => {
+  it('đầu vào, cách ly và quyền: thiếu khóa → 400; mục lạ/của BTC khác → 404 (kiểm trước body); người ngoài, Owner BTC khác → 403 NOT_A_MEMBER; Thành viên Sự kiện (manager của Sự kiện có Đơn) → 404 REVIEW_ITEM_NOT_FOUND vì mục chưa khớp chỉ Owner thấy; Owner làm được', async () => {
     const org = await freshOrg();
     const other = await freshOrg('CLB khác');
     const sale = await eventOnSale(org, [TIER]);
@@ -1374,8 +1405,15 @@ describe('Ghép với Đơn (Story 4.4-b)', () => {
     expect(await itemRow(itemId)).toMatchObject({ status: 'open' });
     expect(await itemRow(foreign)).toMatchObject({ status: 'open' });
 
-    const admin = await addAdmin(org);
-    expect(await matchOk(org, itemId.toUpperCase(), placed.code, { cookie: admin.cookie })).toMatchObject({
+    // Mục `unmatched` không gắn Sự kiện nào → với Thành viên như không tồn tại, kể cả khi Đơn muốn ghép thuộc Sự kiện họ
+    // quản lý; không đổi gì.
+    const manager = await addManager(sale.event.id);
+    expect((await matchError(org, itemId, placed.code, 404, { cookie: manager.cookie })).code).toBe('REVIEW_ITEM_NOT_FOUND');
+    expect(await orderState(h, placed.code)).toMatchObject({ status: 'expired', tickets: 0 });
+    expect(await itemRow(itemId)).toMatchObject({ status: 'open' });
+    expect((await paymentEventOf(itemId)).order_id).toBeNull();
+
+    expect(await matchOk(org, itemId.toUpperCase(), placed.code)).toMatchObject({
       itemId,
       resolution: 'approved',
     });
@@ -1460,5 +1498,175 @@ describe('Sự kiện đã hủy (Story 7.1)', () => {
     expect(await detailOf(org, duplicate)).toMatchObject({ type: 'event_cancelled', actions: ['refund', 'dismiss'] });
     expect(await actOk(org, duplicate, 'dismiss')).toMatchObject({ resolution: 'dismissed', orderStatus: 'refunded' });
     expect(await orderRowOf(placed.orderId)).toMatchObject({ status: 'refunded', cancel_reason: 'event_cancelled' });
+  });
+});
+
+describe('Story 10.1: thao tác lọc theo eventScope(review_queue.handle)', () => {
+  const ACTIONS = ['approve', 'reject', 'refund', 'dismiss', 'match'] as const;
+
+  /** Gửi một thao tác với khóa hợp lệ; `match` kèm `orderCode`. */
+  const send = (org: Org, itemId: string, action: ReviewAction, cookie: string, orderCode: string) =>
+    act(org, itemId, action, { cookie, ...(action === 'match' ? { body: { orderCode } } : {}) });
+
+  /** Ảnh chụp mọi thứ một thao tác có thể đổi, để so "không đổi gì". */
+  async function snapshot(org: Org, itemIds: string[], orders: Placed[]) {
+    return {
+      items: await Promise.all(itemIds.map(itemRow)),
+      orders: await Promise.all(orders.map((o) => orderRowOf(o.orderId))),
+      tickets: await Promise.all(orders.map(async (o) => (await orderState(h, o.code)).tickets)),
+      audits: await auditOf(org.orgId, [...itemIds, ...orders.map((o) => o.orderId)]),
+      emails: (await Promise.all(orders.map((o) => emailJobsOf(o.orderId)))).map((jobs) => jobs.length),
+      links: (
+        await h.db.pool.query<{ id: string; order_id: string | null }>(
+          `SELECT r.id, e.order_id FROM review_items r JOIN payment_events e ON e.id = r.payment_event_id
+            WHERE r.id = ANY($1::uuid[]) ORDER BY r.id`,
+          [itemIds],
+        )
+      ).rows,
+    };
+  }
+
+  /**
+   * BTC có Sự kiện A và B, mỗi Sự kiện một mục `open` (lệch số tiền, Đơn `review`), và một mục `unmatched` (không Đơn)
+   * có số tiền bằng một Đơn hết hạn của A (ghép được nếu thấy mục).
+   */
+  async function twoEvents() {
+    const org = await freshOrg('CLB Hai Sự kiện');
+    const a = await eventOnSale(org, [TIER]);
+    const b = await eventOnSale(org, [TIER]);
+    const inA = await mismatchItem(org, a, 90_000, [1]);
+    const inB = await mismatchItem(org, b, 80_000, [1]);
+    const expiredInA = await place(a, [1]);
+    await ipn(org, fakeStatusIpnPayload(expiredInA.code, expiredInA.total, 'expired'));
+    expect((await orderState(h, expiredInA.code)).status).toBe('expired');
+    const unmatched = await itemIdOf(await pay(org, strayCode(), expiredInA.total));
+    return { org, a, b, inA, inB, expiredInA, unmatched };
+  }
+
+  it('Thành viên có review_queue.handle chỉ ở A: mọi thao tác trên mục của B và mục chưa khớp → 404 REVIEW_ITEM_NOT_FOUND, không đổi gì (không Vé, không email, không audit, không tín hiệu); trên mục của A thì làm được; Owner làm được mọi mục', async () => {
+    const { org, a, b, inA, inB, expiredInA, unmatched } = await twoEvents();
+    const handler = await signUpEventMember(h, a.event.id, [Permission.REVIEW_QUEUE_HANDLE]);
+    // Quyền khác ở B (không phải `review_queue.handle`) không mở thao tác trên mục của B.
+    await addEventMember(h, { eventId: b.event.id, userId: handler.userId, permissions: [Permission.ORDERS_VIEW] });
+    const allItems = [inA.itemId, inB.itemId, unmatched];
+    const allOrders = [inA.placed, inB.placed, expiredInA];
+
+    const before = await snapshot(org, allItems, allOrders);
+    const signalsBefore = signalsOf(org.orgId).length;
+    const messages = new Set<string>();
+    for (const itemId of [inB.itemId, unmatched]) {
+      for (const action of ACTIONS) {
+        // `match`: Đơn muốn ghép nằm ở A (trong phạm vi) — vẫn 404 vì mục ngoài phạm vi.
+        const res = await send(org, itemId, action, handler.cookie, expiredInA.code);
+        expect(res.status, `${action} ${itemId}: ${res.text}`).toBe(404);
+        const error = ErrorResponse.parse(res.body).error;
+        expect(error.code, `${action} ${itemId}`).toBe('REVIEW_ITEM_NOT_FOUND');
+        expect(res.text).not.toContain(inB.placed.code);
+        messages.add(error.message);
+      }
+    }
+    // Cùng câu với mục không có thật.
+    const ghost = await send(org, randomUUID(), 'approve', handler.cookie, expiredInA.code);
+    expect(ghost.status).toBe(404);
+    messages.add(ErrorResponse.parse(ghost.body).error.message);
+    expect([...messages]).toHaveLength(1);
+    await sleep(300);
+    expect(await snapshot(org, allItems, allOrders)).toEqual(before);
+    expect(signalsOf(org.orgId)).toHaveLength(signalsBefore);
+    expect(before.items).toEqual([
+      { status: 'open', resolution: null, dismiss_reason: null },
+      { status: 'open', resolution: null, dismiss_reason: null },
+      { status: 'open', resolution: null, dismiss_reason: null },
+    ]);
+
+    // Mục của A: Thành viên duyệt tay được; audit ghi đúng người.
+    expect(await actOk(org, inA.itemId, 'approve', { cookie: handler.cookie })).toMatchObject({
+      itemId: inA.itemId,
+      resolution: 'approved',
+      orderStatus: 'paid',
+    });
+    expect((await orderState(h, inA.placed.code)).tickets).toBe(1);
+    expect((await auditOf(org.orgId, [inA.itemId])).map((x) => [x.action, x.actor_user_id])).toEqual([
+      ['review_item.approve', handler.userId],
+    ]);
+    // Mục của B và mục chưa khớp vẫn nguyên sau thao tác hợp lệ ở A.
+    expect(await itemRow(inB.itemId)).toMatchObject({ status: 'open', resolution: null });
+    expect(await orderRowOf(inB.placed.orderId)).toMatchObject({ status: 'review' });
+    expect(await itemRow(unmatched)).toMatchObject({ status: 'open', resolution: null });
+
+    // Owner: mọi mục, kể cả mục của B và mục chưa khớp (ghép vào Đơn hết hạn của A).
+    expect(await actOk(org, inB.itemId, 'reject')).toMatchObject({ orderStatus: 'cancelled' });
+    expect(
+      ReviewActionResult.parse(
+        (await send(org, unmatched, 'match', org.owner.cookie, expiredInA.code)).body,
+      ),
+    ).toMatchObject({ itemId: unmatched, resolution: 'approved', orderCode: expiredInA.code });
+    await expectInvariants(h, a.event.id);
+    await expectInvariants(h, b.event.id);
+  });
+
+  it('Thành viên có review_queue.handle ở A: từ chối rồi "Đã hoàn tay", và "Bỏ qua" mục trùng của A đều làm được; cùng lúc không chạm được mục cùng loại của B', async () => {
+    const org = await freshOrg('CLB Hai Sự kiện');
+    const a = await eventOnSale(org, [TIER]);
+    const b = await eventOnSale(org, [TIER]);
+    const handler = await signUpEventMember(h, a.event.id, [Permission.REVIEW_QUEUE_HANDLE]);
+    const mismatchA = await mismatchItem(org, a, 90_000, [1]);
+    const duplicateA = await duplicateItem(org, a);
+    const duplicateB = await duplicateItem(org, b);
+
+    expect(await actOk(org, mismatchA.itemId, 'reject', { cookie: handler.cookie })).toMatchObject({
+      status: 'open',
+      orderStatus: 'cancelled',
+    });
+    expect(await actOk(org, mismatchA.itemId, 'refund', { cookie: handler.cookie })).toMatchObject({
+      status: 'resolved',
+      resolution: 'refunded',
+      orderStatus: 'refunded',
+    });
+    expect(await actOk(org, duplicateA.itemId, 'dismiss', { cookie: handler.cookie })).toMatchObject({
+      status: 'resolved',
+      resolution: 'dismissed',
+    });
+    for (const action of ['refund', 'dismiss'] as const) {
+      expect((await actError(org, duplicateB.itemId, action, 404, { cookie: handler.cookie })).code, action).toBe(
+        'REVIEW_ITEM_NOT_FOUND',
+      );
+    }
+    expect(await itemRow(duplicateB.itemId)).toEqual({ status: 'open', resolution: null, dismiss_reason: null });
+    expect(await auditOf(org.orgId, [duplicateB.itemId])).toEqual([]);
+    // Hàng của Owner: chỉ còn mục trùng của B.
+    expect(await queueIds(org)).toEqual([duplicateB.itemId]);
+  });
+
+  it('Thành viên không có review_queue.handle ở Sự kiện nào (chỉ orders.view, mọi quyền trừ quyền đó, chỉ Soát vé) → 403 FORBIDDEN_ROLE ở mọi thao tác; không đổi gì', async () => {
+    const { org, a, b, inA, inB, expiredInA, unmatched } = await twoEvents();
+    const viewer = await signUpEventMember(h, a.event.id, [Permission.ORDERS_VIEW]);
+    await addEventMember(h, { eventId: b.event.id, userId: viewer.userId, permissions: [Permission.ORDERS_VIEW] });
+    const almost = await signUpEventMember(
+      h,
+      a.event.id,
+      MANAGER.filter((p) => p !== Permission.REVIEW_QUEUE_HANDLE),
+    );
+    const scanner = await signUpEventMember(h, a.event.id, SCANNER);
+    const allItems = [inA.itemId, inB.itemId, unmatched];
+    const allOrders = [inA.placed, inB.placed, expiredInA];
+    const before = await snapshot(org, allItems, allOrders);
+    const signalsBefore = signalsOf(org.orgId).length;
+
+    for (const user of [viewer, almost, scanner]) {
+      for (const itemId of allItems) {
+        for (const action of ACTIONS) {
+          const res = await send(org, itemId, action, user.cookie, expiredInA.code);
+          expect(res.status, `${action} ${itemId}`).toBe(403);
+          expect(ErrorResponse.parse(res.body).error, `${action} ${itemId}`).toMatchObject({
+            code: 'FORBIDDEN_ROLE',
+            details: { permission: 'review_queue.handle' },
+          });
+        }
+      }
+    }
+    await sleep(300);
+    expect(await snapshot(org, allItems, allOrders)).toEqual(before);
+    expect(signalsOf(org.orgId)).toHaveLength(signalsBefore);
   });
 });

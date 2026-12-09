@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ErrorCode, Role, type EventDetail, type PayoutAccount } from '@tickee/contracts';
+import { ErrorCode, type EventDetail, type PayoutAccount } from '@tickee/contracts';
 import { useId, useState } from 'react';
 import { toast } from 'sonner';
 
@@ -22,8 +22,8 @@ import { useEventSaved } from './use-event-saved';
 /*
  * Mục "Tài khoản nhận tiền" của tab Cài đặt: Đơn mới của Sự kiện nhận tiền vào tài khoản Owner chọn trong các tài khoản
  * BTC đang liên kết (hoặc tài khoản mặc định của BTC); Đơn đã tạo không đổi. Chỉ Owner đọc được danh sách tài khoản
- * (`GET …/payout-account` trả 403 cho vai khác) và đổi (có xác nhận lại). Vai khác chỉ thấy một dòng chỉ đọc khi Sự
- * kiện đã chọn tài khoản riêng.
+ * (`GET …/payout-account` trả 403 cho người khác) và đổi (có xác nhận lại). Thành viên Sự kiện chỉ thấy một dòng chỉ đọc khi
+ * Sự kiện đã chọn tài khoản riêng. `canManage` là khối `payout` của `eventViewOf` (contracts): chỉ Owner.
  *
  * Owner thấy mục khi BTC có từ hai tài khoản hoặc Sự kiện đã lưu một lựa chọn riêng (kể cả tài khoản đó đã bị hủy liên
  * kết: `payoutAccountId` còn, `payoutAccount` là `null` → báo cho Owner, chọn sẵn "Mặc định của BTC" và vẫn cho "Lưu"
@@ -41,22 +41,25 @@ const labelOf = (account: { bankBin?: string; bankName: string; accountLast4: st
 
 const sectionClass = 'flex min-w-0 flex-col gap-stack rounded-lg bg-card p-card-padding shadow-card';
 
+/** `canManage`: người xem chọn được tài khoản nhận tiền của Sự kiện (khối `payout` của `eventViewOf`: chỉ Owner). */
+type PayoutAccountProps = { orgId: string; event: EventDetail; canManage: boolean };
+
 /**
  * Mục này ở bước "Xem trước & mở bán" của trình tạo Sự kiện: Owner chọn tài khoản nhận tiền ngay trước khi mở bán. Chỉ
  * hiện khi Sự kiện có Hạng vé có phí (vé miễn phí không cần tài khoản); BTC chỉ có một tài khoản thì `OwnerPicker` tự ẩn.
  */
-export function WizardPayoutAccount({ orgId, event, role }: { orgId: string; event: EventDetail; role: Role }) {
+export function WizardPayoutAccount({ orgId, event, canManage }: PayoutAccountProps) {
   const ticketTypes = useQuery({
     queryKey: ticketTypesQueryKey(orgId, event.id),
     queryFn: ({ signal }) => fetchTicketTypes(orgId, event.id, signal),
-    enabled: role === Role.OWNER,
+    enabled: canManage,
   });
-  if (role !== Role.OWNER || !ticketTypes.data?.some((type) => type.price > 0)) return null;
+  if (!canManage || !ticketTypes.data?.some((type) => type.price > 0)) return null;
   return <OwnerPicker orgId={orgId} event={event} />;
 }
 
-export function EventPayoutAccount({ orgId, event, role }: { orgId: string; event: EventDetail; role: Role }) {
-  if (role === Role.OWNER) return <OwnerPicker orgId={orgId} event={event} />;
+export function EventPayoutAccount({ orgId, event, canManage }: PayoutAccountProps) {
+  if (canManage) return <OwnerPicker orgId={orgId} event={event} />;
   if (!event.payoutAccount) return null;
   return <ReadOnlyLine account={event.payoutAccount} />;
 }

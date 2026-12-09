@@ -3,6 +3,7 @@ import { APP_FILTER } from '@nestjs/core';
 import { FlowsModule } from './flows/index.js';
 import { AdminModule } from './modules/admin/index.js';
 import { CheckinLookupLimitModule, CheckinModule } from './modules/checkin/index.js';
+import { EventAccessModule } from './modules/event-access/index.js';
 import { EventModule } from './modules/event/index.js';
 import { IdentityModule, IdentityRegistrationPortModule } from './modules/identity/index.js';
 import { IntegrationModule } from './modules/integration/index.js';
@@ -27,7 +28,8 @@ import { TelemetryModule } from './platform/telemetry/index.js';
  * Gốc DI của vai `api`. Story sau thêm mô-đun miền vào `imports`.
  * Guard toàn cục (session, đồng ý NĐ 13, Quản trị Tingee) do `IdentityModule` đăng ký: route nào không
  * `@Public()` / `@AllowAnonymous()` đều cần đăng nhập và đã đồng ý; route
- * `@RequirePlatformAdmin()` còn cần cờ `platform_admin`. Guard quyền (`@RequirePermission`) do `OrganizerModule` đăng ký.
+ * `@RequirePlatformAdmin()` còn cần cờ `platform_admin`. Guard quyền (`@RequirePermission`) do `OrganizerModule` đăng ký,
+ * đọc hai cổng: Owner (`OrganizerModule`) và Thành viên Sự kiện (`EventAccessModule`).
  */
 @Module({})
 export class ApiModule {
@@ -80,7 +82,10 @@ export class ApiModule {
         TicketingModule.forRoot(config),
         // Link chia sẻ Vé (Story 3.8): `GET /v1/shared-tickets/:token` (công khai), tạo lại link của chủ Vé.
         TicketingRoutesModule,
-        // Link mời CTV của Sự kiện (Story 5.1): route BTC dùng `PermissionGuard` toàn cục của OrganizerModule.
+        // Thành viên Sự kiện (Story 10.1, toàn cục): cổng `EVENT_ACCESS_RESOLVER` mà `PermissionGuard` dùng ở mọi route có
+        // quyền; link soát vé của Sự kiện (Story 5.1), thu hồi và khôi phục người Soát vé (Story 5.6).
+        EventAccessModule,
+        // Sự kiện của Màn quét và stream check-in (Story 5.2, 5.7).
         CheckinModule,
         // Bộ đếm tra tay (Story 5.5, toàn cục): khóa HMAC IP từ `BETTER_AUTH_SECRET`; route tra tay ở flows dùng.
         CheckinLookupLimitModule.forRoot(config),

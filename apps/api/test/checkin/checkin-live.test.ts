@@ -4,7 +4,6 @@ import {
   CreatedCheckerInvite,
   ErrorResponse,
   IDEMPOTENCY_KEY_HEADER,
-  Role,
   ScanResult,
   type BuyerTicket,
 } from '@tickee/contracts';
@@ -26,25 +25,29 @@ import {
   type User,
 } from '../ordering/order-fixtures.js';
 import { listen, openSse, sleep, type SseClient } from '../platform/sse-client.js';
+import { addEventMember, MANAGER, revokeEventMember } from '../support/event-members.js';
 
 /*
  * Story 5.7: số check-in theo Hạng vé của `GET /v1/checkin/events/:eventId` và stream `GET …/live`
- * (`event_checkins_changed` lọc theo Sự kiện và BTC, dùng chung cho Owner, Admin và CTV được giao) trên Postgres thật,
+ * (`event_checkins_changed` lọc theo Sự kiện và BTC, dùng chung cho Owner, Thành viên Sự kiện và CTV) trên Postgres thật,
  * server HTTP thật và client SSE thật. Vé lấy từ Đơn 0đ (`markPaid` nguồn `free`); tạo Đơn cũng phát
- * `event_orders_changed` cho cùng Sự kiện. Story 6.2: stream của Owner/Admin nhận thêm `event_orders_changed` của
- * đúng Sự kiện (Vé mới phát làm tăng mẫu số N), stream của CTV không bao giờ nhận (AD-17). Trạng thái Vé, CTV, tên Hạng
- * vé và mốc kết thúc đặt bằng SQL.
+ * `event_orders_changed` cho cùng Sự kiện. Story 6.2: stream của Owner và của Thành viên có `orders.view` nhận thêm
+ * `event_orders_changed` của đúng Sự kiện (Vé mới phát làm tăng mẫu số N), stream của CTV không bao giờ nhận (AD-17).
+ * `manager` là Thành viên Sự kiện bộ `manager` của mọi Sự kiện `tieredEvent()` tạo cho BTC chính (Story 10.1). Trạng
+ * thái Vé, CTV, tên Hạng vé và mốc kết thúc đặt bằng SQL.
  */
 
 const TIERS = ['Vé thường', 'Vé VIP', 'Vé mời'] as const;
 const CHECKINS_CHANGED = '{"type":"event_checkins_changed"}';
 const ORDERS_CHANGED = '{"type":"event_orders_changed"}';
 const NO_LONGER = 'Bạn không còn quyền soát vé cho Sự kiện này.';
+/** Câu của guard cho dòng `revoked` (`EVENT_ACCESS_REVOKED`, Story 10.1). */
+const ACCESS_REVOKED = 'Bạn không còn quyền ở Sự kiện này.';
 
 let h: Harness;
 let org: Org;
 let otherOrg: Org;
-let admin: User;
+let manager: User;
 let http: Awaited<ReturnType<typeof listen>>;
 const streams: SseClient[] = [];
 
@@ -52,10 +55,7 @@ beforeAll(async () => {
   h = await createHarness({}, { overrides: [rejectingTingee] });
   org = await paidReadyOrg(h, { name: 'CLB Bóng Rổ Gò Vấp' });
   otherOrg = await paidReadyOrg(h, { name: 'CLB Bơi Lội Thủ Đức' });
-  admin = await signUp(h);
-  await h.db.orm.execute(
-    sql`INSERT INTO members (organization_id, user_id, role) VALUES (${org.orgId}, ${admin.userId}, ${Role.ADMIN})`,
-  );
+  manager = await signUp(h);
   http = await listen(h.app);
 });
 beforeEach(async () => {
@@ -74,9 +74,13 @@ const eventPath = (eventId: string) => `/v1/checkin/events/${eventId}`;
 
 /**
  * Sự kiện 0đ đã mở bán của BTC `owner` (mặc định BTC chính) với ba Hạng vé, tạo theo thứ tự `TIERS` (tổng suất 0đ dưới
- * trần 200 của Sự kiện miễn phí).
+ * trần 200 của Sự kiện miễn phí). Ở BTC chính, `manager` là Thành viên bộ `manager` của Sự kiện.
  */
-const tieredEvent = (owner: Org = org) => eventOnSale(owner, TIERS.map((name) => ({ name, price: 0, capacity: 50 })));
+async function tieredEvent(owner: Org = org): Promise<SaleEvent> {
+  const sale = await eventOnSale(owner, TIERS.map((name) => ({ name, price: 0, capacity: 50 })));
+  if (owner === org) await addEventMember(h, { eventId: sale.event.id, userId: manager.userId, permissions: MANAGER });
+  return sale;
+}
 
 /** Tài khoản mới nhận lời mời CTV của Sự kiện (Owner tạo link mới). */
 async function checkerOf(sale: SaleEvent, owner: Org = org): Promise<User> {
@@ -148,21 +152,17 @@ async function expectRejected(s: SseClient, status: number, code: string): Promi
 const cancelTicket = (ticketId: string, reason: string) =>
   h.db.orm.execute(sql`UPDATE tickets SET status = 'cancelled', cancel_reason = ${reason} WHERE id = ${ticketId}`);
 
-const setChecker = (eventId: string, userId: string, status: 'active' | 'revoked') =>
-  h.db.orm.execute(
-    sql`UPDATE checkers SET status = ${status}, revoked_at = ${status === 'revoked' ? sql`now()` : null},
-          revoked_by = ${status === 'revoked' ? org.owner.userId : null}
-        WHERE event_id = ${eventId} AND user_id = ${userId}`,
-  );
+const revokeChecker = (eventId: string, userId: string) =>
+  revokeEventMember(h, { eventId, userId, revokedBy: org.owner.userId });
 
 describe('GET /v1/checkin/events/:eventId: số theo Hạng vé (Story 5.7)', () => {
-  it('mọi Hạng vé theo thứ tự tạo, kể cả Hạng vé chưa có Vé (0/0); chỉ Vé valid (Vé hủy hay vô hiệu không tính, kể cả đã check-in); tổng = tổng các Hạng vé; tên hiện tại; Owner, Admin, CTV thấy như nhau', async () => {
+  it('mọi Hạng vé theo thứ tự tạo, kể cả Hạng vé chưa có Vé (0/0); chỉ Vé valid (Vé hủy hay vô hiệu không tính, kể cả đã check-in); tổng = tổng các Hạng vé; tên hiện tại; Owner, Thành viên manager, CTV thấy như nhau', async () => {
     const sale = await tieredEvent();
     const ctv = await checkerOf(sale);
     const [regular, vip, guest] = sale.tiers.map((t) => t.id) as [string, string, string];
     const view = async () => {
       const own = await checkinEventOf(sale.event.id, org.owner);
-      expect(await checkinEventOf(sale.event.id, admin)).toEqual(own);
+      expect(await checkinEventOf(sale.event.id, manager)).toEqual(own);
       expect(await checkinEventOf(sale.event.id, ctv)).toEqual(own);
       expect(own).toMatchObject({ eventId: sale.event.id, eventName: sale.event.name });
       // Tổng luôn khớp các thanh.
@@ -198,7 +198,7 @@ describe('GET /v1/checkin/events/:eventId: số theo Hạng vé (Story 5.7)', ()
     });
 
     await scanOk(sale.event.id, ctv, regularTickets[0]!);
-    await checkInByHandOk(sale.event.id, admin, vipTickets[0]!);
+    await checkInByHandOk(sale.event.id, manager, vipTickets[0]!);
     expect(await view()).toMatchObject({
       checkedInCount: 2,
       validTicketCount: 5,
@@ -217,22 +217,22 @@ describe('GET /v1/checkin/events/:eventId: số theo Hạng vé (Story 5.7)', ()
     });
   });
 
-  it('Sự kiện đã kết thúc: Owner/Admin vẫn đọc được số; CTV → 403 EVENT_ENDED', async () => {
+  it('Sự kiện đã kết thúc: Owner vẫn đọc được số; CTV và Thành viên manager (route chỉ nhận checkin.scan) → 403 EVENT_ENDED', async () => {
     const sale = await tieredEvent();
     const ctv = await checkerOf(sale);
     await issue(sale, 1);
     await h.db.orm.execute(sql`UPDATE events SET effective_end_at = now() - interval '1 second' WHERE id = ${sale.event.id}`);
-    for (const caller of [org.owner, admin]) {
-      expect((await checkinEventOf(sale.event.id, caller)).ticketTypes.map((t) => t.validTicketCount)).toEqual([0, 1, 0]);
+    expect((await checkinEventOf(sale.event.id, org.owner)).ticketTypes.map((t) => t.validTicketCount)).toEqual([0, 1, 0]);
+    for (const caller of [ctv, manager]) {
+      const res = await h.http.get(eventPath(sale.event.id)).set('cookie', caller.cookie);
+      expect(res.status).toBe(403);
+      expect(errorOf(res.body)).toEqual({ code: 'EVENT_ENDED', message: NO_LONGER, details: null });
     }
-    const res = await h.http.get(eventPath(sale.event.id)).set('cookie', ctv.cookie);
-    expect(res.status).toBe(403);
-    expect(errorOf(res.body)).toEqual({ code: 'EVENT_ENDED', message: NO_LONGER, details: null });
   });
 });
 
 describe('stream GET /v1/checkin/events/:eventId/live (Story 5.7, AD-17)', () => {
-  it('Owner, Admin và CTV được giao (id thường hay HOA) nhận {type} dưới 1 giây sau khi quét xanh và sau check-in tay; Sự kiện khác cùng BTC và BTC khác không lọt', async () => {
+  it('Owner, Thành viên manager và CTV (id thường hay HOA) nhận {type} dưới 1 giây sau khi quét xanh và sau check-in tay; Sự kiện khác cùng BTC và BTC khác không lọt', async () => {
     const x = await tieredEvent();
     const y = await tieredEvent();
     const z = await tieredEvent(otherOrg);
@@ -240,7 +240,7 @@ describe('stream GET /v1/checkin/events/:eventId/live (Story 5.7, AD-17)', () =>
 
     const memberStreams = [
       await live(x.event.id, org.owner.cookie),
-      await live(x.event.id, admin.cookie),
+      await live(x.event.id, manager.cookie),
       // Id Sự kiện viết HOA trên URL vẫn khớp `eventId` (chữ thường) của tín hiệu.
       await live(x.event.id.toUpperCase(), org.owner.cookie),
     ];
@@ -270,8 +270,8 @@ describe('stream GET /v1/checkin/events/:eventId/live (Story 5.7, AD-17)', () =>
       const signal = (await s.waitForMessages(base.get(s)! + 1, 1_000)).at(-1);
       expect(signal!.raw).toBe(CHECKINS_CHANGED);
     }
-    // Check-in tay ở X (Admin).
-    await checkInByHandOk(x.event.id, admin, xTickets[1]!);
+    // Check-in tay ở X (Thành viên manager).
+    await checkInByHandOk(x.event.id, manager, xTickets[1]!);
     for (const s of ownStreams) {
       const signal = (await s.waitForMessages(base.get(s)! + 2, 1_000)).at(-1);
       expect(signal!.raw).toBe(CHECKINS_CHANGED);
@@ -298,22 +298,22 @@ describe('stream GET /v1/checkin/events/:eventId/live (Story 5.7, AD-17)', () =>
     expect(streamZ.messages).toHaveLength(2);
   });
 
-  it('Story 6.2: Đơn mới của Sự kiện chuyển paid → stream Owner/Admin nhận event_orders_changed dưới 1 giây, mẫu số N tăng không cần check-in; CTV, Sự kiện khác cùng BTC và BTC khác không nhận', async () => {
+  it('Story 6.2: Đơn mới của Sự kiện chuyển paid → stream Owner và Thành viên manager (có orders.view) nhận event_orders_changed dưới 1 giây, mẫu số N tăng không cần check-in; CTV, Sự kiện khác cùng BTC và BTC khác không nhận', async () => {
     const x = await tieredEvent();
     const y = await tieredEvent();
     const z = await tieredEvent(otherOrg);
     const ctv = await checkerOf(x);
     const ownerX = await live(x.event.id, org.owner.cookie);
-    const adminX = await live(x.event.id, admin.cookie);
+    const managerX = await live(x.event.id, manager.cookie);
     const ctvX = await live(x.event.id, ctv.cookie);
     const ownerY = await live(y.event.id, org.owner.cookie);
     const otherOwnerZ = await live(z.event.id, otherOrg.owner.cookie);
-    for (const s of [ownerX, adminX, ctvX, ownerY, otherOwnerZ]) expect(s.status).toBe(200);
+    for (const s of [ownerX, managerX, ctvX, ownerY, otherOwnerZ]) expect(s.status).toBe(200);
     expect((await checkinEventOf(x.event.id, org.owner)).validTicketCount).toBe(0);
 
     // Đơn 0đ của X: `markPaid` nguồn `free` phát Vé, chỉ phát `event_orders_changed`.
     await issue(x, 1, 3);
-    for (const s of [ownerX, adminX]) {
+    for (const s of [ownerX, managerX]) {
       expect((await s.waitForMessages(1, 1_000))[0]!.raw).toBe(ORDERS_CHANGED);
     }
     // Web tải lại `CheckinEvent`: N tăng mà chưa có lần check-in nào.
@@ -325,7 +325,7 @@ describe('stream GET /v1/checkin/events/:eventId/live (Story 5.7, AD-17)', () =>
     expect((await ownerY.waitForMessages(1, 1_000))[0]!.raw).toBe(ORDERS_CHANGED);
     expect((await otherOwnerZ.waitForMessages(1, 1_000))[0]!.raw).toBe(ORDERS_CHANGED);
     await sleep(300);
-    for (const s of [ownerX, adminX]) expect(s.messages.map((m) => m.raw)).toEqual([ORDERS_CHANGED]);
+    for (const s of [ownerX, managerX]) expect(s.messages.map((m) => m.raw)).toEqual([ORDERS_CHANGED]);
     expect(ctvX.messages).toEqual([]);
     expect(ctvX.isEnded()).toBe(false);
     expect(ownerY.messages).toHaveLength(1);
@@ -344,7 +344,7 @@ describe('stream GET /v1/checkin/events/:eventId/live (Story 5.7, AD-17)', () =>
       // Người khác quét lại: đỏ "đã check-in"; Vé của Sự kiện khác: đỏ.
       const res = await h.http
         .post(`${eventPath(sale.event.id)}/scans`)
-        .set('cookie', admin.cookie)
+        .set('cookie', manager.cookie)
         .send({ code, scanId: randomUUID() });
       expect(res.status, res.text).toBe(200);
       expect(ScanResult.parse(res.body).outcome).not.toBe('ok');
@@ -353,29 +353,29 @@ describe('stream GET /v1/checkin/events/:eventId/live (Story 5.7, AD-17)', () =>
     expect(s.messages).toEqual([]);
   });
 
-  it('CTV quá hạn (active, sau effective_end_at) → 403 EVENT_ENDED, không mở stream; Owner và Admin vẫn mở được', async () => {
+  it('CTV và Thành viên manager quá hạn (active, sau effective_end_at) → 403 EVENT_ENDED, không mở stream; Owner vẫn mở được', async () => {
     const sale = await tieredEvent();
     const ctv = await checkerOf(sale);
     await h.db.orm.execute(sql`UPDATE events SET effective_end_at = now() - interval '1 second' WHERE id = ${sale.event.id}`);
-    const rejected = await live(sale.event.id, ctv.cookie);
-    await expectRejected(rejected, 403, 'EVENT_ENDED');
-    expect(errorOf(JSON.parse(rejected.text())).message).toBe(NO_LONGER);
-    for (const caller of [org.owner, admin]) {
-      const s = await live(sale.event.id, caller.cookie);
-      expect(s.status).toBe(200);
-      expect(s.isEnded()).toBe(false);
+    for (const caller of [ctv, manager]) {
+      const rejected = await live(sale.event.id, caller.cookie);
+      await expectRejected(rejected, 403, 'EVENT_ENDED');
+      expect(errorOf(JSON.parse(rejected.text())).message).toBe(NO_LONGER);
     }
+    const s = await live(sale.event.id, org.owner.cookie);
+    expect(s.status).toBe(200);
+    expect(s.isEnded()).toBe(false);
   });
 
-  it('không có quyền → JSON lỗi trước khi mở stream: CTV bị thu hồi 403 CHECKER_REVOKED; CTV Sự kiện khác, Owner BTC khác, người lạ, Sự kiện lạ, id sai dạng 403 NOT_A_MEMBER; chưa đăng nhập 401', async () => {
+  it('không có quyền → JSON lỗi trước khi mở stream: CTV bị thu hồi 403 EVENT_ACCESS_REVOKED; CTV Sự kiện khác, Owner BTC khác, người lạ, Sự kiện lạ, id sai dạng 403 NOT_A_MEMBER; chưa đăng nhập 401', async () => {
     const sale = await tieredEvent();
     const revoked = await checkerOf(sale);
-    await setChecker(sale.event.id, revoked.userId, 'revoked');
+    await revokeChecker(sale.event.id, revoked.userId);
     const otherEvent = await tieredEvent();
     const otherChecker = await checkerOf(otherEvent);
     const stranger = await signUp(h);
 
-    await expectRejected(await live(sale.event.id, revoked.cookie), 403, 'CHECKER_REVOKED');
+    await expectRejected(await live(sale.event.id, revoked.cookie), 403, 'EVENT_ACCESS_REVOKED');
     for (const [eventId, cookie] of [
       [sale.event.id, otherChecker.cookie],
       [sale.event.id, otherOrg.owner.cookie],
@@ -390,20 +390,20 @@ describe('stream GET /v1/checkin/events/:eventId/live (Story 5.7, AD-17)', () =>
     await expectRejected(await live(sale.event.id), 401, 'UNAUTHENTICATED');
   });
 
-  it('CTV bị thu hồi khi stream đang mở: server không đóng stream (tín hiệu vẫn tới); lần tải lại kế tiếp → 403 CHECKER_REVOKED', async () => {
+  it('CTV bị thu hồi khi stream đang mở: server không đóng stream (tín hiệu vẫn tới); lần tải lại kế tiếp → 403 EVENT_ACCESS_REVOKED', async () => {
     const sale = await tieredEvent();
     const ctv = await checkerOf(sale);
     const [ticket] = await issue(sale, 0);
     const s = await live(sale.event.id, ctv.cookie);
     expect(s.status).toBe(200);
 
-    await setChecker(sale.event.id, ctv.userId, 'revoked');
+    await revokeChecker(sale.event.id, ctv.userId);
     await scanOk(sale.event.id, org.owner, ticket!);
     expect((await s.waitForMessages(1, 1_000))[0]!.raw).toBe(CHECKINS_CHANGED);
     expect(s.isEnded()).toBe(false);
 
     const res = await h.http.get(eventPath(sale.event.id)).set('cookie', ctv.cookie);
     expect(res.status).toBe(403);
-    expect(errorOf(res.body)).toEqual({ code: 'CHECKER_REVOKED', message: NO_LONGER, details: null });
+    expect(errorOf(res.body)).toEqual({ code: 'EVENT_ACCESS_REVOKED', message: ACCESS_REVOKED, details: null });
   });
 });

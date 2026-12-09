@@ -1,15 +1,14 @@
 import {
-  AcceptedInvitation,
   BankLinkSession,
-  InvitationPreview,
+  leaveEventApiPath,
   MemberList,
   MembershipList,
   Organization,
-  OrganizationInvitation,
+  OrganizationEventMembers,
+  organizationEventMembersApiPath,
   paymentServiceCheckApiPath,
   PaymentServiceCheckResult,
   PayoutAccountOverview,
-  type InviteAdminRequest,
   type SetContactPhoneRequest,
   type SyncPayoutAccountRequest,
 } from '@tickee/contracts';
@@ -18,10 +17,10 @@ import { z } from 'zod';
 import { apiRequest } from '@/lib/api/client';
 import { withReauthHeader } from '@/lib/auth/reauth';
 
-/** Khóa TanStack Query: BTC mà tài khoản đang đăng nhập là thành viên. */
+/** Khóa TanStack Query: các BTC tài khoản đang đăng nhập là Owner và các Sự kiện tài khoản là Thành viên Sự kiện. */
 export const MEMBERSHIPS_QUERY_KEY = ['organizer', 'memberships'] as const;
 export const organizationQueryKey = (orgId: string) => ['organizer', 'organization', orgId] as const;
-/** Thành viên + lời mời đang chờ của một BTC (chỉ Owner). */
+/** Thành viên cấp BTC của một BTC (chỉ Owner). */
 export const membersQueryKey = (orgId: string) => ['organizer', 'members', orgId] as const;
 /** Trạng thái merchant và các tài khoản nhận tiền hiện hành của một BTC (chỉ Owner). */
 export const payoutAccountQueryKey = (orgId: string) => ['organizer', 'payout-account', orgId] as const;
@@ -31,45 +30,25 @@ const orgPath = (orgId: string) => `/orgs/${encodeURIComponent(orgId)}`;
 export const fetchMemberships = (signal?: AbortSignal) =>
   apiRequest('/me/memberships', { schema: MembershipList, init: { signal } });
 
+/**
+ * "Rời Sự kiện" (Story 10.5-b; `204`): dòng của chính tài khoản ở Sự kiện thành `revoked`. Không vào lại được bằng lời mời
+ * hay link soát vé; chỉ Owner "Khôi phục" được. Không còn là thành viên (hoặc là Owner của BTC) → `404 NOT_FOUND`.
+ */
+export const leaveEvent = (eventId: string) =>
+  apiRequest(leaveEventApiPath(eventId), { schema: z.undefined(), init: { method: 'POST' } });
+
 export const fetchOrganization = (orgId: string, signal?: AbortSignal) =>
   apiRequest(orgPath(orgId), { schema: Organization, init: { signal } });
 
 export const fetchMembers = (orgId: string, signal?: AbortSignal) =>
   apiRequest(`${orgPath(orgId)}/members`, { schema: MemberList, init: { signal } });
 
-export const inviteAdmin = (orgId: string, body: InviteAdminRequest) =>
-  apiRequest(`${orgPath(orgId)}/invitations`, { schema: OrganizationInvitation, init: json('POST', body) });
+/** Khóa TanStack Query: bảng "ai đang ở Sự kiện nào" của một BTC (chỉ Owner, Story 10.5-c). */
+export const organizationEventMembersQueryKey = (orgId: string) => ['organizer', 'organization-event-members', orgId] as const;
 
-/** 204 No Content. */
-export const revokeInvitation = (orgId: string, invitationId: string) =>
-  apiRequest(`${orgPath(orgId)}/invitations/${encodeURIComponent(invitationId)}`, {
-    schema: z.undefined(),
-    init: { method: 'DELETE' },
-  });
-
-/** 204 No Content. `memberId` là id dòng thành viên (không phải id tài khoản). */
-export const removeMember = (orgId: string, memberId: string) =>
-  apiRequest(`${orgPath(orgId)}/members/${encodeURIComponent(memberId)}`, {
-    schema: z.undefined(),
-    init: { method: 'DELETE' },
-  });
-
-/**
- * Chuyển quyền Owner cho Admin `memberId` (id dòng thành viên; Story 2.14); 204 No Content. Cần lần xác nhận lại
- * (`reauthToken`): gọi qua `withReauth`.
- */
-export const transferOwnership = (orgId: string, memberId: string, reauthToken?: string) =>
-  apiRequest(`${orgPath(orgId)}/members/${encodeURIComponent(memberId)}/ownership-transfer`, {
-    schema: z.undefined(),
-    init: withReauthHeader({ method: 'POST' }, reauthToken),
-  });
-
-/** Lời mời Admin: token luôn đi trong body (không bao giờ trong URL của request). */
-export const previewInvitation = (token: string) =>
-  apiRequest('/org-invitations/preview', { schema: InvitationPreview, init: json('POST', { token }) });
-
-export const acceptInvitation = (token: string) =>
-  apiRequest('/org-invitations/accept', { schema: AcceptedInvitation, init: json('POST', { token }) });
+/** `GET …/event-members`: mọi Sự kiện của BTC có thành viên, kèm từng thành viên (chỉ đọc). */
+export const fetchOrganizationEventMembers = (orgId: string, signal?: AbortSignal) =>
+  apiRequest(organizationEventMembersApiPath(orgId), { schema: OrganizationEventMembers, init: { signal } });
 
 export const fetchPayoutAccount = (orgId: string, signal?: AbortSignal) =>
   apiRequest(`${orgPath(orgId)}/payout-account`, { schema: PayoutAccountOverview, init: { signal } });

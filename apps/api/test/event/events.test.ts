@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { EventDetail, EventList, ErrorResponse, PublicEvent, Role } from '@tickee/contracts';
+import { EventDetail, EventList, ErrorResponse, Permission, PublicEvent } from '@tickee/contracts';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { EVENT_SLUG_SUFFIX } from '../../src/modules/event/index.js';
@@ -7,16 +7,18 @@ import { randomSlugSuffix } from '../../src/modules/event/event.service.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { uniquePhone } from '../helpers.js';
 import { createOrg } from '../organizer/org-fixtures.js';
+import { addEventMember, signUpEventMember } from '../support/event-members.js';
 
 /*
- * Story 2.7: Owner và Admin tạo, sửa, đọc Sự kiện nháp trên Postgres thật. Giờ nhận và trả ISO 8601 có offset +07:00;
+ * Story 2.7: Owner tạo, Owner và Thành viên Sự kiện (Story 10.1: quyền theo từng Sự kiện) sửa, đọc Sự kiện nháp trên Postgres thật. Giờ nhận và trả ISO 8601 có offset +07:00;
  * `effectiveEndAt` = max(23:59:59 ngày kết thúc, `endsAt` + 6 giờ) theo giờ Việt Nam. Slug sinh một lần lúc tạo, trùng
  * thì sinh lại (hàm sinh hậu tố tiêm được để ép trùng). API công khai không bao giờ trả Sự kiện nháp.
  */
 
 let h: Harness;
 let owner: Awaited<ReturnType<typeof signUp>>;
-let admin: Awaited<ReturnType<typeof signUp>>;
+/** Thành viên Sự kiện: mỗi test tự thêm vào đúng Sự kiện của mình bằng `asManager`. */
+let member: Awaited<ReturnType<typeof signUp>>;
 let ownerB: Awaited<ReturnType<typeof signUp>>;
 let orgId: string;
 let orgB: string;
@@ -44,13 +46,10 @@ beforeAll(async () => {
     },
   );
   owner = await signUp(h);
-  admin = await signUp(h);
+  member = await signUp(h);
   ownerB = await signUp(h);
   orgId = (await createOrg(h, owner, { name: 'CLB Chạy Bộ' })).id;
   orgB = (await createOrg(h, ownerB, { name: 'BTC B' })).id;
-  await h.db.orm.execute(
-    sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,
-  );
 });
 afterAll(async () => {
   await h.close();
@@ -60,12 +59,20 @@ beforeEach(() => {
   suffixCalls = 0;
 });
 
-const create = (body: unknown, cookie = admin.cookie, org = orgId) =>
+const create = (body: unknown, cookie = owner.cookie, org = orgId) =>
   h.http.post(`/v1/orgs/${org}/events`).set('cookie', cookie).send(body as object);
 
-async function created(body: unknown = draft(), cookie = admin.cookie): Promise<EventDetail> {
+async function created(body: unknown = draft(), cookie = owner.cookie): Promise<EventDetail> {
   return EventDetail.parse((await create(body, cookie).expect(201)).body);
 }
+
+/** Thêm `member` làm Thành viên bộ `manager` của đúng Sự kiện này. */
+async function asManager(eventId: string) {
+  await addEventMember(h, { eventId, userId: member.userId });
+  return member;
+}
+
+const errorCode = (body: unknown) => ErrorResponse.parse(body).error.code;
 
 async function audits(eventId: string) {
   const result = await h.db.orm.execute<{ action: string; actor_user_id: string; changed_fields: string[] }>(
@@ -113,7 +120,21 @@ describe('tạo Sự kiện nháp', () => {
     expect(list.find((e) => e.id === event.id)?.payoutAccountId).toBe(accountId);
   });
 
-  it('Admin tạo được: 201, draft, slug từ tên, giờ +07:00, không có chính sách hoàn vé; audit event.created', async () => {
+  it('Thành viên manager của một Sự kiện gọi POST /events → 403 FORBIDDEN_ROLE (events.create chỉ Owner), không ghi gì', async () => {
+    const existing = await created();
+    const manager = await asManager(existing.id);
+    const res = await create(draft({ name: 'Thành viên tự tạo' }), manager.cookie).expect(403);
+    expect(ErrorResponse.parse(res.body).error).toMatchObject({
+      code: 'FORBIDDEN_ROLE',
+      details: { permission: 'events.create' },
+    });
+    const count = await h.db.orm.execute<{ n: number }>(
+      sql`SELECT count(*)::int AS n FROM events WHERE organization_id = ${orgId} AND name = 'Thành viên tự tạo'`,
+    );
+    expect(count.rows[0]?.n).toBe(0);
+  });
+
+  it('Owner tạo được: 201, draft, slug từ tên, giờ +07:00, không có chính sách hoàn vé; audit event.created', async () => {
     const event = await created();
     expect(event).toMatchObject({
       organizationId: orgId,
@@ -130,10 +151,10 @@ describe('tạo Sự kiện nháp', () => {
       imageUrl: null,
     });
     expect(event.slug).toMatch(/^giai-chay-ha-noi-2026-[a-z0-9]{4}$/);
-    expect(await audits(event.id)).toEqual([{ action: 'event.created', actor_user_id: admin.userId, changed_fields: [] }]);
+    expect(await audits(event.id)).toEqual([{ action: 'event.created', actor_user_id: owner.userId, changed_fields: [] }]);
   });
 
-  it('Owner tạo được; giờ gửi dạng UTC được trả lại theo +07:00', async () => {
+  it('giờ gửi dạng UTC được trả lại theo +07:00', async () => {
     const event = await created(
       draft({ startsAt: '2026-11-16T00:00:00Z', endsAt: '2026-11-16T13:00:00Z', venue: ' Hồ Gươm ', refundPolicy: 'Không hoàn.' }),
       owner.cookie,
@@ -213,9 +234,10 @@ describe('tạo Sự kiện nháp', () => {
 describe('sửa Sự kiện nháp', () => {
   it('đổi tên và giờ: 200, slug giữ nguyên, effectiveEndAt tính lại, audit chỉ ghi tên trường đổi', async () => {
     const event = await created(draft({ venue: 'Hồ Gươm' }));
+    const manager = await asManager(event.id);
     const res = await h.http
       .patch(`/v1/orgs/${orgId}/events/${event.id}`)
-      .set('cookie', owner.cookie)
+      .set('cookie', manager.cookie)
       .send(draft({ name: 'Giải chạy đêm', startsAt: '2026-11-16T18:00:00+07:00', endsAt: '2026-11-16T20:00:00+07:00', venue: 'Hồ Gươm' }))
       .expect(200);
     const updated = EventDetail.parse(res.body);
@@ -230,10 +252,10 @@ describe('sửa Sự kiện nháp', () => {
       status: 'draft',
     });
     expect(await audits(event.id)).toEqual([
-      { action: 'event.created', actor_user_id: admin.userId, changed_fields: [] },
-      { action: 'event.updated', actor_user_id: owner.userId, changed_fields: ['name', 'startsAt', 'endsAt'] },
+      { action: 'event.created', actor_user_id: owner.userId, changed_fields: [] },
+      { action: 'event.updated', actor_user_id: manager.userId, changed_fields: ['name', 'startsAt', 'endsAt'] },
     ]);
-    const fetched = await h.http.get(`/v1/orgs/${orgId}/events/${event.id}`).set('cookie', admin.cookie).expect(200);
+    const fetched = await h.http.get(`/v1/orgs/${orgId}/events/${event.id}`).set('cookie', manager.cookie).expect(200);
     expect(EventDetail.parse(fetched.body)).toEqual(updated);
   });
 
@@ -241,36 +263,69 @@ describe('sửa Sự kiện nháp', () => {
     const event = await created();
     await h.http
       .patch(`/v1/orgs/${orgId}/events/${event.id}`)
-      .set('cookie', admin.cookie)
+      .set('cookie', owner.cookie)
       .send(draft({ startsAt: '2026-11-16T00:00:00Z' }))
       .expect(200);
     expect((await audits(event.id)).map((a) => a.action)).toEqual(['event.created']);
   });
 
-  it('PATCH sai dữ liệu → 400; id lạ hoặc sai dạng → 404 EVENT_NOT_FOUND', async () => {
+  it('PATCH sai dữ liệu → 400; id lạ hoặc sai dạng → 403 NOT_A_MEMBER (guard, kể cả Owner, trước khi đọc body)', async () => {
     const event = await created();
-    await h.http.patch(`/v1/orgs/${orgId}/events/${event.id}`).set('cookie', admin.cookie).send(draft({ endsAt: START })).expect(400);
+    await h.http.patch(`/v1/orgs/${orgId}/events/${event.id}`).set('cookie', owner.cookie).send(draft({ endsAt: START })).expect(400);
     for (const id of ['019a3b2c-5678-7abc-8def-0123456789ab', 'khong-phai-uuid']) {
-      const patch = await h.http.patch(`/v1/orgs/${orgId}/events/${id}`).set('cookie', admin.cookie).send(draft()).expect(404);
-      expect(ErrorResponse.parse(patch.body).error.code).toBe('EVENT_NOT_FOUND');
-      const get = await h.http.get(`/v1/orgs/${orgId}/events/${id}`).set('cookie', admin.cookie).expect(404);
-      expect(ErrorResponse.parse(get.body).error.code).toBe('EVENT_NOT_FOUND');
+      const patch = await h.http.patch(`/v1/orgs/${orgId}/events/${id}`).set('cookie', owner.cookie).send(draft()).expect(403);
+      expect(errorCode(patch.body)).toBe('NOT_A_MEMBER');
+      // Guard chạy trước kiểm body: body sai vẫn 403.
+      await h.http.patch(`/v1/orgs/${orgId}/events/${id}`).set('cookie', owner.cookie).send(draft({ endsAt: START })).expect(403);
+      const get = await h.http.get(`/v1/orgs/${orgId}/events/${id}`).set('cookie', owner.cookie).expect(403);
+      expect(errorCode(get.body)).toBe('NOT_A_MEMBER');
     }
+  });
+
+  it('tách quyền (Story 10.1): chỉ event.edit sửa được nhưng không mở bán/ẩn/kết thúc/hủy; chỉ event.lifecycle thì ngược lại; quyền dashboard nào cũng đọc được', async () => {
+    const event = await created();
+    const base = `/v1/orgs/${orgId}/events/${event.id}`;
+    const editor = await signUpEventMember(h, event.id, [Permission.EVENT_EDIT]);
+    const lifecycle = await signUpEventMember(h, event.id, [Permission.EVENT_LIFECYCLE]);
+    const viewer = await signUpEventMember(h, event.id, [Permission.ORDERS_VIEW]);
+    const scanner = await signUpEventMember(h, event.id, [Permission.CHECKIN_SCAN, Permission.CHECKIN_LOOKUP]);
+
+    // Sửa: chỉ `event.edit`.
+    await h.http.patch(base).set('cookie', editor.cookie).send(draft({ name: 'Người sửa đổi tên' })).expect(200);
+    for (const user of [lifecycle, viewer, scanner]) {
+      const res = await h.http.patch(base).set('cookie', user.cookie).send(draft({ name: 'Không được sửa' })).expect(403);
+      expect(ErrorResponse.parse(res.body).error).toMatchObject({ code: 'FORBIDDEN_ROLE', details: { permission: 'event.edit' } });
+    }
+    // Vòng đời: người chỉ có `event.edit` bị chặn ở mọi thao tác.
+    for (const action of ['publish', 'hide', 'unhide', 'end', 'cancel']) {
+      const res = await h.http.post(`${base}/${action}`).set('cookie', editor.cookie).send({}).expect(403);
+      expect(ErrorResponse.parse(res.body).error, action).toMatchObject({
+        code: 'FORBIDDEN_ROLE',
+        details: { permission: 'event.lifecycle' },
+      });
+    }
+    // Đọc chi tiết: mọi quyền dashboard; người chỉ Soát vé thì không.
+    for (const user of [editor, lifecycle, viewer]) {
+      const res = await h.http.get(base).set('cookie', user.cookie).expect(200);
+      expect(EventDetail.parse(res.body)).toMatchObject({ id: event.id, name: 'Người sửa đổi tên', status: 'draft' });
+    }
+    expect(errorCode((await h.http.get(base).set('cookie', scanner.cookie).expect(403)).body)).toBe('FORBIDDEN_ROLE');
   });
 });
 
 describe('sửa Sự kiện đã mở bán, ẩn, đã kết thúc hoặc đã hủy (Story 2.12)', () => {
-  const patch = (eventId: string, body: unknown) =>
-    h.http.patch(`/v1/orgs/${orgId}/events/${eventId}`).set('cookie', admin.cookie).send(body as object);
+  const patch = (eventId: string, body: unknown, cookie = owner.cookie) =>
+    h.http.patch(`/v1/orgs/${orgId}/events/${eventId}`).set('cookie', cookie).send(body as object);
 
-  it.each(['published', 'hidden'] as const)('%s: đổi tên → 200, audit changedFields [name], status giữ nguyên', async (status) => {
+  it.each(['published', 'hidden'] as const)('%s: Thành viên manager đổi tên → 200, audit changedFields [name], status giữ nguyên', async (status) => {
     const event = await created();
+    const manager = await asManager(event.id);
     await h.db.orm.execute(sql`UPDATE events SET status = ${status} WHERE id = ${event.id}`);
-    const res = await patch(event.id, draft({ name: 'Tên mới' })).expect(200);
+    const res = await patch(event.id, draft({ name: 'Tên mới' }), manager.cookie).expect(200);
     expect(EventDetail.parse(res.body)).toMatchObject({ name: 'Tên mới', status, slug: event.slug });
     expect((await audits(event.id)).at(-1)).toEqual({
       action: 'event.updated',
-      actor_user_id: admin.userId,
+      actor_user_id: manager.userId,
       changed_fields: ['name'],
     });
   });
@@ -281,7 +336,7 @@ describe('sửa Sự kiện đã mở bán, ẩn, đã kết thúc hoặc đã h
     const res = await patch(event.id, draft({ name: 'Tên mới' })).expect(409);
     expect(ErrorResponse.parse(res.body).error.code).toBe('EVENT_CANCELLED');
     const fetched = EventDetail.parse(
-      (await h.http.get(`/v1/orgs/${orgId}/events/${event.id}`).set('cookie', admin.cookie).expect(200)).body,
+      (await h.http.get(`/v1/orgs/${orgId}/events/${event.id}`).set('cookie', owner.cookie).expect(200)).body,
     );
     expect(fetched.name).toBe(event.name);
     expect((await audits(event.id)).map((a) => a.action)).toEqual(['event.created']);
@@ -320,7 +375,7 @@ describe('sửa Sự kiện đã mở bán, ẩn, đã kết thúc hoặc đã h
 describe('danh sách và cách ly', () => {
   it('danh sách của BTC, mới tạo trước; BTC chưa có Sự kiện → []', async () => {
     const latest = await created(draft({ name: 'Sự kiện mới nhất' }));
-    const list = EventList.parse((await h.http.get(`/v1/orgs/${orgId}/events`).set('cookie', admin.cookie).expect(200)).body);
+    const list = EventList.parse((await h.http.get(`/v1/orgs/${orgId}/events`).set('cookie', owner.cookie).expect(200)).body);
     expect(list[0]).toEqual({
       id: latest.id,
       slug: latest.slug,
@@ -336,12 +391,38 @@ describe('danh sách và cách ly', () => {
     expect(empty.body).toEqual([]);
   });
 
-  it('id Sự kiện của BTC B gọi qua /orgs/{A}/events/{id} → 404 EVENT_NOT_FOUND, không sửa được', async () => {
+  it('Thành viên của Sự kiện A trong BTC có A và B: GET /events chỉ trả A; chi tiết, sửa B → 403 NOT_A_MEMBER; người chỉ Soát vé → 403 FORBIDDEN_ROLE', async () => {
+    const a = await created(draft({ name: 'Sự kiện A của thành viên' }));
+    const b = await created(draft({ name: 'Sự kiện B ngoài phạm vi' }));
+    const viewer = await signUpEventMember(h, a.id, [Permission.ORDERS_VIEW]);
+    const res = await h.http.get(`/v1/orgs/${orgId}/events`).set('cookie', viewer.cookie).expect(200);
+    expect(EventList.parse(res.body).map((e) => e.id)).toEqual([a.id]);
+    expect(res.text).not.toContain(b.name);
+    const ownerList = EventList.parse((await h.http.get(`/v1/orgs/${orgId}/events`).set('cookie', owner.cookie).expect(200)).body);
+    expect(ownerList.map((e) => e.id)).toEqual(expect.arrayContaining([a.id, b.id]));
+
+    const detail = await h.http.get(`/v1/orgs/${orgId}/events/${b.id}`).set('cookie', viewer.cookie).expect(403);
+    expect(errorCode(detail.body)).toBe('NOT_A_MEMBER');
+    const manager = await signUpEventMember(h, a.id);
+    const patch = await h.http.patch(`/v1/orgs/${orgId}/events/${b.id}`).set('cookie', manager.cookie).send(draft({ name: 'Chiếm' })).expect(403);
+    expect(errorCode(patch.body)).toBe('NOT_A_MEMBER');
+    // Thêm quyền ở B: danh sách có cả hai, mới tạo trước.
+    await addEventMember(h, { eventId: b.id, userId: viewer.userId, permissions: [Permission.EVENT_EDIT] });
+    const both = await h.http.get(`/v1/orgs/${orgId}/events`).set('cookie', viewer.cookie).expect(200);
+    expect(EventList.parse(both.body).map((e) => e.id)).toEqual([b.id, a.id]);
+
+    // Người chỉ Soát vé không có quyền dashboard nào; người ngoài BTC → NOT_A_MEMBER.
+    const scanner = await signUpEventMember(h, a.id, [Permission.CHECKIN_SCAN, Permission.CHECKIN_LOOKUP]);
+    expect(errorCode((await h.http.get(`/v1/orgs/${orgId}/events`).set('cookie', scanner.cookie).expect(403)).body)).toBe('FORBIDDEN_ROLE');
+    expect(errorCode((await h.http.get(`/v1/orgs/${orgId}/events`).set('cookie', ownerB.cookie).expect(403)).body)).toBe('NOT_A_MEMBER');
+  });
+
+  it('id Sự kiện của BTC B gọi qua /orgs/{A}/events/{id} → 403 NOT_A_MEMBER, không sửa được', async () => {
     const res = await create(draft({ name: 'Của BTC B' }), ownerB.cookie, orgB).expect(201);
     const eventB = EventDetail.parse(res.body);
-    const get = await h.http.get(`/v1/orgs/${orgId}/events/${eventB.id}`).set('cookie', owner.cookie).expect(404);
-    expect(ErrorResponse.parse(get.body).error.code).toBe('EVENT_NOT_FOUND');
-    await h.http.patch(`/v1/orgs/${orgId}/events/${eventB.id}`).set('cookie', owner.cookie).send(draft({ name: 'Chiếm' })).expect(404);
+    const get = await h.http.get(`/v1/orgs/${orgId}/events/${eventB.id}`).set('cookie', owner.cookie).expect(403);
+    expect(errorCode(get.body)).toBe('NOT_A_MEMBER');
+    await h.http.patch(`/v1/orgs/${orgId}/events/${eventB.id}`).set('cookie', owner.cookie).send(draft({ name: 'Chiếm' })).expect(403);
     const list = EventList.parse((await h.http.get(`/v1/orgs/${orgId}/events`).set('cookie', owner.cookie).expect(200)).body);
     expect(list.map((e) => e.id)).not.toContain(eventB.id);
     const still = await h.http.get(`/v1/orgs/${orgB}/events/${eventB.id}`).set('cookie', ownerB.cookie).expect(200);
@@ -367,7 +448,7 @@ describe('API công khai theo slug', () => {
       (
         await h.http
           .post(`/v1/orgs/${orgId}/events/${event.id}/ticket-types`)
-          .set('cookie', admin.cookie)
+          .set('cookie', owner.cookie)
           .send({ capacity: 50, ...body })
           .expect(201)
       ).body.id as string;

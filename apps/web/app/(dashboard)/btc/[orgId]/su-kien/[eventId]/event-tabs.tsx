@@ -1,11 +1,17 @@
 'use client';
 
-import { eventPath, formatEventDateTime, type EventDetail } from '@tickee/contracts';
+import {
+  eventPath,
+  eventPermissionsSignature,
+  formatEventDateTime,
+  type EventDetail,
+  type EventView,
+} from '@tickee/contracts';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import type { ReactNode } from 'react';
 
-import { useCurrentOrganization } from '@/components/tickee/current-organization';
+import { useCurrentOrganization, useEventView } from '@/components/tickee/current-organization';
 import { PageHeading } from '@/components/tickee/page-heading';
 import { StatusBadge } from '@/components/tickee/status-badge';
 import { Button } from '@/components/ui/button';
@@ -13,7 +19,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { eventFreezeOf, lockReasonOf, readOnlyReasonOf } from '@/lib/event/lock';
 import { useEventSaleStatus } from '@/lib/event/sale-status';
 
-import { EventGate } from '../event-gate';
+import { EventGate, type EventAccess } from '../event-gate';
 import { eventSaleBadge } from '../event-status';
 import { PublicEventLink } from '../public-event-link';
 import { PurchaseFormEditor } from '../purchase-form-editor';
@@ -24,6 +30,7 @@ import { CheckinTab } from './checkin-tab';
 import { EventOverviewLive } from './event-overview';
 import { EventSettings } from './event-settings';
 import { DEFAULT_EVENT_TAB, EVENT_TABS, isEventTab, type EventTab } from './event-tab-list';
+import { MembersTab } from './members-tab';
 import { OrdersTab } from './orders-tab';
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -42,22 +49,29 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
  * (BTC bị khóa, Story 7.4-b: lý do khóa + "Xem thiết lập", wizard chỉ đọc); đã mở bán (kể cả Ẩn, Đã hủy: link vẫn mở
  * được) → link trang Sự kiện công khai kèm "Sao chép link".
  */
-function Overview({ orgId, event }: { orgId: string; event: EventDetail }) {
+function Overview({ orgId, event, access }: { orgId: string; event: EventDetail; access: EventAccess }) {
   return (
     <div className="flex min-w-0 flex-col gap-section">
       {event.status !== 'draft' ? (
-        <EventOverviewLive orgId={orgId} eventId={event.id} cancelled={event.status === 'cancelled'} />
+        // `key` theo tập quyền: quyền của stream Tổng quan chụp lúc mở, nên quyền đổi thì mở lại stream (Story 10.4).
+        <EventOverviewLive
+          key={eventPermissionsSignature(access.viewer)}
+          orgId={orgId}
+          eventId={event.id}
+          cancelled={event.status === 'cancelled'}
+        />
       ) : null}
-      <EventInfo orgId={orgId} event={event} />
+      <EventInfo orgId={orgId} event={event} canSetup={access.view.blocks.setup} />
     </div>
   );
 }
 
 /**
  * Thẻ "Thông tin" của tab Tổng quan. Badge trạng thái bán dùng chung query với thẻ Sự kiện ở trang chủ BTC (Story 4.2-c);
- * nháp không cần api.
+ * nháp không cần api. `canSetup`: người xem mở được trình thiết lập (Sửa Sự kiện); không thì Sự kiện nháp không có nút
+ * "Tiếp tục thiết lập".
  */
-function EventInfo({ orgId, event }: { orgId: string; event: EventDetail }) {
+function EventInfo({ orgId, event, canSetup }: { orgId: string; event: EventDetail; canSetup: boolean }) {
   const saleStatus = useEventSaleStatus(orgId, event.status !== 'draft');
   const badge = eventSaleBadge(event, saleStatus?.get(event.id));
   const lockReason = lockReasonOf(eventFreezeOf(event));
@@ -86,7 +100,7 @@ function EventInfo({ orgId, event }: { orgId: string; event: EventDetail }) {
         <Row label="Mô tả">{event.description ?? 'Chưa có'}</Row>
         <Row label="Chính sách hoàn vé">{event.refundPolicy ?? 'Chưa có — cần có để mở bán.'}</Row>
       </dl>
-      {event.status === 'draft' ? (
+      {event.status === 'draft' && canSetup ? (
         <div className="flex min-w-0 flex-col items-start gap-stack">
           {lockReason ? (
             <p className="text-body text-muted-foreground" data-slot="event-setup-locked">
@@ -117,52 +131,79 @@ function PurchaseFormTab({ orgId, event }: { orgId: string; event: EventDetail }
   );
 }
 
+/** Thanh tab của Sự kiện: chỉ các tab người xem có quyền (`view.tabs`), theo thứ tự của contracts. */
+function EventTabList({ view }: { view: EventView }) {
+  const tabs = EVENT_TABS.filter((t) => view.tabs.includes(t.key));
+  if (tabs.length === 0) return null;
+  return (
+    <TabsList aria-label="Mục của Sự kiện">
+      {tabs.map((t) => (
+        <TabsTrigger key={t.key} value={t.key}>
+          {t.label}
+        </TabsTrigger>
+      ))}
+    </TabsList>
+  );
+}
+
 /**
- * Khung tab của một Sự kiện. URL là nguồn của tab đang mở (`?tab=`, Tổng quan là mặc định, không ghi vào URL): link
+ * Khung tab của một Sự kiện. URL là nguồn của tab đang mở (`?tab=`; không có thì là tab đầu tiên người xem có quyền, với
+ * Owner là Tổng quan, không ghi vào URL): link
  * trong trang đổi `?tab=` (vd. "Xem tất cả Đơn", `needs-action-card` của Story 6.1) thì khung không remount mà vẫn chuyển
  * tab, và bộ lọc tab Đơn (`trangThai`, `tim`) đọc cùng URL. Bấm tab → thay URL bằng `history.replaceState` (Next đồng bộ
  * `useSearchParams`, không tải lại trang, không gọi server), chỉ giữ `?tab=`. Sự kiện đã hủy (Story 7.1), bị khóa hoặc
  * thuộc BTC bị khóa (Story 7.4-b): tab "Hạng vé", "Form mua" và "Cài đặt" chỉ đọc.
+ *
+ * Tab theo quyền (Story 10.4): chỉ hiện tab người xem có quyền (`eventViewOf` của contracts, quyền đọc từ memberships).
+ * `?tab=` của tab thiếu quyền → `empty-state` "Bạn chưa được cấp quyền cho mục này." kèm nút về tab đầu tiên có quyền;
+ * nội dung của tab đó không mount nên không gọi API của nó.
  */
 export function EventTabs({ eventId }: { eventId: string }) {
   const organization = useCurrentOrganization();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const firstTab = useEventView(eventId)?.view.firstTab ?? DEFAULT_EVENT_TAB;
   const tabParam = searchParams.get('tab');
-  const tab: EventTab = isEventTab(tabParam) ? tabParam : DEFAULT_EVENT_TAB;
+  const tab: EventTab = isEventTab(tabParam) ? tabParam : firstTab;
 
   const select = (value: string) => {
     if (!isEventTab(value) || value === tab) return;
-    window.history.replaceState(null, '', value === DEFAULT_EVENT_TAB ? pathname : `${pathname}?tab=${value}`);
+    window.history.replaceState(null, '', value === firstTab ? pathname : `${pathname}?tab=${value}`);
   };
 
   return (
-    <EventGate eventId={eventId}>
-      {(event) => (
+    <EventGate
+      eventId={eventId}
+      allowed={(view) => view.tabs.includes(tab)}
+      tabs={(view) => (
+        // Tab đang ở URL không có trong thanh tab: không tab nào được chọn, bấm một tab thì chuyển như thường.
+        <Tabs value={tab} onValueChange={select} className="min-w-0">
+          <EventTabList view={view} />
+        </Tabs>
+      )}
+    >
+      {(event, access) => (
         <div className="flex min-w-0 flex-col gap-section pt-2">
           <PageHeading eyebrow={organization.name} title={event.name} />
           <Tabs value={tab} onValueChange={select} className="min-w-0">
-            <TabsList aria-label="Mục của Sự kiện">
-              {EVENT_TABS.map((t) => (
-                <TabsTrigger key={t.key} value={t.key}>
-                  {t.label}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-            {EVENT_TABS.map((t) => (
+            <EventTabList view={access.view} />
+            {EVENT_TABS.filter((t) => access.view.tabs.includes(t.key)).map((t) => (
               <TabsContent key={t.key} value={t.key}>
                 {t.key === 'don' ? (
-                  <OrdersTab orgId={organization.id} event={event} />
+                  // `key` theo tập quyền như Tổng quan: tab Đơn mở cùng stream, quyền đổi thì mở lại.
+                  <OrdersTab key={eventPermissionsSignature(access.viewer)} orgId={organization.id} event={event} />
                 ) : t.key === 'hang-ve' ? (
                   <TicketTypesEditor orgId={organization.id} event={event} />
                 ) : t.key === 'form-mua' ? (
                   <PurchaseFormTab orgId={organization.id} event={event} />
                 ) : t.key === 'check-in' ? (
-                  <CheckinTab orgId={organization.id} event={event} />
+                  <CheckinTab orgId={organization.id} event={event} access={access} />
+                ) : t.key === 'thanh-vien' ? (
+                  <MembersTab orgId={organization.id} event={event} />
                 ) : t.key === 'cai-dat' ? (
-                  <EventSettings orgId={organization.id} event={event} />
+                  <EventSettings orgId={organization.id} event={event} view={access.view} />
                 ) : (
-                  <Overview orgId={organization.id} event={event} />
+                  <Overview orgId={organization.id} event={event} access={access} />
                 )}
               </TabsContent>
             ))}

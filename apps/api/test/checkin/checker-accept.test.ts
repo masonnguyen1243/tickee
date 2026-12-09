@@ -6,7 +6,7 @@ import {
   CreatedCheckerInvite,
   ErrorResponse,
   EventDetail,
-  Role,
+  Permission,
 } from '@tickee/contracts';
 import { sql } from 'drizzle-orm';
 import type pg from 'pg';
@@ -15,11 +15,14 @@ import { Database } from '../../src/platform/db/index.js';
 import { migrationDatabaseUrl } from '../helpers.js';
 import { createHarness, newEmail, signIn, signUp, type Harness } from '../identity/harness.js';
 import { createOrg } from '../organizer/org-fixtures.js';
+import { addEventMember, MANAGER, revokeEventMember, SCANNER } from '../support/event-members.js';
 
 /*
  * Story 5.2-a: xem trước và nhận lời mời CTV (`POST /v1/checkin/invites/{preview,accept}`) trên Postgres thật. Mỗi test
- * dùng một BTC mới (Owner, Admin chung) và CTV mới. Trạng thái Sự kiện đặt thẳng bằng SQL (role `tickee_app`); hạn lưu
- * của link (`expires_at`, cột khóa với `tickee_app`) đổi bằng role migrator. Thu hồi CTV (Story 5.6 chưa có) đặt bằng SQL.
+ * dùng một BTC mới (Owner chung) và CTV mới; `manager` là Thành viên Sự kiện bộ `manager` của từng Sự kiện test tạo
+ * (Story 10.1, chèn bằng `addEventMember`). Trạng thái Sự kiện đặt thẳng bằng SQL (role `tickee_app`); hạn lưu của link
+ * (`expires_at`, cột khóa với `tickee_app`) đổi bằng role migrator. Thu hồi đặt bằng SQL. Người nhận link được ghi vào
+ * `event_members` với bộ Soát vé, `invited_via = 'link'`.
  */
 
 const ORG_NAME = 'CLB Chạy Bộ';
@@ -27,7 +30,7 @@ const ORG_NAME = 'CLB Chạy Bộ';
 let h: Harness;
 let migrator: Database;
 let owner: Awaited<ReturnType<typeof signUp>>;
-let admin: Awaited<ReturnType<typeof signUp>>;
+let manager: Awaited<ReturnType<typeof signUp>>;
 let orgId: string;
 let checker: Awaited<ReturnType<typeof signUp>>;
 
@@ -42,13 +45,10 @@ beforeAll(async () => {
   h = await createHarness();
   migrator = new Database({ connectionString: migrationDatabaseUrl(), max: 1 });
   owner = await signUp(h);
-  admin = await signUp(h);
+  manager = await signUp(h);
 });
 beforeEach(async () => {
   orgId = (await createOrg(h, owner, { name: ORG_NAME })).id as string;
-  await h.db.orm.execute(
-    sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,
-  );
   checker = await signUp(h);
 });
 afterAll(async () => {
@@ -71,7 +71,7 @@ const accept = (token: string, cookie?: string) => {
   return req.send({ token });
 };
 
-/** Sự kiện miễn phí đã mở bán, kèm link mời CTV mới (Admin tạo). */
+/** Sự kiện miễn phí đã mở bán có Thành viên `manager`, kèm link mời CTV mới (Thành viên `manager` tạo). */
 async function eventWithInvite(): Promise<{ event: EventDetail; invite: CreatedCheckerInvite }> {
   const event = EventDetail.parse((await h.http.post(eventsPath()).set('cookie', owner.cookie).send(draft).expect(201)).body);
   await h.http
@@ -80,16 +80,17 @@ async function eventWithInvite(): Promise<{ event: EventDetail; invite: CreatedC
     .send({ name: 'Miễn phí', price: 0, capacity: 50 })
     .expect(201);
   await h.http.post(`${eventsPath()}/${event.id}/publish`).set('cookie', owner.cookie).expect(200);
+  await addEventMember(h, { eventId: event.id, userId: manager.userId, permissions: MANAGER });
   return { event, invite: await createInvite(event.id) };
 }
 
 async function createInvite(eventId: string): Promise<CreatedCheckerInvite> {
-  const res = await h.http.post(`${eventsPath()}/${eventId}/checker-invite`).set('cookie', admin.cookie).expect(201);
+  const res = await h.http.post(`${eventsPath()}/${eventId}/checker-invite`).set('cookie', manager.cookie).expect(201);
   return CreatedCheckerInvite.parse(res.body);
 }
 
 async function latestActive(eventId: string): Promise<boolean | undefined> {
-  const res = await h.http.get(`${eventsPath()}/${eventId}/checker-invite`).set('cookie', admin.cookie).expect(200);
+  const res = await h.http.get(`${eventsPath()}/${eventId}/checker-invite`).set('cookie', manager.cookie).expect(200);
   return CheckerInviteResponse.parse(res.body).invite?.active;
 }
 
@@ -125,31 +126,42 @@ async function brokenInvite(state: BrokenState): Promise<{ event: EventDetail; i
   return made;
 }
 
-type CheckerRow = { id: string; user_id: string; status: string; organization_id: string; recent: boolean };
+type CheckerRow = {
+  id: string;
+  user_id: string;
+  status: string;
+  organization_id: string;
+  permissions: string[];
+  invited_via: string;
+  recent: boolean;
+};
 
-async function checkerRows(eventId: string): Promise<CheckerRow[]> {
+/** Mọi dòng `event_members` của Sự kiện, kể cả dòng `manager` do fixture chèn. */
+async function memberRows(eventId: string): Promise<CheckerRow[]> {
   const result = await h.db.orm.execute<CheckerRow>(
-    sql`SELECT id, user_id, status, organization_id, abs(extract(epoch FROM now() - created_at)) < 60 AS recent
-        FROM checkers WHERE event_id = ${eventId} ORDER BY id`,
+    sql`SELECT id, user_id, status, organization_id, permissions, invited_via,
+               abs(extract(epoch FROM now() - created_at)) < 60 AS recent
+        FROM event_members WHERE event_id = ${eventId} ORDER BY id`,
   );
   return result.rows;
+}
+
+/** Dòng `event_members` của Sự kiện, trừ dòng `manager` do fixture chèn: các dòng luồng nhận link có thể đã ghi. */
+async function checkerRows(eventId: string): Promise<CheckerRow[]> {
+  return (await memberRows(eventId)).filter((row) => row.user_id !== manager.userId);
 }
 
 async function joinedAudits(eventId: string) {
   const result = await h.db.orm.execute<Record<string, unknown>>(
     sql`SELECT a.* FROM audit_events a
-        WHERE a.action = 'checker.joined'
-          AND a.target_id IN (SELECT id::text FROM checkers WHERE event_id = ${eventId})
+        WHERE a.action = 'event_member.joined'
+          AND a.target_id IN (SELECT id::text FROM event_members WHERE event_id = ${eventId})
         ORDER BY a.id`,
   );
   return result.rows;
 }
 
-const revoke = (eventId: string, userId: string) =>
-  h.db.orm.execute(
-    sql`UPDATE checkers SET status = 'revoked', revoked_at = now(), revoked_by = ${owner.userId}
-        WHERE event_id = ${eventId} AND user_id = ${userId}`,
-  );
+const revoke = (eventId: string, userId: string) => revokeEventMember(h, { eventId, userId, revokedBy: owner.userId });
 
 /** Response lỗi về link: đúng mã, không lộ tên Sự kiện, tên BTC hay id. */
 function expectInvalidLink(res: { status: number; body: unknown; text: string }, event: EventDetail, label: string) {
@@ -214,12 +226,12 @@ describe('POST /v1/checkin/invites/preview', () => {
   });
 
   it.each(['valid', ...BROKEN_STATES] as const)(
-    'người đã có quyền quét (CTV active, Owner, Admin) → scanEventId, kể cả khi link không còn hiệu lực (%s)',
+    'người đã có quyền quét (CTV active, Owner, Thành viên manager) → scanEventId, kể cả khi link không còn hiệu lực (%s)',
     async (state) => {
       const { event, invite } = await eventWithInvite();
       await accept(invite.token, checker.cookie).expect(200);
       if (state !== 'valid') await BROKEN[state](event.id, invite);
-      for (const cookie of [checker.cookie, owner.cookie, admin.cookie]) {
+      for (const cookie of [checker.cookie, owner.cookie, manager.cookie]) {
         const res = await preview(invite.token, cookie).expect(200);
         expect(res.headers['cache-control']).toBe('no-store');
         expect(CheckerInvitePreview.parse(res.body)).toEqual({
@@ -274,23 +286,31 @@ describe('POST /v1/checkin/invites/preview', () => {
 });
 
 describe('POST /v1/checkin/invites/accept', () => {
-  it('nhận lần đầu: 200 {eventId}; một dòng active; audit checker.joined không chứa token hay hash; no-store', async () => {
+  it('nhận lần đầu: 200 {eventId, canScan: true}; một dòng active bộ Soát vé, invited_via link; audit event_member.joined không chứa token hay hash; no-store', async () => {
     const { event, invite } = await eventWithInvite();
     const res = await accept(invite.token, checker.cookie).expect(200);
     expect(res.headers['cache-control']).toBe('no-store');
-    expect(AcceptedCheckerInvite.parse(res.body)).toEqual({ eventId: event.id });
+    expect(AcceptedCheckerInvite.parse(res.body)).toEqual({ eventId: event.id, canScan: true });
 
     const rows = await checkerRows(event.id);
     expect(rows).toEqual([
-      { id: expect.any(String), user_id: checker.userId, status: 'active', organization_id: orgId, recent: true },
+      {
+        id: expect.any(String),
+        user_id: checker.userId,
+        status: 'active',
+        organization_id: orgId,
+        permissions: SCANNER,
+        invited_via: 'link',
+        recent: true,
+      },
     ]);
     const trail = await joinedAudits(event.id);
     expect(trail).toEqual([
       expect.objectContaining({
-        action: 'checker.joined',
+        action: 'event_member.joined',
         actor_user_id: checker.userId,
         organization_id: orgId,
-        target_type: 'checker',
+        target_type: 'event_member',
         target_id: rows[0]!.id,
         changed_fields: [],
       }),
@@ -305,23 +325,66 @@ describe('POST /v1/checkin/invites/accept', () => {
     const { event, invite } = await eventWithInvite();
     await accept(invite.token, checker.cookie).expect(200);
     const before = await checkerRows(event.id);
-    expect((await accept(invite.token, checker.cookie).expect(200)).body).toEqual({ eventId: event.id });
+    expect((await accept(invite.token, checker.cookie).expect(200)).body).toEqual({ eventId: event.id, canScan: true });
     await BROKEN.cancelled(event.id);
-    expect((await accept(invite.token, checker.cookie).expect(200)).body).toEqual({ eventId: event.id });
+    expect((await accept(invite.token, checker.cookie).expect(200)).body).toEqual({ eventId: event.id, canScan: true });
     expect(await checkerRows(event.id)).toEqual(before);
     expect(await joinedAudits(event.id)).toHaveLength(1);
   });
 
-  it('Owner/Admin nhận → 200 {eventId}, không ghi dòng hay audit (quét không cần lời mời)', async () => {
+  it('Owner/Thành viên manager nhận → 200 canScan true, không ghi dòng hay audit (quét không cần lời mời)', async () => {
     const { event, invite } = await eventWithInvite();
-    for (const cookie of [owner.cookie, admin.cookie]) {
-      expect((await accept(invite.token, cookie).expect(200)).body).toEqual({ eventId: event.id });
+    const before = await memberRows(event.id);
+    for (const cookie of [owner.cookie, manager.cookie]) {
+      expect((await accept(invite.token, cookie).expect(200)).body).toEqual({ eventId: event.id, canScan: true });
     }
     expect(await checkerRows(event.id)).toEqual([]);
+    // Dòng `manager` giữ nguyên tập quyền và cách vào (không bị ghi đè thành bộ Soát vé).
+    expect(await memberRows(event.id)).toEqual(before);
+    expect(before.map((r) => [r.user_id, r.permissions, r.invited_via])).toEqual([[manager.userId, MANAGER, 'email']]);
     expect(await joinedAudits(event.id)).toEqual([]);
   });
 
-  it('đã bị thu hồi → 403 CHECKER_REVOKED, không kích hoạt lại: link cũ, link mới, link đã hỏng', async () => {
+  it('đã là thành viên active thiếu quyền quét (chỉ orders.view) nhận link → 200 canScan false, tập quyền không đổi; xem trước scanEventId null', async () => {
+    const { event, invite } = await eventWithInvite();
+    const viewer = await signUp(h);
+    await addEventMember(h, { eventId: event.id, userId: viewer.userId, permissions: [Permission.ORDERS_VIEW] });
+    const before = await memberRows(event.id);
+
+    const res = await accept(invite.token, viewer.cookie).expect(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(AcceptedCheckerInvite.parse(res.body)).toEqual({ eventId: event.id, canScan: false });
+    // Không có `checkin.scan`: xem trước không dẫn về Màn quét, và Màn quét vẫn chặn.
+    expect(CheckerInvitePreview.parse((await preview(invite.token, viewer.cookie).expect(200)).body).scanEventId).toBeNull();
+    const scan = await h.http.get(`/v1/checkin/events/${event.id}`).set('cookie', viewer.cookie);
+    expect(scan.status).toBe(403);
+    expect(errorOf(scan.body).code).toBe('FORBIDDEN_ROLE');
+
+    // Link đã hỏng: người đã `active` vẫn 200, không ghi gì.
+    await BROKEN.cancelled(event.id);
+    expect((await accept(invite.token, viewer.cookie).expect(200)).body).toEqual({ eventId: event.id, canScan: false });
+    expect(await memberRows(event.id)).toEqual(before);
+    expect(before.find((r) => r.user_id === viewer.userId)).toMatchObject({
+      status: 'active',
+      permissions: ['orders.view'],
+      invited_via: 'email',
+    });
+    expect(await joinedAudits(event.id)).toEqual([]);
+  });
+
+  it('Thành viên có quyền khác đã bị thu hồi nhận link → 403 EVENT_ACCESS_REVOKED, dòng giữ nguyên', async () => {
+    const { event, invite } = await eventWithInvite();
+    await revoke(event.id, manager.userId);
+    const res = await accept(invite.token, manager.cookie);
+    expect(res.status).toBe(403);
+    expect(errorOf(res.body).code).toBe('EVENT_ACCESS_REVOKED');
+    expect((await memberRows(event.id)).map((r) => [r.user_id, r.status, r.permissions])).toEqual([
+      [manager.userId, 'revoked', MANAGER],
+    ]);
+    expect(await joinedAudits(event.id)).toEqual([]);
+  });
+
+  it('đã bị thu hồi → 403 EVENT_ACCESS_REVOKED, không kích hoạt lại: link cũ, link mới, link đã hỏng', async () => {
     const { event, invite } = await eventWithInvite();
     await accept(invite.token, checker.cookie).expect(200);
     await revoke(event.id, checker.userId);
@@ -331,8 +394,8 @@ describe('POST /v1/checkin/invites/accept', () => {
       const res = await accept(token, checker.cookie);
       expect(res.status, token).toBe(403);
       expect(errorOf(res.body)).toEqual({
-        code: 'CHECKER_REVOKED',
-        message: 'Bạn không còn quyền soát vé cho Sự kiện này.',
+        code: 'EVENT_ACCESS_REVOKED',
+        message: 'Bạn không còn quyền ở Sự kiện này.',
         details: null,
       });
       expect(res.headers['cache-control']).toBe('no-store');
@@ -371,7 +434,7 @@ describe('POST /v1/checkin/invites/accept', () => {
       3,
       () => [1, 2, 3].map(() => accept(invite.token, checker.cookie).then((res) => res)),
     );
-    expect(results.map((r) => [r.status, r.body])).toEqual(results.map(() => [200, { eventId: event.id }]));
+    expect(results.map((r) => [r.status, r.body])).toEqual(results.map(() => [200, { eventId: event.id, canScan: true }]));
     expect(await checkerRows(event.id)).toHaveLength(1);
     expect(await joinedAudits(event.id)).toHaveLength(1);
   });
@@ -387,23 +450,45 @@ describe('POST /v1/checkin/invites/accept', () => {
       const [res] = await whileHolding(
         [
           [
-            // `checkers_revoked_check` (Story 5.6): dòng `revoked` có người và lúc thu hồi.
-            `INSERT INTO checkers (organization_id, event_id, user_id, status, revoked_at, revoked_by)
-             VALUES ($1, $2, $3, $4::text, CASE WHEN $4::text = 'revoked' THEN now() END,
+            // Chèn trong transaction đang giữ (chưa commit) nên không dùng `addEventMember` (chạy trên pool).
+            // `event_members_revoked_check`: dòng `revoked` có người và lúc thu hồi.
+            `INSERT INTO event_members (organization_id, event_id, user_id, permissions, status, invited_via, revoked_at, revoked_by)
+             VALUES ($1, $2, $3, $6::text[], $4::text, 'link', CASE WHEN $4::text = 'revoked' THEN now() END,
                      CASE WHEN $4::text = 'revoked' THEN $5::uuid END)`,
-            [orgId, event.id, checker.userId, status, owner.userId],
+            [orgId, event.id, checker.userId, status, owner.userId, SCANNER],
           ],
         ],
         1,
         () => [accept(invite.token, checker.cookie).then((r) => r)],
       );
       expect(res!.status).toBe(expected);
-      if (expected === 200) expect(res!.body).toEqual({ eventId: event.id });
-      else expect(errorOf(res!.body).code).toBe('CHECKER_REVOKED');
+      if (expected === 200) expect(res!.body).toEqual({ eventId: event.id, canScan: true });
+      else expect(errorOf(res!.body).code).toBe('EVENT_ACCESS_REVOKED');
       expect((await checkerRows(event.id)).map((r) => r.status)).toEqual([status]);
       expect(await joinedAudits(event.id)).toEqual([]);
     },
   );
+
+  it('INSERT trùng với dòng active thiếu quyền quét vừa commit (nhận lời mời email xen giữa) → 200 canScan false, tập quyền không đổi', async () => {
+    const { event, invite } = await eventWithInvite();
+    const [res] = await whileHolding(
+      [
+        [
+          `INSERT INTO event_members (organization_id, event_id, user_id, permissions, status, invited_via)
+           VALUES ($1, $2, $3, $4::text[], 'active', 'email')`,
+          [orgId, event.id, checker.userId, [Permission.ORDERS_VIEW]],
+        ],
+      ],
+      1,
+      () => [accept(invite.token, checker.cookie).then((r) => r)],
+    );
+    expect(res!.status).toBe(200);
+    expect(res!.body).toEqual({ eventId: event.id, canScan: false });
+    expect(
+      (await memberRows(event.id)).filter((r) => r.user_id === checker.userId).map((r) => [r.permissions, r.invited_via]),
+    ).toEqual([[['orders.view'], 'email']]);
+    expect(await joinedAudits(event.id)).toEqual([]);
+  });
 
   it('chờ khóa Sự kiện (FOR SHARE) trong lúc BTC "Kết thúc" Sự kiện → đọc trạng thái đã commit: 404 CHECKER_INVITE_INVALID, không ghi dòng', async () => {
     const { event, invite } = await eventWithInvite();
@@ -422,27 +507,31 @@ describe('POST /v1/checkin/invites/accept', () => {
   });
 
   it.each(BROKEN_STATES)(
-    'Owner/Admin nhận trên link không còn hiệu lực (%s) → 200 {eventId}, không ghi dòng hay audit',
+    'Owner/Thành viên manager nhận trên link không còn hiệu lực (%s) → 200 {eventId}, không ghi dòng hay audit',
     async (state) => {
       const { event, invite } = await brokenInvite(state);
-      for (const cookie of [owner.cookie, admin.cookie]) {
-        expect((await accept(invite.token, cookie).expect(200)).body).toEqual({ eventId: event.id });
+      for (const cookie of [owner.cookie, manager.cookie]) {
+        expect((await accept(invite.token, cookie).expect(200)).body).toEqual({ eventId: event.id, canScan: true });
       }
       expect(await checkerRows(event.id)).toEqual([]);
       expect(await joinedAudits(event.id)).toEqual([]);
     },
   );
 
-  it('Admin cũng có dòng checkers revoked → vai BTC thắng: accept 200 {eventId}, preview scanEventId; dòng vẫn revoked', async () => {
+  it('Owner cũng có dòng event_members revoked → Owner thắng: accept 200 {eventId}, preview scanEventId; dòng vẫn revoked', async () => {
     const { event, invite } = await eventWithInvite();
-    await h.db.orm.execute(
-      sql`INSERT INTO checkers (organization_id, event_id, user_id, status, revoked_at, revoked_by)
-          VALUES (${orgId}, ${event.id}, ${admin.userId}, 'revoked', now(), ${owner.userId})`,
-    );
-    expect((await accept(invite.token, admin.cookie).expect(200)).body).toEqual({ eventId: event.id });
-    const res = await preview(invite.token, admin.cookie).expect(200);
+    await addEventMember(h, {
+      eventId: event.id,
+      userId: owner.userId,
+      permissions: SCANNER,
+      status: 'revoked',
+      revokedBy: owner.userId,
+      invitedVia: 'link',
+    });
+    expect((await accept(invite.token, owner.cookie).expect(200)).body).toEqual({ eventId: event.id, canScan: true });
+    const res = await preview(invite.token, owner.cookie).expect(200);
     expect(CheckerInvitePreview.parse(res.body).scanEventId).toBe(event.id);
-    expect((await checkerRows(event.id)).map((r) => [r.user_id, r.status])).toEqual([[admin.userId, 'revoked']]);
+    expect((await checkerRows(event.id)).map((r) => [r.user_id, r.status])).toEqual([[owner.userId, 'revoked']]);
     expect(await joinedAudits(event.id)).toEqual([]);
   });
 
@@ -474,17 +563,20 @@ describe('luật "link còn hiệu lực" dùng chung', () => {
   );
 });
 
-describe('ràng buộc DB của checkers', () => {
-  it('cột đúng; tickee_app chỉ UPDATE được status, revoked_by, revoked_at', async () => {
+describe('ràng buộc DB của event_members', () => {
+  it('cột đúng; tickee_app chỉ UPDATE được permissions, status, revoked_by, revoked_at', async () => {
     const { rows: columns } = await h.db.pool.query<{ column_name: string }>(
-      `SELECT column_name FROM information_schema.columns WHERE table_name = 'checkers' ORDER BY ordinal_position`,
+      `SELECT column_name FROM information_schema.columns WHERE table_name = 'event_members' ORDER BY ordinal_position`,
     );
     expect(columns.map((c) => c.column_name)).toEqual([
       'id',
       'organization_id',
       'event_id',
       'user_id',
+      'permissions',
       'status',
+      'invited_via',
+      'invited_by',
       'revoked_by',
       'revoked_at',
       'created_at',
@@ -498,42 +590,55 @@ describe('ràng buộc DB của checkers', () => {
       'organization_id = organization_id',
       'event_id = event_id',
       'user_id = user_id',
+      'invited_via = invited_via',
+      'invited_by = invited_by',
       'created_at = now()',
     ]) {
-      await expect(h.db.pool.query(`UPDATE checkers SET ${column} WHERE id = $1`, [row!.id]), column).rejects.toThrow(
+      await expect(h.db.pool.query(`UPDATE event_members SET ${column} WHERE id = $1`, [row!.id]), column).rejects.toThrow(
         /permission denied/,
       );
     }
-    await h.db.pool.query(`UPDATE checkers SET status = 'revoked', revoked_by = $2, revoked_at = now() WHERE id = $1`, [
-      row!.id,
-      owner.userId,
-    ]);
+    await h.db.pool.query(`UPDATE event_members SET permissions = permissions WHERE id = $1`, [row!.id]);
+    await h.db.pool.query(
+      `UPDATE event_members SET status = 'revoked', revoked_by = $2, revoked_at = now() WHERE id = $1`,
+      [row!.id, owner.userId],
+    );
     expect((await checkerRows(event.id)).map((r) => r.status)).toEqual(['revoked']);
   });
 
-  it('unique (event_id, user_id); status chỉ active|revoked', async () => {
+  it('unique (event_id, user_id); status chỉ active|revoked; permissions khác rỗng và chỉ gồm quyền cấp Sự kiện', async () => {
     const { event, invite } = await eventWithInvite();
     await accept(invite.token, checker.cookie).expect(200);
-    const insert = (userId: string, status: string) =>
-      h.db.pool.query(`INSERT INTO checkers (organization_id, event_id, user_id, status) VALUES ($1, $2, $3, $4)`, [
-        orgId,
-        event.id,
-        userId,
-        status,
-      ]);
+    const insert = (userId: string, status: string, permissions: string[] = SCANNER) =>
+      h.db.pool.query(
+        `INSERT INTO event_members (organization_id, event_id, user_id, permissions, status, invited_via)
+         VALUES ($1, $2, $3, $4::text[], $5, 'link')`,
+        [orgId, event.id, userId, permissions, status],
+      );
     await expect(insert(checker.userId, 'active')).rejects.toMatchObject({
       code: '23505',
-      constraint: 'checkers_event_id_user_id_key',
+      constraint: 'event_members_event_id_user_id_key',
     });
-    // `paused` vi phạm cả `checkers_status_check` lẫn `checkers_revoked_check` (Story 5.6); Postgres báo ràng buộc đầu
-    // theo tên, nên kiểm thêm cả hai ràng buộc đều có.
+    // `paused` vi phạm cả `event_members_status_check` lẫn `event_members_revoked_check`; Postgres báo ràng buộc đầu
+    // theo tên, nên kiểm thêm mọi ràng buộc đều có.
     await expect(insert(owner.userId, 'paused')).rejects.toMatchObject({
       code: '23514',
-      constraint: expect.stringMatching(/^checkers_(status|revoked)_check$/),
+      constraint: expect.stringMatching(/^event_members_(status|revoked)_check$/),
     });
+    for (const permissions of [[], ['org.read'], ['checkin.scan', 'khong-co']]) {
+      await expect(insert(owner.userId, 'active', permissions), JSON.stringify(permissions)).rejects.toMatchObject({
+        code: '23514',
+        constraint: 'event_members_permissions_check',
+      });
+    }
     const { rows } = await h.db.pool.query<{ conname: string }>(
-      `SELECT conname FROM pg_constraint WHERE conrelid = 'checkers'::regclass AND contype = 'c' ORDER BY conname`,
+      `SELECT conname FROM pg_constraint WHERE conrelid = 'event_members'::regclass AND contype = 'c' ORDER BY conname`,
     );
-    expect(rows.map((r) => r.conname)).toEqual(['checkers_revoked_check', 'checkers_status_check']);
+    expect(rows.map((r) => r.conname)).toEqual([
+      'event_members_invited_via_check',
+      'event_members_permissions_check',
+      'event_members_revoked_check',
+      'event_members_status_check',
+    ]);
   });
 });

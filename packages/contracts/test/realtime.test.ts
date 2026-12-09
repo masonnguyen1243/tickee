@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  EVENT_SCOPED_ORGANIZATION_TOPICS,
   ORGANIZATION_REALTIME_TOPICS,
   REALTIME_HEARTBEAT_SECONDS,
   REALTIME_RESYNC,
@@ -33,13 +34,20 @@ describe('Realtime (AD-17)', () => {
     expect(RealtimeSignal.safeParse(noEvent).success).toBe(false);
   });
 
-  it('tín hiệu cấp BTC (Story 4.2, 4.3): org_review_items_changed, org_status_changed không có eventId; có eventId → không nhận', () => {
+  it('tín hiệu cấp BTC (Story 4.2, 4.3): org_review_items_changed, org_status_changed nhận dạng không có eventId', () => {
     expect(ORGANIZATION_REALTIME_TOPICS).toEqual(['org_review_items_changed', 'org_status_changed']);
     for (const type of ORGANIZATION_REALTIME_TOPICS) {
       const signal = { type, id: ORG, organizationId: ORG };
       expect(RealtimeSignal.parse(signal), type).toEqual(signal);
-      expect(RealtimeSignal.safeParse({ ...signal, eventId: EVENT }).success, type).toBe(false);
     }
+  });
+
+  it('Story 10.4: org_review_items_changed nhận eventId tùy chọn (Sự kiện của Đơn gắn với mục); org_status_changed có eventId → không nhận', () => {
+    expect(EVENT_SCOPED_ORGANIZATION_TOPICS).toEqual(['org_review_items_changed']);
+    const review = { type: 'org_review_items_changed', id: ORG, organizationId: ORG, eventId: EVENT };
+    expect(RealtimeSignal.parse(review)).toEqual(review);
+    expect(RealtimeSignal.safeParse({ ...review, eventId: 'su-kien' }).success).toBe(false);
+    expect(RealtimeSignal.safeParse({ ...review, type: 'org_status_changed' }).success).toBe(false);
   });
 
   it('tin SSE chỉ có type (kể cả loại lạ); tín hiệu nối lại là resync; heartbeat 25 giây', () => {

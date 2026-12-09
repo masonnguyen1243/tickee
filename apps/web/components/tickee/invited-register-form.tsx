@@ -4,7 +4,6 @@ import { useMutation } from '@tanstack/react-query';
 import {
   ContactEmail,
   ContactPhone,
-  EmailInUseDetails,
   ErrorCode,
   INVITED_NAME_MAX,
   type RegisterInvitedRequest,
@@ -24,12 +23,7 @@ import { Label } from '@/components/ui/label';
 import { hasErrorCode, registerInvited } from '@/lib/auth/api';
 import { registerFailure, serverIssueFields } from '@/lib/auth/form-errors';
 import { newPasswordPairErrors } from '@/lib/auth/password-rules';
-import { FORGOT_PASSWORD_PATH, LOGIN_PATH, withReturnTo } from '@/lib/auth/return-to';
-
-/** Lời mời Admin: email lấy từ lời mời (đã che), không cho nhập. Lời mời CTV: email tùy chọn. */
-export type InvitedRegisterMode =
-  | { kind: 'admin'; token: string; maskedEmail: string }
-  | { kind: 'checker'; token: string };
+import { LOGIN_PATH, withReturnTo } from '@/lib/auth/return-to';
 
 type FieldKey = 'name' | 'phone' | 'email' | 'password' | 'repeat' | 'consent';
 type Errors = Partial<Record<FieldKey, string>>;
@@ -40,14 +34,17 @@ const NAME_REQUIRED = 'Nhập họ và tên.';
 const PHONE_INVALID = 'Số điện thoại chưa đúng (vd. 0901 234 567 hoặc +84 901 234 567).';
 const EMAIL_INVALID = 'Email chưa đúng định dạng.';
 
-/** Gợi ý khi email của lời mời Admin đã có tài khoản (`details.resolution` của `EMAIL_IN_USE`). */
-export type EmailInUseResolution = EmailInUseDetails['resolution'];
-
 type Props = {
-  mode: InvitedRegisterMode;
+  /** Token của link (soát vé hoặc lời mời Sự kiện): chỉ đi trong body, không bao giờ vào URL. */
+  token: string;
+  /**
+   * Lời mời Sự kiện qua email (Story 10.2): tài khoản tạo với email của lời mời nên form không có ô email, chỉ hiện email
+   * đã che. Không truyền: link soát vé chung (email tùy chọn).
+   */
+  eventInvitation?: { maskedEmail: string };
   /** Trang lời mời (đường dẫn không kèm token): đích quay về sau khi đăng nhập hay đặt lại mật khẩu. */
   returnTo: string;
-  /** Tạo xong (đã có phiên, lời mời đã nhận): `{ organizationId }` hoặc `{ eventId }`. */
+  /** Tạo xong (đã có phiên, lời mời đã nhận): `{ eventId }`, kèm `eventInvitation` với lời mời Sự kiện. */
   onRegistered: (result: RegisterInvitedResponse) => void;
   /** Lỗi không thuộc ô nào (vd. lời mời hết hạn, mạng): báo cho trang (form vẫn hiện banner). */
   onFailure?: (error: unknown) => void;
@@ -55,20 +52,18 @@ type Props = {
 };
 
 /**
- * Form tạo tài khoản ngay trên trang lời mời (spec 6.4): họ tên, số điện thoại, mật khẩu, đồng ý chính sách; lời mời
- * Admin hiện email của lời mời ở dạng chỉ đọc, lời mời CTV cho nhập email tùy chọn. Gửi `POST
- * /v1/identity/register-invited`. Email của lời mời Admin đã có tài khoản thì chỉ đường: đăng nhập, hoặc "Quên mật khẩu".
- * Token không bao giờ vào URL hay `returnTo`.
+ * Form tạo tài khoản ngay trên trang lời mời (spec 6.4): họ tên, số điện thoại, email tùy chọn (link soát vé) hoặc email
+ * của lời mời (lời mời Sự kiện, Story 10.2: không có ô email), mật khẩu, đồng ý chính sách. Gửi
+ * `POST /v1/identity/register-invited`. Token không bao giờ vào URL hay `returnTo`.
  */
-export function InvitedRegisterForm({ mode, returnTo, onRegistered, onFailure, onCancel }: Props) {
+export function InvitedRegisterForm({ token, eventInvitation, returnTo, onRegistered, onFailure, onCancel }: Props) {
   const ids = useId();
   const idOf = (field: FieldKey) => `${ids}-${field}`;
   const [values, setValues] = useState({ name: '', phone: '', email: '', password: '', repeat: '' });
   const [consent, setConsent] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
-  const [resolution, setResolution] = useState<EmailInUseResolution | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
-  // CTV nhập email đã có tài khoản: chỉ đường đăng nhập (quay lại trang lời mời, token không lên URL).
+  // Email nhập vào đã có tài khoản: chỉ đường đăng nhập (quay lại trang lời mời, token không lên URL).
   const [emailTaken, setEmailTaken] = useState(false);
 
   const focusFirst = (found: Errors) => {
@@ -80,16 +75,8 @@ export function InvitedRegisterForm({ mode, returnTo, onRegistered, onFailure, o
     mutationFn: registerInvited,
     onSuccess: onRegistered,
     onError: (error) => {
-      setResolution(null);
       setBanner(null);
       setEmailTaken(false);
-      if (hasErrorCode(error, ErrorCode.EMAIL_IN_USE) && mode.kind === 'admin') {
-        const parsed = EmailInUseDetails.safeParse(error.details);
-        if (parsed.success) {
-          setResolution(parsed.data.resolution);
-          return;
-        }
-      }
       if (hasErrorCode(error, ErrorCode.VALIDATION_FAILED)) {
         const found: Errors = {};
         for (const path of serverIssueFields(error)) {
@@ -105,8 +92,14 @@ export function InvitedRegisterForm({ mode, returnTo, onRegistered, onFailure, o
         }
       }
       const failure = registerFailure(error);
-      // Chỉ số điện thoại, và email CTV, gắn vào ô; mọi lỗi khác thuộc về trang (lời mời hỏng) hoặc banner.
-      if (failure.field === 'phone' || (failure.field === 'email' && mode.kind === 'checker')) {
+      // Chỉ số điện thoại và email gắn vào ô; mọi lỗi khác thuộc về trang (lời mời hỏng) hoặc banner.
+      if (failure.field === 'email' && eventInvitation) {
+        // Không có ô email: email của lời mời đã có tài khoản → banner kèm đường đăng nhập.
+        setBanner('Email được mời đã có tài khoản. Hãy đăng nhập để nhận lời mời, hoặc dùng "Quên mật khẩu" nếu bạn chưa nhớ mật khẩu.');
+        setEmailTaken(true);
+        return;
+      }
+      if (failure.field === 'phone' || failure.field === 'email') {
         const found = { [failure.field]: failure.message };
         setErrors(found);
         setEmailTaken(failure.field === 'email');
@@ -127,15 +120,14 @@ export function InvitedRegisterForm({ mode, returnTo, onRegistered, onFailure, o
     else if (name.length > INVITED_NAME_MAX) found.name = `Họ và tên tối đa ${INVITED_NAME_MAX} ký tự.`;
     const phone = ContactPhone.safeParse(values.phone);
     if (!phone.success) found.phone = values.phone.trim() === '' ? 'Nhập số điện thoại.' : PHONE_INVALID;
-    const email = values.email.trim() === '' ? null : ContactEmail.safeParse(values.email);
-    if (mode.kind === 'checker' && email && !email.success) found.email = EMAIL_INVALID;
+    const email = eventInvitation || values.email.trim() === '' ? null : ContactEmail.safeParse(values.email);
+    if (email && !email.success) found.email = EMAIL_INVALID;
     const passwordErrors = newPasswordPairErrors(values.password, values.repeat);
     if (passwordErrors.password) found.password = passwordErrors.password;
     if (passwordErrors.repeat) found.repeat = passwordErrors.repeat;
     if (!consent) found.consent = 'Bạn cần đồng ý để tạo tài khoản.';
 
     setErrors(found);
-    setResolution(null);
     setBanner(null);
     setEmailTaken(false);
     if (Object.keys(found).length > 0 || !phone.success) {
@@ -143,11 +135,10 @@ export function InvitedRegisterForm({ mode, returnTo, onRegistered, onFailure, o
       focusFirst(found);
       return;
     }
-    const common = { name, phone: phone.data, password: values.password, consent: true as const };
-    const body: RegisterInvitedRequest =
-      mode.kind === 'admin'
-        ? { invitationToken: mode.token, ...common }
-        : { checkerInviteToken: mode.token, ...common, email: email?.success ? email.data : null };
+    const account = { name, phone: phone.data, password: values.password, consent: true as const };
+    const body: RegisterInvitedRequest = eventInvitation
+      ? { eventInvitationToken: token, ...account }
+      : { checkerInviteToken: token, ...account, email: email?.success ? email.data : null };
     create.mutate(body);
   };
 
@@ -159,19 +150,6 @@ export function InvitedRegisterForm({ mode, returnTo, onRegistered, onFailure, o
   const pending = create.isPending || create.isSuccess;
   return (
     <form method="post" noValidate onSubmit={submit} aria-label="Tạo tài khoản" className="flex flex-col gap-section">
-      {mode.kind === 'admin' ? (
-        <TextField
-          id={`${ids}-invited-email`}
-          name="invited-email"
-          label="Email của lời mời"
-          value={mode.maskedEmail}
-          onChange={() => undefined}
-          readOnly
-          type="text"
-          autoComplete="off"
-          hint="Email này sẽ gắn vào tài khoản của bạn."
-        />
-      ) : null}
       <TextField
         id={idOf('name')}
         name="name"
@@ -199,7 +177,11 @@ export function InvitedRegisterForm({ mode, returnTo, onRegistered, onFailure, o
         error={errors.phone}
         readOnly={create.isPending}
       />
-      {mode.kind === 'checker' ? (
+      {eventInvitation ? (
+        <p data-slot="invited-email" className="text-body break-words">
+          Tài khoản dùng email được mời: <span className="break-all">{eventInvitation.maskedEmail}</span>
+        </p>
+      ) : (
         <TextField
           id={idOf('email')}
           name="email"
@@ -216,7 +198,7 @@ export function InvitedRegisterForm({ mode, returnTo, onRegistered, onFailure, o
           error={errors.email}
           readOnly={create.isPending}
         />
-      ) : null}
+      )}
 
       <div className="flex flex-col gap-stack">
         <PasswordField
@@ -273,7 +255,6 @@ export function InvitedRegisterForm({ mode, returnTo, onRegistered, onFailure, o
         <FieldError id={`${idOf('consent')}-error`} message={errors.consent} />
       </div>
 
-      {resolution ? <EmailInUseNotice resolution={resolution} returnTo={returnTo} /> : null}
       {emailTaken ? (
         <p className="text-meta text-muted-foreground">
           Email này đã có tài khoản?{' '}
@@ -296,35 +277,5 @@ export function InvitedRegisterForm({ mode, returnTo, onRegistered, onFailure, o
         ) : null}
       </div>
     </form>
-  );
-}
-
-/** Email của lời mời đã có tài khoản: đăng nhập, hoặc (tài khoản cũ chưa có mật khẩu) "Quên mật khẩu". Quay lại trang lời mời. */
-function EmailInUseNotice({ resolution, returnTo }: { resolution: EmailInUseResolution; returnTo: string }) {
-  if (resolution === 'sign_in') {
-    return (
-      <StatusBanner
-        tone="warning"
-        title="Email của lời mời đã có tài khoản."
-        description="Hãy đăng nhập bằng tài khoản đó để nhận lời mời."
-        action={
-          <Button asChild variant="link" size="sm">
-            <Link href={withReturnTo(LOGIN_PATH, returnTo)}>Đăng nhập</Link>
-          </Button>
-        }
-      />
-    );
-  }
-  return (
-    <StatusBanner
-      tone="warning"
-      title="Email của lời mời đã có tài khoản chưa đặt mật khẩu."
-      description='Hãy dùng "Quên mật khẩu" để đặt mật khẩu, rồi đăng nhập để nhận lời mời.'
-      action={
-        <Button asChild variant="link" size="sm">
-          <Link href={withReturnTo(FORGOT_PASSWORD_PATH, returnTo)}>Quên mật khẩu</Link>
-        </Button>
-      }
-    />
   );
 }

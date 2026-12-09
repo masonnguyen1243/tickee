@@ -71,7 +71,7 @@ export class PaymentJobsModule {
 /**
  * `payment` ở vai api: endpoint IPN Tingee `POST /v1/payments/tingee/ipn/:ipnKey` (`@Public`, Story 3.5) trên lõi xử lý,
  * IPN chung ký bằng key Master `POST /v1/payments/tingee/ipn` (`MasterIpnController`, tìm BTC theo `merchantId`),
- * và thao tác của Owner/Admin trên mục Cần xử lý `POST /v1/orgs/:orgId/review-items/:itemId/{approve,reject,refund,
+ * và thao tác của Owner/Thành viên Sự kiện có quyền trên mục Cần xử lý `POST /v1/orgs/:orgId/review-items/:itemId/{approve,reject,refund,
  * dismiss,match}` (Story 4.4-a, 4.4-b). Bộ đếm IPN lỗi của luật cảnh báo `ipn_failures` (Story 4.6-e) báo qua
  * `OpsAlerts` (toàn cục, `AlertsModule`). Cần thêm ở gốc DI những gì `PaymentProcessingModule` cần.
  */

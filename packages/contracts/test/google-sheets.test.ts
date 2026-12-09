@@ -32,7 +32,7 @@ import {
   SheetRowChangedPayload,
   SheetsAuthRevokedEmailPayload,
 } from '../src/jobs.js';
-import { NOTIFICATION_CATALOG, NotificationKind } from '../src/notifications.js';
+import { NOTIFICATION_CATALOG, notificationEventPermission, NotificationKind } from '../src/notifications.js';
 import { PII_KEYS } from '../src/pii.js';
 import { STATUS_NOTICE_PRIORITY, StatusNoticeCode } from '../src/reporting.js';
 
@@ -200,9 +200,9 @@ describe('Sheet và job', () => {
 });
 
 describe('Story 6.6: mất quyền và kết nối lại', () => {
-  it('mã lỗi người cấp rời BTC có nhãn; câu giữ dòng bẩn dùng chung', () => {
+  it('mã lỗi người cấp mất quyền ở Sự kiện có nhãn; câu giữ dòng bẩn dùng chung', () => {
     expect(SheetSyncErrorCode.GRANTOR_REMOVED).toBe('grantor_removed');
-    expect(SHEET_SYNC_ERROR_LABEL.grantor_removed).toBe('Người kết nối đã rời BTC.');
+    expect(SHEET_SYNC_ERROR_LABEL.grantor_removed).toBe('Người kết nối không còn quyền ở Sự kiện.');
     expect(SHEETS_KEPT_CHANGES_NOTE).toBe('Thay đổi trong lúc mất quyền được giữ lại và ghi lên Sheet khi kết nối lại.');
     const connection = {
       status: 'auth_revoked',
@@ -222,10 +222,12 @@ describe('Story 6.6: mất quyền và kết nối lại', () => {
     expect(rank(StatusNoticeCode.SHEETS_AUTH_REVOKED)).toBe(rank(StatusNoticeCode.PAYOUT_ACCOUNT_NOT_LINKED) + 1);
   });
 
-  it('danh mục thông báo: Owner và Admin, email + banner, khóa (kết nối, lần mất quyền)', () => {
+  it('danh mục thông báo: quyền Sửa Sự kiện (Story 10.5), email + banner, khóa (kết nối, lần mất quyền)', () => {
     expect(NotificationKind.SHEETS_AUTH_REVOKED).toBe('sheets_auth_revoked');
+    expect(NOTIFICATION_CATALOG.sheets_auth_revoked).not.toHaveProperty('recipients');
+    expect(notificationEventPermission(NotificationKind.SHEETS_AUTH_REVOKED)).toBe('event.edit');
     expect(NOTIFICATION_CATALOG.sheets_auth_revoked).toMatchObject({
-      recipients: ['owner', 'admin'],
+      permission: 'event.edit',
       channels: ['email', 'banner'],
       dedupeKey: ['connectionId', 'auth_revoked_at'],
       emailQueue: JobQueue.INTEGRATION_SHEETS_AUTH_REVOKED_EMAIL,

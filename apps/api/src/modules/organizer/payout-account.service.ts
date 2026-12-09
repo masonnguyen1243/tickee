@@ -61,8 +61,8 @@ import { organizations, payoutAccounts, tingeeCredentials } from './schema.js';
  *
  * Đặt mặc định và hủy liên kết đổi nơi nhận tiền nên đòi xác nhận lại (Story 2.13-a): ngay sau khóa dòng BTC, transaction
  * tiêu một lần xác nhận của session (`consumeReauth`; thiếu → `REAUTH_REQUIRED`); thao tác lỗi sau đó (404) thì
- * rollback, lần xác nhận còn dùng được. Mỗi lần tài khoản mặc định đổi, cùng transaction enqueue email cảnh báo Owner và
- * mọi Admin. Liên kết, hủy liên kết, đặt mặc định (khi có đổi) và đổi key phát `org_status_changed` trong cùng
+ * rollback, lần xác nhận còn dùng được. Mỗi lần tài khoản mặc định đổi, cùng transaction enqueue email cảnh báo Owner.
+ * Liên kết, hủy liên kết, đặt mặc định (khi có đổi) và đổi key phát `org_status_changed` trong cùng
  * transaction (Story 7.4 Quyết định 5: banner và tổng quan tải lại ngay khi SSE cấp BTC đang nối).
  *
  * Dịch vụ thanh toán (Story 4.2): tổng quan kèm cờ `payment_service_*` của BTC; đổi key hợp lệ khi BTC đang bị ngắt vì

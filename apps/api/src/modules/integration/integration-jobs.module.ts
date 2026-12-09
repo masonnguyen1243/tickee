@@ -21,7 +21,7 @@ export interface IntegrationJobsOptions {
 
 /**
  * Job nền của `integration` cho vai `worker`: lần đẩy đầu lên Google Sheets (Story 6.4), đánh dấu dòng bẩn
- * (`sheet_row_changed`) và flush (Story 6.5), email mất quyền cho Owner/Admin (Story 6.6). Cần `DbModule`, `JobsModule`
+ * (`sheet_row_changed`) và flush (Story 6.5), email mất quyền cho Owner (Story 6.6). Cần `DbModule`, `JobsModule`
  * và `EmailModule` (toàn cục) ở gốc DI.
  */
 @Module({})

@@ -9,6 +9,8 @@ export default defineConfig({
     include: ['test/**/*.test.ts'],
     exclude: ['test/fixtures/**'],
     globalSetup: ['test/global-setup.ts'],
+    // Mỗi file test: nạp kho số điện thoại chưa có trong DB test (`uniquePhone`).
+    setupFiles: ['test/setup-phones.ts'],
     // Không chạy song song: nhiều file chạy migrate trên tickee_test (db.test, roles.process.test…), và migrate-lock.test
     // giữ khóa migrate của cả database rồi ngắt backend theo application_name.
     fileParallelism: false,

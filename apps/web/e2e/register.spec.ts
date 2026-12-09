@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
 import { apiError, EMAIL, me, mockIdentityApi, PASSWORD, PHONE, unauthenticated, type Call } from './identity-mock';
-import { mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
+import { memberships, mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
 
 /* Đăng ký BTC (`/dang-ky`) với API giả bằng `page.route` (xem `identity-mock.ts`). */
 
@@ -46,7 +46,7 @@ test('đăng ký hợp lệ: gửi đủ trường đã chuẩn hóa, consent tr
   });
   await mockOrganizerApi(page, {
     [`GET /orgs/${ORG_ID}`]: () => organization(),
-    'GET /me/memberships': () => ({ status: 200, body: [{ organizationId: ORG_ID, name: NAME, role: 'owner' }] }),
+    'GET /me/memberships': () => memberships([{ organizationId: ORG_ID, name: NAME, role: 'owner' }]),
   });
   await page.goto('/dang-ky');
   await fillValid(page);

@@ -8,9 +8,9 @@ import type { ReactNode } from 'react';
 export const viewport: Viewport = { width: 'device-width', initialScale: 1, viewportFit: 'cover' };
 
 /**
- * Màn quét của CTV và Owner/Admin (Epic 5), `/events/{eventId}`: toàn màn hình, dọc, mobile-first, không `SiteHeader`,
- * theo theme đang dùng; padding safe-area ở cả bốn phía. Phiên nằm ở origin API nên server web không biết ai đang xem:
- * trang tự chặn chưa đăng nhập ở trình duyệt.
+ * Màn quét của Thành viên Sự kiện có quyền Soát vé và Owner (Epic 5), `/events/{eventId}`: toàn màn hình, dọc,
+ * mobile-first, không `SiteHeader`, theo theme đang dùng; padding safe-area ở cả bốn phía. Phiên nằm ở origin API nên
+ * server web không biết ai đang xem: trang tự chặn chưa đăng nhập ở trình duyệt.
  */
 export default function CheckinLayout({ children }: { children: ReactNode }) {
   return (

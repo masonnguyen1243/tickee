@@ -23,7 +23,7 @@ import { eventFormQuestions } from './schema.js';
 import { assertEventOfOrganization, lockEventForTicketTypes } from './ticket-type.service.js';
 
 /*
- * Form mua vé (FR-9, Story 2.9): `event` sở hữu `event_form_questions`. Owner và Admin thêm, sửa, xóa và sắp thứ tự
+ * Form mua vé (FR-9, Story 2.9): `event` sở hữu `event_form_questions`. Owner và Thành viên Sự kiện có quyền thêm, sửa, xóa và sắp thứ tự
  * câu hỏi riêng; trường mặc định (Tên, SĐT, email) cố định, không lưu. Mọi truy vấn qua `orgScope(ctx)`. Mỗi lần ghi là
  * một transaction: khóa dòng `events` `FOR UPDATE` trước (như Hạng vé), nên các thao tác trên form của cùng Sự kiện chạy
  * tuần tự (đếm trần 20 câu, cấp `position`, dồn `position` khi xóa không bị chen ngang), rồi ghi audit `event_form.*`

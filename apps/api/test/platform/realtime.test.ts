@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Controller, Get, Inject, Param, Req, Res } from '@nestjs/common';
 import { ErrorResponse, RealtimeTopic, type OrganizationRealtimeTopic } from '@tickee/contracts';
 import type { Request, Response } from 'express';
+import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Public } from '../../src/platform/http/index.js';
 import { REALTIME_CHANNEL, REALTIME_OPTIONS, RealtimeHub, realtime } from '../../src/platform/realtime/index.js';
@@ -141,6 +142,36 @@ describe('SSE và notify', () => {
     await expect(
       h.db.transaction((tx) => realtime.notify(tx, orgTopic, { ...ids(), organizationId, id: organizationId })),
     ).rejects.toThrow();
+  });
+
+  it('Story 10.4: notifyReviewItems phát org_review_items_changed kèm eventId của mục, hoặc không eventId khi mục không gắn Đơn', async () => {
+    const organizationId = randomUUID();
+    const eventId = randomUUID();
+    const listener = new pg.Client({ connectionString: databaseUrl() });
+    await listener.connect();
+    const payloads: unknown[] = [];
+    listener.on('notification', (message) => {
+      const payload = JSON.parse(message.payload ?? '{}') as { organizationId?: string };
+      if (payload.organizationId === organizationId) payloads.push(payload);
+    });
+    await listener.query(`LISTEN ${REALTIME_CHANNEL}`);
+    try {
+      const s = await stream(organizationId);
+      await h.db.transaction((tx) => realtime.notifyReviewItems(tx, organizationId, eventId));
+      await h.db.transaction((tx) => realtime.notifyReviewItems(tx, organizationId, null));
+      await s.waitForMessages(2, 1_000);
+      expect(s.messages.map((m) => m.raw)).toEqual([
+        '{"type":"org_review_items_changed"}',
+        '{"type":"org_review_items_changed"}',
+      ]);
+      await expect.poll(() => payloads.length).toBe(2);
+      expect(payloads).toEqual([
+        { type: 'org_review_items_changed', id: organizationId, organizationId, eventId },
+        { type: 'org_review_items_changed', id: organizationId, organizationId },
+      ]);
+    } finally {
+      await listener.end();
+    }
   });
 
   it('payload sai dạng: notify ném (tx rollback); NOTIFY lạ trên kênh bị bỏ qua kèm log, không làm hỏng hub', async () => {

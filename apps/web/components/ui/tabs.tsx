@@ -17,7 +17,8 @@ function TabsList({ className, ...props }: React.ComponentProps<typeof TabsPrimi
     <TabsPrimitive.List
       data-slot="tabs-list"
       className={cn(
-        'inline-flex h-10 w-fit max-w-full items-center justify-center overflow-x-auto rounded-md bg-muted p-1 text-muted-foreground',
+        // `justify-start`: dải `w-fit` nên khi vừa màn không đổi gì; khi tràn (cuộn ngang) tab đầu không bị cắt mất bên trái.
+        'inline-flex h-10 w-fit max-w-full items-center justify-start overflow-x-auto rounded-md bg-muted p-1 text-muted-foreground',
         className,
       )}
       {...props}

@@ -5,20 +5,13 @@ export const JobQueue = {
   /** Dọn rác hết hạn của `identity` (bộ đếm giới hạn, verification, session), chạy định kỳ. */
   IDENTITY_PURGE_EXPIRED: 'identity.purge-expired',
   /**
-   * Gửi email mời Admin (`organizer`, Story 2.4). Payload chỉ `{ invitationId }`; worker sinh token, lưu hash rồi gửi.
-   * Enqueue cùng `tx` tạo lời mời.
-   */
-  ORGANIZER_SEND_ADMIN_INVITATION: 'organizer.send-admin-invitation',
-  /** Dead-letter của `ORGANIZER_SEND_ADMIN_INVITATION`: job hết lượt retry được chép sang đây. */
-  ORGANIZER_SEND_ADMIN_INVITATION_DEAD_LETTER: 'organizer.send-admin-invitation.dead-letter',
-  /**
    * Revalidate ngay trang Sự kiện công khai `/e/{slug}` khi BTC sửa phần tĩnh (`event`, Story 2.11-c). Payload chỉ
    * `{ slug }`; worker gọi `POST {WEB_ORIGIN}/api/revalidate` với tag `publicEventTag(slug)`. Enqueue cùng `tx` của thay
    * đổi. Không có dead-letter: hết lượt retry thì cache tự hết hạn sau 30 giây.
    */
   EVENT_REVALIDATE_PUBLIC_PAGE: 'event.revalidate-public-page',
   /**
-   * Email cảnh báo tài khoản nhận tiền mặc định của BTC vừa đổi, gửi Owner và mọi Admin (`organizer`, Story 2.13-a).
+   * Email cảnh báo tài khoản nhận tiền mặc định của BTC vừa đổi, gửi Owner (`organizer`, Story 2.13-a).
    * Payload chỉ id và mốc giờ (`{ organizationId, previousAccountId, nextAccountId | null, actorUserId, changedAt }`);
    * worker đọc 4 số cuối và email người nhận lúc gửi. Enqueue cùng `tx` của thay đổi.
    */
@@ -26,20 +19,44 @@ export const JobQueue = {
   /** Dead-letter của `ORGANIZER_NOTIFY_DEFAULT_PAYOUT_CHANGED`: job hết lượt retry được chép sang đây. */
   ORGANIZER_NOTIFY_DEFAULT_PAYOUT_CHANGED_DEAD_LETTER: 'organizer.notify-default-payout-changed.dead-letter',
   /**
-   * Email báo tài khoản nhận tiền của một Sự kiện vừa đổi, gửi Owner và mọi Admin (`organizer`). Payload chỉ id, mốc
+   * Email báo tài khoản nhận tiền của một Sự kiện vừa đổi, gửi Owner (`organizer`). Payload chỉ id, mốc
    * giờ và tên Sự kiện; worker đọc nhãn tài khoản và email người nhận lúc gửi. Enqueue cùng `tx` của thay đổi.
    */
   ORGANIZER_NOTIFY_EVENT_PAYOUT_CHANGED: 'organizer.notify-event-payout-changed',
   /** Dead-letter của `ORGANIZER_NOTIFY_EVENT_PAYOUT_CHANGED`: job hết lượt retry được chép sang đây. */
   ORGANIZER_NOTIFY_EVENT_PAYOUT_CHANGED_DEAD_LETTER: 'organizer.notify-event-payout-changed.dead-letter',
   /**
-   * Email báo quyền Owner của BTC vừa chuyển, gửi Owner cũ, Owner mới và mọi Admin khác (`organizer`, Story 2.14).
-   * Payload chỉ id (`{ organizationId, previousOwnerUserId, newOwnerUserId }`); worker đọc tên và email lúc gửi.
-   * Enqueue cùng `tx` của thay đổi.
+   * Email mời một người vào một Sự kiện (`event-access`, Story 10.2). Payload `SendEventInvitationPayload`: id lời mời và
+   * tên BTC lúc mời (`event-access` không đọc được `organizer`); không email, không token. Worker sinh token lúc gửi, ghi
+   * hash vào lời mời rồi gửi email. Enqueue cùng `tx` của lệnh mời.
+   */
+  EVENT_ACCESS_SEND_INVITATION: 'event-access.send-invitation',
+  /** Dead-letter của `EVENT_ACCESS_SEND_INVITATION`: job hết lượt retry được chép sang đây. */
+  EVENT_ACCESS_SEND_INVITATION_DEAD_LETTER: 'event-access.send-invitation.dead-letter',
+  /**
+   * Email mời nhận quyền Owner của một BTC (`organizer`, Story 10.5-a). Payload `SendOwnershipTransferInvitationPayload`:
+   * chỉ id lời mời; không email, không token. Worker sinh token lúc gửi, ghi hash vào lời mời rồi gửi email. Enqueue cùng
+   * `tx` của lệnh mời.
+   */
+  ORGANIZER_SEND_OWNERSHIP_TRANSFER_INVITATION: 'organizer.send-ownership-transfer-invitation',
+  /** Dead-letter của `ORGANIZER_SEND_OWNERSHIP_TRANSFER_INVITATION`: job hết lượt retry được chép sang đây. */
+  ORGANIZER_SEND_OWNERSHIP_TRANSFER_INVITATION_DEAD_LETTER: 'organizer.send-ownership-transfer-invitation.dead-letter',
+  /**
+   * Email báo quyền Owner của BTC vừa chuyển, gửi Owner cũ và Owner mới (`organizer`, Story 10.5-a). Payload
+   * `OwnershipTransferredPayload` (chỉ id); job gốc tạo mỗi người một job con, job con gửi một email. Enqueue cùng `tx`
+   * của lệnh nhận quyền.
    */
   ORGANIZER_NOTIFY_OWNERSHIP_TRANSFERRED: 'organizer.notify-ownership-transferred',
   /** Dead-letter của `ORGANIZER_NOTIFY_OWNERSHIP_TRANSFERRED`: job hết lượt retry được chép sang đây. */
   ORGANIZER_NOTIFY_OWNERSHIP_TRANSFERRED_DEAD_LETTER: 'organizer.notify-ownership-transferred.dead-letter',
+  /**
+   * Email báo cho chính Owner đang mời rằng một lời mời chuyển quyền Owner vừa được tạo (`organizer`, Story 10.5-a): tài
+   * khoản Owner bị lộ thì Owner thật biết ngay và còn hủy được. Payload `OwnershipTransferStartedPayload` (chỉ id lời
+   * mời); email người nhận quyền chỉ hiện dạng đã che trong thư. Enqueue cùng `tx` của lệnh mời.
+   */
+  ORGANIZER_NOTIFY_OWNERSHIP_TRANSFER_STARTED: 'organizer.notify-ownership-transfer-started',
+  /** Dead-letter của `ORGANIZER_NOTIFY_OWNERSHIP_TRANSFER_STARTED`: job hết lượt retry được chép sang đây. */
+  ORGANIZER_NOTIFY_OWNERSHIP_TRANSFER_STARTED_DEAD_LETTER: 'organizer.notify-ownership-transfer-started.dead-letter',
   /**
    * Hết hạn Giữ chỗ (`ordering`, AD-4). Payload `{ orderId, linked? }`: (a) Đơn chưa có link thanh toán (Story 3.2,
    * `linked` vắng hoặc `false`) — enqueue bằng chính `tx` tạo Đơn (TX1) với `startAfter = expires_at`; (c) Đơn đã có
@@ -188,7 +205,7 @@ export const JobQueue = {
    * Email báo Tickee mất quyền ghi Google Sheet của một Sự kiện (`integration`, Story 6.6), payload
    * `SheetsAuthRevokedEmailPayload` (id kết nối và lúc mất quyền; không token, không email). Lệnh chuyển kết nối sang
    * `auth_revoked` (lỗi Google ở lần đẩy đầu/flush, hay xóa người cấp khỏi BTC) enqueue job gốc bằng chính `tx` đó, id
-   * cố định theo (kết nối, `auth_revoked_at`). Worker chốt người nhận lúc chạy job gốc (Owner rồi mọi Admin) rồi tạo mỗi
+   * cố định theo (kết nối, `auth_revoked_at`). Worker chốt người nhận lúc chạy job gốc (Owner) rồi tạo mỗi
    * người một job con (`recipientUserId`, id suy từ id job gốc); job con gửi đúng một email. Kết nối không còn, hay không
    * còn `auth_revoked` với đúng mốc đó (đã kết nối lại, đã ngắt) → bỏ qua.
    */
@@ -275,3 +292,39 @@ export const SheetsAuthRevokedEmailPayload = z.object({
   recipientUserId: z.uuid().optional(),
 });
 export type SheetsAuthRevokedEmailPayload = z.infer<typeof SheetsAuthRevokedEmailPayload>;
+
+/**
+ * Payload của job `event-access.send-invitation` (Story 10.2): id lời mời và tên BTC lúc mời. Không email, không token:
+ * email người nhận đọc từ dòng lời mời lúc gửi, token sinh trong worker.
+ */
+export const SendEventInvitationPayload = z.object({
+  invitationId: z.uuid(),
+  organizationName: z.string().min(1),
+});
+export type SendEventInvitationPayload = z.infer<typeof SendEventInvitationPayload>;
+
+/**
+ * Payload của job `organizer.send-ownership-transfer-invitation` (Story 10.5-a): chỉ id lời mời. Không email, không
+ * token: email người nhận và tên BTC đọc lúc gửi, token sinh trong worker.
+ */
+export const SendOwnershipTransferInvitationPayload = z.object({ transferId: z.uuid() });
+export type SendOwnershipTransferInvitationPayload = z.infer<typeof SendOwnershipTransferInvitationPayload>;
+
+/**
+ * Payload của job `organizer.notify-ownership-transferred` (Story 10.5-a): chỉ id, không PII (tên và email đọc lúc gửi).
+ */
+export const OwnershipTransferredPayload = z.object({
+  organizationId: z.uuid(),
+  previousOwnerUserId: z.uuid(),
+  newOwnerUserId: z.uuid(),
+  /** Có: job con, gửi đúng một email cho người này. Thiếu: job gốc, tạo job con cho Owner cũ và Owner mới. */
+  recipientUserId: z.uuid().optional(),
+});
+export type OwnershipTransferredPayload = z.infer<typeof OwnershipTransferredPayload>;
+
+/**
+ * Payload của job `organizer.notify-ownership-transfer-started` (Story 10.5-a): chỉ id lời mời. Không email, không token:
+ * người mời, email người nhận (che lúc dựng thư), hạn và tên BTC đọc lúc gửi.
+ */
+export const OwnershipTransferStartedPayload = z.object({ transferId: z.uuid() });
+export type OwnershipTransferStartedPayload = z.infer<typeof OwnershipTransferStartedPayload>;

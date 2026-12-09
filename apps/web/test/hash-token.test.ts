@@ -7,12 +7,6 @@ import {
   recallCheckerInviteToken,
   rememberCheckerInviteToken,
 } from '@/lib/checkin/invite-token';
-import {
-  forgetInvitationToken,
-  recallInvitationToken,
-  rememberInvitationToken,
-  tokenFromHash as invitationTokenFromHash,
-} from '@/lib/organizer/invitation-token';
 
 /** `sessionStorage` giả trong bộ nhớ (môi trường node không có `window`). */
 function fakeSessionStorage(): Map<string, string> {
@@ -64,24 +58,15 @@ describe('bộ lưu token theo `#` của link mời', () => {
     expect(() => store.forget()).not.toThrow();
   });
 
-  it('link mời CTV dùng khóa riêng, không đụng token của link mời Admin', () => {
+  it('link mời CTV giữ token dưới khóa riêng của nó', () => {
     const items = fakeSessionStorage();
     expect(CHECKER_INVITE_TOKEN_STORAGE_KEY).toBe('tickee:loi-moi-ctv:token');
-    rememberInvitationToken('admin-token');
     rememberCheckerInviteToken('ctv-token');
-    expect(items.get('tickee:loi-moi-btc:token')).toBe('admin-token');
     expect(items.get('tickee:loi-moi-ctv:token')).toBe('ctv-token');
-    expect(recallInvitationToken()).toBe('admin-token');
     expect(recallCheckerInviteToken()).toBe('ctv-token');
 
     forgetCheckerInviteToken();
     expect(recallCheckerInviteToken()).toBeNull();
-    expect(recallInvitationToken()).toBe('admin-token');
-    forgetInvitationToken();
-    expect(recallInvitationToken()).toBeNull();
-  });
-
-  it('`tokenFromHash` của link mời Admin là cùng một hàm', () => {
-    expect(invitationTokenFromHash).toBe(tokenFromHash);
+    expect(items.size).toBe(0);
   });
 });

@@ -40,13 +40,14 @@ const columns = {
 };
 
 /**
- * Khóa dòng Sự kiện của BTC (`FOR UPDATE`) trong `tx` của "Tạo link mới" (Story 5.1) và "Thu hồi"/"Khôi phục" CTV (Story
- * 5.6): hai lần ghi đồng thời xếp hàng trên dòng này, và chạy tuần tự với mọi lệnh ghi khác của BTC lên Sự kiện (Ẩn, Kết
+ * Khóa dòng Sự kiện của BTC (`FOR UPDATE`): khóa chung cho mọi lệnh ghi về người của một Sự kiện, trong `tx` của "Tạo link
+ * mới" (Story 5.1), "Thu hồi"/"Khôi phục" CTV (Story 5.6), mời, sửa quyền, thu hồi, khôi phục Thành viên Sự kiện (Story
+ * 10.2) và "Rời Sự kiện" (Story 10.5-b; không có `AccessContext`, chỉ cần BTC sở hữu Sự kiện): hai lần ghi đồng thời xếp hàng trên dòng này, và chạy tuần tự với mọi lệnh ghi khác của BTC lên Sự kiện (Ẩn, Kết
  * thúc, sửa giờ…).
  */
 export async function lockEventForCheckerInvite(
   tx: Tx,
-  ctx: AccessContext,
+  ctx: Pick<AccessContext, 'organizationId'>,
   eventId: string,
 ): Promise<LockedCheckinEventRef> {
   if (!UUID.test(eventId)) throw notFound();

@@ -26,7 +26,7 @@ import { organizations } from './schema.js';
 /*
  * Email cảnh báo đổi tài khoản nhận tiền mặc định (Story 2.13-a): mỗi lần tài khoản mặc định của BTC đổi (Owner đặt
  * tài khoản khác làm mặc định, hủy liên kết tài khoản mặc định, kể cả tài khoản cuối cùng, hoặc đổi key Tingee ở
- * 2.13-b), service enqueue một job gốc bằng chính `tx` của thay đổi. Worker chạy job gốc: chốt danh sách Owner + Admin
+ * 2.13-b), service enqueue một job gốc bằng chính `tx` của thay đổi. Worker chạy job gốc: chốt danh sách Owner
  * của BTC lúc xử lý rồi tạo mỗi người một job con trong cùng queue; job con gửi đúng một email. SMTP lỗi với một địa
  * chỉ thì chỉ job con của người đó retry, người khác không nhận lại.
  */
@@ -60,7 +60,7 @@ export type DefaultPayoutChangedPayload = z.input<typeof DefaultPayoutChangedPay
 
 /**
  * Retry khi gửi lỗi (SMTP chập chờn): 8 lần, chờ 30 giây rồi tăng gấp đôi (tối đa 1 giờ). Hết lượt thì pg-boss chép
- * job sang dead-letter (như job mời Admin; job quét của `platform/alerts` báo đội vận hành, Story 4.6-b). Lô tối đa
+ * job sang dead-letter (job quét của `platform/alerts` báo đội vận hành, Story 4.6-b). Lô tối đa
  * 10 job, lấy tiếp ngay khi lô đầy, mỗi job được chốt riêng.
  */
 export const DEFAULT_PAYOUT_QUEUE = defineQueue({
@@ -119,7 +119,7 @@ async function loadChange(db: Database, payload: DefaultPayoutChangedPayload): P
 }
 
 /**
- * Job gốc: người nhận email cảnh báo, theo thứ tự liệt kê: Owner rồi mọi Admin của BTC lúc xử lý (theo ngày vào). Job
+ * Job gốc: người nhận email cảnh báo, theo thứ tự liệt kê: Owner của BTC lúc xử lý. Job
  * con tạo cùng lúc nên thứ tự gửi thực tế không cố định. BTC hay tài khoản không còn → `skipped`.
  */
 export async function defaultPayoutRecipients(
@@ -132,8 +132,9 @@ export async function defaultPayoutRecipients(
 
 /**
  * Job con: gửi email cảnh báo cho đúng một người: tên BTC, tài khoản cũ → mới (phía `null` là "chưa có / không còn tài
- * khoản nhận tiền"), người đổi, giờ Việt Nam. BTC hay tài khoản không còn, hoặc người nhận không còn tài khoản →
- * `skipped`. Gửi lỗi → ném lỗi để pg-boss retry riêng job con này; lỗi chỉ mang tên lớp (message của lỗi SMTP có thể
+ * khoản nhận tiền"), người đổi, giờ Việt Nam. Người nhận tính lại ở đây (lúc gửi): BTC hay tài khoản không còn, người
+ * nhận không còn là Owner của BTC (quyền Owner vừa chuyển; không gửi bù cho Owner mới), hoặc không còn tài khoản hay
+ * email → `skipped`. Gửi lỗi → ném lỗi để pg-boss retry riêng job con này; lỗi chỉ mang tên lớp (message của lỗi SMTP có thể
  * chứa địa chỉ email, mà job lưu lỗi vào DB).
  */
 export async function sendDefaultPayoutChangedEmail(
@@ -155,6 +156,8 @@ export async function sendDefaultPayoutChangedEmail(
     actor: actor ? actor.name.trim() || actor.email || actor.phone || 'Không rõ' : 'Không rõ',
     changedAt: new Date(payload.changedAt),
   });
+  // Tính lại người nhận ngay trước khi gửi: job đang retry khi quyền Owner chuyển thì Owner cũ không nhận tên ngân hàng, 4 số cuối.
+  if (!(await payoutAlertRecipients(db, payload.organizationId)).includes(recipientUserId)) return 'skipped';
   try {
     await notifier.email.send({ to, ...message });
   } catch (err) {
@@ -211,7 +214,7 @@ export class DefaultPayoutWorker implements OnApplicationBootstrap {
         if ((await sendDefaultPayoutChangedEmail(notifier, payload, recipientUserId)) === 'skipped') {
           this.logger.log(
             { jobId: job.id, organizationId, recipientUserId },
-            'Bỏ qua cảnh báo: BTC/tài khoản hoặc người nhận không còn',
+            'Bỏ qua cảnh báo: BTC/tài khoản không còn, hoặc người nhận không còn là Owner hay không có email',
           );
         }
         return JOB_COMPLETED;

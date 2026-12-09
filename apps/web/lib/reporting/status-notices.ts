@@ -3,15 +3,16 @@ import {
   organizationSectionPath,
   SHEETS_KEPT_CHANGES_NOTE,
   type OrganizationSection,
-  type Role,
   type StatusNotice,
   type StatusNoticeCode,
 } from '@tickee/contracts';
 import { z } from 'zod';
 
+import { eventViewFor, type OrganizationAccess, type Viewer } from '@/lib/organizer/viewer';
+
 /*
- * Nội dung `status-banner` theo mã thông báo trạng thái (AD-34). Web chỉ ánh xạ `code` → nội dung (có thể khác theo vai
- * người xem); mức độ, đóng được hay không và thứ tự do api trả. Khác `lib/notices.ts` (toast một lần qua `?notice=`).
+ * Nội dung `status-banner` theo mã thông báo trạng thái (AD-34). Web chỉ ánh xạ `code` → nội dung (có thể khác theo
+ * người xem: Owner hay Thành viên Sự kiện); mức độ, đóng được hay không và thứ tự do api trả. Khác `lib/notices.ts` (toast một lần qua `?notice=`).
  */
 
 /** Hành động dạng link tới một mục của BTC (vd. "Liên kết ngay" → Tài khoản nhận tiền). */
@@ -34,11 +35,11 @@ export type StatusNoticeAction = SectionNoticeAction | ExternalNoticeAction | Sh
 
 export type StatusNoticeContent = { title: string; description?: string; action?: StatusNoticeAction };
 
-/** Nội dung riêng cho từng vai (vd. Owner có nút, Admin chỉ được nhắc nhờ Owner). */
-export type StatusNoticeContentByRole = Readonly<Record<Role, StatusNoticeContent>>;
+/** Nội dung riêng cho từng người xem (vd. Owner có nút, Thành viên Sự kiện chỉ được nhắc nhờ Owner). */
+export type StatusNoticeContentByRole = Readonly<Record<Viewer, StatusNoticeContent>>;
 
-/** Nội dung tính từ `notice.data` (vd. tên Sự kiện trong mô tả, Story 6.6); như nhau cho mọi vai. */
-export type StatusNoticeContentOf = (data: StatusNotice['data']) => StatusNoticeContent;
+/** Nội dung tính từ `notice.data` (vd. tên Sự kiện trong mô tả, Story 6.6), có thể khác theo người xem. */
+export type StatusNoticeContentOf = (data: StatusNotice['data'], viewer: Viewer) => StatusNoticeContent;
 
 const NOT_LINKED_TITLE = 'Chưa liên kết tài khoản nhận tiền';
 /** Hậu quả chung của năm mã dịch vụ thanh toán bị ngắt (Story 4.2). */
@@ -48,7 +49,7 @@ const PAYOUT_ACCOUNT: OrganizationSection = 'payout-account';
 /**
  * Năm mã dịch vụ thanh toán bị ngắt (Story 4.2-b, câu Mason chốt 13/11/2026; mã VA chốt 14/11/2026, Story 4.2-d): tiêu
  * đề giữ của 4.2-a, mô tả nêu hậu quả hoặc nguyên nhân. Owner có một hành động ("Mua thêm Token" mở portal Tingee ở tab
- * mới; còn lại tới trang Tài khoản nhận tiền, nơi có khối "Dịch vụ thanh toán"); Admin chỉ được nhắc nhờ Owner.
+ * mới; còn lại tới trang Tài khoản nhận tiền, nơi có khối "Dịch vụ thanh toán"); `member` chỉ được nhắc nhờ Owner.
  */
 const PAYMENT_SERVICE_CONTENT = {
   PAYMENT_SERVICE_SUSPENDED_TOKEN: {
@@ -57,7 +58,7 @@ const PAYMENT_SERVICE_CONTENT = {
       description: 'Tingee báo đã hết Token (gói dịch vụ hết hạn).',
       action: { label: 'Mua thêm Token', urlKey: 'tingeePortalUrl' },
     },
-    admin: {
+    member: {
       title: 'Mọi Sự kiện có phí đang Tạm ngừng bán',
       description: 'Tingee báo đã hết Token. Nhờ Owner mua thêm Token.',
     },
@@ -68,7 +69,7 @@ const PAYMENT_SERVICE_CONTENT = {
       description: PAID_EVENTS_PAUSED,
       action: { label: 'Xem chi tiết', section: PAYOUT_ACCOUNT },
     },
-    admin: {
+    member: {
       title: 'Tingee đang tạm ngừng dịch vụ thanh toán của BTC',
       description: `${PAID_EVENTS_PAUSED} Nhờ Owner liên hệ Tingee.`,
     },
@@ -79,7 +80,7 @@ const PAYMENT_SERVICE_CONTENT = {
       description: PAID_EVENTS_PAUSED,
       action: { label: 'Nhập lại key', section: PAYOUT_ACCOUNT },
     },
-    admin: {
+    member: {
       title: 'Key Tingee không còn dùng được',
       description: `${PAID_EVENTS_PAUSED} Nhờ Owner cập nhật key Tingee.`,
     },
@@ -90,7 +91,7 @@ const PAYMENT_SERVICE_CONTENT = {
       description: PAID_EVENTS_PAUSED,
       action: { label: 'Xem cách xử lý', section: PAYOUT_ACCOUNT },
     },
-    admin: {
+    member: {
       title: 'Key Tingee chưa được cấp quyền Cổng thanh toán',
       description: `${PAID_EVENTS_PAUSED} Nhờ Owner cấp quyền Cổng thanh toán cho key Tingee.`,
     },
@@ -101,7 +102,7 @@ const PAYMENT_SERVICE_CONTENT = {
       description: PAID_EVENTS_PAUSED,
       action: { label: 'Xem cách xử lý', section: PAYOUT_ACCOUNT },
     },
-    admin: {
+    member: {
       title: 'Tài khoản nhận tiền chưa dùng được với Cổng thanh toán',
       description: `${PAID_EVENTS_PAUSED} Nhờ Owner cho phép tài khoản trên Cổng thanh toán Tingee hoặc chọn tài khoản nhận tiền khác.`,
     },
@@ -112,7 +113,8 @@ const PAYMENT_SERVICE_CONTENT = {
 export const SHEETS_AUTH_REVOKED_TITLE = 'Mất quyền ghi Google Sheets';
 
 /**
- * Story 6.6: mỗi kết nối `auth_revoked` một banner (warning, đóng được; Owner và Admin), mô tả nêu tên Sự kiện
+ * Story 6.6: mỗi kết nối `auth_revoked` một banner (warning, đóng được; Owner và thành viên có quyền Sửa Sự kiện ở Sự
+ * kiện đó, api lọc; nút chỉ hiện khi người xem có khối `sheets` của Sự kiện, `statusNoticeLinkFor`), mô tả nêu tên Sự kiện
  * (`data.eventName`) kèm câu giữ dòng bẩn, "Kết nối lại" tới tab Cài đặt của `data.eventId` kèm cờ tự bắt đầu OAuth
  * (E6-4: một lần bấm là sang trang ủy quyền Google).
  */
@@ -133,6 +135,8 @@ export const ORGANIZATION_LOCKED_TITLE = 'BTC đang bị khóa — mọi Sự ki
 export const EVENT_LOCKED_TITLE = 'Sự kiện bị khóa — ngừng nhận Đơn.';
 /** Chữ "Liên hệ Tingee" của banner khóa: chưa có kênh liên hệ nên không phải link (PRD Câu hỏi mở #7). */
 export const CONTACT_TINGEE = 'Liên hệ Tingee.';
+/** Câu của banner BTC bị khóa cho Thành viên Sự kiện (Story 10.5): việc liên hệ Tingee là của Owner. */
+export const ASK_OWNER_CONTACT_TINGEE = 'Nhờ Owner liên hệ Tingee.';
 
 /** Chuỗi `data[key]` đã bỏ khoảng trắng hai đầu; thiếu hay không phải chuỗi → `''`. */
 const textOf = (data: StatusNotice['data'], key: string): string => {
@@ -144,12 +148,14 @@ const textOf = (data: StatusNotice['data'], key: string): string => {
 const reasonSentence = (reason: string): string => (reason ? `Lý do: ${reason}${/[.!?…]$/.test(reason) ? '' : '.'}` : '');
 
 /**
- * Story 7.4: BTC bị Quản trị Tingee khóa (danger, không đóng được; Owner và Admin): tiêu đề của UX, mô tả nêu lý do khóa
- * (`data.reason`, chỉ thành viên BTC thấy) và "Liên hệ Tingee" (không link).
+ * Story 7.4: BTC bị Quản trị Tingee khóa (danger, không đóng được; mọi người xem): tiêu đề của UX, mô tả nêu lý do khóa
+ * (`data.reason`, chỉ người của BTC thấy) và "Liên hệ Tingee" (không link). Thành viên Sự kiện (Story 10.5) thấy "Nhờ
+ * Owner liên hệ Tingee." thay cho câu đó.
  */
-function organizationLockedContent(data: StatusNotice['data']): StatusNoticeContent {
+function organizationLockedContent(data: StatusNotice['data'], viewer: Viewer): StatusNoticeContent {
   const reason = reasonSentence(textOf(data, 'reason'));
-  return { title: ORGANIZATION_LOCKED_TITLE, description: [reason, CONTACT_TINGEE].filter(Boolean).join(' ') };
+  const contact = viewer === 'owner' ? CONTACT_TINGEE : ASK_OWNER_CONTACT_TINGEE;
+  return { title: ORGANIZATION_LOCKED_TITLE, description: [reason, contact].filter(Boolean).join(' ') };
 }
 
 /**
@@ -178,7 +184,7 @@ export const STATUS_NOTICE_CONTENT: Readonly<
       description: 'Liên kết tài khoản nhận tiền để bán Vé có phí.',
       action: { label: 'Liên kết ngay', section: PAYOUT_ACCOUNT },
     },
-    admin: { title: NOT_LINKED_TITLE, description: 'Nhờ Owner liên kết tài khoản nhận tiền.' },
+    member: { title: NOT_LINKED_TITLE, description: 'Nhờ Owner liên kết tài khoản nhận tiền.' },
   },
   // Story 4.5-b: chỉ Owner thấy (api lọc theo danh mục thông báo); warning, đóng được.
   token_below_threshold: {
@@ -189,15 +195,15 @@ export const STATUS_NOTICE_CONTENT: Readonly<
   SHEETS_AUTH_REVOKED: sheetsAuthRevokedContent,
 };
 
-/** Nội dung của một mã cho vai người xem; mã có nội dung theo dữ liệu đọc `data` (`notice.data` do api trả). */
+/** Nội dung của một mã cho người xem (Owner hay Thành viên Sự kiện); mã có nội dung theo dữ liệu đọc `data` (`notice.data` do api trả). */
 export function statusNoticeContent(
   code: StatusNoticeCode,
-  role: Role,
+  viewer: Viewer,
   data: StatusNotice['data'] = {},
 ): StatusNoticeContent {
   const content = STATUS_NOTICE_CONTENT[code];
-  if (typeof content === 'function') return content(data);
-  return 'title' in content ? content : content[role];
+  if (typeof content === 'function') return content(data, viewer);
+  return 'title' in content ? content : content[viewer];
 }
 
 /** Hành động đã có đích: `external` → mở tab mới (`noopener noreferrer`), không thì điều hướng trong app. */
@@ -241,6 +247,23 @@ export function statusNoticeLink(
   }
   const href = httpUrl(notice.data[action.urlKey]);
   return href ? { label: action.label, href, external: true } : null;
+}
+
+/**
+ * Đích của hành động cho người xem `access` (Story 10.5): như `statusNoticeLink`, nhưng "Kết nối lại" Google Sheets chỉ
+ * có khi người xem có khối `sheets` của đúng Sự kiện đó (`eventViewOf` của contracts: Owner, hoặc thành viên có quyền Sửa
+ * Sự kiện ở Sự kiện ấy). Không có khối → `null` (banner hiện không nút thay vì một nút dẫn tới màn thiếu quyền).
+ */
+export function statusNoticeLinkFor(
+  action: StatusNoticeAction,
+  notice: Pick<StatusNotice, 'data'>,
+  access: OrganizationAccess,
+): StatusNoticeLink | null {
+  if ('sheetsReconnect' in action) {
+    const eventId = eventIdOf(notice.data);
+    if (!eventId || eventViewFor(access, eventId)?.blocks.sheets !== true) return null;
+  }
+  return statusNoticeLink(action, notice, access.id);
 }
 
 const DISMISSED_PREFIX = 'tickee:thong-bao-da-dong:';

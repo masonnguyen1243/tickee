@@ -1,7 +1,12 @@
 'use client';
 
 import { useQueryClient } from '@tanstack/react-query';
-import { checkinEventLiveApiPath, ErrorCode, type CheckinTicketTypeProgress } from '@tickee/contracts';
+import {
+  checkinEventLiveApiPath,
+  ErrorCode,
+  eventOverviewLiveApiPath,
+  type CheckinTicketTypeProgress,
+} from '@tickee/contracts';
 import { useEffect, useId, useRef } from 'react';
 
 import { ProgressBar } from '@/components/tickee/progress-bar';
@@ -26,6 +31,8 @@ import {
   progressValueText,
 } from '@/lib/checkin/progress-view';
 import { useLiveResource } from '@/lib/realtime/use-live-resource';
+import { eventOverviewQueryKey, fetchEventOverview } from '@/lib/reporting/api';
+import { eventOverviewPollInterval } from '@/lib/reporting/overview';
 
 function ProgressSkeleton() {
   return (
@@ -64,8 +71,8 @@ function TicketTypeRow({ type }: { type: CheckinTicketTypeProgress }) {
  * `checkin-progress` (Story 5.7, FR-30, UX-DR39): khối đầu tab Check-in. Tổng ở `stat-card` ("Check-in", "k/N", thanh
  * nền `stage-line` phần đầy `brand`), dưới đó mỗi Hạng vé một hàng trên `card` sáng, theo thứ tự api (tạo trước đứng
  * trước; Hạng vé chưa có Vé hợp lệ → "0/0", thanh rỗng). Tự cập nhật qua `useLiveResource` + `GET …/checkin/events/:id/
- * live` (tín hiệu `event_checkins_changed`, và với Owner/Admin cả `event_orders_changed` khi có Vé mới, Story 6.2 → tải
- * lại `CheckinEvent`, cùng khóa với Màn quét); không có SSE thì polling 10 giây. Dòng phụ "Cập nhật liên tục"; số liệu có thể đã cũ (mất mạng, hoặc lần tải lại lỗi mà vẫn còn dữ liệu cũ) →
+ * live` (tín hiệu `event_checkins_changed`, và với Owner, Thành viên Sự kiện có quyền cả `event_orders_changed` khi có
+ * Vé mới, Story 6.2 → tải lại `CheckinEvent`, cùng khóa với Màn quét); không có SSE thì polling 10 giây. Dòng phụ "Cập nhật liên tục"; số liệu có thể đã cũ (mất mạng, hoặc lần tải lại lỗi mà vẫn còn dữ liệu cũ) →
  * "Cập nhật lúc HH:MM:SS". Tải lần đầu → skeleton; lỗi lần đầu → `StatusBanner` kèm "Thử lại"; `401` → đăng nhập.
  */
 export function CheckinProgress({ eventId }: { eventId: string }) {
@@ -151,6 +158,94 @@ export function CheckinProgress({ eventId }: { eventId: string }) {
 
   return (
     <section aria-labelledby={titleId} data-slot="checkin-progress" className="flex min-w-0 flex-col gap-stack">
+      <h2 id={titleId} className="sr-only">
+        {CHECKIN_PROGRESS_TITLE}
+      </h2>
+      {body}
+    </section>
+  );
+}
+
+/**
+ * Khối tiến độ của người có quyền Xem Đơn mà không dùng được route check-in (Story 10.4): không có quyền Soát vé, hoặc
+ * quyền đó đã hết vì Sự kiện kết thúc hay bị hủy (AD-14). Số tổng "k/N" đọc từ `GET …/overview` (`checkin`), cùng số với
+ * `CheckinEvent`, và tự cập nhật qua stream `…/overview/live` (cùng khóa cache và cùng stream với tab Tổng quan); route
+ * đó không trả số theo từng Hạng vé nên khối này chỉ có thẻ tổng. Tải lần đầu → skeleton; lỗi lần đầu → `StatusBanner`
+ * kèm "Thử lại"; `401` → đăng nhập.
+ */
+export function CheckinOverviewProgress({ orgId, eventId }: { orgId: string; eventId: string }) {
+  const titleId = useId();
+  const queryClient = useQueryClient();
+  const goToLogin = useGoToLogin();
+  const { query, offline } = useLiveResource({
+    queryKey: eventOverviewQueryKey(orgId, eventId),
+    queryFn: (signal) => fetchEventOverview(orgId, eventId, signal),
+    livePath: eventOverviewLiveApiPath(orgId, eventId),
+    pollInterval: eventOverviewPollInterval,
+  });
+
+  const unauthenticated = hasErrorCode(query.error, ErrorCode.UNAUTHENTICATED);
+  const goToLoginRef = useRef(goToLogin);
+  goToLoginRef.current = goToLogin;
+  const redirected = useRef(false);
+  useEffect(() => {
+    if (!unauthenticated || redirected.current) return;
+    redirected.current = true;
+    queryClient.removeQueries({ queryKey: eventOverviewQueryKey(orgId, eventId) });
+    goToLoginRef.current();
+  }, [unauthenticated, queryClient, orgId, eventId]);
+
+  const checkin = query.data?.checkin;
+  const stale = offline || (query.isError && checkin !== undefined && !handledElsewhere(query.error));
+
+  let body;
+  if (checkin) {
+    body = (
+      <StatCard
+        label={CHECKIN_PROGRESS_LABEL}
+        value={progressLabel(checkin.checkedInCount, checkin.validTicketCount)}
+        meter={
+          <ProgressBar
+            tone="stage"
+            value={checkin.checkedInCount}
+            max={checkin.validTicketCount}
+            label={CHECKIN_PROGRESS_TOTAL}
+            valueText={progressValueText(checkin.checkedInCount, checkin.validTicketCount)}
+          />
+        }
+        caption={
+          <span aria-live="polite" data-slot="checkin-progress-caption" className="tabular-nums">
+            {checkinProgressCaption({ stale, updatedAt: query.dataUpdatedAt })}
+          </span>
+        }
+      />
+    );
+  } else if (query.isError && !handledElsewhere(query.error)) {
+    body = (
+      <div data-slot="checkin-progress-error">
+        <StatusBanner
+          tone="danger"
+          title={CHECKIN_PROGRESS_LOAD_FAILED}
+          description={messageOf(query.error)}
+          action={
+            <Button type="button" variant="link" size="sm" loading={query.isFetching} onClick={() => void query.refetch()}>
+              Thử lại
+            </Button>
+          }
+        />
+      </div>
+    );
+  } else {
+    body = <ProgressSkeleton />;
+  }
+
+  return (
+    <section
+      aria-labelledby={titleId}
+      data-slot="checkin-progress"
+      data-source="overview"
+      className="flex min-w-0 flex-col gap-stack"
+    >
       <h2 id={titleId} className="sr-only">
         {CHECKIN_PROGRESS_TITLE}
       </h2>

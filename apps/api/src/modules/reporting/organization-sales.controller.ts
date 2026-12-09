@@ -11,8 +11,8 @@ import { parseRequest } from '../../platform/http/index.js';
 import { OrganizationSalesService } from './organization-sales.service.js';
 
 /**
- * Dashboard thống kê và mục "Đơn hàng" cấp BTC. Chỉ Owner và Admin (`orders.view`); không phải thành viên (kể cả CTV) →
- * `403 NOT_A_MEMBER` (guard). Số liệu Đơn và dữ liệu Người mua nên `no-store`. Giá trị `q` chỉ nằm trên query: log và
+ * Dashboard thống kê và mục "Đơn hàng" cấp BTC. Chỉ Owner (`org_reports.view`, quyền cấp BTC): số liệu gộp mọi Sự
+ * kiện; Thành viên Sự kiện → `403 FORBIDDEN_ROLE`, người ngoài → `403 NOT_A_MEMBER` (guard). Số liệu Đơn và dữ liệu Người mua nên `no-store`. Giá trị `q` chỉ nằm trên query: log và
  * span của api đã che query, lỗi `400` không lặp lại giá trị. Chi tiết một Đơn đọc ở route của Sự kiện
  * (`GET …/events/:eventId/orders/:code`).
  */
@@ -22,7 +22,7 @@ export class OrganizationSalesController {
 
   /** `GET /v1/orgs/:orgId/dashboard[?days=7|30|90]`: `OrganizationDashboard`. `days` lạ → `400 VALIDATION_FAILED`. */
   @Get('dashboard')
-  @RequirePermission(Permission.ORDERS_VIEW)
+  @RequirePermission(Permission.ORG_REPORTS_VIEW)
   @Header('cache-control', 'no-store')
   dashboard(@Access() ctx: AccessContext, @Query() query: unknown): Promise<OrganizationDashboard> {
     const { days } = parseRequest(OrganizationDashboardQuery, query);
@@ -34,7 +34,7 @@ export class OrganizationSalesController {
    * VALIDATION_FAILED`; `eventId` không phải Sự kiện của BTC → `404 EVENT_NOT_FOUND`.
    */
   @Get('orders')
-  @RequirePermission(Permission.ORDERS_VIEW)
+  @RequirePermission(Permission.ORG_REPORTS_VIEW)
   @Header('cache-control', 'no-store')
   orders(@Access() ctx: AccessContext, @Query() query: unknown): Promise<OrganizationOrderPage> {
     return this.sales.orders(ctx, parseRequest(OrganizationOrderListQuery, query));

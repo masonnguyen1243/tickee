@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/lib/api/errors';
 import { GENERIC_ERROR } from '@/lib/api/message-of';
 import {
+  CHECKER_LEFT_BADGE,
   CHECKER_STATUS_BADGE,
   checkerDialogView,
   checkerName,
@@ -13,6 +14,7 @@ import {
   EVENT_ENDED_NOTE,
   isCheckerGone,
   isNoAccessError,
+  isRestoreForbidden,
   NO_ACCESS_CODES,
   NO_CHECKERS,
   NO_LONGER_CHECKER,
@@ -20,6 +22,7 @@ import {
   RESTORE_CANCELLED_MESSAGE,
   RESTORE_DISABLED_CANCELLED,
   RESTORE_DISABLED_ENDED,
+  RESTORE_DISABLED_LEFT,
   RESTORE_ENDED_MESSAGE,
   restoreStaleMessage,
   type CheckerEventState,
@@ -38,6 +41,7 @@ const checker = (overrides: Partial<CheckerListItem> = {}): CheckerListItem => (
   acceptedAt: '2026-11-22T10:04:00+07:00',
   status: 'active',
   revokedAt: null,
+  left: false,
   ...overrides,
 });
 
@@ -50,7 +54,7 @@ const CANCELLED: CheckerEventState = { cancelled: true, ended: false };
 
 describe('checkerRowView', () => {
   it('CTV active có tên: tên, email ở dòng phụ, "Nhận lúc" giờ Việt Nam, "Đang hoạt động" success, "Thu hồi" bấm được', () => {
-    expect(checkerRowView(checker(), OPEN)).toEqual({
+    expect(checkerRowView(checker(), OPEN, true)).toEqual({
       label: 'Trần Thị Bình',
       contact: 'binh@vidu.vn',
       accepted: 'Nhận lúc 10:04 22/11/2026',
@@ -62,28 +66,28 @@ describe('checkerRowView', () => {
   });
 
   it('giờ nhận theo giờ Việt Nam dù api trả offset khác', () => {
-    expect(checkerRowView(checker({ acceptedAt: '2026-11-22T03:04:00Z' }), OPEN).accepted).toBe(
+    expect(checkerRowView(checker({ acceptedAt: '2026-11-22T03:04:00Z' }), OPEN, true).accepted).toBe(
       'Nhận lúc 10:04 22/11/2026',
     );
   });
 
   it('không có tên (tài khoản OTP): dòng chính là email, không lặp email ở dòng phụ', () => {
-    const view = checkerRowView(checker({ name: null }), OPEN);
+    const view = checkerRowView(checker({ name: null }), OPEN, true);
     expect(view.label).toBe('binh@vidu.vn');
     expect(view.contact).toBeNull();
   });
 
   it('không có email: tên ở dòng chính, số điện thoại ở dòng phụ; không tên không email: số điện thoại ở dòng chính', () => {
-    const named = checkerRowView(checker({ email: null }), OPEN);
+    const named = checkerRowView(checker({ email: null }), OPEN, true);
     expect(named.label).toBe('Trần Thị Bình');
     expect(named.contact).toBe('0901234567');
-    const bare = checkerRowView(checker({ name: null, email: null }), OPEN);
+    const bare = checkerRowView(checker({ name: null, email: null }), OPEN, true);
     expect(bare.label).toBe('0901234567');
     expect(bare.contact).toBeNull();
   });
 
   it('tài khoản không còn: "Tài khoản đã xóa", không email', () => {
-    const view = checkerRowView(checker({ name: null, email: null, phone: null }), OPEN);
+    const view = checkerRowView(checker({ name: null, email: null, phone: null }), OPEN, true);
     expect(view.label).toBe(DELETED_ACCOUNT);
     expect(DELETED_ACCOUNT).toBe('Tài khoản đã xóa');
     expect(view.contact).toBeNull();
@@ -91,26 +95,68 @@ describe('checkerRowView', () => {
 
   it('CTV đã thu hồi: "Đã thu hồi" neutral, "Khôi phục"; Sự kiện đã kết thúc → tắt kèm lý do', () => {
     const revoked = checker({ status: 'revoked', revokedAt: '2026-11-23T08:00:00+07:00' });
-    expect(checkerRowView(revoked, OPEN)).toMatchObject({
+    expect(checkerRowView(revoked, OPEN, true)).toMatchObject({
       badge: { label: 'Đã thu hồi', tone: 'neutral' },
       action: 'restore',
       actionLabel: 'Khôi phục',
       disabledReason: null,
     });
-    expect(checkerRowView(revoked, ENDED).disabledReason).toBe(RESTORE_DISABLED_ENDED);
+    expect(checkerRowView(revoked, ENDED, true).disabledReason).toBe(RESTORE_DISABLED_ENDED);
     expect(RESTORE_DISABLED_ENDED).toBe('Sự kiện đã kết thúc');
   });
 
   it('Sự kiện đã kết thúc: "Thu hồi" vẫn bấm được', () => {
-    expect(checkerRowView(checker(), ENDED)).toMatchObject({ action: 'revoke', disabledReason: null });
+    expect(checkerRowView(checker(), ENDED, true)).toMatchObject({ action: 'revoke', disabledReason: null });
   });
 
   it('Sự kiện đã hủy (Story 7.1): "Khôi phục" tắt với lý do "Sự kiện đã hủy", thắng "đã kết thúc"; "Thu hồi" vẫn bấm được', () => {
     const revoked = checker({ status: 'revoked', revokedAt: '2026-11-23T08:00:00+07:00' });
-    expect(checkerRowView(revoked, CANCELLED)).toMatchObject({ action: 'restore', disabledReason: 'Sự kiện đã hủy' });
+    expect(checkerRowView(revoked, CANCELLED, true)).toMatchObject({ action: 'restore', disabledReason: 'Sự kiện đã hủy' });
     expect(RESTORE_DISABLED_CANCELLED).toBe('Sự kiện đã hủy');
-    expect(checkerRowView(revoked, { cancelled: true, ended: true }).disabledReason).toBe(RESTORE_DISABLED_CANCELLED);
-    expect(checkerRowView(checker(), CANCELLED)).toMatchObject({ action: 'revoke', disabledReason: null });
+    expect(checkerRowView(revoked, { cancelled: true, ended: true }, true).disabledReason).toBe(RESTORE_DISABLED_CANCELLED);
+    expect(checkerRowView(checker(), CANCELLED, true)).toMatchObject({ action: 'revoke', disabledReason: null });
+  });
+
+  it('CTV tự rời (left): "Đã rời" neutral; người không phải Owner → "Khôi phục" tắt kèm lý do; Owner bấm được', () => {
+    const left = checker({ status: 'revoked', revokedAt: '2026-11-23T08:00:00+07:00', left: true });
+    expect(checkerRowView(left, OPEN, false)).toMatchObject({
+      badge: { label: 'Đã rời', tone: 'neutral' },
+      action: 'restore',
+      actionLabel: 'Khôi phục',
+      disabledReason: 'Người này đã tự rời. Chỉ Owner khôi phục được.',
+    });
+    expect(RESTORE_DISABLED_LEFT).toBe('Người này đã tự rời. Chỉ Owner khôi phục được.');
+    expect(CHECKER_LEFT_BADGE).toEqual({ label: 'Đã rời', tone: 'neutral' });
+    expect(checkerRowView(left, OPEN, true)).toMatchObject({
+      badge: { label: 'Đã rời', tone: 'neutral' },
+      action: 'restore',
+      disabledReason: null,
+    });
+  });
+
+  it('CTV tự rời, Sự kiện đã hủy hoặc đã kết thúc: lý do của Sự kiện thắng, với cả Owner', () => {
+    const left = checker({ status: 'revoked', revokedAt: '2026-11-23T08:00:00+07:00', left: true });
+    for (const owner of [true, false]) {
+      expect(checkerRowView(left, ENDED, owner).disabledReason).toBe(RESTORE_DISABLED_ENDED);
+      expect(checkerRowView(left, CANCELLED, owner).disabledReason).toBe(RESTORE_DISABLED_CANCELLED);
+      expect(checkerRowView(left, ENDED, owner).badge.label).toBe('Đã rời');
+    }
+  });
+
+  it('dòng do người khác thu hồi (left false): người không phải Owner vẫn khôi phục được', () => {
+    const revoked = checker({ status: 'revoked', revokedAt: '2026-11-23T08:00:00+07:00' });
+    expect(checkerRowView(revoked, OPEN, false)).toMatchObject({
+      badge: { label: 'Đã thu hồi', tone: 'neutral' },
+      disabledReason: null,
+    });
+    expect(checkerRowView(checker(), OPEN, false)).toMatchObject({ action: 'revoke', disabledReason: null });
+  });
+
+  it('isRestoreForbidden: chỉ 403 FORBIDDEN_ROLE của "Khôi phục"', () => {
+    expect(isRestoreForbidden('restore', apiError(ErrorCode.FORBIDDEN_ROLE))).toBe(true);
+    expect(isRestoreForbidden('revoke', apiError(ErrorCode.FORBIDDEN_ROLE))).toBe(false);
+    expect(isRestoreForbidden('restore', apiError(ErrorCode.NOT_FOUND))).toBe(false);
+    expect(isRestoreForbidden('restore', new Error('mạng'))).toBe(false);
   });
 
   it('nhãn trạng thái và câu danh sách trống', () => {
@@ -168,18 +214,19 @@ describe('checkerName và checkerDialogView', () => {
 });
 
 describe('màn hết quyền của Màn quét', () => {
-  it('NOT_A_MEMBER, CHECKER_REVOKED, EVENT_ENDED, CHECKIN_EVENT_CANCELLED là lỗi hết quyền; mã khác, lỗi không phải ApiError thì không', () => {
+  it('NOT_A_MEMBER, EVENT_ACCESS_REVOKED, EVENT_ENDED, CHECKIN_EVENT_CANCELLED, FORBIDDEN_ROLE là lỗi hết quyền; mã khác, lỗi không phải ApiError thì không', () => {
     const codes = [
       ErrorCode.NOT_A_MEMBER,
-      ErrorCode.CHECKER_REVOKED,
+      ErrorCode.EVENT_ACCESS_REVOKED,
       ErrorCode.EVENT_ENDED,
       ErrorCode.CHECKIN_EVENT_CANCELLED,
+      ErrorCode.FORBIDDEN_ROLE,
     ];
     expect([...NO_ACCESS_CODES].sort()).toEqual([...codes].sort());
     for (const code of codes) {
       expect(isNoAccessError(apiError(code)), code).toBe(true);
     }
-    for (const code of [ErrorCode.FORBIDDEN_ROLE, ErrorCode.UNAUTHENTICATED, ErrorCode.INTERNAL_ERROR]) {
+    for (const code of [ErrorCode.UNAUTHENTICATED, ErrorCode.INTERNAL_ERROR]) {
       expect(isNoAccessError(apiError(code)), code).toBe(false);
     }
     expect(isNoAccessError(new Error('x'))).toBe(false);
@@ -202,10 +249,17 @@ describe('màn hết quyền của Màn quét', () => {
     expect(EVENT_CANCELLED_NOTE).toBe('Sự kiện đã hủy.');
   });
 
-  it('CHECKER_REVOKED, NOT_A_MEMBER: câu của api, không dòng mô tả', () => {
-    const revoked = 'Bạn không còn quyền soát vé cho Sự kiện này.';
-    expect(noAccessView(apiError(ErrorCode.CHECKER_REVOKED, revoked))).toEqual({ title: revoked, description: null });
-    const notMember = 'Bạn không có quyền soát vé cho Sự kiện này.';
+  it('FORBIDDEN_ROLE (Story 10.4): thành viên thiếu quyền Soát vé thấy câu cố định, không phải câu chung của api', () => {
+    expect(noAccessView(apiError(ErrorCode.FORBIDDEN_ROLE, 'Bạn không có quyền thực hiện thao tác này.'))).toEqual({
+      title: 'Bạn chưa có quyền Soát vé ở Sự kiện này.',
+      description: 'Nhờ Owner cấp thêm quyền.',
+    });
+  });
+
+  it('EVENT_ACCESS_REVOKED, NOT_A_MEMBER: câu của api, không dòng mô tả', () => {
+    const revoked = 'Bạn không còn quyền ở Sự kiện này.';
+    expect(noAccessView(apiError(ErrorCode.EVENT_ACCESS_REVOKED, revoked))).toEqual({ title: revoked, description: null });
+    const notMember = 'Bạn không có quyền ở Sự kiện này.';
     expect(noAccessView(apiError(ErrorCode.NOT_A_MEMBER, notMember))).toEqual({ title: notMember, description: null });
     expect(noAccessView(new Error('x'))).toEqual({ title: GENERIC_ERROR, description: null });
   });

@@ -11,7 +11,7 @@ import { orderAnswers, orderItems, orders, type PaidSource } from './schema.js';
  * (người gọi đã kiểm Sự kiện thuộc BTC), trừ hàm theo lô id Đơn (id đã lọc ở câu trước). Số câu truy vấn cố định: danh
  * sách hai câu (Đơn, rồi dòng của đúng các Đơn đó), đếm theo trạng thái một câu, chi tiết ba câu, cột form một câu, câu
  * trả lời của một lô một câu.
- * Trả bản chụp Người mua (tên, email, SĐT) vì màn này là của Owner/Admin; `id` nội bộ chỉ để `reporting` ghép, không bao
+ * Trả bản chụp Người mua (tên, email, SĐT) vì màn này là của Owner/Thành viên Sự kiện có quyền; `id` nội bộ chỉ để `reporting` ghép, không bao
  * giờ ra response hay file.
  */
 

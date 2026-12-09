@@ -3,8 +3,8 @@ import {
   CheckinEvent,
   ErrorResponse,
   EventOverview,
+  Permission,
   RealtimeTopic,
-  Role,
   ScanResult,
   type BuyerTicket,
 } from '@tickee/contracts';
@@ -16,6 +16,7 @@ import type { TingeeCredential } from '../../src/modules/tingee/index.js';
 import { REALTIME_CHANNEL, realtime } from '../../src/platform/realtime/index.js';
 import { databaseUrl, TEST_WEB_ORIGIN, TEST_MASTER } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
+import { MANAGER, SCANNER, signUpEventMember } from '../support/event-members.js';
 import { orderState, postIpn } from '../payment/ipn-fixtures.js';
 import { listen, openSse, sleep, type SseClient } from '../platform/sse-client.js';
 import { fakeAccount, fakeIpnPayload, signIpn, startTingeeFake, type TingeeFake } from '../tingee-fake/server.js';
@@ -403,15 +404,33 @@ describe('Story 6.2: doanh thu theo tiền đã nhận, Vé theo Hạng vé, che
 });
 
 describe('quyền và phạm vi (REST và SSE)', () => {
-  it('Admin xem được; chưa đăng nhập → 401; không phải thành viên → 403 NOT_A_MEMBER, không mở stream', async () => {
+  it('Thành viên Sự kiện có orders.view (manager, hoặc chỉ orders.view) xem được; thiếu orders.view (kể cả bộ scanner) → 403 FORBIDDEN_ROLE; Thành viên Sự kiện khác cùng BTC, người không phải thành viên → 403 NOT_A_MEMBER; chưa đăng nhập → 401; không mở stream', async () => {
     const sale = await saleEvent();
-    const admin = await signUp(h);
-    await h.db.orm.execute(
-      sql`INSERT INTO members (organization_id, user_id, role) VALUES (${org.orgId}, ${admin.userId}, ${Role.ADMIN})`,
+    for (const permissions of [MANAGER, [Permission.ORDERS_VIEW]]) {
+      const member = await signUpEventMember(h, sale.event.id, permissions);
+      expect((await overviewOf(sale.event.id, member.cookie)).revenue).toEqual({ amount: 0, paidOrders: 0 });
+      const memberStream = await live(sale.event.id, member.cookie);
+      expect(memberStream.status).toBe(200);
+    }
+    const noOrders = await signUpEventMember(
+      h,
+      sale.event.id,
+      MANAGER.filter((p) => p !== Permission.ORDERS_VIEW),
     );
-    expect((await overviewOf(sale.event.id, admin.cookie)).revenue).toEqual({ amount: 0, paidOrders: 0 });
-    const adminStream = await live(sale.event.id, admin.cookie);
-    expect(adminStream.status).toBe(200);
+    const scanner = await signUpEventMember(h, sale.event.id, SCANNER);
+    const elsewhere = await signUpEventMember(h, (await saleEvent()).event.id, MANAGER);
+    for (const [user, code] of [
+      [noOrders, 'FORBIDDEN_ROLE'],
+      [scanner, 'FORBIDDEN_ROLE'],
+      [elsewhere, 'NOT_A_MEMBER'],
+    ] as const) {
+      const denied = await h.http.get(overviewPath(sale.event.id)).set('cookie', user.cookie).expect(403);
+      expect(ErrorResponse.parse(denied.body).error.code).toBe(code);
+      const stream = await live(sale.event.id, user.cookie);
+      await stream.ended;
+      expect(stream.status).toBe(403);
+      expect(ErrorResponse.parse(JSON.parse(stream.text())).error.code).toBe(code);
+    }
 
     await h.http.get(overviewPath(sale.event.id)).expect(401);
     const stranger = await signUp(h);
@@ -423,35 +442,35 @@ describe('quyền và phạm vi (REST và SSE)', () => {
     expect(ErrorResponse.parse(JSON.parse(s.text())).error.code).toBe('NOT_A_MEMBER');
   });
 
-  it('Owner BTC khác: trên BTC của mình với Sự kiện của BTC này → 404; trên BTC này → 403; không mở stream', async () => {
+  it('Owner BTC khác: trên BTC của mình với Sự kiện của BTC này → 403 NOT_A_MEMBER (guard: Sự kiện không thuộc :orgId); trên BTC này → 403; không mở stream', async () => {
     const sale = await saleEvent();
     const other = await paidReadyOrg(h, { name: 'BTC khác', fake });
     const crossEvent = await h.http
       .get(overviewPath(sale.event.id, other.orgId))
       .set('cookie', other.owner.cookie)
-      .expect(404);
-    expect(ErrorResponse.parse(crossEvent.body).error.code).toBe('EVENT_NOT_FOUND');
+      .expect(403);
+    expect(ErrorResponse.parse(crossEvent.body).error.code).toBe('NOT_A_MEMBER');
     const crossOrg = await h.http.get(overviewPath(sale.event.id)).set('cookie', other.owner.cookie).expect(403);
     expect(ErrorResponse.parse(crossOrg.body).error.code).toBe('NOT_A_MEMBER');
 
-    const s404 = await live(sale.event.id, other.owner.cookie, other.orgId);
-    await s404.ended;
-    expect(s404.status).toBe(404);
-    expect(ErrorResponse.parse(JSON.parse(s404.text())).error.code).toBe('EVENT_NOT_FOUND');
+    const crossStream = await live(sale.event.id, other.owner.cookie, other.orgId);
+    await crossStream.ended;
+    expect(crossStream.status).toBe(403);
+    expect(ErrorResponse.parse(JSON.parse(crossStream.text())).error.code).toBe('NOT_A_MEMBER');
     const s403 = await live(sale.event.id, other.owner.cookie);
     await s403.ended;
     expect(s403.status).toBe(403);
   });
 
-  it('Sự kiện id ngẫu nhiên hoặc sai dạng → 404 EVENT_NOT_FOUND (REST và SSE, JSON, không treo)', async () => {
+  it('Sự kiện id ngẫu nhiên hoặc sai dạng → 403 NOT_A_MEMBER, kể cả với Owner (guard; REST và SSE, JSON, không treo)', async () => {
     for (const id of [randomUUID(), 'khong-phai-uuid']) {
-      const rest = await h.http.get(overviewPath(id)).set('cookie', org.owner.cookie).expect(404);
-      expect(ErrorResponse.parse(rest.body).error.code, id).toBe('EVENT_NOT_FOUND');
+      const rest = await h.http.get(overviewPath(id)).set('cookie', org.owner.cookie).expect(403);
+      expect(ErrorResponse.parse(rest.body).error.code, id).toBe('NOT_A_MEMBER');
       const s = await live(id, org.owner.cookie);
       await s.ended;
-      expect(s.status, id).toBe(404);
+      expect(s.status, id).toBe(403);
       expect(s.headers['content-type']).toMatch(/^application\/json/);
-      expect(ErrorResponse.parse(JSON.parse(s.text())).error.code, id).toBe('EVENT_NOT_FOUND');
+      expect(ErrorResponse.parse(JSON.parse(s.text())).error.code, id).toBe('NOT_A_MEMBER');
     }
   });
 });
@@ -536,7 +555,7 @@ describe('stream …/overview/live: org_review_items_changed (Story 4.3)', () =>
     await streamX.waitForMessages(2, 1_000);
     // Mục của BTC khác (chèn bằng SQL, tín hiệu phát tay như IPN) không tới.
     const other = await paidReadyOrg(h, { name: 'BTC khác', fake });
-    await h.db.transaction((tx) => realtime.notifyOrganization(tx, RealtimeTopic.ORG_REVIEW_ITEMS_CHANGED, other.orgId));
+    await h.db.transaction((tx) => realtime.notifyReviewItems(tx, other.orgId, null));
     await sleep(300);
     expect(streamX.messages.map((m) => m.raw)).toEqual([
       '{"type":"org_review_items_changed"}',
@@ -544,6 +563,46 @@ describe('stream …/overview/live: org_review_items_changed (Story 4.3)', () =>
     ]);
     expect((await overviewOf(y.event.id)).openReviewCount).toBe(1);
     expect((await overviewOf(x.event.id)).openReviewCount).toBe(0);
+  });
+});
+
+describe('stream …/overview/live: org_review_items_changed theo quyền (Story 10.4)', () => {
+  const REVIEW_CHANGED = '{"type":"org_review_items_changed"}';
+  const reviewSignals = (s: SseClient) => s.messages.filter((m) => m.raw === REVIEW_CHANGED).length;
+
+  it('mục của Sự kiện X → stream X của Owner và Thành viên có review_queue.handle ở X; người chỉ orders.view ở X và manager của Y (stream Y) không nhận; mục chưa khớp → chỉ Owner', async () => {
+    const x = await saleEvent();
+    const y = await saleEvent();
+    const handler = await signUpEventMember(h, x.event.id, [Permission.ORDERS_VIEW, Permission.REVIEW_QUEUE_HANDLE]);
+    const viewer = await signUpEventMember(h, x.event.id, [Permission.ORDERS_VIEW]);
+    const managerY = await signUpEventMember(h, y.event.id, MANAGER);
+    const placed = await place(x);
+    await expect.poll(() => signalsOf({ id: placed.orderId }).length).toBe(3);
+    await sleep(200);
+    const ownerStream = await live(x.event.id, org.owner.cookie);
+    const handlerStream = await live(x.event.id, handler.cookie);
+    const viewerStream = await live(x.event.id, viewer.cookie);
+    const streamY = await live(y.event.id, managerY.cookie);
+    for (const s of [ownerStream, handlerStream, viewerStream, streamY]) expect(s.status).toBe(200);
+
+    // Lệch số tiền: mục gắn Đơn của X, tín hiệu mang `eventId` của X.
+    await sendIpn(placed, { paidAmount: 250_000 }).expect(200);
+    await expect.poll(() => reviewSignals(ownerStream), { timeout: 1_000 }).toBe(1);
+    await expect.poll(() => reviewSignals(handlerStream), { timeout: 1_000 }).toBe(1);
+    expect(signalsOf({ type: RealtimeTopic.ORG_REVIEW_ITEMS_CHANGED, eventId: x.event.id })).toHaveLength(1);
+    // Người chỉ xem Đơn vẫn nhận `event_orders_changed` của Đơn vừa chuyển `review`, không nhận tín hiệu Cần xử lý.
+    await viewerStream.waitForMessages(1, 1_000);
+    await sleep(300);
+    expect(reviewSignals(viewerStream)).toBe(0);
+    expect(streamY.messages).toEqual([]);
+
+    // Mục chưa khớp (không gắn Đơn): tín hiệu không có `eventId`, chỉ Owner nhận.
+    await postIpn(h, ipnKey, signIpn(MAIN.secretToken, fakeIpnPayload('TK0000YYYY', 5_000))).expect(200);
+    await expect.poll(() => reviewSignals(ownerStream), { timeout: 1_000 }).toBe(2);
+    await sleep(300);
+    expect(reviewSignals(handlerStream)).toBe(1);
+    expect(reviewSignals(viewerStream)).toBe(0);
+    expect(streamY.messages).toEqual([]);
   });
 });
 

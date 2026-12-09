@@ -7,7 +7,7 @@ paradigm: 'Modular monolith (NestJS) — một codebase, ba vai chạy: api, wor
 scope: 'Toàn bộ Tickee MVP v1: trang mua Vé, dashboard BTC, check-in CTV, Quản trị Tingee, tích hợp Tingee Payment Gateway'
 status: final
 created: '2026-10-28'
-updated: '2026-11-21'
+updated: '2026-12-06'
 binds: [FR-1, FR-2, FR-3, FR-4, FR-5, FR-6, FR-7, FR-8, FR-9, FR-10, FR-11, FR-12, FR-13, FR-14, FR-15, FR-16, FR-17, FR-18, FR-19, FR-20, FR-21, FR-22, FR-23, FR-24, FR-25, FR-26, FR-27, FR-28, FR-29, FR-30, FR-31, FR-32, FR-33, FR-34, FR-35, FR-36, FR-37, FR-38, NFR-1, NFR-2, NFR-3, NFR-4, NFR-5, NFR-6, NFR-7, NFR-8, NFR-9, NFR-10, NFR-11, NFR-12]
 sources:
   - _bmad-output/planning-artifacts/prds/prd-tickee-2026-10-27/prd.md
@@ -30,26 +30,28 @@ companions:
 | Mô-đun (`apps/api/src/modules/…`) | Sở hữu |
 | --- | --- |
 | `identity` | Tài khoản Tickee, session, OTP, TOTP và step-up, đồng ý NĐ 13, xóa tài khoản |
-| `organizer` | BTC, thành viên và vai trò, `tingee_credentials` (Client ID, Secret Token mã hóa, phiên bản khóa, `ipn_key`) và `payout_accounts` (các tài khoản nhận tiền đã chọn: VA, ngân hàng, 4 số cuối, tên chủ tài khoản, credential dùng để chọn, `is_default`, `retired_at`; mỗi VA hiện hành một lần, đúng một mặc định khi còn tài khoản), Closed Beta, trạng thái dịch vụ thanh toán, ngưỡng cảnh báo Token, khóa BTC, kênh liên hệ BTC |
+| `organizer` | BTC, Owner của BTC (`members`, chỉ còn vai `owner`), lời mời chuyển quyền Owner (`ownership_transfers`), `tingee_credentials` (Client ID, Secret Token mã hóa, phiên bản khóa, `ipn_key`) và `payout_accounts` (các tài khoản nhận tiền đã chọn: VA, ngân hàng, 4 số cuối, tên chủ tài khoản, credential dùng để chọn, `is_default`, `retired_at`; mỗi VA hiện hành một lần, đúng một mặc định khi còn tài khoản), Closed Beta, trạng thái dịch vụ thanh toán, ngưỡng cảnh báo Token, khóa BTC, kênh liên hệ BTC |
 | `event` | Sự kiện, Hạng vé (giá, thời gian bán), giới hạn Vé/Đơn, form mua vé, trạng thái Sự kiện, `effective_end_at`, khóa Sự kiện |
 | `ordering` | Đơn, dòng Đơn, câu trả lời form (kèm nhãn), bản chụp người mua, mã Đơn, link Gateway, tồn kho `ticket_type_inventory`, sự kiện phễu mua |
 | `payment` | `payment_events`, Đối soát bù, hàng Cần xử lý (`review_items`) |
 | `ticketing` | Vé, bản chụp trên Vé, Mã QR vé, link chia sẻ Vé, trạng thái Vé và check-in |
-| `checkin` | Lời mời CTV (`checker_invites`), CTV theo Sự kiện (`checkers`), cổng `CheckerAccessResolver` (AD-26), API đọc của Màn quét và tab Check-in (số check-in theo Hạng vé, GET và SSE), bộ giới hạn tốc độ tra tay. Điều phối quét, tra tay và check-in tay nằm ở `flows` (AD-25) vì chạm nhiều mô-đun. Module `@Global()` (như `ticketing`, `tingee`) để `PermissionGuard` của `organizer` lấy được cổng |
+| `event-access` *(06/12/2026)* | Thành viên Sự kiện (`event_members`), lời mời qua email (`event_invitations`), link soát vé chung (`checker_invites`), cổng `EventAccessResolver` (AD-26), read model "thành viên của Sự kiện có quyền X". Module `@Global()` (như `ticketing`, `tingee`) để `PermissionGuard` lấy được cổng |
+| `checkin` | API đọc của Màn quét và tab Check-in (số check-in theo Hạng vé, GET và SSE), bộ giới hạn tốc độ tra tay. Điều phối quét, tra tay và check-in tay nằm ở `flows` (AD-25) vì chạm nhiều mô-đun. Không còn sở hữu lời mời hay danh sách CTV (chuyển sang `event-access`, 06/12/2026) |
 | `reporting` | Dashboard, CSV, danh sách hoàn tiền, thông báo trạng thái (`notices`) — chỉ đọc |
 | `integration` | Kết nối Google Sheets (`sheet_connections`, `sheet_oauth_states`), dòng bẩn (`sheet_dirty_rows`), adapter Google (`google-client.ts`, gọi bằng `fetch`), email mất quyền, danh mục thông báo. Queue `integration.sheet_row_changed` khai báo ở `ticketing` (producer thấp nhất, AD-12) |
 | `admin` | Báo cáo vi phạm; endpoint của Quản trị Tingee. Ghi dữ liệu của mô-đun khác bằng service công khai của mô-đun đó (vd. Closed Beta qua `organizer`); chỉ luồng ghi từ hai mô-đun trở lên mới qua `flows` (AD-25: `lockEvent`/`lockOrganization`, `voidTickets`) |
 | `tingee` | Adapter Tingee — không sở hữu bảng |
-| `platform` (shared kernel) | DB và transaction (`db`: đồng hồ DB, khóa migrate `tickee:migrate`), cổng `AccessResolver` và guard quyền, `orgScope` (`access`), `audit_events` (`audit`), hàng đợi job và dead-letter (`jobs`), realtime (SSE/NOTIFY), cổng gửi email `EmailTransport` (SMTP; Mailpit ở local) và `escapeHtml` (`email`), config (schema Zod và luật production), log, `SecretBox` (`crypto`), lỗi HTTP và health (`http`), cảnh báo vận hành (`alerts`: bảng `ops_alert_marks`, `OpsAlerts.raise`, queue `platform.ops-alert`, `platform.ops-alert-scan`), OpenTelemetry (`telemetry`: span qua `RedactingSpanExporter`), cổng object storage `ObjectStorage` (`storage`: S3) |
+| `platform` (shared kernel) | DB và transaction (`db`: đồng hồ DB, khóa migrate `tickee:migrate`), cổng `AccessResolver`, `EventAccessResolver` và guard quyền, `orgScope`, `eventScope` (`access`), `audit_events` (`audit`), hàng đợi job và dead-letter (`jobs`), realtime (SSE/NOTIFY), cổng gửi email `EmailTransport` (SMTP; Mailpit ở local) và `escapeHtml` (`email`), config (schema Zod và luật production), log, `SecretBox` (`crypto`), lỗi HTTP và health (`http`), cảnh báo vận hành (`alerts`: bảng `ops_alert_marks`, `OpsAlerts.raise`, queue `platform.ops-alert`, `platform.ops-alert-scan`), OpenTelemetry (`telemetry`: span qua `RedactingSpanExporter`), cổng object storage `ObjectStorage` (`storage`: S3) |
 
 **Email theo mô-đun** *(E3-5, 13/11/2026)*. Mô-đun sở hữu nghiệp vụ kích hoạt email thì sở hữu mẫu email, queue và handler. Queue khai báo tên trong `packages/contracts` (AD-12). Handler gửi qua `EmailTransport` của `platform` và chỉ đọc dữ liệu của mô-đun khác qua read model (AD-33). Email mới theo cùng luật.
 
 | Mô-đun | Email | Cách gửi |
 | --- | --- | --- |
 | `identity` | Mã đăng nhập OTP; mã xác nhận lại (step-up); email bảo mật khi bật/tắt 2FA | Gửi đồng bộ trong request, không qua queue |
-| `organizer` | Lời mời Admin; báo chuyển Owner; báo đổi tài khoản nhận tiền mặc định hoặc đổi key | Queue `organizer.send-admin-invitation`, `organizer.notify-ownership-transferred`, `organizer.notify-default-payout-changed` |
+| `organizer` | Lời mời nhận quyền Owner; báo chuyển Owner; báo đổi tài khoản nhận tiền mặc định hoặc đổi key. Chỉ gửi Owner (và người được mời nhận quyền) | Queue `organizer.send-ownership-transfer-invitation`, `organizer.notify-ownership-transferred`, `organizer.notify-default-payout-changed` |
+| `event-access` | Lời mời Thành viên Sự kiện (tên Sự kiện, tên BTC, các quyền sẽ nhận) | Queue `event-access.send-invitation` |
 | `ordering` | Email Vé (mỗi Vé một link chia sẻ); tiền về muộn khi Hạng vé đã hết (`orphan_sold_out`); báo đổi giờ/địa điểm | Queue `ordering.send-buyer-email` (phân biệt bằng `kind`), `ordering.send-event-change-email` (job gốc theo phiên bản Sự kiện, job con theo Người mua) |
-| `integration` | Báo mất quyền ghi Google Sheet của một Sự kiện, mỗi mốc `auth_revoked_at` một lần, tới Owner và mọi Admin còn vai | Queue `integration.sheets-auth-revoked-email` (job gốc theo kết nối và mốc, job con theo người nhận) |
+| `integration` | Báo mất quyền ghi Google Sheet của một Sự kiện, mỗi mốc `auth_revoked_at` một lần, tới Owner và Thành viên `active` của Sự kiện đó có quyền `event.edit` | Queue `integration.sheets-auth-revoked-email` (job gốc theo kết nối và mốc, job con theo người nhận) |
 
 Hướng phụ thuộc giữa các mô-đun. Mũi tên = được phép gọi service công khai hoặc đọc read model. Không vẽ: mọi mô-đun được gọi `platform`; `flows` được gọi mọi mô-đun; controller gọi một mô-đun hoặc một flow; `apps/web` chỉ gọi HTTP `/v1`.
 
@@ -57,6 +59,9 @@ Hướng phụ thuộc giữa các mô-đun. Mũi tên = được phép gọi se
 flowchart TD
   tingeeExt["Tingee"] -->|"IPN"| payment
   admin --> organizer
+  eventAccess["event-access"] --> event
+  eventAccess --> identity
+  checkin --> eventAccess
   checkin --> ticketing
   checkin --> event
   reporting --> ordering
@@ -65,11 +70,13 @@ flowchart TD
   reporting --> event
   reporting --> organizer
   reporting --> integration
+  reporting --> eventAccess
   integration --> ordering
   integration --> ticketing
   integration --> event
   integration --> organizer
   integration --> identity
+  integration --> eventAccess
   payment --> ordering
   payment --> organizer
   payment --> tingee
@@ -89,7 +96,7 @@ flowchart TD
 
 - **Binds:** FR-11, FR-14, FR-19, FR-20, FR-21, FR-22, FR-33; `ordering`, `ticketing`, `payment`
 - **Prevents:** Phát Vé trùng khi IPN, IPN lặp, Đối soát bù và duyệt tay cùng đến; phát Vé khi chưa nhận tiền; phát Vé cho Sự kiện đã hủy.
-- **Rule:** Vé chỉ được tạo bên trong `ordering.markPaid(tx, orderId, source, paidAmount)`. Hàm này đọc Sự kiện `FOR SHARE`, rồi làm compare-and-set trên Đơn theo AD-3 cùng phép tồn kho tương ứng ở bảng AD-2. Nguồn `ipn` (và `reconciliation` của Story 4.1) khóa thêm Đơn (`FOR NO KEY UPDATE`) rồi chạy bước 3–7 của thứ tự kiểm ở AD-7 trên trạng thái đã khóa (Story 3.6). Nguồn `manual` (Story 4.4, `review` → `paid` bán có điều kiện) cần đường riêng, không đi bước 3–7 (bước 4 trả `duplicate_payment` cho Đơn `review`). Kết quả trả về là một trong: `paid`, `orphan` (tiền về muộn mà không phát được Vé, kèm lý do: đã kết thúc `event_ended`, bị khóa `event_locked`, hết chỗ `sold_out`), `mismatch` (lệch số tiền), `event_cancelled`, `duplicate_payment` (Đơn đã `paid`/`cancelled`/`refunded`/`review`), `lost_race` (chỉ nguồn `free`: Đơn không còn `pending`). Chỉ `paid` mới phát N Vé (AD-35), enqueue email/Sheets và ghi audit, tất cả trong cùng transaction. Với `mismatch`, `orphan`, `event_cancelled`, chính `markPaid` chuyển Đơn `pending`/`expired` sang `review` (Đơn ở trạng thái khác giữ nguyên); mọi kết quả khác `paid` để bên gọi (`payment`) tạo `review_item` trong cùng `tx`. `source` chỉ có bốn giá trị: `ipn`, `reconciliation`, `manual` (Owner/Admin duyệt tay), `free`. Không bao giờ phát Vé từ `returnUrl`, callback SDK Tingee hay bất kỳ request nào của trình duyệt người mua.
+- **Rule:** Vé chỉ được tạo bên trong `ordering.markPaid(tx, orderId, source, paidAmount)`. Hàm này đọc Sự kiện `FOR SHARE`, rồi làm compare-and-set trên Đơn theo AD-3 cùng phép tồn kho tương ứng ở bảng AD-2. Nguồn `ipn` (và `reconciliation` của Story 4.1) khóa thêm Đơn (`FOR NO KEY UPDATE`) rồi chạy bước 3–7 của thứ tự kiểm ở AD-7 trên trạng thái đã khóa (Story 3.6). Nguồn `manual` (Story 4.4, `review` → `paid` bán có điều kiện) cần đường riêng, không đi bước 3–7 (bước 4 trả `duplicate_payment` cho Đơn `review`). Kết quả trả về là một trong: `paid`, `orphan` (tiền về muộn mà không phát được Vé, kèm lý do: đã kết thúc `event_ended`, bị khóa `event_locked`, hết chỗ `sold_out`), `mismatch` (lệch số tiền), `event_cancelled`, `duplicate_payment` (Đơn đã `paid`/`cancelled`/`refunded`/`review`), `lost_race` (chỉ nguồn `free`: Đơn không còn `pending`). Chỉ `paid` mới phát N Vé (AD-35), enqueue email/Sheets và ghi audit, tất cả trong cùng transaction. Với `mismatch`, `orphan`, `event_cancelled`, chính `markPaid` chuyển Đơn `pending`/`expired` sang `review` (Đơn ở trạng thái khác giữ nguyên); mọi kết quả khác `paid` để bên gọi (`payment`) tạo `review_item` trong cùng `tx`. `source` chỉ có bốn giá trị: `ipn`, `reconciliation`, `manual` (Owner hoặc người có `review_queue.handle` duyệt tay), `free`. Không bao giờ phát Vé từ `returnUrl`, callback SDK Tingee hay bất kỳ request nào của trình duyệt người mua.
 
 ### AD-2 — Tồn kho nằm trong PostgreSQL, mỗi chuyển trạng thái có một phép tồn kho
 
@@ -131,8 +138,8 @@ stateDiagram-v2
   expired --> paid: tiền về muộn, còn chỗ
   expired --> review: tiền về muộn mà hết chỗ, đã kết thúc hoặc bị khóa; lệch tiền
   expired --> cancelled: tiền về sau khi Sự kiện bị hủy
-  review --> paid: Owner/Admin duyệt tay, còn chỗ
-  review --> cancelled: Owner/Admin từ chối; Sự kiện bị hủy
+  review --> paid: duyệt tay (review_queue.handle), còn chỗ
+  review --> cancelled: từ chối (review_queue.handle); Sự kiện bị hủy
   paid --> cancelled: Sự kiện bị hủy
   cancelled --> refunded: BTC đánh dấu đã hoàn tay
 ```
@@ -225,22 +232,22 @@ IPN của Cổng thanh toán không có trường số tài khoản/VA, nên kh�
 ### AD-13 — Cách ly dữ liệu giữa các BTC
 
 - **Binds:** FR-4, FR-22, FR-26, FR-29, NFR-7, NFR-8; mọi mô-đun có dữ liệu BTC
-- **Prevents:** BTC này đọc được dữ liệu BTC khác; CTV thấy dữ liệu ngoài Sự kiện được giao.
-- **Rule:** Mọi bảng thuộc BTC có `organization_id NOT NULL`. Truy vấn dữ liệu BTC trong request đi qua `orgScope(ctx)`, với `ctx` do guard dựng (AD-26); CTV lọc thêm `event_id` được giao. Truy cập chéo BTC chỉ qua bốn đường có tên: `buyerScope` (theo `user_id`, chỉ Đơn/Vé của chính người mua), `shareScope` (một Vé theo share token, AD-29), `systemScope` (worker), `platformAdminScope` (mọi lần dùng ghi audit). Bộ test cách ly đi qua mọi route có decorator quyền và chạy trong CI.
+- **Prevents:** BTC này đọc được dữ liệu BTC khác; Thành viên Sự kiện đọc hay ghi được dữ liệu của Sự kiện khác cùng BTC, hoặc dữ liệu cấp BTC.
+- **Rule:** Mọi bảng thuộc BTC có `organization_id NOT NULL`. Truy vấn dữ liệu BTC trong request đi qua `orgScope(ctx)`, với `ctx` do guard dựng (AD-26). Người không phải Owner luôn lọc thêm `event_id` qua `eventScope(ctx, permission)`: ở route có `:eventId` là đúng Sự kiện đó; ở route danh sách cấp BTC là các Sự kiện mà `ctx.eventPermissions` có `permission`. Dòng thuộc BTC mà không gắn Sự kiện nào (vd. `review_item` chưa khớp Sự kiện) chỉ Owner đọc được. `eventScope` với Owner không lọc gì; không service nào tự rẽ nhánh theo `isOwner` để bỏ lọc *(06/12/2026)*. Truy cập chéo BTC chỉ qua bốn đường có tên: `buyerScope` (theo `user_id`, chỉ Đơn/Vé của chính người mua), `shareScope` (một Vé theo share token, AD-29), `systemScope` (worker), `platformAdminScope` (mọi lần dùng ghi audit). Bộ test cách ly đi qua mọi route có decorator quyền và chạy trong CI; ngoài lượt BTC A gọi BTC B, có lượt Thành viên của Sự kiện A gọi mọi route đó với Sự kiện B cùng BTC (phải `403`, danh sách không chứa dòng của B) và gọi mọi route cấp BTC chỉ dành cho Owner (phải `403`).
 - **Route `buyerScope`:** `GET /v1/me/orders/:code` (Story 3.2), `POST /v1/me/orders/:code/payment-link` (Story 3.4), `GET /v1/me/orders/:code/live` (Story 3.7, SSE), `POST /v1/me/tickets/:ticketId/share-link` (Story 3.8); Story 3.9: `GET /v1/me/tickets` ("Vé của tôi": Vé còn hiệu lực · Đơn đang chờ · Lịch sử, chỉ dữ liệu có `user_id` = người gọi), `GET /v1/me/tickets/:ticketId` (Chi tiết Vé; Vé của người khác hay id sai → `404 TICKET_NOT_FOUND`), `GET /v1/me/tickets/live` (SSE, AD-17). Không có decorator quyền nên bộ cách ly BTC không đi qua; cách ly hai Người mua cho các route của 3.9 (danh sách, chi tiết, stream, Vé được chia sẻ không lọt sang người nhận link) kiểm ở `apps/api/test/ordering/my-tickets.test.ts`, chạy trong CI.
 
 ### AD-14 — Quyền theo thời gian tính tại thời điểm request
 
 - **Binds:** FR-7, FR-24, FR-26, FR-29; `event`, `checkin`, `ticketing`
-- **Prevents:** Quyền CTV hay Vé còn hiệu lực chỉ vì job kết thúc Sự kiện chạy trễ; sửa giờ làm sống lại Sự kiện đã kết thúc sớm.
-- **Rule:** `events.effective_end_at` = max(23:59:59 ngày kết thúc, giờ kết thúc + 6 giờ) theo `Asia/Ho_Chi_Minh`, tính lại khi sửa giờ — trừ khi `ended_manually_at` đã có: bấm "Kết thúc" sớm đặt `ended_manually_at` và `effective_end_at` = thời điểm bấm, sau đó sửa giờ không đổi `effective_end_at`. Kiểm tra quyền CTV, hiển thị Vé trong "Vé của tôi", link chia sẻ Vé và check-in đều so `now()` với giá trị này ngay tại request. Job chỉ cập nhật hiển thị và gửi thông báo.
+- **Prevents:** Quyền Soát vé hay Vé còn hiệu lực chỉ vì job kết thúc Sự kiện chạy trễ; sửa giờ làm sống lại Sự kiện đã kết thúc sớm.
+- **Rule:** `events.effective_end_at` = max(23:59:59 ngày kết thúc, giờ kết thúc + 6 giờ) theo `Asia/Ho_Chi_Minh`, tính lại khi sửa giờ — trừ khi `ended_manually_at` đã có: bấm "Kết thúc" sớm đặt `ended_manually_at` và `effective_end_at` = thời điểm bấm, sau đó sửa giờ không đổi `effective_end_at`. Kiểm tra quyền Soát vé (`checkin.scan`, `checkin.lookup`) của người không phải Owner, hiển thị Vé trong "Vé của tôi", link chia sẻ Vé và check-in đều so `now()` với giá trị này ngay tại request. Job chỉ cập nhật hiển thị và gửi thông báo.
 
 ### AD-15 — Check-in đúng một lần, không có đỏ giả
 
 - **Binds:** FR-27, FR-28, FR-29, NFR-2; `ticketing`, `checkin`
 - **Prevents:** Hai CTV cùng thấy xanh cho một Vé; CTV thấy đỏ cho chính lượt mình vừa quét khi mất phản hồi.
 - **Rule:** Mọi check-in (quét hay tay) đi qua `ticketing.checkIn(tx, ticketId, eventId, userId, scanId)`. Hàm gọi `event.assertCheckinOpen(tx, eventId)` (chưa quá `effective_end_at`, không bị hủy) rồi chạy `UPDATE tickets SET checked_in_at=now(), checked_in_by=:user, checkin_scan_id=:scanId, checkin_method=:method WHERE id=:id AND event_id=:event AND status='valid' AND checked_in_at IS NULL`. `checkin_method` là `scan` (quét Mã QR vé) hoặc `manual` (tra tay rồi check-in); `NULL` khi chưa check-in, hoặc Vé check-in trước Story 6.5 (CHECK). UPDATE ghi được thì enqueue `integration.sheet_row_changed` bằng cùng `tx` (AD-23). 0 dòng → đọc lại: cùng `scanId` → trả lại kết quả lần đầu; cùng người quét trong 60 giây → kết quả trung tính "Bạn vừa check-in Vé này"; còn lại → đỏ "đã check-in lúc X bởi Y" hoặc "vé không hợp lệ" theo lý do. Kết quả theo schema `ScanResult` trong `packages/contracts` (lý do Vé không hợp lệ: `BAD_SIGNATURE`, `CANCELLED`, `VOIDED`, `OTHER_EVENT`, `EVENT_ENDED`). Không có `EXPIRED` riêng, vì Vé hết hiệu lực đúng lúc Sự kiện kết thúc. CTV bị thu hồi không nhận kết quả quét mà nhận `403 CHECKER_REVOKED` từ guard (AD-26). Response quét và tra tay không bao giờ chứa Mã QR vé. Client timeout 3 giây → hiện `offline-banner`, thử lại cùng `scanId`.
-- **Giới hạn của phát lại (Story 5.6):** từ mốc Sự kiện kết thúc, guard chặn CTV bằng `403 EVENT_ENDED` trước khi tới flow. Vì vậy CTV gửi lại cùng `scanId` ngay sau mốc đó nhận màn hết quyền, không nhận lại kết quả lần đầu; Owner/Admin vẫn được phát lại. Ca này chỉ xảy ra khi phản hồi mất đúng lúc BTC bấm "Kết thúc", hoặc ở mốc `effective_end_at`.
+- **Giới hạn của phát lại (Story 5.6):** từ mốc Sự kiện kết thúc, guard chặn người không phải Owner bằng `403 EVENT_ENDED` trước khi tới flow. Vì vậy họ gửi lại cùng `scanId` ngay sau mốc đó nhận màn hết quyền, không nhận lại kết quả lần đầu; Owner vẫn được phát lại. Ca này chỉ xảy ra khi phản hồi mất đúng lúc BTC bấm "Kết thúc", hoặc ở mốc `effective_end_at`.
 
 ### AD-16 — Định dạng Mã QR vé
 
@@ -259,9 +266,9 @@ IPN của Cổng thanh toán không có trường số tài khoản/VA, nên kh�
 | Topic | Ai được đăng ký | REST cần tải lại |
 | --- | --- | --- |
 | `order_changed` | Người mua của Đơn (`buyerScope`) | `GET /v1/me/orders/:code`, `GET /v1/me/tickets` |
-| `event_orders_changed` | Owner, Admin | Đơn gần đây, số liệu Sự kiện |
-| `event_checkins_changed` | Owner, Admin, CTV được giao | Số liệu check-in |
-| `org_review_items_changed` | Owner, Admin | Số mục Cần xử lý |
+| `event_orders_changed` | Owner; Thành viên Sự kiện có `orders.view` | Đơn gần đây, số liệu Sự kiện |
+| `event_checkins_changed` | Owner; Thành viên Sự kiện có `orders.view` hoặc `checkin.scan` | Số liệu check-in |
+| `org_review_items_changed` | Owner; Thành viên Sự kiện có `review_queue.handle` (chỉ nhận sự kiện của Sự kiện được giao) | Số mục Cần xử lý |
 | `org_status_changed` | Thành viên BTC | `notices`, vai trò |
 
 Client dùng một hook duy nhất: gọi REST khi kết nối, khi nhận tín hiệu (gom trong 1 giây) và khi `visibilitychange` sang visible; không có SSE thì polling 2 giây ở màn chờ thanh toán, 10 giây ở dashboard.
@@ -308,15 +315,15 @@ Hiện thực (Story 3.11):
 
 ### AD-23 — Google Sheets đồng bộ một chiều theo mã Đơn
 
-- **Binds:** FR-32, NFR-6, NFR-8; `integration`, `flows` (`removeMember`, `deleteAccount`), mọi producer đổi Đơn hay Vé
+- **Binds:** FR-32, NFR-6, NFR-8; `integration`, `flows` (`revokeEventMember`, `deleteAccount`), mọi producer đổi Đơn hay Vé
 - **Prevents:** Ghi đè sai dòng khi BTC chèn, xóa hay sắp xếp lại Sheet; mất thay đổi khi throttle; dùng token của người đã rời BTC; tiếp tục ghi dữ liệu Người mua vào Drive của người đã rời.
 - **Rule:**
-  - **Kết nối:** mỗi Sự kiện tối đa một kết nối (`sheet_connections`, unique `event_id`), do Owner/Admin tạo bằng OAuth riêng: scope `drive.file`, PKCE S256, `state` dùng một lần (DB chỉ giữ hash, `sheet_oauth_states`). Refresh token và `code_verifier` mã hóa bằng `SecretBox` với khóa riêng `GOOGLE_SHEETS_TOKEN_KEYS` (ciphertext `v<k>:`). Adapter `google-client.ts` gọi Google bằng `fetch` (`redirect: 'error'`, timeout 10 giây), không dùng SDK.
+  - **Kết nối:** mỗi Sự kiện tối đa một kết nối (`sheet_connections`, unique `event_id`), do Owner hoặc Thành viên Sự kiện có `event.edit` tạo bằng OAuth riêng: scope `drive.file`, PKCE S256, `state` dùng một lần (DB chỉ giữ hash, `sheet_oauth_states`). Refresh token và `code_verifier` mã hóa bằng `SecretBox` với khóa riêng `GOOGLE_SHEETS_TOKEN_KEYS` (ciphertext `v<k>:`). Adapter `google-client.ts` gọi Google bằng `fetch` (`redirect: 'error'`, timeout 10 giây), không dùng SDK.
   - **Lần đẩy đầu:** job `integration.sheet-initial-sync` tạo một spreadsheet mới trong Drive của người cấp (không kết nối Sheet có sẵn), lưu `spreadsheet_id`/`spreadsheet_url` ngay sau khi tạo (retry không tạo Sheet thứ hai), ghi tiêu đề và mọi Đơn có trạng thái trong `GOOGLE_SHEET_ORDER_STATUSES` (`paid`, `review`, `cancelled`, `refunded`), rồi chuyển `active`.
   - **Dòng bẩn:** mọi lệnh đổi Đơn sang một trạng thái trong `GOOGLE_SHEET_ORDER_STATUSES`, mọi check-in và mọi lệnh đổi Vé enqueue `integration.sheet_row_changed {eventId, orderId}` bằng chính `tx` (AD-12). Hiện có: `markPaid` (`pay`, `moveToReview`), `OrderReview` (từ chối, hoàn tay), `ticketing.checkIn`; Epic 7 thêm hủy Sự kiện, hoàn tiền, vô hiệu Vé, ẩn danh. Handler upsert `sheet_dirty_rows (connection_id, order_id)` và tăng `version`; Sự kiện chưa kết nối thì bỏ qua.
   - **Flush:** queue `integration.sheet-flush` theo kết nối, policy `singleton`, debounce 45 giây (`SHEET_FLUSH_WINDOW_SECONDS`) để P95 từ lúc Đơn đổi tới lúc lên Sheet ≤ 1 phút (Quyết định 4 của Story 6.5). Ghi `valueInputOption=RAW`; tìm dòng theo cột Mã Đơn, thiếu thì thêm; tìm tab theo `sheet_tab_id`, cột theo developer metadata `tickee.column`; chỉ ghi cột Tickee, thiếu cột thì thêm. Xóa dòng bẩn theo cặp `(order_id, version)` đã đọc, nên thay đổi đến giữa lượt không mất. Chỉ ghi lại dòng của Đơn bẩn: dòng BTC xóa trên Sheet được ghi lại khi Đơn đó đổi.
   - **Sheet mất** (spreadsheet 404, mất tab, mất cột Mã Đơn): đặt lại spreadsheet, chuyển `syncing` và chạy lại lần đẩy đầu vào Sheet mới.
-  - **Trạng thái:** `active` | `syncing` | `retrying` | `auth_revoked`, kèm `last_synced_at`, `last_error_code`, `auth_revoked_at` (có khi và chỉ khi `auth_revoked`). Lỗi tạm thời và quota → `retrying`, retry có backoff, hết lượt → dead-letter (NFR-10), không báo BTC. Chuyển `auth_revoked` là một CAS cùng transaction với enqueue email (`integration.sheets-auth-revoked-email`, mỗi mốc một lần) và tín hiệu `org_status_changed`; dòng bẩn được giữ. Nguồn: Google trả `invalid_grant` hoặc người cấp thu hồi quyền; người cấp bị xóa khỏi BTC (`flows.removeMember`) hoặc xóa tài khoản (`flows.deleteAccount`, từ Story 7.6), mã `grantor_removed`, trong cùng transaction của lệnh đó. Chỉ `auth_revoked` sinh thông báo cho BTC (banner qua `reporting.notices`, AD-34).
+  - **Trạng thái:** `active` | `syncing` | `retrying` | `auth_revoked`, kèm `last_synced_at`, `last_error_code`, `auth_revoked_at` (có khi và chỉ khi `auth_revoked`). Lỗi tạm thời và quota → `retrying`, retry có backoff, hết lượt → dead-letter (NFR-10), không báo BTC. Chuyển `auth_revoked` là một CAS cùng transaction với enqueue email (`integration.sheets-auth-revoked-email`, mỗi mốc một lần) và tín hiệu `org_status_changed`; dòng bẩn được giữ. Nguồn: Google trả `invalid_grant` hoặc người cấp thu hồi quyền; người cấp bị thu hồi khỏi Sự kiện hoặc mất quyền `event.edit` (`flows.revokeEventMember`, AD-30) hoặc xóa tài khoản (`flows.deleteAccount`, từ Story 7.6), mã `grantor_removed`, trong cùng transaction của lệnh đó. Chỉ `auth_revoked` sinh thông báo cho BTC (banner qua `reporting.notices`, AD-34).
   - **Token sau khi mất quyền** *(từ Story 7.6; Mason chốt 28/11/2026, retro Epic 6 K5)*: lệnh chuyển `auth_revoked` xóa trắng `refresh_token` trong cùng UPDATE. Không gọi endpoint revoke của Google.
   - **Kết nối lại:** OAuth mới, token mới. Dùng lại Sheet cũ nếu dò được bằng token mới, không thì tạo Sheet mới. Sau `grantor_removed` luôn tạo Sheet mới, không dò *(Mason chốt 28/11/2026, retro Epic 6 K1; code ở E6-2)*. Rồi flush mọi dòng bẩn và chuyển `active`.
   - **Ngắt kết nối:** xóa dòng kết nối (dòng bẩn xóa theo nhờ `ON DELETE CASCADE`), audit và tín hiệu trong một transaction; Sheet giữ nguyên trong Drive.
@@ -325,37 +332,46 @@ Hiện thực (Story 3.11):
 
 - **Binds:** FR-38, NFR-8; mọi mô-đun
 - **Prevents:** Mỗi mô-đun xóa dữ liệu một kiểu; lộ thông tin cá nhân qua log.
-- **Rule:** Không lưu thông tin ngân hàng của người mua. Log che SĐT và email. Danh sách cột chứa thông tin cá nhân của từng mô-đun khai báo trong `packages/contracts`. Xóa Tài khoản Tickee hoặc rút lại đồng ý = `flows.deleteAccount()`: `identity` vô hiệu đăng nhập và enqueue `<module>.anonymize_user` cho từng mô-đun có cột cá nhân; trong cùng transaction gỡ tư cách Admin và CTV như `flows.removeMember`, gồm chuyển `auth_revoked` (`grantor_removed`) mọi kết nối Google Sheets người đó cấp (AD-23); không xóa cứng Đơn, `payment_events` hay `audit_events`. Handler `ordering.anonymize_user` enqueue `integration.sheet_row_changed` cho mọi Đơn nó ghi đè, để Sheet nhận giá trị ẩn danh. Vé đã phát vẫn check-in được bằng mã nhưng không còn tra tay được. Từ chối xóa khi người dùng đang là Owner của một BTC (phải chuyển Owner trước) hoặc còn Đơn `pending`. Trước khi xóa, web cảnh báo nếu còn Vé hợp lệ của Sự kiện chưa diễn ra.
+- **Rule:** Không lưu thông tin ngân hàng của người mua. Log che SĐT và email. Danh sách cột chứa thông tin cá nhân của từng mô-đun khai báo trong `packages/contracts`. Xóa Tài khoản Tickee hoặc rút lại đồng ý = `flows.deleteAccount()`: `identity` vô hiệu đăng nhập và enqueue `<module>.anonymize_user` cho từng mô-đun có cột cá nhân; trong cùng transaction thu hồi mọi dòng `event_members` của người đó như `flows.revokeEventMember`, gồm chuyển `auth_revoked` (`grantor_removed`) mọi kết nối Google Sheets người đó cấp (AD-23); không xóa cứng Đơn, `payment_events` hay `audit_events`. Handler `ordering.anonymize_user` enqueue `integration.sheet_row_changed` cho mọi Đơn nó ghi đè, để Sheet nhận giá trị ẩn danh. Vé đã phát vẫn check-in được bằng mã nhưng không còn tra tay được. Từ chối xóa khi người dùng đang là Owner của một BTC (phải chuyển Owner trước) hoặc còn Đơn `pending`. Trước khi xóa, web cảnh báo nếu còn Vé hợp lệ của Sự kiện chưa diễn ra.
 
 ### AD-25 — Tầng `flows` điều phối luồng ghi nhiều mô-đun
 
 - **Binds:** FR-8, FR-33, FR-35, FR-38; `apps/api/src/flows`
 - **Prevents:** Phụ thuộc vòng; mỗi người build tự lách ranh giới mô-đun theo một kiểu khi một luồng phải ghi nhiều mô-đun trong một transaction.
-- **Rule:** Luồng ghi chạm từ hai mô-đun trở lên trong một transaction nằm ở `flows/`, mở `tx` và gọi service công khai của từng mô-đun. Mô-đun không bao giờ gọi `flows`. Danh sách flow MVP: `createTicketType` (event + tồn kho ordering, kiểm trần 200 suất miễn phí; Sự kiện đã mở bán: tạo Hạng vé có phí hoặc đổi 0đ → có phí cần `paidSalesAllowed`, không thì `409 PAID_TICKET_TYPE_NOT_ALLOWED`; Sự kiện không còn nháp không xóa được Hạng vé cuối, `409 LAST_TICKET_TYPE`), `changeCapacity`, `updateEvent` (Story 3.10: `PATCH /v1/orgs/:orgId/events/:eventId` chuyển từ `event` sang `flows/event-edit.controller.ts`, cùng đường dẫn; `event.applyEventEdit(tx, …)` rồi enqueue email đổi giờ/địa điểm của `ordering` trong cùng `tx`, AD-12; cùng controller có `GET …/events/:eventId/buyer-count` → `{ buyers }`, `events.manage`), `cancelEvent` (AD-28), `lockEvent`/`lockOrganization` và `voidTickets` (AD-28), `deleteAccount` (AD-24), `removeMember` (Story 2.4, 6.6: xóa Admin, thu hồi CTV của người đó trong các Sự kiện của BTC, chuyển `auth_revoked` mọi kết nối Google Sheets người đó cấp; `DELETE /v1/orgs/:orgId/members/:memberId` ở `flows/member-removal.controller.ts`), `acceptCheckerInvite` (AD-30), `scanTicket` (AD-15), `lookupTickets` và `manualCheckIn` (tra tay, check-in tay).
-- **Luồng đọc ghép (từ Epic 5):** `flows/` còn chứa luồng chỉ đọc cần dữ liệu của từ hai mô-đun trở lên cho một màn, kèm controller của chúng (vd. `listCheckers`, `previewCheckerInvite`, `listTicketTypes`, `eventBuyerCount`). Luồng đọc ghép không mở transaction ghi. Màn BTC đọc nhiều mô-đun theo kiểu báo cáo (dashboard, CSV, Sheets) vẫn đi qua `reporting`/`integration` và read model (AD-33).
+- **Rule:** Luồng ghi chạm từ hai mô-đun trở lên trong một transaction nằm ở `flows/`, mở `tx` và gọi service công khai của từng mô-đun. Mô-đun không bao giờ gọi `flows`. Danh sách flow MVP: `createTicketType` (event + tồn kho ordering, kiểm trần 200 suất miễn phí; Sự kiện đã mở bán: tạo Hạng vé có phí hoặc đổi 0đ → có phí cần `paidSalesAllowed`, không thì `409 PAID_TICKET_TYPE_NOT_ALLOWED`; Sự kiện không còn nháp không xóa được Hạng vé cuối, `409 LAST_TICKET_TYPE`), `changeCapacity`, `updateEvent` (Story 3.10: `PATCH /v1/orgs/:orgId/events/:eventId` chuyển từ `event` sang `flows/event-edit.controller.ts`, cùng đường dẫn; `event.applyEventEdit(tx, …)` rồi enqueue email đổi giờ/địa điểm của `ordering` trong cùng `tx`, AD-12; cùng controller có `GET …/events/:eventId/buyer-count` → `{ buyers }`, `events.manage`), `cancelEvent` (AD-28), `lockEvent`/`lockOrganization` và `voidTickets` (AD-28), `deleteAccount` (AD-24), `revokeEventMember` (AD-30, thay `removeMember` từ 06/12/2026: thu hồi hoặc tự rời một Sự kiện, chuyển `auth_revoked` kết nối Google Sheets của Sự kiện đó nếu người bị thu hồi là người cấp), `acceptOwnershipTransfer` (AD-26), `acceptEventInvitation` (AD-30), `acceptCheckerInvite` (AD-30), `scanTicket` (AD-15), `lookupTickets` và `manualCheckIn` (tra tay, check-in tay).
+- **Luồng đọc ghép (từ Epic 5):** `flows/` còn chứa luồng chỉ đọc cần dữ liệu của từ hai mô-đun trở lên cho một màn, kèm controller của chúng (vd. `listEventMembers`, `previewCheckerInvite`, `previewEventInvitation`, `listTicketTypes`, `eventBuyerCount`). Luồng đọc ghép không mở transaction ghi. Màn BTC đọc nhiều mô-đun theo kiểu báo cáo (dashboard, CSV, Sheets) vẫn đi qua `reporting`/`integration` và read model (AD-33).
 
 ### AD-26 — Kiểm soát truy cập
 
 - **Binds:** FR-1, FR-2, FR-4, FR-26, FR-29, NFR-6, NFR-7; `platform`, `organizer`, `checkin`, `identity`, `admin`
-- **Prevents:** Mỗi mô-đun tự truy vấn vai trò theo một kiểu; Admin làm được việc chỉ Owner được làm; tài khoản đã bật 2FA dùng được mà chưa nhập mã; session bị đánh cắp đổi được tài khoản nhận tiền, chuyển quyền Owner hay đổi cách xác nhận lại của tài khoản mà không xác nhận lại.
+- **Prevents:** Mỗi mô-đun tự truy vấn vai trò theo một kiểu; Thành viên Sự kiện làm được việc ngoài tập quyền hoặc ngoài Sự kiện được giao; người không phải Owner làm được việc cấp BTC; tài khoản đã bật 2FA dùng được mà chưa nhập mã; session bị đánh cắp đổi được tài khoản nhận tiền, chuyển quyền Owner hay đổi cách xác nhận lại của tài khoản mà không xác nhận lại.
 - **Rule:**
+  - *(06/12/2026: quyền theo từng Sự kiện; vai Admin toàn BTC và cổng `CheckerAccessResolver` không còn.)*
   - `platform` định nghĩa decorator `@RequirePermission(perm)` và hai cổng:
-    - `AccessResolver`: vai trò của user ở một BTC, do `organizer` cài đặt.
-    - `CheckerAccessResolver`: BTC sở hữu Sự kiện, trạng thái CTV của user ở Sự kiện (`active` | `revoked` | chưa nhận), và Sự kiện đã kết thúc chưa. Do `checkin` cài đặt; `PermissionGuard` inject bằng `@Optional()`.
-
-    Hai cổng đọc lại ở mỗi request, không cache. Không mô-đun nào tự truy vấn vai trò. Guard dựng ctx trước controller:
-    - Route BTC (`/v1/orgs/:orgId/…`): `AccessContext = { userId, organizationId, role, assignedEventIds, stepUpAt }`.
-    - Route CTV (`/v1/checkin/events/:eventId/…`): `EventAccessContext = { userId, organizationId, eventId, role, assignedEventIds, stepUpAt }`. Owner/Admin của BTC có `role` là vai và `assignedEventIds: []`; CTV `active` có `role: null` và `assignedEventIds: [eventId]`.
-    - CTV `revoked` nhận `403 CHECKER_REVOKED`. Từ mốc Sự kiện kết thúc, CTV nhận `403 EVENT_ENDED` từ guard (Story 5.6).
-  - Enum quyền và ma trận FR-4 khai báo một lần trong `packages/contracts`. Mọi endpoint của BTC nằm dưới `/v1/orgs/:orgId/…`; endpoint của CTV nằm dưới `/v1/checkin/events/:eventId/…`.
-  - Mỗi BTC có đúng một Owner: unique index một phần `members(organization_id) WHERE role='owner'`.
+    - `AccessResolver`: user có là Owner của BTC không. Do `organizer` cài đặt.
+    - `EventAccessResolver`, do `event-access` cài đặt, hai phép đọc: theo `eventId` → BTC sở hữu Sự kiện, trạng thái thành viên của user (`active` | `revoked` | không có dòng), tập quyền, Sự kiện đã hủy, đã kết thúc chưa; theo `(userId, organizationId)` → mọi Sự kiện của BTC mà user là thành viên `active`, kèm tập quyền.
+    Hai cổng đọc lại ở mỗi request, không cache. Không mô-đun nào tự truy vấn quyền.
+  - Quyền khai báo một lần trong `packages/contracts`, chia hai nhóm rời nhau; `ROLE_PERMISSIONS` bị bỏ:
+    - Quyền cấp BTC, chỉ Owner có: `org.read`, `events.create`, `members.manage`, `payout_account.manage`, `token.view`, `token.purchase`, `token_alert.manage`, `org_reports.view`.
+    - Quyền cấp Sự kiện, Owner có sẵn, Thành viên Sự kiện có theo `event_members.permissions`: `event.edit`, `event.lifecycle`, `orders.view`, `review_queue.handle`, `checkers.manage`, `checkin.scan`, `checkin.lookup`. `events.manage` cũ tách thành `events.create`, `event.edit`, `event.lifecycle`. `checkin.scan` và `checkin.lookup` luôn được cấp cùng nhau.
+    - Bộ quyền dựng sẵn (`EVENT_PERMISSION_PRESETS`): `scanner` = hai quyền `checkin.*`; `manager` = mọi quyền cấp Sự kiện. API nhận và trả danh sách quyền, không lưu tên bộ.
+  - Guard chọn nhánh theo tham số đường dẫn, dựng ctx trước controller:
+    - Có `:eventId` (`/v1/orgs/:orgId/events/:eventId/…` và `/v1/checkin/events/:eventId/…`): route phải khai báo một quyền cấp Sự kiện. Owner của BTC sở hữu Sự kiện qua. Không thì cần dòng `event_members` `active` của đúng Sự kiện có quyền đó. `EventAccessContext = { userId, organizationId, eventId, isOwner, permissions, stepUpAt }`. Sự kiện không tồn tại, không thuộc `:orgId`, hoặc user không có dòng nào → `403 NOT_A_MEMBER` (một mã, không lộ Sự kiện có thật); dòng `revoked` → `403 EVENT_ACCESS_REVOKED`; `active` mà thiếu quyền → `403 FORBIDDEN_ROLE`.
+    - Chỉ có `:orgId`, route khai báo quyền cấp BTC: chỉ Owner; người khác → `403 NOT_A_MEMBER` nếu không có dòng `active` nào trong BTC, còn lại `403 FORBIDDEN_ROLE`.
+    - Chỉ có `:orgId`, route khai báo quyền cấp Sự kiện (danh sách gộp: danh sách Sự kiện, hàng Cần xử lý, thông báo trạng thái, SSE cấp BTC): Owner qua; Thành viên qua khi có quyền đó ở ít nhất một Sự kiện của BTC. `AccessContext = { userId, organizationId, isOwner, eventPermissions: { [eventId]: Permission[] }, stepUpAt }`. Service bắt buộc lọc bằng `eventScope(ctx, permission)` (AD-13).
+    - Route cấp BTC trỏ tới một đối tượng thuộc Sự kiện mà đường dẫn không có `:eventId` (vd. `/v1/orgs/:orgId/review-items/:itemId`): service đọc đối tượng qua `eventScope`, nên đối tượng ngoài Sự kiện được giao trả đúng mã "không tìm thấy" của route đó.
+  - Quyền theo thời gian (AD-14): với người không phải Owner, `checkin.scan` và `checkin.lookup` hết từ mốc Sự kiện kết thúc (`403 EVENT_ENDED`) hoặc khi Sự kiện bị hủy (`403 CHECKIN_EVENT_CANCELLED`). Quyền cấp Sự kiện khác không tự hết.
+  - `checkers.manage` chỉ tác động lên link soát vé và lên dòng `event_members` có tập quyền nằm trong `scanner`. Mời, sửa quyền, thu hồi, khôi phục dòng có quyền khác cần `members.manage` (Owner). Không ai tự sửa quyền của chính mình; thành viên tự rời Sự kiện được (`flows.revokeEventMember`, người thực hiện là chính họ, không khôi phục bằng lời mời cũ).
+  - Mỗi BTC có đúng một Owner: unique index một phần `members(organization_id) WHERE role='owner'`; `members.role` chỉ còn `owner`.
+  - Chuyển quyền Owner: Owner nhập email người nhận sau khi xác nhận lại; `organizer` lưu `ownership_transfers(organization_id, email, token_hash, expires_at, accepted_at, revoked_at)`, mỗi BTC tối đa một lời mời còn hiệu lực. Người nhận chấp nhận bằng tài khoản có đúng email. `flows.acceptOwnershipTransfer` trong một transaction, dưới khóa BTC: xóa dòng Owner cũ, ghi dòng Owner mới, xóa mọi dòng `event_members` của Owner mới trong BTC này (đã có mọi quyền). Owner cũ không nhận dòng nào. Audit và email cho cả hai.
+  - Người nhận thông báo và email về một Sự kiện: Owner và Thành viên `active` của đúng Sự kiện đó có quyền mà danh mục thông báo khai báo cho loại thông báo (`NOTIFICATION_CATALOG.<kind>.permission` thay `recipients: Role[]`); đọc qua read model của `event-access`. Thông báo cấp BTC chỉ gửi Owner.
   - 2FA (TOTP, Better Auth `twoFactor`, `allowPasswordless: true`) là tính năng mọi tài khoản tự bật/tắt (`users.two_factor_enabled`). Tài khoản đã bật: session mới (Google hoặc OTP email) chưa qua lớp hai (`sessions.step_up_at` rỗng); mọi request ngoài danh sách miễn trả `TOTP_REQUIRED` cho tới khi nhập TOTP hoặc mã khôi phục; hiệu lực hết session. Luật này nằm ở một guard toàn cục của `identity`, chạy ngay sau `SessionGuard`, không nằm trong `PermissionGuard`. Danh sách miễn khai báo một chỗ trong `packages/contracts`. Step-up do `identity` tự dựng vì Better Auth không hỏi TOTP khi đăng nhập bằng Google hay OTP email.
   - Tắt 2FA: endpoint riêng, đòi mã TOTP hoặc mã khôi phục hiện tại; email báo; audit.
   - Gỡ 2FA (tắt, hoặc step-up bằng mã khôi phục) xóa mọi session khác của user trong cùng transaction, chỉ giữ session đang gọi; lần xác nhận lại của các session đó mất theo. Email báo nói rõ các thiết bị khác đã bị đăng xuất.
   - Bật 2FA: bắt đầu đăng ký TOTP (sinh secret) là thao tác nhạy cảm, tiêu một lần xác nhận lại bằng OTP email như mục dưới; bật xong gửi email báo; audit.
   - Quản trị Tingee: bắt buộc đã bật 2FA (`admin:grant` từ chối tài khoản chưa bật); mọi request `/v1/admin/*` cần step-up trong session hiện tại.
   - Xác nhận lại cho thao tác nhạy cảm (bật 2FA, đổi key Tingee, đổi tài khoản nhận tiền mặc định, hủy liên kết tài khoản nhận tiền, chuyển quyền Owner): `identity` cấp một lần xác nhận ngắn hạn, dùng một lần (hiệu lực 5 phút), sau khi nhập TOTP (nếu đã bật 2FA) hoặc OTP email (nếu chưa). Thiếu → `REAUTH_REQUIRED`. Không dùng `step_up_at` cho việc này.
-  - Mã lỗi quyền: `NOT_A_MEMBER`, `FORBIDDEN_ROLE`, `TOTP_REQUIRED`, `REAUTH_REQUIRED`, `CHECKER_REVOKED`, `EVENT_ENDED`. `GET /v1/me/memberships` trả vai trò của người dùng ở từng BTC.
+  - Mã lỗi quyền: `NOT_A_MEMBER`, `FORBIDDEN_ROLE`, `TOTP_REQUIRED`, `REAUTH_REQUIRED`, `EVENT_ACCESS_REVOKED` (thay `CHECKER_REVOKED`), `EVENT_ENDED`, `CHECKIN_EVENT_CANCELLED`. `FORBIDDEN_ROLE` giữ tên cũ, nghĩa là thiếu quyền. `GET /v1/me/memberships` trả `{ organizations: [BTC mà user là Owner], events: [Sự kiện user là thành viên active, kèm BTC và tập quyền] }`.
   - Quản trị Tingee: cờ `platform_admin`, mọi route `/v1/admin/*` giới hạn IP tại API (cấu hình trusted proxy để lấy đúng IP); giới hạn ở `/admin` của web chỉ là lớp phụ.
 
 ### AD-27 — Máy trạng thái Sự kiện và Vé
@@ -378,18 +394,25 @@ Hiện thực (Story 3.11):
 - **Token (Mason, 11/11/2026, Story 3.8):** token = 16 byte đầu của HMAC-SHA256(khóa con, `share:<ticketId>:<share_version>`), base64url (22 ký tự). Khóa con = HMAC-SHA256(khóa `TICKET_QR_KEYS` phiên bản `tickets.qr_key_version` của Vé, nhãn riêng), tách miền với chữ ký Mã QR vé (AD-16); không thêm biến env. DB lưu `share_token_hash` (SHA-256, unique) và `share_version` (bắt đầu 1); máy chủ tính lại token khi cần (Trang Đơn của chủ Vé, worker email), nên chia sẻ lặp ra cùng một link. "Tạo lại link" (`POST /v1/me/tickets/:ticketId/share-link`, chỉ chủ Vé, audit `ticket.share_link_regenerated`) tăng `share_version` và ghi hash mới trong cùng một `UPDATE`; Mã QR vé không đổi. Lộ DB không lộ link. Hệ quả: token buộc vào khóa QR của Vé. Gỡ một phiên bản khóa khỏi `TICKET_QR_KEYS` làm hỏng mọi link chia sẻ của Vé ký bằng khóa đó (route công khai trả `404` chung); ký lại Vé sang khóa mới cũng đổi token, nên link cũ, kể cả trong email đã gửi, không còn khớp. Quy trình xoay khóa (Story 4.7) phải tính cả link chia sẻ.
 - **Link web:** `{WEB_ORIGIN}/xem-ve#<token>` (dựng bằng `sharedTicketUrl` của contracts). Token nằm sau `#` nên không tới server web, không vào log web, `Referer` hay ảnh xem trước của ứng dụng chat; trang chạy ở trình duyệt, gọi API không kèm cookie, `noindex`, `referrer: no-referrer`. API vẫn nhận token trong đường dẫn: log request của api che đoạn token.
 
-### AD-30 — Lời mời CTV
+### AD-30 — Thành viên Sự kiện và lời mời
 
-- **Binds:** FR-26; `checkin`
-- **Prevents:** CTV đã bị thu hồi mở lại link chung còn hạn và tự nhận lời mời lần nữa.
-- **Rule:** `checker_invites(event_id, token_hash, expires_at, revoked_at)`: mỗi Sự kiện tối đa một link đang hoạt động, tạo link mới thì link cũ bị thu hồi; hạn = min(7 ngày, `effective_end_at`); token ngẫu nhiên 128 bit. `checkers(event_id, user_id, status active|revoked, revoked_by, revoked_at)`. Nhận lời mời bắt buộc đăng nhập; nếu đã có bản ghi `revoked` thì trả `CHECKER_REVOKED` và không kích hoạt lại — chỉ Owner/Admin bấm "khôi phục". Màn xem trước lời mời chỉ trả tên Sự kiện và tên BTC. Mọi thao tác ghi audit.
+- **Binds:** FR-2, FR-4, FR-26; `event-access`, `flows`
+- **Prevents:** Người đã bị thu hồi mở lại link chung còn hạn và tự nhận lời mời lần nữa; link chung cấp được quyền quản lý; hai bảng cùng nói về quyền của một người ở một Sự kiện.
+- **Rule:** *(06/12/2026: thay bảng `checkers` và dòng `members` vai `admin`.)*
+  - `event_members(organization_id, event_id, user_id, permissions text[], status active|revoked, invited_via email|link, invited_by, revoked_by, revoked_at)`, unique `(event_id, user_id)`: nguồn duy nhất về quyền của một người không phải Owner ở một Sự kiện. `permissions` khác rỗng và chỉ chứa quyền cấp Sự kiện (CHECK). Dòng `revoked` giữ lại, không xóa.
+  - `event_invitations(organization_id, event_id, email, permissions, token_hash, expires_at, accepted_at, revoked_at, invited_by)`: lời mời qua email, tạo cần `members.manage`. Token ngẫu nhiên 128 bit, DB lưu hash, hạn 7 ngày, mỗi `(event_id, email)` tối đa một lời mời còn hiệu lực. Nhận bắt buộc đăng nhập bằng tài khoản có đúng email; màn xem trước trả tên Sự kiện, tên BTC và danh sách quyền. Nhận lời mời khi đã có dòng `active`: tập quyền thành hợp của hai tập.
+  - `checker_invites(event_id, token_hash, expires_at, revoked_at)` giữ nguyên luật: mỗi Sự kiện tối đa một link đang hoạt động, tạo link mới thì link cũ bị thu hồi; hạn = min(7 ngày, `effective_end_at`); token 128 bit; tạo cần `checkers.manage`. Nhận link tạo dòng `event_members` với bộ quyền `scanner`, `invited_via = link`. Người đã có dòng `active` nhận link thì không đổi gì. Màn xem trước chỉ trả tên Sự kiện và tên BTC.
+  - Đã có dòng `revoked` thì mọi loại lời mời trả `EVENT_ACCESS_REVOKED` và không kích hoạt lại; chỉ "khôi phục" (theo quyền ở AD-26) đưa dòng về `active` với tập quyền cũ.
+  - Thu hồi, tự rời và xóa tài khoản đi qua `flows.revokeEventMember(tx, eventId, userId, actor)`: đặt `revoked`, và chuyển `auth_revoked` (`grantor_removed`) kết nối Google Sheets của Sự kiện đó nếu người bị thu hồi là người cấp (AD-23), cùng transaction. Sửa quyền làm mất `event.edit` của người cấp cũng đi đường này cho phần Sheets.
+  - Mọi thao tác ghi audit (`event_member.joined|permissions_changed|revoked|restored|left`).
+  - Migration: thêm bảng và chép `checkers` sang `event_members` (bộ `scanner`, `invited_via = link`) ở một phiên bản; bỏ đọc `checkers`, xóa dòng `members` vai `admin` và siết CHECK `members.role` ở phiên bản sau (tương thích ngược theo quy ước deploy).
 
 ### AD-31 — Chống trùng request
 
 - **Binds:** FR-12, FR-13, FR-21, FR-27, FR-29, NFR-3; `ordering`, `payment`, `checkin`
 - **Prevents:** Mạng chập chờn sinh hai Đơn giữ gấp đôi chỗ; bấm hai lần ra hai thao tác.
 - **Rule:** Mọi `POST` tạo tài nguyên hoặc đổi trạng thái từ trình duyệt (tạo Đơn, thao tác Cần xử lý, đánh dấu hoàn tay, check-in tay) nhận header `Idempotency-Key` (UUID do client sinh). Tạo Đơn: `UNIQUE (user_id, idempotency_key)` trên `orders`; request trùng khóa trả Đơn đã có với trạng thái hiện tại và link nếu có. Mỗi người mua tối đa một Đơn `pending` cho mỗi Sự kiện (unique index một phần). Quét dùng `scanId` theo AD-15. Giới hạn tốc độ tạo Đơn và tra tay theo user và IP, đếm trong Postgres. Thao tác Cần xử lý (Story 4.4) bắt buộc `Idempotency-Key` nhưng không lưu khóa. Chống trùng dựa vào trạng thái mục: gửi lại đúng thao tác cho mục đã ở kết quả đó thì trả trạng thái hiện tại; thao tác không còn hợp lệ thì trả `409`.
-- **Ngoại lệ có chủ đích (Story 5.1, 5.6):** tạo link mời CTV và thu hồi/khôi phục CTV không nhận `Idempotency-Key`. Gửi lại lệnh tạo link chỉ sinh thêm một link và thu hồi link trước (AD-30). Thu hồi/khôi phục khi CTV đã ở trạng thái đích trả `204`, không ghi gì. Khác tiền lệ 4.4 (bắt buộc header nhưng không lưu): ở đây không đòi header.
+- **Ngoại lệ có chủ đích (Story 5.1, 5.6):** tạo link soát vé, mời qua email, sửa quyền và thu hồi/khôi phục Thành viên Sự kiện không nhận `Idempotency-Key`. Gửi lại lệnh tạo link chỉ sinh thêm một link và thu hồi link trước (AD-30). Thu hồi/khôi phục khi CTV đã ở trạng thái đích trả `204`, không ghi gì. Khác tiền lệ 4.4 (bắt buộc header nhưng không lưu): ở đây không đòi header.
 
 ### AD-32 — Trạng thái dịch vụ thanh toán của BTC
 
@@ -452,7 +475,7 @@ Hiện thực (Story 3.11):
 
 | Concern | Convention |
 | --- | --- |
-| Thuật ngữ trong code | Tài khoản Tickee = `user`; BTC = `organization`; Owner/Admin = `member.role` `owner`/`admin`; CTV = `checker`; Sự kiện = `event`; Hạng vé = `ticket_type`; Đơn = `order`; dòng Đơn = `order_item`; Vé = `ticket`; Giữ chỗ = `hold`; Cần xử lý = `review_item`; Đối soát bù = `reconciliation`; Quản trị Tingee = `platform_admin` |
+| Thuật ngữ trong code | Tài khoản Tickee = `user`; BTC = `organization`; Owner = `member.role` `owner`; Thành viên Sự kiện = `event_member`; CTV = `event_member` chỉ có bộ quyền `scanner`; Sự kiện = `event`; Hạng vé = `ticket_type`; Đơn = `order`; dòng Đơn = `order_item`; Vé = `ticket`; Giữ chỗ = `hold`; Cần xử lý = `review_item`; Đối soát bù = `reconciliation`; Quản trị Tingee = `platform_admin` |
 | Loại `review_item` | `amount_mismatch`, `orphan` (lý do `event_ended`, `event_locked`, `sold_out`), `event_cancelled`, `duplicate_payment`, `unmatched` |
 | Đặt tên | Bảng và cột `snake_case`, tên bảng số nhiều; TypeScript `camelCase`; thư mục mô-đun `kebab-case`; mã lỗi miền `UPPER_SNAKE` khai báo trong `packages/contracts`; queue `<module xử lý>.<action>` (`platform.<action>` cho job của shared kernel, AD-10); action audit `<loại đối tượng>.<động từ quá khứ>` (AD-18); topic realtime theo AD-17 |
 | ID | Khóa chính UUIDv7 (`uuidv7()` của PG 18, Better Auth cấu hình sinh UUIDv7); mã Đơn theo AD-20 |
@@ -580,7 +603,7 @@ erDiagram
 | Capability / Area | Lives in | Governed by |
 | --- | --- | --- |
 | Tài khoản, đăng nhập, xóa tài khoản (FR-1, FR-3, FR-38) | `identity`, `flows` | AD-19, AD-24, AD-26 |
-| BTC, thành viên, phân quyền (FR-2, FR-4) | `organizer`, `platform` | AD-13, AD-18, AD-26 |
+| BTC, Thành viên Sự kiện, phân quyền (FR-2, FR-4) | `organizer`, `event-access`, `platform`, `flows` | AD-13, AD-18, AD-26, AD-30 |
 | Kết nối tài khoản Tingee của BTC (credential mã hóa), chọn tài khoản nhận tiền, Closed Beta (FR-5, FR-6, FR-37) | `organizer`, `tingee` | AD-5, AD-6, AD-9, AD-34 |
 | Sự kiện, Hạng vé, form, trang công khai, miễn phí (FR-7–FR-11) | `event`, `ordering`, `flows`, `apps/web` | AD-2, AD-14, AD-25, AD-27, AD-34, AD-37 |
 | Checkout, Giữ chỗ, hết hạn (FR-12–FR-14) | `ordering` | AD-2, AD-3, AD-4, AD-5, AD-20, AD-31, AD-35 |
@@ -588,7 +611,7 @@ erDiagram
 | Thanh toán qua Gateway, màn Thành công (FR-16–FR-18) | `ordering`, `apps/web` | AD-4, AD-6, AD-17 |
 | IPN, Đối soát bù, Cần xử lý (FR-19–FR-21) | `payment` | AD-1, AD-3, AD-7, AD-8 |
 | Vé, Vé của tôi, link chia sẻ, email, Social Ticket Card (FR-22–FR-25) | `ticketing`, `ordering` (email Vé), `apps/web` | AD-1, AD-12, AD-14, AD-16, AD-29, AD-35 |
-| Check-in, CTV, tra tay, thời gian thực (FR-26–FR-30) | `checkin`, `ticketing` | AD-14, AD-15, AD-17, AD-30, AD-35 |
+| Check-in, CTV, tra tay, thời gian thực (FR-26–FR-30) | `checkin`, `event-access`, `ticketing` | AD-14, AD-15, AD-17, AD-30, AD-35 |
 | Dashboard, CSV, Sheets (FR-31, FR-32) | `reporting`, `integration` | AD-23, AD-33, AD-34 |
 | Hủy Sự kiện, danh sách hoàn tiền (FR-33) | `flows`, `reporting` | AD-27, AD-28 |
 | Báo cáo vi phạm, khóa, vô hiệu Vé (FR-35) | `admin`, `flows` | AD-18, AD-26, AD-27, AD-28 |

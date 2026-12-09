@@ -108,7 +108,7 @@ export const reviewItemResolutionsFor = (type: ReviewItemType): readonly ReviewI
 // ---------------------------------------------------------------------------------------------------------------
 
 /**
- * Thao tác của Owner/Admin trên một mục (`POST /v1/orgs/:orgId/review-items/:itemId/{action}`, `review_queue.handle`).
+ * Thao tác của Owner/Thành viên Sự kiện có quyền trên một mục (`POST /v1/orgs/:orgId/review-items/:itemId/{action}`, `review_queue.handle`).
  * Máy chủ tính thao tác được phép (`ReviewItemDetail.actions`), web chỉ hiển thị:
  * - `approve` ("Duyệt tay phát Vé"): mục `amount_mismatch`/`orphan` `open`, Đơn `review` → Đơn `paid` (nguồn `manual`,
  *   `paid_amount` = số tiền nhận của mục), Vé, email Vé; mục `resolved` `approved`.

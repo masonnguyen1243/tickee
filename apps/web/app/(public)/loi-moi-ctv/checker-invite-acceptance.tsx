@@ -24,8 +24,11 @@ import {
 /** Link hết hạn, bị thu hồi, token sai hoặc thiếu (UX-DR27): không lộ tên Sự kiện. */
 const INVALID_TITLE = 'Link mời đã hết hạn.';
 const INVALID_DESCRIPTION = 'Liên hệ BTC để nhận link mới.';
-/** CTV đã bị thu hồi không tự nhận lại bằng link (UX-DR33). */
-const REVOKED_TITLE = 'Bạn không còn quyền soát vé cho Sự kiện này.';
+/** Người đã bị thu hồi ở Sự kiện không tự nhận lại bằng link (UX-DR33): câu của `403 EVENT_ACCESS_REVOKED`. */
+const REVOKED_TITLE = 'Bạn không còn quyền ở Sự kiện này.';
+/** Đã là Thành viên Sự kiện nhưng không có quyền Soát vé (`canScan: false`, Story 10.3): link không cấp thêm quyền. */
+const MEMBER_WITHOUT_SCAN_TITLE = 'Bạn đã là thành viên của Sự kiện này.';
+const MEMBER_WITHOUT_SCAN_DESCRIPTION = 'Nhờ Owner cấp thêm quyền Soát vé.';
 
 /** `returnTo` luôn là `/loi-moi-ctv`, không bao giờ kèm token. */
 const LOGIN_TO_ACCEPT = withReturnTo(LOGIN_PATH, CHECKER_INVITE_PATH);
@@ -86,9 +89,13 @@ function useCheckerInviteToken(): string | null | undefined {
 
 /**
  * Nhận lời mời CTV soát vé (FR-26, UX-DR27, UX-DR33). Xem trước công khai: tên Sự kiện, tên BTC, "Nhận soát vé". Chưa
- * đăng nhập → "Đăng nhập" (quay lại đây, bấm "Nhận soát vé") hoặc "Tạo tài khoản" (form, xong thì vào thẳng Màn quét); đã đăng nhập → gọi accept → Màn quét.
- * Người đã quét được Sự kiện (CTV `active`, Owner/Admin) được xem trước trả `scanEventId` → vào thẳng Màn quét, không
- * gọi accept. Token bị bỏ khỏi tab khi nhận xong, khi vào thẳng Màn quét, khi link hỏng và khi CTV đã bị thu hồi.
+ * đăng nhập → "Đăng nhập" (quay lại đây, bấm "Nhận soát vé") hoặc "Tạo tài khoản" (form, xong thì vào thẳng Màn quét);
+ * đã đăng nhập → gọi accept → Màn quét.
+ * Người đã quét được Sự kiện (Thành viên Sự kiện `active` có quyền Soát vé, Owner) được xem trước trả `scanEventId` →
+ * vào thẳng Màn quét, không gọi accept. Thành viên `active` không có quyền Soát vé bấm "Nhận soát vé" nhận `canScan:
+ * false` → màn "Bạn đã là thành viên của Sự kiện này.", không vào Màn quét; token vẫn giữ trong tab (tải lại thì về
+ * xem trước, nhận lại được khi Owner đã cấp quyền). Token bị bỏ khỏi tab khi nhận xong với `canScan: true`, khi vào
+ * thẳng Màn quét, khi link hỏng và khi người nhận đã bị thu hồi.
  */
 export function CheckerInviteAcceptance() {
   const router = useRouter();
@@ -107,14 +114,20 @@ export function CheckerInviteAcceptance() {
 
   const accept = useMutation({
     mutationFn: acceptCheckerInvite,
-    onSuccess: ({ eventId }) => {
+    onSuccess: ({ eventId, canScan }) => {
+      // Thiếu quyền Soát vé: ở lại trang, hiện màn "Nhờ Owner…" (Màn quét sẽ trả 403). Token vẫn giữ: link không hỏng,
+      // tải lại thì thấy lại xem trước và nhận được ngay khi Owner cấp quyền.
+      if (!canScan) return;
       forgetCheckerInviteToken();
       router.replace(checkinScanPath(eventId));
     },
     onError: (error) => {
       // Phiên hết giữa chừng: token vẫn giữ trong tab, đăng nhập xong quay lại nhận tiếp.
       if (hasErrorCode(error, ErrorCode.UNAUTHENTICATED)) router.replace(LOGIN_TO_ACCEPT);
-      else if (hasErrorCode(error, ErrorCode.CHECKER_INVITE_INVALID) || hasErrorCode(error, ErrorCode.CHECKER_REVOKED)) {
+      else if (
+        hasErrorCode(error, ErrorCode.CHECKER_INVITE_INVALID) ||
+        hasErrorCode(error, ErrorCode.EVENT_ACCESS_REVOKED)
+      ) {
         forgetCheckerInviteToken();
       }
     },
@@ -127,7 +140,7 @@ export function CheckerInviteAcceptance() {
     if (needsConsent) router.replace(CONSENT_TO_ACCEPT);
   }, [needsConsent, router]);
 
-  // Đã quét được Sự kiện này (CTV `active`, Owner/Admin): vào thẳng Màn quét, không gọi accept.
+  // Đã quét được Sự kiện này (Thành viên Sự kiện có quyền Soát vé, Owner): vào thẳng Màn quét, không gọi accept.
   const scanEventId = preview.data?.scanEventId ?? null;
   useEffect(() => {
     if (!scanEventId) return;
@@ -142,7 +155,6 @@ export function CheckerInviteAcceptance() {
   };
 
   const onRegistered = async (result: RegisterInvitedResponse) => {
-    if (!('eventId' in result)) return;
     setRegistered(true);
     forgetCheckerInviteToken();
     // Phiên mới: tải lại `me` cho Màn quét.
@@ -157,6 +169,10 @@ export function CheckerInviteAcceptance() {
 
   if (token === undefined || registered) return <Loading />;
 
+  if (accept.data && !accept.data.canScan) {
+    return <Screen icon={UserRoundX} title={MEMBER_WITHOUT_SCAN_TITLE} description={MEMBER_WITHOUT_SCAN_DESCRIPTION} />;
+  }
+
   if (
     token === null ||
     previewInvalid ||
@@ -166,7 +182,7 @@ export function CheckerInviteAcceptance() {
     return <Screen icon={Link2Off} title={INVALID_TITLE} description={INVALID_DESCRIPTION} />;
   }
 
-  if (hasErrorCode(accept.error, ErrorCode.CHECKER_REVOKED)) {
+  if (hasErrorCode(accept.error, ErrorCode.EVENT_ACCESS_REVOKED)) {
     return <Screen icon={UserRoundX} title={REVOKED_TITLE} />;
   }
 
@@ -211,7 +227,7 @@ export function CheckerInviteAcceptance() {
       return (
         <Screen icon={ScanLine} title={title} description={organizer}>
           <InvitedRegisterForm
-            mode={{ kind: 'checker', token }}
+            token={token}
             returnTo={CHECKER_INVITE_PATH}
             onRegistered={onRegistered}
             onFailure={onRegisterFailure}

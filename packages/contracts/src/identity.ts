@@ -6,6 +6,7 @@ import {
   OrganizationName,
   isInternalEmailAddress,
 } from './organizer/organization.js';
+import { eventPermissionsSchema } from './organizer/roles.js';
 
 /** Thông số mã email (đặt lại mật khẩu) dùng chung web và api (AD-19). */
 export const OTP_LENGTH = 6;
@@ -100,39 +101,61 @@ export type RegisterResponse = z.infer<typeof RegisterResponse>;
 export const INVITED_NAME_MAX = 100;
 const InvitedName = z.string().trim().min(1).max(INVITED_NAME_MAX);
 
+const InvitedEmail = z
+  .union([z.string().regex(/^\s*$/).transform(() => null), ContactEmail])
+  .nullish()
+  .transform((v) => v ?? null);
+
+const InviteToken = z.string().min(1).max(256);
+
 /**
- * `POST /v1/identity/register-invited`: người được mời tạo tài khoản ngay trên trang lời mời, không tạo BTC. Hai dạng,
- * phân biệt bằng trường token có mặt (một trong hai, không cả hai):
- * - Admin: `invitationToken`; email lấy từ lời mời nên KHÔNG nhận `email` trong body;
- * - CTV soát vé: `checkerInviteToken`; `email` tùy chọn.
+ * `POST /v1/identity/register-invited`: người mở link mời tạo tài khoản ngay trên trang lời mời, không tạo BTC. Hai
+ * dạng, phân biệt bằng trường token (phải có đúng một trong hai):
+ * - `checkerInviteToken`: link soát vé chung; `email` tùy chọn.
+ * - `eventInvitationToken`: lời mời Sự kiện qua email (Story 10.2); KHÔNG gửi `email` (tài khoản tạo với email của lời
+ *   mời). Email đó đã có tài khoản → `409 EMAIL_IN_USE`.
+ * Một object phẳng (không phải union) để lỗi của từng ô giữ đúng `path` của ô đó.
  */
-export const RegisterInvitedRequest = z.union([
-  z.strictObject({
-    invitationToken: z.string().min(1).max(256),
+export const RegisterInvitedRequest = z
+  .strictObject({
+    checkerInviteToken: InviteToken.optional(),
+    eventInvitationToken: InviteToken.optional(),
     name: InvitedName,
     phone: ContactPhone,
+    email: InvitedEmail,
     password: Password,
     consent: z.literal(true),
-  }),
-  z.strictObject({
-    checkerInviteToken: z.string().min(1).max(256),
-    name: InvitedName,
-    phone: ContactPhone,
-    email: z
-      .union([z.string().regex(/^\s*$/).transform(() => null), ContactEmail])
-      .nullish()
-      .transform((v) => v ?? null),
-    password: Password,
-    consent: z.literal(true),
-  }),
-]);
+  })
+  .superRefine((value, ctx) => {
+    if ((value.checkerInviteToken === undefined) === (value.eventInvitationToken === undefined)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [value.checkerInviteToken === undefined ? 'checkerInviteToken' : 'eventInvitationToken'],
+        message: 'Cần đúng một trong hai: checkerInviteToken hoặc eventInvitationToken.',
+      });
+    }
+    if (value.eventInvitationToken !== undefined && value.email !== null) {
+      ctx.addIssue({ code: 'custom', path: ['email'], message: 'Lời mời Sự kiện dùng email của lời mời.' });
+    }
+  });
 export type RegisterInvitedRequest = z.input<typeof RegisterInvitedRequest>;
 
-/** Kết quả `register-invited` (201): lời mời Admin trả BTC vừa vào, lời mời CTV trả Sự kiện được soát vé. */
-export const RegisterInvitedResponse = z.union([
-  z.object({ organizationId: z.uuid() }),
-  z.object({ eventId: z.uuid() }),
-]);
+/**
+ * Kết quả `register-invited` (201): Sự kiện vừa vào. `eventInvitation` có khi đăng ký bằng `eventInvitationToken`
+ * (hình dạng `AcceptedEventInvitation`: tên Sự kiện, BTC, tập quyền).
+ */
+export const RegisterInvitedResponse = z.object({
+  eventId: z.uuid(),
+  eventInvitation: z
+    .object({
+      eventId: z.uuid(),
+      eventName: z.string(),
+      organizationId: z.uuid(),
+      organizationName: z.string(),
+      permissions: eventPermissionsSchema,
+    })
+    .optional(),
+});
 export type RegisterInvitedResponse = z.infer<typeof RegisterInvitedResponse>;
 
 /** `details` của lỗi `REGISTER_RATE_LIMITED`. */
@@ -140,8 +163,8 @@ export const RegisterRateLimitedDetails = z.object({ retryAfterSeconds: z.number
 export type RegisterRateLimitedDetails = z.infer<typeof RegisterRateLimitedDetails>;
 
 /**
- * `details` của lỗi `EMAIL_IN_USE` CHỈ ở `register-invited` với lời mời Admin (người gọi đã chứng minh sở hữu token của
- * lời mời nên gợi ý không lộ thêm gì): `sign_in` = email có tài khoản đăng nhập được, hãy đăng nhập; `reset_password` =
+ * `details` của lỗi `EMAIL_IN_USE` CHỈ khi đăng ký theo lời mời gắn email (người gọi đã chứng minh sở hữu token của
+ * lời mời nên gợi ý không lộ thêm gì; đăng ký bằng `eventInvitationToken`, Story 10.2): `sign_in` = email có tài khoản đăng nhập được, hãy đăng nhập; `reset_password` =
  * tài khoản cũ chưa có mật khẩu, hãy dùng "Quên mật khẩu". `POST /v1/identity/register` công khai không bao giờ kèm.
  */
 export const EmailInUseDetails = z.strictObject({ resolution: z.enum(['sign_in', 'reset_password']) });

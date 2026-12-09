@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { ErrorResponse, EventDetail, JobQueue, REAUTH_HEADER, Role } from '@tickee/contracts';
+import { ErrorResponse, EventDetail, JobQueue, REAUTH_HEADER } from '@tickee/contracts';
 import { sql } from 'drizzle-orm';
 import type { PgBoss } from 'pg-boss';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -7,6 +7,7 @@ import { BOSS } from '../../src/platform/jobs/index.js';
 import { createHarness, reauthToken, signUp, type Harness } from '../identity/harness.js';
 import { uniquePhone } from '../helpers.js';
 import { createOrg } from '../organizer/org-fixtures.js';
+import { addEventMember } from '../support/event-members.js';
 
 /*
  * Owner đổi tài khoản nhận tiền của Sự kiện (`PUT /v1/orgs/:orgId/events/:eventId/payout-account`): chỉ Owner, cần xác
@@ -19,7 +20,8 @@ const END = '2026-11-16T17:00:00+07:00';
 
 let h: Harness;
 let owner: Awaited<ReturnType<typeof signUp>>;
-let admin: Awaited<ReturnType<typeof signUp>>;
+/** Thành viên bộ `manager` của Sự kiện đang test (thêm lại ở mỗi `beforeEach`). */
+let manager: Awaited<ReturnType<typeof signUp>>;
 let ownerB: Awaited<ReturnType<typeof signUp>>;
 let orgId: string;
 let orgB: string;
@@ -53,13 +55,10 @@ async function insertAccount(org: string, user: string, last4: string, retired =
 beforeAll(async () => {
   h = await createHarness();
   owner = await signUp(h);
-  admin = await signUp(h);
+  manager = await signUp(h);
   ownerB = await signUp(h);
   orgId = (await createOrg(h, owner, { name: 'CLB Chạy Bộ' })).id;
   orgB = (await createOrg(h, ownerB, { name: 'BTC B' })).id;
-  await h.db.orm.execute(
-    sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,
-  );
   accountOfB = await insertAccount(orgB, ownerB.userId, '9999');
 });
 afterAll(async () => {
@@ -68,6 +67,7 @@ afterAll(async () => {
 beforeEach(async () => {
   const body = { name: `Giải chạy ${randomUUID().slice(0, 8)}`, startsAt: START, endsAt: END };
   eventId = EventDetail.parse((await h.http.post(`/v1/orgs/${orgId}/events`).set('cookie', owner.cookie).send(body).expect(201)).body).id;
+  await addEventMember(h, { eventId, userId: manager.userId });
   accountA = await insertAccount(orgId, owner.userId, '1111');
   accountB = await insertAccount(orgId, owner.userId, '2222');
 });
@@ -150,9 +150,17 @@ describe('PUT payout-account của Sự kiện', () => {
     expect(await audits()).toEqual([]);
   });
 
-  it('Admin → 403 FORBIDDEN_ROLE', async () => {
-    errorOf(await put({ payoutAccountId: accountB }, { cookie: admin.cookie, token: await reauthToken(h, admin) }), 403, 'FORBIDDEN_ROLE');
+  it('Thành viên manager của chính Sự kiện → 403 FORBIDDEN_ROLE (quyền cấp BTC payout_account.manage); người ngoài → 403 NOT_A_MEMBER', async () => {
+    const error = errorOf(
+      await put({ payoutAccountId: accountB }, { cookie: manager.cookie, token: await reauthToken(h, manager) }),
+      403,
+      'FORBIDDEN_ROLE',
+    );
+    expect(error.details).toEqual({ permission: 'payout_account.manage' });
+    errorOf(await put({ payoutAccountId: accountB }, { cookie: ownerB.cookie, token: await reauthToken(h, ownerB) }), 403, 'NOT_A_MEMBER');
     expect(await storedAccount()).toBeNull();
+    expect(await jobs()).toEqual([]);
+    expect(await audits()).toEqual([]);
   });
 
   it('thiếu xác nhận lại → 403 REAUTH_REQUIRED, không đổi gì', async () => {
@@ -181,7 +189,7 @@ describe('PUT payout-account của Sự kiện', () => {
     }
   });
 
-  it('Sự kiện của BTC khác hoặc id sai dạng → 404 EVENT_NOT_FOUND; xác nhận lại còn dùng được', async () => {
+  it('Sự kiện của BTC khác hoặc id sai dạng → 404 EVENT_NOT_FOUND (route quyền cấp BTC: guard không xét Sự kiện); xác nhận lại còn dùng được', async () => {
     const otherEvent = EventDetail.parse(
       (await h.http.post(`/v1/orgs/${orgB}/events`).set('cookie', ownerB.cookie).send({ name: 'Của B', startsAt: START, endsAt: END }).expect(201)).body,
     ).id;

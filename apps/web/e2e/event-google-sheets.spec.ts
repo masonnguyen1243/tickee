@@ -2,7 +2,7 @@ import type { Page, Route } from '@playwright/test';
 
 import { expect, test } from './fixtures';
 import { apiError, me, mockIdentityApi, unauthenticated, WEB_ORIGIN, type Call, type Handler } from './identity-mock';
-import { mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
+import { memberships, mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
 
 /*
  * Mục "Google Sheets" ở tab Cài đặt của Sự kiện (Story 6.4, FR-32) với API giả có trạng thái: chưa kết nối → "Kết nối
@@ -82,11 +82,8 @@ async function openApi(page: Page, initial: Partial<State> = {}): Promise<{ call
   const state: State = { connection: null, ...initial };
   await mockIdentityApi(page, { 'GET /identity/me': () => (state.signedOut ? unauthenticated() : me(CONSENTED)) });
   const handlers: Record<string, Handler> = {
-    [`GET /orgs/${ORG_ID}`]: () => organization({ role: 'admin' }),
-    'GET /me/memberships': () => ({
-      status: 200,
-      body: [{ organizationId: ORG_ID, name: 'CLB Bơi lội', role: 'admin' }],
-    }),
+    [`GET /orgs/${ORG_ID}`]: () => organization(),
+    'GET /me/memberships': () => memberships([{ organizationId: ORG_ID, name: 'CLB Bơi lội', role: 'owner' }]),
     [`GET ${eventPath}`]: () => ({ status: 200, body: eventDetail }),
     [`GET ${sheetsPath}`]: () => ({ status: 200, body: { connection: state.connection } }),
     [`POST ${sheetsPath}/connect`]: async () => {
@@ -264,7 +261,7 @@ test('mất quyền (Story 6.6): nút chính "Kết nối lại", lý do, câu g
   await expect(disconnect).toBeVisible();
   await expect(disconnect).toHaveClass(/bg-card/);
 
-  // Người cấp rời BTC, chưa có Sheet: lý do riêng, vẫn kết nối lại được, không có link.
+  // Người cấp mất quyền ở Sự kiện, chưa có Sheet: lý do riêng, vẫn kết nối lại được, không có link.
   state.connection = connection({
     status: 'auth_revoked',
     lastErrorCode: 'grantor_removed',
@@ -273,7 +270,7 @@ test('mất quyền (Story 6.6): nút chính "Kết nối lại", lý do, câu g
     lastSyncedAt: null,
   });
   await page.reload();
-  await expect(section(page).locator('[data-slot="google-sheets-error"]')).toHaveText('Người kết nối đã rời BTC.');
+  await expect(section(page).locator('[data-slot="google-sheets-error"]')).toHaveText('Người kết nối không còn quyền ở Sự kiện.');
   await expect(section(page).locator('[data-slot="google-sheets-kept-changes"]')).toHaveText(KEPT_CHANGES);
   await expect(reconnectButton(page)).toBeVisible();
   await expect(section(page).getByRole('link', { name: /Mở Google Sheet/ })).toHaveCount(0);

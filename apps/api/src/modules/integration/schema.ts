@@ -13,7 +13,7 @@ import { organizations } from '../organizer/schema.js';
  * token đi theo); Sheet giữ nguyên trong Drive.
  *
  * `refresh_token`: refresh token Google mã hóa AES-256-GCM bằng `GOOGLE_SHEETS_TOKEN_KEYS` (`v<k>:…`), không bao giờ ở dạng
- * gốc, không bao giờ trong response hay log. `granted_by_user_id`: người cấp OAuth (Owner/Admin bấm "Kết nối").
+ * gốc, không bao giờ trong response hay log. `granted_by_user_id`: người cấp OAuth (Owner/Thành viên Sự kiện có quyền bấm "Kết nối").
  *
  * `sheet_tab_id` (Story 6.5): `sheetId` của tab chứa Đơn trong spreadsheet (mặc định 0, id đặt lúc tạo Sheet). Worker tìm
  * tab theo id này, không theo tên, nên BTC đổi tên tab vẫn ghi được. Sheet mất (spreadsheet 404, mất tab, mất cột Mã Đơn)

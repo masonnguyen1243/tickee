@@ -5,7 +5,8 @@ import {
   ErrorResponse,
   JobQueue,
   NOTIFICATION_CATALOG,
-  Role,
+  notificationEventPermission,
+  NotificationKind,
   StatusNoticeList,
   TOKEN_ALERT_SCAN_CRON,
   TokenAlert,
@@ -44,13 +45,13 @@ import { apiConfig, databaseUrl, TEST_WEB_ORIGIN, workerConfig } from '../helper
 import { createHarness, FakeEmailTransport, signUp, type Harness, signUpPhoneOnly } from '../identity/harness.js';
 import { linkPayoutAccount, resetPaymentService, type Org, type User } from '../ordering/order-fixtures.js';
 import { fakeAccount, startTingeeFake, TOKEN_BALANCE_PATH, type TingeeFake } from '../tingee-fake/server.js';
-import { createOrg } from './org-fixtures.js';
+import { createOrg, signUpOrgMember } from './org-fixtures.js';
 
 /*
  * Story 4.5-b: cảnh báo Token trên Postgres thật và Tingee fake (server HTTP thật, hợp đồng tạm `TOKEN_BALANCE_PATH`).
- * Mỗi dòng của I/O Matrix: lưu ngưỡng (audit, không ghi khi không đổi), ngưỡng sai, Admin đặt, vừa xuống dưới ngưỡng
+ * Mỗi dòng của I/O Matrix: lưu ngưỡng (audit, không ghi khi không đổi), ngưỡng sai, Thành viên Sự kiện đặt, vừa xuống dưới ngưỡng
  * (mốc DB, đúng một job email, `org_status_changed`, banner Owner), vẫn dưới ngưỡng, lên rồi xuống lại, đọc đồng thời,
- * đọc không được, tắt khi đang dưới, đổi ngưỡng khi vẫn dưới, email đến muộn, Tạm ngừng bán vì Token, Admin ở
+ * đọc không được, tắt khi đang dưới, đổi ngưỡng khi vẫn dưới, email đến muộn, Tạm ngừng bán vì Token, Thành viên Sự kiện ở
  * dashboard, ngoài BTC. Job dò mỗi giờ (tuần tự, lỗi một BTC thì đi tiếp, bỏ qua BTC `suspended`) và worker thật. Không
  * số dư, hạn mức hay Token khả dụng trong log, job hay email. Mỗi test một BTC mới. Harness và worker thật đặt cooldown
  * đọc Token về 0 (E4-3 phần B): các chuỗi 300 → 900 → 300 và hai lượt dò đọc lại cùng BTC và mong một lần đọc mới; các
@@ -74,7 +75,8 @@ const payout = {
   bankName: String(account.bankName),
 };
 
-type TestOrg = Org & { admin: User };
+/** `member`: Thành viên Sự kiện bộ `manager` của một Sự kiện nháp trong BTC (người không phải Owner). */
+type TestOrg = Org & { member: User };
 
 let fake: TingeeFake;
 let h: Harness;
@@ -158,7 +160,7 @@ afterAll(async () => {
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
- * BTC mới của một Owner mới, có một Admin;
+ * BTC mới của một Owner mới, có một Thành viên Sự kiện (manager của một Sự kiện nháp);
  * `credential` khác `null` thì có tài khoản nhận tiền mặc định ký bằng key đó.
  */
 async function newOrg(credential: TingeeCredential | null = MAIN, name = 'CLB Bơi lội'): Promise<TestOrg> {
@@ -167,11 +169,8 @@ async function newOrg(credential: TingeeCredential | null = MAIN, name = 'CLB B�
   created.push(orgId);
   const org = { h, owner, orgId };
   if (credential) await linkPayoutAccount(org, credential, payout);
-  const admin = await signUp(h);
-  await h.db.orm.execute(
-    sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,
-  );
-  return { ...org, admin };
+  const member = await signUpOrgMember(h, orgId, owner);
+  return { ...org, member };
 }
 
 /** Token khả dụng của lần đọc kế (mọi BTC ký bằng `MAIN`): số dư `available - 200`, hạn mức 200. */
@@ -289,24 +288,27 @@ describe('đặt ngưỡng cảnh báo (PUT …/token/alert-threshold)', () => {
     expect(await auditRows(org.orgId, 'organization.token_alert_threshold_update')).toHaveLength(1);
   });
 
-  it('Admin đặt → 403 FORBIDDEN_ROLE, không đổi; Admin vẫn đọc được ngưỡng qua GET', async () => {
+  it('Thành viên Sự kiện (manager) đặt → 403 FORBIDDEN_ROLE, không đổi; cũng không đọc được ngưỡng qua GET (token.view chỉ Owner)', async () => {
     const org = await newOrg();
     await setThreshold(org, 500);
     for (const threshold of [800, null]) {
-      const res = await put(org, org.admin.cookie, { threshold });
+      const res = await put(org, org.member.cookie, { threshold });
       expect(res.status).toBe(403);
-      expect(errorOf(res.body).code).toBe('FORBIDDEN_ROLE');
+      expect(errorOf(res.body)).toMatchObject({ code: 'FORBIDDEN_ROLE', details: { permission: 'token_alert.manage' } });
     }
     expect(await alertRow(org.orgId)).toEqual({ threshold: 500, since: null });
     setAvailable(1_700);
-    expect((await overviewOf(org, org.admin.cookie)).alert).toEqual({ threshold: 500, belowThresholdSince: null });
+    const read = await h.http.get(`/v1/orgs/${org.orgId}/token`).set('cookie', org.member.cookie);
+    expect(read.status).toBe(403);
+    expect(errorOf(read.body)).toMatchObject({ code: 'FORBIDDEN_ROLE', details: { permission: 'token.view' } });
+    expect((await overviewOf(org, org.owner.cookie)).alert).toEqual({ threshold: 500, belowThresholdSince: null });
   });
 
-  it('ngoài BTC: Owner/Admin BTC khác, người không phải thành viên (CTV) → 403 NOT_A_MEMBER; chưa đăng nhập → 401', async () => {
+  it('ngoài BTC: Owner và Thành viên Sự kiện của BTC khác, người không phải thành viên → 403 NOT_A_MEMBER; chưa đăng nhập → 401', async () => {
     const org = await newOrg();
     const other = await newOrg();
     const stranger = await signUp(h);
-    for (const cookie of [other.owner.cookie, other.admin.cookie, stranger.cookie]) {
+    for (const cookie of [other.owner.cookie, other.member.cookie, stranger.cookie]) {
       const res = await put(org, cookie, { threshold: 500 });
       expect(res.status).toBe(403);
       expect(errorOf(res.body).code).toBe('NOT_A_MEMBER');
@@ -357,16 +359,18 @@ describe('đánh giá ngưỡng sau mỗi lần đọc Token', () => {
         blocking: false,
         dismissible: true,
         scope: 'organization',
-        audience: ['owner'],
+        permissions: ['token.view'],
         data: { tingeePortalUrl: PORTAL },
         version: row.since!.toISOString(),
       },
     ]);
-    expect(NOTIFICATION_CATALOG.token_below_threshold.recipients).toEqual(['owner']);
-    // Admin ở dashboard: không có banner (danh mục chỉ gửi Owner); Admin vẫn thấy cảnh báo trên trang Token.
-    expect(await noticesOf(org, org.admin.cookie)).toEqual([]);
+    // Quyền cấp BTC (Story 10.5): email và banner chỉ Owner.
+    expect(NOTIFICATION_CATALOG.token_below_threshold.permission).toBe('token.view');
+    expect(notificationEventPermission(NotificationKind.TOKEN_BELOW_THRESHOLD)).toBeNull();
+    // Thành viên Sự kiện ở dashboard: không có banner Token (BTC này không có banner cấp BTC đang chặn việc nào).
+    expect(await noticesOf(org, org.member.cookie)).toEqual([]);
     setAvailable(300);
-    expect((await overviewOf(org, org.admin.cookie)).alert.belowThresholdSince).toBe(row.since!.toISOString());
+    expect((await overviewOf(org, org.owner.cookie)).alert.belowThresholdSince).toBe(row.since!.toISOString());
   });
 
   it('vẫn dưới ngưỡng (khả dụng 200): không email thêm, mốc giữ nguyên, không tín hiệu thêm', async () => {
@@ -379,7 +383,7 @@ describe('đánh giá ngưỡng sau mỗi lần đọc Token', () => {
 
     setAvailable(200);
     expect((await overviewOf(org, org.owner.cookie)).alert.belowThresholdSince).toBe(first.since!.toISOString());
-    expect((await overviewOf(org, org.admin.cookie)).alert.belowThresholdSince).toBe(first.since!.toISOString());
+    expect((await overviewOf(org, org.owner.cookie)).alert.belowThresholdSince).toBe(first.since!.toISOString());
     expect((await reader.readAndEvaluate(org.orgId)).transition).toBe('unchanged');
     expect(await alertRow(org.orgId)).toEqual(first);
     expect(await emailJobsOf(org.orgId)).toHaveLength(1);
@@ -422,7 +426,7 @@ describe('đánh giá ngưỡng sau mỗi lần đọc Token', () => {
     expect(notices[0]!.version).not.toBe(firstVersion);
   });
 
-  it('đọc đồng thời: job dò (TokenReader) và trang (Owner, Admin) cùng thấy dưới ngưỡng → đúng 1 lời gọi Tingee, 1 job email, 1 tín hiệu, cùng mốc', async () => {
+  it('đọc đồng thời: job dò (TokenReader) và trang (hai tab của Owner) cùng thấy dưới ngưỡng → đúng 1 lời gọi Tingee, 1 job email, 1 tín hiệu, cùng mốc', async () => {
     const org = await newOrg();
     await setThreshold(org, 500);
     setAvailable(300);
@@ -437,7 +441,7 @@ describe('đánh giá ngưỡng sau mỗi lần đọc Token', () => {
       const pending = Promise.all([
         reader.readAndEvaluate(org.orgId),
         overviewOf(org, org.owner.cookie),
-        overviewOf(org, org.admin.cookie),
+        overviewOf(org, org.owner.cookie),
         reader.readAndEvaluate(org.orgId),
       ]);
       // Cooldown 0: lần đọc đến sau khi lời gọi xong sẽ gọi Tingee lần hai, nên chờ cả bốn vào rồi mới mở cổng.
@@ -449,11 +453,11 @@ describe('đánh giá ngưỡng sau mỗi lần đọc Token', () => {
       gate = null;
       entered.mockRestore();
     }
-    const [job, owner, admin, again] = reads;
+    const [job, owner, secondTab, again] = reads;
     expect(fake.calls(TOKEN_BALANCE_PATH)).toHaveLength(1);
     expect([job.transition, again.transition].filter((t) => t === 'crossed').length).toBeLessThanOrEqual(1);
     const since = (await alertRow(org.orgId)).since!;
-    for (const alert of [owner.alert, admin.alert]) expect(alert.belowThresholdSince).toBe(since.toISOString());
+    for (const alert of [owner.alert, secondTab.alert]) expect(alert.belowThresholdSince).toBe(since.toISOString());
     expect(job.alert?.since?.getTime()).toBe(since.getTime());
     expect(again.alert?.since?.getTime()).toBe(since.getTime());
     expect(await emailJobsOf(org.orgId)).toHaveLength(1);
@@ -596,7 +600,8 @@ describe('đánh giá ngưỡng sau mỗi lần đọc Token', () => {
       'PAYMENT_SERVICE_SUSPENDED_TINGEE_DISABLED',
       'token_below_threshold',
     ]);
-    expect((await noticesOf(org, org.admin.cookie)).map((n) => n.code)).toEqual([
+    // Thành viên Sự kiện (Story 10.5): thấy banner Tạm ngừng bán (đang chặn việc), không bao giờ thấy Token dưới ngưỡng.
+    expect((await noticesOf(org, org.member.cookie)).map((n) => n.code)).toEqual([
       'PAYMENT_SERVICE_SUSPENDED_TINGEE_DISABLED',
     ]);
   });
@@ -611,7 +616,7 @@ describe('đánh giá ngưỡng sau mỗi lần đọc Token', () => {
     const firstLine = h.logs.lines.length;
 
     expect((await overviewOf(org, org.owner.cookie)).reading).toMatchObject({ available: balance + creditLimit });
-    await overviewOf(org, org.admin.cookie);
+    await overviewOf(org, org.owner.cookie);
     await scanWorker.scan();
     fake.merchant(MAIN.clientId).token = { balance: 98_765_432_109, creditLimit };
     await overviewOf(org, org.owner.cookie);
@@ -639,7 +644,7 @@ describe('email cảnh báo Token', () => {
     tingeePortalUrl: PORTAL,
   });
 
-  it('gửi đúng Owner hiện tại: tên BTC, ngưỡng, link trang Token và portal Tingee; không số dư; không gửi Admin', async () => {
+  it('gửi đúng Owner hiện tại: tên BTC, ngưỡng, link trang Token và portal Tingee; không số dư; không gửi Thành viên Sự kiện', async () => {
     const org = await newOrg(MAIN, 'CLB <Bơi> & "Lặn"');
     await setThreshold(org, 9_000_000);
     fake.merchant(MAIN.clientId).token = { balance: 7_350_291, creditLimit: 1_234_567 };
@@ -653,6 +658,7 @@ describe('email cảnh báo Token', () => {
     expect(email.sent).toHaveLength(1);
     const message = email.sent[0]!;
     expect(message.to).toBe(org.owner.email);
+    expect(email.sent.some((m) => m.to === org.member.email)).toBe(false);
     expect(message.subject).toBe('Token của CLB <Bơi> & "Lặn" dưới ngưỡng cảnh báo');
     for (const part of ['CLB <Bơi> & "Lặn"', '9.000.000 Token', PORTAL, 'Tạm ngừng bán']) {
       expect(message.text, part).toContain(part);
@@ -665,16 +671,15 @@ describe('email cảnh báo Token', () => {
       expect(`${message.subject}${message.text}${message.html}`, value).not.toContain(value);
     }
 
-    // Owner chuyển quyền: gửi Owner hiện tại (không gửi Owner cũ, nay là Admin).
+    // Owner đổi trước lúc job chạy (ghi thẳng DB: chưa có luồng chuyển quyền tới Story 10.5): gửi Owner hiện tại, không
+    // gửi Owner cũ.
+    const nextOwner = await signUp(h);
     await h.db.orm.execute(
-      sql`UPDATE members SET role = 'admin' WHERE organization_id = ${org.orgId} AND user_id = ${org.owner.userId}`,
-    );
-    await h.db.orm.execute(
-      sql`UPDATE members SET role = 'owner' WHERE organization_id = ${org.orgId} AND user_id = ${org.admin.userId}`,
+      sql`UPDATE members SET user_id = ${nextOwner.userId} WHERE organization_id = ${org.orgId} AND role = 'owner'`,
     );
     const next = new FakeEmailTransport();
     expect(await sendTokenAlertEmail(notifierFor(next), payload)).toBe('sent');
-    expect(next.sent.map((m) => m.to)).toEqual([org.admin.email]);
+    expect(next.sent.map((m) => m.to)).toEqual([nextOwner.email]);
   });
 
   it('email đến muộn: mốc đã đổi (về trên ngưỡng, Owner tắt, vượt lần mới) trước khi job chạy → hoàn tất, không gửi', async () => {
@@ -862,6 +867,6 @@ describe('worker thật (pg-boss)', () => {
     await sleep(2_500);
     expect(toOwner()).toHaveLength(1);
     expect(await emailJobsOf(org.orgId)).toHaveLength(1);
-    expect(workerEmail.sent.filter((m) => m.to === org.admin.email)).toEqual([]);
+    expect(workerEmail.sent.filter((m) => m.to === org.member.email)).toEqual([]);
   });
 });

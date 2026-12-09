@@ -9,7 +9,7 @@ export const metadata: Metadata = {
   referrer: 'no-referrer',
 };
 
-/** Màn nhận lời mời CTV soát vé của một Sự kiện (Story 5.2); link Owner/Admin gửi là `/loi-moi-ctv#token`. */
+/** Màn nhận lời mời CTV soát vé của một Sự kiện (Story 5.2); link BTC gửi là `/loi-moi-ctv#token`. */
 export default function CheckerInvitePage() {
   return <CheckerInviteAcceptance />;
 }

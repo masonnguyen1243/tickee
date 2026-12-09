@@ -18,7 +18,9 @@ import { sheetConnections } from './schema.js';
 /*
  * Kết nối Google Sheets chuyển `auth_revoked` (Story 6.6, FR-32, AD-23, AD-34). Hai nguồn, chung một cách chuyển:
  * - lỗi Google ở lần đẩy đầu hay flush (`invalid_grant`, 401, 403 không vì quota): `revokeSheetConnection`;
- * - người cấp OAuth bị xóa khỏi BTC (`flows.removeMember`): `revokeSheetConnectionsOfGrantor`, mã `grantor_removed`.
+ * - người cấp OAuth mất quyền ở Sự kiện (bị thu hồi, hoặc mất `event.edit` khi Owner sửa quyền):
+ *   `revokeSheetConnectionOfGrantorForEvent`, mã `grantor_removed`, gọi từ `flows/event-members.flow.ts` (Story 10.2).
+ *   `revokeSheetConnectionsOfGrantor` (mọi kết nối của một người trong BTC) chưa có nơi gọi; giữ cho Story 7.6.
  * Trong `tx` của người gọi, CAS `status <> 'auth_revoked'`: đặt `status`, `last_error_code`, `auth_revoked_at = now()`,
  * enqueue job gốc email mất quyền (id cố định theo kết nối và mốc) và phát `org_status_changed` (banner hiện ngay qua
  * SSE). Kết nối đã `auth_revoked` thì không đổi gì: giữ mã và mốc đầu tiên, không email thứ hai. Dòng bẩn giữ nguyên,
@@ -50,8 +52,9 @@ export const sheetsAuthRevokedEmailJobId = (connectionId: string, authRevokedAt:
   derivedJobId(connectionId, `${EMAIL_QUEUE}:${authRevokedAt.toISOString()}`);
 
 /**
- * Start pg-boss và tạo queue email mất quyền (gọi lại không sao). Vai api: luồng xóa thành viên (`flows`) gọi `ready()`
- * trước transaction. Vai worker: lần đẩy đầu và flush tạo queue lúc khởi động (`ensure`). Không đăng ký handler.
+ * Start pg-boss và tạo queue email mất quyền (gọi lại không sao). Vai api: provider của `FlowsModule`; lệnh thu hồi và
+ * sửa quyền Thành viên Sự kiện gọi `ready()` trước transaction (Story 10.2). Vai worker: lần đẩy đầu và flush tạo queue
+ * lúc khởi động (`ensure`). Không đăng ký handler.
  */
 @Injectable()
 export class SheetRevocationQueues extends QueueProducer {
@@ -108,10 +111,11 @@ export async function revokeSheetConnection(
 }
 
 /**
- * Người cấp `userId` vừa bị xóa khỏi BTC `organizationId` (cùng `tx` xóa thành viên): mọi kết nối người đó cấp trong BTC
+ * Người cấp `userId` mất quyền ở BTC `organizationId` (trong `tx` của lệnh thu hồi): mọi kết nối người đó cấp trong BTC
  * chuyển `auth_revoked` với mã `grantor_removed`, mỗi kết nối một email (một tín hiệu cho cả BTC). Trả id các kết nối vừa
  * chuyển (rỗng khi người đó không cấp kết nối nào, hay mọi kết nối đã `auth_revoked`). Người gọi đã
- * `SheetRevocationQueues.ready()` trước transaction.
+ * `SheetRevocationQueues.ready()` trước transaction. Nơi gọi: nhận quyền Owner (`flows.acceptOwnershipTransfer`, Story
+ * 10.5-a: Owner cũ không còn quyền gì ở BTC). Thu hồi ở một Sự kiện dùng `revokeSheetConnectionOfGrantorForEvent`.
  */
 export async function revokeSheetConnectionsOfGrantor(
   tx: Tx,
@@ -123,6 +127,32 @@ export async function revokeSheetConnectionsOfGrantor(
     tx,
     boss,
     and(orgScope({ organizationId })(sheetConnections), eq(sheetConnections.grantedByUserId, userId)),
+    SheetSyncErrorCode.GRANTOR_REMOVED,
+  );
+}
+
+/**
+ * Người cấp `userId` mất quyền ở đúng Sự kiện `eventId` của BTC `scope` (Story 10.2, AD-23): bị thu hồi, hoặc Owner sửa
+ * quyền làm mất `event.edit`. Trong `tx` của lệnh đó, kết nối của Sự kiện (tối đa một) do chính người đó cấp chuyển
+ * `auth_revoked` với mã `grantor_removed`, kèm email và tín hiệu như mọi lần mất quyền. Kết nối do người khác cấp, hay
+ * kết nối người đó cấp ở Sự kiện khác, giữ nguyên. Trả id kết nối vừa chuyển (rỗng khi không có). Người gọi đã
+ * `SheetRevocationQueues.ready()` trước transaction.
+ */
+export async function revokeSheetConnectionOfGrantorForEvent(
+  tx: Tx,
+  boss: PgBoss,
+  scope: Pick<AccessContext, 'organizationId'>,
+  eventId: string,
+  userId: string,
+): Promise<string[]> {
+  return revokeWhere(
+    tx,
+    boss,
+    and(
+      orgScope(scope)(sheetConnections),
+      eq(sheetConnections.eventId, eventId),
+      eq(sheetConnections.grantedByUserId, userId),
+    ),
     SheetSyncErrorCode.GRANTOR_REMOVED,
   );
 }

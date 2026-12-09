@@ -39,7 +39,7 @@ import {
   ScanResult,
 } from '../src/checkin.js';
 import { ErrorCode } from '../src/errors.js';
-import { CHECKER_PERMISSIONS, checkerHasPermission, Permission } from '../src/organizer.js';
+import { EVENT_PERMISSION_PRESETS, isEventPermission } from '../src/organizer.js';
 
 const ORG = '019a3b2c-5678-7abc-8def-0123456789ab';
 const EVENT = '019a3b2c-0712-7abc-8def-0123456789ab';
@@ -97,8 +97,12 @@ describe('nhận lời mời CTV và quyền CTV (Story 5.2)', () => {
   });
 
   it('accept và Sự kiện của Màn quét', () => {
-    expect(AcceptedCheckerInvite.parse({ eventId: EVENT })).toEqual({ eventId: EVENT });
-    expect(AcceptedCheckerInvite.safeParse({ eventId: 'abc' }).success).toBe(false);
+    for (const canScan of [true, false]) {
+      expect(AcceptedCheckerInvite.parse({ eventId: EVENT, canScan })).toEqual({ eventId: EVENT, canScan });
+    }
+    // Story 10.3: `canScan` bắt buộc (web không đoán được có vào Màn quét hay không).
+    expect(AcceptedCheckerInvite.safeParse({ eventId: EVENT }).success).toBe(false);
+    expect(AcceptedCheckerInvite.safeParse({ eventId: 'abc', canScan: true }).success).toBe(false);
     const event = { eventId: EVENT, eventName: 'Giải chạy', checkedInCount: 0, validTicketCount: 0, ticketTypes: [] };
     expect(CheckinEvent.parse(event)).toEqual(event);
   });
@@ -117,13 +121,14 @@ describe('nhận lời mời CTV và quyền CTV (Story 5.2)', () => {
 
   it('mã lỗi mới', () => {
     expect(ErrorCode.CHECKER_INVITE_INVALID).toBe('CHECKER_INVITE_INVALID');
-    expect(ErrorCode.CHECKER_REVOKED).toBe('CHECKER_REVOKED');
+    // Story 10.3: mã cũ của người bị thu hồi đã bỏ, thay bằng `EVENT_ACCESS_REVOKED`.
+    expect(Object.values(ErrorCode)).not.toContain('CHECKER_REVOKED');
+    expect(ErrorCode.EVENT_ACCESS_REVOKED).toBe('EVENT_ACCESS_REVOKED');
   });
 
-  it('CTV chỉ có checkin.scan và checkin.lookup', () => {
-    expect([...CHECKER_PERMISSIONS].sort()).toEqual(['checkin.lookup', 'checkin.scan']);
-    const allowed = Object.values(Permission).filter(checkerHasPermission);
-    expect(allowed.sort()).toEqual(['checkin.lookup', 'checkin.scan']);
+  it('link soát vé cấp bộ scanner: chỉ checkin.scan và checkin.lookup, đều là quyền cấp Sự kiện', () => {
+    expect([...EVENT_PERMISSION_PRESETS.scanner].sort()).toEqual(['checkin.lookup', 'checkin.scan']);
+    expect(EVENT_PERMISSION_PRESETS.scanner.every(isEventPermission)).toBe(true);
   });
 });
 
@@ -204,13 +209,12 @@ describe('quét Mã QR vé (Story 5.3-a)', () => {
     }
   });
 
-  it('checkedBy: self, tên (không rỗng), hoặc vai owner/admin/checker', () => {
+  it('checkedBy: self, tên (không rỗng), hoặc vai owner/member (Story 10.3: không còn admin, checker)', () => {
     for (const by of [
       { kind: 'self' },
       { kind: 'name', name: 'Trần Thị Bình' },
       { kind: 'role', role: 'owner' },
-      { kind: 'role', role: 'admin' },
-      { kind: 'role', role: 'checker' },
+      { kind: 'role', role: 'member' },
     ]) {
       expect(ScanCheckedBy.parse(by)).toEqual(by);
     }
@@ -218,6 +222,8 @@ describe('quét Mã QR vé (Story 5.3-a)', () => {
       { kind: 'name', name: '' },
       { kind: 'name' },
       { kind: 'role', role: 'buyer' },
+      { kind: 'role', role: 'admin' },
+      { kind: 'role', role: 'checker' },
       { kind: 'email', email: 'a@vidu.vn' },
     ]) {
       expect(ScanCheckedBy.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
@@ -324,6 +330,7 @@ describe('CTV của Sự kiện: danh sách, thu hồi, khôi phục (Story 5.6)
     acceptedAt: '2026-11-22T10:04:00+07:00',
     status: 'active',
     revokedAt: null,
+    left: false,
   };
 
   it('đường API tương đối với /v1, mã hóa từng đoạn id', () => {
@@ -346,6 +353,8 @@ describe('CTV của Sự kiện: danh sách, thu hồi, khôi phục (Story 5.6)
     expect(CheckerListItem.parse(row)).toEqual(row);
     const revoked = { ...row, status: 'revoked', revokedAt: '2026-11-23T08:00:00+07:00' };
     expect(CheckerListItem.parse(revoked)).toEqual(revoked);
+    // Tự "Rời Sự kiện": `left` bắt buộc, kiểu boolean.
+    expect(CheckerListItem.parse({ ...revoked, left: true }).left).toBe(true);
     expect(CheckerListItem.parse({ ...row, name: null }).name).toBeNull();
     expect(CheckerListItem.parse({ ...row, name: null, email: null, phone: null })).toMatchObject({ name: null, email: null, phone: null });
     for (const bad of [
@@ -354,6 +363,8 @@ describe('CTV của Sự kiện: danh sách, thu hồi, khôi phục (Story 5.6)
       { ...row, status: 'pending' },
       { ...row, acceptedAt: '2026-11-22T10:04:00' },
       { ...row, revokedAt: undefined },
+      { ...row, left: undefined },
+      { ...row, left: 'true' },
     ]) {
       expect(CheckerListItem.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
     }

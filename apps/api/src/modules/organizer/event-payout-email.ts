@@ -18,7 +18,7 @@ const labelOf = (account: PayoutAccountLabel | null): string =>
   account ? `${account.bankName} •••• ${account.accountLast4}` : DEFAULT_ACCOUNT;
 
 /**
- * Email cảnh báo tài khoản nhận tiền của một Sự kiện vừa đổi, gửi Owner và mọi Admin của BTC: ba dòng "Trước", "Sau" và
+ * Email cảnh báo tài khoản nhận tiền của một Sự kiện vừa đổi, gửi Owner của BTC: ba dòng "Trước", "Sau" và
  * lời nhắc kiểm tra. Không có số tài khoản đầy đủ. Tên Sự kiện (người dùng nhập) được escape trong HTML.
  */
 export function buildEventPayoutChangedEmail(input: EventPayoutChangedEmailInput): Omit<EmailMessage, 'to'> {

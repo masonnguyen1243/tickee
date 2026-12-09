@@ -1,10 +1,12 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { ORDER_CODE_PATTERN, OrderStatus, RealtimeTopic, ReviewItemType, type ReviewItemReason } from '@tickee/contracts';
+import { ORDER_CODE_PATTERN, OrderStatus, ReviewItemType, type ReviewItemReason } from '@tickee/contracts';
+import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { OpsAlerts } from '../../platform/alerts/index.js';
 import { DATABASE, type Database, type Tx } from '../../platform/db/index.js';
 import { realtime } from '../../platform/realtime/index.js';
 import {
+  eventIdOfOrder,
   markExpired,
   OrderPayments,
   orderForPayment,
@@ -316,7 +318,8 @@ export class IpnProcessor {
   /**
    * Tạo mục Cần xử lý `open` của BTC `organizationId` cho khoản tiền `paymentEventId`, trong `tx`, và phát
    * `org_review_items_changed` (tín hiệu cấp BTC, Story 4.3) cũng trong `tx`: chỉ tới badge, hàng Cần xử lý và Tổng quan
-   * Sự kiện khi `tx` commit; rollback thì không ai nhận gì. Nơi INSERT duy nhất của `review_items` (IPN và Đối soát bù
+   * Sự kiện khi `tx` commit; rollback thì không ai nhận gì. Tín hiệu mang Sự kiện của Đơn gắn với mục (Story 10.4); mục
+   * không gắn Đơn thì không có `eventId` và chỉ Owner nhận. Nơi INSERT duy nhất của `review_items` (IPN và Đối soát bù
    * cùng đi qua đây).
    */
   private async openReviewItem(
@@ -328,9 +331,9 @@ export class IpnProcessor {
     const [row] = await tx
       .insert(reviewItems)
       .values({ organizationId, orderId: item.orderId, paymentEventId, type: item.type, reason: item.reason })
-      .returning({ id: reviewItems.id });
+      .returning({ id: reviewItems.id, eventId: sql<string | null>`${eventIdOfOrder(reviewItems.orderId)}` });
     if (!row) throw new Error('INSERT review_items không trả về dòng nào');
-    await realtime.notifyOrganization(tx, RealtimeTopic.ORG_REVIEW_ITEMS_CHANGED, organizationId);
+    await realtime.notifyReviewItems(tx, organizationId, row.eventId);
     return { id: row.id, type: item.type, reason: item.reason };
   }
 

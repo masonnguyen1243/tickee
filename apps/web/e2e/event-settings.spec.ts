@@ -6,7 +6,7 @@ import { apiError, me, mockIdentityApi, PASSWORD, unauthenticated, type Call, ty
 import { fakeEventSource } from './live-mock';
 import {
   EVENT_LOCKED_MESSAGE,
-  mockOrganizerApi,
+  memberships, mockOrganizerApi,
   organization,
   ORG_ID,
   ORG_LIVE_URL,
@@ -99,8 +99,6 @@ type State = {
   organizationLocked?: boolean;
   /** `GET /orgs/:id/notices`. */
   notices?: unknown[];
-  /** Vai của người xem (mặc định `admin`). Owner mới đọc được `GET …/payout-account` và đổi tài khoản nhận tiền. */
-  role?: 'owner' | 'admin';
   /** Tài khoản nhận tiền đang liên kết của BTC (`GET …/payout-account`). */
   payoutAccounts?: PayoutAccountFake[];
   /** Tài khoản Sự kiện đã chọn (kể cả khi đã hủy liên kết); `null`: dùng mặc định của BTC. */
@@ -195,36 +193,29 @@ async function openApi(page: Page, initial: Partial<State> = {}): Promise<{ call
   });
   const ended = () => state.endedManuallyAt !== null;
   const handlers: Record<string, Handler> = {
-    [`GET /orgs/${ORG_ID}`]: () => organization({ role: state.role ?? 'admin' }),
-    'GET /me/memberships': () => ({
+    [`GET /orgs/${ORG_ID}`]: () => organization(),
+    'GET /me/memberships': () => memberships([{ organizationId: ORG_ID, name: ORG_NAME, role: 'owner' }]),
+    [`GET /orgs/${ORG_ID}/payout-account`]: () => ({
       status: 200,
-      body: [{ organizationId: ORG_ID, name: ORG_NAME, role: state.role ?? 'admin' }],
+      body: {
+        merchant: 'ready',
+        accounts: (state.payoutAccounts ?? []).map((a) => ({
+          ...a,
+          vaAccountNumber: `VA${a.accountLast4}`,
+          // BIN khớp tên ngân hàng (web hiện tên ngân hàng theo BIN).
+          bankBin: ({ ACB: '970416', BIDV: '970418' } as Record<string, string>)[a.bankName] ?? '970422',
+          accountType: 'VA',
+          blocked: false,
+          linkedAt: '2026-11-01T03:00:00.000Z',
+        })),
+        platformPaused: false,
+        paymentService: { status: 'active', reason: null, since: null, checkedAt: null },
+      },
     }),
-    [`GET /orgs/${ORG_ID}/payout-account`]: () =>
-      state.role !== 'owner'
-        ? apiError(403, 'FORBIDDEN_ROLE')
-        : {
-            status: 200,
-            body: {
-              merchant: 'ready',
-              accounts: (state.payoutAccounts ?? []).map((a) => ({
-                ...a,
-                vaAccountNumber: `VA${a.accountLast4}`,
-                // BIN khớp tên ngân hàng (web hiện tên ngân hàng theo BIN).
-                bankBin: ({ ACB: '970416', BIDV: '970418' } as Record<string, string>)[a.bankName] ?? '970422',
-                accountType: 'VA',
-                blocked: false,
-                linkedAt: '2026-11-01T03:00:00.000Z',
-              })),
-              platformPaused: false,
-              paymentService: { status: 'active', reason: null, since: null, checkedAt: null },
-            },
-          },
     [`PUT ${eventPath}/payout-account`]: (request) => {
       const token = request.headers()['x-reauth-token'] ?? null;
       if (!token || !issued.has(token)) return apiError(403, 'REAUTH_REQUIRED', { method: 'password' });
       issued.delete(token);
-      if (state.role !== 'owner') return apiError(403, 'FORBIDDEN_ROLE');
       const { payoutAccountId } = request.postDataJSON() as { payoutAccountId: string | null };
       if (state.failPayoutNotFound || (payoutAccountId && !(state.payoutAccounts ?? []).some((a) => a.id === payoutAccountId))) {
         return apiError(404, 'NOT_FOUND');
@@ -1420,7 +1411,7 @@ test('320px: tab Cài đặt của Sự kiện bị khóa không cuộn ngang', 
 });
 
 // ---------------------------------------------------------------------------------------------------------------
-// Mục "Tài khoản nhận tiền" của Sự kiện: Owner chọn tài khoản cho Đơn mới (có xác nhận lại), vai khác chỉ đọc.
+// Mục "Tài khoản nhận tiền" của Sự kiện: Owner chọn tài khoản cho Đơn mới (có xác nhận lại).
 // ---------------------------------------------------------------------------------------------------------------
 
 const payoutSection = (page: Page) => page.getByRole('region', { name: 'Tài khoản nhận tiền' });
@@ -1429,7 +1420,7 @@ const payoutPuts = (calls: Call[]) => calls.filter((c) => c.method === 'PUT' && 
 test('Owner, BTC hai tài khoản: chọn BIDV •••• 6232, xác nhận lại, lưu → thấy thông báo thành công và lựa chọn được giữ', async ({
   page,
 }) => {
-  const { calls } = await openApi(page, { role: 'owner', payoutAccounts: [MB, BIDV] });
+  const { calls } = await openApi(page, { payoutAccounts: [MB, BIDV] });
   await page.goto(settings);
   const section = payoutSection(page);
   await expect(section).toBeVisible();
@@ -1450,7 +1441,7 @@ test('Owner, BTC hai tài khoản: chọn BIDV •••• 6232, xác nhận l�
 });
 
 test('Owner, BTC một tài khoản, Sự kiện dùng mặc định: không có mục Tài khoản nhận tiền', async ({ page }) => {
-  await openApi(page, { role: 'owner', payoutAccounts: [MB] });
+  await openApi(page, { payoutAccounts: [MB] });
   // Mục Owner chỉ dựng sau khi tổng quan tải xong: chờ phản hồi đó trước khi khẳng định mục vắng.
   const overviewLoaded = page.waitForResponse(
     (r) => r.request().method() === 'GET' && new URL(r.url()).pathname.endsWith(`/orgs/${ORG_ID}/payout-account`),
@@ -1464,7 +1455,7 @@ test('Owner, BTC một tài khoản, Sự kiện dùng mặc định: không có
 test('Owner, BTC một tài khoản, Sự kiện đang chọn tài khoản đã hủy: thấy cảnh báo "không còn liên kết" và chọn lại được "Mặc định của BTC"', async ({
   page,
 }) => {
-  const { calls, state } = await openApi(page, { role: 'owner', payoutAccounts: [MB], chosenPayoutId: GONE_ID });
+  const { calls, state } = await openApi(page, { payoutAccounts: [MB], chosenPayoutId: GONE_ID });
   await page.goto(settings);
   const section = payoutSection(page);
   await expect(section.getByText('Tài khoản đã chọn không còn liên kết. Sự kiện đang nhận tiền vào tài khoản mặc định.')).toBeVisible();
@@ -1479,25 +1470,8 @@ test('Owner, BTC một tài khoản, Sự kiện đang chọn tài khoản đã 
   await expect(section.getByText('Tài khoản đã chọn không còn liên kết.')).toHaveCount(0);
 });
 
-test('Admin, Sự kiện chọn BIDV •••• 6232: thấy dòng chỉ đọc, không có nút Lưu', async ({ page }) => {
-  const { calls } = await openApi(page, { role: 'admin', payoutAccounts: [MB, BIDV], chosenPayoutId: BIDV_ID });
-  await page.goto(settings);
-  const section = payoutSection(page);
-  await expect(section.getByText('BIDV •••• 6232')).toBeVisible();
-  await expect(section.getByRole('button', { name: 'Lưu', exact: true })).toHaveCount(0);
-  await expect(section.getByRole('radio')).toHaveCount(0);
-  expect(calls.filter((c) => c.path === `/orgs/${ORG_ID}/payout-account`)).toHaveLength(0);
-});
-
-test('Admin, Sự kiện dùng mặc định: không có mục Tài khoản nhận tiền', async ({ page }) => {
-  await openApi(page, { role: 'admin', payoutAccounts: [MB, BIDV] });
-  await page.goto(settings);
-  await expect(page.getByRole('heading', { name: 'Trạng thái bán' })).toBeVisible();
-  await expect(payoutSection(page)).toHaveCount(0);
-});
-
 test('Owner lưu, tài khoản vừa bị hủy liên kết (404): báo lỗi tại mục và đọc lại danh sách', async ({ page }) => {
-  const { calls } = await openApi(page, { role: 'owner', payoutAccounts: [MB, BIDV], failPayoutNotFound: true });
+  const { calls } = await openApi(page, { payoutAccounts: [MB, BIDV], failPayoutNotFound: true });
   await page.goto(settings);
   const section = payoutSection(page);
   await section.getByRole('radio', { name: /BIDV •••• 6232/ }).check();

@@ -2,7 +2,7 @@ import { test as baseTest, type Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
 import { apiError, me, mockIdentityApi, unauthenticated, WEB_ORIGIN, type Call } from './identity-mock';
-import { mockOrganizerApi, ORG_ID, OTHER_ORG_ID } from './organizer-mock';
+import { eventMembership, memberships, mockOrganizerApi, ORG_ID, OTHER_ORG_ID } from './organizer-mock';
 
 /* Landing BTC `/`: nội dung tĩnh và luật CTA (hero + cuối trang) theo `me` và memberships, với API giả. */
 
@@ -114,13 +114,11 @@ test('chưa đồng ý NĐ 13: không hỏi memberships, CTA → /btc rồi sang
 test('đã thuộc BTC: 2 CTA "Vào dashboard" → BTC đầu tiên; dùng chung cache với menu tài khoản', async ({ page }) => {
   const identityCalls = await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED) });
   const calls = await mockOrganizerApi(page, {
-    'GET /me/memberships': () => ({
-      status: 200,
-      body: [
+    'GET /me/memberships': () =>
+      memberships([
         { organizationId: ORG_ID, name: 'CLB Cờ Vua Quận 3', role: 'owner' },
-        { organizationId: OTHER_ORG_ID, name: 'BTC khác', role: 'admin' },
-      ],
-    }),
+        { organizationId: OTHER_ORG_ID, name: 'BTC khác', role: 'owner' },
+      ]),
   });
   await page.goto('/');
   await expectHrefs(page, dashboardCtas, `/btc/${ORG_ID}`);
@@ -130,6 +128,17 @@ test('đã thuộc BTC: 2 CTA "Vào dashboard" → BTC đầu tiên; dùng chung
     expect(membershipCalls(calls)).toHaveLength(1);
     expect(meCalls(identityCalls)).toHaveLength(1);
   });
+});
+
+test('không là Owner mà có Sự kiện được giao (Story 10.4): 2 CTA "Vào Sự kiện được giao" → trang đích /btc', async ({ page }) => {
+  await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED) });
+  await mockOrganizerApi(page, {
+    'GET /me/memberships': () => memberships([], [eventMembership('019a3b2c-0a01-7abc-8def-0123456789ab', ['orders.view'])]),
+  });
+  await page.goto('/');
+  await expectHrefs(page, (p) => p.getByRole('link', { name: 'Vào Sự kiện được giao' }), NO_ORG_HREF);
+  await expect(joinCtas(page)).toHaveCount(0);
+  await expect(dashboardCtas(page)).toHaveCount(0);
 });
 
 test('me lỗi 5xx: giữ CTA mặc định (đăng nhập), không hiện lỗi trên landing', async ({ page }) => {

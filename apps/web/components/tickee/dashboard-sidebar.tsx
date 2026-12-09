@@ -1,17 +1,18 @@
 'use client';
 
-import { organizationSectionPath, type Organization } from '@tickee/contracts';
+import { organizationSectionPath } from '@tickee/contracts';
 import Link from 'next/link';
 
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { navAccessibleName, visibleSections, type NavSectionKey } from '@/lib/organizer/nav';
+import type { OrganizationAccess } from '@/lib/organizer/viewer';
 import { cn } from '@/lib/utils';
 
 import { NavBadge } from './nav-badge';
 import { OrganizationSwitcher, type MembershipsState } from './organization-switcher';
 
 type DashboardSidebarProps = {
-  organization: Organization;
+  organization: OrganizationAccess;
   memberships: MembershipsState;
   active: NavSectionKey | null;
   /** Số mục Cần xử lý `open` (badge của mục "Cần xử lý"); chưa tải → không badge. */
@@ -25,7 +26,7 @@ type DashboardSidebarProps = {
  * "Cần xử lý" có badge số (Story 4.3): cạnh nhãn từ `lg`, góc trên icon ở `md`–`lg`; tên truy cập kèm số mục.
  */
 export function DashboardSidebar({ organization, memberships, active, reviewCount }: DashboardSidebarProps) {
-  const sections = visibleSections(organization.role, 'sidebar');
+  const sections = visibleSections(organization, 'sidebar');
   const countOf = (key: NavSectionKey) => (key === 'review-queue' ? reviewCount : undefined);
 
   return (

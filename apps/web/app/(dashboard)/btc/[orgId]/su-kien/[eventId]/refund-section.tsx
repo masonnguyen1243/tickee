@@ -18,6 +18,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { ConfirmDialog } from '@/components/tickee/confirm-dialog';
+import { useEventView } from '@/components/tickee/current-organization';
 import { StatusBanner } from '@/components/tickee/status-banner';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -142,12 +143,14 @@ function RefundsSkeleton() {
  * nơi khác (409) → toast info và tải lại. Lỗi khác → báo trong `Dialog`, giữ khóa. Phân trang 50 Đơn ("Trang
  * trước"/"Trang sau"): đổi trang giữ trang đang xem tới khi trang mới tới rồi đưa focus về tiêu đề khu; trang sau tải
  * lỗi → banner lỗi kèm "Trang đầu"; trang đang xem bị hoàn hết → về trang đầu. Khu danh sách mất khi focus đang ở đó →
- * focus về vùng banner (luôn có).
+ * focus về vùng banner (luôn có). Người chỉ có quyền Xem Đơn thấy danh sách, không có "Đã hoàn tay" và "Mở Cần xử lý".
  */
 export function RefundSection({ orgId, eventId, connected }: { orgId: string; eventId: string; connected: boolean }) {
   const ids = useId();
   const queryClient = useQueryClient();
   const goToLogin = useGoToLogin();
+  // Xem Đơn thấy danh sách hoàn tiền; "Đã hoàn tay" và "Mở Cần xử lý" cần quyền xử lý (khối `review-handle`, Story 10.4).
+  const canHandleReview = useEventView(eventId)?.view.blocks['review-handle'] ?? false;
   /** Cursor của các trang sau trang đầu đã mở, theo thứ tự; trang đang xem dùng phần tử cuối. */
   const [cursors, setCursors] = useState<string[]>([]);
   const cursor = cursors.at(-1) ?? null;
@@ -368,7 +371,7 @@ export function RefundSection({ orgId, eventId, connected }: { orgId: string; ev
                           {refundLineText(line, now)}
                         </p>
                         <div className="flex flex-wrap items-center gap-x-stack gap-y-2">
-                          {line.kind === EventRefundLineKind.REVIEW_ITEM ? (
+                          {canHandleReview && line.kind === EventRefundLineKind.REVIEW_ITEM ? (
                             <Link
                               href={reviewQueuePath(orgId, eventId)}
                               data-slot="refund-open-queue"
@@ -377,18 +380,20 @@ export function RefundSection({ orgId, eventId, connected }: { orgId: string; ev
                               {REFUND_OPEN_QUEUE_LINK}
                             </Link>
                           ) : null}
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            size="sm"
-                            data-slot="refund-mark"
-                            aria-describedby={lineId}
-                            loading={pendingId === id}
-                            disabled={pendingId !== null && pendingId !== id}
-                            onClick={() => openDialog(lineTarget)}
-                          >
-                            {REFUND_MARK_LABEL}
-                          </Button>
+                          {canHandleReview ? (
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              data-slot="refund-mark"
+                              aria-describedby={lineId}
+                              loading={pendingId === id}
+                              disabled={pendingId !== null && pendingId !== id}
+                              onClick={() => openDialog(lineTarget)}
+                            >
+                              {REFUND_MARK_LABEL}
+                            </Button>
+                          ) : null}
                         </div>
                       </li>
                     );

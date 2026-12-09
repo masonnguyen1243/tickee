@@ -9,10 +9,9 @@ import {
   ErrorResponse,
   formatEventTimeRange,
   JobQueue,
-  Role,
+  Permission,
   type SendEventChangeEmailPayload,
 } from '@tickee/contracts';
-import { sql } from 'drizzle-orm';
 import { Logger as PinoNestLogger } from 'nestjs-pino';
 import type { PgBoss } from 'pg-boss';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -50,6 +49,7 @@ import {
   type Org,
   type User,
 } from '../ordering/order-fixtures.js';
+import { signUpEventMember } from '../support/event-members.js';
 
 /*
  * Story 3.10, FR-7: sửa giờ hoặc địa điểm của Sự kiện đã phát Vé → email báo Người mua. `PATCH …/events/:eventId` ở
@@ -68,7 +68,6 @@ const NEW_START = '2099-11-16T08:00:00+07:00';
 
 let h: Harness;
 let org: Org;
-let admin: User;
 let boss: PgBoss;
 
 beforeAll(async () => {
@@ -77,10 +76,6 @@ beforeAll(async () => {
   await h.db.pool.query(
     "UPDATE organizations SET contact_phone = $2, contact_email = 'btc@vidu.vn' WHERE id = $1",
     [org.orgId, ORG_PHONE],
-  );
-  admin = await signUp(h);
-  await h.db.orm.execute(
-    sql`INSERT INTO members (organization_id, user_id, role) VALUES (${org.orgId}, ${admin.userId}, ${Role.ADMIN})`,
   );
   boss = h.app.get<PgBoss>(BOSS);
   await h.app.get(EventChangeEmailQueues).ready();
@@ -140,7 +135,7 @@ const bodyOf = (event: EventDetail, changes: Record<string, unknown> = {}) => ({
   ...changes,
 });
 
-const patch = (eventId: string, body: unknown, user: User = admin) =>
+const patch = (eventId: string, body: unknown, user: User = org.owner) =>
   h.http.patch(eventsPath(org, eventId)).set('cookie', user.cookie).send(body as object);
 
 async function edit(sale: Sale, changes: Record<string, unknown>): Promise<EventDetail> {
@@ -149,7 +144,7 @@ async function edit(sale: Sale, changes: Record<string, unknown>): Promise<Event
   return EventDetail.parse(res.body);
 }
 
-const buyerCount = (eventId: string, user: User = admin, orgId = org.orgId) =>
+const buyerCount = (eventId: string, user: User = org.owner, orgId = org.orgId) =>
   h.http.get(`/v1/orgs/${orgId}/events/${eventId}/buyer-count`).set('cookie', user.cookie);
 
 async function versionOf(eventId: string): Promise<number> {
@@ -169,7 +164,7 @@ async function jobsOf(eventId: string, queue: string = QUEUE) {
 }
 
 describe('GET …/buyer-count', () => {
-  it('đếm user có Đơn paid (người hai Đơn tính một, Đơn chờ không tính); Owner và Admin đều gọi được', async () => {
+  it('đếm user có Đơn paid (người hai Đơn tính một, Đơn chờ không tính); Owner và Thành viên có event.edit đều gọi được, thiếu event.edit → 403 FORBIDDEN_ROLE', async () => {
     const sale = await saleEvent();
     expect(EventBuyerCount.parse((await buyerCount(sale.event.id).expect(200)).body)).toEqual({ buyers: 0 });
     const twice = await buyFree(sale);
@@ -177,21 +172,41 @@ describe('GET …/buyer-count', () => {
     await buyFree(sale);
     await buyPending(sale);
     expect((await buyerCount(sale.event.id).expect(200)).body).toEqual({ buyers: 2 });
-    expect((await buyerCount(sale.event.id, org.owner).expect(200)).body).toEqual({ buyers: 2 });
+    const manager = await signUpEventMember(h, sale.event.id);
+    expect((await buyerCount(sale.event.id, manager).expect(200)).body).toEqual({ buyers: 2 });
+    const editor = await signUpEventMember(h, sale.event.id, [Permission.EVENT_EDIT]);
+    expect((await buyerCount(sale.event.id, editor).expect(200)).body).toEqual({ buyers: 2 });
+    const viewer = await signUpEventMember(h, sale.event.id, [Permission.ORDERS_VIEW, Permission.EVENT_LIFECYCLE]);
+    const denied = await buyerCount(sale.event.id, viewer).expect(403);
+    expect(ErrorResponse.parse(denied.body).error).toMatchObject({ code: 'FORBIDDEN_ROLE', details: { permission: 'event.edit' } });
   });
 
-  it('Sự kiện lạ, sai dạng, hoặc của BTC khác → 404 EVENT_NOT_FOUND; Owner BTC A trên đường BTC B → 403 NOT_A_MEMBER', async () => {
+  it('Thành viên manager đổi giờ khi có Vé: job gốc như Owner sửa; Sự kiện khác cùng BTC → 403 NOT_A_MEMBER, không job', async () => {
+    const sale = await saleEvent();
+    const other = await saleEvent();
+    await buyFree(sale);
+    await buyFree(other);
+    const manager = await signUpEventMember(h, sale.event.id);
+    await patch(sale.event.id, bodyOf(sale.event, { startsAt: NEW_START }), manager).expect(200);
+    expect((await jobsOf(sale.event.id)).roots.map((j) => j.data)).toEqual([{ eventId: sale.event.id, version: 1 }]);
+    const denied = await patch(other.event.id, bodyOf(other.event, { startsAt: NEW_START }), manager).expect(403);
+    expect(ErrorResponse.parse(denied.body).error.code).toBe('NOT_A_MEMBER');
+    expect(await versionOf(other.event.id)).toBe(0);
+    expect((await jobsOf(other.event.id)).roots).toEqual([]);
+  });
+
+  it('Sự kiện lạ, sai dạng, hoặc của BTC khác → 403 NOT_A_MEMBER (kể cả Owner); Owner BTC A trên đường BTC B → 403 NOT_A_MEMBER', async () => {
     const other = await paidReadyOrg(h, { name: 'BTC khác' });
     const theirs = await eventOnSale(other, [{ name: 'Vé', price: 0, capacity: 5 }]);
     for (const id of [randomUUID(), 'khong-phai-uuid', theirs.event.id]) {
-      const res = await buyerCount(id).expect(404);
-      expect(ErrorResponse.parse(res.body).error.code).toBe('EVENT_NOT_FOUND');
+      const res = await buyerCount(id).expect(403);
+      expect(ErrorResponse.parse(res.body).error.code).toBe('NOT_A_MEMBER');
     }
     const res = await buyerCount(theirs.event.id, org.owner, other.orgId).expect(403);
     expect(ErrorResponse.parse(res.body).error.code).toBe('NOT_A_MEMBER');
     const patched = await patch(theirs.event.id, bodyOf(theirs.event, { venue: 'X' }), org.owner);
-    expect(patched.status).toBe(404);
-    expect(ErrorResponse.parse(patched.body).error.code).toBe('EVENT_NOT_FOUND');
+    expect(patched.status).toBe(403);
+    expect(ErrorResponse.parse(patched.body).error.code).toBe('NOT_A_MEMBER');
   });
 });
 
@@ -248,7 +263,7 @@ describe('PATCH …/events/:eventId (flows): khi nào enqueue', () => {
       (
         await h.http
           .post(eventsPath(org))
-          .set('cookie', admin.cookie)
+          .set('cookie', org.owner.cookie)
           .send({ name: 'Nháp', startsAt: '2099-11-16T07:00:00+07:00', endsAt: '2099-11-16T17:00:00+07:00' })
           .expect(201)
       ).body,
@@ -261,7 +276,7 @@ describe('PATCH …/events/:eventId (flows): khi nào enqueue', () => {
   it('Ẩn, có Vé → báo như published', async () => {
     const sale = await saleEvent();
     await buyFree(sale);
-    await h.http.post(`${eventsPath(org, sale.event.id)}/hide`).set('cookie', admin.cookie).expect(200);
+    await h.http.post(`${eventsPath(org, sale.event.id)}/hide`).set('cookie', org.owner.cookie).expect(200);
     await edit(sale, { venue: 'Sân ẩn' });
     expect((await jobsOf(sale.event.id)).roots.map((j) => j.data)).toEqual([{ eventId: sale.event.id, version: 1 }]);
   });
@@ -321,10 +336,10 @@ describe('PATCH …/events/:eventId (flows): khi nào enqueue', () => {
       return id;
     }) as PgBoss['send'];
     const ctx: AccessContext = {
-      userId: admin.userId,
+      userId: org.owner.userId,
       organizationId: org.orgId,
-      role: Role.ADMIN,
-      assignedEventIds: [],
+      isOwner: true,
+      eventPermissions: new Map(),
     };
     const input = EventDraftInput.parse(bodyOf(sale.event, { startsAt: NEW_START }));
     const storage = h.app.get<ObjectStorage>(OBJECT_STORAGE);

@@ -17,7 +17,7 @@ import { changeEventPayoutAccount } from './event-payout.flow.js';
 
 /**
  * Đổi tài khoản nhận tiền của một Sự kiện (`PUT /v1/orgs/:orgId/events/:eventId/payout-account`). Chỉ Owner
- * (`payout_account.manage`: Admin nhận `FORBIDDEN_ROLE`) và cần lần xác nhận lại trong header `REAUTH_HEADER` (kiểm sau
+ * (`payout_account.manage`: Thành viên Sự kiện nhận `FORBIDDEN_ROLE`) và cần lần xác nhận lại trong header `REAUTH_HEADER` (kiểm sau
  * quyền, thiếu → `REAUTH_REQUIRED`), vì lệnh này đổi nơi nhận tiền của Đơn mới. Body kiểm trước, rồi chờ queue email sẵn
  * sàng (ngoài transaction) và chạy flow; trả `EventDetail` mới.
  */

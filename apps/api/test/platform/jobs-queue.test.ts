@@ -157,8 +157,15 @@ describe('defineQueue', () => {
       work: { batchSize: 1, perJobResults: true },
       payload: TestPayload,
     });
-    const boss = { createQueue: vi.fn().mockResolvedValue(undefined), updateQueue: vi.fn().mockResolvedValue(undefined) };
+    const boss = {
+      createQueue: vi.fn().mockResolvedValue(undefined),
+      updateQueue: vi.fn().mockResolvedValue(undefined),
+      getQueue: vi.fn().mockResolvedValue({ name: 'test.singleton', policy: 'singleton' }),
+      deleteQueue: vi.fn().mockResolvedValue(undefined),
+    };
     await queue.ensure(boss as unknown as PgBoss);
+    // Queue đã có đúng policy: không xóa.
+    expect(boss.deleteQueue).not.toHaveBeenCalled();
     expect(boss.createQueue.mock.calls).toEqual([
       ['test.singleton.dead-letter'],
       ['test.singleton', { policy: 'singleton', retryLimit: 5, retryDelay: 30, deadLetter: 'test.singleton.dead-letter' }],
@@ -174,9 +181,55 @@ describe('defineQueue', () => {
       work: { batchSize: 1, perJobResults: true },
       payload: TestPayload,
     });
-    const boss2 = { createQueue: vi.fn().mockResolvedValue(undefined), updateQueue: vi.fn().mockResolvedValue(undefined) };
+    const boss2 = {
+      createQueue: vi.fn().mockResolvedValue(undefined),
+      updateQueue: vi.fn().mockResolvedValue(undefined),
+      getQueue: vi.fn().mockResolvedValue({ name: 'test.policy-only', policy: 'singleton' }),
+    };
     await policyOnly.ensure(boss2 as unknown as PgBoss);
     expect(boss2.updateQueue).not.toHaveBeenCalled();
+  });
+
+  it('Story 10.5-c: queue đã có với policy khác policy khai báo → xóa rồi tạo lại với policy mới; queue không khai policy không bị hỏi', async () => {
+    const queue = defineQueue({
+      name: 'test.exclusive',
+      options: { policy: 'exclusive', retryLimit: 2 },
+      work: { batchSize: 1, perJobResults: true },
+      payload: TestPayload,
+    });
+    const calls: string[] = [];
+    const boss = {
+      createQueue: vi.fn(async (name: string) => void calls.push(`create ${name}`)),
+      updateQueue: vi.fn(async (name: string) => void calls.push(`update ${name}`)),
+      getQueue: vi.fn().mockResolvedValue({ name: 'test.exclusive', policy: 'standard' }),
+      deleteQueue: vi.fn(async (name: string) => void calls.push(`delete ${name}`)),
+    };
+    await queue.ensure(boss as unknown as PgBoss);
+    expect(calls).toEqual(['create test.exclusive', 'delete test.exclusive', 'create test.exclusive', 'update test.exclusive']);
+    expect(boss.createQueue.mock.calls[1]).toEqual(['test.exclusive', { policy: 'exclusive', retryLimit: 2 }]);
+
+    const plain = { createQueue: vi.fn().mockResolvedValue(undefined), updateQueue: vi.fn().mockResolvedValue(undefined), getQueue: vi.fn() };
+    await testQueue().ensure(plain as unknown as PgBoss);
+    expect(plain.getQueue).not.toHaveBeenCalled();
+  });
+
+  it('Story 10.5-c: resubmit gọi upsert theo singletonKey, chạy ngay; tạo mới → created, kéo job chờ → expedited, job đang chạy → running', async () => {
+    const itemId = randomUUID();
+    const upsert = vi
+      .fn()
+      .mockResolvedValueOnce({ jobs: ['a'], updated: 0, inserted: 1 })
+      .mockResolvedValueOnce({ jobs: ['a'], updated: 1, inserted: 0 })
+      .mockResolvedValueOnce({ jobs: [], updated: 0, inserted: 0 });
+    const boss = { upsert } as unknown as PgBoss;
+    expect(await testQueue().resubmit(boss, {} as Tx, { itemId }, itemId)).toBe('created');
+    expect(await testQueue().resubmit(boss, {} as Tx, { itemId }, itemId)).toBe('expedited');
+    expect(await testQueue().resubmit(boss, {} as Tx, { itemId }, itemId)).toBe('running');
+    expect(upsert.mock.calls[0]?.[0]).toBe('test.queue');
+    expect(upsert.mock.calls[0]?.[1]).toEqual({ itemId });
+    expect(upsert.mock.calls[0]?.[2]).toMatchObject({ singletonKey: itemId, startAfter: 0 });
+    expect(upsert.mock.calls[0]?.[2]).toHaveProperty('db');
+    await expect(testQueue().resubmit(boss, {} as Tx, { itemId: 'khong-phai-uuid' }, itemId)).rejects.toThrow();
+    expect(upsert).toHaveBeenCalledTimes(3);
   });
 
   it('Story 6.5: enqueue debounce gửi singletonKey/singletonSeconds/singletonNextSlot; khe đã có job (null) → không ném', async () => {

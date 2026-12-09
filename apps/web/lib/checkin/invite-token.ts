@@ -1,6 +1,6 @@
 /*
  * Token của link mời CTV (`/loi-moi-ctv#token`, Story 5.2), giữ trong `sessionStorage` của tab khi phải rời trang để đăng
- * nhập/đồng ý rồi đọc lại khi quay về `/loi-moi-ctv`. Khóa riêng, không dùng chung với link mời Admin. Cách giữ: xem
+ * nhập/đồng ý rồi đọc lại khi quay về `/loi-moi-ctv`. Khóa riêng, không dùng chung với link mời khác. Cách giữ: xem
  * `lib/auth/hash-token.ts`.
  */
 

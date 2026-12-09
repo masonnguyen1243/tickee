@@ -2,7 +2,6 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   ErrorCode,
   Permission,
-  roleHasPermission,
   TokenReadingStatus,
   type TokenAlert,
   type TokenAlertThresholdInput,
@@ -10,7 +9,7 @@ import {
   type TokenReading,
 } from '@tickee/contracts';
 import type { PgBoss } from 'pg-boss';
-import type { AccessContext } from '../../platform/access/index.js';
+import { can, type AccessContext } from '../../platform/access/index.js';
 import type { ApiConfig } from '../../platform/config/index.js';
 import { parseCredentialKeys, SecretBox, SecretBoxError } from '../../platform/crypto/index.js';
 import { DATABASE, type Database } from '../../platform/db/index.js';
@@ -223,9 +222,7 @@ export class TokenService {
     // Guard đã xác nhận thành viên; BTC biến mất giữa chừng thì coi như không còn là thành viên.
     if (!alert) throw notAMember();
     const base = { reading, alert: tokenAlertDto(alert) };
-    return roleHasPermission(ctx.role, Permission.TOKEN_PURCHASE)
-      ? { ...base, tingeePortalUrl: this.settings.tingeePortalUrl }
-      : base;
+    return can(ctx, Permission.TOKEN_PURCHASE) ? { ...base, tingeePortalUrl: this.settings.tingeePortalUrl } : base;
   }
 
   /** Đặt hoặc tắt ngưỡng cảnh báo Token (chỉ Owner, `token_alert.manage`); trả trạng thái cảnh báo sau khi lưu. */

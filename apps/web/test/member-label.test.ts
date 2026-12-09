@@ -1,7 +1,7 @@
 import type { OrganizationMember } from '@tickee/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { memberContact, memberLabel, memberOption, memberRowLines } from '@/lib/organizer/member-label';
+import { memberContact, memberLabel, memberRowLines } from '@/lib/organizer/member-label';
 
 /* Thành viên không có email (đăng ký chỉ bằng số điện thoại) hiện tên và số điện thoại. */
 
@@ -24,14 +24,12 @@ describe('member-label', () => {
     const phoneOnly = member({ email: '' });
     expect(memberRowLines(phoneOnly)).toEqual({ primary: 'Trần Thị Bình', secondary: '0901234567' });
     expect(memberContact(phoneOnly)).toBe('0901234567');
-    expect(memberOption(phoneOnly)).toBe('Trần Thị Bình (0901234567)');
   });
 
   it('không email, không tên: số điện thoại là dòng chính, không lặp ở dòng phụ', () => {
     const bare = member({ email: '', name: '' });
     expect(memberRowLines(bare)).toEqual({ primary: '0901234567', secondary: null });
     expect(memberLabel(bare)).toBe('0901234567');
-    expect(memberOption(bare)).toBe('0901234567');
   });
 
   it('tài khoản cũ không email, không số: rỗng, không ném lỗi', () => {

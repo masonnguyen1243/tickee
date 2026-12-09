@@ -48,9 +48,10 @@ const onlineOnServer = () => true;
 
 /**
  * `403` của route CTV (`isNoAccessError`): người xem không quét được Sự kiện này (`NOT_A_MEMBER`, cả Sự kiện lạ hay id
- * sai dạng), CTV đã bị thu hồi (`CHECKER_REVOKED`), hoặc Sự kiện đã kết thúc với CTV (`EVENT_ENDED`, Story 5.6). Màn hết
- * quyền không lộ tên Sự kiện (`noAccessView`). Không dùng `handledElsewhere`: ở đây `NOT_A_MEMBER` không có dashboard
- * nào xử lý thay.
+ * sai dạng), người đã bị thu hồi (`EVENT_ACCESS_REVOKED`), Sự kiện đã kết thúc với CTV (`EVENT_ENDED`, Story 5.6), hoặc
+ * thành viên của Sự kiện không có quyền Soát vé (`FORBIDDEN_ROLE`, Story 10.4: "Bạn chưa có quyền Soát vé ở Sự kiện này.").
+ * Màn hết quyền không lộ tên Sự kiện (`noAccessView`). Không dùng `handledElsewhere`: ở đây `NOT_A_MEMBER` không có
+ * dashboard nào xử lý thay.
  */
 const noAccess = isNoAccessError;
 
@@ -285,11 +286,12 @@ function ScanFlow({ event, scanner, sound, sendFailed, offline, sending, onManua
 }
 
 /**
- * Màn quét (Story 5.3, `/events/:eventId`): tải `GET /v1/checkin/events/:eventId` (Owner/Admin của BTC hoặc CTV `active`
- * của Sự kiện) → "Bật camera" → camera chạy liên tục, mỗi mã đọc được gửi `POST …/scans` với một `scanId` mới → overlay
- * xanh / trung tính / đỏ có âm thanh. `401` → màn đăng nhập rồi quay lại đúng trang này; `403` (lúc tải hay lúc quét) →
- * màn hết quyền, tắt camera (CTV bị thu hồi hay Sự kiện đã kết thúc với CTV, Story 5.6: "Bạn không còn quyền soát vé cho
- * Sự kiện này.", thêm "Sự kiện đã kết thúc." khi `EVENT_ENDED`). Gửi quét lỗi có phản hồi (5xx, lỗi khác) → dải cảnh
+ * Màn quét (Story 5.3, `/events/:eventId`): tải `GET /v1/checkin/events/:eventId` (Owner của BTC hoặc Thành viên Sự
+ * kiện `active` có quyền Soát vé) → "Bật camera" → camera chạy liên tục, mỗi mã đọc được gửi `POST …/scans` với một
+ * `scanId` mới → overlay xanh / trung tính / đỏ có âm thanh. `401` → màn đăng nhập rồi quay lại đúng trang này; `403`
+ * (lúc tải hay lúc quét) → màn hết quyền, tắt camera: người bị thu hồi thấy câu của api "Bạn không còn quyền ở Sự kiện
+ * này."; Sự kiện đã kết thúc hoặc đã hủy với người không phải Owner (Story 5.6, 7.1) thấy "Bạn không còn quyền soát vé
+ * cho Sự kiện này." kèm "Sự kiện đã kết thúc." / "Sự kiện đã hủy.". Gửi quét lỗi có phản hồi (5xx, lỗi khác) → dải cảnh
  * báo, quét lại bằng `scanId` mới. Quyền kiểm lại ở mỗi request phía api; không có tín hiệu đẩy khi bị thu hồi.
  *
  * Số ở đỉnh (Story 5.7, FR-30): `CheckinEvent` tự cập nhật qua `useLiveResource` + `GET …/checkin/events/:id/live` (CTV
@@ -403,7 +405,7 @@ export function CheckinEventScreen({ eventId }: { eventId: string }) {
   const scanner = useQrScanner({ onCode, paused: offline || lookupOpen || result !== null });
 
   /**
-   * `401` → màn đăng nhập rồi quay lại đây; `403` (`NOT_A_MEMBER`, `CHECKER_REVOKED`, `EVENT_ENDED`) → màn hết quyền.
+   * `401` → màn đăng nhập rồi quay lại đây; `403` (`NOT_A_MEMBER`, `EVENT_ACCESS_REVOKED`, `EVENT_ENDED`) → màn hết quyền.
    * Cả hai tắt camera.
    * Trả `true` khi đã xử lý (quét, tra tay, check-in tay dùng chung).
    */

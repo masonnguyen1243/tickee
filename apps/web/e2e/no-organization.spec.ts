@@ -2,11 +2,12 @@ import type { Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
 import { me, mockIdentityApi, PHONE, unauthenticated } from './identity-mock';
-import { mockOrganizerApi, ORG_ID } from './organizer-mock';
+import { eventMembership, memberships, mockOrganizerApi, ORG_ID } from './organizer-mock';
 
 /*
- * Tài khoản đăng nhập mà không thuộc BTC nào (CTV soát vé, Admin đã bị gỡ): `/btc` hiện trạng thái rỗng, không có lối
- * tạo BTC (BTC chỉ được tạo cùng lúc đăng ký). `/tao-btc` không còn. Menu tài khoản hiện tên, số điện thoại, email nếu có.
+ * Tài khoản đăng nhập mà không là Owner của BTC nào và không được giao Sự kiện nào: `/btc` hiện trạng thái rỗng, không có
+ * lối tạo BTC (BTC chỉ được tạo cùng lúc đăng ký). Người được giao Sự kiện (Story 10.4): `/btc` là trang đích theo quyền
+ * (chi tiết ở `event-member-dashboard.spec.ts`). `/tao-btc` không còn. Menu tài khoản hiện tên, số điện thoại, email nếu có.
  */
 
 const CONSENTED = '2026-10-29T01:02:03.000Z';
@@ -46,10 +47,48 @@ test('"Đăng xuất" ở trạng thái rỗng hủy phiên rồi về trang ch�
 test('đã thuộc BTC: /btc chuyển tới BTC đầu tiên', async ({ page }) => {
   await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED) });
   await mockOrganizerApi(page, {
-    'GET /me/memberships': () => ({ status: 200, body: [{ organizationId: ORG_ID, name: 'CLB Cờ Vua Quận 3', role: 'owner' }] }),
+    'GET /me/memberships': () => memberships([{ organizationId: ORG_ID, name: 'CLB Cờ Vua Quận 3', role: 'owner' }]),
   });
   await page.goto('/btc');
   await page.waitForURL(`**/btc/${ORG_ID}`);
+});
+
+test('chỉ là Thành viên Sự kiện (Story 10.4): /btc vào thẳng tab đầu tiên có quyền của Sự kiện duy nhất, không còn trạng thái rỗng', async ({
+  page,
+}) => {
+  const eventId = '019a3b2c-0a01-7abc-8def-0123456789ab';
+  await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED) });
+  await mockOrganizerApi(page, {
+    'GET /me/memberships': () => memberships([], [eventMembership(eventId, ['event.edit', 'orders.view'])]),
+  });
+  await page.goto('/btc');
+  await page.waitForURL(`**/btc/${ORG_ID}/su-kien/${eventId}?tab=tong-quan`);
+  await expect(page.getByText(EMPTY_TITLE)).toHaveCount(0);
+});
+
+test('nhiều Sự kiện được giao (Story 10.4): /btc là danh sách "Sự kiện được giao"; menu có "Sự kiện được giao", không có "Dashboard BTC"', async ({
+  page,
+}) => {
+  await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED) });
+  await mockOrganizerApi(page, {
+    'GET /me/memberships': () =>
+      memberships(
+        [],
+        [
+          eventMembership('019a3b2c-0a01-7abc-8def-0123456789ab', ['event.edit', 'orders.view']),
+          eventMembership('019a3b2c-0a02-7abc-8def-0123456789ab', ['checkin.scan', 'checkin.lookup'], {
+            eventName: 'Giao lưu cờ chớp',
+          }),
+        ],
+      ),
+  });
+  await page.goto('/btc');
+  await expect(page.getByRole('heading', { name: 'Sự kiện được giao', level: 1 })).toBeVisible();
+  await expect(page.getByText(EMPTY_TITLE)).toHaveCount(0);
+  expect(new URL(page.url()).pathname).toBe('/btc');
+  await accountButton(page).click();
+  await expect(page.getByRole('menuitem', { name: 'Dashboard BTC' })).toHaveCount(0);
+  await expect(page.getByRole('menuitem', { name: 'Sự kiện được giao' })).toHaveAttribute('href', '/btc');
 });
 
 test('chưa đăng nhập: /btc → đăng nhập kèm returnTo=/btc', async ({ page }) => {

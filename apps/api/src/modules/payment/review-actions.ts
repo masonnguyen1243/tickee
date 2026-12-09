@@ -4,7 +4,7 @@ import {
   MATCHABLE_ORDER_STATUSES,
   OrderCancelReason,
   OrderStatus,
-  RealtimeTopic,
+  Permission,
   REFUND_ONLY_REVIEW_ITEM_TYPES,
   ReviewAction,
   ReviewItemReason,
@@ -15,12 +15,13 @@ import {
   type ReviewItemType as ReviewItemTypeValue,
 } from '@tickee/contracts';
 import { and, eq, isNull, sql } from 'drizzle-orm';
-import type { AccessContext } from '../../platform/access/index.js';
+import { eventScope, type AccessContext } from '../../platform/access/index.js';
 import { audit, type AuditAction } from '../../platform/audit/index.js';
 import { DATABASE, type Database, type Tx } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
 import { realtime } from '../../platform/realtime/index.js';
 import {
+  eventIdOfOrder,
   matchableOrderOf,
   notifyReviewItemClosed,
   OrderPayments,
@@ -29,11 +30,11 @@ import {
   type MarkPaidResult,
   type ReviewOrderRow,
 } from '../ordering/index.js';
-import { UUID } from './review-read.js';
+import { reviewItemInScope, UUID } from './review-read.js';
 import { paymentEvents, reviewItems } from './schema.js';
 
 /*
- * Thao tác của Owner/Admin trên mục Cần xử lý (Story 4.4-a, 4.4-b, FR-21, AD-7): "Duyệt tay phát Vé", "Từ chối", "Đã
+ * Thao tác của Owner/Thành viên Sự kiện có quyền trên mục Cần xử lý (Story 4.4-a, 4.4-b, FR-21, AD-7): "Duyệt tay phát Vé", "Từ chối", "Đã
  * hoàn tay", "Bỏ qua", "Ghép với Đơn". `payment` sở hữu `review_items` và `payment_events`, gọi `ordering` cho mọi thay
  * đổi của Đơn (kiểm Sự kiện nằm trong `markPaid`, nên `payment` không cần `event`). Mỗi thao tác một transaction: khóa
  * mục theo `(id, organization_id)` → kiểm bảng thao tác (`reviewActionsFor`) → gọi `ordering` → (ghép: gắn giao dịch vào
@@ -191,7 +192,8 @@ export class ReviewActionsService {
   ) {}
 
   /**
-   * Mục `itemId` có thuộc BTC `ctx` không (không khóa): sai dạng, lạ hoặc của BTC khác → `404 REVIEW_ITEM_NOT_FOUND`.
+   * Mục `itemId` có thuộc BTC `ctx` và nằm trong `eventScope` của người gọi không (không khóa): sai dạng, lạ, của BTC
+   * khác hoặc của Sự kiện người gọi không có `review_queue.handle` → `404 REVIEW_ITEM_NOT_FOUND`.
    * "Ghép với Đơn" kiểm mục trước khi đọc body (Story 4.4-b).
    */
   async assertItemOf(ctx: AccessContext, itemId: string): Promise<void> {
@@ -199,7 +201,13 @@ export class ReviewActionsService {
     const [row] = await this.db.orm
       .select({ id: reviewItems.id })
       .from(reviewItems)
-      .where(and(eq(reviewItems.id, itemId.toLowerCase()), eq(reviewItems.organizationId, ctx.organizationId)));
+      .where(
+        and(
+          eq(reviewItems.id, itemId.toLowerCase()),
+          eq(reviewItems.organizationId, ctx.organizationId),
+          reviewItemInScope(eventScope(ctx, Permission.REVIEW_QUEUE_HANDLE)),
+        ),
+      );
     if (!row) throw reviewItemNotFound();
   }
 
@@ -241,7 +249,10 @@ export class ReviewActionsService {
     return result;
   }
 
-  /** `SELECT … FOR UPDATE` mục theo `(id, organization_id)`; khoản tiền đọc kèm (bảng chỉ INSERT, không khóa). */
+  /**
+   * `SELECT … FOR UPDATE` mục theo `(id, organization_id)` trong `eventScope` của người gọi (AD-13: mục ngoài Sự kiện
+   * được giao như không tồn tại); khoản tiền đọc kèm (bảng chỉ INSERT, không khóa).
+   */
   private async lockItem(tx: Tx, ctx: AccessContext, itemId: string): Promise<LockedItem> {
     const [row] = await tx
       .select({
@@ -254,7 +265,13 @@ export class ReviewActionsService {
         paymentEventId: reviewItems.paymentEventId,
       })
       .from(reviewItems)
-      .where(and(eq(reviewItems.id, itemId), eq(reviewItems.organizationId, ctx.organizationId)))
+      .where(
+        and(
+          eq(reviewItems.id, itemId),
+          eq(reviewItems.organizationId, ctx.organizationId),
+          reviewItemInScope(eventScope(ctx, Permission.REVIEW_QUEUE_HANDLE)),
+        ),
+      )
       .for('update');
     if (!row) throw reviewItemNotFound();
     // Khoản tiền không khóa: chỉ `order_id` đổi được, và chỉ "Ghép với Đơn" ghi, dưới khóa của mục này.
@@ -412,8 +429,10 @@ export class ReviewActionsService {
   }
 
   /**
-   * Audit thao tác trên mục (chỉ id, không giá trị) và `org_review_items_changed` cấp BTC: badge, hàng và `Sheet` đang
-   * mở của mọi thành viên tải lại khi `tx` commit.
+   * Audit thao tác trên mục (chỉ id, không giá trị) và `org_review_items_changed` cấp BTC, kèm Sự kiện của Đơn gắn với mục:
+   * badge, hàng và `Sheet` đang mở của Owner và thành viên có `review_queue.handle` ở Sự kiện đó tải lại khi `tx` commit
+   * (mục không gắn Đơn: chỉ Owner). Đơn của mục đọc sau thao tác (Đơn của mục, không có thì Đơn mà giao dịch vừa được ghép
+   * vào), nên "Ghép với Đơn" phát tín hiệu mang Sự kiện của Đơn vừa ghép.
    */
   private async recordItem(tx: Tx, ctx: AccessContext, item: LockedItem, action: AuditAction): Promise<void> {
     await audit.record(tx, {
@@ -422,7 +441,15 @@ export class ReviewActionsService {
       action,
       target: { type: 'review_item', id: item.id },
     });
-    await realtime.notifyOrganization(tx, RealtimeTopic.ORG_REVIEW_ITEMS_CHANGED, ctx.organizationId);
+    // Sự kiện đọc sau thao tác: "Ghép với Đơn" vừa gắn Đơn cho mục `unmatched` qua `payment_events.order_id`.
+    const [row] = await tx
+      .select({
+        eventId: sql<string | null>`${eventIdOfOrder(sql`COALESCE(${reviewItems.orderId}, ${paymentEvents.orderId})`)}`,
+      })
+      .from(reviewItems)
+      .innerJoin(paymentEvents, eq(paymentEvents.id, reviewItems.paymentEventId))
+      .where(eq(reviewItems.id, item.id));
+    await realtime.notifyReviewItems(tx, ctx.organizationId, row?.eventId ?? null);
   }
 
   /**

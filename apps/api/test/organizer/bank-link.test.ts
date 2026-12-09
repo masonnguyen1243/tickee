@@ -7,7 +7,7 @@ import { TINGEE_MASTER } from '../../src/modules/tingee/index.js';
 import { DATABASE } from '../../src/platform/db/index.js';
 import { BOSS } from '../../src/platform/jobs/index.js';
 import { TEST_MASTER } from '../helpers.js';
-import { createHarness, reauthToken, type Harness } from '../identity/harness.js';
+import { createHarness, reauthToken, signUp, type Harness } from '../identity/harness.js';
 import { fakeAccount, startTingeeFake, type TingeeFake } from '../tingee-fake/server.js';
 import { DefaultPayoutQueues } from '../../src/modules/organizer/payout-default-jobs.js';
 import {
@@ -17,6 +17,7 @@ import {
   expectError,
   type BankLinkOrg,
 } from './bank-link-fixtures.js';
+import { signUpOrgMember } from './org-fixtures.js';
 
 /*
  * Task 5 (đợt 2): BTC liên kết tài khoản nhận tiền bằng Bank Link: `link-session` (tạo phiên), `sync` (sau khi SDK báo
@@ -126,10 +127,13 @@ describe('link-session', () => {
     expect(error.message).toBeTruthy();
   });
 
-  it('Admin → 403 FORBIDDEN_ROLE', async () => {
+  it('Thành viên Sự kiện (manager) → 403 FORBIDDEN_ROLE; người ngoài → 403 NOT_A_MEMBER', async () => {
     const org = await bankLinkOrg(h, fake);
-    expectError(await linkSession(org, org.admin.cookie), 403, 'FORBIDDEN_ROLE');
-    expectError(await sync(org, { vaAccountNumber: '1' }, org.admin.cookie), 403, 'FORBIDDEN_ROLE');
+    const member = await signUpOrgMember(h, org.orgId, org.owner);
+    expectError(await linkSession(org, member.cookie), 403, 'FORBIDDEN_ROLE');
+    expectError(await sync(org, { vaAccountNumber: '1' }, member.cookie), 403, 'FORBIDDEN_ROLE');
+    const outsider = await signUp(h);
+    expectError(await linkSession(org, outsider.cookie), 403, 'NOT_A_MEMBER');
   });
 
   it('TINGEE_BANK_LINK_REQUIRES_SHOP bật: ensureShop rồi lưu shopId, gửi shopId; lần sau dùng lại shopId đã lưu', async () => {
@@ -308,7 +312,7 @@ describe('sync', () => {
       expect((await accountRows(h, org.orgId)).map((r) => r.va)).toEqual([ok.vaAccountNumber]);
     });
 
-    it('BTC chưa có merchant dùng được → 404; nhà cung cấp lỗi → 503 trung tính; Admin → 403', async () => {
+    it('BTC chưa có merchant dùng được → 404; nhà cung cấp lỗi → 503 trung tính', async () => {
       expectError(await sync(await bankLinkOrg(h, fake, 'conflict'), {}), 404, 'PAYOUT_ACCOUNT_UNAVAILABLE');
       const org = await bankLinkOrg(h, fake);
       fake.master.addAccount(org.merchantId!, linkedAt(1));

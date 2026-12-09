@@ -16,11 +16,12 @@ import { BOSS, childJobId } from '../../src/platform/jobs/index.js';
 import { WorkerModule } from '../../src/worker.module.js';
 import { workerConfig } from '../helpers.js';
 import { createHarness, FakeEmailTransport, reauthToken, signUp, type Harness, signUpPhoneOnly } from '../identity/harness.js';
+import { addEventMember } from '../support/event-members.js';
 import { createOrg } from './org-fixtures.js';
 
 /*
- * Job `organizer.notify-event-payout-changed`: đổi tài khoản nhận tiền của Sự kiện → worker gửi Owner và mọi Admin một
- * email (tiêu đề có tên Sự kiện, ba dòng Trước / Sau / lời nhắc). Job gốc tạo mỗi người một job con; không có chữ Tingee.
+ * Job `organizer.notify-event-payout-changed`: đổi tài khoản nhận tiền của Sự kiện → worker gửi Owner (chỉ Owner, Story 10.1) một
+ * email (tiêu đề có tên Sự kiện, ba dòng Trước / Sau / lời nhắc). Job gốc tạo mỗi người nhận một job con; không có chữ Tingee.
  */
 
 const QUEUE = JobQueue.ORGANIZER_NOTIFY_EVENT_PAYOUT_CHANGED;
@@ -31,7 +32,8 @@ const WARNING =
 
 let h: Harness;
 let owner: Awaited<ReturnType<typeof signUp>>;
-let admins: Awaited<ReturnType<typeof signUp>>[];
+/** Thành viên Sự kiện bộ `manager` của chính Sự kiện đổi tài khoản: không nhận cảnh báo (việc cấp BTC). */
+let managers: Awaited<ReturnType<typeof signUp>>[];
 let outsider: Awaited<ReturnType<typeof signUp>>;
 let orgId: string;
 let eventId: string;
@@ -43,7 +45,7 @@ let seq = 0;
 beforeAll(async () => {
   h = await createHarness();
   owner = await signUp(h);
-  admins = [await signUp(h), await signUp(h)];
+  managers = [await signUp(h), await signUp(h)];
   outsider = await signUp(h);
 });
 afterAll(async () => {
@@ -53,15 +55,11 @@ beforeEach(async () => {
   email = new FakeEmailTransport();
   seq += 1;
   orgId = (await createOrg(h, owner, { name: `CLB ${seq}` })).id;
-  for (const admin of admins) {
-    await h.db.orm.execute(
-      sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${admin.userId}, ${Role.ADMIN})`,
-    );
-  }
   eventName = `Giải <Chạy> & "Núi" ${seq}`;
   eventId = (
     await h.http.post(`/v1/orgs/${orgId}/events`).set('cookie', owner.cookie).send({ name: eventName, startsAt: START, endsAt: END }).expect(201)
   ).body.id;
+  for (const manager of managers) await addEventMember(h, { eventId, userId: manager.userId });
   const credential = await h.db.orm.execute<{ id: string }>(
     sql`INSERT INTO tingee_credentials (organization_id, client_id, secret_token_ciphertext, created_by)
         VALUES (${orgId}, 'tg-client-evjob', 'v1:khong-dung', ${owner.userId}) RETURNING id`,
@@ -91,16 +89,17 @@ const payload = (overrides: Partial<EventPayoutChangedPayload> = {}): EventPayou
 const notifier = () => ({ db: h.db, email });
 
 describe('eventPayoutRecipients và sendEventPayoutChangedEmail', () => {
-  it('người nhận: Owner rồi mọi Admin; job gốc không gửi gì', async () => {
-    expect(await eventPayoutRecipients(h.db, payload())).toEqual([owner.userId, ...admins.map((a) => a.userId)]);
+  it('người nhận: chỉ Owner (Thành viên Sự kiện manager không nhận); job gốc không gửi gì', async () => {
+    expect(await eventPayoutRecipients(h.db, payload())).toEqual([owner.userId]);
     expect(email.sent).toEqual([]);
   });
 
   it('mỗi job con một email: tiêu đề, ba dòng, escape HTML, không chữ Tingee, không số đầy đủ', async () => {
     const userIds = (await eventPayoutRecipients(h.db, payload())) as string[];
     for (const id of userIds) expect(await sendEventPayoutChangedEmail(notifier(), payload(), id)).toBe('sent');
-    expect(email.sent.map((m) => m.to)).toEqual([owner.email, ...admins.map((a) => a.email)]);
+    expect(email.sent.map((m) => m.to)).toEqual([owner.email]);
     expect(email.sent.some((m) => m.to === outsider.email)).toBe(false);
+    expect(email.sent.some((m) => managers.some((u) => u.email === m.to))).toBe(false);
     for (const m of email.sent) {
       expect(m.subject).toBe(`Tài khoản nhận tiền của Sự kiện ${eventName} đã đổi`);
       expect(m.text.split('\n')).toEqual(['Trước: tài khoản mặc định của BTC', 'Sau: ACB •••• 2222', WARNING]);
@@ -126,14 +125,35 @@ describe('eventPayoutRecipients và sendEventPayoutChangedEmail', () => {
     expect(email.sent).toEqual([]);
   });
 
-  it('Admin không email: job con skipped (kết thúc, không retry), không gửi gì cho người đó', async () => {
+  it('Owner không email: job con skipped (kết thúc, không retry), không gửi gì cho người đó', async () => {
     const phoneOnly = await signUpPhoneOnly(h);
+    // Owner của BTC là tài khoản chỉ có số điện thoại.
     await h.db.orm.execute(
-      sql`INSERT INTO members (organization_id, user_id, role) VALUES (${orgId}, ${phoneOnly.userId}, ${Role.ADMIN})`,
+      sql`UPDATE members SET user_id = ${phoneOnly.userId} WHERE organization_id = ${orgId} AND role = ${Role.OWNER}`,
     );
-    expect(await eventPayoutRecipients(h.db, payload())).toContain(phoneOnly.userId);
+    expect(await eventPayoutRecipients(h.db, payload())).toEqual([phoneOnly.userId]);
     expect(await sendEventPayoutChangedEmail(notifier(), payload(), phoneOnly.userId)).toBe('skipped');
     expect(email.sent).toEqual([]);
+  });
+
+  it('quyền Owner đã chuyển lúc job con chạy (job của Owner cũ đang retry): Owner cũ → skipped, không email nào tới Owner cũ; người còn là Owner vẫn sent', async () => {
+    const next = managers[0]!;
+    // Còn là Owner: gửi như thường.
+    expect(await sendEventPayoutChangedEmail(notifier(), payload(), owner.userId)).toBe('sent');
+    expect(email.sent.map((m) => m.to)).toEqual([owner.email]);
+    // Chuyển quyền: dòng Owner của BTC sang người khác (như `flows.acceptOwnershipTransfer`).
+    await h.db.orm.execute(
+      sql`UPDATE members SET user_id = ${next.userId} WHERE organization_id = ${orgId} AND role = ${Role.OWNER}`,
+    );
+    email.sent.length = 0;
+    expect(await sendEventPayoutChangedEmail(notifier(), payload(), owner.userId)).toBe('skipped');
+    expect(email.sent).toEqual([]);
+    // Thành viên Sự kiện (không phải Owner) cũng không nhận, dù có job con mang id của họ.
+    expect(await sendEventPayoutChangedEmail(notifier(), payload(), managers[1]!.userId)).toBe('skipped');
+    expect(email.sent).toEqual([]);
+    // Job con của Owner hiện tại vẫn gửi.
+    expect(await sendEventPayoutChangedEmail(notifier(), payload(), next.userId)).toBe('sent');
+    expect(email.sent.map((m) => m.to)).toEqual([next.email]);
   });
 
   it('SMTP lỗi → ném lỗi chỉ có tên lớp, không chứa email', async () => {
@@ -159,7 +179,7 @@ describe('worker', () => {
     await worker.close();
   });
 
-  it('Owner đổi qua api → job gốc, một job con mỗi Owner/Admin, email đến đủ ba người, job completed', async () => {
+  it('Owner đổi qua api → job gốc, đúng một job con (Owner), email chỉ tới Owner, job completed', async () => {
     const token = await reauthToken(h, owner);
     const res = await h.http
       .put(`/v1/orgs/${orgId}/events/${eventId}/payout-account`)
@@ -169,8 +189,8 @@ describe('worker', () => {
     expect(res.status).toBe(200);
     const subject = `Tài khoản nhận tiền của Sự kiện ${eventName} đã đổi`;
     const sent = () => workerEmail.sent.filter((m) => m.subject === subject);
-    await expect.poll(() => sent().length, { timeout: 15_000, interval: 100 }).toBe(3);
-    expect(sent().map((m) => m.to).sort()).toEqual([owner.email, ...admins.map((a) => a.email)].sort());
+    await expect.poll(() => sent().length, { timeout: 15_000, interval: 100 }).toBe(1);
+    expect(sent().map((m) => m.to)).toEqual([owner.email]);
 
     const boss = worker.get<PgBoss>(BOSS);
     const jobs = await boss.findJobs(QUEUE, { data: { eventId } });
@@ -178,10 +198,12 @@ describe('worker', () => {
     const roots = jobs.filter((j) => !isChild(j));
     expect(roots).toHaveLength(1);
     expect(jobs.filter(isChild).map((j) => j.id).sort()).toEqual(
-      [owner, ...admins].map((u) => childJobId(roots[0]!.id, u.userId)).sort(),
+      [childJobId(roots[0]!.id, owner.userId)],
     );
     for (const job of jobs) {
       await expect.poll(async () => (await boss.getJobById(QUEUE, job.id))?.state, { timeout: 10_000 }).toBe('completed');
     }
+    // Mọi job đã xong: không email nào tới Thành viên Sự kiện.
+    expect(workerEmail.sent.filter((m) => managers.some((u) => u.email === m.to))).toEqual([]);
   });
 });

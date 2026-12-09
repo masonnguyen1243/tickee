@@ -14,8 +14,8 @@ import { EventOrdersService } from './event-orders.service.js';
 
 /**
  * Tab Đơn của Sự kiện (Story 6.1, FR-31): danh sách Đơn lọc ở server (`status`, `q`), phân trang `page` + `limit`, chi
- * tiết một Đơn, và xuất CSV cùng bộ lọc (Story 6.3). Chỉ Owner và Admin (`orders.view`); không phải thành viên (kể cả CTV
- * được giao Sự kiện) → `403 NOT_A_MEMBER` (guard). Dữ liệu Người mua nên `no-store`. Giá trị `q` chỉ nằm trên query: log
+ * tiết một Đơn, và xuất CSV cùng bộ lọc (Story 6.3). Chỉ Owner và Thành viên Sự kiện có `orders.view`; thành viên thiếu quyền (kể cả
+ * người chỉ Soát vé của Sự kiện) → `403 FORBIDDEN_ROLE`; người ngoài, Sự kiện lạ → `403 NOT_A_MEMBER` (guard). Dữ liệu Người mua nên `no-store`. Giá trị `q` chỉ nằm trên query: log
  * và span của api đã che query (`redactUrlQuery`), lỗi `400` không lặp lại giá trị. Tự cập nhật theo stream Tổng quan
  * (`…/overview/live`).
  */
@@ -38,7 +38,7 @@ export class EventOrdersController {
 
   /**
    * `GET /v1/orgs/:orgId/events/:eventId/orders/export[?status=&q=]` (Story 6.3): file CSV mọi Đơn khớp bộ lọc, stream
-   * theo lô. Khai báo trước `:code`. Query sai → `400 VALIDATION_FAILED`, Sự kiện lạ → `404 EVENT_NOT_FOUND`: cả hai là
+   * theo lô. Khai báo trước `:code`. Query sai → `400 VALIDATION_FAILED`, Sự kiện lạ → `403 NOT_A_MEMBER` (guard): cả hai là
    * JSON, trước khi gửi header CSV. Không chặn theo khóa BTC hay Sự kiện (Story 7.4).
    */
   @Get('export')

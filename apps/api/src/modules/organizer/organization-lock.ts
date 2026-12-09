@@ -7,8 +7,8 @@ import { organizations } from './schema.js';
 
 /**
  * Khóa dòng `organizations` của BTC tới hết transaction (`FOR UPDATE`): các lần ghi cần chạy lần lượt trong một BTC
- * (tài khoản nhận tiền, chuyển quyền Owner) gọi hàm này đầu tiên. BTC không còn → `NOT_A_MEMBER`. Chỉ dùng trong
- * mô-đun `organizer` (không export qua `index.ts`).
+ * (tài khoản nhận tiền, chuyển quyền Owner) gọi hàm này đầu tiên. BTC không còn → `NOT_A_MEMBER`. `flows` cũng
+ * dùng (mời chuyển quyền Owner, Story 10.5-a).
  */
 export async function lockOrganization(tx: Tx, ctx: AccessContext): Promise<void> {
   const [org] = await tx
@@ -21,7 +21,7 @@ export async function lockOrganization(tx: Tx, ctx: AccessContext): Promise<void
 
 /**
  * Như `lockOrganization` nhưng theo id BTC, cho luồng không có `AccessContext` (job nền, Quản trị nền tảng): khóa dòng
- * `FOR UPDATE` tới hết transaction. Trả `false` khi BTC không còn. Chỉ dùng trong mô-đun `organizer`.
+ * `FOR UPDATE` tới hết transaction. Trả `false` khi BTC không còn. `flows` cũng dùng (nhận quyền Owner, Story 10.5-a).
  */
 export async function lockOrganizationById(tx: Tx, organizationId: string): Promise<boolean> {
   const [org] = await tx

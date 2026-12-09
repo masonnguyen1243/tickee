@@ -253,9 +253,9 @@ Tài liệu này chia toàn bộ epic và story của Tickee MVP v1. Nguồn là
 | FR | Epic | Ghi chú |
 |---|---|---|
 | FR-1 | E1 | Đăng ký/đăng nhập Google + OTP email; 2FA ở E2; Đặt lại TOTP ở E7 (Story 7.7) |
-| FR-2 | E2 | BTC, Owner, Admin, chuyển BTC |
+| FR-2 | E2, E10 | BTC, Owner, chuyển BTC (E2); Thành viên Sự kiện, lời mời theo Sự kiện, chuyển quyền Owner qua email (E10, thay phần Admin của E2) |
 | FR-3 | E3 | Đăng nhập khi bấm Mua, giữ lựa chọn |
-| FR-4 | E2 | Ma trận quyền; áp dụng xuyên suốt mọi epic; giới hạn IP `/admin` ở Story 4.7 |
+| FR-4 | E2, E10 | Ma trận quyền; áp dụng xuyên suốt mọi epic; giới hạn IP `/admin` ở Story 4.7. Từ E10: quyền theo từng Sự kiện, bỏ vai Admin |
 | FR-5 | E2 | Kết nối tài khoản Tingee của BTC, chọn tài khoản nhận tiền |
 | FR-6 | — | BTC làm KYC trực tiếp với Tingee, Tickee không tham gia; không có story |
 | FR-7 | E2 | Tạo/sửa/ẩn Sự kiện, kết thúc (hủy ở E7); ảnh Sự kiện ở Story 4.8 |
@@ -277,7 +277,7 @@ Tài liệu này chia toàn bộ epic và story của Tickee MVP v1. Nguồn là
 | FR-23 | E3 | Email Vé |
 | FR-24 | E3 | Vé sau khi Sự kiện kết thúc |
 | FR-25 | E8 | Social Ticket Card (Should) |
-| FR-26 | E5 | Mời/thu hồi CTV |
+| FR-26 | E5, E10 | Mời/thu hồi CTV (E5); CTV là Thành viên Sự kiện bộ Soát vé, người có Quản lý CTV mời và thu hồi (Story 10.3) |
 | FR-27 | E5 | Quét Mã QR vé |
 | FR-28 | E5 | Check-in một lần, song song |
 | FR-29 | E5 | Tra tay |
@@ -311,7 +311,7 @@ Người dùng đăng ký/đăng nhập bằng Google hoặc OTP email và đồ
 **UX-DR chính:** UX-DR1–9, UX-DR14, UX-DR43, UX-DR45–46
 
 ### Epic 2: BTC thiết lập và mở bán Sự kiện
-Owner tạo BTC, có thể bật 2FA (kèm mã khôi phục), mời Admin, liên kết, đặt mặc định và hủy liên kết tài khoản nhận tiền, đổi key Tingee, chuyển quyền Owner, được Quản trị Tingee duyệt Closed Beta. Sau đó tạo Sự kiện, Hạng vé, form mua, mở bán và chia sẻ link có OG preview.
+Owner tạo BTC, có thể bật 2FA (kèm mã khôi phục), mời Admin *(thay bởi Epic 10)*, liên kết, đặt mặc định và hủy liên kết tài khoản nhận tiền, đổi key Tingee, chuyển quyền Owner, được Quản trị Tingee duyệt Closed Beta. Sau đó tạo Sự kiện, Hạng vé, form mua, mở bán và chia sẻ link có OG preview.
 **FRs covered:** FR-2, FR-4, FR-5, FR-7, FR-8, FR-9, FR-10, FR-37
 **UX-DR chính:** UX-DR10–13, UX-DR34, UX-DR36, UX-DR40–42, UX-DR44 (phần duyệt Closed Beta)
 
@@ -326,7 +326,7 @@ Người mua chọn Vé, đăng nhập, điền form, thanh toán qua Gateway, t
 **UX-DR chính:** UX-DR38, UX-DR40 (Token, Closed Beta bị thu hồi), UX-DR7 và UX-DR10 (ảnh Sự kiện, Story 4.8)
 
 ### Epic 5: Check-in tại cổng
-CTV nhận link mời, quét Vé xanh/đỏ dưới 1 giây, tra tay; Owner/Admin theo dõi check-in realtime và thu hồi CTV. Kiểm thử tải phần quét (NFR-2) và đo p95 ở staging chuyển sang Story 9.2.
+CTV nhận link mời, quét Vé xanh/đỏ dưới 1 giây, tra tay; Owner/Admin theo dõi check-in realtime và thu hồi CTV *(từ Epic 10: Owner và Thành viên Sự kiện có quyền tương ứng)*. Kiểm thử tải phần quét (NFR-2) và đo p95 ở staging chuyển sang Story 9.2.
 **FRs covered:** FR-26, FR-27, FR-28, FR-29, FR-30
 **UX-DR chính:** UX-DR27–33, UX-DR39
 
@@ -348,6 +348,11 @@ Social Ticket Card cho Story; dòng giới thiệu Tickee ở trang Sự kiện 
 ### Epic 9: Lên môi trường thật *(bắt buộc trước Closed Beta)*
 Chốt nhà cung cấp hạ tầng, email và giám sát theo pháp chế (NĐ 53/2022); staging tự deploy, production deploy theo tag, diễn tập khôi phục (NFR-4, NFR-5); email vào hộp thư chính; test hợp đồng Tingee UAT; đo uptime; kiểm thử tải NFR-3 trên staging. *(Tách từ Story 4.7 và chuyển Story 5.8 sang, 19/11/2026.)*
 **FRs covered:** không có FR mới (NFR-3, NFR-4, NFR-5, NFR-10)
+
+### Epic 10: Phân quyền theo Sự kiện
+Owner mời người vào từng Sự kiện với tập quyền tự chọn; người được mời chỉ thấy và thao tác đúng Sự kiện đó. Vai Admin toàn BTC bị bỏ; CTV thành Thành viên Sự kiện chỉ có quyền Soát vé. Làm sau Story 7.5, trước Story 7.6. *(Thêm 06/12/2026, thay một phần Story 2.4, 2.14, 5.1, 5.2, 5.6.)*
+**FRs covered:** FR-2, FR-4, FR-26 (sửa đổi 06/12/2026); NFR-7
+**UX-DR chính:** UX-DR34, UX-DR39, UX-DR40 (sửa theo mô hình mới; EXPERIENCE.md cập nhật 06/12/2026: bảng IA theo quyền, `event-members`, các trạng thái lời mời và thiếu quyền)
 **UX-DR chính:** không có
 
 ## Epic 1: Nền móng & Tài khoản Tickee
@@ -593,6 +598,8 @@ So that tôi quyết định thử Tickee trong vài giây.
 **Then** CTA đổi thành "Vào dashboard"
 
 ### Story 2.4: Mời và xóa Admin
+
+> **Thay bởi Epic 10 (06/12/2026):** vai Admin toàn BTC không còn. Mời người theo từng Sự kiện ở Story 10.2; mã lời mời Admin bị gỡ ở Story 10.5. AC dưới đây giữ làm lịch sử.
 
 As a Owner,
 I want mời người khác làm Admin và xóa họ khi cần,
@@ -912,6 +919,8 @@ So that tiền vé về đúng tài khoản khi CLB thay key, và phiên đăng 
 **Then** không thấy nút; API trả `FORBIDDEN_ROLE` (FR-4)
 
 ### Story 2.14: Chuyển quyền Owner
+
+> **Thay bởi Story 10.5 (06/12/2026):** chuyển quyền Owner qua email người nhận, không còn "chọn một Admin". AC dưới đây giữ làm lịch sử.
 
 As a Owner,
 I want chuyển quyền Owner cho một Admin của BTC,
@@ -1585,9 +1594,11 @@ So that trang Sự kiện và preview khi chia sẻ lên Zalo/Facebook hiện đ
 
 ## Epic 5: Check-in tại cổng
 
-CTV nhận link mời, quét Vé xanh/đỏ dưới 1 giây, tra tay; Owner/Admin theo dõi check-in realtime và thu hồi CTV. Kiểm thử tải phần quét (NFR-2) và đo p95 ở staging chuyển sang Story 9.2.
+CTV nhận link mời, quét Vé xanh/đỏ dưới 1 giây, tra tay; Owner/Admin theo dõi check-in realtime và thu hồi CTV *(từ Epic 10: Owner và Thành viên Sự kiện có quyền tương ứng)*. Kiểm thử tải phần quét (NFR-2) và đo p95 ở staging chuyển sang Story 9.2.
 
 ### Story 5.1: Link mời CTV và tab Check-in
+
+> **Epic 10 đổi nền quyền (06/12/2026):** "Owner hoặc Admin" đọc là "Owner hoặc Thành viên Sự kiện có quyền Quản lý CTV"; bảng `checkers` thành `event_members`; `CHECKER_REVOKED` thành `EVENT_ACCESS_REVOKED` (Story 10.1, 10.3).
 
 As a Owner hoặc Admin,
 I want tạo một link mời CTV cho Sự kiện và sao chép gửi đi,
@@ -1614,6 +1625,8 @@ So that người soát vé của tôi có quyền vào màn quét mà không c�
 **And** mọi thao tác tạo/thu hồi link ghi `audit_events`; endpoint nằm dưới `/v1/orgs/:orgId/events/:eventId/checker-invite` và qua bộ test cách ly BTC (AD-13, AD-26)
 
 ### Story 5.2: CTV nhận lời mời
+
+> **Epic 10 đổi nền quyền (06/12/2026):** "Owner hoặc Admin" đọc là "Owner hoặc Thành viên Sự kiện có quyền Quản lý CTV"; bảng `checkers` thành `event_members`; `CHECKER_REVOKED` thành `EVENT_ACCESS_REVOKED` (Story 10.1, 10.3).
 
 As a CTV,
 I want mở link mời, đăng nhập và nhận soát vé,
@@ -1736,6 +1749,8 @@ So that khách hợp lệ vẫn vào được mà tôi không phải đoán.
 
 
 ### Story 5.6: Thu hồi, khôi phục CTV và hết quyền
+
+> **Epic 10 đổi nền quyền (06/12/2026):** "Owner hoặc Admin" đọc là "Owner hoặc Thành viên Sự kiện có quyền Quản lý CTV"; bảng `checkers` thành `event_members`; `CHECKER_REVOKED` thành `EVENT_ACCESS_REVOKED` (Story 10.1, 10.3).
 
 As a Owner hoặc Admin,
 I want thu hồi quyền của một CTV ngay lập tức,
@@ -2083,6 +2098,8 @@ So that không ai vào cổng bằng Vé đó và Người mua biết để đò
 
 ### Story 7.6: Xóa Tài khoản Tickee hoặc rút đồng ý
 
+> **Làm sau Epic 10 (06/12/2026).** AC về tư cách thành viên đã viết lại theo Thành viên Sự kiện.
+
 As a người dùng Tickee,
 I want xóa tài khoản hoặc rút lại đồng ý xử lý dữ liệu,
 So that dữ liệu cá nhân của tôi không còn được dùng, đúng quyền của tôi theo NĐ 13/2023.
@@ -2096,7 +2113,7 @@ So that dữ liệu cá nhân của tôi không còn được dùng, đúng quy�
 **Given** người dùng đang là Owner của một BTC hoặc còn Đơn `pending`
 **When** xác nhận
 **Then** từ chối, báo rõ lý do ("Chuyển quyền Owner trước" kèm link tới thao tác ở Story 2.14 / "Chờ Đơn đang thanh toán kết thúc") (AD-24, UX-DR24)
-**And** nếu tôi là Owner của BTC chỉ có mình tôi (không có Admin), thông báo hướng dẫn mời một Admin rồi chuyển quyền, hoặc liên hệ Tingee để đóng BTC
+**And** nếu tôi là Owner của một BTC, thông báo hướng dẫn chuyển quyền Owner qua email người nhận (Story 10.5), hoặc liên hệ Tingee để đóng BTC
 
 **Given** người dùng có Đơn đang `review` hoặc có Đơn thuộc danh sách hoàn tiền chưa `refunded`
 **When** xác nhận xóa
@@ -2104,8 +2121,8 @@ So that dữ liệu cá nhân của tôi không còn được dùng, đúng quy�
 
 **Given** đủ điều kiện
 **When** gọi `flows.deleteAccount`
-**Then** `identity` vô hiệu đăng nhập và xóa mọi phiên ngay; enqueue `<module>.anonymize_user` cho từng mô-đun có cột cá nhân khai báo trong `packages/contracts`; tư cách Admin/CTV bị gỡ (FR-38, AD-24)
-**And** `flows.deleteAccount` gỡ tư cách Admin và CTV theo cùng đường với `flows.removeMember` (Story 6.6). Trong cùng transaction, với mọi BTC người đó là Admin: thu hồi CTV (`checkin.revokeCheckersOfMember`), và mọi kết nối Google Sheets người đó cấp chuyển `auth_revoked` (`integration.revokeSheetConnectionsOfGrantor`, mã `grantor_removed`). Owner/Admin còn lại nhận email và banner của Story 6.6. Có test: Admin là người cấp tự xóa tài khoản → kết nối `auth_revoked`, worker không gọi Google bằng token của họ nữa (AD-23, AD-24) *(retro Epic 6 K2)*
+**Then** `identity` vô hiệu đăng nhập và xóa mọi phiên ngay; enqueue `<module>.anonymize_user` cho từng mô-đun có cột cá nhân khai báo trong `packages/contracts`; mọi tư cách Thành viên Sự kiện bị thu hồi (FR-38, AD-24)
+**And** `flows.deleteAccount` thu hồi mọi dòng `event_members` `active` của người đó qua `flows.revokeEventMember` (Story 10.2), trong cùng transaction; kết nối Google Sheets người đó cấp chuyển `auth_revoked` (`integration.revokeSheetConnectionsOfGrantor`, mã `grantor_removed`). Owner và thành viên còn `event.edit` của Sự kiện đó nhận email và banner của Story 6.6. Lời mời chuyển quyền Owner đang chờ gửi tới email của người đó bị hủy. Có test: thành viên là người cấp tự xóa tài khoản → kết nối `auth_revoked`, worker không gọi Google bằng token của họ nữa (AD-23, AD-24, AD-30) *(retro Epic 6 K2; viết lại 06/12/2026)*
 **And** kết nối `auth_revoked` không giữ refresh token. Mọi lệnh chuyển `auth_revoked` (`invalid_grant`, người cấp thu hồi quyền, `grantor_removed` từ `removeMember` hay `deleteAccount`) xóa trắng `refresh_token` trong cùng UPDATE. Cột cho phép `NULL` khi và chỉ khi `status = 'auth_revoked'` (sửa CHECK của migration 0038), và migration xóa trắng token của kết nối đang `auth_revoked`. "Kết nối lại" vẫn chạy vì luôn lấy token mới qua OAuth. Không gọi endpoint revoke của Google (như Story 6.4) (AD-23, NFR-8) *(Mason chốt 28/11/2026, retro Epic 6 K5)*
 
 **Given** job `anonymize_user` chạy
@@ -2302,3 +2319,232 @@ So that chúng tôi biết không bán quá số suất và biết khi nào ph�
 
 **And** script tải nằm trong repo, chạy lại được bằng một lệnh; kết quả lưu thành báo cáo trong `docs/`
 **And** nếu không đạt, báo cáo ghi rõ điểm nghẽn và kích hoạt điều kiện xem lại phòng chờ (AD-37, Câu hỏi mở #5 của PRD)
+
+## Epic 10: Phân quyền theo Sự kiện
+
+Owner mời người vào từng Sự kiện với tập quyền tự chọn; người được mời chỉ thấy và thao tác đúng Sự kiện đó. Vai Admin toàn BTC bị bỏ; CTV thành Thành viên Sự kiện chỉ có quyền Soát vé. *(Thêm 06/12/2026 theo `sprint-change-proposal-2026-12-06-phan-quyen-theo-su-kien.md`.)*
+
+**Thứ tự:** làm sau Story 7.5, trước Story 7.6. Các story làm theo thứ tự 10.1 → 10.5; mỗi story chạy được với những story trước nó.
+
+**Thuật ngữ quyền cấp Sự kiện** (AD-26): `event.edit` (Sửa Sự kiện), `event.lifecycle` (Vòng đời Sự kiện), `orders.view` (Xem Đơn), `review_queue.handle` (Xử lý "Cần xử lý"), `checkers.manage` (Quản lý CTV), `checkin.scan` và `checkin.lookup` (Soát vé). Bộ quyền dựng sẵn: `scanner` (Soát vé), `manager` (mọi quyền cấp Sự kiện).
+
+### Story 10.1: Nền quyền theo Sự kiện
+
+As a Owner,
+I want quyền của người khác trong BTC được tính theo từng Sự kiện,
+So that người tôi nhờ lo một Sự kiện không đọc hay sửa được Sự kiện khác của tôi.
+
+**Acceptance Criteria:**
+
+**Given** `packages/contracts`
+**When** khai báo quyền
+**Then** quyền chia hai nhóm rời nhau: cấp BTC (`org.read`, `events.create`, `members.manage`, `payout_account.manage`, `token.view`, `token.purchase`, `token_alert.manage`, `org_reports.view`) và cấp Sự kiện (bảy quyền ở đầu epic); `ROLE_PERMISSIONS` và giá trị `admin` của `Role` bị bỏ; có `EVENT_PERMISSION_PRESETS` (`scanner`, `manager`) (FR-4, AD-26)
+**And** `events.manage` cũ được thay ở mọi route: tạo Sự kiện và tải ảnh khi tạo → `events.create`; sửa thông tin, Hạng vé, form mua, giới hạn Vé/Đơn, Google Sheets → `event.edit`; mở bán, Ẩn, Hiện lại, Kết thúc, Hủy → `event.lifecycle`
+
+**Given** mô-đun mới `event-access` (AD-10)
+**When** chạy migration
+**Then** có bảng `event_members(organization_id, event_id, user_id, permissions text[], status, invited_via, invited_by, revoked_by, revoked_at)` với unique `(event_id, user_id)`, CHECK `permissions` khác rỗng và chỉ chứa quyền cấp Sự kiện, CHECK trạng thái thu hồi như `checkers` hiện nay (AD-30)
+**And** mọi dòng `checkers` được chép sang `event_members` với bộ `scanner`, `invited_via = link`, giữ `status`, `revoked_by`, `revoked_at`, `created_at`; bảng `checker_invites` chuyển quyền sở hữu sang `event-access`
+**And** mọi dòng `members` vai `admin` bị xóa; mã không còn ghi vai `admin` (Q2: chưa có dữ liệu production)
+**And** dependency-cruiser chấp nhận sơ đồ mới: `event-access → event`, `event-access → identity`, `checkin → event-access`; không có vòng (AD-10)
+
+**Given** một route `@RequirePermission` có `:eventId` (dưới `/v1/orgs/:orgId/events/:eventId/…` hoặc `/v1/checkin/events/:eventId/…`)
+**When** người gọi là Owner của BTC sở hữu Sự kiện
+**Then** qua, với `EventAccessContext.isOwner = true`
+**When** người gọi có dòng `event_members` `active` của đúng Sự kiện và có quyền route yêu cầu
+**Then** qua, với `permissions` là tập quyền của dòng đó
+**When** dòng `active` thiếu quyền route yêu cầu
+**Then** `403 FORBIDDEN_ROLE`
+**When** dòng là `revoked`
+**Then** `403 EVENT_ACCESS_REVOKED`
+**When** Sự kiện không tồn tại, không thuộc `:orgId`, `eventId` sai dạng, hoặc người gọi không có dòng nào
+**Then** `403 NOT_A_MEMBER`, cùng một câu, không lộ Sự kiện có thật (AD-26)
+
+**Given** một route chỉ có `:orgId` khai báo quyền cấp BTC
+**When** người gọi không phải Owner
+**Then** `403 NOT_A_MEMBER` nếu không có dòng `active` nào trong BTC, còn lại `403 FORBIDDEN_ROLE` (AD-26)
+
+**Given** một route chỉ có `:orgId` khai báo quyền cấp Sự kiện (danh sách Sự kiện, hàng Cần xử lý, thông báo trạng thái, SSE cấp BTC)
+**When** người gọi là Thành viên có quyền đó ở ít nhất một Sự kiện của BTC
+**Then** qua với `AccessContext.eventPermissions`; service lọc bằng `eventScope(ctx, permission)` nên chỉ trả dòng của các Sự kiện có quyền; dòng không gắn Sự kiện nào chỉ Owner thấy (AD-13)
+**And** `/v1/orgs/:orgId/review-items/:itemId` và mọi route cấp BTC khác trỏ tới đối tượng thuộc Sự kiện đọc đối tượng qua `eventScope`; đối tượng ngoài Sự kiện được giao trả mã "không tìm thấy" của route đó
+
+**Given** người không phải Owner có `checkin.scan` hoặc `checkin.lookup`
+**When** Sự kiện đã quá `effective_end_at` hoặc đã bị hủy
+**Then** `403 EVENT_ENDED` hoặc `403 CHECKIN_EVENT_CANCELLED` như hiện nay; quyền cấp Sự kiện khác không bị chặn theo thời gian (AD-14)
+
+**Given** CTV đã nhận link soát vé trước story này
+**When** họ mở Màn quét, quét hoặc tra tay
+**Then** mọi thứ chạy như trước trên `event_members`; nhận link soát vé mới ghi dòng `event_members` bộ `scanner`; thu hồi và khôi phục ở tab Check-in vẫn chạy (FR-26, NFR-2)
+
+**Given** web
+**When** Owner mở dashboard sau story này
+**Then** mọi mục và thao tác vẫn dùng được; trang Thành viên không còn form mời Admin và hiện `empty-state` "Mời người vào từng Sự kiện ở tab Thành viên của Sự kiện." (tab đó có ở Story 10.2); điều hướng đọc quyền từ contracts mới, không còn nhánh theo vai `admin`
+
+**And** `GET /v1/me/memberships` trả `{ organizations, events }`: BTC mà người gọi là Owner, và từng Sự kiện người gọi là thành viên `active` kèm BTC và tập quyền (AD-26)
+**And** bộ test cách ly thêm hai lượt chạy trong CI: Thành viên của Sự kiện A gọi mọi route có decorator quyền với Sự kiện B cùng BTC (phải `403`; route danh sách không chứa dòng của B), và gọi mọi route cấp BTC chỉ dành cho Owner (phải `403`) (AD-13, NFR-7)
+**And** mọi test và e2e cũ dùng vai Admin được chuyển sang Owner hoặc Thành viên Sự kiện có quyền tương ứng; không test nào bị bỏ mà không có test thay
+
+### Story 10.2: Owner mời và quản lý Thành viên Sự kiện
+
+As a Owner,
+I want mời một người vào đúng một Sự kiện bằng email và chọn họ được làm gì,
+So that tôi giao việc mà không giao cả BTC.
+
+**Acceptance Criteria:**
+
+**Given** tôi là Owner ở tab "Thành viên" của một Sự kiện
+**When** tôi nhập email, chọn bộ quyền "Quản lý Sự kiện", "Soát vé" hoặc "Tùy chọn" (tích từng quyền; Soát vé là một ô gồm cả quét và tra tay) rồi bấm "Mời"
+**Then** `POST /v1/orgs/:orgId/events/:eventId/invitations` (`members.manage`) tạo `event_invitations` với token ngẫu nhiên 128 bit (DB lưu hash), hạn 7 ngày; lời mời còn hiệu lực trước đó của cùng email ở Sự kiện này bị thu hồi; enqueue `event-access.send-invitation` bằng chính `tx` (FR-2, AD-12, AD-30)
+**And** email nêu tên Sự kiện, tên BTC và danh sách quyền bằng tiếng Việt; audit `event_member.invited` ghi email dạng đã che và danh sách quyền (AD-18)
+**And** tập quyền rỗng, quyền không thuộc nhóm cấp Sự kiện, hoặc chỉ một trong hai quyền `checkin.*` → `422`; mời chính email của Owner → `409`
+
+**Given** người được mời mở link trong email
+**When** chưa đăng nhập hoặc đã đăng nhập
+**Then** màn xem trước hiện tên Sự kiện, tên BTC và danh sách quyền sẽ nhận; link sai, hết hạn, đã dùng hoặc đã bị thu hồi hiện một thông báo chung, không lộ tên Sự kiện (AD-30)
+**When** họ đăng nhập bằng tài khoản có đúng email của lời mời và bấm "Nhận"
+**Then** `flows.acceptEventInvitation` ghi dòng `event_members` `active`, `invited_via = email`, trong một transaction dưới khóa `FOR SHARE` của Sự kiện; lời mời được đánh dấu đã nhận; audit `event_member.joined`; web đưa họ vào Sự kiện đó
+**When** tài khoản đang đăng nhập có email khác
+**Then** không ghi gì; hiện "Lời mời này gửi cho {email đã che}. Đăng nhập bằng email đó để nhận."
+**When** họ đã có dòng `active` ở Sự kiện (vd. đã nhận link soát vé)
+**Then** tập quyền thành hợp của tập cũ và tập trong lời mời; audit `event_member.permissions_changed`
+**When** họ có dòng `revoked` ở Sự kiện
+**Then** `403 EVENT_ACCESS_REVOKED`, không kích hoạt lại (AD-30)
+**When** họ là Owner của BTC
+**Then** trả thành công, không ghi dòng nào
+
+**Given** tab "Thành viên" của Sự kiện
+**When** Owner mở
+**Then** thấy danh sách thành viên (tên, email, các quyền, cách vào: email hay link, thời điểm nhận, trạng thái) và lời mời đang chờ (email, quyền, hạn) kèm "Thu hồi lời mời"; `GET` cần `members.manage`
+**And** người chỉ có bộ `scanner` cũng nằm trong danh sách này
+
+**Given** một thành viên `active`
+**When** Owner sửa quyền và lưu
+**Then** `PATCH …/members/:memberId` (`members.manage`) thay tập quyền; có hiệu lực ở request kế tiếp của người đó; audit `event_member.permissions_changed` ghi quyền trước và sau; gỡ `event.edit` của người cấp quyền Google Sheets thì kết nối chuyển `auth_revoked` như khi thu hồi
+**When** Owner bấm "Thu hồi" và xác nhận
+**Then** `flows.revokeEventMember` đặt dòng thành `revoked`, ghi `revoked_by`, `revoked_at`; nếu người đó là người cấp quyền Google Sheets của Sự kiện thì kết nối chuyển `auth_revoked` (mã `grantor_removed`) trong cùng transaction, thay cho `flows.removeMember` (AD-23, AD-30); request kế tiếp của người đó vào Sự kiện nhận `403 EVENT_ACCESS_REVOKED`; audit `event_member.revoked`
+**When** Owner bấm "Khôi phục"
+**Then** dòng về `active` với tập quyền trước khi thu hồi; audit `event_member.restored`
+
+**Given** người gọi không phải Owner
+**When** gọi bất kỳ endpoint nào của story này trừ xem trước và nhận lời mời
+**Then** `403`; không Thành viên Sự kiện nào mời, sửa quyền hay thu hồi được người có quyền ngoài Soát vé, kể cả sửa quyền của chính mình (FR-4, AD-26)
+
+**And** web của người vừa bị thu hồi hiện `Dialog` "Bạn không còn quyền ở Sự kiện {tên}." rồi về danh sách Sự kiện còn lại, hoặc trang chủ nếu không còn Sự kiện nào
+**And** các endpoint không nhận `Idempotency-Key`; gửi lại lệnh thu hồi hay khôi phục khi đã ở trạng thái đích trả `204`, không ghi gì
+**And** mọi endpoint mới qua bộ test cách ly của Story 10.1 (AD-13)
+
+### Story 10.3: Soát vé trên mô hình mới
+
+As a Thành viên Sự kiện có quyền Quản lý CTV,
+I want tạo link soát vé và thu hồi người soát vé của Sự kiện tôi phụ trách,
+So that tôi tự lo đội soát vé mà không cần Owner có mặt.
+
+**Acceptance Criteria:**
+
+**Given** tôi là Owner, hoặc Thành viên có `checkers.manage` ở Sự kiện
+**When** tôi mở tab Check-in
+**Then** tôi tạo, sao chép và tạo lại link soát vé như Story 5.1; danh sách bên dưới chỉ gồm thành viên có tập quyền nằm trong `scanner`, mỗi người có "Thu hồi" hoặc "Khôi phục" (FR-26, UX-DR39)
+
+**Given** tôi là Thành viên có `checkers.manage` nhưng không phải Owner
+**When** tôi thu hồi hoặc khôi phục một người chỉ có bộ `scanner`
+**Then** thành công; audit ghi tôi là người thực hiện
+**When** tôi gọi thu hồi, khôi phục hay sửa quyền với `memberId` của người có quyền ngoài `scanner`
+**Then** `404`, cùng câu với `memberId` không tồn tại; người đó không hiện trong danh sách của tôi (AD-26)
+
+**Given** một người mở link soát vé
+**When** họ chưa là thành viên và bấm "Nhận soát vé"
+**Then** ghi dòng `event_members` bộ `scanner`, `invited_via = link`; vào thẳng Màn quét (như Story 5.2)
+**When** họ đã có dòng `active` với quyền khác (vd. `orders.view`)
+**Then** tập quyền không đổi; nếu chưa có quyền Soát vé thì hiện "Bạn đã là thành viên của Sự kiện này. Nhờ Owner cấp thêm quyền Soát vé."
+**When** họ có dòng `revoked`
+**Then** `403 EVENT_ACCESS_REVOKED`, không kích hoạt lại
+
+**Given** Thành viên có quyền Soát vé cùng với quyền khác
+**When** Sự kiện kết thúc hoặc bị hủy
+**Then** Màn quét và tra tay báo hết quyền như CTV; các tab khác của Sự kiện họ có quyền vẫn mở được (AD-14)
+
+**Given** kết quả quét "đã check-in"
+**When** hiện người quét lần trước
+**Then** nhãn vai là `owner`, hoặc `member` cho mọi Thành viên Sự kiện ("Thành viên khác" khi không có tên); giá trị `admin` và `checker` của `ScanCheckerRole` bị bỏ
+
+**And** `checkin` không còn đọc hay ghi `checkers` và `checker_invites`; mọi truy cập đi qua service công khai của `event-access`
+**And** mã lỗi `CHECKER_REVOKED` bị bỏ khỏi contracts, web xử lý `EVENT_ACCESS_REVOKED` ở Màn quét và trang lời mời
+**And** p95 của route quét không tăng so với trước epic, đo bằng `tickee.checkin.scan.duration` trên bộ test tải sẵn có (NFR-2)
+
+### Story 10.4: Dashboard cho người được mời
+
+As a Thành viên Sự kiện,
+I want vào thẳng Sự kiện tôi được giao và chỉ thấy những gì tôi được làm,
+So that tôi không lạc vào mục không phải của mình.
+
+**Acceptance Criteria:**
+
+**Given** tôi không là Owner của BTC nào và là thành viên của một hoặc nhiều Sự kiện
+**When** tôi đăng nhập
+**Then** tôi tới danh sách Sự kiện được giao, nhóm theo tên BTC; chỉ có một Sự kiện thì vào thẳng Sự kiện đó; chỉ có bộ `scanner` ở Sự kiện đó thì vào thẳng Màn quét
+
+**Given** tôi vừa là Owner của BTC X vừa là thành viên Sự kiện của BTC Y
+**When** tôi mở BTC switcher
+**Then** thấy BTC X như hiện nay và một nhóm "Sự kiện được giao" chứa các Sự kiện của BTC Y; chọn một Sự kiện thì vào Sự kiện đó, không vào dashboard của BTC Y (UX-DR34)
+
+**Given** tôi đang ở một Sự kiện với tư cách thành viên
+**When** xem điều hướng của Sự kiện
+**Then** mỗi tab chỉ hiện khi tôi có quyền của tab: Tổng quan và Đơn (`orders.view`), Hạng vé và Form mua (`event.edit`), Check-in (`orders.view` hoặc `checkers.manage`), Cài đặt (`event.edit` hoặc `event.lifecycle`), Thành viên (chỉ Owner), Quét vé (`checkin.scan`)
+**And** trong tab Cài đặt, nhóm Ẩn/Hiện lại/Kết thúc/Hủy chỉ hiện khi có `event.lifecycle`; nhóm Google Sheets chỉ hiện khi có `event.edit`; phần tài khoản nhận tiền của Sự kiện chỉ Owner thấy
+**And** nút "Mở bán" ở wizard và trang Sự kiện chỉ hiện khi có `event.lifecycle`; người chỉ có `event.edit` thấy "Nhờ Owner hoặc người có quyền mở bán."
+
+**Given** tôi không phải Owner
+**When** xem điều hướng cấp BTC
+**Then** không có Tổng quan BTC, Đơn hàng, Thành viên, Tài khoản nhận tiền, Cài đặt BTC, nút "Tạo Sự kiện"; "Cần xử lý" chỉ hiện khi tôi có `review_queue.handle` ở ít nhất một Sự kiện và chỉ liệt kê việc của các Sự kiện đó, badge đếm theo cùng phạm vi
+
+**Given** tôi mở thẳng URL của một tab tôi không có quyền
+**When** trang tải
+**Then** thấy `empty-state` "Bạn chưa được cấp quyền cho mục này. Liên hệ Owner của Sự kiện." kèm nút về tab đầu tiên tôi có quyền; URL của mục cấp BTC giữ câu "Chỉ Owner xem được mục này."
+**When** tôi mở URL của một Sự kiện tôi không được giao
+**Then** thấy trang "Không tìm thấy Sự kiện", giống hệt Sự kiện không tồn tại
+
+**Given** quyền của tôi bị sửa hoặc thu hồi giữa phiên
+**When** thao tác kế tiếp nhận `403 FORBIDDEN_ROLE` hoặc `403 EVENT_ACCESS_REVOKED`
+**Then** web tải lại `GET /v1/me/memberships`; điều hướng cập nhật theo quyền mới; nếu bị thu hồi thì hiện `Dialog` của Story 10.2
+
+**And** hiện/ẩn mọi mục suy ra từ quyền trong contracts và `GET /v1/me/memberships`, không viết tay danh sách theo vai; API vẫn là nơi chặn thật
+**And** SSE: `event_orders_changed` cần `orders.view`; `event_checkins_changed` cần `orders.view` hoặc `checkin.scan`; `org_review_items_changed` chỉ đẩy cho thành viên sự kiện của Sự kiện họ có `review_queue.handle` (AD-17)
+**And** có e2e cho ba hồ sơ: chỉ `scanner`; `orders.view` + `review_queue.handle`; `manager`. Mỗi hồ sơ kiểm tab thấy được, tab bị ẩn và URL trực tiếp
+
+### Story 10.5: Chuyển quyền Owner, thông báo và dọn mô hình cũ
+
+As a Owner,
+I want chuyển quyền Owner được dù không còn Admin, và thông báo về một Sự kiện đến đúng người lo Sự kiện đó,
+So that BTC luôn có người chịu trách nhiệm và không ai nhận tin của Sự kiện không phải của mình.
+
+**Acceptance Criteria:**
+
+**Given** tôi là Owner ở Cài đặt BTC
+**When** tôi nhập email người nhận, xác nhận lại (như Story 2.13) và gõ tên BTC
+**Then** `organizer` ghi `ownership_transfers` (token 128 bit, DB lưu hash, hạn 7 ngày), thu hồi lời mời chuyển quyền còn hiệu lực trước đó, enqueue `organizer.send-ownership-transfer-invitation`; audit ghi lại (FR-2, AD-26)
+**And** tôi thấy lời mời đang chờ và hủy được; trong lúc chờ tôi vẫn là Owner
+
+**Given** người nhận mở link
+**When** họ đăng nhập bằng tài khoản có đúng email và bấm "Nhận quyền Owner" sau khi đọc hậu quả ("Bạn sẽ quản lý tài khoản nhận tiền, Token và mọi Sự kiện của {BTC}.")
+**Then** `flows.acceptOwnershipTransfer`, trong một transaction dưới khóa BTC và sau khi kiểm lại lời mời còn hiệu lực: xóa dòng Owner cũ, ghi dòng Owner mới, xóa mọi dòng `event_members` của Owner mới trong BTC này; unique index "mỗi BTC đúng một Owner" vẫn đúng sau commit; audit ghi lại
+**And** Owner cũ không còn quyền gì ở BTC; request kế tiếp của họ nhận `NOT_A_MEMBER`
+**And** email báo cho cả hai người
+**When** email không khớp, link hết hạn, đã dùng hoặc đã hủy
+**Then** không đổi gì; thông báo rõ từng trường hợp
+
+**Given** `NOTIFICATION_CATALOG` trong contracts
+**When** khai báo người nhận của một loại thông báo
+**Then** mỗi loại khai báo một quyền thay cho `recipients: Role[]`; thông báo về một Sự kiện (mất quyền Google Sheets, "Kết thúc" sớm, việc Cần xử lý) gửi Owner và Thành viên `active` của đúng Sự kiện đó có quyền ấy, đọc qua read model của `event-access`; thông báo cấp BTC (Token, tài khoản nhận tiền, đổi key) chỉ gửi Owner (FR-4)
+**And** banner trạng thái (`notices`) lọc theo cùng luật: Thành viên Sự kiện không thấy banner cấp BTC hay banner của Sự kiện khác
+
+**Given** tôi là Thành viên Sự kiện
+**When** tôi bấm "Rời Sự kiện" ở menu tài khoản và xác nhận
+**Then** `flows.revokeEventMember` đặt dòng của tôi thành `revoked` với `revoked_by` là chính tôi, kèm luật Google Sheets của Story 10.2; audit `event_member.left`; tôi không tự vào lại được bằng lời mời hay link cũ; Owner khôi phục được (FR-2)
+
+**Given** mọi story trước của epic đã lên
+**When** chạy migration của story này
+**Then** bảng `checkers` bị xóa; CHECK `members.role` chỉ còn `owner`; cột và mã liên quan `flows.removeMember`, lời mời Admin (`org-invitations`, queue `organizer.send-admin-invitation`) bị gỡ; trang Thành viên cấp BTC thành bảng chỉ đọc "ai đang ở Sự kiện nào" (`members.manage`)
+**And** không còn chuỗi `admin` chỉ vai BTC trong contracts, API và web (route và cờ của Quản trị Tingee không tính); có kiểm tự động trong CI
+
+**And** Story 2.14 cũ ("chuyển cho một Admin") bị thay hoàn toàn bởi story này
