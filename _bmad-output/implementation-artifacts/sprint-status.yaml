@@ -139,13 +139,15 @@ development_status:
   epic-10-retrospective: done
 
   # 09/12/2026: thêm theo sprint-change-proposal-2026-12-09-tai-khoan-thanh-vien-do-btc-tao.md (Mason duyệt).
-  # Thứ tự làm: 11.1 -> 11.2 -> 11.3 -> 11.4 (11.3 làm song song được với 11.2 sau 11.1).
-  # Chờ PM viết AC trong planning-artifacts/epics.md (bmad-create-epics-and-stories).
+  # Thứ tự làm: 11.1 -> 11.2 -> 11.3; 11.4 song song với 11.2, 11.3 sau 11.1; 11.5 cuối.
+  # AC đã viết trong planning-artifacts/epics.md (09/12/2026). PM tách story 11.2 của đề xuất thành 11.2 + 11.3.
+  # Migration phiên bản 2 ở 11.5 chờ Mason xác nhận M11.
   epic-11: backlog
   11-1-nền-tài-khoản-thành-viên: backlog
   11-2-owner-quản-lý-tài-khoản-thành-viên: backlog
-  11-3-hết-quyền-theo-sự-kiện: backlog
-  11-4-dọn-mô-hình-lời-mời: backlog
+  11-3-gán-tài-khoản-thành-viên-vào-sự-kiện: backlog
+  11-4-hết-quyền-theo-sự-kiện: backlog
+  11-5-dọn-mô-hình-lời-mời: backlog
   epic-11-retrospective: optional
 action_items:
   - epic: 4

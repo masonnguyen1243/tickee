@@ -2,7 +2,7 @@
 title: Tickee
 status: final
 created: 2026-10-27
-updated: 2026-11-09
+updated: 2026-12-09
 sources:
   - ../../prds/prd-tickee-2026-10-27/prd.md
   - ../../prds/prd-tickee-2026-10-27/addendum.md
@@ -534,7 +534,7 @@ Logic: thẻ mềm, control gọn hơn một bậc — mềm mại hợp ngườ
 
 ## Components
 
-shadcn dùng nguyên trạng: `Dialog`, `Sheet`, `DropdownMenu`, `Tabs`, `Table`, `Input`, `Textarea`, `Select`, `RadioGroup`, `Checkbox`, `Switch`, `Sonner` (toast), `Skeleton`, `Tooltip`, `Avatar`, `Separator`. Các component dưới đây là lớp thương hiệu hoặc riêng Tickee, nhóm theo bề mặt (cùng tên nhóm với EXPERIENCE › Component Patterns). Component không có key frontmatter (`value-tile`, `google-signin-button`, `tickee-referral-line`, `needs-action-card`, `recent-orders-block`, CTA cuối landing) chỉ dùng token chung đã nêu tại chỗ.
+shadcn dùng nguyên trạng: `Dialog`, `AlertDialog`, `Combobox`, `Sheet`, `DropdownMenu`, `Tabs`, `Table`, `Input`, `Textarea`, `Select`, `RadioGroup`, `Checkbox`, `Switch`, `Sonner` (toast), `Skeleton`, `Tooltip`, `Avatar`, `Separator`. Các component dưới đây là lớp thương hiệu hoặc riêng Tickee, nhóm theo bề mặt (cùng tên nhóm với EXPERIENCE › Component Patterns). Component không có key frontmatter (`value-tile`, `google-signin-button`, `tickee-referral-line`, `needs-action-card`, `recent-orders-block`, CTA cuối landing) chỉ dùng token chung đã nêu tại chỗ.
 
 ### Dùng chung
 
@@ -679,7 +679,7 @@ Minh họa: [Màn quét — chờ, mất kết nối, Tra tay](mockups/key-check
 
 #### dashboard-sidebar
 
-Nền `{colors.stage}`, rộng `{spacing.sidebar-width}`. Đầu sidebar: **BTC switcher** (avatar + tên BTC + chevron, mở `DropdownMenu`). Nhóm mục cấp BTC: Sự kiện · Cần xử lý (badge số) · Token · Thành viên · Tài khoản nhận tiền · Cài đặt (các mục chỉ dành cho Owner bị ẩn với Admin). Mục thường `{colors.stage-muted}`, hover nền `{colors.stage-line}`, mục đang chọn chữ `{colors.stage-foreground}` weight 700 + thanh coral 3px bên trái + icon `{colors.brand}`. Vùng nội dung bên phải dùng `page`/`card` sáng–tối theo theme đang dùng (mặc định theo hệ thống; đổi 02/11/2026). Tabs cấp Sự kiện (Tổng quan · Đơn · Hạng vé · Form mua · Check-in · Cài đặt) dùng shadcn `Tabs` nguyên trạng; tab đang chọn gạch chân `{colors.text}` 2px (không coral trên nền sáng).
+Nền `{colors.stage}`, rộng `{spacing.sidebar-width}`. Đầu sidebar: **BTC switcher** với Tài khoản Tickee (avatar + tên BTC + chevron, mở `DropdownMenu`); với Tài khoản Thành viên: tên BTC (không chevron) + bộ chọn "Sự kiện được giao" (cùng kiểu `DropdownMenu`). Nhóm mục cấp BTC: Sự kiện · Cần xử lý (badge số) · Token · Thành viên · Tài khoản nhận tiền · Cài đặt (các mục chỉ dành cho Owner bị ẩn với Tài khoản Thành viên). Mục thường `{colors.stage-muted}`, hover nền `{colors.stage-line}`, mục đang chọn chữ `{colors.stage-foreground}` weight 700 + thanh coral 3px bên trái + icon `{colors.brand}`. Vùng nội dung bên phải dùng `page`/`card` sáng–tối theo theme đang dùng (mặc định theo hệ thống; đổi 02/11/2026). Tabs cấp Sự kiện (Tổng quan · Đơn · Hạng vé · Form mua · Check-in · Thành viên · Cài đặt) dùng shadcn `Tabs` nguyên trạng; tab đang chọn gạch chân `{colors.text}` 2px (không coral trên nền sáng).
 
 #### bottom-tab-bar
 
