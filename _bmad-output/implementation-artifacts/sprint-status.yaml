@@ -29,7 +29,7 @@
 # - Build (bmad-build) reviews inside its own run, then _bmad/custom/bmad-build.toml sets the story 'done' on the story branch (same PR)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 10-28-2026 14:52
-last_updated: 12-08-2026 20:56
+last_updated: 12-09-2026 11:30
 project: tickee
 project_key: NOKEY
 tracking_system: file-system
@@ -137,6 +137,16 @@ development_status:
   10-4-dashboard-cho-người-được-mời: done
   10-5-chuyển-quyền-owner-thông-báo-và-dọn-mô-hình-cũ: done
   epic-10-retrospective: done
+
+  # 09/12/2026: thêm theo sprint-change-proposal-2026-12-09-tai-khoan-thanh-vien-do-btc-tao.md (Mason duyệt).
+  # Thứ tự làm: 11.1 -> 11.2 -> 11.3 -> 11.4 (11.3 làm song song được với 11.2 sau 11.1).
+  # Chờ PM viết AC trong planning-artifacts/epics.md (bmad-create-epics-and-stories).
+  epic-11: backlog
+  11-1-nền-tài-khoản-thành-viên: backlog
+  11-2-owner-quản-lý-tài-khoản-thành-viên: backlog
+  11-3-hết-quyền-theo-sự-kiện: backlog
+  11-4-dọn-mô-hình-lời-mời: backlog
+  epic-11-retrospective: optional
 action_items:
   - epic: 4
     action: "Chốt với Tingee: API tra trạng thái theo orderId (Story 4.1); API đọc
@@ -593,7 +603,8 @@ action_items:
     note: "Phần \"removeMember thu hồi dòng checkers trong BTC\" đã làm ở Story 6.6
       (28/11/2026, _bmad-output/implementation-artifacts/spec-6-6-mat-quyen-google-sheets-va-ket-noi-lai.md,
       Quyết định 1): xóa Admin thu hồi mọi dòng checkers active của người đó trong
-      BTC, cùng transaction. Các phần khác của E5-1 vẫn mở"
+      BTC, cùng transaction. Các phần khác của E5-1 vẫn mở. 09/12/2026: vế xoay link
+      mời khi thu hồi hết đối tượng (Epic 11 bỏ link soát vé chung)"
   - id: "epic-5-retro-e5-2-realtime-o-cong"
     epic: 5
     action: "E5-2 (trước Sự kiện thật đầu tiên dùng check-in; hạn mới của E3-4, Mason
@@ -791,7 +802,8 @@ action_items:
     status: open
     ref: "_bmad-output/implementation-artifacts/spec-10-2-owner-moi-va-quan-ly-thanh-vien-su-kien.md"
     note: "Hoãn từ Story 10.2, Mason không chọn làm ở 10.5-c (08/12/2026). Hiện họ
-      nhận 409 EMAIL_MISMATCH."
+      nhận 409 EMAIL_MISMATCH. 09/12/2026: vế vào Sự kiện hết đối tượng (Epic 11 bỏ
+      lời mời qua email); còn vế nhận quyền Owner."
   - id: "epic-10-retro-a1-thu-hoi-ctv-cung-duong-revoke"
     epic: 10
     action: "Route thu hồi/khôi phục CTV đi cùng đường với revokeEventMember: thu
@@ -816,6 +828,7 @@ action_items:
     owner: "Mason quyết R9, Dev làm"
     status: open
     ref: "_bmad-output/implementation-artifacts/epic-10-retro-2026-12-08.md"
+    note: "09/12/2026: R8, R9 hết đối tượng (Epic 11 bỏ lời mời Sự kiện); còn R4, R11."
   - id: "epic-10-retro-a4-dieu-kien-deploy"
     epic: 10
     action: "Ghi điều kiện deploy Epic 10 vào runbook: migration 0056-0059 và mã 10.5-c
@@ -824,6 +837,8 @@ action_items:
     owner: "Mason"
     status: open
     ref: "_bmad-output/implementation-artifacts/epic-10-retro-2026-12-08.md"
+    note: "09/12/2026: viết lại theo migration của Story 11.4 (bỏ event_invitations,
+      checker_invites)."
   - id: "epic-10-retro-a5-dong-bo-dac-ta"
     epic: 10
     action: "Đồng bộ đặc tả với thực tế: Mason quyết S1, S3, S5, S6 (giữ mã hay sửa
@@ -841,6 +856,8 @@ action_items:
     owner: "Dev (bmad-build)"
     status: open
     ref: "_bmad-output/implementation-artifacts/epic-10-retro-2026-12-08.md"
+    note: "09/12/2026: hai vế khuôn chung lời mời và cache token trang lời mời hết
+      đối tượng (Epic 11 xóa)."
   - id: "epic-10-retro-a7-liet-ke-duong-ghi"
     epic: 10
     action: "Quy trình: spec của story chạm một bảng đã có đường ghi khác phải liệt
