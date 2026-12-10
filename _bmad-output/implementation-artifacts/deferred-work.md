@@ -1826,6 +1826,7 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   summary: Chưa rõ: lệnh xóa Tài khoản Thành viên khóa `users FOR UPDATE` rồi mới khóa từng Sự kiện (`events FOR UPDATE`), còn `events` chưa có trong thứ tự khóa toàn cục (`organizations` → `member_username_prefixes` → `users` → `event_members`). Lệnh gán của 11.3 nếu khóa Sự kiện trước rồi `users` của tài khoản thì có thể deadlock với lệnh xóa. Nếu đúng: medium. 11.3 chốt thứ tự (đề xuất `users` trước `events`, ghi vào spine AD-30).
   evidence: `apps/api/src/flows/member-accounts.flow.ts` (`deleteMemberAccountById`). Để chốt: liệt kê thứ tự khóa của lệnh gán 11.3 và mọi flow khóa Sự kiện rồi đọc `users`. Lớp blind-hunter và edge-case-hunter của review 11.2.
   story: 11.3
+  - Đã xử lý (10/12/2026, 11.3): mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-11-3-gan-tai-khoan-thanh-vien-vao-su-kien.md`. Thứ tự toàn cục `organizations` → `member_username_prefixes` → `users` → `events` → `event_members`: mọi lệnh gán, sửa quyền, thu hồi, khôi phục khóa `users FOR SHARE` trước `events FOR UPDATE`. Bằng chứng: `apps/api/src/flows/event-members.flow.ts` (`onMember`, `assignEventMember`), `apps/api/src/flows/checkers.flow.ts`; test đồng thời ở `apps/api/test/event-access/event-member-assignment.test.ts` (describe "đồng thời"). Spine AD-30 còn phải thêm `events` vào thứ tự khóa.
 - source_spec: `_bmad-output/implementation-artifacts/spec-11-2-owner-quan-ly-tai-khoan-thanh-vien.md`
   summary: `listMemberAccounts` truyền `cancelledAt: null` cho `effectivePermissions` vì `ticketEventsByIds` không trả `cancelledAt`; khi 11.4 áp `accessEndsAt` và ân hạn, Sự kiện đã hủy vẫn hiện như đang gán ở trang Thành viên. Giá của việc hoãn: không có tác hại tới khi 11.4 dùng cửa sổ.
   evidence: `apps/api/src/flows/member-accounts.flow.ts` (`listMemberAccounts`); `event-access-resolver.impl.ts` truyền `cancelledAt` thật. Lớp verification-gap của review 11.2.
@@ -1834,3 +1835,19 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   summary: Route `GET /v1/orgs/:orgId/event-members` và `fetchOrganizationEventMembers` (bảng "Thành viên theo Sự kiện" của 10.5-c) không còn nơi gọi sau khi 11.2 thay trang Thành viên; gỡ cùng dọn mô hình lời mời. Giá của việc hoãn: một route chỉ Owner đọc được còn sống.
   evidence: `apps/api/src/flows/organization-members.controller.ts:17`, `apps/web/lib/organizer/api.ts`. Spec 11.2 › Never; lớp edge-case-hunter của review 11.2.
   story: 11.5
+- source_spec: `_bmad-output/implementation-artifacts/spec-11-3-gan-tai-khoan-thanh-vien-vao-su-kien.md`
+  story: 11.4
+  summary: Tab Check-in vẫn bật "Gán soát vé" khi Sự kiện đã kết thúc hoặc đã hủy; mọi lần bấm nhận `409`. Làm cùng phần ẩn picker sau mốc kết thúc ("Sự kiện đã kết thúc — không gán thêm người soát vé.") của 11.4. Giá của việc hoãn: tới 11.4, người dùng bấm rồi mới thấy lỗi.
+  evidence: `apps/web/app/(dashboard)/btc/[orgId]/su-kien/[eventId]/checker-assign.tsx` không nhận trạng thái Sự kiện. Lớp edge-case-hunter của review 11.3.
+- source_spec: `_bmad-output/implementation-artifacts/spec-11-3-gan-tai-khoan-thanh-vien-vao-su-kien.md`
+  story: epic-11-retro
+  summary: Spine AD-30 chưa thêm `events` vào thứ tự khóa toàn cục (`organizations` → `member_username_prefixes` → `users` → `events` → `event_members`) mà 11.3 đã áp trong code. Giá của việc hoãn: spine lệch code tới lần đối chiếu sau retro.
+  evidence: `_bmad-output/planning-artifacts/architecture/architecture-tickee-2026-10-28/ARCHITECTURE-SPINE.md` AD-30; Design Notes của spec 11.3. Lớp blind-hunter của review 11.3.
+- source_spec: `_bmad-output/implementation-artifacts/spec-11-3-gan-tai-khoan-thanh-vien-vao-su-kien.md`
+  story: 11.4
+  summary: 7 test của `packages/contracts` đỏ sẵn trước Story 11.3 (`event-access-view.test.ts` ×3, `google-sheets.test.ts`, `identity.test.ts` ×2, `organizer.test.ts`); `## Verification` của các spec Epic 11 không chạy gói này. Sửa ở 11.4, story kế tiếp đụng quyền Sự kiện, và thêm `pnpm --filter @tickee/contracts test` vào Verification. Giá của việc hoãn: thay đổi contracts không có lưới test.
+  evidence: `pnpm --filter @tickee/contracts test` ngày 10/12/2026: 7 failed; subagent implement 11.3 kiểm bằng `git stash` thấy đỏ ở baseline `9589348`.
+- source_spec: `_bmad-output/implementation-artifacts/spec-11-3-gan-tai-khoan-thanh-vien-vao-su-kien.md`
+  story: E2-8
+  summary: Test đỏ rồi xanh ở lượt làm Story 11.3 (10/12/2026), ở file story không sửa: Playwright `e2e/public-event-revalidate.spec.ts:15` (`android-chromium`, lần thứ hai sau 11.1) và api `dead-letter`, `link-latency-alert`, `ipn-dev-checkout`, `payout-targets`, `account-reset-password-cli` khi hai lượt api chạy chồng nhau. Giá của việc hoãn: lượt kiểm sau có thể đỏ giả.
+  evidence: Báo cáo subagent implement 11.3 (chạy riêng xanh); lượt kiểm đầy đủ của step-04 xanh hết (api 2738/2738, e2e 1934/1934).

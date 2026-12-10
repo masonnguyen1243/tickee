@@ -26,7 +26,8 @@ type ReauthStepProps = {
 /**
  * Bước xác nhận lại trong cùng `Dialog` của thao tác nhóm Tài khoản Thành viên (Story 11.2, EXPERIENCE.md hàng
  * `REAUTH_REQUIRED`): ô "Mật khẩu của bạn", "Xác nhận" và "Quay lại"; tiêu đề nhận focus. Xin grant nhóm
- * (`member_accounts`) nên thao tác nhóm kế tiếp trong 5 phút không hỏi lại.
+ * (`member_accounts`) nên thao tác nhóm kế tiếp trong 5 phút không hỏi lại. Dùng chung ở trang Thành viên cấp BTC (tạo,
+ * đặt lại mật khẩu) và tab Thành viên của Sự kiện (gán, "Sửa quyền" ngoài Soát vé, Story 11.3).
  */
 export function ReauthStep({ onConfirmed, onBack, pending }: ReauthStepProps) {
   const ids = useId();

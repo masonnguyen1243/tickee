@@ -1,5 +1,5 @@
 import { AccountKind, ErrorCode } from '@tickee/contracts';
-import { and, eq, inArray, isNull, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, type SQL } from 'drizzle-orm';
 import type { DbExecutor, Tx } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
 import { users } from './schema.js';
@@ -33,8 +33,8 @@ export interface LockedMemberAccount {
 
 /**
  * Khóa dòng `users` của Tài khoản Thành viên `userId` thuộc BTC `organizationId` trong `tx` của bên gọi (AD-30): `share`
- * khi gán, khôi phục, sửa quyền; `update` khi khóa, xóa, đặt lại mật khẩu. Thứ tự khóa toàn cục: `organizations` →
- * `member_username_prefixes` → `users` → `event_members`. Id sai dạng, lạ, của BTC khác, không phải `member_account` hay
+ * khi gán, khôi phục, sửa quyền, thu hồi; `update` khi khóa, xóa, đặt lại mật khẩu. Thứ tự khóa toàn cục: `organizations`
+ * → `member_username_prefixes` → `users` → `events` → `event_members` (Story 11.3). Id sai dạng, lạ, của BTC khác, không phải `member_account` hay
  * đã xóa → `404 MEMBER_ACCOUNT_NOT_FOUND`.
  */
 export async function lockMemberAccount(
@@ -63,6 +63,95 @@ export async function lockMemberAccount(
     displayName: row.displayName ?? '',
     disabled: row.disabledAt !== null,
   };
+}
+
+/**
+ * Như `lockMemberAccount` nhưng tra theo tên đăng nhập (đã chuẩn hóa: chữ thường, không khoảng trắng hai đầu) trong
+ * `memberAccountScope` (Story 11.3: gán bằng tên đăng nhập). Tên lạ, của BTC khác, của `owner_account` hay đã xóa → `404
+ * MEMBER_ACCOUNT_NOT_FOUND`, cùng một câu với tra theo id.
+ */
+export async function lockMemberAccountByUsername(
+  tx: Tx,
+  username: string,
+  organizationId: string,
+  mode: 'share' | 'update',
+): Promise<LockedMemberAccount> {
+  const [row] = await tx
+    .select({ id: users.id })
+    .from(users)
+    .where(and(memberAccountScope({ organizationId }), eq(users.username, username.trim().toLowerCase())));
+  if (!row) throw memberAccountNotFound();
+  // Khóa theo id: cùng luật (đã xóa → 404) và cùng một chỗ khóa với mọi lệnh khác.
+  return lockMemberAccount(tx, row.id, organizationId, mode);
+}
+
+/** Một Tài khoản Thành viên chưa xóa của BTC cho ô chọn gán vào Sự kiện (Story 11.3). */
+export interface AssignableMemberAccount {
+  id: string;
+  username: string;
+  displayName: string;
+  disabled: boolean;
+}
+
+/** Mọi Tài khoản Thành viên chưa xóa của BTC `organizationId`, tạo trước đứng trước (kể cả đang khóa). */
+export async function memberAccountsForAssignment(
+  db: DbExecutor,
+  organizationId: string,
+): Promise<AssignableMemberAccount[]> {
+  const rows = await db
+    .select({ id: users.id, username: users.username, displayName: users.displayName, disabledAt: users.disabledAt })
+    .from(users)
+    .where(and(memberAccountScope({ organizationId }), isNull(users.deletedAt)))
+    .orderBy(asc(users.createdAt), asc(users.id));
+  return rows.map((row) => ({
+    id: row.id,
+    username: row.username ?? '',
+    displayName: row.displayName ?? '',
+    disabled: row.disabledAt !== null,
+  }));
+}
+
+/** Tên đăng nhập, tên hiển thị và trạng thái của một Tài khoản Thành viên chủ dòng `event_members` (Story 11.3). */
+export interface MemberAccountProfile {
+  username: string;
+  displayName: string;
+  disabled: boolean;
+  deleted: boolean;
+}
+
+/**
+ * Hồ sơ của các Tài khoản Thành viên `userIds` thuộc BTC `organizationId` (kể cả đã khóa, đã xóa), cho danh sách thành
+ * viên của tab Thành viên và tab Check-in. Id của Tài khoản Tickee, của BTC khác hay lạ không có trong kết quả. Rỗng → không
+ * chạm DB.
+ */
+export async function memberAccountProfilesOf(
+  db: DbExecutor,
+  organizationId: string,
+  userIds: readonly string[],
+): Promise<Map<string, MemberAccountProfile>> {
+  const ids = [...new Set(userIds)];
+  if (ids.length === 0) return new Map();
+  const rows = await db
+    .select({
+      id: users.id,
+      username: users.username,
+      displayName: users.displayName,
+      disabledAt: users.disabledAt,
+      deletedAt: users.deletedAt,
+    })
+    .from(users)
+    .where(and(memberAccountScope({ organizationId }), inArray(users.id, ids)));
+  return new Map(
+    rows.map((row) => [
+      row.id,
+      {
+        username: row.username ?? '',
+        displayName: row.displayName ?? '',
+        disabled: row.disabledAt !== null,
+        deleted: row.deletedAt !== null,
+      },
+    ]),
+  );
 }
 
 /** Trạng thái tài khoản mà quyền ở Sự kiện phụ thuộc vào (read model cho `event-access.effectivePermissions`). */

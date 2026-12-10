@@ -5,10 +5,10 @@ import {
   normalizeEventPermissions,
   type EventPermission,
 } from '@tickee/contracts';
-import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { orgScope, type AccessContext, type EventMemberStatus } from '../../platform/access/index.js';
 import { audit, type AuditAction } from '../../platform/audit/index.js';
-import type { Database, DbExecutor, Tx } from '../../platform/db/index.js';
+import type { DbExecutor, Tx } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
 import { realtime } from '../../platform/realtime/index.js';
 import { eventCancelled, lockEventForCheckerInvite, type LockedCheckinEventRef } from '../event/index.js';
@@ -23,7 +23,8 @@ import { checkerInvites, eventMembers } from './schema.js';
  * Owner. File này giữ phần đọc và ghi mà cổng quyền (`EventAccessResolver`), luồng nhận link soát vé
  * (`flows.acceptCheckerInvite`, `flows.previewCheckerInvite`, Story 5.2), danh sách người Soát vé và "Thu hồi"/"Khôi phục"
  * ở tab Check-in (Story 5.6), `GET /v1/me/memberships`, `integration` (người cấp Google Sheets) và tab Thành viên của
- * Owner (Story 10.2: nhận lời mời email, danh sách, sửa quyền, thu hồi, khôi phục; `flows/event-members.flow.ts`) cần. Token chỉ vào đây
+ * Owner (Story 10.2: nhận lời mời email, danh sách, sửa quyền, thu hồi, khôi phục; Story 11.3: gán Tài khoản Thành viên;
+ * `flows/event-members.flow.ts`, `flows/checkers.flow.ts`) cần. Token chỉ vào đây
  * và chỉ được băm: không trả ra, không log. Đọc theo BTC qua `orgScope`, trừ hai ngoại lệ có chủ ý: `checkerInviteByToken`
  * tìm link theo hash token trên mọi BTC (người mở link chưa thuộc BTC nào; token 128 bit là khóa tra), và
  * `activeMembershipsOfUser` đọc mọi Sự kiện của chính người gọi.
@@ -299,7 +300,7 @@ export async function joinAsScanner(
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** `checkerId` sai dạng, lạ, của Sự kiện khác, hoặc của người có quyền ngoài Soát vé: một mã, một câu. */
-const checkerNotFound = () => new AppError(ErrorCode.NOT_FOUND, 'CTV này không còn trong Sự kiện.');
+export const checkerNotFound = () => new AppError(ErrorCode.NOT_FOUND, 'CTV này không còn trong Sự kiện.');
 
 /** Một người Soát vé cho danh sách CTV của tab Check-in (tên, email đọc ở `flows` qua `identity`). */
 export interface ScannerRow {
@@ -351,87 +352,85 @@ function assertScannerRestorable(event: LockedCheckinEventRef): void {
   }
 }
 
-/** Thu hồi lời mời email đang chờ của tài khoản `userId` ở Sự kiện `eventId`, trong `tx` của lệnh thu hồi CTV. */
-export type RevokePendingInvitationsOfUser = (
-  tx: Tx,
-  ctx: Pick<AccessContext, 'organizationId' | 'userId'>,
-  eventId: string,
-  userId: string,
-) => Promise<unknown>;
-
 /** Dòng do chính người đó tự "Rời Sự kiện": chỉ Owner khôi phục được (câu của hộp thoại rời, Story 10.5-b). */
 const selfLeftRestoreForbidden = () =>
   new AppError(ErrorCode.FORBIDDEN_ROLE, 'Người này đã tự rời Sự kiện. Chỉ Owner khôi phục được.');
 
+/** Dòng có tập quyền khác đúng bộ Soát vé ở route CTV (Story 11.3): Owner quản lý ở tab Thành viên. */
+export const eventMemberNotScanner = () =>
+  new AppError(
+    ErrorCode.EVENT_MEMBER_NOT_SCANNER,
+    'Người này có quyền khác ngoài Soát vé. Chỉ Owner quản lý họ ở tab Thành viên.',
+  );
+
+/** Không ai tự sửa quyền, tự thu hồi hay tự khôi phục dòng của chính mình (Story 11.3). */
+export const selfMemberChangeForbidden = () =>
+  new AppError(ErrorCode.FORBIDDEN_ROLE, 'Bạn không tự đổi quyền của chính mình được.');
+
+/** `permissions` đúng bằng bộ Soát vé (CHECK của bảng bảo đảm hai quyền `checkin.*` đi cặp). */
+export const isScannerSet = (permissions: readonly EventPermission[]): boolean =>
+  permissions.length > 0 && permissions.every((permission) => SCANNER_PERMISSIONS.includes(permission));
+
+/** Kết quả "Thu hồi"/"Khôi phục" một người Soát vé: tài khoản của dòng và dòng có đổi không. */
+export interface ScannerStatusChange {
+  userId: string;
+  changed: boolean;
+}
+
 /**
- * "Thu hồi" (`revoke`) hoặc "Khôi phục" (`restore`) người Soát vé `checkerId` của Sự kiện `eventId`, một transaction:
- * 1. khóa Sự kiện của BTC `FOR UPDATE` (`lockEventForCheckerInvite`; lạ, sai dạng, của BTC khác → `404 EVENT_NOT_FOUND`):
- *    hai lần bấm đồng thời xếp hàng, và chạy tuần tự với "Kết thúc";
- * 2. khôi phục khi Sự kiện đã hủy → `409 EVENT_CANCELLED` (Story 7.1, xét trước mọi kiểm khác), khi Sự kiện đã kết thúc
+ * "Thu hồi" (`revoke`) hoặc "Khôi phục" (`restore`) người Soát vé `checkerId` của Sự kiện `event`, trong `tx` của
+ * `flows.setCheckerStatus` (đã kiểm lại người thực hiện, khóa `users` của chủ dòng rồi khóa Sự kiện `FOR UPDATE`):
+ * 1. khôi phục khi Sự kiện đã hủy → `409 EVENT_CANCELLED` (Story 7.1, xét trước mọi kiểm khác), khi Sự kiện đã kết thúc
  *    → `409 EVENT_ALREADY_ENDED`; thu hồi không bị chặn theo thời gian hay trạng thái Sự kiện;
- * 3. khôi phục dòng do chính người đó tự "Rời Sự kiện" (`revoked`, `revoked_by` là chính họ) mà người gọi không phải
- *    Owner → `403 FORBIDDEN_ROLE`, dòng không đổi; dòng do người khác thu hồi thì ai có `checkers.manage` cũng khôi phục
- *    được (Story 10.3);
- * 4. `UPDATE` có điều kiện trên `status` trong `orgScope`, `event_id` và chỉ dòng có tập quyền nằm trong bộ Soát vé:
- *    thu hồi ghi `revoked` + người bấm + `now()`; khôi phục ghi `active` và xóa `revoked_*` (lịch sử ở audit);
- * 5. không dòng nào đổi: dòng đã ở trạng thái đích → xong, không ghi gì, không audit (lần bấm trước giữ người/lúc thu
- *    hồi); không có dòng (`checkerId` sai dạng, lạ, của Sự kiện khác, hoặc của thành viên có quyền ngoài Soát vé) → `404
- *    NOT_FOUND`;
- * 6. audit `event_member.revoked` / `event_member.restored` (`changedFields: ['status']`);
- * 7. thu hồi vừa đổi dòng sang `revoked`: gọi `revokePendingInvitationsOfUser` trong cùng transaction để thu hồi luôn
- *    mọi lời mời email đang chờ gửi tới email của người đó ở Sự kiện (audit `event_invitation.revoked` với actor là
- *    người bấm), như "Thu hồi" ở tab Thành viên: lời mời cũ không dùng được sau "Khôi phục". Bên gọi truyền
- *    `event-invitations.revokePendingEventInvitationsOfUser`: file đó đã import file này, nên không import ngược.
- * Phát `access_changed` (Story 11.1): stream SSE đang mở của người đó đóng, web mở lại qua guard.
+ * 2. khóa dòng `FOR UPDATE`: `checkerId` sai dạng, lạ, của Sự kiện khác → `404 NOT_FOUND`; dòng của chính người gọi →
+ *    `403 FORBIDDEN_ROLE`; tập quyền khác đúng bộ Soát vé → `409 EVENT_MEMBER_NOT_SCANNER` (Story 11.3, kể cả Owner);
+ * 3. khôi phục dòng do chính người đó tự "Rời Sự kiện" mà người gọi không phải Owner (`actorIsOwner`, đã kiểm lại trong
+ *    `tx`) → `403 FORBIDDEN_ROLE`, dòng không đổi;
+ * 4. dòng đã ở trạng thái đích → `changed = false`, không ghi gì, không audit (lần bấm trước giữ người/lúc thu hồi);
+ * 5. thu hồi ghi `revoked` + người bấm + `now()`; khôi phục ghi `active` và xóa `revoked_*` (lịch sử ở audit); audit
+ *    `event_member.revoked` / `event_member.restored` (`changedFields: ['status']`).
+ * Bên gọi thu hồi lời mời email đang chờ và phát `access_changed` khi `changed`.
  */
 export async function setScannerStatus(
-  db: Database,
-  ctx: AccessContext,
-  eventId: string,
+  tx: Tx,
+  ctx: Pick<AccessContext, 'organizationId' | 'userId'>,
+  event: LockedCheckinEventRef,
   checkerId: string,
   action: CheckerAction,
-  revokePendingInvitationsOfUser: RevokePendingInvitationsOfUser,
-): Promise<void> {
+  actorIsOwner: boolean,
+): Promise<ScannerStatusChange> {
   const rule = ACTION_RULES[action];
-  await db.transaction(async (tx) => {
-    const event = await lockEventForCheckerInvite(tx, ctx, eventId);
-    if (action === CheckerAction.RESTORE) assertScannerRestorable(event);
-    if (!UUID.test(checkerId)) throw checkerNotFound();
-
-    const target = and(orgScope(ctx)(em), eq(em.eventId, event.id), eq(em.id, checkerId), withinScanner);
-    if (action === CheckerAction.RESTORE && !ctx.isOwner) {
-      // Sự kiện đang khóa `FOR UPDATE` nên "Rời Sự kiện" và thu hồi khác không chen vào giữa lần đọc này và `UPDATE`.
-      const [row] = await tx
-        .select({ status: em.status, userId: em.userId, revokedBy: em.revokedBy })
-        .from(em)
-        .where(target);
-      if (row?.status === 'revoked' && row.revokedBy === row.userId) throw selfLeftRestoreForbidden();
-    }
-    const [changed] = await tx
-      .update(em)
-      .set(
-        rule.status === 'revoked'
-          ? { status: 'revoked', revokedBy: ctx.userId, revokedAt: sql`now()` }
-          : { status: 'active', revokedBy: null, revokedAt: null },
-      )
-      .where(and(target, ne(em.status, rule.status)))
-      .returning({ id: em.id, userId: em.userId });
-    if (!changed) {
-      const [existing] = await tx.select({ id: em.id }).from(em).where(target);
-      if (!existing) throw checkerNotFound();
-      return;
-    }
-    await audit.record(tx, {
-      actorUserId: ctx.userId,
-      organizationId: ctx.organizationId,
-      action: rule.audit,
-      target: { type: 'event_member', id: changed.id },
-      changedFields: ['status'],
-    });
-    if (action === CheckerAction.REVOKE) await revokePendingInvitationsOfUser(tx, ctx, event.id, changed.userId);
-    // Stream SSE của người đó đóng khi `tx` commit (Story 11.1, AD-17): mở lại qua guard với quyền mới.
-    await realtime.accessChanged(tx, { userId: changed.userId, organizationId: ctx.organizationId, eventId: event.id });
+  if (action === CheckerAction.RESTORE) assertScannerRestorable(event);
+  if (!UUID.test(checkerId)) throw checkerNotFound();
+  const [row] = await tx
+    .select({ id: em.id, status: em.status, userId: em.userId, revokedBy: em.revokedBy, permissions: em.permissions })
+    .from(em)
+    .where(and(orgScope(ctx)(em), eq(em.eventId, event.id), eq(em.id, checkerId)))
+    .for('update');
+  if (!row) throw checkerNotFound();
+  if (row.userId === ctx.userId) throw selfMemberChangeForbidden();
+  if (!isScannerSet(permissionsOf(row))) throw eventMemberNotScanner();
+  if (row.status === rule.status) return { userId: row.userId, changed: false };
+  // Sự kiện đang khóa `FOR UPDATE` và dòng đang khóa: "Rời Sự kiện" và thu hồi khác không chen vào giữa.
+  if (action === CheckerAction.RESTORE && !actorIsOwner && row.revokedBy === row.userId) {
+    throw selfLeftRestoreForbidden();
+  }
+  await tx
+    .update(em)
+    .set(
+      rule.status === 'revoked'
+        ? { status: 'revoked', revokedBy: ctx.userId, revokedAt: sql`now()` }
+        : { status: 'active', revokedBy: null, revokedAt: null },
+    )
+    .where(eq(em.id, row.id));
+  await audit.record(tx, {
+    actorUserId: ctx.userId,
+    organizationId: ctx.organizationId,
+    action: rule.audit,
+    target: { type: 'event_member', id: row.id },
+    changedFields: ['status'],
   });
+  return { userId: row.userId, changed: true };
 }
 
 /**
@@ -537,7 +536,7 @@ export interface EventMemberRow {
   userId: string;
   permissions: EventPermission[];
   status: EventMemberStatus;
-  invitedVia: 'email' | 'link';
+  invitedVia: 'email' | 'link' | 'assigned';
   /** Lúc vào Sự kiện lần đầu (`created_at`). */
   joinedAt: Date;
   /** Người thu hồi của dòng `revoked` (chính `userId` khi họ tự rời, Story 10.5-b); dòng `active` → `null`. */
@@ -605,6 +604,127 @@ export async function eventMemberUserOf(tx: Tx, scope: Scope, eventId: string, m
   return (await lockEventMember(tx, scope, eventId, memberId)).userId;
 }
 
+/**
+ * Dòng thành viên `memberId` của Sự kiện `eventId` (BTC `scope`), đọc không khóa; sai dạng, lạ hay của Sự kiện khác →
+ * `null`. `flows` đọc trước khi khóa để biết tài khoản chủ dòng (khóa `users` trước `events`, Story 11.3); `user_id` không
+ * đổi được nên lần đọc này còn đúng khi dòng được khóa lại.
+ */
+export async function eventMemberOf(
+  db: DbExecutor,
+  scope: Scope,
+  eventId: string,
+  memberId: string,
+): Promise<EventMemberRow | null> {
+  if (!UUID.test(memberId)) return null;
+  const [row] = await db
+    .select(memberColumns)
+    .from(em)
+    .where(and(orgScope(scope)(em), eq(em.eventId, eventId), eq(em.id, memberId)));
+  return row ? { ...row, permissions: permissionsOf(row) } : null;
+}
+
+/** Tài khoản của mọi dòng (mọi trạng thái, mọi tập quyền) ở Sự kiện `eventId` của BTC `scope`. */
+export async function eventMemberUserIdsOf(db: DbExecutor, scope: Scope, eventId: string): Promise<Set<string>> {
+  const rows = await db
+    .select({ userId: em.userId })
+    .from(em)
+    .where(and(orgScope(scope)(em), eq(em.eventId, eventId)));
+  return new Set(rows.map((row) => row.userId));
+}
+
+/** Tài khoản đã có dòng ở Sự kiện (Story 11.3). `memberId` chỉ có ở route của Owner (web mở "Sửa quyền" của dòng đó). */
+export const eventMemberAssigned = (memberId: string | null) =>
+  new AppError(
+    ErrorCode.EVENT_MEMBER_ASSIGNED,
+    memberId
+      ? 'Tài khoản này đã được gán vào Sự kiện với quyền khác. Dùng "Sửa quyền" để đổi.'
+      : 'Tài khoản này đã có trong Sự kiện.',
+    { details: memberId ? { memberId } : null },
+  );
+
+/** Kết quả gán một Tài khoản Thành viên vào Sự kiện. */
+export interface AssignMemberResult {
+  /** `assigned`: vừa chèn dòng; `restored`: dòng `revoked` vừa về `active` với tập mới; `unchanged`: đã `active` cùng tập. */
+  outcome: 'assigned' | 'restored' | 'unchanged';
+  member: EventMemberRow;
+}
+
+/**
+ * Gán Tài khoản Thành viên `userId` vào Sự kiện `event` (BTC `ctx`) với tập `permissions` (đã qua
+ * `eventPermissionsSchema`), trong `tx` của bên gọi đã kiểm lại người thực hiện, khóa `users` của tài khoản `FOR SHARE` rồi
+ * khóa Sự kiện `FOR UPDATE` (Story 11.3, AD-30):
+ * - chưa có dòng → chèn `active`, `invited_via = 'assigned'`, `assigned_by` = người gọi; audit `event_member.assigned`;
+ * - `onlyIfAbsent` (người có `checkers.manage`) và đã có dòng bất kỳ → `409 EVENT_MEMBER_ASSIGNED` (không `memberId`);
+ * - dòng `revoked` → về `active` với tập mới (giữ người gán đầu); audit `event_member.restored`;
+ * - dòng `active` cùng tập → `unchanged`, không ghi gì; tập khác → `409 EVENT_MEMBER_ASSIGNED` (`details.memberId`).
+ * Tập chỉ có Soát vé theo luật khôi phục của route CTV (`assertScannerRestorable`: đã hủy, đã kết thúc → `409`), xét khi có
+ * ghi. Bên gọi phát `access_changed` khi có ghi.
+ */
+export async function assignMember(
+  tx: Tx,
+  ctx: Pick<AccessContext, 'organizationId' | 'userId'>,
+  event: LockedCheckinEventRef,
+  userId: string,
+  permissions: readonly EventPermission[],
+  options: { onlyIfAbsent?: boolean } = {},
+): Promise<AssignMemberResult> {
+  const target = normalizeEventPermissions(permissions);
+  const mine = and(orgScope(ctx)(em), eq(em.eventId, event.id), eq(em.userId, userId));
+  const [existing] = await tx.select(memberColumns).from(em).where(mine).for('update');
+  if (existing) {
+    const current = { ...existing, permissions: permissionsOf(existing) };
+    if (options.onlyIfAbsent) throw eventMemberAssigned(null);
+    if (current.status === 'active') {
+      const before = normalizeEventPermissions(current.permissions);
+      const same = before.length === target.length && before.every((permission, i) => permission === target[i]);
+      if (same) return { outcome: 'unchanged', member: current };
+      throw eventMemberAssigned(current.id);
+    }
+    if (isScannerSet(target)) assertScannerRestorable(event);
+    const changedFields = ['status'];
+    if (normalizeEventPermissions(current.permissions).join() !== target.join()) changedFields.push('permissions');
+    await tx
+      .update(em)
+      .set({ status: 'active', permissions: target, revokedBy: null, revokedAt: null })
+      .where(eq(em.id, current.id));
+    await audit.record(tx, {
+      actorUserId: ctx.userId,
+      organizationId: ctx.organizationId,
+      action: ACTION_RULES[CheckerAction.RESTORE].audit,
+      target: { type: 'event_member', id: current.id },
+      changedFields,
+    });
+    return {
+      outcome: 'restored',
+      member: { ...current, status: 'active', permissions: target, revokedBy: null },
+    };
+  }
+  if (isScannerSet(target)) assertScannerRestorable(event);
+  const [inserted] = await tx
+    .insert(em)
+    .values({
+      organizationId: ctx.organizationId,
+      eventId: event.id,
+      userId,
+      permissions: target,
+      status: 'active',
+      invitedVia: 'assigned',
+      assignedBy: ctx.userId,
+    })
+    // Sự kiện đang khóa `FOR UPDATE` nên không lệnh ghi nào khác chèn dòng của cùng người; trùng chỉ khi có lỗi luồng.
+    .onConflictDoNothing({ target: [em.eventId, em.userId] })
+    .returning(memberColumns);
+  if (!inserted) throw eventMemberAssigned(null);
+  await audit.record(tx, {
+    actorUserId: ctx.userId,
+    organizationId: ctx.organizationId,
+    action: 'event_member.assigned',
+    target: { type: 'event_member', id: inserted.id },
+    changedFields: ['permissions'],
+  });
+  return { outcome: 'assigned', member: { ...inserted, permissions: permissionsOf(inserted) } };
+}
+
 /** Kết quả sửa quyền: tài khoản của dòng, tập quyền trước và sau; `changed = false` khi tập quyền không đổi. */
 export interface PermissionChange {
   userId: string;
@@ -618,7 +738,8 @@ export interface PermissionChange {
  * `tx` của bên gọi (đã khóa Sự kiện `FOR UPDATE`). Dòng `revoked` → `409 EVENT_MEMBER_REVOKED`; không có dòng →
  * `404 NOT_FOUND`. Tập quyền trùng tập đang có → không ghi gì, không audit. Đổi thì audit
  * `event_member.permissions_changed` (`changedFields: ['permissions']`). Có hiệu lực ở request kế tiếp của người đó
- * (quyền đọc lại mỗi request). Bên gọi xử lý hệ quả mất `event.edit` (kết nối Google Sheets).
+ * (quyền đọc lại mỗi request). Bên gọi xử lý hệ quả mất `event.edit` (kết nối Google Sheets). `beforeWrite` chạy ngay
+ * trước khi ghi (chỉ khi tập đổi).
  */
 export async function setEventMemberPermissions(
   tx: Tx,
@@ -626,6 +747,7 @@ export async function setEventMemberPermissions(
   eventId: string,
   memberId: string,
   permissions: readonly EventPermission[],
+  beforeWrite?: () => Promise<void>,
 ): Promise<PermissionChange> {
   const member = await lockEventMember(tx, ctx, eventId, memberId);
   if (member.status === 'revoked') throw eventMemberRevoked();
@@ -633,6 +755,8 @@ export async function setEventMemberPermissions(
   const after = normalizeEventPermissions(permissions);
   const changed = before.length !== after.length || before.some((permission, i) => permission !== after[i]);
   if (!changed) return { userId: member.userId, before, after, changed };
+  // Kiểm của bên gọi chỉ khi thực sự ghi (Story 11.3: grant nhóm; cùng tập → `204`, dòng `revoked` → `409` trước).
+  if (beforeWrite) await beforeWrite();
   await tx.update(em).set({ permissions: after }).where(eq(em.id, member.id));
   await audit.record(tx, {
     actorUserId: ctx.userId,

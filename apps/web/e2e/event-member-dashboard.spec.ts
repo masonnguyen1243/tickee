@@ -119,7 +119,7 @@ function eventRouteNeeds(method: string, rest: string): readonly string[] | 'own
   if (/^\/(form|ticket-types|order-limit|buyer-count)(\/|$)/.test(rest)) return ['event.edit'];
   if (/^\/(publish-readiness|pending-payment-count)$/.test(rest)) return ['event.edit', 'event.lifecycle'];
   if (/^\/(publish|hide|unhide|end|cancel|cancel-preview)$/.test(rest)) return ['event.lifecycle'];
-  if (/^\/(checker-invite|checkers)(\/|$)/.test(rest)) return ['checkers.manage'];
+  if (/^\/checkers(\/|$)/.test(rest)) return ['checkers.manage'];
   return 'owner';
 }
 
@@ -161,8 +161,6 @@ function handlerOf(state: World, key: string): Handler | undefined {
     if (!holds(membership.permissions, eventRouteNeeds(method, rest))) return forbidden;
     if (state.extra[key]) return state.extra[key];
     if (method === 'GET' && rest === '') return () => ({ status: 200, body: eventDetail(membership) });
-    // `mockOrganizerApi` không có handler mặc định cho link mời CTV: chưa tạo link nào.
-    if (method === 'GET' && rest === '/checker-invite') return () => ({ status: 200, body: { invite: null } });
     return undefined;
   }
 
@@ -351,10 +349,10 @@ test.describe('Xem Đơn + Xử lý "Cần xử lý"', () => {
     await tab(page, 'Đơn').click();
     await expect(tab(page, 'Đơn')).toHaveAttribute('aria-selected', 'true');
     await tab(page, 'Check-in').click();
-    // Khối tiến độ đọc số từ Tổng quan (không có quyền Soát vé); không có Màn quét, link mời hay danh sách CTV.
+    // Khối tiến độ đọc số từ Tổng quan (không có quyền Soát vé); không có Màn quét, ô gán hay danh sách CTV.
     await expect(page.locator('[data-slot="checkin-progress"][data-source="overview"]')).toBeVisible();
     await expect(page.locator('[data-slot="scan-screen-card"]')).toHaveCount(0);
-    await expect(page.locator('[data-slot="checker-invite"]')).toHaveCount(0);
+    await expect(page.locator('[data-slot="checker-assign"], [data-slot="checker-assign-empty"]')).toHaveCount(0);
     await expect(page.locator('[data-slot="checker-list"]')).toHaveCount(0);
 
     // Điều hướng cấp BTC: "Sự kiện" và "Cần xử lý" kèm badge; không có "Quét vé".
@@ -367,7 +365,7 @@ test.describe('Xem Đơn + Xử lý "Cần xử lý"', () => {
     expect(failures).toEqual([]);
     expect(callsTo(calls, new RegExp(`^GET /orgs/${ORG_ID}$`))).toEqual([]);
     expect(callsTo(calls, /\/checkin\//)).toEqual([]);
-    expect(callsTo(calls, /\/(form|google-sheets|checker-invite|checkers|members|ticket-types)$/)).toEqual([]);
+    expect(callsTo(calls, /\/(form|google-sheets|checkers|checkers\/assignable|members|ticket-types)$/)).toEqual([]);
   });
 
   test('URL trực tiếp của tab thiếu quyền: empty-state kèm nút về tab đầu tiên có quyền; không gọi API của tab đó', async ({
@@ -441,8 +439,8 @@ test.describe('Quản lý Sự kiện (bộ manager)', () => {
     await tab(page, 'Check-in').click();
     await expect(page.locator('[data-slot="checkin-progress"]')).toBeVisible();
     await expect(page.locator('[data-slot="scan-screen-card"]')).toBeVisible();
-    await expect(page.locator('[data-slot="checker-invite"]')).toBeVisible();
     await expect(page.locator('[data-slot="checker-list"]')).toBeVisible();
+    await expect(page.locator('[data-slot="checker-invite"]')).toHaveCount(0);
     await tab(page, 'Cài đặt').click();
     await expect(page.locator('[data-slot="event-settings-info"]')).toBeVisible();
     await expect(page.locator('[data-slot="event-status-actions"]')).toBeVisible();
@@ -540,18 +538,66 @@ test('"Mở bán": có Sửa Sự kiện mà không có Vòng đời → không 
   await expect(panel.locator('[data-slot="publish-forbidden"]')).toHaveCount(0);
 });
 
-test('Check-in: chỉ Quản lý CTV → link mời và danh sách CTV, không có khối tiến độ, không gọi route check-in', async ({
+test('Check-in: chỉ Quản lý CTV → ô gán người soát vé và danh sách CTV, không có khối tiến độ, không gọi route check-in; BTC chưa có tài khoản → "Nhờ BTC tạo tài khoản."', async ({
   page,
 }) => {
   const { calls, failures } = await openApi(page, world([eventMembership(EVENT_ID, ['checkers.manage'], { eventName: EVENT_NAME })]));
   await page.goto('/btc');
   await page.waitForURL(`**${eventUrl('check-in')}`);
   await expect.poll(() => tabNames(page)).toEqual(['Check-in']);
-  await expect(page.locator('[data-slot="checker-invite"]')).toBeVisible();
   await expect(page.locator('[data-slot="checker-list"]')).toBeVisible();
+  // Người có Quản lý CTV không thấy link sang trang Thành viên (chỉ Owner).
+  await expect(page.locator('[data-slot="checker-assign-empty"]')).toHaveText('Nhờ BTC tạo tài khoản.');
+  await expect(page.getByRole('link', { name: 'Tạo Tài khoản Thành viên' })).toHaveCount(0);
+  await expect(page.locator('[data-slot="checker-invite"]')).toHaveCount(0);
   await expect(page.locator('[data-slot="checkin-progress"]')).toHaveCount(0);
   await expect(page.locator('[data-slot="scan-screen-card"]')).toHaveCount(0);
   expect(callsTo(calls, /\/checkin\/|\/overview/)).toEqual([]);
+  // Không đọc danh sách Tài khoản Thành viên của BTC (route chỉ Owner).
+  expect(callsTo(calls, /\/member-accounts/)).toEqual([]);
+  expect(failures).toEqual([]);
+});
+
+test('Check-in, Quản lý CTV: ô chọn chỉ có tên hiển thị và tên đăng nhập; "Gán soát vé" → POST {username}, hàng mới', async ({ page }) => {
+  const state = world([eventMembership(EVENT_ID, ['checkers.manage'], { eventName: EVENT_NAME })]);
+  const checkers = `/orgs/${ORG_ID}/events/${EVENT_ID}/checkers`;
+  const rows: Record<string, unknown>[] = [];
+  let accounts = [{ username: 'clbcovua.an', displayName: 'An Nguyễn' }];
+  state.extra[`GET ${checkers}`] = () => ({ status: 200, body: { checkers: rows } });
+  state.extra[`GET ${checkers}/assignable`] = () => ({ status: 200, body: { accounts, organizationHasAccounts: true } });
+  state.extra[`POST ${checkers}`] = () => {
+    const row = {
+      id: '019a3b2c-0c00-7abc-8def-000000000009',
+      name: null,
+      email: null,
+      phone: null,
+      username: 'clbcovua.an',
+      displayName: 'An Nguyễn',
+      accountStatus: 'active',
+      acceptedAt: '2026-11-24T09:00:00+07:00',
+      status: 'active',
+      revokedAt: null,
+      left: false,
+    };
+    rows.push(row);
+    accounts = [];
+    return { status: 201, body: row };
+  };
+  const { calls, failures } = await openApi(page, state);
+  await page.goto(eventUrl('check-in'));
+  const form = page.locator('[data-slot="checker-assign"]');
+  await form.getByRole('combobox', { name: 'Tài khoản soát vé', exact: true }).click();
+  const option = page.getByRole('option');
+  await expect(option).toHaveText('An Nguyễnclbcovua.an');
+  await expect(option.locator('[data-slot="combobox-option-hint"]')).toHaveCount(0);
+  await option.click();
+  await form.getByRole('button', { name: 'Gán soát vé' }).click();
+  await expect(page.getByText('Đã gán An Nguyễn soát vé cho Sự kiện.')).toBeVisible();
+  const row = page.locator('[data-slot="checker-row"]');
+  await expect(row.locator('[data-slot="checker-name"]')).toHaveText('An Nguyễn');
+  await expect(row.locator('[data-slot="checker-username"]')).toHaveText('clbcovua.an');
+  await expect(page.locator('[data-slot="checker-assign-empty"]')).toHaveText('Mọi tài khoản của BTC đã có trong Sự kiện này.');
+  expect(callsTo(calls, new RegExp(`^POST ${checkers}$`))).toHaveLength(1);
   expect(failures).toEqual([]);
 });
 
@@ -563,6 +609,9 @@ test('Check-in, Quản lý CTV (không phải Owner): CTV tự rời hiện "Đ�
     name,
     email: null,
     phone: null,
+    username: null,
+    displayName: null,
+    accountStatus: null,
     acceptedAt: '2026-11-22T10:04:00+07:00',
     status: 'revoked',
     revokedAt: '2026-11-23T08:00:00+07:00',

@@ -1,7 +1,12 @@
 import {
+  AccountKind,
   ErrorCode,
+  EVENT_PERMISSION_PRESETS,
+  EventMemberAccountStatus,
   Permission,
+  ReauthScope,
   toEventIso,
+  type AssignEventMemberRequest,
   type EventInvitation,
   type EventMember,
   type EventMemberList,
@@ -10,7 +15,10 @@ import {
 } from '@tickee/contracts';
 import type { PgBoss } from 'pg-boss';
 import {
+  assignMember,
   createEventInvitation,
+  eventMemberNotFound,
+  eventMemberOf,
   eventMembersOf,
   eventMemberUserOf,
   memberRowOf,
@@ -20,29 +28,46 @@ import {
   revokeEventInvitation as revokeInvitationRow,
   revokeMemberOfEvent,
   revokePendingEventInvitationsOfUser,
+  selfMemberChangeForbidden,
   setEventMemberPermissions,
   type EventMemberRevocationReason,
   type EventMemberRow,
 } from '../modules/event-access/index.js';
 import { checkinEventById, checkinEventOf, lockEventForCheckerInvite } from '../modules/event/index.js';
-import { findUserIdByEmail, userContacts, type UserContact } from '../modules/identity/index.js';
+import {
+  assertReauthGroup,
+  findUserIdByEmail,
+  lockMemberAccount,
+  lockMemberAccountByUsername,
+  memberAccountProfilesOf,
+  memberAccountStatesOf,
+  userContacts,
+  type MemberAccountProfile,
+  type ReauthProof,
+  type UserContact,
+} from '../modules/identity/index.js';
 import { revokeSheetConnectionOfGrantorForEvent } from '../modules/integration/index.js';
 import { isOwnerOf, organizationNameOf } from '../modules/organizer/index.js';
 import type { AccessContext } from '../platform/access/index.js';
-import type { Database, Tx } from '../platform/db/index.js';
+import type { Database, DbExecutor, Tx } from '../platform/db/index.js';
 import { AppError } from '../platform/http/index.js';
 import { realtime } from '../platform/realtime/index.js';
 
 /*
- * Owner mời và quản lý Thành viên Sự kiện (Story 10.2, FR-4, AD-25, AD-26, AD-30). Ở flows vì mỗi lệnh ghép `event-access`
- * (`event_members`, `event_invitations`), `event` (khóa dòng Sự kiện), `identity` (tài khoản của một email, tên và email
- * thành viên), `organizer` (Owner, tên BTC) và `integration` (kết nối Google Sheets của người mất quyền), mà `event-access`
- * không được gọi `organizer` hay `integration`. Mọi route đòi `members.manage` (chỉ Owner; guard nhánh BTC không tra Sự
- * kiện), nên Sự kiện lạ, sai dạng hay của BTC khác trả `404 EVENT_NOT_FOUND` từ đây, trước mọi kiểm khác.
+ * Owner gán và quản lý Thành viên Sự kiện (Story 10.2, 11.3, FR-4, AD-25, AD-26, AD-30). Ở flows vì mỗi lệnh ghép
+ * `event-access` (`event_members`, `event_invitations`), `event` (khóa dòng Sự kiện), `identity` (Tài khoản Thành viên,
+ * grant nhóm, tên và email thành viên), `organizer` (Owner, tên BTC) và `integration` (kết nối Google Sheets của người mất
+ * quyền), mà `event-access` không được gọi `organizer` hay `integration`. Mọi route đòi `members.manage` (chỉ Owner; guard
+ * nhánh BTC không tra Sự kiện), nên Sự kiện lạ, sai dạng hay của BTC khác trả `404 EVENT_NOT_FOUND` từ đây, trước mọi kiểm
+ * khác.
  *
- * Khóa: mời, sửa quyền, thu hồi, khôi phục khóa dòng Sự kiện `FOR UPDATE` trước mọi thứ khác (như "Thu hồi" CTV): các
- * lệnh của cùng Sự kiện chạy tuần tự và chờ lần nhận lời mời đang chạy (`FOR SHARE`). Lệnh có thể enqueue email: người gọi
- * đã `ready()` các queue trước transaction.
+ * Khóa (Story 11.3, AD-30), mọi lệnh gán, sửa quyền, thu hồi, khôi phục theo thứ tự toàn cục `organizations` →
+ * `member_username_prefixes` → `users` → `events` → `event_members`: kiểm lại người gọi còn là Owner (`isOwnerOf … FOR
+ * SHARE`) → (grant nhóm khi cần) → khóa Tài khoản Thành viên chủ dòng `FOR SHARE` (`lockMemberAccount`; dòng của Tài
+ * khoản Tickee cũ không khóa `users`) → khóa Sự kiện `FOR UPDATE` → dòng `event_members`. Lệnh xóa tài khoản (Story 11.2)
+ * khóa `users FOR UPDATE` rồi `events`, nên hai bên không đợi chéo; gán chờ lệnh xóa đang chạy rồi thấy tài khoản đã xóa
+ * (`404 MEMBER_ACCOUNT_NOT_FOUND`). Các lệnh của cùng Sự kiện chạy tuần tự và chờ lần nhận lời mời đang chạy (`FOR SHARE`).
+ * Lệnh có thể enqueue email: người gọi đã `ready()` các queue trước transaction.
  */
 
 export interface EventMembersDeps {
@@ -53,16 +78,24 @@ export interface EventMembersDeps {
 type Scope = Pick<AccessContext, 'organizationId'>;
 
 /**
- * Một dòng thành viên ghép với tên, email, số điện thoại của tài khoản (`identity`), cho tab Thành viên của Sự kiện và
- * bảng "ai đang ở Sự kiện nào" của BTC. `name`: tên đã trim, rỗng → `null`; tài khoản không còn → `name`, `email`,
- * `phone` đều `null`.
+ * Một dòng thành viên ghép với tên, email, số điện thoại (`identity.userContacts`) và hồ sơ Tài khoản Thành viên
+ * (`identity.memberAccountProfilesOf`, Story 11.3) của tài khoản, cho tab Thành viên của Sự kiện và bảng "ai đang ở Sự
+ * kiện nào" của BTC. `name`: tên đã trim, rỗng → `null`; tài khoản không còn → `name`, `email`, `phone` đều `null`.
+ * Không có hồ sơ (Tài khoản Tickee cũ) → `username`, `displayName`, `accountStatus` đều `null`.
  */
-export function toEventMember(row: EventMemberRow, contact: UserContact | undefined): EventMember {
+export function toEventMember(
+  row: EventMemberRow,
+  contact: UserContact | undefined,
+  profile: MemberAccountProfile | undefined,
+): EventMember {
   return {
     id: row.id,
     name: contact?.name.trim() || null,
     email: contact?.email ?? null,
     phone: contact?.phone ?? null,
+    username: profile?.username ?? null,
+    displayName: profile?.displayName ?? null,
+    accountStatus: profile ? (profile.disabled ? EventMemberAccountStatus.DISABLED : EventMemberAccountStatus.ACTIVE) : null,
     permissions: row.permissions,
     invitedVia: row.invitedVia,
     joinedAt: toEventIso(row.joinedAt),
@@ -73,20 +106,131 @@ export function toEventMember(row: EventMemberRow, contact: UserContact | undefi
 }
 
 /**
+ * Tên, liên hệ và hồ sơ Tài khoản Thành viên của các dòng `rows` (BTC `scope`), rồi ghép thành `EventMember`. Dòng của Tài
+ * khoản Thành viên đã xóa bị bỏ (tài khoản không còn trong BTC; dòng của nó đã bị thu hồi lúc xóa).
+ */
+export async function toEventMembers(
+  db: DbExecutor,
+  scope: Scope,
+  rows: readonly EventMemberRow[],
+): Promise<EventMember[]> {
+  const ids = [...new Set(rows.map((row) => row.userId))];
+  const [contacts, profiles] = await Promise.all([
+    userContacts(db, ids),
+    memberAccountProfilesOf(db, scope.organizationId, ids),
+  ]);
+  return rows
+    .filter((row) => !profiles.get(row.userId)?.deleted)
+    .map((row) => toEventMember(row, contacts.get(row.userId), profiles.get(row.userId)));
+}
+
+/**
  * `GET …/members`: mọi thành viên của Sự kiện (kể cả chỉ có quyền Soát vé và đã bị thu hồi) theo lúc vào tăng dần, và lời
- * mời còn hiệu lực. `name`: tên đã trim, rỗng → `null`; tài khoản không còn → `name`, `email`, `phone` đều `null`.
+ * mời còn hiệu lực (web không còn hiện, Story 11.3). Dòng của Tài khoản Thành viên đã xóa không có.
  */
 export async function listEventMembers(db: Database, ctx: AccessContext, eventId: string): Promise<EventMemberList> {
   const event = await checkinEventOf(db.orm, ctx, eventId);
   const rows = await eventMembersOf(db.orm, ctx, event.id);
-  const contacts = await userContacts(
-    db.orm,
-    rows.map((row) => row.userId),
-  );
   return {
-    members: rows.map((row) => toEventMember(row, contacts.get(row.userId))),
+    members: await toEventMembers(db.orm, ctx, rows),
     invitations: await pendingEventInvitationsOf(db.orm, ctx, event.id),
   };
+}
+
+const notOwner = () => new AppError(ErrorCode.FORBIDDEN_ROLE, 'Chỉ Owner thực hiện được thao tác này.');
+
+/** Kiểm lại trong `tx` người gọi còn là Owner của BTC (khóa dòng Owner `FOR SHARE` tới hết `tx`). */
+export async function assertStillOwner(tx: Tx, ctx: Pick<AccessContext, 'organizationId' | 'userId'>): Promise<void> {
+  if (!(await isOwnerOf(tx, ctx.userId, ctx.organizationId, { lock: 'share' }))) throw notOwner();
+}
+
+/** Tập có quyền ngoài bộ Soát vé: gán hoặc sửa thành tập này mở thêm quyền truy cập, cần grant nhóm (AD-26). */
+const needsGroupReauth = (permissions: readonly EventPermission[]): boolean =>
+  permissions.some((permission) => !EVENT_PERMISSION_PRESETS.scanner.includes(permission));
+
+/** Grant nhóm `member_accounts` khi tập `permissions` có quyền ngoài bộ Soát vé (Story 11.3). */
+async function assertGroupReauthFor(
+  tx: Tx,
+  ctx: Pick<AccessContext, 'userId'>,
+  permissions: readonly EventPermission[],
+  reauth: ReauthProof,
+): Promise<void> {
+  if (needsGroupReauth(permissions)) {
+    await assertReauthGroup(tx, { userId: ctx.userId, scope: ReauthScope.MEMBER_ACCOUNTS, ...reauth });
+  }
+}
+
+/**
+ * Khóa `FOR SHARE` dòng `users` của tài khoản chủ một dòng `event_members` khi đó là Tài khoản Thành viên của BTC `scope`
+ * (Story 11.3, AD-30), trước khi khóa Sự kiện: lệnh xóa tài khoản đang chạy thì chờ nó rồi gặp `404
+ * MEMBER_ACCOUNT_NOT_FOUND`. Dòng của Tài khoản Tickee cũ (lời mời email, link) không khóa gì: Owner vẫn thu hồi được.
+ */
+export async function lockRowAccount(tx: Tx, scope: Scope, userId: string): Promise<void> {
+  const state = (await memberAccountStatesOf(tx, [userId])).get(userId);
+  if (state?.kind === AccountKind.MEMBER_ACCOUNT && state.organizationId === scope.organizationId) {
+    await lockMemberAccount(tx, userId, scope.organizationId, 'share');
+  }
+}
+
+/**
+ * Phần chung của sửa quyền, thu hồi, khôi phục theo `memberId` ở tab Thành viên: một transaction; Sự kiện của BTC (`404
+ * EVENT_NOT_FOUND`) → kiểm lại Owner → đọc dòng (`404 NOT_FOUND`; của chính người gọi → `403
+ * FORBIDDEN_ROLE`) → khóa tài khoản chủ dòng → khóa Sự kiện → `work`.
+ */
+async function onMember<T>(
+  db: Database,
+  ctx: AccessContext,
+  eventId: string,
+  memberId: string,
+  work: (tx: Tx, event: Awaited<ReturnType<typeof lockEventForCheckerInvite>>, row: EventMemberRow) => Promise<T>,
+): Promise<T> {
+  return db.transaction(async (tx) => {
+    const found = await checkinEventOf(tx, ctx, eventId);
+    await assertStillOwner(tx, ctx);
+    const row = await eventMemberOf(tx, ctx, found.id, memberId);
+    if (!row) throw eventMemberNotFound();
+    if (row.userId === ctx.userId) throw selfMemberChangeForbidden();
+    await lockRowAccount(tx, ctx, row.userId);
+    const event = await lockEventForCheckerInvite(tx, ctx, found.id);
+    return work(tx, event, row);
+  });
+}
+
+/** Kết quả gán: dòng sau lệnh và `created` (vừa chèn dòng mới → `201`). */
+export interface AssignEventMemberResult {
+  member: EventMember;
+  created: boolean;
+}
+
+/**
+ * `POST …/members` (Story 11.3): gán Tài khoản Thành viên `username` của BTC với tập `permissions`, một transaction theo
+ * thứ tự khóa ở đầu file: Sự kiện của BTC (`404 EVENT_NOT_FOUND`) → kiểm lại Owner → grant nhóm khi tập có quyền ngoài
+ * bộ Soát vé → khóa tài khoản theo tên trong `memberAccountScope` (`404 MEMBER_ACCOUNT_NOT_FOUND`; đang khóa vẫn gán được)
+ * → khóa Sự kiện → `event-access.assignMember` (chèn / khôi phục với tập mới / giữ nguyên / `409 EVENT_MEMBER_ASSIGNED`).
+ * Có ghi thì phát `access_changed` (stream SSE của người đó đóng, mở lại với quyền mới).
+ */
+export async function assignEventMember(
+  db: Database,
+  ctx: AccessContext,
+  eventId: string,
+  input: AssignEventMemberRequest,
+  reauth: ReauthProof,
+): Promise<AssignEventMemberResult> {
+  return db.transaction(async (tx) => {
+    const found = await checkinEventOf(tx, ctx, eventId);
+    await assertStillOwner(tx, ctx);
+    await assertGroupReauthFor(tx, ctx, input.permissions, reauth);
+    const account = await lockMemberAccountByUsername(tx, input.username, ctx.organizationId, 'share');
+    if (account.id === ctx.userId) throw selfMemberChangeForbidden();
+    const event = await lockEventForCheckerInvite(tx, ctx, found.id);
+    const result = await assignMember(tx, ctx, event, account.id, input.permissions);
+    if (result.outcome !== 'unchanged') {
+      await realtime.accessChanged(tx, { userId: account.id, organizationId: ctx.organizationId, eventId: event.id });
+    }
+    const [member] = await toEventMembers(tx, ctx, [result.member]);
+    if (!member) throw new Error('assignEventMember: tài khoản vừa khóa không còn hồ sơ');
+    return { member, created: result.outcome === 'assigned' };
+  });
 }
 
 /**
@@ -185,15 +329,17 @@ export async function revokeEventMember(
   return true;
 }
 
-/** `POST …/members/:memberId/revoke`: khóa Sự kiện, tìm tài khoản của dòng (`404 NOT_FOUND`), rồi `revokeEventMember`. */
+/**
+ * `POST …/members/:memberId/revoke`: theo thứ tự khóa ở đầu file (`onMember`), rồi `revokeEventMember`. Không cần xác nhận
+ * lại (thu hồi không mở thêm quyền).
+ */
 export async function revokeEventMemberById(
   deps: EventMembersDeps,
   ctx: AccessContext,
   eventId: string,
   memberId: string,
 ): Promise<void> {
-  await deps.db.transaction(async (tx) => {
-    const event = await lockEventForCheckerInvite(tx, ctx, eventId);
+  await onMember(deps.db, ctx, eventId, memberId, async (tx, event) => {
     const userId = await eventMemberUserOf(tx, ctx, event.id, memberId);
     await revokeEventMember(tx, deps.boss, ctx, event.id, userId, ctx.userId);
   });
@@ -239,15 +385,17 @@ export async function leaveEvent(deps: EventMembersDeps, userId: string, eventId
   });
 }
 
-/** `POST …/members/:memberId/restore`: khóa Sự kiện rồi `event-access.restoreEventMember` (về `active`, tập quyền cũ). */
+/**
+ * `POST …/members/:memberId/restore`: theo thứ tự khóa ở đầu file (`onMember`), rồi `event-access.restoreEventMember` (về
+ * `active`, tập quyền cũ). Không cần xác nhận lại.
+ */
 export async function restoreEventMember(
   db: Database,
   ctx: AccessContext,
   eventId: string,
   memberId: string,
 ): Promise<void> {
-  await db.transaction(async (tx) => {
-    const event = await lockEventForCheckerInvite(tx, ctx, eventId);
+  await onMember(db, ctx, eventId, memberId, async (tx, event) => {
     const restoredUserId = await restoreMemberRow(tx, ctx, event, memberId);
     if (restoredUserId) {
       await realtime.accessChanged(tx, { userId: restoredUserId, organizationId: ctx.organizationId, eventId: event.id });
@@ -256,10 +404,11 @@ export async function restoreEventMember(
 }
 
 /**
- * `PATCH …/members/:memberId`: khóa Sự kiện, thay tập quyền (`event-access.setEventMemberPermissions`). Người đó vừa mất
- * `event.edit` thì kết nối Google Sheets họ cấp ở Sự kiện chuyển `auth_revoked` trong cùng transaction, như khi thu hồi.
- * Tập quyền thực sự đổi thì mọi lời mời đang chờ gửi tới email của người đó ở Sự kiện bị thu hồi (không hợp lại quyền vừa
- * bỏ). Sửa được ở mọi trạng thái Sự kiện.
+ * `PATCH …/members/:memberId`: theo thứ tự khóa ở đầu file (`onMember`), thay tập quyền; dòng `revoked` → `409`, cùng tập →
+ * `204` không ghi, chỉ khi thực sự đổi mới cần grant nhóm (tập mới có quyền ngoài bộ Soát vé, Story 11.3). Thay tập quyền (`event-access.setEventMemberPermissions`). Người đó vừa mất `event.edit` thì kết nối
+ * Google Sheets họ cấp ở Sự kiện chuyển `auth_revoked` trong cùng transaction, như khi thu hồi. Tập quyền thực sự đổi thì
+ * mọi lời mời đang chờ gửi tới email của người đó ở Sự kiện bị thu hồi (không hợp lại quyền vừa bỏ). Sửa được ở mọi
+ * trạng thái Sự kiện.
  */
 export async function changeEventMemberPermissions(
   deps: EventMembersDeps,
@@ -267,18 +416,27 @@ export async function changeEventMemberPermissions(
   eventId: string,
   memberId: string,
   permissions: readonly EventPermission[],
+  reauth: ReauthProof,
 ): Promise<void> {
-  await deps.db.transaction(async (tx) => {
-    const event = await lockEventForCheckerInvite(tx, ctx, eventId);
-    const change = await setEventMemberPermissions(tx, ctx, event.id, memberId, permissions);
-    if (!change.changed) return;
-    // Bộ lọc stream chụp quyền lúc mở: đóng để web mở lại với tập quyền mới (Story 11.1, AD-17).
-    await realtime.accessChanged(tx, { userId: change.userId, organizationId: ctx.organizationId, eventId: event.id });
-    // Tập quyền thực sự đổi: lời mời đang chờ của email người đó không còn đúng ý Owner.
-    await revokePendingEventInvitationsOfUser(tx, ctx, event.id, change.userId);
-    const edit: EventPermission = Permission.EVENT_EDIT;
-    if ( change.before.includes(edit) && !change.after.includes(edit)) {
-      await revokeSheetConnectionOfGrantorForEvent(tx, deps.boss, ctx, event.id, change.userId);
-    }
-  });
+  await onMember(
+    deps.db,
+    ctx,
+    eventId,
+    memberId,
+    async (tx, event) => {
+      // Thứ tự (Story 11.3): dòng `revoked` → `409`, cùng tập → `204` không cần grant; chỉ khi ghi mới đòi grant nhóm.
+      const change = await setEventMemberPermissions(tx, ctx, event.id, memberId, permissions, () =>
+        assertGroupReauthFor(tx, ctx, permissions, reauth),
+      );
+      if (!change.changed) return;
+      // Bộ lọc stream chụp quyền lúc mở: đóng để web mở lại với tập quyền mới (Story 11.1, AD-17).
+      await realtime.accessChanged(tx, { userId: change.userId, organizationId: ctx.organizationId, eventId: event.id });
+      // Tập quyền thực sự đổi: lời mời đang chờ của email người đó không còn đúng ý Owner.
+      await revokePendingEventInvitationsOfUser(tx, ctx, event.id, change.userId);
+      const edit: EventPermission = Permission.EVENT_EDIT;
+      if (change.before.includes(edit) && !change.after.includes(edit)) {
+        await revokeSheetConnectionOfGrantorForEvent(tx, deps.boss, ctx, event.id, change.userId);
+      }
+    },
+  );
 }

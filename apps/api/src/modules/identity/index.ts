@@ -40,13 +40,19 @@ export {
 export { MemberAccountPort } from './member-account-port.js';
 // Tài khoản Thành viên (Story 11.1, AD-13, AD-30): scope cho mọi đọc/ghi trong request, khóa dòng cho lệnh ghi ở `flows`,
 // read model trạng thái cho `event-access.effectivePermissions`, loại tài khoản cho `flows.acceptOwnershipTransfer`.
+// Story 11.3: khóa theo tên đăng nhập (gán), ô chọn tài khoản và hồ sơ chủ dòng `event_members` cho `flows`.
 export {
   accountKindOf,
   lockMemberAccount,
+  lockMemberAccountByUsername,
   memberAccountNotFound,
+  memberAccountProfilesOf,
   memberAccountScope,
+  memberAccountsForAssignment,
   memberAccountStatesOf,
+  type AssignableMemberAccount,
   type LockedMemberAccount,
+  type MemberAccountProfile,
   type MemberAccountState,
 } from './member-accounts.js';
 export { IdentityRegistrationPort, IdentityRegistrationPortModule } from './registration-port.js';

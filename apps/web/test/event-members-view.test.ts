@@ -1,13 +1,16 @@
-import { ErrorCode, EVENT_PERMISSION_PRESETS, type EventInvitation, type EventMember } from '@tickee/contracts';
+import { ErrorCode, EVENT_PERMISSION_PRESETS, type EventMember } from '@tickee/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { ApiError } from '@/lib/api/errors';
 import {
+  ASSIGN_ACCOUNT_GONE,
+  assignedMemberIdOf,
+  assignedToast,
+  assignFailure,
+  assignOptionsOf,
+  assignStateOf,
   DEFAULT_SELECTION,
-  EMAIL_INVALID,
-  invitationCreatedToast,
-  invitationRowView,
-  inviteFailure,
+  needsGroupReauth,
   validationFieldOf,
   isEventStale,
   isGone,
@@ -26,14 +29,13 @@ import {
   RESTORE_DISABLED_CANCELLED,
   RESTORE_DISABLED_ENDED,
   RESTORE_ENDED_MESSAGE,
-  revokeInvitationDialog,
   samePermissions,
   selectionOf,
   toggleOption,
   type MemberEventState,
 } from '@/lib/organizer/event-members-view';
 
-/* Tab "Thành viên" của Sự kiện (Story 10.2): chọn quyền, hàng thành viên và lời mời, hộp xác nhận, phân loại lỗi. */
+/* Tab "Thành viên" của Sự kiện (Story 10.2, 11.3): chọn quyền, form gán, hàng thành viên, hộp xác nhận, phân loại lỗi. */
 
 const MANAGER = [...EVENT_PERMISSION_PRESETS.manager];
 const SCANNER = [...EVENT_PERMISSION_PRESETS.scanner];
@@ -43,6 +45,9 @@ const member = (overrides: Partial<EventMember> = {}): EventMember => ({
   name: 'Trần Thị Bình',
   email: 'binh@vidu.vn',
   phone: '0901234567',
+  username: null,
+  displayName: null,
+  accountStatus: null,
   permissions: MANAGER,
   invitedVia: 'email',
   joinedAt: '2026-12-06T10:04:00+07:00',
@@ -106,21 +111,50 @@ describe('chọn quyền', () => {
 });
 
 describe('memberRowView', () => {
-  it('active có tên: tên, email dòng phụ, quyền, cách vào và lúc nhận theo giờ Việt Nam, "Sửa quyền" và "Thu hồi"', () => {
-    expect(memberRowView(member(), OPEN)).toEqual({
-      label: 'Trần Thị Bình',
-      contact: 'binh@vidu.vn',
+  const assigned = (overrides: Partial<EventMember> = {}) =>
+    member({
+      name: null,
+      email: null,
+      phone: null,
+      username: 'binh.tran',
+      displayName: 'Bình Trần',
+      accountStatus: 'active',
+      invitedVia: 'assigned',
+      ...overrides,
+    });
+
+  it('Tài khoản Thành viên active: tên hiển thị, tên đăng nhập, quyền, "Gán lúc", không badge, "Sửa quyền" và "Thu hồi"', () => {
+    expect(memberRowView(assigned(), OPEN)).toEqual({
+      label: 'Bình Trần',
+      username: 'binh.tran',
+      contact: null,
       permissions: ['Quản lý Sự kiện'],
-      joined: 'Lời mời email · Nhận lúc 10:04 06/12/2026',
-      badge: { label: 'Đang hoạt động', tone: 'success' },
+      joined: 'Gán lúc 10:04 06/12/2026',
+      badge: null,
       canEdit: true,
       action: 'revoke',
       actionLabel: 'Thu hồi',
       disabledReason: null,
     });
+    expect(memberName(assigned())).toBe('Bình Trần');
   });
 
-  it('không tên → email là dòng chính; không email → số điện thoại; tài khoản không còn → "Tài khoản đã xóa"', () => {
+  it('tài khoản đã khóa: "Tài khoản đã khóa" neutral; dòng đã thu hồi vẫn hiện "Đã thu hồi"', () => {
+    expect(memberRowView(assigned({ accountStatus: 'disabled' }), OPEN).badge).toEqual({
+      label: 'Tài khoản đã khóa',
+      tone: 'neutral',
+    });
+    expect(memberRowView(assigned({ accountStatus: 'disabled', status: 'revoked' }), OPEN).badge?.label).toBe('Đã thu hồi');
+  });
+
+  it('Tài khoản Tickee cũ: tên + email dòng phụ; không tên → email; không email → số điện thoại; không còn → "Tài khoản đã xóa"', () => {
+    expect(memberRowView(member(), OPEN)).toMatchObject({
+      label: 'Trần Thị Bình',
+      username: null,
+      contact: 'binh@vidu.vn',
+      joined: 'Lời mời email · Nhận lúc 10:04 06/12/2026',
+      badge: null,
+    });
     expect(memberRowView(member({ name: null }), OPEN)).toMatchObject({ label: 'binh@vidu.vn', contact: null });
     expect(memberRowView(member({ name: null, email: null, invitedVia: 'link' }), OPEN)).toMatchObject({
       label: '0901234567',
@@ -132,7 +166,6 @@ describe('memberRowView', () => {
 
   it('revoked: không "Sửa quyền", "Khôi phục"; chỉ dòng Soát vé bị tắt khi Sự kiện đã hủy hoặc kết thúc', () => {
     const revoked = member({ status: 'revoked' });
-    // Tự rời (Story 10.5-b): nhãn "Đã rời", vẫn "Khôi phục" như dòng bị thu hồi; `left` của dòng `active` không đổi nhãn.
     expect(memberRowView(member({ status: 'revoked', left: true }), ENDED)).toMatchObject({
       badge: { label: 'Đã rời', tone: 'neutral' },
       canEdit: false,
@@ -140,7 +173,7 @@ describe('memberRowView', () => {
       actionLabel: 'Khôi phục',
       disabledReason: null,
     });
-    expect(memberRowView(member({ status: 'active', left: true }), OPEN).badge.label).toBe('Đang hoạt động');
+    expect(memberRowView(member({ status: 'active', left: true }), OPEN).badge).toBeNull();
     expect(memberRowView(revoked, ENDED)).toMatchObject({
       badge: { label: 'Đã thu hồi', tone: 'neutral' },
       canEdit: false,
@@ -152,104 +185,108 @@ describe('memberRowView', () => {
     expect(memberRowView(scanner, OPEN).disabledReason).toBeNull();
     expect(memberRowView(scanner, ENDED).disabledReason).toBe(RESTORE_DISABLED_ENDED);
     expect(memberRowView(scanner, CANCELLED).disabledReason).toBe(RESTORE_DISABLED_CANCELLED);
-    // "Thu hồi" luôn bấm được.
     expect(memberRowView(member({ permissions: SCANNER }), CANCELLED).disabledReason).toBeNull();
   });
 });
 
-describe('lời mời và hộp xác nhận', () => {
-  it('hàng lời mời: email, quyền, hạn theo giờ Việt Nam; ba trạng thái gửi email (Story 10.5-c)', () => {
-    const invitation: EventInvitation = {
-      id: '019a3b2c-0d00-7abc-8def-000000000009',
-      email: 'moi@vidu.vn',
-      permissions: SCANNER,
-      expiresAt: '2026-12-13T03:04:00Z',
-      createdAt: '2026-12-06T03:04:00Z',
-      emailSentAt: '2026-12-06T03:04:05Z',
-    };
-    const at = (iso: string) => new Date(iso);
-    // Đã gửi: hàng như trước, không có dòng trạng thái, không có "Gửi lại".
-    expect(invitationRowView(invitation, at('2026-12-06T09:00:00Z'))).toEqual({
-      email: 'moi@vidu.vn',
-      permissions: ['Soát vé'],
-      expires: 'Hết hạn lúc 10:04 13/12/2026',
-      emailStatus: { state: 'sent', note: null, canResend: false },
-    });
-    const unsent = { ...invitation, emailSentAt: null };
-    // Vừa tạo (chưa quá 2 phút): đang gửi, không có "Gửi lại".
-    expect(invitationRowView(unsent, at('2026-12-06T03:06:00Z')).emailStatus).toEqual({
-      state: 'sending',
-      note: 'Đang gửi email…',
-      canResend: false,
-    });
-    // Quá 2 phút: chưa gửi được, có "Gửi lại".
-    expect(invitationRowView(unsent, at('2026-12-06T03:06:01Z')).emailStatus).toEqual({
-      state: 'failed',
-      note: 'Chưa gửi được email.',
-      canResend: true,
-    });
-    // Vừa bấm "Gửi lại" ở trang này: lại "Đang gửi email…" trong 2 phút kể từ lúc bấm.
-    const resentAt = at('2026-12-06T05:00:00Z').getTime();
-    expect(invitationRowView(unsent, at('2026-12-06T05:01:00Z'), resentAt).emailStatus.state).toBe('sending');
-    expect(invitationRowView(unsent, at('2026-12-06T05:02:01Z'), resentAt).emailStatus.state).toBe('failed');
-    expect(invitationCreatedToast('moi@vidu.vn')).toBe('Đã tạo lời mời cho moi@vidu.vn. Email đang được gửi.');
-    expect(revokeInvitationDialog('moi@vidu.vn').description).toContain('moi@vidu.vn');
+describe('form gán và hộp xác nhận', () => {
+  const accounts = [
+    { username: 'an.nguyen', displayName: 'An Nguyễn', status: 'active' as const },
+    { username: 'binh.tran', displayName: 'Bình Trần', status: 'disabled' as const },
+    { username: 'chi.le', displayName: 'Chi Lê', status: 'sign_in_locked' as const },
+  ];
+  const rows = [
+    member({ id: 'm-1', username: 'an.nguyen', displayName: 'An Nguyễn', permissions: SCANNER }),
+    member({ id: 'm-2', username: 'binh.tran', displayName: 'Bình Trần', status: 'revoked' }),
+  ];
+
+  it('mỗi tài khoản: "Đã gán · {bộ quyền}", "Đã thu hồi" hoặc không chữ phụ; chỉ tài khoản Owner khóa có "Đã khóa"', () => {
+    expect(assignOptionsOf(accounts, rows)).toEqual([
+      { username: 'an.nguyen', displayName: 'An Nguyễn', hint: 'Đã gán · Soát vé', locked: false },
+      { username: 'binh.tran', displayName: 'Bình Trần', hint: 'Đã thu hồi', locked: true },
+      { username: 'chi.le', displayName: 'Chi Lê', hint: null, locked: false },
+    ]);
+    expect(assignOptionsOf(accounts, [member({ username: 'an.nguyen' })])[0]?.hint).toBe('Đã gán · Quản lý Sự kiện');
+    expect(assignStateOf('an.nguyen', rows)).toEqual({ kind: 'assigned', member: rows[0] });
+    expect(assignStateOf('binh.tran', rows)).toEqual({ kind: 'revoked', member: rows[1] });
+    expect(assignStateOf('chi.le', rows)).toEqual({ kind: 'new' });
   });
 
-  it('thu hồi nêu hậu quả kể cả Google Sheets, nút destructive; khôi phục là xác nhận thường', () => {
-    const revoke = memberDialogView('revoke', 'Bình');
-    expect(revoke.title).toBe('Thu hồi quyền của Bình?');
-    expect(revoke.description).toContain('Google Sheets');
-    expect(revoke.confirmVariant).toBe('destructive');
-    const restore = memberDialogView('restore', 'Bình');
+  it('chỉ tập có quyền ngoài bộ Soát vé cần xác nhận lại', () => {
+    expect(needsGroupReauth(SCANNER)).toBe(false);
+    expect(needsGroupReauth(['checkin.lookup', 'checkin.scan'])).toBe(false);
+    expect(needsGroupReauth(MANAGER)).toBe(true);
+    expect(needsGroupReauth(['checkin.scan'])).toBe(true);
+    expect(needsGroupReauth(['orders.view'])).toBe(true);
+  });
+
+  it('toast theo trạng thái trước khi gán', () => {
+    expect(assignedToast('Chi', { kind: 'new' })).toBe('Đã gán Chi vào Sự kiện.');
+    expect(assignedToast('Bình', { kind: 'revoked', member: rows[1]! })).toBe('Đã khôi phục Bình với quyền mới.');
+  });
+
+  it('thu hồi theo EXPERIENCE.md: tên + Sự kiện, "Giữ lại" và "Thu hồi" destructive; khôi phục là xác nhận thường', () => {
+    const revoke = memberDialogView('revoke', 'Bình', 'Lễ hội Mùa thu');
+    expect(revoke).toMatchObject({
+      title: 'Thu hồi Bình khỏi Lễ hội Mùa thu?',
+      description: 'Người này mất quyền ngay ở thao tác kế tiếp. Khôi phục được sau, khi Sự kiện chưa quá thời hạn.',
+      confirmLabel: 'Thu hồi',
+      cancelLabel: 'Giữ lại',
+      confirmVariant: 'destructive',
+    });
+    const restore = memberDialogView('restore', 'Bình', 'Lễ hội Mùa thu');
     expect(restore.confirmVariant).toBe('primary-on-light');
     expect(restore.description).toContain('các quyền trước khi bị thu hồi');
   });
 
   it('câu trống của tab', () => {
-    expect(NO_EVENT_MEMBERS).toBe('Chưa mời ai vào Sự kiện này.');
+    expect(NO_EVENT_MEMBERS).toBe('Chưa gán ai vào Sự kiện này.');
   });
 });
 
 describe('phân loại lỗi', () => {
-  it('lỗi mời: email sai, Owner, đã bị thu hồi → tại ô email; tập quyền sai → tại nhóm quyền; hạn mức và lỗi khác → banner', () => {
-    expect(inviteFailure(validation('email'))).toEqual({ at: 'email', message: EMAIL_INVALID });
-    expect(inviteFailure(validation('permissions'))).toEqual({ at: 'permissions', message: PERMISSIONS_REQUIRED });
-    expect(inviteFailure(validation('permissions.1'))).toEqual({ at: 'permissions', message: PERMISSIONS_REQUIRED });
-    // Lỗi kiểm dữ liệu không thuộc ô nào (hoặc không có `details`): banner chung, không đoán là email.
-    for (const error of [validation('note'), validation(), apiError(ErrorCode.VALIDATION_FAILED)]) {
-      expect(inviteFailure(error)).toMatchObject({ at: 'banner', tone: 'danger', title: 'Chưa gửi được lời mời' });
-    }
-    expect(inviteFailure(apiError(ErrorCode.EVENT_INVITATION_OWNER)).at).toBe('email');
-    const revoked = inviteFailure(apiError(ErrorCode.EVENT_MEMBER_REVOKED));
-    expect(revoked.at).toBe('email');
-    expect(revoked.message).toContain('Khôi phục');
-    expect(inviteFailure(apiError(ErrorCode.EVENT_INVITATION_LIMIT_REACHED, 'Tối đa 20 lời mời.'))).toEqual({
+  it('lỗi gán: tài khoản không còn → tại ô chọn; tập quyền sai → tại nhóm quyền; Sự kiện hủy/kết thúc → banner cảnh báo; khác → banner lỗi', () => {
+    expect(assignFailure(apiError(ErrorCode.MEMBER_ACCOUNT_NOT_FOUND, 'x', 404))).toEqual({
+      at: 'account',
+      message: ASSIGN_ACCOUNT_GONE,
+    });
+    expect(assignFailure(validation('username'))).toEqual({ at: 'account', message: ASSIGN_ACCOUNT_GONE });
+    expect(assignFailure(validation('permissions.1'))).toEqual({ at: 'permissions', message: PERMISSIONS_REQUIRED });
+    expect(assignFailure(apiError(ErrorCode.EVENT_ALREADY_ENDED, 'Sự kiện đã kết thúc.'))).toEqual({
       at: 'banner',
       tone: 'warning',
-      title: 'Đã đạt giới hạn lời mời',
-      message: 'Tối đa 20 lời mời.',
+      title: 'Chưa gán được',
+      message: 'Sự kiện đã kết thúc.',
     });
-    expect(inviteFailure(new Error('x'))).toMatchObject({ at: 'banner', tone: 'danger' });
+    expect(assignFailure(validation('note'))).toMatchObject({ at: 'banner', tone: 'danger' });
+    expect(assignFailure(new Error('x'))).toMatchObject({ at: 'banner', tone: 'danger' });
   });
 
-  it('validationFieldOf: ô sai đọc từ details.issues[].path của VALIDATION_FAILED; email trước permissions; mã khác hay path khác → null', () => {
-    expect(validationFieldOf(validation('email'))).toBe('email');
+  it('409 EVENT_MEMBER_ASSIGNED → memberId của dòng để mở "Sửa quyền"; details sai hay mã khác → null', () => {
+    const id = '019a3b2c-0d00-7abc-8def-000000000002';
+    expect(assignedMemberIdOf(new ApiError(ErrorCode.EVENT_MEMBER_ASSIGNED, 'x', { memberId: id }, 409))).toBe(id);
+    expect(assignedMemberIdOf(new ApiError(ErrorCode.EVENT_MEMBER_ASSIGNED, 'x', null, 409))).toBeNull();
+    expect(assignedMemberIdOf(apiError(ErrorCode.NOT_FOUND))).toBeNull();
+  });
+
+  it('validationFieldOf: ô sai đọc từ details.issues[].path của VALIDATION_FAILED; username trước permissions; mã khác hay path khác → null', () => {
+    expect(validationFieldOf(validation('username'))).toBe('username');
     expect(validationFieldOf(validation('permissions'))).toBe('permissions');
     expect(validationFieldOf(validation('permissions.0', 'permissions.2'))).toBe('permissions');
-    expect(validationFieldOf(validation('permissions', 'email'))).toBe('email');
-    expect(validationFieldOf(validation('emailAddress'))).toBeNull();
+    expect(validationFieldOf(validation('permissions', 'username'))).toBe('username');
+    expect(validationFieldOf(validation('usernameX'))).toBeNull();
     expect(validationFieldOf(validation('permissionsExtra', ''))).toBeNull();
     expect(validationFieldOf(validation())).toBeNull();
     expect(validationFieldOf(apiError(ErrorCode.VALIDATION_FAILED))).toBeNull();
     expect(validationFieldOf(new ApiError(ErrorCode.VALIDATION_FAILED, 'x', { issues: 'sai dạng' }, 400))).toBeNull();
-    expect(validationFieldOf(new ApiError(ErrorCode.EVENT_MEMBER_REVOKED, 'x', { issues: [{ path: 'email' }] }, 409))).toBeNull();
+    expect(validationFieldOf(new ApiError(ErrorCode.EVENT_MEMBER_REVOKED, 'x', { issues: [{ path: 'username' }] }, 409))).toBeNull();
     expect(validationFieldOf(new Error('x'))).toBeNull();
   });
 
   it('lỗi "dữ liệu cũ" của thu hồi / khôi phục / sửa quyền; lỗi khác → null', () => {
     expect(memberStaleMessage(apiError(ErrorCode.NOT_FOUND))).toBe(MEMBER_GONE_MESSAGE);
     expect(memberStaleMessage(apiError(ErrorCode.EVENT_NOT_FOUND))).toBe(MEMBER_GONE_MESSAGE);
+    expect(memberStaleMessage(apiError(ErrorCode.MEMBER_ACCOUNT_NOT_FOUND))).toBe(MEMBER_GONE_MESSAGE);
     expect(memberStaleMessage(apiError(ErrorCode.EVENT_MEMBER_REVOKED))).toBe(MEMBER_REVOKED_MESSAGE);
     expect(memberStaleMessage(apiError(ErrorCode.EVENT_CANCELLED))).toBe(RESTORE_CANCELLED_MESSAGE);
     expect(memberStaleMessage(apiError(ErrorCode.EVENT_ALREADY_ENDED))).toBe(RESTORE_ENDED_MESSAGE);

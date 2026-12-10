@@ -2,6 +2,7 @@ import {
   CheckerAction,
   CheckerStatus,
   ErrorCode,
+  EventMemberAccountStatus,
   formatVnDateTime,
   type CheckerListItem,
 } from '@tickee/contracts';
@@ -9,7 +10,7 @@ import {
 import type { StatusTone } from '@/components/tickee/tone';
 import { ApiError } from '@/lib/api/errors';
 import { messageOf } from '@/lib/api/message-of';
-import { EVENT_MEMBER_LEFT_BADGE } from '@/lib/organizer/event-members-view';
+import { ACCOUNT_DISABLED_BADGE, EVENT_MEMBER_LEFT_BADGE } from '@/lib/organizer/event-members-view';
 
 /*
  * CTV của Sự kiện (Story 5.6, FR-26, UX-DR33, UX-DR39): câu chữ và hàm thuần cho khối "CTV soát vé" của tab Check-in
@@ -25,8 +26,8 @@ type Badge = { label: string; tone: StatusTone };
 // Khối "CTV soát vé" ở tab Check-in
 // ---------------------------------------------------------------------------------------------------------------
 
-/** Chưa CTV nào nhận lời mời. */
-export const NO_CHECKERS = 'Chưa có CTV nào nhận lời mời.';
+/** Chưa có người soát vé nào ở Sự kiện. */
+export const NO_CHECKERS = 'Chưa có người soát vé nào.';
 
 /** Tài khoản của CTV không còn (api trả `name` và `email` đều `null`). */
 export const DELETED_ACCOUNT = 'Tài khoản đã xóa';
@@ -57,22 +58,28 @@ export const checkerActionOf = (status: CheckerStatus): CheckerAction =>
   status === CheckerStatus.ACTIVE ? CheckerAction.REVOKE : CheckerAction.RESTORE;
 
 /**
- * Tên gọi CTV trong hộp xác nhận và toast: tên, không có thì email, rồi số điện thoại (tài khoản không email), tài khoản
- * không còn thì "CTV này".
+ * Tên gọi CTV trong hộp xác nhận và toast: tên hiển thị của Tài khoản Thành viên, rồi tên, email, số điện thoại (Tài khoản
+ * Tickee cũ), tài khoản không còn thì "CTV này".
  */
-export const checkerName = (checker: Pick<CheckerListItem, 'name' | 'email' | 'phone'>): string =>
-  checker.name ?? checker.email ?? checker.phone ?? 'CTV này';
+export const checkerName = (checker: Pick<CheckerListItem, 'displayName' | 'name' | 'email' | 'phone'>): string =>
+  checker.displayName ?? checker.name ?? checker.email ?? checker.phone ?? 'CTV này';
 
 export type CheckerRowView = {
-  /** Dòng chính: tên, không có thì email, rồi số điện thoại, tài khoản không còn thì `DELETED_ACCOUNT`. */
+  /**
+   * Dòng chính: tên hiển thị (Tài khoản Thành viên); Tài khoản Tickee cũ: tên, không có thì email, rồi số điện thoại, tài
+   * khoản không còn thì `DELETED_ACCOUNT`.
+   */
   label: string;
+  /** Tên đăng nhập (đơn cách) của Tài khoản Thành viên; `null` với Tài khoản Tickee cũ. */
+  username: string | null;
   /**
    * Dòng `text-meta` dưới tên: email, không có email thì số điện thoại; `null` khi dòng chính đã là liên hệ (không có
    * tên) hoặc tài khoản không còn.
    */
   contact: string | null;
-  /** "Nhận lúc HH:mm dd/MM/yyyy" (giờ Việt Nam). */
+  /** "Gán lúc HH:mm dd/MM/yyyy" (Tài khoản Thành viên) hoặc "Nhận lúc …" (giờ Việt Nam). */
   accepted: string;
+  /** Trạng thái dòng; dòng `active` của Tài khoản Thành viên đang khóa → "Tài khoản đã khóa" (neutral, như tab Thành viên). */
   badge: Badge;
   action: CheckerAction;
   actionLabel: string;
@@ -113,11 +120,17 @@ export function checkerRowView(
 ): CheckerRowView {
   const action = checkerActionOf(checker.status);
   const left = checker.status === CheckerStatus.REVOKED && checker.left;
+  const member = checker.username !== null;
   return {
-    label: checker.name ?? checker.email ?? checker.phone ?? DELETED_ACCOUNT,
-    contact: checker.name !== null ? (checker.email ?? checker.phone) : null,
-    accepted: `Nhận lúc ${formatVnDateTime(checker.acceptedAt)}`,
-    badge: left ? CHECKER_LEFT_BADGE : CHECKER_STATUS_BADGE[checker.status],
+    label: checker.displayName ?? checker.name ?? checker.email ?? checker.phone ?? DELETED_ACCOUNT,
+    username: checker.username,
+    contact: !member && checker.name !== null ? (checker.email ?? checker.phone) : null,
+    accepted: `${member ? 'Gán lúc' : 'Nhận lúc'} ${formatVnDateTime(checker.acceptedAt)}`,
+    badge: left
+      ? CHECKER_LEFT_BADGE
+      : checker.status === CheckerStatus.ACTIVE && checker.accountStatus === EventMemberAccountStatus.DISABLED
+        ? ACCOUNT_DISABLED_BADGE
+        : CHECKER_STATUS_BADGE[checker.status],
     action,
     actionLabel: CHECKER_ACTION_LABEL[action],
     disabledReason: action === CheckerAction.RESTORE ? restoreDisabledReason(event, left && !viewerIsOwner) : null,
@@ -141,7 +154,7 @@ export function checkerDialogView(action: CheckerAction, name: string): CheckerD
   if (action === CheckerAction.REVOKE) {
     return {
       title: `Thu hồi quyền soát vé của ${name}?`,
-      description: `${name} không quét hay tra tay được nữa, có hiệu lực từ lượt quét kế tiếp. Link mời không cho người này nhận lại; bạn có thể khôi phục sau.`,
+      description: `${name} không quét hay tra tay được nữa, có hiệu lực từ lượt quét kế tiếp. Bạn có thể khôi phục sau.`,
       confirmLabel: 'Thu hồi',
       confirmVariant: 'destructive',
       failureTitle: 'Chưa thu hồi được',
@@ -165,9 +178,20 @@ export const RESTORE_ENDED_MESSAGE = 'Sự kiện đã kết thúc, không khôi
 /** `409 EVENT_CANCELLED` khi "Khôi phục" (Story 7.1): Sự kiện vừa bị hủy ở server; tải lại Sự kiện và danh sách. */
 export const RESTORE_CANCELLED_MESSAGE = 'Sự kiện đã hủy, không khôi phục được CTV. Đã tải lại.';
 
-/** Lỗi "không còn" của thu hồi / khôi phục: CTV lạ hay của Sự kiện khác (`NOT_FOUND`), Sự kiện không còn. */
+/**
+ * Lỗi "không còn" của thu hồi / khôi phục: CTV lạ hay của Sự kiện khác (`NOT_FOUND`), Sự kiện không còn, Tài khoản Thành
+ * viên đã xóa, hoặc dòng vừa được Owner đổi sang tập quyền khác bộ Soát vé (`EVENT_MEMBER_NOT_SCANNER`, Story 11.3).
+ */
 export const isCheckerGone = (error: unknown): boolean =>
-  error instanceof ApiError && (error.code === ErrorCode.NOT_FOUND || error.code === ErrorCode.EVENT_NOT_FOUND);
+  error instanceof ApiError &&
+  (
+    [
+      ErrorCode.NOT_FOUND,
+      ErrorCode.EVENT_NOT_FOUND,
+      ErrorCode.MEMBER_ACCOUNT_NOT_FOUND,
+      ErrorCode.EVENT_MEMBER_NOT_SCANNER,
+    ] as ErrorCode[]
+  ).includes(error.code);
 
 /**
  * Toast của lỗi "Khôi phục" do dữ liệu Sự kiện trên trang đã cũ: Sự kiện đã kết thúc (`EVENT_ALREADY_ENDED`) hoặc đã
@@ -186,6 +210,55 @@ export function restoreStaleMessage(error: unknown): string | null {
  */
 export const isRestoreForbidden = (action: CheckerAction, error: unknown): boolean =>
   action === CheckerAction.RESTORE && error instanceof ApiError && error.code === ErrorCode.FORBIDDEN_ROLE;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Gán người soát vé (Story 11.3, `checkin-progress`)
+// ---------------------------------------------------------------------------------------------------------------
+
+export const ASSIGN_CHECKER_LABEL = 'Gán soát vé';
+/** BTC chưa có Tài khoản Thành viên nào, người xem không phải Owner. */
+export const NO_MEMBER_ACCOUNTS_ASK = 'Nhờ BTC tạo tài khoản.';
+/** BTC chưa có Tài khoản Thành viên nào, người xem là Owner: link sang trang Thành viên. */
+export const CREATE_MEMBER_ACCOUNT_LINK = 'Tạo Tài khoản Thành viên';
+/** Mọi Tài khoản Thành viên của BTC đã có dòng ở Sự kiện. */
+export const ALL_ACCOUNTS_ASSIGNED = 'Mọi tài khoản của BTC đã có trong Sự kiện này.';
+export const CHECKER_ACCOUNT_REQUIRED = 'Chọn một tài khoản.';
+export const ASSIGN_CHECKER_FAILED_TITLE = 'Chưa gán được';
+/** Tài khoản vừa có dòng ở Sự kiện (gán ở nơi khác) hoặc không còn trong BTC: ô chọn tải lại. */
+export const ASSIGNABLE_STALE_MESSAGE = 'Tài khoản này không còn gán được. Đã tải lại danh sách.';
+
+/** Ô chọn của khối gán: trạng thái rỗng theo người xem, hoặc danh sách để chọn. */
+export type AssignableView =
+  | { kind: 'no-accounts'; owner: boolean }
+  | { kind: 'all-assigned' }
+  | { kind: 'pick' };
+
+export const assignableViewOf = (
+  list: { accounts: readonly unknown[]; organizationHasAccounts: boolean },
+  viewerIsOwner: boolean,
+): AssignableView => {
+  if (!list.organizationHasAccounts) return { kind: 'no-accounts', owner: viewerIsOwner };
+  if (list.accounts.length === 0) return { kind: 'all-assigned' };
+  return { kind: 'pick' };
+};
+
+/** Lỗi gán làm ô chọn cũ: tài khoản đã có dòng (`409 EVENT_MEMBER_ASSIGNED`) hoặc không còn (`404`). */
+export const isAssignableStale = (error: unknown): boolean =>
+  error instanceof ApiError &&
+  (error.code === ErrorCode.EVENT_MEMBER_ASSIGNED || error.code === ErrorCode.MEMBER_ACCOUNT_NOT_FOUND);
+
+/** `409 EVENT_ALREADY_ENDED` khi gán: Sự kiện vừa kết thúc ở server; tải lại Sự kiện và ô chọn. */
+export const ASSIGN_ENDED_MESSAGE = 'Sự kiện đã kết thúc, không gán được người soát vé. Đã tải lại.';
+/** `409 EVENT_CANCELLED` khi gán (Story 7.1): Sự kiện vừa bị hủy ở server; tải lại Sự kiện và ô chọn. */
+export const ASSIGN_CANCELLED_MESSAGE = 'Sự kiện đã hủy, không gán được người soát vé. Đã tải lại.';
+
+/** Câu toast khi lệnh gán gặp Sự kiện vừa hủy / vừa kết thúc ở server; lỗi khác → `null`. */
+export function assignEventStaleMessage(error: unknown): string | null {
+  if (!(error instanceof ApiError)) return null;
+  if (error.code === ErrorCode.EVENT_CANCELLED) return ASSIGN_CANCELLED_MESSAGE;
+  if (error.code === ErrorCode.EVENT_ALREADY_ENDED) return ASSIGN_ENDED_MESSAGE;
+  return null;
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Màn hết quyền của Màn quét (UX-DR33)

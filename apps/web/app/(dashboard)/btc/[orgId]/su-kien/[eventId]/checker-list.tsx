@@ -14,7 +14,13 @@ import { handledElsewhere } from '@/lib/api/handled-elsewhere';
 import { messageOf } from '@/lib/api/message-of';
 import { hasErrorCode } from '@/lib/auth/api';
 import { useGoToLogin } from '@/lib/auth/use-go-to-login';
-import { checkersQueryKey, fetchCheckers, restoreChecker, revokeChecker } from '@/lib/checkin/api';
+import {
+  assignableCheckersQueryKey,
+  checkersQueryKey,
+  fetchCheckers,
+  restoreChecker,
+  revokeChecker,
+} from '@/lib/checkin/api';
 import {
   CHECKER_GONE_MESSAGE,
   checkerDialogView,
@@ -30,12 +36,13 @@ import { eventQueryKey, eventsQueryKey } from '@/lib/event/api';
 
 import { isEventEnded } from '../event-status';
 import { ActionWithReason } from './action-with-reason';
+import { CheckerAssign } from './checker-assign';
 
 /*
- * Khối "CTV soát vé" của tab Check-in (Story 5.6, FR-26, UX-DR39): mọi CTV đã nhận lời mời của Sự kiện, theo lúc nhận
- * (hàng không đổi chỗ khi đổi trạng thái). Mỗi hàng: tên (không có thì email hay số điện thoại), email (không có thì số điện thoại), "Nhận lúc …", trạng thái và nút
- * "Thu hồi" (`destructive`) hoặc "Khôi phục" (`secondary`). Sự kiện đã kết thúc (cùng nguồn `isEventEnded` với "Tạo link
- * mới") hoặc đã hủy (Story 7.1): "Khôi phục" tắt kèm lý do, "Thu hồi" vẫn bấm được. CTV tự "Rời Sự kiện" hiện "Đã rời";
+ * Khối "CTV soát vé" của tab Check-in (Story 5.6, 11.3, FR-26, UX-DR39): ô gán Tài khoản Thành viên làm người soát vé
+ * (`checker-assign.tsx`) rồi mọi người soát vé của Sự kiện, theo lúc vào (hàng không đổi chỗ khi đổi trạng thái). Mỗi
+ * hàng: tên hiển thị và tên đăng nhập (Tài khoản Tickee cũ: tên, email hay số điện thoại), "Gán lúc …", trạng thái và nút
+ * "Thu hồi" (`destructive`) hoặc "Khôi phục" (`secondary`). Sự kiện đã kết thúc hoặc đã hủy (Story 7.1): "Khôi phục" tắt kèm lý do, "Thu hồi" vẫn bấm được. CTV tự "Rời Sự kiện" hiện "Đã rời";
  * chỉ Owner khôi phục được (người khác: nút tắt kèm lý do). Cả hai thao tác hỏi trước bằng
  * `ConfirmDialog` nêu hậu quả. Không realtime: Màn quét đang mở của CTV đổi ở lượt request kế tiếp.
  */
@@ -71,6 +78,11 @@ function CheckerRow({
         <span data-slot="checker-name" className="text-body break-words">
           {view.label}
         </span>
+        {view.username ? (
+          <span data-slot="checker-username" className="font-mono text-meta break-all text-muted-foreground">
+            {view.username}
+          </span>
+        ) : null}
         {view.contact ? (
           <span data-slot="checker-contact" className="text-meta break-all text-muted-foreground">
             {view.contact}
@@ -143,6 +155,7 @@ function CheckerActionDialog({
         onClose();
         toast.info(CHECKER_GONE_MESSAGE);
         void queryClient.invalidateQueries({ queryKey: listKey });
+        void queryClient.invalidateQueries({ queryKey: assignableCheckersQueryKey(orgId, eventId) });
       } else if (stale) {
         onClose();
         toast.info(stale);
@@ -190,7 +203,7 @@ function CheckerActionDialog({
   );
 }
 
-/** Khối "CTV soát vé", đặt sau khối "Link mời CTV". `owner`: người xem là Owner của BTC (khôi phục được CTV tự rời). */
+/** Khối "CTV soát vé". `owner`: người xem là Owner của BTC (khôi phục được CTV tự rời). */
 export function CheckerList({ orgId, event, owner }: { orgId: string; event: EventDetail; owner: boolean }) {
   const titleId = useId();
   const [target, setTarget] = useState<Target | null>(null);
@@ -248,9 +261,10 @@ export function CheckerList({ orgId, event, owner }: { orgId: string; event: Eve
         CTV soát vé
       </h2>
       <p className="text-meta text-muted-foreground">
-        CTV đã nhận lời mời của Sự kiện này. Thu hồi có hiệu lực từ lượt quét kế tiếp của CTV. Người có quyền khác
-        quản lý ở tab Thành viên.
+        Người soát vé của Sự kiện này. Thu hồi có hiệu lực từ lượt quét kế tiếp của CTV. Người có quyền khác quản lý ở
+        tab Thành viên.
       </p>
+      <CheckerAssign orgId={orgId} eventId={event.id} owner={owner} />
       {body}
       <CheckerActionDialog
         orgId={orgId}

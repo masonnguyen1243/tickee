@@ -96,9 +96,10 @@ export const eventInvitations = pgTable(
  * Thành viên Sự kiện (Story 10.1, AD-30): nguồn duy nhất về quyền của một người không phải Owner ở một Sự kiện. Một dòng
  * mỗi `(event_id, user_id)`; `permissions` khác rỗng và chỉ gồm quyền cấp Sự kiện (CHECK); `created_at` = lúc vào.
  * `status`: `active` có đúng tập quyền đó ở đúng Sự kiện này; `revoked` đã bị thu hồi (`revoked_by`, `revoked_at`), dòng
- * giữ lại và không tự kích hoạt bằng lời mời hay link nào. `invited_via`: vào bằng lời mời email (`email`)
- * hay link soát vé chung (`link`); `invited_by`: người mời (lời mời email), `null` với link. Chỉ `permissions`, `status`,
- * `revoked_by`, `revoked_at` được UPDATE (`UPDATE_PROTECTED_COLUMNS`).
+ * giữ lại và không tự kích hoạt bằng lời mời hay link nào. `invited_via`: vào bằng lời mời email (`email`),
+ * link soát vé chung (`link`) hay được gán Tài khoản Thành viên (`assigned`, Story 11.3, kèm `assigned_by`); `invited_by`:
+ * người mời (lời mời email), `null` với link và gán. Chỉ `permissions`, `status`, `revoked_by`, `revoked_at` được UPDATE
+ * (`UPDATE_PROTECTED_COLUMNS`).
  *
  * `organization_id` (BTC sở hữu Sự kiện) không có FK: `event-access` không phụ thuộc `organizer` (module-graph, AD-10).
  * `user_id`, `invited_by`, `revoked_by` không có FK (dòng chép từ bảng CTV cũ không bảo đảm tài khoản còn). FK tới
@@ -115,7 +116,7 @@ export const eventMembers = pgTable(
     userId: uuid('user_id').notNull(),
     permissions: text('permissions').array().notNull(),
     status: text('status', { enum: ['active', 'revoked'] }).notNull(),
-    invitedVia: text('invited_via', { enum: ['email', 'link'] }).notNull(),
+    invitedVia: text('invited_via', { enum: ['email', 'link', 'assigned'] }).notNull(),
     invitedBy: uuid('invited_by'),
     revokedBy: uuid('revoked_by'),
     revokedAt: timestamptz('revoked_at'),
@@ -130,7 +131,7 @@ export const eventMembers = pgTable(
     // Bảng "ai đang ở Sự kiện nào" của BTC (Story 10.5-c) đọc mọi dòng của một BTC theo Sự kiện.
     index('event_members_organization_id_event_id_idx').on(t.organizationId, t.eventId),
     check('event_members_status_check', sql`${t.status} IN ('active', 'revoked')`),
-    check('event_members_invited_via_check', sql`${t.invitedVia} IN ('email', 'link')`),
+    check('event_members_invited_via_check', sql`${t.invitedVia} IN ('email', 'link', 'assigned')`),
     check(
       'event_members_permissions_check',
       sql`cardinality(${t.permissions}) > 0 AND ${t.permissions} <@ ${EVENT_PERMISSION_ARRAY}`,

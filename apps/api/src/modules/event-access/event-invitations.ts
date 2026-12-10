@@ -180,7 +180,7 @@ export async function revokePendingEventInvitationsOf(
 
 /**
  * Như `revokePendingEventInvitationsOf`, cho email của tài khoản `userId` (so chữ thường): "Thu hồi" CTV ở tab Check-in
- * (`setScannerStatus`) gọi trong `tx` của nó, để lời mời cũ không dùng được sau "Khôi phục". Tài khoản không có email
+ * (`flows.setCheckerStatus`) gọi trong `tx` của nó, để lời mời cũ không dùng được sau "Khôi phục". Tài khoản không có email
  * (chỉ số điện thoại) hoặc không còn → không có gì để thu hồi.
  */
 export async function revokePendingEventInvitationsOfUser(

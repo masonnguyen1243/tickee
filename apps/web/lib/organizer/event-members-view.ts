@@ -1,39 +1,39 @@
 import {
   CHECKIN_EVENT_PERMISSIONS,
   ErrorCode,
+  EVENT_PERMISSION_BUNDLE_LABELS,
   EVENT_PERMISSION_OPTIONS,
   EVENT_PERMISSION_PRESETS,
   eventPermissionBundleOf,
+  EventMemberAccountStatus,
   EventMemberAction,
+  EventMemberAssignedDetails,
   EventMemberInvitedVia,
   EventMemberStatus,
   EventPermissionBundle,
   eventPermissionLabels,
   formatVnDateTime,
+  MemberAccountStatus,
   normalizeEventPermissions,
-  type EventInvitation,
   type EventMember,
   type EventPermission,
+  type MemberAccountSummary,
 } from '@tickee/contracts';
 
 import type { StatusTone } from '@/components/tickee/tone';
 import { ApiError } from '@/lib/api/errors';
 
-import { invitationEmailView, type InvitationEmailView } from './invitation-email-view';
-
 /*
- * Tab "Thành viên" của Sự kiện (Story 10.2, mẫu `event-members`): câu chữ và hàm thuần cho form mời, hàng thành viên,
- * hàng lời mời, hộp xác nhận và phân loại lỗi. Nhãn quyền lấy từ contracts. Kiểm bằng Vitest môi trường node; giờ luôn
- * theo giờ Việt Nam.
+ * Tab "Thành viên" của Sự kiện (Story 10.2, 11.3, mẫu `event-members`): câu chữ và hàm thuần cho form gán Tài khoản Thành
+ * viên, hàng thành viên, hộp xác nhận và phân loại lỗi. Nhãn quyền lấy từ contracts. Kiểm bằng Vitest môi trường node;
+ * giờ luôn theo giờ Việt Nam.
  */
 
 type Badge = { label: string; tone: StatusTone };
 
-export const NO_EVENT_MEMBERS = 'Chưa mời ai vào Sự kiện này.';
+export const NO_EVENT_MEMBERS = 'Chưa gán ai vào Sự kiện này.';
 export const DELETED_ACCOUNT = 'Tài khoản đã xóa';
 
-export const EMAIL_REQUIRED = 'Nhập email người bạn muốn mời.';
-export const EMAIL_INVALID = 'Email chưa đúng định dạng.';
 export const PERMISSIONS_REQUIRED = 'Chọn ít nhất một quyền.';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -47,7 +47,7 @@ export type PermissionSelection = {
   custom: readonly string[];
 };
 
-/** Lựa chọn mặc định của form mời: bộ "Quản lý Sự kiện", "Tùy chọn" chưa tích gì. */
+/** Lựa chọn mặc định của form gán: bộ "Quản lý Sự kiện", "Tùy chọn" chưa tích gì. */
 export const DEFAULT_SELECTION: PermissionSelection = { bundle: EventPermissionBundle.MANAGER, custom: [] };
 
 /** Các mục (`key`) mà tập quyền có đủ. */
@@ -93,21 +93,28 @@ export function permissionSummary(permissions: readonly EventPermission[]): stri
 export const scannerOnly = (permissions: readonly EventPermission[]): boolean =>
   permissions.every((p) => CHECKIN_EVENT_PERMISSIONS.includes(p));
 
+/**
+ * Gán hoặc sửa thành tập này cần xác nhận lại theo nhóm (AD-26): tập có quyền ngoài bộ Soát vé. Tập đúng bằng bộ Soát vé
+ * thì không hỏi. Web không đoán thay api: chỉ dùng để quyết định gửi kèm grant nhóm đang nhớ.
+ */
+export const needsGroupReauth = (permissions: readonly EventPermission[]): boolean =>
+  !samePermissions(permissions, EVENT_PERMISSION_PRESETS.scanner);
+
 // ---------------------------------------------------------------------------------------------------------------
-// Hàng thành viên, hàng lời mời
+// Hàng thành viên
 // ---------------------------------------------------------------------------------------------------------------
 
-export const EVENT_MEMBER_STATUS_BADGE: Readonly<Record<EventMemberStatus, Badge>> = {
-  [EventMemberStatus.ACTIVE]: { label: 'Đang hoạt động', tone: 'success' },
-  [EventMemberStatus.REVOKED]: { label: 'Đã thu hồi', tone: 'neutral' },
-};
-
+/** Dòng `revoked`: "Đã thu hồi" (neutral). */
+export const EVENT_MEMBER_REVOKED_BADGE: Badge = { label: 'Đã thu hồi', tone: 'neutral' };
+/** Dòng `active` của Tài khoản Thành viên Owner đã khóa: dòng giữ nguyên nhưng không cho quyền. */
+export const ACCOUNT_DISABLED_BADGE: Badge = { label: 'Tài khoản đã khóa', tone: 'neutral' };
 /** Dòng `revoked` do chính thành viên tự "Rời Sự kiện" (`EventMember.left`, Story 10.5-b): Owner phân biệt với dòng mình thu hồi. */
 export const EVENT_MEMBER_LEFT_BADGE: Badge = { label: 'Đã rời', tone: 'neutral' };
 
 export const INVITED_VIA_LABEL: Readonly<Record<EventMemberInvitedVia, string>> = {
   [EventMemberInvitedVia.EMAIL]: 'Lời mời email',
   [EventMemberInvitedVia.LINK]: 'Link soát vé',
+  [EventMemberInvitedVia.ASSIGNED]: 'Được gán',
 };
 
 export const RESTORE_DISABLED_ENDED = 'Sự kiện đã kết thúc';
@@ -116,18 +123,25 @@ export const RESTORE_DISABLED_CANCELLED = 'Sự kiện đã hủy';
 /** Trạng thái của Sự kiện đang hiện mà "Khôi phục" một dòng chỉ có quyền Soát vé phải xét. */
 export type MemberEventState = { cancelled: boolean; ended: boolean };
 
-/** Tên gọi thành viên trong hộp xác nhận và toast: tên, email, số điện thoại, không còn gì thì "thành viên này". */
-export const memberName = (member: Pick<EventMember, 'name' | 'email' | 'phone'>): string =>
-  member.name ?? member.email ?? member.phone ?? 'thành viên này';
+/**
+ * Tên gọi thành viên trong hộp xác nhận và toast: tên hiển thị của Tài khoản Thành viên, rồi tên, email, số điện thoại
+ * (Tài khoản Tickee cũ), không còn gì thì "thành viên này".
+ */
+export const memberName = (member: Pick<EventMember, 'displayName' | 'name' | 'email' | 'phone'>): string =>
+  member.displayName ?? member.name ?? member.email ?? member.phone ?? 'thành viên này';
 
 export type MemberRowView = {
+  /** Tên hiển thị (Tài khoản Thành viên) hoặc tên, email, số điện thoại (Tài khoản Tickee cũ). */
   label: string;
-  /** Email (không có thì số điện thoại) khi dòng chính là tên; `null` khi dòng chính đã là liên hệ. */
+  /** Tên đăng nhập (đơn cách) của Tài khoản Thành viên; `null` với Tài khoản Tickee cũ. */
+  username: string | null;
+  /** Email (không có thì số điện thoại) của Tài khoản Tickee cũ khi dòng chính là tên; `null` còn lại. */
   contact: string | null;
   permissions: string[];
-  /** "Lời mời email · Nhận lúc HH:mm dd/MM/yyyy". */
+  /** "Gán lúc HH:mm dd/MM/yyyy" hoặc "Lời mời email · Nhận lúc …". */
   joined: string;
-  badge: Badge;
+  /** Trạng thái: không badge (đang có quyền), "Đã thu hồi", "Đã rời", "Tài khoản đã khóa". */
+  badge: Badge | null;
   /** "Sửa quyền" chỉ có với thành viên `active`. */
   canEdit: boolean;
   action: EventMemberAction;
@@ -144,12 +158,21 @@ export function memberRowView(member: EventMember, event: MemberEventState): Mem
     if (event.cancelled) disabledReason = RESTORE_DISABLED_CANCELLED;
     else if (event.ended) disabledReason = RESTORE_DISABLED_ENDED;
   }
+  const at = formatVnDateTime(member.joinedAt);
+  let badge: Badge | null = null;
+  if (!active) badge = member.left ? EVENT_MEMBER_LEFT_BADGE : EVENT_MEMBER_REVOKED_BADGE;
+  else if (member.accountStatus === EventMemberAccountStatus.DISABLED) badge = ACCOUNT_DISABLED_BADGE;
+  const legacyLabel = member.name ?? member.email ?? member.phone ?? DELETED_ACCOUNT;
   return {
-    label: member.name ?? member.email ?? member.phone ?? DELETED_ACCOUNT,
-    contact: member.name !== null ? (member.email ?? member.phone) : null,
+    label: member.displayName ?? legacyLabel,
+    username: member.username,
+    contact: member.username === null && member.name !== null ? (member.email ?? member.phone) : null,
     permissions: permissionSummary(member.permissions),
-    joined: `${INVITED_VIA_LABEL[member.invitedVia]} · Nhận lúc ${formatVnDateTime(member.joinedAt)}`,
-    badge: !active && member.left ? EVENT_MEMBER_LEFT_BADGE : EVENT_MEMBER_STATUS_BADGE[member.status],
+    joined:
+      member.invitedVia === EventMemberInvitedVia.ASSIGNED
+        ? `Gán lúc ${at}`
+        : `${INVITED_VIA_LABEL[member.invitedVia]} · Nhận lúc ${at}`,
+    badge,
     canEdit: active,
     action,
     actionLabel: active ? 'Thu hồi' : 'Khôi phục',
@@ -157,28 +180,72 @@ export function memberRowView(member: EventMember, event: MemberEventState): Mem
   };
 }
 
-export type InvitationRowView = {
-  email: string;
-  permissions: string[];
-  expires: string;
-  /** Trạng thái gửi email (Story 10.5-c): "Đang gửi email…", "Chưa gửi được email." kèm "Gửi lại", hoặc đã gửi. */
-  emailStatus: InvitationEmailView;
+// ---------------------------------------------------------------------------------------------------------------
+// Form gán Tài khoản Thành viên (`Combobox`)
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Badge của tài khoản Owner đã khóa trong ô chọn: vẫn gán được. */
+export const ACCOUNT_LOCKED_BADGE = 'Đã khóa';
+/** Dòng nhắc dưới ô chọn khi tài khoản đã chọn đang khóa. */
+export const ACCOUNT_LOCKED_NOTE = 'Mở khóa ở trang Thành viên để người này đăng nhập được.';
+/** Tên bộ quyền hiện ở chữ phụ "Đã gán · {bộ quyền}". */
+export const bundleLabelOf = (permissions: readonly EventPermission[]): string =>
+  EVENT_PERMISSION_BUNDLE_LABELS[eventPermissionBundleOf(permissions)];
+
+export const ASSIGN_LABEL = 'Gán';
+export const RESTORE_WITH_PERMISSIONS_LABEL = 'Khôi phục với quyền này';
+export const ACCOUNT_REQUIRED = 'Chọn một tài khoản.';
+export const CREATE_MEMBER_ACCOUNT_LINK = 'Tạo Tài khoản Thành viên';
+
+/** Trạng thái của một Tài khoản Thành viên ở Sự kiện đang hiện. */
+export type AssignState =
+  | { kind: 'new' }
+  | { kind: 'assigned'; member: EventMember }
+  | { kind: 'revoked'; member: EventMember };
+
+/** Dòng của tài khoản `username` ở Sự kiện (theo `EventMember.username`). */
+export function assignStateOf(username: string, members: readonly EventMember[]): AssignState {
+  const member = members.find((m) => m.username === username);
+  if (!member) return { kind: 'new' };
+  return member.status === EventMemberStatus.ACTIVE ? { kind: 'assigned', member } : { kind: 'revoked', member };
+}
+
+/** Một mục của ô chọn: tài khoản, chữ phụ theo trạng thái ở Sự kiện, badge "Đã khóa". */
+export type AssignOption = {
+  username: string;
+  displayName: string;
+  /** "Đã gán · {bộ quyền}" / "Đã thu hồi" / không có. */
+  hint: string | null;
+  locked: boolean;
 };
 
-/** Hàng của một lời mời đang chờ tại `now`; `resentAt` (ms): lần "Gửi lại" gần nhất ở trang này, nếu có. */
-export const invitationRowView = (
-  invitation: EventInvitation,
-  now: Date,
-  resentAt: number | null = null,
-): InvitationRowView => ({
-  email: invitation.email,
-  permissions: permissionSummary(invitation.permissions),
-  expires: `Hết hạn lúc ${formatVnDateTime(invitation.expiresAt)}`,
-  emailStatus: invitationEmailView(invitation, now, resentAt),
-});
+/** Mọi Tài khoản Thành viên chưa xóa của BTC (thứ tự của api) kèm trạng thái ở Sự kiện đang hiện. */
+export function assignOptionsOf(
+  accounts: readonly Pick<MemberAccountSummary, 'username' | 'displayName' | 'status'>[],
+  members: readonly EventMember[],
+): AssignOption[] {
+  return accounts.map((account) => {
+    const state = assignStateOf(account.username, members);
+    return {
+      username: account.username,
+      displayName: account.displayName,
+      hint:
+        state.kind === 'assigned'
+          ? `Đã gán · ${bundleLabelOf(state.member.permissions)}`
+          : state.kind === 'revoked'
+            ? 'Đã thu hồi'
+            : null,
+      locked: account.status === MemberAccountStatus.DISABLED,
+    };
+  });
+}
 
-/** Toast sau khi mời thành công: lời mời đã tạo, email do job gửi sau (chưa chắc đã tới). */
-export const invitationCreatedToast = (email: string): string => `Đã tạo lời mời cho ${email}. Email đang được gửi.`;
+/** Toast sau khi gán: mới gán, khôi phục với tập mới, hay đã gán đúng tập này (api không ghi gì). */
+export function assignedToast(name: string, state: AssignState): string {
+  if (state.kind === 'revoked') return `Đã khôi phục ${name} với quyền mới.`;
+  if (state.kind === 'assigned') return `${name} đã được gán với đúng quyền này.`;
+  return `Đã gán ${name} vào Sự kiện.`;
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Hộp xác nhận
@@ -188,27 +255,33 @@ export type MemberDialogView = {
   title: string;
   description: string;
   confirmLabel: string;
+  cancelLabel: string;
   confirmVariant: 'destructive' | 'primary-on-light';
   failureTitle: string;
   success: string;
 };
 
-/** Hộp xác nhận "Thu hồi" / "Khôi phục" một thành viên; thu hồi nêu cả hậu quả với Google Sheets. */
-export function memberDialogView(action: EventMemberAction, name: string): MemberDialogView {
+/**
+ * Hộp xác nhận "Thu hồi" / "Khôi phục" một thành viên. Thu hồi theo EXPERIENCE.md (`event-members`): "Thu hồi {tên} khỏi
+ * {Sự kiện}? …" với "Giữ lại" và "Thu hồi".
+ */
+export function memberDialogView(action: EventMemberAction, name: string, eventName: string): MemberDialogView {
   if (action === EventMemberAction.REVOKE) {
     return {
-      title: `Thu hồi quyền của ${name}?`,
-      description: `${name} không còn làm được gì ở Sự kiện này, có hiệu lực từ thao tác kế tiếp của họ. Kết nối Google Sheets người này đã tạo cho Sự kiện sẽ dừng đồng bộ cho tới khi được kết nối lại. Lời mời hay link soát vé không cho người này vào lại; bạn có thể khôi phục sau.`,
+      title: `Thu hồi ${name} khỏi ${eventName}?`,
+      description: 'Người này mất quyền ngay ở thao tác kế tiếp. Khôi phục được sau, khi Sự kiện chưa quá thời hạn.',
       confirmLabel: 'Thu hồi',
+      cancelLabel: 'Giữ lại',
       confirmVariant: 'destructive',
       failureTitle: 'Chưa thu hồi được',
-      success: `Đã thu hồi quyền của ${name}.`,
+      success: `Đã thu hồi ${name} khỏi Sự kiện.`,
     };
   }
   return {
     title: `Khôi phục quyền cho ${name}?`,
     description: `${name} vào lại Sự kiện này với đúng các quyền trước khi bị thu hồi. Kết nối Google Sheets đã dừng không tự chạy lại; cần kết nối lại ở tab Cài đặt.`,
     confirmLabel: 'Khôi phục',
+    cancelLabel: 'Hủy',
     confirmVariant: 'primary-on-light',
     failureTitle: 'Chưa khôi phục được',
     success: `Đã khôi phục quyền cho ${name}.`,
@@ -222,14 +295,6 @@ export const LOSES_EDIT_NOTE =
 export const losesEventEdit = (before: readonly EventPermission[], after: readonly EventPermission[]): boolean =>
   before.includes('event.edit') && !after.includes('event.edit');
 
-export const revokeInvitationDialog = (email: string) => ({
-  title: 'Thu hồi lời mời?',
-  description: `Link trong email đã gửi tới ${email} sẽ không dùng được nữa. Muốn mời lại thì gửi lời mời mới.`,
-  confirmLabel: 'Thu hồi lời mời',
-  failureTitle: 'Chưa thu hồi được lời mời',
-  success: `Đã thu hồi lời mời gửi tới ${email}.`,
-});
-
 // ---------------------------------------------------------------------------------------------------------------
 // Phân loại lỗi
 // ---------------------------------------------------------------------------------------------------------------
@@ -238,13 +303,13 @@ const isCode = (error: unknown, ...codes: ErrorCode[]): error is ApiError =>
   error instanceof ApiError && codes.includes(error.code);
 
 export const MEMBER_GONE_MESSAGE = 'Thành viên này không còn trong Sự kiện. Đã tải lại danh sách.';
-export const INVITATION_GONE_MESSAGE = 'Lời mời này đã được nhận hoặc không còn. Đã tải lại danh sách.';
 export const MEMBER_REVOKED_MESSAGE = 'Thành viên này đã bị thu hồi. Khôi phục trước khi sửa quyền. Đã tải lại danh sách.';
 export const RESTORE_ENDED_MESSAGE = 'Sự kiện đã kết thúc, không khôi phục được quyền Soát vé. Đã tải lại.';
 export const RESTORE_CANCELLED_MESSAGE = 'Sự kiện đã hủy, không khôi phục được quyền Soát vé. Đã tải lại.';
 
-/** `404` của thao tác trên thành viên hay lời mời: đối tượng (hoặc Sự kiện) không còn ở server. */
-export const isGone = (error: unknown): boolean => isCode(error, ErrorCode.NOT_FOUND, ErrorCode.EVENT_NOT_FOUND);
+/** `404` của thao tác trên thành viên: dòng, Sự kiện hay Tài khoản Thành viên của dòng không còn ở server. */
+export const isGone = (error: unknown): boolean =>
+  isCode(error, ErrorCode.NOT_FOUND, ErrorCode.EVENT_NOT_FOUND, ErrorCode.MEMBER_ACCOUNT_NOT_FOUND);
 
 /**
  * Toast của lỗi do dữ liệu trên trang đã cũ khi thu hồi / khôi phục / sửa quyền (nơi gọi đóng hộp và tải lại); lỗi khác
@@ -263,44 +328,53 @@ export const isEventStale = (error: unknown): boolean =>
   isCode(error, ErrorCode.EVENT_CANCELLED, ErrorCode.EVENT_ALREADY_ENDED);
 
 /**
- * Ô sai của một lỗi `400 VALIDATION_FAILED` ở mời hay sửa quyền, đọc từ `details.issues[].path` của api (`email`,
- * `permissions`, `permissions.0`…): có issue ở `email` → ô email; không thì có issue ở `permissions` → nhóm quyền; lỗi
- * khác, hoặc không có issue nào thuộc hai ô đó → `null` (nơi gọi báo lỗi chung).
+ * Ô sai của một lỗi `400 VALIDATION_FAILED` ở gán hay sửa quyền, đọc từ `details.issues[].path` của api (`username`,
+ * `permissions`, `permissions.0`…): có issue ở `username` → ô chọn tài khoản; không thì có issue ở `permissions` → nhóm
+ * quyền; lỗi khác, hoặc không có issue nào thuộc hai ô đó → `null` (nơi gọi báo lỗi chung).
  */
-export function validationFieldOf(error: unknown): 'email' | 'permissions' | null {
+export function validationFieldOf(error: unknown): 'username' | 'permissions' | null {
   if (!isCode(error, ErrorCode.VALIDATION_FAILED)) return null;
   const issues = (error.details as { issues?: unknown } | null)?.issues;
   const paths = Array.isArray(issues)
     ? issues.map((issue) => (issue as { path?: unknown } | null)?.path).filter((path) => typeof path === 'string')
     : [];
   const at = (field: string) => paths.some((path) => path === field || path.startsWith(`${field}.`));
-  if (at('email')) return 'email';
+  if (at('username')) return 'username';
   return at('permissions') ? 'permissions' : null;
 }
 
-export type InviteFailure =
-  | { at: 'email'; message: string }
+/** `memberId` của dòng `active` khác tập quyền từ lỗi `409 EVENT_MEMBER_ASSIGNED` (web mở "Sửa quyền" của dòng đó). */
+export function assignedMemberIdOf(error: unknown): string | null {
+  if (!isCode(error, ErrorCode.EVENT_MEMBER_ASSIGNED)) return null;
+  const parsed = EventMemberAssignedDetails.safeParse(error.details);
+  return parsed.success ? parsed.data.memberId : null;
+}
+
+export type AssignFailure =
+  | { at: 'account'; message: string }
   | { at: 'permissions'; message: string }
   | { at: 'banner'; tone: 'warning' | 'danger'; title: string; message: string };
 
-/** Lỗi api của lệnh mời: lỗi email hiện tại ô, tập quyền sai tại nhóm quyền (theo `validationFieldOf`), còn lại ở banner. */
-export function inviteFailure(error: unknown): InviteFailure {
+export const ASSIGN_ACCOUNT_GONE = 'Tài khoản này không còn trong BTC. Chọn tài khoản khác.';
+export const ASSIGN_FAILED_TITLE = 'Chưa gán được';
+
+/**
+ * Lỗi api của lệnh gán (ngoài `REAUTH_REQUIRED` và `409 EVENT_MEMBER_ASSIGNED` nơi gọi xử lý riêng): tài khoản không
+ * còn hay tên sai → tại ô chọn; tập quyền sai → tại nhóm quyền; Sự kiện đã hủy/kết thúc → banner cảnh báo; còn lại banner lỗi.
+ */
+export function assignFailure(error: unknown): AssignFailure {
   const field = validationFieldOf(error);
-  if (field === 'email') return { at: 'email', message: EMAIL_INVALID };
   if (field === 'permissions') return { at: 'permissions', message: PERMISSIONS_REQUIRED };
-  if (isCode(error, ErrorCode.EVENT_INVITATION_OWNER)) {
-    return { at: 'email', message: 'Đây là email của Owner. Owner đã có mọi quyền ở Sự kiện.' };
+  if (field === 'username' || isCode(error, ErrorCode.MEMBER_ACCOUNT_NOT_FOUND)) {
+    return { at: 'account', message: ASSIGN_ACCOUNT_GONE };
   }
-  if (isCode(error, ErrorCode.EVENT_MEMBER_REVOKED)) {
-    return { at: 'email', message: 'Người này đã bị thu hồi ở Sự kiện. Dùng "Khôi phục" trong danh sách bên dưới.' };
-  }
-  if (isCode(error, ErrorCode.EVENT_INVITATION_LIMIT_REACHED)) {
-    return { at: 'banner', tone: 'warning', title: 'Đã đạt giới hạn lời mời', message: error.message };
+  if (isCode(error, ErrorCode.EVENT_CANCELLED, ErrorCode.EVENT_ALREADY_ENDED)) {
+    return { at: 'banner', tone: 'warning', title: ASSIGN_FAILED_TITLE, message: error.message };
   }
   return {
     at: 'banner',
     tone: 'danger',
-    title: 'Chưa gửi được lời mời',
+    title: ASSIGN_FAILED_TITLE,
     message: error instanceof ApiError ? error.message : 'Đã có lỗi xảy ra. Vui lòng thử lại.',
   };
 }

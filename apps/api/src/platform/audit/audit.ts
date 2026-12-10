@@ -243,6 +243,12 @@ export type AuditAction =
    */
   | 'event_member.joined'
   /**
+   * Owner (hoặc người có `checkers.manage`, chỉ bộ Soát vé) gán một Tài khoản Thành viên vào Sự kiện lần đầu (Story 11.3;
+   * đối tượng: `{ type: 'event_member', id }`; `changedFields: ['permissions']`). Gán tài khoản có dòng `revoked` ghi
+   * `event_member.restored`; gán lại cùng tập không ghi. Không ghi tên đăng nhập.
+   */
+  | 'event_member.assigned'
+  /**
    * "Thu hồi" một Thành viên Sự kiện `active` (Story 5.6, 10.1; đối tượng: `{ type: 'event_member', id }`;
    * `changedFields: ['status']`). Thu hồi lặp (dòng đã `revoked`) không ghi.
    */

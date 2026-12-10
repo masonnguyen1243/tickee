@@ -3,6 +3,9 @@ import { ErrorCode } from '../src/errors.js';
 import { JobQueue } from '../src/jobs.js';
 import { PII_COLUMNS, PII_KEYS } from '../src/pii.js';
 import {
+  AssignEventMemberRequest,
+  EventMemberAssignedDetails,
+  EventMemberInvitedVia,
   CreateOrganizationRequest,
   SetContactPhoneRequest,
   maskEmail,
@@ -351,6 +354,9 @@ describe('Thành viên Sự kiện: lời mời và quản lý (Story 10.2)', ()
           name: null,
           email: null,
           phone: '0912345678',
+          username: null,
+          displayName: null,
+          accountStatus: null,
           permissions: ['checkin.scan', 'checkin.lookup'],
           invitedVia: 'link',
           joinedAt: '2026-12-06T10:00:00+07:00',
@@ -455,10 +461,13 @@ describe('Story 10.5-c: bảng "ai đang ở Sự kiện nào" và trạng thái
     const member = {
       id: ID,
       name: 'Bình',
-      email: 'b@vidu.vn',
+      email: null,
       phone: null,
+      username: 'clbabc.binh',
+      displayName: 'Bình',
+      accountStatus: 'disabled',
       permissions: ['orders.view'],
-      invitedVia: 'email',
+      invitedVia: 'assigned',
       joinedAt: '2026-12-06T10:00:00+07:00',
       status: 'active',
       left: false,
@@ -486,5 +495,22 @@ describe('Story 10.5-c: bảng "ai đang ở Sự kiện nào" và trạng thái
     expect(invitationEmailStateOf({ createdAt, emailSentAt: null }, at(121))).toBe(InvitationEmailState.FAILED);
     // Đồng hồ máy khách chậm hơn máy chủ: không coi là thất bại.
     expect(invitationEmailStateOf({ createdAt, emailSentAt: null }, at(-60))).toBe(InvitationEmailState.SENDING);
+  });
+});
+
+describe('gán Tài khoản Thành viên vào Sự kiện (Story 11.3)', () => {
+  it('AssignEventMemberRequest: chuẩn hóa tên đăng nhập; tập quyền theo eventPermissionsSchema', () => {
+    expect(AssignEventMemberRequest.parse({ username: ' CLBabc.Lan', permissions: ['orders.view'] })).toEqual({
+      username: 'clbabc.lan',
+      permissions: ['orders.view'],
+    });
+    for (const permissions of [[], ['token.view'], ['checkin.scan'], ['orders.view', 'orders.view']]) {
+      expect(AssignEventMemberRequest.safeParse({ username: 'clbabc.lan', permissions }).success).toBe(false);
+    }
+    expect(AssignEventMemberRequest.safeParse({ username: 'lan', permissions: ['orders.view'] }).success).toBe(false);
+    expect(EventMemberAssignedDetails.parse({ memberId: '019a3b2c-0d00-7abc-8def-000000000001' }).memberId).toBe(
+      '019a3b2c-0d00-7abc-8def-000000000001',
+    );
+    expect(EventMemberInvitedVia.ASSIGNED).toBe('assigned');
   });
 });

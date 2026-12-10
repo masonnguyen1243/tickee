@@ -2,27 +2,25 @@ import {
   AcceptedEventInvitation,
   EVENT_INVITATION_ACCEPT_API_PATH,
   EVENT_INVITATION_PREVIEW_API_PATH,
-  EventInvitation,
   EventInvitationPreview,
-  eventInvitationResendApiPath,
-  eventInvitationRevokeApiPath,
-  eventInvitationsApiPath,
+  EventMember,
   EventMemberAction,
   eventMemberActionApiPath,
   eventMemberApiPath,
   EventMemberList,
   eventMembersApiPath,
+  type AssignEventMemberRequest,
   type EventInvitationTokenRequest,
-  type InviteEventMemberRequest,
   type UpdateEventMemberRequest,
 } from '@tickee/contracts';
 import { z } from 'zod';
 
 import { apiRequest } from '@/lib/api/client';
+import { withReauthHeader } from '@/lib/auth/reauth';
 
 /*
- * Thành viên Sự kiện (Story 10.2): tab "Thành viên" của Owner (danh sách, mời, sửa quyền, thu hồi, khôi phục, thu hồi lời
- * mời) và trang nhận lời mời `/loi-moi-su-kien`. Đường dẫn và schema lấy từ contracts.
+ * Thành viên Sự kiện (Story 10.2, 11.3): tab "Thành viên" của Owner (danh sách, gán Tài khoản Thành viên, sửa quyền, thu
+ * hồi, khôi phục) và trang nhận lời mời `/loi-moi-su-kien` (còn tới Story 11.5). Đường dẫn và schema lấy từ contracts.
  */
 
 /** Khóa TanStack Query: thành viên và lời mời đang chờ của một Sự kiện. */
@@ -33,35 +31,31 @@ export const eventMembersQueryKey = (orgId: string, eventId: string) =>
 export const fetchEventMembers = (orgId: string, eventId: string, signal?: AbortSignal) =>
   apiRequest(eventMembersApiPath(orgId, eventId), { schema: EventMemberList, init: { signal } });
 
-/** `POST …/invitations` (`201`): mời một email với tập quyền; lời mời đang chờ của cùng email bị thay. */
-export const inviteEventMember = (orgId: string, eventId: string, body: InviteEventMemberRequest) =>
-  apiRequest(eventInvitationsApiPath(orgId, eventId), {
-    schema: EventInvitation,
-    init: { method: 'POST', body: JSON.stringify(body) },
-  });
-
-/** `POST …/invitations/:invitationId/revoke` (`204`): link trong email hết dùng. */
-export const revokeEventInvitation = (orgId: string, eventId: string, invitationId: string) =>
-  apiRequest(eventInvitationRevokeApiPath(orgId, eventId, invitationId), {
-    schema: z.undefined(),
-    init: { method: 'POST' },
+/**
+ * `POST …/members` (`201` gán mới, `200` khôi phục dòng đã thu hồi với tập mới hoặc đã gán đúng tập này): gán Tài khoản
+ * Thành viên `username`. Tập có quyền ngoài bộ Soát vé cần grant nhóm (`reauthToken`); thiếu → `403 REAUTH_REQUIRED`.
+ * Dòng `active` khác tập → `409 EVENT_MEMBER_ASSIGNED` (`details.memberId`).
+ */
+export const assignEventMember = (orgId: string, eventId: string, body: AssignEventMemberRequest, reauthToken?: string) =>
+  apiRequest(eventMembersApiPath(orgId, eventId), {
+    schema: EventMember,
+    init: withReauthHeader({ method: 'POST', body: JSON.stringify(body) }, reauthToken),
   });
 
 /**
- * `POST …/invitations/:invitationId/resend` (`204`, Story 10.5-c): xếp lại job gửi email của lời mời đang chờ khi email
- * chưa gửi được. Email đã gửi → `409 INVITATION_EMAIL_ALREADY_SENT`; lời mời không còn chờ → `404 NOT_FOUND`.
+ * `PATCH …/members/:memberId` (`204`): thay cả tập quyền; có hiệu lực ở request kế tiếp của người đó. Tập mới có quyền
+ * ngoài bộ Soát vé cần grant nhóm (`reauthToken`).
  */
-export const resendEventInvitation = (orgId: string, eventId: string, invitationId: string) =>
-  apiRequest(eventInvitationResendApiPath(orgId, eventId, invitationId), {
-    schema: z.undefined(),
-    init: { method: 'POST' },
-  });
-
-/** `PATCH …/members/:memberId` (`204`): thay cả tập quyền; có hiệu lực ở request kế tiếp của người đó. */
-export const updateEventMember = (orgId: string, eventId: string, memberId: string, body: UpdateEventMemberRequest) =>
+export const updateEventMember = (
+  orgId: string,
+  eventId: string,
+  memberId: string,
+  body: UpdateEventMemberRequest,
+  reauthToken?: string,
+) =>
   apiRequest(eventMemberApiPath(orgId, eventId, memberId), {
     schema: z.undefined(),
-    init: { method: 'PATCH', body: JSON.stringify(body) },
+    init: withReauthHeader({ method: 'PATCH', body: JSON.stringify(body) }, reauthToken),
   });
 
 /** `POST …/members/:memberId/{revoke,restore}` (`204`). */

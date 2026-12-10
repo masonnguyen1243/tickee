@@ -18,7 +18,7 @@ import {
 
 import { CredentialResult } from './credential-result';
 import { NewPasswordInput } from './member-account-form';
-import { ReauthStep } from './reauth-step';
+import { ReauthStep } from '@/components/tickee/reauth-step';
 
 export const SIGNED_OUT_EVERYWHERE = 'Người này đã bị đăng xuất ở mọi thiết bị.';
 

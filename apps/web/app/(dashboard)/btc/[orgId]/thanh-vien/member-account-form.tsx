@@ -35,7 +35,7 @@ import {
 } from '@/lib/organizer/member-accounts';
 
 import { CredentialResult } from './credential-result';
-import { ReauthStep } from './reauth-step';
+import { ReauthStep } from '@/components/tickee/reauth-step';
 
 export const CREATE_DIALOG_TITLE = 'Tạo tài khoản';
 export const ATTEST_LABEL = 'Tôi đã báo người dùng tài khoản rằng BTC lưu tên của họ.';

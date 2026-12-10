@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { EmailAddress } from '../identity.js';
+import { Username } from '../member-accounts.js';
 import {
   CHECKIN_EVENT_PERMISSIONS,
   EVENT_PERMISSION_PRESETS,
@@ -147,21 +148,36 @@ export type EventInvitation = z.infer<typeof EventInvitation>;
 export const EventMemberStatus = { ACTIVE: 'active', REVOKED: 'revoked' } as const;
 export type EventMemberStatus = (typeof EventMemberStatus)[keyof typeof EventMemberStatus];
 
-/** Cách vào Sự kiện: lời mời email hay link soát vé chung. */
-export const EventMemberInvitedVia = { EMAIL: 'email', LINK: 'link' } as const;
+/**
+ * Cách vào Sự kiện: lời mời email, link soát vé chung, hay Owner (hoặc người có `checkers.manage`) gán một Tài khoản
+ * Thành viên (`assigned`, Story 11.3).
+ */
+export const EventMemberInvitedVia = { EMAIL: 'email', LINK: 'link', ASSIGNED: 'assigned' } as const;
 export type EventMemberInvitedVia = (typeof EventMemberInvitedVia)[keyof typeof EventMemberInvitedVia];
 
 /**
+ * Trạng thái của Tài khoản Thành viên chủ một dòng (Story 11.3): `active` đang dùng, `disabled` Owner đã khóa ("Tài khoản
+ * đã khóa": dòng giữ nguyên nhưng không cho quyền). Dòng của Tài khoản Tickee cũ (lời mời email, link) → `null`.
+ */
+export const EventMemberAccountStatus = { ACTIVE: 'active', DISABLED: 'disabled' } as const;
+export type EventMemberAccountStatus = (typeof EventMemberAccountStatus)[keyof typeof EventMemberAccountStatus];
+
+/**
  * Một Thành viên Sự kiện. `id` là id dòng thành viên. `name`: tên tài khoản đã trim, rỗng hoặc tài khoản không còn →
- * `null`; `email`: email thật, `null` với tài khoản chỉ có số điện thoại (vào bằng link soát vé); `phone` hiện thay khi
- * không có email. `joinedAt`: lúc vào Sự kiện lần đầu. `left`: dòng `revoked` do chính người đó tự "Rời Sự kiện" (Story
- * 10.5-b; người thu hồi là chính họ), để Owner phân biệt với dòng mình thu hồi; `false` với dòng `active` và dòng bị thu hồi.
+ * `null`; `email`: email thật, `null` với tài khoản chỉ có số điện thoại (vào bằng link soát vé) và với Tài khoản Thành
+ * viên; `phone` hiện thay khi không có email. `username`, `displayName`: của Tài khoản Thành viên (Story 11.3), `null` với
+ * Tài khoản Tickee cũ. `accountStatus`: xem `EventMemberAccountStatus`. `joinedAt`: lúc vào Sự kiện lần đầu. `left`: dòng
+ * `revoked` do chính người đó tự "Rời Sự kiện" (Story 10.5-b; người thu hồi là chính họ), để Owner phân biệt với dòng mình
+ * thu hồi; `false` với dòng `active` và dòng bị thu hồi.
  */
 export const EventMember = z.object({
   id: z.uuid(),
   name: z.string().min(1).nullable(),
   email: z.string().nullable(),
   phone: z.string().nullable(),
+  username: z.string().nullable(),
+  displayName: z.string().nullable(),
+  accountStatus: z.enum(EventMemberAccountStatus).nullable(),
   permissions: eventPermissionsSchema,
   invitedVia: z.enum(EventMemberInvitedVia),
   joinedAt: DateTime,
@@ -171,9 +187,27 @@ export const EventMember = z.object({
 export type EventMember = z.infer<typeof EventMember>;
 
 /**
+ * `POST /v1/orgs/:orgId/events/:eventId/members` (`members.manage`, Story 11.3): gán Tài khoản Thành viên `username` của
+ * BTC với tập `permissions`. Tra trong `memberAccountScope`: tên lạ, của BTC khác, của Tài khoản Tickee hay đã xóa →
+ * `404 MEMBER_ACCOUNT_NOT_FOUND`; tài khoản đang khóa vẫn gán được. Tập có quyền ngoài bộ Soát vé cần grant nhóm
+ * `member_accounts` ở header `REAUTH_HEADER` (thiếu → `403 REAUTH_REQUIRED`); tập đúng bằng bộ Soát vé thì không. Kết quả:
+ * chưa có dòng → `201` dòng `active` mới (audit `event_member.assigned`); dòng `revoked` → `200` khôi phục với tập mới
+ * (audit `event_member.restored`); dòng `active` cùng tập → `200` trạng thái hiện tại, không ghi gì; dòng `active` tập
+ * khác → `409 EVENT_MEMBER_ASSIGNED` (`details.memberId`). Tập quyền sai → `400 VALIDATION_FAILED`. Tập chỉ có Soát vé
+ * khi Sự kiện đã hủy → `409 EVENT_CANCELLED`, đã kết thúc → `409 EVENT_ALREADY_ENDED`. Không nhận `Idempotency-Key`.
+ */
+export const AssignEventMemberRequest = z.object({ username: Username, permissions: eventPermissionsSchema });
+export type AssignEventMemberRequest = z.infer<typeof AssignEventMemberRequest>;
+
+/** `details` của lỗi `EVENT_MEMBER_ASSIGNED` ở route của Owner: dòng `active` đang có của tài khoản. */
+export const EventMemberAssignedDetails = z.object({ memberId: z.uuid() });
+export type EventMemberAssignedDetails = z.infer<typeof EventMemberAssignedDetails>;
+
+/**
  * `GET /v1/orgs/:orgId/events/:eventId/members` (`members.manage`): mọi thành viên của Sự kiện kể cả đã bị thu hồi, theo
- * lúc vào tăng dần (hàng không đổi chỗ khi đổi trạng thái), và lời mời đang chờ còn hạn, mới nhất trước. Owner không có
- * trong danh sách (Owner không có dòng thành viên).
+ * lúc vào tăng dần (hàng không đổi chỗ khi đổi trạng thái), và lời mời đang chờ còn hạn, mới nhất trước (web không còn
+ * hiện từ Story 11.3; gỡ ở Story 11.5). Owner không có trong danh sách (Owner không có dòng thành viên). Dòng của Tài khoản
+ * Thành viên đã xóa không có.
  */
 export const EventMemberList = z.object({
   members: z.array(EventMember),
@@ -182,10 +216,12 @@ export const EventMemberList = z.object({
 export type EventMemberList = z.infer<typeof EventMemberList>;
 
 /**
- * `PATCH /v1/orgs/:orgId/events/:eventId/members/:memberId` (`members.manage`, `204`): thay cả tập quyền. Trùng tập đang
- * có → `204`, không ghi gì. Thành viên đang `revoked` → `409 EVENT_MEMBER_REVOKED`; tập quyền sai →
- * `400 VALIDATION_FAILED`; `memberId` sai dạng, lạ, của Sự kiện khác → `404 NOT_FOUND`. Mất `event.edit` thì kết nối Google
- * Sheets người đó cấp ở Sự kiện chuyển `auth_revoked` trong cùng transaction.
+ * `PATCH /v1/orgs/:orgId/events/:eventId/members/:memberId` (`members.manage`, `204`): thay cả tập quyền. Tập mới có quyền
+ * ngoài bộ Soát vé cần grant nhóm `member_accounts` (Story 11.3; thiếu → `403 REAUTH_REQUIRED`). Trùng tập đang có →
+ * `204`, không ghi gì. Thành viên đang `revoked` → `409 EVENT_MEMBER_REVOKED`; tập quyền sai → `400 VALIDATION_FAILED`;
+ * `memberId` sai dạng, lạ, của Sự kiện khác → `404 NOT_FOUND`; dòng của chính người gọi → `403 FORBIDDEN_ROLE`; Tài khoản
+ * Thành viên của dòng đã xóa → `404 MEMBER_ACCOUNT_NOT_FOUND`. Mất `event.edit` thì kết nối Google Sheets người đó cấp ở
+ * Sự kiện chuyển `auth_revoked` trong cùng transaction.
  */
 export const UpdateEventMemberRequest = z.object({ permissions: eventPermissionsSchema });
 export type UpdateEventMemberRequest = z.infer<typeof UpdateEventMemberRequest>;
@@ -194,6 +230,7 @@ export type UpdateEventMemberRequest = z.infer<typeof UpdateEventMemberRequest>;
  * `POST …/members/:memberId/{revoke,restore}` và `POST …/invitations/:invitationId/revoke` (`members.manage`, không body,
  * `204`):
  * - đã ở trạng thái đích → `204`, không ghi gì;
+ * - dòng của chính người gọi → `403 FORBIDDEN_ROLE`; Tài khoản Thành viên của dòng đã xóa → `404 MEMBER_ACCOUNT_NOT_FOUND`;
  * - `memberId` sai dạng, lạ, của Sự kiện khác → `404 NOT_FOUND`; lời mời đã nhận hoặc không có → `404 NOT_FOUND`;
  * - "Khôi phục" một dòng chỉ có quyền Soát vé khi Sự kiện đã hủy → `409 EVENT_CANCELLED`, đã kết thúc →
  *   `409 EVENT_ALREADY_ENDED` (như route CTV); dòng có quyền khác khôi phục được ở mọi trạng thái Sự kiện;
@@ -284,7 +321,7 @@ export const EVENT_PERMISSION_OPTIONS: readonly EventPermissionOption[] = [
     key: 'checkers.manage',
     permissions: [EventPermission.CHECKERS_MANAGE],
     label: 'Quản lý CTV',
-    description: 'Tạo link soát vé, thu hồi và khôi phục người soát vé.',
+    description: 'Gán, thu hồi và khôi phục người soát vé.',
   },
   {
     key: 'checkin',

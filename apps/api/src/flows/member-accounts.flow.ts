@@ -40,7 +40,7 @@ import { revokeEventMember } from './event-members.flow.js';
  * dòng `event_members` qua `revokeEventMember`). Mọi route đòi `members.manage` (chỉ Owner); trong `tx`, trước khi ghi,
  * kiểm lại người gọi còn là Owner (`isOwnerOf … FOR SHARE`, sai → `403 FORBIDDEN_ROLE`).
  *
- * Khóa theo thứ tự toàn cục `organizations` → `member_username_prefixes` → `users` → `event_members`. Lệnh trên một tài
+ * Khóa theo thứ tự toàn cục `organizations` → `member_username_prefixes` → `users` → `events` → `event_members`. Lệnh trên một tài
  * khoản khóa dòng `users` bằng `lockMemberAccount(…, 'update')` (id của BTC khác, của `owner_account` hay đã xóa → `404
  * MEMBER_ACCOUNT_NOT_FOUND`). Lệnh đã ở trạng thái đích (khóa tài khoản đã khóa, mở khóa tài khoản đang mở, gỡ khi không
  * tạm khóa) không ghi gì, không audit. Tạo, đặt lại mật khẩu và mở khóa cần grant nhóm `member_accounts` và enqueue email

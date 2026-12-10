@@ -3,6 +3,7 @@ import type { Response } from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness, signUp, signUpPhoneOnly, type Harness } from '../identity/harness.js';
 import { addEventMember, MANAGER, SCANNER, signUpEventMember } from '../support/event-members.js';
+import { createMemberAccount } from '../support/member-accounts.js';
 import { createOrg } from './org-fixtures.js';
 
 /*
@@ -111,6 +112,9 @@ describe('GET /v1/orgs/:orgId/event-members', () => {
         name: expect.toBeOneOf([null, expect.any(String)]),
         email: manager.email,
         phone: expect.toBeOneOf([null, expect.any(String)]),
+        username: null,
+        displayName: null,
+        accountStatus: null,
         permissions: MANAGER,
         invitedVia: 'email',
         joinedAt: expect.any(String),
@@ -165,6 +169,29 @@ describe('GET /v1/orgs/:orgId/event-members', () => {
     expect(events).toEqual([
       expect.objectContaining({ eventId: event, status: 'cancelled', members: [expect.objectContaining({ id: member.memberId })] }),
     ]);
+  });
+
+  it('Tài khoản Thành viên được gán (Story 11.3): có tên đăng nhập, tên hiển thị, trạng thái tài khoản; tài khoản đã xóa → dòng không có', async () => {
+    const solo = await signUp(h);
+    const soloOrg = (await createOrg(h, solo, { name: 'BTC gán Tài khoản Thành viên' })).id;
+    const event = await createEvent('Sự kiện có tài khoản được gán', soloOrg, solo);
+    const active = await createMemberAccount(h, soloOrg);
+    const locked = await createMemberAccount(h, soloOrg, { disabled: true });
+    for (const account of [active, locked]) {
+      await h.http
+        .post(`/v1/orgs/${soloOrg}/events/${event}/members`)
+        .set('cookie', solo.cookie)
+        .send({ username: account.username, permissions: SCANNER })
+        .expect(201);
+    }
+    const members = async () => (await list(solo.cookie, soloOrg)).events[0]?.members ?? [];
+    expect((await members()).map((m) => [m.username, m.displayName, m.accountStatus, m.invitedVia])).toEqual([
+      [active.username, active.displayName, 'active', 'assigned'],
+      [locked.username, locked.displayName, 'disabled', 'assigned'],
+    ]);
+
+    await h.http.delete(`/v1/orgs/${soloOrg}/member-accounts/${active.userId}`).set('cookie', solo.cookie).expect(204);
+    expect((await members()).map((m) => m.username)).toEqual([locked.username]);
   });
 
   it('BTC khác: Sự kiện và thành viên của BTC khác không xuất hiện ở cả hai chiều', async () => {

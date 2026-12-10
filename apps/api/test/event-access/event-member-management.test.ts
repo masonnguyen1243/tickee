@@ -1,10 +1,19 @@
 import { randomUUID } from 'node:crypto';
-import { ErrorResponse, EventMemberList, JobQueue, MembershipList, Permission, type EventPermission } from '@tickee/contracts';
+import {
+  ErrorResponse,
+  EventMemberList,
+  JobQueue,
+  MembershipList,
+  Permission,
+  REAUTH_HEADER,
+  type EventPermission,
+} from '@tickee/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness, newEmail, signUp, signUpPhoneOnly, type Harness } from '../identity/harness.js';
 import { createOrg } from '../organizer/org-fixtures.js';
 import { addEventMember, MANAGER, SCANNER, signUpEventMember } from '../support/event-members.js';
 import { inviteByEmail, inviteWithToken } from '../support/event-invitations.js';
+import { groupReauthToken } from '../support/member-accounts.js';
 
 /*
  * Story 10.2: tab Thành viên của Owner. Danh sách, "Sửa quyền", "Thu hồi", "Khôi phục", và hệ quả với kết nối Google
@@ -32,8 +41,14 @@ const createEvent = async (): Promise<string> =>
 
 const base = (event = eventId) => `/v1/orgs/${orgId}/events/${event}`;
 const errorOf = (body: unknown) => ErrorResponse.parse(body).error;
+/** Grant nhóm của Owner, lấy một lần (còn hạn 5 phút, đủ cho cả file): Story 11.3, sửa quyền ngoài Soát vé cần grant. */
+let grant: string;
 const patch = (memberId: string, permissions: unknown, event = eventId) =>
-  h.http.patch(`${base(event)}/members/${memberId}`).set('cookie', owner.cookie).send({ permissions });
+  h.http
+    .patch(`${base(event)}/members/${memberId}`)
+    .set('cookie', owner.cookie)
+    .set(REAUTH_HEADER, grant)
+    .send({ permissions });
 const act = (memberId: string, action: 'revoke' | 'restore', event = eventId) =>
   h.http.post(`${base(event)}/members/${memberId}/${action}`).set('cookie', owner.cookie);
 
@@ -88,6 +103,7 @@ beforeAll(async () => {
   h = await createHarness();
   owner = await signUp(h);
   orgId = (await createOrg(h, owner, { name: 'BTC tab Thành viên' })).id;
+  grant = await groupReauthToken(h, owner);
   eventId = await createEvent();
   siblingId = await createEvent();
 });
@@ -126,6 +142,9 @@ describe('GET …/members', () => {
         name: 'Trần Minh Anh',
         email: manager.email,
         phone: null,
+        username: null,
+        displayName: null,
+        accountStatus: null,
         permissions: MANAGER,
         invitedVia: 'email',
         joinedAt: expect.any(String),
@@ -137,6 +156,9 @@ describe('GET …/members', () => {
         name: 'Người Dùng Test',
         email: null,
         phone: scanner.phone,
+        username: null,
+        displayName: null,
+        accountStatus: null,
         permissions: SCANNER,
         invitedVia: 'link',
         joinedAt: expect.any(String),
@@ -148,6 +170,9 @@ describe('GET …/members', () => {
         name: null,
         email: revoked.email,
         phone: null,
+        username: null,
+        displayName: null,
+        accountStatus: null,
         permissions: ['orders.view'],
         invitedVia: 'email',
         joinedAt: expect.any(String),
@@ -459,15 +484,14 @@ describe('POST …/members/:memberId/revoke và restore', () => {
     expect(await memberOf(elsewhere.memberId)).toMatchObject({ status: 'active', permissions: MANAGER });
   });
 
-  it('route CTV cũ giữ nguyên: người có checkers.manage vẫn không thu hồi được thành viên có quyền ngoài Soát vé', async () => {
+  it('route CTV: người có checkers.manage không thu hồi được thành viên có quyền ngoài Soát vé → 409 EVENT_MEMBER_NOT_SCANNER (Story 11.3)', async () => {
     const lead = await signUpEventMember(h, eventId, [Permission.CHECKERS_MANAGE]);
     const manager = await signUpEventMember(h, eventId, MANAGER);
     const unknown = await h.http.post(`${base()}/checkers/${randomUUID()}/revoke`).set('cookie', lead.cookie);
+    expect(errorOf(unknown.body).code).toBe('NOT_FOUND');
     const res = await h.http.post(`${base()}/checkers/${manager.memberId}/revoke`).set('cookie', lead.cookie);
-    expect(res.status).toBe(404);
-    // Cùng câu với id không tồn tại (Story 10.3): không lộ thành viên có quyền khác.
-    expect(res.body).toEqual(unknown.body);
-    expect(errorOf(res.body)).toMatchObject({ code: 'NOT_FOUND', message: 'CTV này không còn trong Sự kiện.' });
+    expect(res.status).toBe(409);
+    expect(errorOf(res.body).code).toBe('EVENT_MEMBER_NOT_SCANNER');
     expect((await memberOf(manager.memberId)).status).toBe('active');
   });
 });

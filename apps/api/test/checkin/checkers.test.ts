@@ -332,6 +332,9 @@ describe('GET /v1/orgs/:orgId/events/:eventId/checkers', () => {
       name,
       email,
       phone,
+      username: null,
+      displayName: null,
+      accountStatus: null,
       acceptedAt: toEventIso(rows[i]!.created_at),
       status: 'active',
       revokedAt: null,
@@ -343,6 +346,9 @@ describe('GET /v1/orgs/:orgId/events/:eventId/checkers', () => {
         name: null,
         email: first.email,
         phone: null,
+        username: null,
+        displayName: null,
+        accountStatus: null,
         acceptedAt: toEventIso(rows[0]!.created_at),
         status: 'revoked',
         revokedAt: toEventIso(rows[0]!.revoked_at!),
@@ -701,7 +707,7 @@ describe('POST …/checkers/:checkerId/revoke và …/restore', () => {
     expect((await checkerRow(id)).status).toBe('active');
   });
 
-  it('thành viên có quyền ngoài bộ Soát vé (manager, Soát vé + quyền khác): thu hồi/khôi phục id của họ → 404 NOT_FOUND, không ghi gì, kể cả Owner bấm', async () => {
+  it('thành viên có quyền ngoài bộ Soát vé (manager, Soát vé + quyền khác): thu hồi/khôi phục id của họ → 409 EVENT_MEMBER_NOT_SCANNER (Story 11.3), dòng của chính người bấm → 403 FORBIDDEN_ROLE; không ghi gì, kể cả Owner bấm', async () => {
     const sale = await freeEvent();
     const full = await signUpEventMember(h, sale.event.id, MANAGER);
     const mixed = await signUpEventMember(h, sale.event.id, [...SCANNER, Permission.ORDERS_VIEW]);
@@ -721,11 +727,9 @@ describe('POST …/checkers/:checkerId/revoke và …/restore', () => {
       for (const id of before.keys()) {
         for (const caller of [org.owner, manager, full]) {
           const res = await act(sale.event.id, id, action, caller);
-          expect(res.status, `${action} ${id}`).toBe(404);
-          expect(errorOf(res.body), `${action} ${id}`).toMatchObject({
-            code: 'NOT_FOUND',
-            message: 'CTV này không còn trong Sự kiện.',
-          });
+          const own = (caller === full && id === full.memberId) || (caller === manager && id === managerId);
+          expect(res.status, `${action} ${id}`).toBe(own ? 403 : 409);
+          expect(errorOf(res.body).code, `${action} ${id}`).toBe(own ? 'FORBIDDEN_ROLE' : 'EVENT_MEMBER_NOT_SCANNER');
         }
       }
     }
@@ -786,7 +790,7 @@ describe('POST …/checkers/:checkerId/revoke và …/restore', () => {
     expect((await checkerRow(otherId)).status).toBe('active');
   });
 
-  it('Thành viên chỉ có checkers.manage (Story 10.3): đích có quyền ngoài bộ Soát vé → 404 y hệt id lạ (cùng status, cùng body), không ghi gì; danh sách không có họ, không có Owner', async () => {
+  it('Thành viên chỉ có checkers.manage (Story 10.3, 11.3): đích có quyền ngoài bộ Soát vé → 409 EVENT_MEMBER_NOT_SCANNER, dòng của chính mình → 403 FORBIDDEN_ROLE, không ghi gì; danh sách không có họ, không có Owner', async () => {
     const sale = await freeEvent();
     const only = await signUpEventMember(h, sale.event.id, [Permission.CHECKERS_MANAGE]);
     const viewer = await signUpEventMember(h, sale.event.id, [Permission.ORDERS_VIEW]);
@@ -796,11 +800,14 @@ describe('POST …/checkers/:checkerId/revoke và …/restore', () => {
     for (const action of ['revoke', 'restore'] as const) {
       const unknown = await act(sale.event.id, randomUUID(), action, only);
       expect(unknown.status).toBe(404);
-      for (const target of [viewer.memberId, mixed.memberId, only.memberId]) {
+      for (const target of [viewer.memberId, mixed.memberId]) {
         const res = await act(sale.event.id, target, action, only);
-        expect(res.status, `${action} ${target}`).toBe(404);
-        expect(res.body, `${action} ${target}`).toEqual(unknown.body);
+        expect(res.status, `${action} ${target}`).toBe(409);
+        expect(errorOf(res.body).code, `${action} ${target}`).toBe('EVENT_MEMBER_NOT_SCANNER');
       }
+      const self = await act(sale.event.id, only.memberId, action, only);
+      expect(self.status, action).toBe(403);
+      expect(errorOf(self.body).code, action).toBe('FORBIDDEN_ROLE');
     }
     for (const id of [viewer.memberId, mixed.memberId, only.memberId]) {
       expect(await checkerRow(id)).toEqual({ status: 'active', revoked_by: null, revoked_at: null });

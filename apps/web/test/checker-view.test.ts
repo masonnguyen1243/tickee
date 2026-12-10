@@ -12,7 +12,14 @@ import {
   DELETED_ACCOUNT,
   EVENT_CANCELLED_NOTE,
   EVENT_ENDED_NOTE,
+  ALL_ACCOUNTS_ASSIGNED,
+  ASSIGN_CANCELLED_MESSAGE,
+  ASSIGN_ENDED_MESSAGE,
+  assignableViewOf,
+  assignEventStaleMessage,
+  isAssignableStale,
   isCheckerGone,
+  NO_MEMBER_ACCOUNTS_ASK,
   isNoAccessError,
   isRestoreForbidden,
   NO_ACCESS_CODES,
@@ -38,6 +45,9 @@ const checker = (overrides: Partial<CheckerListItem> = {}): CheckerListItem => (
   name: 'Trần Thị Bình',
   email: 'binh@vidu.vn',
   phone: '0901234567',
+  username: null,
+  displayName: null,
+  accountStatus: null,
   acceptedAt: '2026-11-22T10:04:00+07:00',
   status: 'active',
   revokedAt: null,
@@ -56,6 +66,7 @@ describe('checkerRowView', () => {
   it('CTV active có tên: tên, email ở dòng phụ, "Nhận lúc" giờ Việt Nam, "Đang hoạt động" success, "Thu hồi" bấm được', () => {
     expect(checkerRowView(checker(), OPEN, true)).toEqual({
       label: 'Trần Thị Bình',
+      username: null,
       contact: 'binh@vidu.vn',
       accepted: 'Nhận lúc 10:04 22/11/2026',
       badge: { label: 'Đang hoạt động', tone: 'success' },
@@ -63,6 +74,49 @@ describe('checkerRowView', () => {
       actionLabel: 'Thu hồi',
       disabledReason: null,
     });
+  });
+
+  it('Tài khoản Thành viên (Story 11.3): tên hiển thị, tên đăng nhập, "Gán lúc", không email', () => {
+    const view = checkerRowView(
+      checker({ name: null, email: null, phone: null, username: 'an.nguyen', displayName: 'An Nguyễn' }),
+      OPEN,
+      false,
+    );
+    expect(view).toMatchObject({
+      label: 'An Nguyễn',
+      username: 'an.nguyen',
+      contact: null,
+      accepted: 'Gán lúc 10:04 22/11/2026',
+    });
+    expect(checkerName({ displayName: 'An Nguyễn', name: null, email: null, phone: null })).toBe('An Nguyễn');
+  });
+
+  it('Tài khoản Thành viên đang khóa: dòng active → "Tài khoản đã khóa" neutral; dòng revoked vẫn "Đã thu hồi"', () => {
+    const locked = checker({ username: 'an.nguyen', displayName: 'An Nguyễn', accountStatus: 'disabled' });
+    expect(checkerRowView(locked, OPEN, false).badge).toEqual({ label: 'Tài khoản đã khóa', tone: 'neutral' });
+    expect(checkerRowView({ ...locked, status: 'revoked', revokedAt: '2026-11-23T08:00:00+07:00' }, OPEN, false).badge).toEqual(
+      CHECKER_STATUS_BADGE.revoked,
+    );
+    expect(checkerRowView({ ...locked, accountStatus: 'active' }, OPEN, false).badge).toEqual(CHECKER_STATUS_BADGE.active);
+  });
+
+  it('ô gán người soát vé: BTC chưa có tài khoản (Owner / người quản lý CTV), đã gán hết, còn để chọn', () => {
+    expect(assignableViewOf({ accounts: [], organizationHasAccounts: false }, true)).toEqual({ kind: 'no-accounts', owner: true });
+    expect(assignableViewOf({ accounts: [], organizationHasAccounts: false }, false)).toEqual({
+      kind: 'no-accounts',
+      owner: false,
+    });
+    expect(assignableViewOf({ accounts: [], organizationHasAccounts: true }, false)).toEqual({ kind: 'all-assigned' });
+    expect(assignableViewOf({ accounts: [{}], organizationHasAccounts: true }, false)).toEqual({ kind: 'pick' });
+    expect(NO_MEMBER_ACCOUNTS_ASK).toBe('Nhờ BTC tạo tài khoản.');
+    expect(ALL_ACCOUNTS_ASSIGNED).toBe('Mọi tài khoản của BTC đã có trong Sự kiện này.');
+    expect(isAssignableStale(apiError(ErrorCode.EVENT_MEMBER_ASSIGNED))).toBe(true);
+    expect(isAssignableStale(apiError(ErrorCode.MEMBER_ACCOUNT_NOT_FOUND))).toBe(true);
+    expect(isAssignableStale(apiError(ErrorCode.EVENT_ALREADY_ENDED))).toBe(false);
+    expect(assignEventStaleMessage(apiError(ErrorCode.EVENT_CANCELLED))).toBe(ASSIGN_CANCELLED_MESSAGE);
+    expect(assignEventStaleMessage(apiError(ErrorCode.EVENT_ALREADY_ENDED))).toBe(ASSIGN_ENDED_MESSAGE);
+    expect(assignEventStaleMessage(apiError(ErrorCode.EVENT_MEMBER_ASSIGNED))).toBeNull();
+    expect(assignEventStaleMessage(new Error('x'))).toBeNull();
   });
 
   it('giờ nhận theo giờ Việt Nam dù api trả offset khác', () => {
@@ -164,7 +218,7 @@ describe('checkerRowView', () => {
       active: { label: 'Đang hoạt động', tone: 'success' },
       revoked: { label: 'Đã thu hồi', tone: 'neutral' },
     });
-    expect(NO_CHECKERS).toBe('Chưa có CTV nào nhận lời mời.');
+    expect(NO_CHECKERS).toBe('Chưa có người soát vé nào.');
   });
 });
 
@@ -180,7 +234,7 @@ describe('checkerName và checkerDialogView', () => {
     expect(checkerDialogView('revoke', 'Bình')).toEqual({
       title: 'Thu hồi quyền soát vé của Bình?',
       description:
-        'Bình không quét hay tra tay được nữa, có hiệu lực từ lượt quét kế tiếp. Link mời không cho người này nhận lại; bạn có thể khôi phục sau.',
+        'Bình không quét hay tra tay được nữa, có hiệu lực từ lượt quét kế tiếp. Bạn có thể khôi phục sau.',
       confirmLabel: 'Thu hồi',
       confirmVariant: 'destructive',
       failureTitle: 'Chưa thu hồi được',
@@ -202,6 +256,8 @@ describe('checkerName và checkerDialogView', () => {
   it('phân loại lỗi: 404 (CTV hay Sự kiện không còn); 409 EVENT_ALREADY_ENDED và EVENT_CANCELLED đi đường toast + tải lại', () => {
     expect(isCheckerGone(apiError(ErrorCode.NOT_FOUND))).toBe(true);
     expect(isCheckerGone(apiError(ErrorCode.EVENT_NOT_FOUND))).toBe(true);
+    expect(isCheckerGone(apiError(ErrorCode.EVENT_MEMBER_NOT_SCANNER))).toBe(true);
+    expect(isCheckerGone(apiError(ErrorCode.MEMBER_ACCOUNT_NOT_FOUND))).toBe(true);
     expect(isCheckerGone(apiError(ErrorCode.EVENT_ALREADY_ENDED))).toBe(false);
     expect(isCheckerGone(new Error('x'))).toBe(false);
     expect(restoreStaleMessage(apiError(ErrorCode.EVENT_ALREADY_ENDED))).toBe(RESTORE_ENDED_MESSAGE);

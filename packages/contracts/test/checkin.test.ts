@@ -15,6 +15,9 @@ import {
   CHECKER_INVITE_PREVIEW_API_PATH,
   CHECKER_INVITE_TOKEN_PATTERN,
   CHECKER_INVITE_TTL_DAYS,
+  AssignableAccountList,
+  AssignCheckerRequest,
+  assignableCheckersApiPath,
   CheckerAction,
   checkerActionApiPath,
   checkerInviteApiPath,
@@ -327,6 +330,9 @@ describe('CTV của Sự kiện: danh sách, thu hồi, khôi phục (Story 5.6)
     name: 'Trần Thị Bình',
     email: 'binh@vidu.vn',
     phone: '0901234567',
+    username: null,
+    displayName: null,
+    accountStatus: null,
     acceptedAt: '2026-11-22T10:04:00+07:00',
     status: 'active',
     revokedAt: null,
@@ -355,6 +361,7 @@ describe('CTV của Sự kiện: danh sách, thu hồi, khôi phục (Story 5.6)
     expect(CheckerListItem.parse(revoked)).toEqual(revoked);
     // Tự "Rời Sự kiện": `left` bắt buộc, kiểu boolean.
     expect(CheckerListItem.parse({ ...revoked, left: true }).left).toBe(true);
+    expect(CheckerListItem.parse({ ...row, accountStatus: 'disabled' }).accountStatus).toBe('disabled');
     expect(CheckerListItem.parse({ ...row, name: null }).name).toBeNull();
     expect(CheckerListItem.parse({ ...row, name: null, email: null, phone: null })).toMatchObject({ name: null, email: null, phone: null });
     for (const bad of [
@@ -365,6 +372,8 @@ describe('CTV của Sự kiện: danh sách, thu hồi, khôi phục (Story 5.6)
       { ...row, revokedAt: undefined },
       { ...row, left: undefined },
       { ...row, left: 'true' },
+      { ...row, accountStatus: 'deleted' },
+      { ...row, accountStatus: undefined },
     ]) {
       expect(CheckerListItem.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
     }
@@ -412,5 +421,26 @@ describe('theo dõi check-in realtime (Story 5.7)', () => {
   it('đường SSE: …/checkin/events/<id>/live, mã hóa id', () => {
     expect(checkinEventLiveApiPath(EVENT)).toBe(`/checkin/events/${EVENT}/live`);
     expect(checkinEventLiveApiPath('a/b?c#d')).toBe('/checkin/events/a%2Fb%3Fc%23d/live');
+  });
+});
+
+describe('gán người soát vé bằng Tài khoản Thành viên (Story 11.3)', () => {
+  const ORG_ID = '019a3b2c-0d00-7abc-8def-0000000000aa';
+  const EVENT_ID = '019a3b2c-0d00-7abc-8def-0000000000bb';
+
+  it('đường API ô chọn; body gán chuẩn hóa tên đăng nhập; danh sách chỉ có tên đăng nhập và tên hiển thị', () => {
+    expect(assignableCheckersApiPath(ORG_ID, EVENT_ID)).toBe(`/orgs/${ORG_ID}/events/${EVENT_ID}/checkers/assignable`);
+    expect(AssignCheckerRequest.parse({ username: '  CLBabc.Lan ' })).toEqual({ username: 'clbabc.lan' });
+    for (const username of ['', 'lan', 'ab.lan', 'clbabc.l', 'clbabc.lan@x']) {
+      expect(AssignCheckerRequest.safeParse({ username }).success, username).toBe(false);
+    }
+    const list = { accounts: [{ username: 'clbabc.lan', displayName: 'Lan' }], organizationHasAccounts: true };
+    expect(AssignableAccountList.parse(list)).toEqual(list);
+    expect(AssignableAccountList.safeParse({ accounts: [] }).success).toBe(false);
+  });
+
+  it('mã lỗi mới', () => {
+    expect(ErrorCode.EVENT_MEMBER_ASSIGNED).toBe('EVENT_MEMBER_ASSIGNED');
+    expect(ErrorCode.EVENT_MEMBER_NOT_SCANNER).toBe('EVENT_MEMBER_NOT_SCANNER');
   });
 });

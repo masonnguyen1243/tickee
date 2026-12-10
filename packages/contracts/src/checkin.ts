@@ -2,7 +2,9 @@ import { z } from 'zod';
 
 import { EventDateTime } from './event.js';
 import { EmailAddress } from './identity.js';
+import { Username } from './member-accounts.js';
 import { BuyerPhone } from './order.js';
+import { EventMemberAccountStatus } from './organizer/event-members.js';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Link mời CTV (FR-26, AD-30, Story 5.1)
@@ -103,6 +105,11 @@ export const CheckerListItem = z.object({
   email: z.string().nullable(),
   /** Số điện thoại đăng nhập; hiện thay email khi CTV không có email. */
   phone: z.string().nullable(),
+  /** Tên đăng nhập và tên hiển thị của Tài khoản Thành viên (Story 11.3); `null` với Tài khoản Tickee cũ (link mời). */
+  username: z.string().nullable(),
+  displayName: z.string().nullable(),
+  /** Trạng thái Tài khoản Thành viên (`EventMemberAccountStatus`); `null` với Tài khoản Tickee cũ. */
+  accountStatus: z.enum(EventMemberAccountStatus).nullable(),
   acceptedAt: EventDateTime,
   status: z.enum(CheckerStatus),
   revokedAt: EventDateTime.nullable(),
@@ -121,11 +128,41 @@ export type CheckerList = z.infer<typeof CheckerList>;
  * `POST /v1/orgs/:orgId/events/:eventId/checkers/:checkerId/{revoke,restore}` (`checkers.manage`, không body, `204`):
  * - CTV đã ở trạng thái đích (kể cả hai người bấm cùng lúc) → `204`, không ghi gì;
  * - `checkerId` sai dạng, lạ hoặc của Sự kiện khác → `404 NOT_FOUND`;
+ * - dòng có tập quyền khác đúng bộ Soát vé → `409 EVENT_MEMBER_NOT_SCANNER` (Story 11.3), kể cả Owner bấm;
+ * - dòng của chính người gọi → `403 FORBIDDEN_ROLE`; Tài khoản Thành viên của dòng đã xóa → `404 MEMBER_ACCOUNT_NOT_FOUND`;
  * - "Khôi phục" khi Sự kiện đã kết thúc (kể cả "Kết thúc" sớm) → `409 EVENT_ALREADY_ENDED`; "Thu hồi" luôn được;
  * - "Khôi phục" dòng `left` mà người gọi không phải Owner → `403 FORBIDDEN_ROLE`;
  * - "Thu hồi" thu hồi luôn lời mời email đang chờ của người đó ở Sự kiện.
  * Không nhận `Idempotency-Key`: gửi lại luôn ra cùng trạng thái đích.
  */
+
+/** Đường API (sau `/v1`) ô chọn tài khoản để gán soát vé: `GET` (`AssignableAccountList`). */
+export const assignableCheckersApiPath = (organizationId: string, eventId: string): string =>
+  `${checkersApiPath(organizationId, eventId)}/assignable`;
+
+/** Một Tài khoản Thành viên gán được làm người soát vé: chỉ tên đăng nhập và tên hiển thị (AD-26). */
+export const AssignableAccount = z.object({ username: z.string(), displayName: z.string() });
+export type AssignableAccount = z.infer<typeof AssignableAccount>;
+
+/**
+ * `GET /v1/orgs/:orgId/events/:eventId/checkers/assignable` (`checkers.manage`, Story 11.3): mọi Tài khoản Thành viên chưa
+ * xóa của BTC chưa có dòng nào ở Sự kiện này (kể cả đang khóa), tạo trước đứng trước. `organizationHasAccounts`: BTC có ít
+ * nhất một Tài khoản Thành viên chưa xóa (phân biệt "chưa có tài khoản nào" với "mọi tài khoản đã có trong Sự kiện").
+ */
+export const AssignableAccountList = z.object({
+  accounts: z.array(AssignableAccount),
+  organizationHasAccounts: z.boolean(),
+});
+export type AssignableAccountList = z.infer<typeof AssignableAccountList>;
+
+/**
+ * `POST /v1/orgs/:orgId/events/:eventId/checkers` (`checkers.manage`, `201` `CheckerListItem`, Story 11.3): gán Tài khoản
+ * Thành viên `username` của BTC với đúng bộ Soát vé, không cần xác nhận lại. Tên lạ, của BTC khác, của Tài khoản Tickee
+ * hay đã xóa → `404 MEMBER_ACCOUNT_NOT_FOUND`; tài khoản đã có dòng bất kỳ ở Sự kiện → `409 EVENT_MEMBER_ASSIGNED`
+ * (`details` `null`); Sự kiện đã hủy → `409 EVENT_CANCELLED`, đã kết thúc → `409 EVENT_ALREADY_ENDED`.
+ */
+export const AssignCheckerRequest = z.object({ username: Username });
+export type AssignCheckerRequest = z.infer<typeof AssignCheckerRequest>;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Nhận lời mời CTV và Màn quét (FR-26, FR-29, AD-26, AD-30, Story 5.2)

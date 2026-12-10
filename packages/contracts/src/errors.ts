@@ -62,6 +62,17 @@ export const ErrorCode = {
    * quyền dòng `revoked`. Không ghi gì; Owner dùng "Khôi phục".
    */
   EVENT_MEMBER_REVOKED: 'EVENT_MEMBER_REVOKED',
+  /**
+   * Gán một Tài khoản Thành viên đã có dòng ở Sự kiện (Story 11.3): Owner gán khi dòng `active` mang tập quyền khác
+   * (`details.memberId`, `EventMemberAssignedDetails`: web mở "Sửa quyền" của dòng đó); người có `checkers.manage` gán
+   * tài khoản đã có dòng bất kỳ (`details` là `null`). Không ghi gì.
+   */
+  EVENT_MEMBER_ASSIGNED: 'EVENT_MEMBER_ASSIGNED',
+  /**
+   * "Thu hồi"/"Khôi phục" ở route CTV (`…/checkers/:checkerId/*`) trên dòng có tập quyền khác đúng bộ Soát vé (Story
+   * 11.3): người có `checkers.manage` chỉ quản lý dòng `scanner`; Owner quản lý dòng khác ở tab Thành viên. Không ghi gì.
+   */
+  EVENT_MEMBER_NOT_SCANNER: 'EVENT_MEMBER_NOT_SCANNER',
   /** Một Sự kiện đã gửi `EVENT_INVITATION_DAILY_LIMIT` lời mời trong 24 giờ (Story 10.2). Không ghi gì. */
   EVENT_INVITATION_LIMIT_REACHED: 'EVENT_INVITATION_LIMIT_REACHED',
   /**
