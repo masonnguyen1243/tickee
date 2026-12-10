@@ -1813,6 +1813,7 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   story: 11.2
   summary: Nhánh tài khoản đã xóa của `MemberAccountGuard` (xóa session, `401 UNAUTHENTICATED`) chưa có test; viết cùng route xóa Tài khoản Thành viên của 11.2. Giá của việc hoãn: thấp, chưa đường nào đặt `deleted_at` ngoài test.
   evidence: `apps/api/src/modules/identity/member-account.guard.ts:51-53`; grep `deleted_at` trong `apps/api/test` chỉ thấy ca đăng nhập và test migration. Lớp verification-gap của review 11.1.
+  - Đã xử lý (10/12/2026, 11.2): mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-11-2-owner-quan-ly-tai-khoan-thanh-vien.md`. Bằng chứng: `apps/api/test/flows/member-accounts.test.ts:533`.
 - source_spec: `_bmad-output/implementation-artifacts/spec-11-1-nen-tai-khoan-thanh-vien.md`
   story: E2-8
   summary: Test chập chờn ở lượt làm Story 11.1 (09/12/2026), ở file story không sửa, xanh khi chạy lại riêng: Playwright `e2e/public-event-revalidate.spec.ts` (`android-chromium`) đỏ một lần, chạy riêng xanh 2/2; worker test `event-change-email`, `invitation-resend`, `sheet-flush-worker` đỏ khi các fork chạy file song song trên cùng DB, xanh khi chạy tuần tự.
