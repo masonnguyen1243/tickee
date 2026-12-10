@@ -7,7 +7,7 @@ import {
   isInternalEmailAddress,
 } from './organizer/organization.js';
 import { eventPermissionsSchema } from './organizer/roles.js';
-import { AccountKind, USERNAME } from './member-accounts.js';
+import { AccountKind, MemberDisplayName, USERNAME, UsernameName, UsernamePrefix } from './member-accounts.js';
 
 /** Thông số mã email (đặt lại mật khẩu) dùng chung web và api (AD-19). */
 export const OTP_LENGTH = 6;
@@ -304,7 +304,15 @@ export type ReauthRequiredDetails = z.infer<typeof ReauthRequiredDetails>;
  * `POST /v1/identity/reauth`: mật khẩu hiện tại của tài khoản. Không áp quy tắc `Password` (mật khẩu cũ có thể không đạt
  * quy tắc mới); chỉ chặn chuỗi rỗng và quá dài.
  */
-export const ReauthRequest = z.object({ password: z.string().min(1).max(PASSWORD_MAX) });
+export const ReauthRequest = z.object({
+  password: z.string().min(1).max(PASSWORD_MAX),
+  /**
+   * Thiếu: lần xác nhận dùng một lần như cũ. `member_accounts`: grant nhóm Tài khoản Thành viên (Story 11.2, AD-26) dùng
+   * được nhiều lần trong `REAUTH_TTL_SECONDS` giây, cùng session, chỉ cho tạo, đặt lại mật khẩu và mở khóa Tài khoản
+   * Thành viên; thao tác nhạy cảm khác không nhận grant này.
+   */
+  scope: z.enum(['member_accounts']).optional(),
+});
 export type ReauthRequest = z.input<typeof ReauthRequest>;
 
 /**
@@ -316,6 +324,10 @@ export const ReauthGrant = z.object({
   expiresAt: z.iso.datetime(),
 });
 export type ReauthGrant = z.infer<typeof ReauthGrant>;
+
+/** Phạm vi của grant nhóm (`ReauthRequest.scope`). */
+export const ReauthScope = { MEMBER_ACCOUNTS: 'member_accounts' } as const;
+export type ReauthScope = (typeof ReauthScope)[keyof typeof ReauthScope];
 
 /** Xác nhận lại sai quá 5 lần liên tiếp: khóa xác nhận lại và đổi mật khẩu của tài khoản chừng này giây. */
 export const REAUTH_LOCK_SECONDS = 15 * 60;
@@ -349,3 +361,25 @@ export const ChangePasswordRequest = z.object({
   newPassword: Password,
 });
 export type ChangePasswordRequest = z.input<typeof ChangePasswordRequest>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Owner quản lý Tài khoản Thành viên (Story 11.2). Ở đây (không ở `member-accounts.ts`) vì cần `Password`.
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * `POST /v1/orgs/:orgId/member-accounts` (kèm `Idempotency-Key`, grant nhóm `member_accounts`): tên đăng nhập
+ * `<tiền tố>.<name>`. `prefix` bắt buộc khi BTC chưa có tiền tố; đã có thì bỏ trống hoặc gửi đúng tiền tố đó.
+ * `ownerAttested`: Owner xác nhận đã báo người dùng tài khoản rằng BTC lưu tên của họ (NĐ 13).
+ */
+export const CreateMemberAccountRequest = z.object({
+  name: UsernameName,
+  prefix: UsernamePrefix.optional(),
+  displayName: MemberDisplayName,
+  password: Password,
+  ownerAttested: z.literal(true),
+});
+export type CreateMemberAccountRequest = z.input<typeof CreateMemberAccountRequest>;
+
+/** `POST /v1/orgs/:orgId/member-accounts/:accountId/reset-password` (grant nhóm `member_accounts`). */
+export const ResetMemberAccountPasswordRequest = z.object({ password: Password });
+export type ResetMemberAccountPasswordRequest = z.input<typeof ResetMemberAccountPasswordRequest>;

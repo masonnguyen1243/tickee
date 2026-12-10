@@ -4,6 +4,7 @@ import { EventModule } from '../modules/event/index.js';
 import { SheetRevocationQueues } from '../modules/integration/index.js';
 import {
   EventPayoutQueues,
+  MemberAccountNoticeQueues,
   OwnershipTransferInvitationQueues,
   OwnershipTransferredQueues,
   OwnershipTransferStartedQueues,
@@ -19,6 +20,7 @@ import { EventEditController } from './event-edit.controller.js';
 import { EventInvitationController } from './event-invitation.controller.js';
 import { EventMembersController } from './event-members.controller.js';
 import { EventPayoutController } from './event-payout.controller.js';
+import { MemberAccountsController } from './member-accounts.controller.js';
 import { MembershipsController } from './memberships.controller.js';
 import { ModerationController } from './moderation.controller.js';
 import { OrganizationMembersController } from './organization-members.controller.js';
@@ -50,6 +52,9 @@ import { TicketTypesController } from './ticket-types.controller.js';
  * `event-access` (xóa dòng thành viên của Owner mới) và `integration` (kết nối Google Sheets của Owner cũ):
  * `OwnershipTransferInvitationQueues` tạo queue email mời, `OwnershipTransferredQueues` tạo queue email báo đã chuyển.
  * Bảng "ai đang ở Sự kiện nào" của trang Thành viên cấp BTC (Story 10.5-c) ghép `event-access`, `event` và `identity`.
+ * Quản lý Tài khoản Thành viên (Story 11.2) ghép `identity` (lệnh vòng đời qua `MemberAccountPort`, grant nhóm),
+ * `organizer` (kiểm lại Owner, khóa BTC; `MemberAccountNoticeQueues` tạo queue email tóm tắt), `event-access` + `event`
+ * (Sự kiện đang gán, thu hồi khi xóa) và `integration` (kết nối Google Sheets của người bị xóa).
  */
 @Module({
   imports: [EventModule],
@@ -65,6 +70,7 @@ import { TicketTypesController } from './ticket-types.controller.js';
     CheckinScanController,
     CheckinLookupController,
     MembershipsController,
+    MemberAccountsController,
     ModerationController,
     OrganizationMembersController,
     OwnershipTransferController,
@@ -81,6 +87,7 @@ import { TicketTypesController } from './ticket-types.controller.js';
     OwnershipTransferInvitationQueues,
     OwnershipTransferredQueues,
     OwnershipTransferStartedQueues,
+    MemberAccountNoticeQueues,
   ],
 })
 export class FlowsModule {}

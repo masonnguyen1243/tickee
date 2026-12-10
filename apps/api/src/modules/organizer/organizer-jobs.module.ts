@@ -1,6 +1,7 @@
 import { Module, type DynamicModule } from '@nestjs/common';
 import { tingeePortalUrl } from '../tingee/index.js';
 import { EventPayoutWorker } from './event-payout-jobs.js';
+import { MemberAccountNoticeWorker } from './member-account-notice-jobs.js';
 import {
   PAYMENT_SERVICE_SETTINGS,
   PaymentServiceProbeWorker,
@@ -30,7 +31,8 @@ export interface OrganizerJobsConfig {
 /**
  * Job nền của `organizer` cho vai `worker` (email cảnh báo đổi tài khoản nhận tiền mặc định và của Sự kiện, job cron dò
  * dịch vụ thanh toán của BTC bị ngắt — Story 4.2; job cron dò Token mỗi giờ và email cảnh báo Token dưới ngưỡng — Story
- * 4.5-b; email mời nhận quyền Owner và email báo quyền Owner đã chuyển — Story 10.5-a).
+ * 4.5-b; email mời nhận quyền Owner và email báo quyền Owner đã chuyển — Story 10.5-a; email tóm tắt Tài khoản Thành viên —
+ * Story 11.2).
  * Cần `DbModule`, `JobsModule`, `EmailModule` và `TingeeModule` (toàn cục) ở gốc DI.
  */
 @Module({})
@@ -63,6 +65,8 @@ export class OrganizerJobsModule {
         OwnershipTransferInvitationWorker,
         OwnershipTransferredWorker,
         OwnershipTransferStartedWorker,
+        // Email tóm tắt thao tác Tài khoản Thành viên cho Owner (Story 11.2, AD-12).
+        MemberAccountNoticeWorker,
       ],
     };
   }

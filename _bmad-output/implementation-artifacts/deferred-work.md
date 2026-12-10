@@ -1817,3 +1817,19 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   story: E2-8
   summary: Test chập chờn ở lượt làm Story 11.1 (09/12/2026), ở file story không sửa, xanh khi chạy lại riêng: Playwright `e2e/public-event-revalidate.spec.ts` (`android-chromium`) đỏ một lần, chạy riêng xanh 2/2; worker test `event-change-email`, `invitation-resend`, `sheet-flush-worker` đỏ khi các fork chạy file song song trên cùng DB, xanh khi chạy tuần tự.
   evidence: Báo cáo của subagent implement 11.1. `e2e-fullstack` chưa chạy ở lượt này.
+- source_spec: `_bmad-output/implementation-artifacts/spec-11-2-owner-quan-ly-tai-khoan-thanh-vien.md`
+  summary: Test chập chờn ở lượt làm Story 11.2 (10/12/2026), file story không sửa: `apps/api/test/reporting/event-orders.test.ts` › ca "lịch sử: Đơn review…" đỏ một lần trong lượt chạy toàn bộ bộ api (2706/2707), chạy lại riêng file xanh.
+  evidence: Báo cáo subagent implement 11.2 (chạy riêng 17/17); lượt kiểm của step-03 chạy lại xanh. Commit chạm file test lần cuối: `83b28d0`.
+  story: E2-8
+- source_spec: `_bmad-output/implementation-artifacts/spec-11-2-owner-quan-ly-tai-khoan-thanh-vien.md`
+  summary: Chưa rõ: lệnh xóa Tài khoản Thành viên khóa `users FOR UPDATE` rồi mới khóa từng Sự kiện (`events FOR UPDATE`), còn `events` chưa có trong thứ tự khóa toàn cục (`organizations` → `member_username_prefixes` → `users` → `event_members`). Lệnh gán của 11.3 nếu khóa Sự kiện trước rồi `users` của tài khoản thì có thể deadlock với lệnh xóa. Nếu đúng: medium. 11.3 chốt thứ tự (đề xuất `users` trước `events`, ghi vào spine AD-30).
+  evidence: `apps/api/src/flows/member-accounts.flow.ts` (`deleteMemberAccountById`). Để chốt: liệt kê thứ tự khóa của lệnh gán 11.3 và mọi flow khóa Sự kiện rồi đọc `users`. Lớp blind-hunter và edge-case-hunter của review 11.2.
+  story: 11.3
+- source_spec: `_bmad-output/implementation-artifacts/spec-11-2-owner-quan-ly-tai-khoan-thanh-vien.md`
+  summary: `listMemberAccounts` truyền `cancelledAt: null` cho `effectivePermissions` vì `ticketEventsByIds` không trả `cancelledAt`; khi 11.4 áp `accessEndsAt` và ân hạn, Sự kiện đã hủy vẫn hiện như đang gán ở trang Thành viên. Giá của việc hoãn: không có tác hại tới khi 11.4 dùng cửa sổ.
+  evidence: `apps/api/src/flows/member-accounts.flow.ts` (`listMemberAccounts`); `event-access-resolver.impl.ts` truyền `cancelledAt` thật. Lớp verification-gap của review 11.2.
+  story: 11.4
+- source_spec: `_bmad-output/implementation-artifacts/spec-11-2-owner-quan-ly-tai-khoan-thanh-vien.md`
+  summary: Route `GET /v1/orgs/:orgId/event-members` và `fetchOrganizationEventMembers` (bảng "Thành viên theo Sự kiện" của 10.5-c) không còn nơi gọi sau khi 11.2 thay trang Thành viên; gỡ cùng dọn mô hình lời mời. Giá của việc hoãn: một route chỉ Owner đọc được còn sống.
+  evidence: `apps/api/src/flows/organization-members.controller.ts:17`, `apps/web/lib/organizer/api.ts`. Spec 11.2 › Never; lớp edge-case-hunter của review 11.2.
+  story: 11.5

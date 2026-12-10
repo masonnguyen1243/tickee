@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { hasErrorCode, signIn } from '@/lib/auth/api';
-import { ACCOUNT_DISABLED_MESSAGE, signInMessage } from '@/lib/auth/form-errors';
+import { ACCOUNT_DISABLED_MESSAGE, SESSION_ENDED_MESSAGE, signInMessage } from '@/lib/auth/form-errors';
 import {
   CONSENT_PATH,
   DEFAULT_RETURN_TO,
@@ -30,13 +30,20 @@ type LoginFormProps = {
   passwordWasReset?: boolean;
   /** Tài khoản vừa bị BTC khóa giữa phiên (`?ly-do=khoa`, Story 11.1). */
   accountDisabled?: boolean;
+  /** Phiên của Tài khoản Thành viên vừa kết thúc (`?ly-do=phien-ket-thuc`, Story 11.2). */
+  sessionEnded?: boolean;
 };
 
 /**
  * Màn đăng nhập: số điện thoại, email hoặc tên đăng nhập (Tài khoản Thành viên, Story 11.1) + mật khẩu. Mọi thất bại danh
  * tính là một câu chung.
  */
-export function LoginForm({ returnTo, passwordWasReset = false, accountDisabled = false }: LoginFormProps) {
+export function LoginForm({
+  returnTo,
+  passwordWasReset = false,
+  accountDisabled = false,
+  sessionEnded = false,
+}: LoginFormProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const ids = useId();
@@ -104,6 +111,7 @@ export function LoginForm({ returnTo, passwordWasReset = false, accountDisabled 
         />
       ) : null}
       {accountDisabled ? <StatusBanner tone="danger" title={ACCOUNT_DISABLED_MESSAGE} /> : null}
+      {sessionEnded ? <StatusBanner tone="warning" title={SESSION_ENDED_MESSAGE} /> : null}
 
       <form method="post" noValidate onSubmit={submit} className="flex flex-col gap-section">
         <div className="flex flex-col gap-stack">

@@ -20,7 +20,7 @@ import { Button } from '@/components/ui/button';
 import { isNetworkError } from '@/lib/api/errors';
 import { messageOf } from '@/lib/api/message-of';
 import { hasErrorCode } from '@/lib/auth/api';
-import { LOGIN_PATH, withReturnTo } from '@/lib/auth/return-to';
+import { loginPathAfter401 } from '@/lib/auth/session-ended';
 import { checkinEventQueryKey, checkinLookupQueryPrefix, fetchCheckinEvent, submitScan } from '@/lib/checkin/api';
 import { createScanSound, type ScanSound } from '@/lib/checkin/scan-sound';
 import { isNoAccessError } from '@/lib/checkin/checker-view';
@@ -66,7 +66,7 @@ const handledByGateOrProviders = (error: unknown): boolean =>
 const isScreenHandledError = (error: unknown): boolean => noAccess(error) || handledByGateOrProviders(error);
 
 /** Trang hiện tại làm `returnTo` của màn đăng nhập. */
-const loginHere = () => withReturnTo(LOGIN_PATH, `${window.location.pathname}${window.location.search}`);
+const loginHere = () => loginPathAfter401(`${window.location.pathname}${window.location.search}`);
 
 function Loading() {
   return (

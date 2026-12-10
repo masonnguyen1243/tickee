@@ -7,6 +7,7 @@ import {
   ReauthMethod,
   type ReauthGrant,
   type ReauthRequiredDetails,
+  type ReauthScope,
 } from '@tickee/contracts';
 import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import { DATABASE, type Database, type DbExecutor, type Tx } from '../../platform/db/index.js';
@@ -72,12 +73,16 @@ export const reauthProof = (req: SessionRequest, token: string | undefined): Rea
   token,
 });
 
-/** Điều kiện của một lần xác nhận còn dùng được: `token` của đúng user và session, chưa dùng, chưa hết hạn. */
+/**
+ * Điều kiện của một lần xác nhận dùng một lần còn dùng được: `token` của đúng user và session, không phải grant nhóm
+ * (`scope` NULL), chưa dùng, chưa hết hạn.
+ */
 const usableGrant = (token: string, input: { userId: string } & ReauthProof) =>
   and(
     eq(reauthGrants.tokenHash, hashReauthToken(token)),
     eq(reauthGrants.userId, input.userId),
     eq(reauthGrants.sessionId, input.sessionId),
+    isNull(reauthGrants.scope),
     isNull(reauthGrants.usedAt),
     gt(reauthGrants.expiresAt, sql`now()`),
   );
@@ -116,6 +121,35 @@ export async function assertReauth(db: DbExecutor, input: { userId: string } & R
 }
 
 /**
+ * Kiểm grant nhóm `scope` (Story 11.2, AD-26) trong `tx` của thao tác nhóm: token của đúng user và session, đúng `scope`,
+ * chưa hết hạn. KHÔNG đặt `used_at`: một grant nhóm dùng được cho mọi thao tác của nhóm tới `expires_at` (ngoại lệ có chủ
+ * đích của luật dùng một lần); xóa session (đăng xuất) thì grant mất theo. Không có → 403 `REAUTH_REQUIRED` kèm `method`.
+ * Grant dùng một lần (`scope` NULL) không qua được đây, và grant nhóm không qua được `consumeReauth`/`assertReauth`.
+ */
+export async function assertReauthGroup(
+  db: DbExecutor,
+  input: { userId: string; scope: ReauthScope } & ReauthProof,
+): Promise<void> {
+  const token = input.token?.trim();
+  if (token) {
+    const [grant] = await db
+      .select({ id: reauthGrants.id })
+      .from(reauthGrants)
+      .where(
+        and(
+          eq(reauthGrants.tokenHash, hashReauthToken(token)),
+          eq(reauthGrants.userId, input.userId),
+          eq(reauthGrants.sessionId, input.sessionId),
+          eq(reauthGrants.scope, input.scope),
+          gt(reauthGrants.expiresAt, sql`now()`),
+        ),
+      );
+    if (grant) return;
+  }
+  throw reauthRequired();
+}
+
+/**
  * `POST /v1/identity/reauth`: nhập mật khẩu hiện tại. Sai quá `REAUTH_MAX_FAILURES` lần liên tiếp → khóa tài khoản
  * `REAUTH_LOCK_SECONDS` (`ReauthRateLimiter`, dùng chung với đổi mật khẩu).
  */
@@ -130,15 +164,18 @@ export class ReauthService {
   /**
    * Xác nhận lại bằng mật khẩu. Đúng → lần xác nhận mới cho session hiện tại. Đang khóa → `REAUTH_LOCKED` (kể cả khi
    * mật khẩu đúng); sai → `INVALID_CREDENTIALS`, lần sai thứ `REAUTH_MAX_FAILURES` trả `REAUTH_LOCKED`. Mật khẩu nhập
-   * không áp quy tắc `Password` (chỉ mật khẩu MỚI phải đạt).
+   * không áp quy tắc `Password` (chỉ mật khẩu MỚI phải đạt). Bộ đếm sai dùng chung cho mọi `scope`.
    */
-  async confirm(session: AuthSession, password: string): Promise<ReauthGrant> {
+  async confirm(session: AuthSession, password: string, scope: ReauthScope | null = null): Promise<ReauthGrant> {
     await verifyOwnPassword({ auth: this.auth.instance, limiter: this.limiter, db: this.db }, session.user.id, password);
-    return this.db.transaction((tx) => this.issueGrant(tx, session.user.id, session.session.token));
+    return this.db.transaction((tx) => this.issueGrant(tx, session.user.id, session.session.token, scope));
   }
 
-  /** Cấp lần xác nhận cho session `sessionToken` của user (session không còn → `UNAUTHENTICATED`). */
-  private async issueGrant(tx: Tx, userId: string, sessionToken: string): Promise<ReauthGrant> {
+  /**
+   * Cấp lần xác nhận cho session `sessionToken` của user (session không còn → `UNAUTHENTICATED`): `scope` NULL = dùng một
+   * lần; có `scope` = grant nhóm.
+   */
+  private async issueGrant(tx: Tx, userId: string, sessionToken: string, scope: ReauthScope | null): Promise<ReauthGrant> {
     const [current] = await tx
       .select({ id: sessions.id })
       .from(sessions)
@@ -151,6 +188,7 @@ export class ReauthService {
         userId,
         sessionId: current.id,
         tokenHash: hashReauthToken(reauthToken),
+        scope,
         expiresAt: sql`now() + make_interval(secs => ${REAUTH_TTL_SECONDS})`,
       })
       .returning({ expiresAt: reauthGrants.expiresAt });

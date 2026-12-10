@@ -22,7 +22,22 @@ export {
 } from './accounts.js';
 export type { Auth } from './auth.js';
 export { realEmailOf } from './internal-email.js';
-export { clearSignInLockoutsOfUser } from './sign-in-rate-limit.js';
+export { clearSignInLockouts, clearSignInLockoutsOfUser } from './sign-in-rate-limit.js';
+// Lệnh vòng đời Tài khoản Thành viên (Story 11.2): chỉ `flows/member-accounts.flow.ts` gọi, trong `tx` đã kiểm Owner và
+// khóa theo thứ tự toàn cục. Phần cần Better Auth hay khóa bí mật đi qua `MemberAccountPort`.
+export {
+  createMemberAccountRow,
+  disableMemberAccount,
+  enableMemberAccount,
+  markMemberAccountDeleted,
+  memberAccountByIdempotencyKey,
+  memberAccountUsernamesOf,
+  resetMemberAccountPassword,
+  type CreatedMemberAccount,
+  type MemberAccountRow,
+  type MemberAccountRows,
+} from './member-account-commands.js';
+export { MemberAccountPort } from './member-account-port.js';
 // Tài khoản Thành viên (Story 11.1, AD-13, AD-30): scope cho mọi đọc/ghi trong request, khóa dòng cho lệnh ghi ở `flows`,
 // read model trạng thái cho `event-access.effectivePermissions`, loại tài khoản cho `flows.acceptOwnershipTransfer`.
 export {
@@ -42,6 +57,7 @@ export { IdentityModule } from './identity.module.js';
 export type { IdentityConfig } from './identity.config.js';
 export {
   assertReauth,
+  assertReauthGroup,
   consumeReauth,
   reauthProof,
   type ReauthProof,

@@ -26,7 +26,7 @@ import type { ApiError } from '@/lib/api/errors';
 import { handledElsewhere } from '@/lib/api/handled-elsewhere';
 import { messageOf } from '@/lib/api/message-of';
 import { hasErrorCode } from '@/lib/auth/api';
-import { LOGIN_PATH, withReturnTo } from '@/lib/auth/return-to';
+import { loginPathAfter401 } from '@/lib/auth/session-ended';
 import { newFunnelId } from '@/lib/event/funnel';
 import {
   descriptionLength,
@@ -87,7 +87,7 @@ export function EventReportForm({ slug }: { slug: string }) {
   const onError = (error: unknown) => {
     if (hasErrorCode(error, ErrorCode.UNAUTHENTICATED)) {
       setLeaving(true);
-      router.replace(withReturnTo(LOGIN_PATH, `${window.location.pathname}${window.location.search}`));
+      router.replace(loginPathAfter401(`${window.location.pathname}${window.location.search}`));
       return;
     }
     // Đồng ý NĐ 13 do `Providers` xử lý.

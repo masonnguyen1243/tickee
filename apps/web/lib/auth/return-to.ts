@@ -18,6 +18,19 @@ export const SIGN_IN_REASON_PARAM = 'ly-do';
 export const SIGN_IN_REASON_DISABLED = 'khoa';
 /** Đường về màn đăng nhập khi gặp `ACCOUNT_DISABLED`. */
 export const ACCOUNT_DISABLED_LOGIN_PATH = `${LOGIN_PATH}?${SIGN_IN_REASON_PARAM}=${SIGN_IN_REASON_DISABLED}`;
+/**
+ * `?ly-do=phien-ket-thuc`: phiên của Tài khoản Thành viên vừa bị xóa giữa phiên (BTC đặt lại mật khẩu hoặc xóa tài
+ * khoản, Story 11.2).
+ */
+export const SIGN_IN_REASON_SESSION_ENDED = 'phien-ket-thuc';
+export const SESSION_ENDED_LOGIN_PATH = `${LOGIN_PATH}?${SIGN_IN_REASON_PARAM}=${SIGN_IN_REASON_SESSION_ENDED}`;
+
+/** `/dang-nhap?ly-do=phien-ket-thuc&returnTo=…`: phiên kết thúc, đăng nhập lại thì quay về `returnTo`. */
+export function sessionEndedLoginPath(returnTo: string): string {
+  const url = new URL(withReturnTo(LOGIN_PATH, returnTo), PROBE_ORIGIN);
+  url.searchParams.set(SIGN_IN_REASON_PARAM, SIGN_IN_REASON_SESSION_ENDED);
+  return `${url.pathname}${url.search}`;
+}
 
 const PROBE_ORIGIN = 'http://tickee.invalid';
 

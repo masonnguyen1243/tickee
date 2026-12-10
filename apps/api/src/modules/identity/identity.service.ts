@@ -84,6 +84,8 @@ export class IdentityService {
         await this.db.orm.delete(sessions).where(eq(sessions.token, response.token ?? ''));
         throw invalidCredentialsError();
       }
+      // "Đăng nhập gần nhất" (Story 11.2): mọi loại tài khoản, chỉ ở nhánh thành công. Không đụng `updated_at`.
+      await this.db.orm.update(users).set({ lastSignedInAt: sql`now()` }).where(eq(users.id, account.userId));
       await this.signInLimiter.clear(attempt);
       const user = response.user as typeof response.user & Pick<AuthSession['user'], 'consentedAt'>;
       return { consentRequired: !user.consentedAt, headers };

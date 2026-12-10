@@ -63,6 +63,11 @@ export const users = pgTable(
      * tạo Tài khoản Thành viên). `null` khi chưa đồng ý.
      */
     consentBasis: text('consent_basis', { enum: ['self', 'owner_attested'] }),
+    /**
+     * Lần đăng nhập bằng mật khẩu thành công gần nhất (Story 11.2), mọi loại tài khoản; `null` = chưa từng. Chỉ `identity`
+     * ghi, ở nhánh đăng nhập thành công. Trang Thành viên cấp BTC hiện "Đăng nhập gần nhất" của Tài khoản Thành viên.
+     */
+    lastSignedInAt: timestamptz('last_signed_in_at'),
   },
   (t) => [
     uniqueIndex('users_phone_key').on(t.phone).where(sql`${t.phone} IS NOT NULL`),
@@ -297,8 +302,33 @@ export const reauthGrants = pgTable(
     expiresAt: timestamptz('expires_at').notNull(),
     usedAt: timestamptz('used_at'),
     createdAt: createdAt(),
+    /**
+     * Phạm vi (Story 11.2, AD-26): `null` = grant dùng một lần như cũ (`consumeReauth`, `assertReauth`);
+     * `member_accounts` = grant nhóm Tài khoản Thành viên, không bao giờ đặt `used_at`, hết ở `expires_at`, chỉ
+     * `assertReauthGroup` nhận.
+     */
+    scope: text('scope', { enum: ['member_accounts'] }),
   },
-  (t) => [index('reauth_grants_session_id_idx').on(t.sessionId), index('reauth_grants_user_id_idx').on(t.userId)],
+  (t) => [
+    index('reauth_grants_session_id_idx').on(t.sessionId),
+    index('reauth_grants_user_id_idx').on(t.userId),
+    check('reauth_grants_scope_check', sql`${t.scope} IS NULL OR ${t.scope} IN ('member_accounts')`),
+  ],
+);
+
+/**
+ * Lần tạo Tài khoản Thành viên thành công theo Owner (Story 11.2, AD-31): bộ đếm `MEMBER_ACCOUNT_CREATE_LIMITS` (cửa sổ
+ * trượt, gộp mọi BTC của Owner). Ghi trong transaction tạo (rollback thì không đếm). `owner_user_id` không FK: dòng chỉ
+ * sống trong cửa sổ, `IdentityJanitor` dọn dòng cũ.
+ */
+export const memberAccountCreations = pgTable(
+  'member_account_creations',
+  {
+    id: id(),
+    ownerUserId: uuid('owner_user_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('member_account_creations_owner_user_id_created_at_idx').on(t.ownerUserId, t.createdAt)],
 );
 
 /** Schema truyền cho adapter Drizzle của Better Auth. */

@@ -83,3 +83,71 @@ export function memberAccountRouteAllowed(probe: MemberAccountRouteProbe): boole
   if (probe.hasEventId) return MEMBER_ACCOUNT_ROUTES.eventRoutes;
   return probe.hasOrganizationId && MEMBER_ACCOUNT_ROUTES.organizationEventRoutes;
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Owner quản lý Tài khoản Thành viên (Story 11.2)
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Tiền tố tên đăng nhập gửi lên (bỏ khoảng trắng hai đầu, chữ thường, rồi khớp `USERNAME_PREFIX_PATTERN`). */
+export const UsernamePrefix = z.string().trim().toLowerCase().pipe(z.string().regex(USERNAME_PREFIX_PATTERN));
+/** Phần tên sau dấu chấm gửi lên (bỏ khoảng trắng hai đầu, chữ thường, rồi khớp `USERNAME_NAME_PATTERN`). */
+export const UsernameName = z.string().trim().toLowerCase().pipe(z.string().regex(USERNAME_NAME_PATTERN));
+
+/** Tên hiển thị của Tài khoản Thành viên dài tối đa chừng này ký tự. */
+export const MEMBER_DISPLAY_NAME_MAX = 100;
+/** Tên hiển thị (Owner đặt): bỏ khoảng trắng hai đầu, 1–`MEMBER_DISPLAY_NAME_MAX` ký tự. */
+export const MemberDisplayName = z.string().trim().min(1).max(MEMBER_DISPLAY_NAME_MAX);
+
+/**
+ * Giới hạn tạo Tài khoản Thành viên theo Owner (Quyết định 1 của Story 11.2, AD-31): tối đa `perOwner` tài khoản trong
+ * cửa sổ trượt `windowSeconds`, đếm mọi BTC của Owner đó, trong Postgres. Vượt → `429 RATE_LIMITED` kèm `Retry-After`.
+ */
+export const MEMBER_ACCOUNT_CREATE_LIMITS = { perOwner: 50, windowSeconds: 60 * 60 } as const;
+
+/**
+ * Cửa sổ gom email tóm tắt cho Owner (AD-12): thao tác nhóm (tạo, đặt lại mật khẩu, mở khóa) đầu tiên xếp một job chạy
+ * sau chừng này giây; thao tác sau trong cửa sổ đi chung email.
+ */
+export const MEMBER_ACCOUNT_NOTICE_WINDOW_SECONDS = 5 * 60;
+
+/** Trạng thái hiện của một Tài khoản Thành viên: đang dùng, "Đã khóa" (Owner khóa), "Tạm khóa đăng nhập" (sai nhiều lần). */
+export const MemberAccountStatus = {
+  ACTIVE: 'active',
+  DISABLED: 'disabled',
+  SIGN_IN_LOCKED: 'sign_in_locked',
+} as const;
+export type MemberAccountStatus = (typeof MemberAccountStatus)[keyof typeof MemberAccountStatus];
+
+/** Một Sự kiện mà Tài khoản Thành viên đang có quyền (theo `effectivePermissions`). */
+export const MemberAccountEvent = z.object({ id: z.uuid(), name: z.string() });
+export type MemberAccountEvent = z.infer<typeof MemberAccountEvent>;
+
+/**
+ * Một Tài khoản Thành viên chưa xóa của BTC. Không bao giờ có mật khẩu. `status`: `disabled` thắng `sign_in_locked`.
+ * `events`: chỉ Sự kiện còn quyền. `lastSignedInAt`: ISO 8601, `null` = chưa đăng nhập.
+ */
+export const MemberAccountSummary = z.object({
+  id: z.uuid(),
+  username: z.string(),
+  displayName: z.string(),
+  status: z.enum(MemberAccountStatus),
+  events: z.array(MemberAccountEvent),
+  lastSignedInAt: z.iso.datetime().nullable(),
+});
+export type MemberAccountSummary = z.infer<typeof MemberAccountSummary>;
+
+/**
+ * `GET /v1/orgs/:orgId/member-accounts`: tiền tố đã chốt (`null` = chưa tạo tài khoản nào), số tài khoản chưa xóa,
+ * trần `MEMBER_ACCOUNTS_PER_ORG`, và các tài khoản (tạo trước đứng trước).
+ */
+export const MemberAccountList = z.object({
+  prefix: z.string().nullable(),
+  count: z.number().int().nonnegative(),
+  limit: z.number().int().positive(),
+  accounts: z.array(MemberAccountSummary),
+});
+export type MemberAccountList = z.infer<typeof MemberAccountList>;
+
+/** `details` của lỗi `USERNAME_PREFIX_LOCKED`: tiền tố BTC đã chốt. */
+export const UsernamePrefixLockedDetails = z.object({ prefix: z.string() });
+export type UsernamePrefixLockedDetails = z.infer<typeof UsernamePrefixLockedDetails>;

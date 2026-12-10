@@ -376,6 +376,11 @@ export const ErrorCode = {
   /** BTC đã có `MEMBER_ACCOUNTS_PER_ORG` Tài khoản Thành viên chưa xóa. Story 11.2. */
   MEMBER_ACCOUNT_LIMIT: 'MEMBER_ACCOUNT_LIMIT',
   /**
+   * Tạo Tài khoản Thành viên quá nhanh (Story 11.2): vượt `MEMBER_ACCOUNT_CREATE_LIMITS` theo Owner. Không tạo gì. Response
+   * mang header `Retry-After`; `details`: `RateLimitedDetails`.
+   */
+  RATE_LIMITED: 'RATE_LIMITED',
+  /**
    * Quyền cấp Sự kiện (ngoài Soát vé) của người không phải Owner đã hết: quá `accessEndsAt` + `MEMBER_GRACE_DAYS`
    * (AD-14, AD-26). `details.permission`. Story 11.4.
    */
@@ -387,6 +392,10 @@ export const ErrorCode = {
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
 
 export const errorCodeSchema = z.enum(ErrorCode);
+
+/** `details` của lỗi `RATE_LIMITED`: số giây phải chờ (cũng ở header `Retry-After`). */
+export const RateLimitedDetails = z.object({ retryAfterSeconds: z.number().int().positive() });
+export type RateLimitedDetails = z.infer<typeof RateLimitedDetails>;
 
 /** Dạng lỗi HTTP duy nhất: `{ "error": { "code", "message", "details" } }`. */
 export const ErrorResponse = z.object({

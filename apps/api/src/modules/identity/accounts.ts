@@ -70,6 +70,9 @@ async function hashPassword(auth: Auth, password: string): Promise<string> {
   return (await auth.$context).password.hash(password);
 }
 
+/** Băm mật khẩu MỚI bằng Better Auth (cho lệnh của Tài khoản Thành viên băm ngoài transaction, Story 11.2). */
+export const hashNewPassword = (auth: Auth, password: string): Promise<string> => hashPassword(auth, password);
+
 /**
  * Khóa advisory "số điện thoại đăng nhập": mọi đường ghi `users.phone` lấy khóa này trước khi kiểm và ghi.
  * THỨ TỰ KHÓA TOÀN CỤC: số điện thoại → email → dòng (`organizations`, `members`, `users`...). Người lấy khóa advisory sau

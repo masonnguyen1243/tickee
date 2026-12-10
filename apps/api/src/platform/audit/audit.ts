@@ -314,7 +314,23 @@ export type AuditAction =
    * ở callback OAuth. `changedFields`: `granted_by_user_id`, `refresh_token`, `status`, thêm `spreadsheet_id` khi phải tạo
    * Sheet mới (lần đẩy đầu chạy lại). Không ghi token, `code` hay `state`.
    */
-  | 'sheet_connection.reconnected';
+  | 'sheet_connection.reconnected'
+  /**
+   * Vòng đời Tài khoản Thành viên do Owner thực hiện (Story 11.2; actor: Owner; đối tượng: `{ type: 'member_account', id
+   * }`; `organizationId`: BTC của tài khoản). Không bao giờ ghi tên đăng nhập, tên hiển thị hay mật khẩu:
+   * - `created`: tạo tài khoản (`changedFields: []`);
+   * - `disabled` / `enabled`: "Khóa" / "Mở khóa" (`changedFields: ['disabled_at']`);
+   * - `password_reset`: "Đặt lại mật khẩu" (`changedFields: ['password']`);
+   * - `sign_in_unlocked`: "Gỡ tạm khóa" đăng nhập (`changedFields: []`);
+   * - `deleted`: "Xóa" (`changedFields: ['deleted_at']`), cùng transaction với `event_member.revoked` của từng Sự kiện.
+   * Ba hành động `created`, `password_reset`, `enabled` vào email tóm tắt cho Owner (`organizer`, AD-12).
+   */
+  | 'member_account.created'
+  | 'member_account.disabled'
+  | 'member_account.enabled'
+  | 'member_account.deleted'
+  | 'member_account.password_reset'
+  | 'member_account.sign_in_unlocked';
 
 export interface AuditEvent {
   /** `null` = hệ thống. */

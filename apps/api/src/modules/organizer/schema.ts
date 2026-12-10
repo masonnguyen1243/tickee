@@ -294,3 +294,21 @@ export const platformPaymentState = pgTable(
   },
   (t) => [check('platform_payment_state_singleton_check', sql`${t.id}`)],
 );
+
+/**
+ * Thao tác nhóm Tài khoản Thành viên (dòng audit `member_account.created|password_reset|enabled`) đã vào một đợt email
+ * tóm tắt cho Owner (Story 11.2, AD-12). Job gốc `organizer.notify-member-account-changed` của BTC chốt mọi dòng audit
+ * chưa có ở đây vào đợt `batch_id` (= id job gốc) dưới khóa advisory của BTC, nên mỗi thao tác vào đúng một đợt, kể cả
+ * khi job chạy lại hay hai job chồng nhau; job con đọc lại đúng đợt đó để gửi. Không FK (audit chỉ INSERT, không thuộc
+ * mô-đun nào).
+ */
+export const memberAccountNoticeItems = pgTable(
+  'member_account_notice_items',
+  {
+    auditEventId: uuid('audit_event_id').primaryKey(),
+    organizationId: uuid('organization_id').notNull(),
+    batchId: uuid('batch_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('member_account_notice_items_batch_id_idx').on(t.batchId)],
+);

@@ -467,6 +467,11 @@ describe('cách ly BTC', () => {
       'POST /v1/orgs/:orgId/payout-account/credential/replacement': 'VALIDATION_FAILED',
       // Story 10.5-a: mời chuyển quyền Owner (body `{}` → 400 trước khi xét lần xác nhận).
       'POST /v1/orgs/:orgId/ownership-transfer': 'VALIDATION_FAILED',
+      // Story 11.2: nhóm Tài khoản Thành viên (grant nhóm; grant dùng một lần không qua). Tạo thiếu Idempotency-Key và
+      // đặt lại mật khẩu body `{}` → 400 trước khi xét grant; mở khóa id ngẫu nhiên → REAUTH_REQUIRED (trước khi tra tài khoản).
+      'POST /v1/orgs/:orgId/member-accounts': 'VALIDATION_FAILED',
+      'POST /v1/orgs/:orgId/member-accounts/:accountId/enable': 'REAUTH_REQUIRED',
+      'POST /v1/orgs/:orgId/member-accounts/:accountId/reset-password': 'VALIDATION_FAILED',
     };
     const guarded = routes.filter((r) => r.permission && `${r.method} ${r.path}` in reauthRoutes);
     expect(guarded).toHaveLength(Object.keys(reauthRoutes).length);
@@ -895,6 +900,98 @@ describe('cách ly Tài khoản Thành viên (Story 11.1)', () => {
     await h.http.get(`/v1/checkin/events/${assigned}`).set('cookie', member.cookie).expect(200);
     for (const path of ['/v1/identity/me', '/v1/me/memberships']) {
       await h.http.get(path).set('cookie', member.cookie).expect(200);
+    }
+  });
+});
+
+describe('cách ly Tài khoản Thành viên (Story 11.2)', () => {
+  /** Route `/v1/orgs/:orgId/member-accounts/:accountId…` (tự dò: route mới của story sau tự rơi vào đây). */
+  const accountRoutes = () => orgRoutes().filter((r) => r.path.startsWith('/v1/orgs/:orgId/member-accounts/:accountId'));
+
+  /** Gọi route `:accountId` trên BTC A với id cho trước, kèm grant nhóm và body hợp lệ (để chỉ còn phép tra tài khoản). */
+  const callAccount = (route: DiscoveredRoute, accountId: string, token: string) => {
+    const path = route.path.replace(':orgId', orgA).replace(':accountId', accountId);
+    const method = route.method.toLowerCase() as 'post' | 'delete';
+    const req = h.http[method](path).set('cookie', ownerA.cookie).set(REAUTH_HEADER, token);
+    return method === 'delete' ? req : req.send(route.path.endsWith('/reset-password') ? { password: 'MatKhauMoi#2026' } : {});
+  };
+
+  it('Owner BTC A gọi mọi route :accountId với id của BTC B, của `owner_account`, của tài khoản đã xóa, id sai dạng → 404 MEMBER_ACCOUNT_NOT_FOUND, không ghi gì', async () => {
+    const routesOfAccount = accountRoutes();
+    expect(routesOfAccount.map((r) => `${r.method} ${r.path.replace('/v1/orgs/:orgId/member-accounts/:accountId', '')}`).sort()).toEqual(
+      ['DELETE ', 'POST /disable', 'POST /enable', 'POST /reset-password', 'POST /unlock-sign-in'].sort(),
+    );
+    const ofB = await signUpMember(h, orgB);
+    const deleted = await signUpMember(h, orgA);
+    await h.db.pool.query('UPDATE users SET deleted_at = now() WHERE id = $1', [deleted.userId]);
+    const grant = await h.http
+      .post('/v1/identity/reauth')
+      .set('cookie', ownerA.cookie)
+      .send({ password: 'Matkhau@123', scope: 'member_accounts' })
+      .expect(200);
+    const token = grant.body.reauthToken as string;
+    for (const route of routesOfAccount) {
+      for (const id of [ofB.userId, ownerA.userId, deleted.userId, 'khong-phai-uuid']) {
+        const res = await callAccount(route, id, token);
+        expect(res.status, `${label(route)} ${id}`).toBe(404);
+        expect(ErrorResponse.parse(res.body).error.code, label(route)).toBe('MEMBER_ACCOUNT_NOT_FOUND');
+      }
+    }
+    const { rows } = await h.db.pool.query(
+      `SELECT count(*)::int AS n FROM audit_events WHERE target_type = 'member_account' AND target_id = ANY($1::text[])`,
+      [[ofB.userId, ownerA.userId, deleted.userId]],
+    );
+    expect(rows[0].n).toBe(0);
+    // Tài khoản của B vẫn đăng nhập được, không bị khóa hay xóa.
+    await h.http.get('/v1/identity/me').set('cookie', ofB.cookie).expect(200);
+  });
+
+  it('stream SSE của Tài khoản Thành viên đóng khi Owner khóa, đặt lại mật khẩu, xóa (access_changed, AD-17)', async () => {
+    const http = await listen(h.app);
+    try {
+      const eventId = (await h.http.post(`/v1/orgs/${orgA}/events`).set('cookie', ownerA.cookie).send(draft).expect(201)).body
+        .id as string;
+      const grant = await h.http
+        .post('/v1/identity/reauth')
+        .set('cookie', ownerA.cookie)
+        .send({ password: 'Matkhau@123', scope: 'member_accounts' })
+        .expect(200);
+      const actions: [string, (id: string) => Promise<unknown>][] = [
+        ['khóa', (id) => h.http.post(`/v1/orgs/${orgA}/member-accounts/${id}/disable`).set('cookie', ownerA.cookie).expect(204)],
+        [
+          'đặt lại mật khẩu',
+          (id) =>
+            h.http
+              .post(`/v1/orgs/${orgA}/member-accounts/${id}/reset-password`)
+              .set('cookie', ownerA.cookie)
+              .set(REAUTH_HEADER, grant.body.reauthToken as string)
+              .send({ password: 'MatKhauMoi#2026' })
+              .expect(204),
+        ],
+        ['xóa', (id) => h.http.delete(`/v1/orgs/${orgA}/member-accounts/${id}`).set('cookie', ownerA.cookie).expect(204)],
+      ];
+      for (const [name, act] of actions) {
+        const member = await signUpMember(h, orgA);
+        await addEventMember(h, { eventId, userId: member.userId, permissions: MANAGER });
+        const stream = await openSse(http.baseUrl, `/v1/orgs/${orgA}/events/${eventId}/overview/live`, {
+          cookie: member.cookie,
+        });
+        expect(stream.status, name).toBe(200);
+        const ownerStream = await openSse(http.baseUrl, `/v1/orgs/${orgA}/events/${eventId}/overview/live`, {
+          cookie: ownerA.cookie,
+        });
+        await act(member.userId);
+        await Promise.race([stream.ended, new Promise((resolve) => setTimeout(resolve, 1_500))]);
+        expect(stream.isEnded(), name).toBe(true);
+        expect(ownerStream.isEnded(), name).toBe(false);
+        ownerStream.close();
+        const again = await openSse(http.baseUrl, `/v1/orgs/${orgA}/events/${eventId}/overview/live`, { cookie: member.cookie });
+        await again.ended;
+        expect(again.status, name).toBeGreaterThanOrEqual(401);
+        expect(again.status, name).toBeLessThanOrEqual(403);
+      }
+    } finally {
+      await http.close();
     }
   });
 });

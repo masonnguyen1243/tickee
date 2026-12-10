@@ -38,6 +38,9 @@ const isCode = (error: unknown, code: ErrorCode): error is ApiError => error ins
 
 export const INVALID_CREDENTIALS_MESSAGE = 'SĐT, email, tên đăng nhập hoặc mật khẩu chưa đúng.';
 
+/** Phiên của Tài khoản Thành viên kết thúc giữa phiên (BTC đặt lại mật khẩu hoặc xóa tài khoản, Story 11.2). */
+export const SESSION_ENDED_MESSAGE = 'Phiên đăng nhập đã kết thúc. Đăng nhập lại hoặc liên hệ BTC.';
+
 /** Tài khoản Thành viên bị BTC khóa giữa phiên (`ACCOUNT_DISABLED`, Story 11.1). */
 export const ACCOUNT_DISABLED_MESSAGE = 'Tài khoản đã bị khóa. Liên hệ BTC.';
 

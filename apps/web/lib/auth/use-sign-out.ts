@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { clearLeftEvents } from '@/lib/organizer/left-events';
 
 import { signOut } from './api';
+import { clearGroupGrants } from './reauth';
 
 /**
  * Đăng xuất: hủy session ở server, xóa toàn bộ cache của tài khoản rồi gọi `onSignedOut` (nơi gọi tự điều hướng).
@@ -17,6 +18,7 @@ export function useSignOut(onSignedOut: () => void, options: { onError?: (error:
     mutationFn: signOut,
     onSuccess: () => {
       queryClient.clear();
+      clearGroupGrants();
       // Dấu "vừa tự rời Sự kiện" là của tài khoản vừa đăng xuất (Story 10.5-b).
       clearLeftEvents();
       onSignedOut();

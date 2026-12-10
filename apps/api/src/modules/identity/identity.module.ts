@@ -11,6 +11,7 @@ import { IDENTITY_CONFIG, type IdentityConfig } from './identity.config.js';
 import { IdentityController } from './identity.controller.js';
 import { IdentityService } from './identity.service.js';
 import { MemberAccountGuard } from './member-account.guard.js';
+import { MemberAccountAdapter } from './member-account-port.js';
 import { OtpRateLimiter } from './otp-rate-limit.js';
 import { IdentityRegistrationAdapter } from './registration-port.js';
 import { RegisterRateLimiter } from './register-rate-limit.js';
@@ -94,13 +95,14 @@ export class IdentityModule {
         RegisterRateLimiter,
         IdentityService,
         IdentityRegistrationAdapter,
+        MemberAccountAdapter,
         ReauthService,
         { provide: APP_GUARD, useClass: SessionGuard },
         { provide: APP_GUARD, useClass: MemberAccountGuard },
         { provide: APP_GUARD, useClass: ConsentGuard },
         { provide: APP_GUARD, useClass: PlatformAdminGuard },
       ],
-      exports: [IdentityRegistrationAdapter],
+      exports: [IdentityRegistrationAdapter, MemberAccountAdapter],
     };
   }
 }

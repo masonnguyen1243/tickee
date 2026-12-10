@@ -6,6 +6,8 @@ export { activateLinkedAccount, type ActivationDeps, type ActivationInput, type 
 export { DefaultPayoutQueues } from './payout-default-jobs.js';
 export { accountNotFound, payoutAccountStatusOf, type PayoutAccountState } from './payout-account.service.js';
 export { enqueueEventPayoutChanged, EventPayoutQueues } from './event-payout-jobs.js';
+// Email tóm tắt Tài khoản Thành viên (Story 11.2): `flows/member-accounts.flow.ts` enqueue bằng `tx` của thao tác nhóm.
+export { enqueueMemberAccountNotice, MemberAccountNoticeQueues } from './member-account-notice-jobs.js';
 // Khóa BTC (Story 7.4): `flows` đặt/xóa, `event` và `reporting` đọc, `admin` đọc theo lô.
 export {
   clearOrganizationLock,

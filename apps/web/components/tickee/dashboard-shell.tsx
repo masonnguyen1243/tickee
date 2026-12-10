@@ -16,7 +16,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api/errors";
 import { hasErrorCode } from "@/lib/auth/api";
-import { LOGIN_PATH, ORGANIZATIONS_PATH, withReturnTo } from "@/lib/auth/return-to";
+import { ORGANIZATIONS_PATH } from "@/lib/auth/return-to";
+import { loginPathAfter401 } from "@/lib/auth/session-ended";
 import {
   fetchMemberships,
   fetchOrganization,
@@ -512,12 +513,7 @@ export function DashboardShell({
     queryClient.removeQueries({ queryKey: organizationQueryKey(orgId) });
     queryClient.removeQueries({ queryKey: MEMBERSHIPS_QUERY_KEY });
     // Giữ cả query và hash như `Providers`.
-    router.replace(
-      withReturnTo(
-        LOGIN_PATH,
-        `${pathname}${window.location.search}${window.location.hash}`,
-      ),
-    );
+    router.replace(loginPathAfter401(`${pathname}${window.location.search}${window.location.hash}`));
   }, [unauthenticated, pathname, router, queryClient, orgId]);
 
   // 401 chuyển sang đăng nhập ở effect trên; CONSENT_REQUIRED do `Providers` chuyển sang màn đồng ý.
