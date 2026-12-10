@@ -94,8 +94,9 @@ describe('đọc dòng thành viên', () => {
     await addEventMember(h, { eventId: eventC, userId: user.userId, permissions: SCANNER, invitedVia: 'link' });
     await addEventMember(h, { eventId: eventA, userId: user.userId, status: 'revoked', revokedBy: owner.userId });
     expect(await activeMembershipsOfUser(h.db.orm, user.userId)).toEqual([
-      { eventId: eventB, organizationId: orgId, permissions: MANAGER },
-      { eventId: eventC, organizationId: orgId, permissions: SCANNER },
+      // Story 11.4: kèm mốc hết Soát vé và hết ân hạn của Sự kiện.
+      expect.objectContaining({ eventId: eventB, organizationId: orgId, permissions: MANAGER }),
+      expect.objectContaining({ eventId: eventC, organizationId: orgId, permissions: SCANNER }),
     ]);
     const tickee = await signUp(h);
     await addEventMember(h, { eventId: eventOther, userId: tickee.userId, permissions: SCANNER, invitedVia: 'link' });
@@ -132,6 +133,21 @@ describe('đọc dòng thành viên', () => {
       ].sort(),
     );
     expect(await eventMemberNamesOf(h.db.orm, { organizationId: orgId }, [])).toEqual(new Map());
+  });
+
+  it('eventMemberNamesOf (Story 11.4): người đã hết quyền theo thời gian vẫn có tên (tên là lịch sử, không phải quyền)', async () => {
+    const ended = await createEvent(orgId, owner);
+    await h.db.pool.query(
+      `UPDATE events SET effective_end_at = now() - interval '31 days', ends_at = now() - interval '31 days 6 hours',
+         starts_at = now() - interval '31 days 9 hours' WHERE id = $1`,
+      [ended],
+    );
+    const past = await signUpMember(h, orgId);
+    await h.db.pool.query('UPDATE users SET name = $1 WHERE id = $2', ['Lê Văn Cũ', past.userId]);
+    await addEventMember(h, { eventId: ended, userId: past.userId, permissions: MANAGER });
+    expect(await eventMemberNamesOf(h.db.orm, { organizationId: orgId }, [past.userId])).toEqual(
+      new Map([[past.userId, 'Lê Văn Cũ']]),
+    );
   });
 });
 

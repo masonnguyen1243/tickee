@@ -1,8 +1,6 @@
 import { Inject, Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import {
   eventSettingsPath,
-  notificationEventPermission,
-  NotificationKind,
   SHEET_SYNC_ERROR_LABEL,
   SheetConnectionStatus,
   sheetSyncErrorCodeSchema,
@@ -12,7 +10,6 @@ import type { PgBoss } from 'pg-boss';
 import { DATABASE, type Database } from '../../platform/db/index.js';
 import { EMAIL_TRANSPORT, type EmailTransport } from '../../platform/email/index.js';
 import { BOSS, errorName, fanOut, JOB_COMPLETED, registerQueueWorker } from '../../platform/jobs/index.js';
-import { activeMemberUserIdsWithPermission } from '../event-access/index.js';
 import { ticketEventById } from '../event/index.js';
 import { userContacts } from '../identity/index.js';
 import { ownerUserIdsOf } from '../organizer/index.js';
@@ -43,18 +40,12 @@ export interface SheetsRevokedNotifier extends SheetsRevokedEmailSettings {
 }
 
 /**
- * Người nhận theo danh mục thông báo (Story 10.5), tính lúc gọi (không chụp lúc enqueue): Owner của BTC, và khi danh mục
- * khai báo quyền cấp Sự kiện thì thêm Thành viên Sự kiện `active` có quyền đó ở đúng Sự kiện của kết nối, theo lúc vào; mỗi
- * tài khoản một lần. Từ Story 11.1 danh mục khai `sheets.manage` (cấp BTC): chỉ Owner nhận.
+ * Người nhận email, tính lúc gọi (không chụp lúc enqueue): chỉ Owner của BTC (Story 11.4, FR-4: email chỉ gửi Owner; Tài
+ * khoản Thành viên có quyền của danh mục chỉ thấy banner trên dashboard, lọc theo quyền còn hạn ở `reporting.notices`).
+ * Danh mục khai `sheets.manage` (cấp BTC, Story 11.1).
  */
 async function recipientsOf(db: Database, connection: RevokedConnection): Promise<string[]> {
-  const permission = notificationEventPermission(NotificationKind.SHEETS_AUTH_REVOKED);
-  const owners = await ownerUserIdsOf(db.orm, connection);
-  const members =
-    permission === null
-      ? []
-      : await activeMemberUserIdsWithPermission(db.orm, connection, connection.eventId, permission);
-  return [...new Set([...owners, ...members])];
+  return [...new Set(await ownerUserIdsOf(db.orm, connection))];
 }
 
 /** Câu lý do khi `last_error_code` trống hay lạ. */

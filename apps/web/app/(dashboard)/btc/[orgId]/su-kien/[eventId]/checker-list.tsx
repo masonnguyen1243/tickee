@@ -22,6 +22,7 @@ import {
   revokeChecker,
 } from '@/lib/checkin/api';
 import {
+  CHECKER_ASSIGN_ENDED,
   CHECKER_GONE_MESSAGE,
   checkerDialogView,
   checkerName,
@@ -33,6 +34,7 @@ import {
   type CheckerEventState,
 } from '@/lib/checkin/checker-view';
 import { eventQueryKey, eventsQueryKey } from '@/lib/event/api';
+import { eventAccessPhase } from '@/lib/organizer/event-access-window';
 
 import { isEventEnded } from '../event-status';
 import { ActionWithReason } from './action-with-reason';
@@ -264,7 +266,14 @@ export function CheckerList({ orgId, event, owner }: { orgId: string; event: Eve
         Người soát vé của Sự kiện này. Thu hồi có hiệu lực từ lượt quét kế tiếp của CTV. Người có quyền khác quản lý ở
         tab Thành viên.
       </p>
-      <CheckerAssign orgId={orgId} eventId={event.id} owner={owner} />
+      {eventAccessPhase(event) === 'open' ? (
+        <CheckerAssign orgId={orgId} eventId={event.id} owner={owner} />
+      ) : (
+        // Story 11.4: sau mốc kết thúc (hoặc đã hủy) quyền Soát vé đã hết, không gán thêm được.
+        <p data-slot="checker-assign-ended" className="text-body text-muted-foreground">
+          {CHECKER_ASSIGN_ENDED}
+        </p>
+      )}
       {body}
       <CheckerActionDialog
         orgId={orgId}

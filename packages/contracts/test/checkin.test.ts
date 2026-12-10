@@ -337,6 +337,8 @@ describe('CTV của Sự kiện: danh sách, thu hồi, khôi phục (Story 5.6)
     status: 'active',
     revokedAt: null,
     left: false,
+    accessEndsAt: '2026-11-22T22:00:00+07:00',
+    expired: false,
   };
 
   it('đường API tương đối với /v1, mã hóa từng đoạn id', () => {

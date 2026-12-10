@@ -11,7 +11,8 @@ import type { StatusTarget } from './member-dialogs';
 
 /*
  * Một hàng của danh sách thành viên (Story 10.2, 11.3, mẫu `event-members`): tên hiển thị, tên đăng nhập (đơn cách), quyền
- * (`status-badge` neutral), trạng thái (không badge khi đang có quyền · "Đã thu hồi" · "Tài khoản đã khóa"), lúc gán, rồi
+ * (`status-badge` neutral), trạng thái (không badge khi đang có quyền · "Đã thu hồi" · "Hết quyền" · "Tài khoản đã khóa"),
+ * lúc gán, "Còn quyền tới {ngày}" khi Sự kiện đã kết thúc (Story 11.4), rồi
  * "Sửa quyền" và "Thu hồi" hoặc "Khôi phục". Dòng của Tài khoản Tickee cũ (lời mời email, link) hiện tên và liên hệ.
  */
 
@@ -65,6 +66,11 @@ export function MemberRow({
           <span data-slot="event-member-joined" className="text-meta text-muted-foreground tabular-nums">
             {view.joined}
           </span>
+          {view.accessUntil ? (
+            <span data-slot="event-member-access-until" className="text-meta text-muted-foreground tabular-nums">
+              {view.accessUntil}
+            </span>
+          ) : null}
         </div>
       </div>
       <div className="flex min-w-0 flex-wrap items-start gap-2">

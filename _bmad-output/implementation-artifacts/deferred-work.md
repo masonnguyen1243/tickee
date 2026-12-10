@@ -1831,6 +1831,7 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   summary: `listMemberAccounts` truyền `cancelledAt: null` cho `effectivePermissions` vì `ticketEventsByIds` không trả `cancelledAt`; khi 11.4 áp `accessEndsAt` và ân hạn, Sự kiện đã hủy vẫn hiện như đang gán ở trang Thành viên. Giá của việc hoãn: không có tác hại tới khi 11.4 dùng cửa sổ.
   evidence: `apps/api/src/flows/member-accounts.flow.ts` (`listMemberAccounts`); `event-access-resolver.impl.ts` truyền `cancelledAt` thật. Lớp verification-gap của review 11.2.
   story: 11.4
+  - Đã xử lý (10/12/2026, 11.4): mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-11-4-het-quyen-theo-su-kien.md`. Bằng chứng: `apps/api/src/flows/member-accounts.flow.ts` (`listMemberAccounts` dùng cửa sổ thật), `apps/api/test/flows/member-accounts.test.ts`.
 - source_spec: `_bmad-output/implementation-artifacts/spec-11-2-owner-quan-ly-tai-khoan-thanh-vien.md`
   summary: Route `GET /v1/orgs/:orgId/event-members` và `fetchOrganizationEventMembers` (bảng "Thành viên theo Sự kiện" của 10.5-c) không còn nơi gọi sau khi 11.2 thay trang Thành viên; gỡ cùng dọn mô hình lời mời. Giá của việc hoãn: một route chỉ Owner đọc được còn sống.
   evidence: `apps/api/src/flows/organization-members.controller.ts:17`, `apps/web/lib/organizer/api.ts`. Spec 11.2 › Never; lớp edge-case-hunter của review 11.2.
@@ -1839,6 +1840,7 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   story: 11.4
   summary: Tab Check-in vẫn bật "Gán soát vé" khi Sự kiện đã kết thúc hoặc đã hủy; mọi lần bấm nhận `409`. Làm cùng phần ẩn picker sau mốc kết thúc ("Sự kiện đã kết thúc — không gán thêm người soát vé.") của 11.4. Giá của việc hoãn: tới 11.4, người dùng bấm rồi mới thấy lỗi.
   evidence: `apps/web/app/(dashboard)/btc/[orgId]/su-kien/[eventId]/checker-assign.tsx` không nhận trạng thái Sự kiện. Lớp edge-case-hunter của review 11.3.
+  - Đã xử lý (10/12/2026, 11.4): mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-11-4-het-quyen-theo-su-kien.md`. Bằng chứng: `apps/web/app/(dashboard)/btc/[orgId]/su-kien/[eventId]/checker-list.tsx` (thay ô gán bằng "Sự kiện đã kết thúc — không gán thêm người soát vé."), `apps/web/e2e/checkin-invite.spec.ts`.
 - source_spec: `_bmad-output/implementation-artifacts/spec-11-3-gan-tai-khoan-thanh-vien-vao-su-kien.md`
   story: epic-11-retro
   summary: Spine AD-30 chưa thêm `events` vào thứ tự khóa toàn cục (`organizations` → `member_username_prefixes` → `users` → `events` → `event_members`) mà 11.3 đã áp trong code. Giá của việc hoãn: spine lệch code tới lần đối chiếu sau retro.
@@ -1847,7 +1849,12 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   story: 11.4
   summary: 7 test của `packages/contracts` đỏ sẵn trước Story 11.3 (`event-access-view.test.ts` ×3, `google-sheets.test.ts`, `identity.test.ts` ×2, `organizer.test.ts`); `## Verification` của các spec Epic 11 không chạy gói này. Sửa ở 11.4, story kế tiếp đụng quyền Sự kiện, và thêm `pnpm --filter @tickee/contracts test` vào Verification. Giá của việc hoãn: thay đổi contracts không có lưới test.
   evidence: `pnpm --filter @tickee/contracts test` ngày 10/12/2026: 7 failed; subagent implement 11.3 kiểm bằng `git stash` thấy đỏ ở baseline `9589348`.
+  - Đã xử lý (10/12/2026, 11.4): mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-11-4-het-quyen-theo-su-kien.md`. Bằng chứng: `pnpm --filter @tickee/contracts test` 517/517 ngày 10/12/2026; lệnh này đã vào `## Verification` của spec 11.4.
 - source_spec: `_bmad-output/implementation-artifacts/spec-11-3-gan-tai-khoan-thanh-vien-vao-su-kien.md`
   story: E2-8
   summary: Test đỏ rồi xanh ở lượt làm Story 11.3 (10/12/2026), ở file story không sửa: Playwright `e2e/public-event-revalidate.spec.ts:15` (`android-chromium`, lần thứ hai sau 11.1) và api `dead-letter`, `link-latency-alert`, `ipn-dev-checkout`, `payout-targets`, `account-reset-password-cli` khi hai lượt api chạy chồng nhau. Giá của việc hoãn: lượt kiểm sau có thể đỏ giả.
   evidence: Báo cáo subagent implement 11.3 (chạy riêng xanh); lượt kiểm đầy đủ của step-04 xanh hết (api 2738/2738, e2e 1934/1934).
+- source_spec: `_bmad-output/implementation-artifacts/spec-11-4-het-quyen-theo-su-kien.md`
+  story: E2-8
+  summary: Test đỏ rồi xanh ở lượt làm Story 11.4 (10/12/2026), ở file story không sửa: api `payment-service.test.ts` › "job dò…" quá 30 s khi chạy cùng e2e; Playwright `publish.spec.ts:267` (`ios-webkit`). Giá của việc hoãn: lượt kiểm sau có thể đỏ giả.
+  evidence: Báo cáo subagent implement 11.4 (chạy lại riêng xanh: 51/51 và 92/92 hai lần); lượt kiểm đầy đủ của step-04 xanh hết (api 2760/2760, e2e 1952/1952).

@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { orgScope, type AccessContext } from '../../platform/access/index.js';
 import type { DbExecutor, Tx } from '../../platform/db/index.js';
 import { notFound, UUID } from './event.service.js';
@@ -21,22 +21,29 @@ export interface CheckinEventRef {
   status: (typeof events.$inferSelect)['status'];
   effectiveEndAt: Date;
   endedManually: boolean;
+  /** Lúc hủy (Story 11.1); `null` khi chưa hủy. Cùng `effectiveEndAt` là cửa sổ quyền của người không phải Owner. */
+  cancelledAt: Date | null;
 }
 
 /**
  * `CheckinEventRef` kèm `ended`: đã bấm "Kết thúc", hoặc đồng hồ DB (`now()` của transaction) đã tới `effective_end_at`
- * (cùng luật `effective_end_at <= now` của Ẩn/Kết thúc và `isEventEnded` của web).
+ * (cùng luật `effective_end_at <= now` của Ẩn/Kết thúc và `isEventEnded` của web), và `now`: đồng hồ DB lúc đọc (một
+ * nguồn thời gian cho cửa sổ quyền, Story 11.4).
  */
-export type LockedCheckinEventRef = CheckinEventRef & { ended: boolean };
+export type LockedCheckinEventRef = CheckinEventRef & { ended: boolean; now: Date };
 
 /** Sự kiện đã kết thúc theo luật của check-in: đã bấm "Kết thúc", hoặc đồng hồ DB đã tới `effective_end_at`. */
 const checkinEnded = sql<boolean>`${events.endedManuallyAt} IS NOT NULL OR now() >= ${events.effectiveEndAt}`;
+
+/** Đồng hồ DB (`now()` của transaction), đọc ra `Date`. */
+const dbNow = sql<Date>`now()`.mapWith(events.effectiveEndAt);
 
 const columns = {
   id: events.id,
   status: events.status,
   effectiveEndAt: events.effectiveEndAt,
   endedManually: sql<boolean>`${events.endedManuallyAt} IS NOT NULL`,
+  cancelledAt: events.cancelledAt,
 };
 
 /**
@@ -52,7 +59,7 @@ export async function lockEventForCheckerInvite(
 ): Promise<LockedCheckinEventRef> {
   if (!UUID.test(eventId)) throw notFound();
   const [row] = await tx
-    .select({ ...columns, ended: checkinEnded })
+    .select({ ...columns, ended: checkinEnded, now: dbNow })
     .from(events)
     .where(and(orgScope(ctx)(events), eq(events.id, eventId)))
     .for('update');
@@ -60,11 +67,18 @@ export async function lockEventForCheckerInvite(
   return row;
 }
 
-/** Đọc (không khóa) Sự kiện của BTC cho `GET` link mời CTV (Story 5.1) và danh sách CTV (Story 5.6). */
-export async function checkinEventOf(db: DbExecutor, ctx: AccessContext, eventId: string): Promise<CheckinEventRef> {
+/**
+ * Đọc (không khóa) Sự kiện của BTC cho `GET` link mời CTV (Story 5.1), danh sách CTV (Story 5.6) và danh sách thành viên
+ * (Story 11.4: `ended`, `now` cho cửa sổ quyền của từng dòng).
+ */
+export async function checkinEventOf(
+  db: DbExecutor,
+  ctx: Pick<AccessContext, 'organizationId'>,
+  eventId: string,
+): Promise<LockedCheckinEventRef> {
   if (!UUID.test(eventId)) throw notFound();
   const [row] = await db
-    .select(columns)
+    .select({ ...columns, ended: checkinEnded, now: dbNow })
     .from(events)
     .where(and(orgScope(ctx)(events), eq(events.id, eventId)));
   if (!row) throw notFound();
@@ -79,16 +93,14 @@ export async function checkinEventOf(db: DbExecutor, ctx: AccessContext, eventId
 export type CheckinEventDetail = LockedCheckinEventRef & {
   organizationId: string;
   name: string;
-  /** Lúc hủy (Story 11.1); `null` khi chưa hủy. */
-  cancelledAt: Date | null;
 };
 
 const detailColumns = {
   ...columns,
   ended: checkinEnded,
+  now: dbNow,
   organizationId: events.organizationId,
   name: events.name,
-  cancelledAt: events.cancelledAt,
 };
 
 /** Đọc (không khóa) Sự kiện theo id, không cần ctx. Id sai dạng hoặc không tồn tại → `null`. */
@@ -130,4 +142,45 @@ export async function assertCheckinOpen(tx: Tx, eventId: string): Promise<Checki
   if (!row) throw new Error('assertCheckinOpen: Sự kiện không tồn tại (người gọi phải qua guard quyền trước)');
   if (row.status === 'cancelled') return 'CANCELLED';
   return row.ended ? 'EVENT_ENDED' : null;
+}
+
+/**
+ * Cửa sổ quyền của một Sự kiện (Story 11.4, AD-14): BTC sở hữu, trạng thái, giờ kết thúc thực tế, lúc hủy, `ended` (luật
+ * của cổng check-in) và đồng hồ DB lúc đọc.
+ */
+export interface EventAccessWindowRef {
+  id: string;
+  organizationId: string;
+  status: CheckinEventRef['status'];
+  effectiveEndAt: Date;
+  cancelledAt: Date | null;
+  ended: boolean;
+  now: Date;
+}
+
+/**
+ * Cửa sổ quyền của các Sự kiện `eventIds` và đồng hồ DB lúc đọc (`now`), một truy vấn: cho mọi read model quyền của
+ * `event-access` (`effectivePermissions` cần cửa sổ thật và một nguồn thời gian, Story 11.4). Id sai dạng hay không có
+ * thì không có trong `windows`. Danh sách rỗng → không chạm DB, `now` là đồng hồ ứng dụng (không có gì để so).
+ */
+export async function eventAccessWindowsOf(
+  db: DbExecutor,
+  eventIds: readonly string[],
+): Promise<{ now: Date; windows: Map<string, EventAccessWindowRef> }> {
+  const ids = [...new Set(eventIds.filter((id) => UUID.test(id)).map((id) => id.toLowerCase()))];
+  if (ids.length === 0) return { now: new Date(), windows: new Map() };
+  const rows = await db
+    .select({
+      id: events.id,
+      organizationId: events.organizationId,
+      status: events.status,
+      effectiveEndAt: events.effectiveEndAt,
+      cancelledAt: events.cancelledAt,
+      ended: checkinEnded,
+      now: dbNow,
+    })
+    .from(events)
+    .where(inArray(events.id, ids));
+  const now = rows[0]?.now ?? new Date();
+  return { now, windows: new Map(rows.map((row) => [row.id, row])) };
 }

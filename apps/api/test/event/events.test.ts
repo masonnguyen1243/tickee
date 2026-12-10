@@ -233,21 +233,24 @@ describe('tạo Sự kiện nháp', () => {
 
 describe('sửa Sự kiện nháp', () => {
   it('đổi tên và giờ: 200, slug giữ nguyên, effectiveEndAt tính lại, audit chỉ ghi tên trường đổi', async () => {
-    const event = await created(draft({ venue: 'Hồ Gươm' }));
+    // Giờ ở tương lai: Thành viên không đổi giờ Sự kiện đã qua giờ kết thúc (Story 11.4, khóa giờ).
+    const event = await created(
+      draft({ venue: 'Hồ Gươm', startsAt: '2099-11-16T07:00:00+07:00', endsAt: '2099-11-16T17:00:00+07:00' }),
+    );
     const manager = await asManager(event.id);
     const res = await h.http
       .patch(`/v1/orgs/${orgId}/events/${event.id}`)
       .set('cookie', manager.cookie)
-      .send(draft({ name: 'Giải chạy đêm', startsAt: '2026-11-16T18:00:00+07:00', endsAt: '2026-11-16T20:00:00+07:00', venue: 'Hồ Gươm' }))
+      .send(draft({ name: 'Giải chạy đêm', startsAt: '2099-11-16T18:00:00+07:00', endsAt: '2099-11-16T20:00:00+07:00', venue: 'Hồ Gươm' }))
       .expect(200);
     const updated = EventDetail.parse(res.body);
     expect(updated).toMatchObject({
       id: event.id,
       slug: event.slug,
       name: 'Giải chạy đêm',
-      startsAt: '2026-11-16T18:00:00+07:00',
-      endsAt: '2026-11-16T20:00:00+07:00',
-      effectiveEndAt: '2026-11-17T02:00:00+07:00',
+      startsAt: '2099-11-16T18:00:00+07:00',
+      endsAt: '2099-11-16T20:00:00+07:00',
+      effectiveEndAt: '2099-11-17T02:00:00+07:00',
       venue: 'Hồ Gươm',
       status: 'draft',
     });

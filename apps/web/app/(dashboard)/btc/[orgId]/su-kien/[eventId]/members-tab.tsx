@@ -13,10 +13,10 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { handledElsewhere } from '@/lib/api/handled-elsewhere';
 import { messageOf } from '@/lib/api/message-of';
 import { eventMembersQueryKey, fetchEventMembers } from '@/lib/organizer/event-members-api';
+import { ACCESS_WINDOW_CLOSED_NOTE, eventAccessPhase } from '@/lib/organizer/event-access-window';
 import { CREATE_MEMBER_ACCOUNT_LINK, NO_EVENT_MEMBERS, type MemberEventState } from '@/lib/organizer/event-members-view';
 import { fetchMemberAccounts, memberAccountsQueryKey } from '@/lib/organizer/member-accounts';
 
-import { isEventEnded } from '../event-status';
 import { MemberAssignForm } from './member-assign-form';
 import { EditPermissionsDialog, MemberStatusDialog, type StatusTarget } from './member-dialogs';
 import { MemberRow } from './member-row';
@@ -75,7 +75,8 @@ export function MembersTab({ orgId, event }: { orgId: string; event: EventDetail
     queryKey: memberAccountsQueryKey(orgId),
     queryFn: ({ signal }) => fetchMemberAccounts(orgId, signal),
   });
-  const eventState: MemberEventState = { cancelled: event.status === 'cancelled', ended: isEventEnded(event) };
+  // Story 11.4: pha cửa sổ quyền của người không phải Owner (đã kết thúc hoặc đã hủy → `ended`, quá ân hạn → `closed`).
+  const eventState: MemberEventState = { phase: eventAccessPhase(event) };
   const openEdit = (member: EventMember) => {
     setEditing(member);
     setEditOpen(true);
@@ -86,7 +87,14 @@ export function MembersTab({ orgId, event }: { orgId: string; event: EventDetail
 
   const noAccounts = accounts !== null && accounts.length === 0;
   let form: ReactNode = null;
-  if (members && noAccounts) {
+  if (eventState.phase === 'closed') {
+    // Sau ân hạn mọi quyền đã hết: form gán ẩn.
+    form = (
+      <div className={cardClass} data-slot="member-assign-closed">
+        <p className="text-body text-muted-foreground">{ACCESS_WINDOW_CLOSED_NOTE}</p>
+      </div>
+    );
+  } else if (members && noAccounts) {
     // BTC chưa có Tài khoản Thành viên: chưa gán ai thì `empty-state` mang link; còn dòng cũ thì link ở chỗ form gán.
     if (members.length > 0) {
       form = (
@@ -100,7 +108,14 @@ export function MembersTab({ orgId, event }: { orgId: string; event: EventDetail
     }
   } else if (members && accounts) {
     form = (
-      <MemberAssignForm orgId={orgId} eventId={eventId} accounts={accounts} members={members} onEditMember={openEdit} />
+      <MemberAssignForm
+        orgId={orgId}
+        eventId={eventId}
+        phase={eventState.phase}
+        accounts={accounts}
+        members={members}
+        onEditMember={openEdit}
+      />
     );
   } else if (accountsQuery.isError && !handledElsewhere(accountsQuery.error)) {
     form = (
@@ -180,6 +195,7 @@ export function MembersTab({ orgId, event }: { orgId: string; event: EventDetail
         orgId={orgId}
         eventId={eventId}
         member={editing}
+        phase={eventState.phase}
         open={editOpen}
         onClose={() => setEditOpen(false)}
       />

@@ -74,11 +74,15 @@ function visibleMenuButton(id: string): HTMLElement | null {
   return [...candidates].find((el) => el.offsetParent !== null) ?? null;
 }
 
+/** Sự kiện đang gán còn quyền (Story 11.4: cột chỉ gồm dòng còn quyền; dòng đã hết quyền vẫn có ở tab Thành viên). */
+const activeEventsOf = (account: MemberAccountSummary) => account.events.filter((event) => !event.expired);
+
 function EventLinks({ orgId, account }: { orgId: string; account: MemberAccountSummary }) {
-  if (account.events.length === 0) return <span className="text-meta text-muted-foreground">Chưa gán Sự kiện nào</span>;
+  const events = activeEventsOf(account);
+  if (events.length === 0) return <span className="text-meta text-muted-foreground">Chưa gán Sự kiện nào</span>;
   return (
     <ul data-slot="member-account-events" className="flex min-w-0 flex-col gap-0.5">
-      {account.events.map((event) => (
+      {events.map((event) => (
         <li key={event.id} className="min-w-0">
           <Link
             href={eventTabPath(orgId, event.id, 'thanh-vien')}
@@ -525,7 +529,7 @@ export function MemberAccounts() {
                   <AlertDialogDescription asChild>
                     <div className="flex flex-col gap-2">
                       <p>
-                        Đang gán ở {confirmAccount.events.length} Sự kiện. Người này mất quyền ở mọi Sự kiện; tên vẫn hiện
+                        Đang gán ở {activeEventsOf(confirmAccount).length} Sự kiện. Người này mất quyền ở mọi Sự kiện; tên vẫn hiện
                         trong lịch sử check-in. Tên đăng nhập không dùng lại được.
                       </p>
                       <p className="font-bold text-foreground">Không hoàn tác được.</p>

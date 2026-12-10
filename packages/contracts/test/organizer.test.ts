@@ -76,6 +76,7 @@ describe('hai nhóm quyền (FR-4, AD-26, Story 10.1)', () => {
         'token.purchase',
         'token_alert.manage',
         'org_reports.view',
+        'sheets.manage',
       ].sort(),
     );
     expect(Object.values(EventPermission).sort()).toEqual(
@@ -92,7 +93,7 @@ describe('hai nhóm quyền (FR-4, AD-26, Story 10.1)', () => {
     expect(Object.values(Permission).sort()).toEqual(
       [...Object.values(OrgPermission), ...Object.values(EventPermission)].sort(),
     );
-    expect(new Set(Object.values(Permission)).size).toBe(15);
+    expect(new Set(Object.values(Permission)).size).toBe(16);
     for (const permission of Object.values(EventPermission)) expect(isEventPermission(permission), permission).toBe(true);
     for (const permission of Object.values(OrgPermission)) expect(isEventPermission(permission), permission).toBe(false);
     // Quyền cũ gộp cả tạo, sửa và vòng đời Sự kiện không còn.
@@ -142,6 +143,8 @@ describe('hai nhóm quyền (FR-4, AD-26, Story 10.1)', () => {
       organizationId: id,
       organizationName: 'CLB',
       permissions: ['orders.view'],
+      accessEndsAt: '2026-12-20T22:00:00+07:00',
+      graceEndsAt: '2027-01-19T22:00:00+07:00',
     };
     expect(
       MembershipList.parse({ organizations: [{ organizationId: id, name: 'CLB', role: 'owner' }], events: [event] }),
@@ -160,6 +163,13 @@ describe('hai nhóm quyền (FR-4, AD-26, Story 10.1)', () => {
     }
     expect(EventMembership.safeParse({ ...event, status: 'ended' }).success).toBe(false);
     expect(EventMembership.safeParse({ ...event, permissions: ['org.read'] }).success).toBe(false);
+    // Story 11.4: hai mốc hết quyền bắt buộc, `null` với Owner.
+    expect(EventMembership.safeParse({ ...event, accessEndsAt: null, graceEndsAt: null }).success).toBe(true);
+    // Vắng mốc (api cũ trong lúc deploy) → mặc định `null`.
+    for (const field of ['accessEndsAt', 'graceEndsAt'] as const) {
+      const { [field]: _omitted, ...rest } = event;
+      expect(EventMembership.parse(rest)[field], field).toBeNull();
+    }
   });
 });
 
@@ -362,6 +372,8 @@ describe('Thành viên Sự kiện: lời mời và quản lý (Story 10.2)', ()
           joinedAt: '2026-12-06T10:00:00+07:00',
           status: 'revoked',
           left: true,
+          accessEndsAt: '2026-12-06T22:00:00+07:00',
+          expired: true,
         },
       ],
       invitations: [
@@ -471,6 +483,8 @@ describe('Story 10.5-c: bảng "ai đang ở Sự kiện nào" và trạng thái
       joinedAt: '2026-12-06T10:00:00+07:00',
       status: 'active',
       left: false,
+      accessEndsAt: '2027-01-05T22:00:00+07:00',
+      expired: false,
     };
     const board = { events: [{ eventId: ID, eventName: 'Sự kiện', status: 'published', ended: false, members: [member] }] };
     expect(OrganizationEventMembers.parse(board)).toEqual(board);

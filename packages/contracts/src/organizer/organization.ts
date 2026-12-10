@@ -103,12 +103,19 @@ export const EventMembership = z.object({
   organizationId: z.uuid(),
   organizationName: z.string(),
   permissions: eventPermissionsSchema,
+  /**
+   * Story 11.4 (người không phải Owner): mốc hết Soát vé, min(giờ kết thúc thực tế, lúc hủy), và mốc hết mọi quyền khác
+   * (`accessEndsAt + MEMBER_GRACE_DAYS`). `permissions` chỉ chứa quyền còn hạn. `null` với Owner (không bao giờ hết).
+   */
+  accessEndsAt: z.iso.datetime({ offset: true }).nullable().default(null),
+  graceEndsAt: z.iso.datetime({ offset: true }).nullable().default(null),
 });
 export type EventMembership = z.infer<typeof EventMembership>;
 
 /**
  * `GET /v1/me/memberships` (AD-26): `organizations` là các BTC tài khoản là Owner; `events` là từng Sự kiện tài khoản là
- * thành viên `active` (dòng `revoked` không có). Cả hai theo thời điểm tham gia tăng dần.
+ * thành viên `active` và còn ít nhất một quyền còn hạn (dòng `revoked` và Sự kiện đã hết mọi quyền, Story 11.4, không có).
+ * Cả hai theo thời điểm tham gia tăng dần.
  */
 export const MembershipList = z.object({
   organizations: z.array(Membership),

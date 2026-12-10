@@ -339,6 +339,8 @@ describe('GET /v1/orgs/:orgId/events/:eventId/checkers', () => {
       status: 'active',
       revokedAt: null,
       left: false,
+      accessEndsAt: expect.any(String),
+      expired: false,
     });
     expect(checkers).toEqual([
       {
@@ -354,6 +356,8 @@ describe('GET /v1/orgs/:orgId/events/:eventId/checkers', () => {
         revokedAt: toEventIso(rows[0]!.revoked_at!),
         // Do người khác thu hồi: không phải tự rời.
         left: false,
+        accessEndsAt: expect.any(String),
+        expired: false,
       },
       active(1, 'Trần Thị Bình', second.email, secondPhone),
       active(2, null, third.email),
@@ -532,7 +536,7 @@ describe('POST …/checkers/:checkerId/revoke và …/restore', () => {
     await actOk(sale.event.id, leaverId, 'revoke', manager);
   });
 
-  it('dòng tự rời, người có checkers.manage khôi phục khi Sự kiện đã kết thúc → 409 EVENT_ALREADY_ENDED, đã hủy → 409 EVENT_CANCELLED (trạng thái Sự kiện xét trước luật tự rời, không phải 403); dòng không đổi', async () => {
+  it('dòng tự rời, người có checkers.manage khôi phục khi Sự kiện đã kết thúc hoặc đã hủy → 409 EVENT_ACCESS_WINDOW_CLOSED (Story 11.4; cửa sổ quyền xét trước luật tự rời, không phải 403); dòng không đổi', async () => {
     const sale = await freeEvent();
     const leaver = await checkerOf(sale);
     const id = await checkerIdOf(sale, leaver);
@@ -542,13 +546,13 @@ describe('POST …/checkers/:checkerId/revoke và …/restore', () => {
     await CLOSE.time_ended(sale.event.id);
     const ended = await act(sale.event.id, id, 'restore', manager);
     expect(ended.status, ended.text).toBe(409);
-    expect(errorOf(ended.body).code).toBe('EVENT_ALREADY_ENDED');
+    expect(errorOf(ended.body).code).toBe('EVENT_ACCESS_WINDOW_CLOSED');
 
-    // Vừa kết thúc vừa hủy: đã hủy thắng.
+    // Vừa kết thúc vừa hủy: cùng một mã.
     await h.db.orm.execute(sql`UPDATE events SET status = 'cancelled' WHERE id = ${sale.event.id}`);
     const cancelled = await act(sale.event.id, id, 'restore', manager);
     expect(cancelled.status, cancelled.text).toBe(409);
-    expect(errorOf(cancelled.body).code).toBe('EVENT_CANCELLED');
+    expect(errorOf(cancelled.body).code).toBe('EVENT_ACCESS_WINDOW_CLOSED');
     expect(await checkerRow(id)).toEqual(before);
     expect(await audits(id)).toEqual([]);
   });
@@ -602,7 +606,7 @@ describe('POST …/checkers/:checkerId/revoke và …/restore', () => {
   });
 
   it.each(Object.keys(CLOSE) as (keyof typeof CLOSE)[])(
-    'Sự kiện đã kết thúc (%s): khôi phục → 409 EVENT_ALREADY_ENDED không ghi gì; thu hồi vẫn được',
+    'Sự kiện đã kết thúc (%s): khôi phục → 409 EVENT_ACCESS_WINDOW_CLOSED (Story 11.4) không ghi gì; thu hồi vẫn được',
     async (state) => {
       const sale = await freeEvent();
       const revoked = await checkerOf(sale);
@@ -616,7 +620,10 @@ describe('POST …/checkers/:checkerId/revoke và …/restore', () => {
       for (const caller of [org.owner, manager]) {
         const res = await act(sale.event.id, revokedId, 'restore', caller);
         expect(res.status).toBe(409);
-        expect(errorOf(res.body).code).toBe('EVENT_ALREADY_ENDED');
+        expect(errorOf(res.body)).toMatchObject({
+          code: 'EVENT_ACCESS_WINDOW_CLOSED',
+          details: { permission: 'checkin.scan' },
+        });
         expect(res.headers['cache-control']).toBe('no-store');
       }
       expect(await checkerRow(revokedId)).toEqual(before);
@@ -628,7 +635,7 @@ describe('POST …/checkers/:checkerId/revoke và …/restore', () => {
     },
   );
 
-  it('khôi phục chờ khóa Sự kiện (FOR UPDATE) trong lúc BTC "Kết thúc" → đọc trạng thái đã commit: 409 EVENT_ALREADY_ENDED, dòng vẫn revoked, không audit', async () => {
+  it('khôi phục chờ khóa Sự kiện (FOR UPDATE) trong lúc BTC "Kết thúc" → đọc trạng thái đã commit: 409 EVENT_ACCESS_WINDOW_CLOSED, dòng vẫn revoked, không audit', async () => {
     const sale = await freeEvent();
     const ctv = await checkerOf(sale);
     const id = await checkerIdOf(sale, ctv);
@@ -644,7 +651,7 @@ describe('POST …/checkers/:checkerId/revoke và …/restore', () => {
       () => [act(sale.event.id, id, 'restore').then((r) => r)],
     );
     expect(res!.status, res!.text).toBe(409);
-    expect(errorOf(res!.body).code).toBe('EVENT_ALREADY_ENDED');
+    expect(errorOf(res!.body).code).toBe('EVENT_ACCESS_WINDOW_CLOSED');
     expect(await checkerRow(id)).toEqual(before);
     expect(before).toMatchObject({ status: 'revoked', revoked_by: org.owner.userId });
     expect(await audits(id)).toEqual([auditOf('event_member.revoked', org.owner, id)]);

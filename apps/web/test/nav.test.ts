@@ -35,6 +35,8 @@ const assigned = (permissions: readonly EventPermission[], eventId = EVENT): Eve
   startsAt: '2026-12-20T12:00:00.000Z',
   organizationId: ORG,
   organizationName: 'CLB',
+  accessEndsAt: null,
+  graceEndsAt: null,
   permissions: [...permissions],
 });
 /** Thành viên Sự kiện của BTC với tập quyền ở từng Sự kiện được giao. */

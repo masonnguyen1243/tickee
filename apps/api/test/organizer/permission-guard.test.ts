@@ -93,6 +93,8 @@ describe('PermissionGuard', () => {
       organizationId: orgId,
       isOwner: false,
       eventPermissions: { [eventId]: MANAGER },
+      // Story 11.4: mốc hết quyền theo Sự kiện (Map, ra JSON là `{}`).
+      eventAccessEndsAt: {},
     });
     const forbidden = await h.http.get(`/v1/orgs/${orgId}`).set('cookie', member.cookie);
     expect(forbidden.status).toBe(403);

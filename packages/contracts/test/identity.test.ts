@@ -33,14 +33,14 @@ describe('schema identity', () => {
   });
 
   it('Me: consentedAt là ISO 8601 hoặc null', () => {
-    const base = { id: '019a3b2c-1234-7abc-8def-0123456789ab', email: 'a@b.vn', phone: null, name: '' };
+    const base = { id: '019a3b2c-1234-7abc-8def-0123456789ab', kind: 'owner_account', email: 'a@b.vn', phone: null, name: '' };
     expect(Me.safeParse({ ...base, consentedAt: null }).success).toBe(true);
     expect(Me.safeParse({ ...base, consentedAt: '2026-10-29T01:02:03.456Z' }).success).toBe(true);
     expect(Me.safeParse({ ...base, consentedAt: 'hôm qua' }).success).toBe(false);
   });
 
   it('Me: tài khoản không email có email null', () => {
-    const base = { id: '019a3b2c-1234-7abc-8def-0123456789ab', phone: '0912345678', name: 'An', consentedAt: null };
+    const base = { id: '019a3b2c-1234-7abc-8def-0123456789ab', kind: 'owner_account', phone: '0912345678', name: 'An', consentedAt: null };
     expect(Me.safeParse({ ...base, email: null }).success).toBe(true);
   });
 });

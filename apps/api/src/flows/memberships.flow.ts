@@ -1,4 +1,4 @@
-import type { MembershipList } from '@tickee/contracts';
+import { toEventIso, type MembershipList } from '@tickee/contracts';
 import { activeMembershipsOfUser } from '../modules/event-access/index.js';
 import { ticketEventsByIds } from '../modules/event/index.js';
 import { organizationNamesOf, ownedOrganizationsOf } from '../modules/organizer/index.js';
@@ -11,9 +11,10 @@ import type { Database } from '../platform/db/index.js';
  */
 
 /**
- * BTC mà `userId` là Owner và từng Sự kiện `userId` là Thành viên Sự kiện `active`, kèm BTC sở hữu, tập quyền và trạng
- * thái Sự kiện (`status`, `ended` theo đồng hồ DB, `startsAt`; Story 10.4: trang đích của người được mời); cả hai theo
- * thời điểm tham gia tăng dần. Dòng `revoked` không có. Sự kiện hay BTC không còn → bỏ dòng đó.
+ * BTC mà `userId` là Owner và từng Sự kiện `userId` là Thành viên Sự kiện `active` còn ít nhất một quyền còn hạn, kèm BTC
+ * sở hữu, quyền còn hạn, hai mốc hết quyền (Story 11.4) và trạng thái Sự kiện (`status`, `ended` theo đồng hồ DB,
+ * `startsAt`; Story 10.4: trang đích của người được mời); cả hai theo thời điểm tham gia tăng dần. Dòng `revoked` và Sự
+ * kiện đã hết mọi quyền không có. Sự kiện hay BTC không còn → bỏ dòng đó.
  */
 export async function listMemberships(db: Database, userId: string): Promise<MembershipList> {
   const organizations = await ownedOrganizationsOf(db.orm, userId);
@@ -42,6 +43,10 @@ export async function listMemberships(db: Database, userId: string): Promise<Mem
           organizationId: row.organizationId,
           organizationName,
           permissions: row.permissions,
+          // Story 11.4: hai mốc hết quyền (tính từ cửa sổ thật lúc đọc), +07:00 như `EventMember.accessEndsAt`;
+          // `permissions` chỉ còn quyền còn hạn.
+          accessEndsAt: toEventIso(row.accessEndsAt),
+          graceEndsAt: toEventIso(row.graceEndsAt),
         },
       ];
     }),

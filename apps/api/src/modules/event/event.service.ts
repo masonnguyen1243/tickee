@@ -22,7 +22,7 @@ import type { PgBoss } from 'pg-boss';
 import type { z } from 'zod';
 import { eventScope, orgScope, type AccessContext } from '../../platform/access/index.js';
 import { audit } from '../../platform/audit/index.js';
-import { DATABASE, uniqueViolation, type Database, type DbExecutor, type Tx } from '../../platform/db/index.js';
+import { DATABASE, dbNow, uniqueViolation, type Database, type DbExecutor, type Tx } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
 import { BOSS } from '../../platform/jobs/index.js';
 import { OBJECT_STORAGE, type ObjectStorage } from '../../platform/storage/index.js';
@@ -87,6 +87,7 @@ export const detailOf = (
   endsAt: toEventIso(row.endsAt),
   effectiveEndAt: toEventIso(row.effectiveEndAt),
   endedManuallyAt: row.endedManuallyAt ? toEventIso(row.endedManuallyAt) : null,
+  cancelledAt: row.cancelledAt ? toEventIso(row.cancelledAt) : null,
   venue: row.venue,
   description: row.description,
   refundPolicy: row.refundPolicy,
@@ -158,6 +159,29 @@ function changedFieldsOf(row: EventRow, next: ReturnType<typeof columnsOf>): Eve
   });
 }
 
+/** Trường giờ của Sự kiện: người không phải Owner không đổi được sau mốc kết thúc (Story 11.4). */
+const TIME_FIELDS: readonly EventDraftField[] = ['startsAt', 'endsAt'];
+
+/**
+ * Khóa giờ sau mốc kết thúc (Story 11.4, AD-14): người không phải Owner (Thành viên có `event.edit`) đổi `startsAt` hay
+ * `endsAt` khi Sự kiện đã kết thúc (đã bấm "Kết thúc", hoặc đồng hồ DB đã tới `effective_end_at`) → `403 FORBIDDEN_ROLE`
+ * kèm `details.reason = 'event_ended_time_locked'`: không tự kéo dài quyền của mình. Trường khác vẫn sửa được trong ân hạn.
+ * Xét trong `tx` sau `FOR UPDATE` (dòng đã khóa, đồng hồ của transaction).
+ */
+async function assertTimeEditable(
+  tx: Tx,
+  ctx: Pick<AccessContext, 'isOwner'>,
+  current: EventRow,
+  changedFields: readonly EventDraftField[],
+): Promise<void> {
+  if (ctx.isOwner || !changedFields.some((field) => TIME_FIELDS.includes(field))) return;
+  const ended = current.endedManuallyAt !== null || (await dbNow(tx)).getTime() >= current.effectiveEndAt.getTime();
+  if (!ended) return;
+  throw new AppError(ErrorCode.FORBIDDEN_ROLE, 'Sự kiện đã kết thúc. Chỉ BTC đổi được giờ.', {
+    details: { reason: 'event_ended_time_locked' },
+  });
+}
+
 /** Kết quả của `applyEventEdit`. */
 export interface EventEditResult {
   /** Dòng trước lệnh sửa (đã khóa `FOR UPDATE`). */
@@ -174,7 +198,8 @@ export interface EventEditResult {
  * BTC đang bị khóa (→ `409 EVENT_LOCKED` / `ORGANIZATION_LOCKED`, Story 7.4; `assertEventWritable`). Key ảnh không đúng
  * tiền tố BTC → `400` trước khi chạm DB (Story 4.8-a). Khóa dòng `FOR UPDATE` theo `orgScope`; id lạ, sai dạng hoặc của BTC khác
  * → `404 EVENT_NOT_FOUND`. Slug giữ nguyên; `effective_end_at` tính lại trừ khi đã bấm "Kết thúc". Không có trường đổi
- * → trả luôn, không ghi. Đổi hay gỡ ảnh là một trường đổi như mọi trường khác. Có thì `UPDATE` (đổi giờ hoặc địa điểm
+ * → trả luôn, không ghi. Người không phải Owner đổi giờ sau mốc kết thúc → `403 FORBIDDEN_ROLE` (`assertTimeEditable`,
+ * Story 11.4). Đổi hay gỡ ảnh là một trường đổi như mọi trường khác. Có thì `UPDATE` (đổi giờ hoặc địa điểm
  * thì tăng `time_venue_version` trong cùng lệnh), audit `event.updated` (`changedFields` là tên trường, không ghi giá
  * trị) và, khi Sự kiện không còn nháp, enqueue revalidate trang `/e/{slug}` bằng `tx` (Story 2.11-c). Người gọi đã
  * `PublicPageQueues.ready()` trước transaction.
@@ -198,6 +223,7 @@ export async function applyEventEdit(
   const next = columnsOf(input, current);
   const changedFields = changedFieldsOf(current, next);
   if (changedFields.length === 0) return { before: current, after: current, changedFields };
+  await assertTimeEditable(tx, ctx, current, changedFields);
   const [updated] = await tx
     .update(events)
     .set({

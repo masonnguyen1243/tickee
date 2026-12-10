@@ -1077,7 +1077,9 @@ describe('chặn sửa sau khi hủy (409 EVENT_CANCELLED)', () => {
     for (const [label, attempt] of attempts) {
       const res = await attempt();
       expect(res.status, `${label}: ${JSON.stringify(res.body)}`).toBe(409);
-      expect(ErrorResponse.parse(res.body).error.code, label).toBe('EVENT_CANCELLED');
+      // Story 11.4: khôi phục CTV theo luật cửa sổ quyền (quyền Soát vé đã hết khi Sự kiện đã hủy).
+      const code = label.startsWith('khôi phục CTV') ? 'EVENT_ACCESS_WINDOW_CLOSED' : 'EVENT_CANCELLED';
+      expect(ErrorResponse.parse(res.body).error.code, label).toBe(code);
     }
 
     // Không đổi gì.
@@ -1104,7 +1106,7 @@ describe('chặn sửa sau khi hủy (409 EVENT_CANCELLED)', () => {
     await h.http.post(`${base}/checkers/${idA}/revoke`).set('cookie', owner).expect(204);
   });
 
-  it('khôi phục CTV khi Sự kiện vừa hủy vừa đã quá giờ kết thúc → 409 EVENT_CANCELLED (xét trước EVENT_ALREADY_ENDED); dòng CTV và audit không đổi', async () => {
+  it('khôi phục CTV khi Sự kiện vừa hủy vừa đã quá giờ kết thúc → 409 EVENT_ACCESS_WINDOW_CLOSED (Story 11.4); dòng CTV và audit không đổi', async () => {
     const sale = await eventOnSale(org, [{ name: 'Vé mời', price: 0, capacity: 20 }]);
     const base = eventsPath(org, sale.event.id);
     const checkerId = await checkerIdOf(sale, await checkerOf(sale));
@@ -1132,7 +1134,7 @@ describe('chặn sửa sau khi hủy (409 EVENT_CANCELLED)', () => {
 
     const res = await h.http.post(`${base}/checkers/${checkerId}/restore`).set('cookie', org.owner.cookie);
     expect(res.status, JSON.stringify(res.body)).toBe(409);
-    expect(ErrorResponse.parse(res.body).error.code).toBe('EVENT_CANCELLED');
+    expect(ErrorResponse.parse(res.body).error.code).toBe('EVENT_ACCESS_WINDOW_CLOSED');
     expect(await checkerRow()).toEqual(rowBefore);
     expect(await checkerAudits()).toEqual(auditsBefore);
   });

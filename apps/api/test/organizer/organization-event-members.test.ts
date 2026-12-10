@@ -120,6 +120,8 @@ describe('GET /v1/orgs/:orgId/event-members', () => {
         joinedAt: expect.any(String),
         status: 'active',
         left: false,
+        accessEndsAt: expect.any(String),
+        expired: false,
       },
       expect.objectContaining({
         id: revokedId,

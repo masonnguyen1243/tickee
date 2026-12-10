@@ -21,6 +21,7 @@ import {
   eventMemberOf,
   eventMembersOf,
   eventMemberUserOf,
+  memberAccessWindowOf,
   memberRowOf,
   pendingEventInvitationsOf,
   resendEventInvitationEmail,
@@ -30,6 +31,7 @@ import {
   revokePendingEventInvitationsOfUser,
   selfMemberChangeForbidden,
   setEventMemberPermissions,
+  type AccessWindowEvent,
   type EventMemberRevocationReason,
   type EventMemberRow,
 } from '../modules/event-access/index.js';
@@ -87,7 +89,10 @@ export function toEventMember(
   row: EventMemberRow,
   contact: UserContact | undefined,
   profile: MemberAccountProfile | undefined,
+  event: AccessWindowEvent,
 ): EventMember {
+  // Story 11.4: mốc quyền cuối cùng của dòng và "Hết quyền", theo cửa sổ của Sự kiện.
+  const window = memberAccessWindowOf(event, row.permissions);
   return {
     id: row.id,
     name: contact?.name.trim() || null,
@@ -102,26 +107,32 @@ export function toEventMember(
     status: row.status,
     // Tự "Rời Sự kiện" (Story 10.5-b): dòng `revoked` mà người thu hồi là chính thành viên.
     left: row.status === 'revoked' && row.revokedBy === row.userId,
+    accessEndsAt: toEventIso(window.accessEndsAt),
+    expired: window.expired,
   };
 }
 
 /**
  * Tên, liên hệ và hồ sơ Tài khoản Thành viên của các dòng `rows` (BTC `scope`), rồi ghép thành `EventMember`. Dòng của Tài
- * khoản Thành viên đã xóa bị bỏ (tài khoản không còn trong BTC; dòng của nó đã bị thu hồi lúc xóa).
+ * khoản Thành viên đã xóa bị bỏ (tài khoản không còn trong BTC; dòng của nó đã bị thu hồi lúc xóa). `windowOf`: cửa sổ
+ * quyền của Sự kiện của dòng (Story 11.4); không có (Sự kiện không còn) → bỏ dòng.
  */
-export async function toEventMembers(
+export async function toEventMembers<R extends EventMemberRow>(
   db: DbExecutor,
   scope: Scope,
-  rows: readonly EventMemberRow[],
+  rows: readonly R[],
+  windowOf: (row: R) => AccessWindowEvent | undefined,
 ): Promise<EventMember[]> {
   const ids = [...new Set(rows.map((row) => row.userId))];
   const [contacts, profiles] = await Promise.all([
     userContacts(db, ids),
     memberAccountProfilesOf(db, scope.organizationId, ids),
   ]);
-  return rows
-    .filter((row) => !profiles.get(row.userId)?.deleted)
-    .map((row) => toEventMember(row, contacts.get(row.userId), profiles.get(row.userId)));
+  return rows.flatMap((row) => {
+    const event = windowOf(row);
+    if (!event || profiles.get(row.userId)?.deleted) return [];
+    return [toEventMember(row, contacts.get(row.userId), profiles.get(row.userId), event)];
+  });
 }
 
 /**
@@ -132,7 +143,7 @@ export async function listEventMembers(db: Database, ctx: AccessContext, eventId
   const event = await checkinEventOf(db.orm, ctx, eventId);
   const rows = await eventMembersOf(db.orm, ctx, event.id);
   return {
-    members: await toEventMembers(db.orm, ctx, rows),
+    members: await toEventMembers(db.orm, ctx, rows, () => event),
     invitations: await pendingEventInvitationsOf(db.orm, ctx, event.id),
   };
 }
@@ -227,7 +238,7 @@ export async function assignEventMember(
     if (result.outcome !== 'unchanged') {
       await realtime.accessChanged(tx, { userId: account.id, organizationId: ctx.organizationId, eventId: event.id });
     }
-    const [member] = await toEventMembers(tx, ctx, [result.member]);
+    const [member] = await toEventMembers(tx, ctx, [result.member], () => event);
     if (!member) throw new Error('assignEventMember: tài khoản vừa khóa không còn hồ sơ');
     return { member, created: result.outcome === 'assigned' };
   });
@@ -425,7 +436,7 @@ export async function changeEventMemberPermissions(
     memberId,
     async (tx, event) => {
       // Thứ tự (Story 11.3): dòng `revoked` → `409`, cùng tập → `204` không cần grant; chỉ khi ghi mới đòi grant nhóm.
-      const change = await setEventMemberPermissions(tx, ctx, event.id, memberId, permissions, () =>
+      const change = await setEventMemberPermissions(tx, ctx, event, memberId, permissions, () =>
         assertGroupReauthFor(tx, ctx, permissions, reauth),
       );
       if (!change.changed) return;

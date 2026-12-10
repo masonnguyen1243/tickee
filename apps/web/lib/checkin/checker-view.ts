@@ -10,7 +10,12 @@ import {
 import type { StatusTone } from '@/components/tickee/tone';
 import { ApiError } from '@/lib/api/errors';
 import { messageOf } from '@/lib/api/message-of';
-import { ACCOUNT_DISABLED_BADGE, EVENT_MEMBER_LEFT_BADGE } from '@/lib/organizer/event-members-view';
+import { ACCESS_WINDOW_CLOSED_MESSAGE } from '@/lib/organizer/event-access-window';
+import {
+  ACCOUNT_DISABLED_BADGE,
+  EVENT_MEMBER_EXPIRED_BADGE,
+  EVENT_MEMBER_LEFT_BADGE,
+} from '@/lib/organizer/event-members-view';
 
 /*
  * CTV của Sự kiện (Story 5.6, FR-26, UX-DR33, UX-DR39): câu chữ và hàm thuần cho khối "CTV soát vé" của tab Check-in
@@ -79,7 +84,10 @@ export type CheckerRowView = {
   contact: string | null;
   /** "Gán lúc HH:mm dd/MM/yyyy" (Tài khoản Thành viên) hoặc "Nhận lúc …" (giờ Việt Nam). */
   accepted: string;
-  /** Trạng thái dòng; dòng `active` của Tài khoản Thành viên đang khóa → "Tài khoản đã khóa" (neutral, như tab Thành viên). */
+  /**
+   * Trạng thái dòng; dòng `active` đã hết quyền (Sự kiện đã kết thúc, Story 11.4) → "Hết quyền", dòng `active` của Tài
+   * khoản Thành viên đang khóa → "Tài khoản đã khóa" (đều neutral, như tab Thành viên).
+   */
   badge: Badge;
   action: CheckerAction;
   actionLabel: string;
@@ -128,9 +136,11 @@ export function checkerRowView(
     accepted: `${member ? 'Gán lúc' : 'Nhận lúc'} ${formatVnDateTime(checker.acceptedAt)}`,
     badge: left
       ? CHECKER_LEFT_BADGE
-      : checker.status === CheckerStatus.ACTIVE && checker.accountStatus === EventMemberAccountStatus.DISABLED
-        ? ACCOUNT_DISABLED_BADGE
-        : CHECKER_STATUS_BADGE[checker.status],
+      : checker.status === CheckerStatus.ACTIVE && checker.expired
+        ? EVENT_MEMBER_EXPIRED_BADGE
+        : checker.status === CheckerStatus.ACTIVE && checker.accountStatus === EventMemberAccountStatus.DISABLED
+          ? ACCOUNT_DISABLED_BADGE
+          : CHECKER_STATUS_BADGE[checker.status],
     action,
     actionLabel: CHECKER_ACTION_LABEL[action],
     disabledReason: action === CheckerAction.RESTORE ? restoreDisabledReason(event, left && !viewerIsOwner) : null,
@@ -177,6 +187,11 @@ export const CHECKER_GONE_MESSAGE = 'CTV này không còn trong Sự kiện. Đ�
 export const RESTORE_ENDED_MESSAGE = 'Sự kiện đã kết thúc, không khôi phục được CTV. Đã tải lại.';
 /** `409 EVENT_CANCELLED` khi "Khôi phục" (Story 7.1): Sự kiện vừa bị hủy ở server; tải lại Sự kiện và danh sách. */
 export const RESTORE_CANCELLED_MESSAGE = 'Sự kiện đã hủy, không khôi phục được CTV. Đã tải lại.';
+/**
+ * `409 EVENT_ACCESS_WINDOW_CLOSED` khi "Khôi phục" hay gán (Story 11.4, thay `EVENT_ALREADY_ENDED`/`EVENT_CANCELLED` ở
+ * hai đường này): Sự kiện vừa qua mốc kết thúc hoặc vừa hủy ở server; tải lại Sự kiện và danh sách.
+ */
+export const WINDOW_CLOSED_STALE_MESSAGE = `${ACCESS_WINDOW_CLOSED_MESSAGE} Đã tải lại.`;
 
 /**
  * Lỗi "không còn" của thu hồi / khôi phục: CTV lạ hay của Sự kiện khác (`NOT_FOUND`), Sự kiện không còn, Tài khoản Thành
@@ -201,6 +216,7 @@ export function restoreStaleMessage(error: unknown): string | null {
   if (!(error instanceof ApiError)) return null;
   if (error.code === ErrorCode.EVENT_CANCELLED) return RESTORE_CANCELLED_MESSAGE;
   if (error.code === ErrorCode.EVENT_ALREADY_ENDED) return RESTORE_ENDED_MESSAGE;
+  if (error.code === ErrorCode.EVENT_ACCESS_WINDOW_CLOSED) return WINDOW_CLOSED_STALE_MESSAGE;
   return null;
 }
 
@@ -216,6 +232,8 @@ export const isRestoreForbidden = (action: CheckerAction, error: unknown): boole
 // ---------------------------------------------------------------------------------------------------------------
 
 export const ASSIGN_CHECKER_LABEL = 'Gán soát vé';
+/** Thay ô chọn và "Gán soát vé" sau mốc kết thúc (Story 11.4). */
+export const CHECKER_ASSIGN_ENDED = 'Sự kiện đã kết thúc — không gán thêm người soát vé.';
 /** BTC chưa có Tài khoản Thành viên nào, người xem không phải Owner. */
 export const NO_MEMBER_ACCOUNTS_ASK = 'Nhờ BTC tạo tài khoản.';
 /** BTC chưa có Tài khoản Thành viên nào, người xem là Owner: link sang trang Thành viên. */
@@ -257,6 +275,7 @@ export function assignEventStaleMessage(error: unknown): string | null {
   if (!(error instanceof ApiError)) return null;
   if (error.code === ErrorCode.EVENT_CANCELLED) return ASSIGN_CANCELLED_MESSAGE;
   if (error.code === ErrorCode.EVENT_ALREADY_ENDED) return ASSIGN_ENDED_MESSAGE;
+  if (error.code === ErrorCode.EVENT_ACCESS_WINDOW_CLOSED) return WINDOW_CLOSED_STALE_MESSAGE;
   return null;
 }
 
@@ -287,6 +306,7 @@ export const NO_ACCESS_CODES: readonly ErrorCode[] = [
   ErrorCode.EVENT_ENDED,
   ErrorCode.CHECKIN_EVENT_CANCELLED,
   ErrorCode.FORBIDDEN_ROLE,
+  ErrorCode.EVENT_ACCESS_EXPIRED,
 ];
 
 export const isNoAccessError = (error: unknown): boolean =>
@@ -300,7 +320,7 @@ export type NoAccessView = { title: string; description: string | null };
  * `NO_SCAN_PERMISSION_NOTE`; còn lại → câu của api (không lộ tên Sự kiện), không có dòng mô tả.
  */
 export function noAccessView(error: unknown): NoAccessView {
-  if (error instanceof ApiError && error.code === ErrorCode.EVENT_ENDED) {
+  if (error instanceof ApiError && (error.code === ErrorCode.EVENT_ENDED || error.code === ErrorCode.EVENT_ACCESS_EXPIRED)) {
     return { title: NO_LONGER_CHECKER, description: EVENT_ENDED_NOTE };
   }
   if (error instanceof ApiError && error.code === ErrorCode.CHECKIN_EVENT_CANCELLED) {

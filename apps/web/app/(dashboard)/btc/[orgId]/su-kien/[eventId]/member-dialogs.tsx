@@ -16,6 +16,7 @@ import { hasErrorCode } from '@/lib/auth/api';
 import { forgetGroupGrant, groupReauthToken, isReauthRequired } from '@/lib/auth/reauth';
 import { useGoToLogin } from '@/lib/auth/use-go-to-login';
 import { eventQueryKey, eventsQueryKey } from '@/lib/event/api';
+import type { EventAccessPhase } from '@/lib/organizer/event-access-window';
 import { eventMembersQueryKey, setEventMemberStatus, updateEventMember } from '@/lib/organizer/event-members-api';
 import {
   isEventStale,
@@ -26,6 +27,7 @@ import {
   memberStaleMessage,
   needsGroupReauth,
   PERMISSIONS_REQUIRED,
+  permissionLockOf,
   permissionsOf,
   samePermissions,
   selectionOf,
@@ -136,12 +138,15 @@ export function EditPermissionsDialog({
   orgId,
   eventId,
   member,
+  phase,
   open,
   onClose,
 }: {
   orgId: string;
   eventId: string;
   member: EventMember | null;
+  /** Pha cửa sổ quyền (Story 11.4): không cấp thêm quyền đã khóa; quyền đang có vẫn giữ hoặc bỏ được. */
+  phase: EventAccessPhase;
   open: boolean;
   onClose: () => void;
 }) {
@@ -153,7 +158,16 @@ export function EditPermissionsDialog({
       }}
     >
       <DialogContent data-slot="edit-permissions-dialog">
-        {open && member ? <EditPermissionsFlow key={member.id} orgId={orgId} eventId={eventId} member={member} onClose={onClose} /> : null}
+        {open && member ? (
+          <EditPermissionsFlow
+            key={member.id}
+            orgId={orgId}
+            eventId={eventId}
+            member={member}
+            phase={phase}
+            onClose={onClose}
+          />
+        ) : null}
       </DialogContent>
     </Dialog>
   );
@@ -163,11 +177,13 @@ function EditPermissionsFlow({
   orgId,
   eventId,
   member,
+  phase,
   onClose,
 }: {
   orgId: string;
   eventId: string;
   member: EventMember;
+  phase: EventAccessPhase;
   onClose: () => void;
 }) {
   const refresh = useRefreshMembers(orgId, eventId);
@@ -246,6 +262,7 @@ function EditPermissionsFlow({
           }}
           error={permissionsError}
           disabled={mutation.isPending}
+          lock={permissionLockOf(phase, member.permissions)}
         />
         {permissions.length > 0 && losesEventEdit(member.permissions, permissions) ? (
           <p data-slot="member-loses-edit" className="text-meta text-muted-foreground">

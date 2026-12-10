@@ -14,11 +14,13 @@ import {
   checkerNotFound,
   eventMemberOf,
   eventMemberUserIdsOf,
+  memberAccessWindowOf,
   memberStatusOf,
   revokePendingEventInvitationsOfUser,
   scannersOf,
   selfMemberChangeForbidden,
   setScannerStatus,
+  type AccessWindowEvent,
   type ScannerRow,
 } from '../modules/event-access/index.js';
 import { checkinEventOf, lockEventForCheckerInvite } from '../modules/event/index.js';
@@ -56,7 +58,10 @@ function toChecker(
   row: ScannerRow,
   contact: UserContact | undefined,
   profile: MemberAccountProfile | undefined,
+  event: AccessWindowEvent,
 ): CheckerListItem {
+  // Story 11.4: dòng ở đây luôn đúng bộ Soát vé, hết ở `accessEndsAt` của Sự kiện.
+  const window = memberAccessWindowOf(event, EVENT_PERMISSION_PRESETS.scanner);
   return {
     id: row.id,
     name: contact?.name.trim() || null,
@@ -70,10 +75,17 @@ function toChecker(
     revokedAt: row.revokedAt ? toEventIso(row.revokedAt) : null,
     // Tự "Rời Sự kiện" (Story 10.5-b), cùng nghĩa `EventMember.left`: dòng `revoked` mà người thu hồi là chính họ.
     left: row.status === 'revoked' && row.revokedBy === row.userId,
+    accessEndsAt: toEventIso(window.accessEndsAt),
+    expired: window.expired,
   };
 }
 
-async function toCheckers(db: DbExecutor, ctx: Pick<AccessContext, 'organizationId'>, rows: readonly ScannerRow[]) {
+async function toCheckers(
+  db: DbExecutor,
+  ctx: Pick<AccessContext, 'organizationId'>,
+  event: AccessWindowEvent,
+  rows: readonly ScannerRow[],
+) {
   const ids = [...new Set(rows.map((row) => row.userId))];
   const [contacts, profiles] = await Promise.all([
     userContacts(db, ids),
@@ -82,7 +94,7 @@ async function toCheckers(db: DbExecutor, ctx: Pick<AccessContext, 'organization
   // Dòng của Tài khoản Thành viên đã xóa: tài khoản không còn trong BTC (dòng đã bị thu hồi lúc xóa).
   return rows
     .filter((row) => !profiles.get(row.userId)?.deleted)
-    .map((row) => toChecker(row, contacts.get(row.userId), profiles.get(row.userId)));
+    .map((row) => toChecker(row, contacts.get(row.userId), profiles.get(row.userId), event));
 }
 
 /**
@@ -91,7 +103,7 @@ async function toCheckers(db: DbExecutor, ctx: Pick<AccessContext, 'organization
  */
 export async function listCheckers(db: Database, ctx: AccessContext, eventId: string): Promise<CheckerList> {
   const event = await checkinEventOf(db.orm, ctx, eventId);
-  return { checkers: await toCheckers(db.orm, ctx, await scannersOf(db.orm, ctx, event.id)) };
+  return { checkers: await toCheckers(db.orm, ctx, event, await scannersOf(db.orm, ctx, event.id)) };
 }
 
 /**
@@ -135,8 +147,8 @@ async function assertStillCheckerManager(tx: Tx, ctx: AccessContext, eventId: st
 
 /**
  * `POST …/checkers` (Story 11.3): gán Tài khoản Thành viên `username` của BTC với đúng bộ Soát vé, không cần xác nhận lại.
- * Theo thứ tự khóa ở đầu file; tài khoản đã có dòng bất kỳ ở Sự kiện → `409 EVENT_MEMBER_ASSIGNED` (không lộ dòng đó); Sự
- * kiện đã hủy, đã kết thúc → `409` (`event-access.assignMember`). Audit `event_member.assigned`, phát `access_changed`.
+ * Theo thứ tự khóa ở đầu file; tài khoản đã có dòng bất kỳ ở Sự kiện → `409 EVENT_MEMBER_ASSIGNED` (không lộ dòng đó); quyền
+ * Soát vé đã hết (Sự kiện đã hủy, đã kết thúc) → `409 EVENT_ACCESS_WINDOW_CLOSED` (`event-access.assignMember`). Audit `event_member.assigned`, phát `access_changed`.
  */
 export async function assignChecker(
   db: Database,
@@ -155,7 +167,7 @@ export async function assignChecker(
       onlyIfAbsent: true,
     });
     await realtime.accessChanged(tx, { userId: account.id, organizationId: ctx.organizationId, eventId: event.id });
-    const [checker] = await toCheckers(tx, ctx, [
+    const [checker] = await toCheckers(tx, ctx, event, [
       {
         id: member.id,
         userId: member.userId,

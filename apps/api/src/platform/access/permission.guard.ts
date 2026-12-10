@@ -45,15 +45,17 @@ const ALL_EVENT_PERMISSIONS: readonly EventPermission[] = Object.values(EventPer
  *   BTC sở hữu Sự kiện qua, kể cả khi Sự kiện đã hủy hay đã kết thúc. Người khác theo dòng thành viên của họ ở đúng Sự
  *   kiện này: `revoked` → 403 `EVENT_ACCESS_REVOKED`; `active` mà thiếu mọi quyền route yêu cầu → 403 `FORBIDDEN_ROLE`;
  *   `active` mà chỉ qua được nhờ quyền Soát vé (`checkin.*`) khi Sự kiện đã hủy → 403 `CHECKIN_EVENT_CANCELLED`, đã kết
- *   thúc → 403 `EVENT_ENDED` (AD-14; quyền khác không hết theo thời gian). Sự kiện không tồn tại, không thuộc `:orgId`,
+ *   thúc → 403 `EVENT_ENDED` (AD-14). Story 11.4: ctx chỉ chứa quyền còn hạn; quyền route cần mà người gọi từng có nhưng
+ *   đã hết → mã hết hạn của quyền đó (`checkin.*` như trên; quyền khác sau ân hạn → 403 `EVENT_ACCESS_EXPIRED` kèm
+ *   `details.permission`). Sự kiện không tồn tại, không thuộc `:orgId`,
  *   `eventId` hay `orgId` sai dạng, hoặc không có dòng nào → 403 `NOT_A_MEMBER`, cùng một câu (không lộ Sự kiện có thật).
  * - Quyền cấp BTC, có `:orgId` (kể cả khi đường dẫn có `:eventId`): chỉ Owner. Người khác: có dòng `active` ở ít nhất
  *   một Sự kiện của BTC → 403 `FORBIDDEN_ROLE`; không thì (kể cả BTC không tồn tại, `orgId` sai dạng) → 403
  *   `NOT_A_MEMBER`.
  * - Quyền cấp Sự kiện, chỉ có `:orgId` (danh sách gộp): Owner qua; người khác qua khi có một trong các quyền đó ở ít
  *   nhất một Sự kiện của BTC (`AccessContext.eventPermissions` mang tập quyền theo Sự kiện, service lọc bằng
- *   `eventScope`); có dòng `active` mà không Sự kiện nào có quyền đó → 403 `FORBIDDEN_ROLE`; không có dòng nào → 403
- *   `NOT_A_MEMBER`.
+ *   `eventScope`; Sự kiện đã hết mọi quyền không có); quyền đó chỉ còn ở dạng đã hết → 403 `EVENT_ACCESS_EXPIRED`; có
+ *   dòng `active` mà không Sự kiện nào có quyền đó → 403 `FORBIDDEN_ROLE`; không có dòng nào → 403 `NOT_A_MEMBER`.
  * - Còn lại (không có tham số nào, quyền cấp BTC mà thiếu `:orgId`, mảng quyền trộn hai nhóm): lỗi cấu hình (500).
  * Quyền đọc lại ở mỗi request, không cache. `organizationId` gắn vào mọi log còn lại của request.
  */
@@ -112,12 +114,33 @@ export class PermissionGuard implements CanActivate {
     if (await this.owners.isOwner(userId, organizationId)) {
       req.accessContext = { userId, organizationId, isOwner: true, eventPermissions: NO_EVENT_PERMISSIONS };
     } else {
-      const eventPermissions = await this.events.resolveOrganization(userId, organizationId);
-      if (eventPermissions.size === 0) throw notAMember();
+      // Story 11.4: chỉ quyền còn hạn; Sự kiện đã hết mọi quyền không có trong `permissions`.
+      const access = await this.events.resolveOrganization(userId, organizationId);
+      const eventPermissions = access.permissions;
       const allowed =
         aggregate && [...eventPermissions.values()].some((held) => required.some((p) => (held as readonly Permission[]).includes(p)));
-      if (!allowed) throw forbidden(required);
-      req.accessContext = { userId, organizationId, isOwner: false, eventPermissions };
+      if (!allowed) {
+        // Quyền route cần mà người gọi từng có ở một Sự kiện nhưng đã hết → mã hết hạn của quyền đó.
+        if (aggregate) {
+          const expired = [...access.expired.values()].flat() as readonly Permission[];
+          const lapsed = required.filter((p) => expired.includes(p));
+          // Quyền Soát vé đã hết chỉ ở Sự kiện đã hủy → `CHECKIN_EVENT_CANCELLED` như route có `:eventId`.
+          const checkinEvents = [...access.expired].filter(([, held]) =>
+            (held as readonly Permission[]).some((p) => lapsed.includes(p) && isCheckinPermission(p)),
+          );
+          const cancelled = checkinEvents.length > 0 && checkinEvents.every(([id]) => access.cancelled.has(id));
+          if (lapsed.length > 0) throw expiredError(lapsed, { cancelled });
+        }
+        if (eventPermissions.size === 0 && access.expired.size === 0) throw notAMember();
+        throw forbidden(required);
+      }
+      req.accessContext = {
+        userId,
+        organizationId,
+        isOwner: false,
+        eventPermissions,
+        eventAccessEndsAt: access.accessEndsAt,
+      };
     }
     // Mọi log còn lại của request (kể cả dòng kết thúc request) mang BTC (Story 4.6-a).
     assignLogContext({ organizationId });
@@ -158,16 +181,26 @@ export class PermissionGuard implements CanActivate {
       }
       if (event.status !== 'active') throw noEventAccess();
       const held = required.filter((p) => (event.permissions as readonly Permission[]).includes(p));
-      if (held.length === 0) throw forbidden(required);
-      // Chỉ qua được nhờ quyền Soát vé: quyền đó hết khi Sự kiện đã hủy (xét trước) hoặc đã kết thúc (AD-14).
-      if (held.every((p) => (CHECKIN_EVENT_PERMISSIONS as readonly Permission[]).includes(p))) {
-        if (event.cancelled) {
-          throw new AppError(ErrorCode.CHECKIN_EVENT_CANCELLED, 'Sự kiện đã hủy. Bạn không còn quyền soát vé cho Sự kiện này.');
-        }
-        if (event.ended) throw new AppError(ErrorCode.EVENT_ENDED, 'Bạn không còn quyền soát vé cho Sự kiện này.');
+      if (held.length === 0) {
+        // Story 11.4: route cần quyền mà người gọi từng có nhưng đã hết theo thời gian → mã hết hạn của quyền đó.
+        const lapsed = required.filter((p) => (event.expired as readonly Permission[]).includes(p));
+        if (lapsed.length > 0) throw expiredError(lapsed, event);
+        throw forbidden(required);
+      }
+      // Chỉ qua được nhờ quyền Soát vé: quyền đó hết khi Sự kiện đã hủy (xét trước) hoặc đã kết thúc (AD-14; resolver đã
+      // bỏ `checkin.*` khỏi `permissions` từ mốc này, nhánh này giữ luật theo đồng hồ DB của cổng check-in).
+      if (held.every(isCheckinPermission)) {
+        if (event.cancelled) throw checkinCancelled();
+        if (event.ended) throw checkinEnded();
       }
       const { permissions } = event;
-      req.accessContext = { userId, organizationId, isOwner: false, eventPermissions: new Map([[eventId, permissions]]) };
+      req.accessContext = {
+        userId,
+        organizationId,
+        isOwner: false,
+        eventPermissions: new Map([[eventId, permissions]]),
+        eventAccessEndsAt: new Map([[eventId, event.accessEndsAt]]),
+      };
       req.eventAccessContext = {
         userId,
         organizationId,
@@ -179,6 +212,28 @@ export class PermissionGuard implements CanActivate {
     }
     assignLogContext({ organizationId });
   }
+}
+
+const isCheckinPermission = (permission: Permission): boolean =>
+  (CHECKIN_EVENT_PERMISSIONS as readonly Permission[]).includes(permission);
+
+const checkinCancelled = () =>
+  new AppError(ErrorCode.CHECKIN_EVENT_CANCELLED, 'Sự kiện đã hủy. Bạn không còn quyền soát vé cho Sự kiện này.');
+const checkinEnded = () => new AppError(ErrorCode.EVENT_ENDED, 'Bạn không còn quyền soát vé cho Sự kiện này.');
+
+/**
+ * Mã hết hạn của quyền route cần mà người gọi đã có nhưng đã hết (Story 11.4, AD-14): có quyền ngoài Soát vé → `403
+ * EVENT_ACCESS_EXPIRED` kèm `details.permission` (quyền đầu tiên đã hết); chỉ `checkin.*` → giữ mã cũ:
+ * `CHECKIN_EVENT_CANCELLED` khi Sự kiện đã hủy, còn lại `EVENT_ENDED`.
+ */
+function expiredError(lapsed: readonly Permission[], event: { cancelled: boolean } | null): AppError {
+  const other = lapsed.find((p) => !isCheckinPermission(p));
+  if (other) {
+    return new AppError(ErrorCode.EVENT_ACCESS_EXPIRED, 'Quyền của bạn ở Sự kiện này đã hết hạn.', {
+      details: { permission: other },
+    });
+  }
+  return event?.cancelled ? checkinCancelled() : checkinEnded();
 }
 
 const notAMember = () => new AppError(ErrorCode.NOT_A_MEMBER, 'Bạn không phải thành viên của BTC này.');

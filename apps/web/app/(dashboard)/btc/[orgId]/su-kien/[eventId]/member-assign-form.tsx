@@ -28,15 +28,17 @@ import {
   assignFailure,
   assignOptionsOf,
   assignStateOf,
-  DEFAULT_SELECTION,
+  defaultSelectionOf,
   needsGroupReauth,
   PERMISSIONS_REQUIRED,
+  permissionLockOf,
   permissionsOf,
   RESTORE_WITH_PERMISSIONS_LABEL,
   type AssignFailure,
   type AssignState,
   type PermissionSelection,
 } from '@/lib/organizer/event-members-view';
+import type { EventAccessPhase } from '@/lib/organizer/event-access-window';
 import { MEMBER_ACCOUNTS_REAUTH_SCOPE } from '@/lib/organizer/member-accounts';
 
 import { useRefreshMembers } from './member-dialogs';
@@ -58,12 +60,15 @@ type Request = { username: string; displayName: string; state: AssignState; perm
 export function MemberAssignForm({
   orgId,
   eventId,
+  phase,
   accounts,
   members,
   onEditMember,
 }: {
   orgId: string;
   eventId: string;
+  /** Pha cửa sổ quyền của Sự kiện (Story 11.4): sau mốc kết thúc tắt Soát vé, Quản lý CTV. */
+  phase: EventAccessPhase;
   accounts: readonly MemberAccountSummary[];
   members: readonly EventMember[];
   /** Mở "Sửa quyền" của dòng. */
@@ -78,7 +83,7 @@ export function MemberAssignForm({
   const goToLogin = useGoToLogin();
   const refresh = useRefreshMembers(orgId, eventId);
   const [username, setUsername] = useState<string | null>(null);
-  const [selection, setSelection] = useState<PermissionSelection>(DEFAULT_SELECTION);
+  const [selection, setSelection] = useState<PermissionSelection>(() => defaultSelectionOf(phase));
   const [accountError, setAccountError] = useState<string | null>(null);
   const [permissionsError, setPermissionsError] = useState<string | null>(null);
   const [banner, setBanner] = useState<Extract<AssignFailure, { at: 'banner' }> | null>(null);
@@ -219,6 +224,7 @@ export function MemberAssignForm({
             if (permissionsError) setPermissionsError(null);
           }}
           error={permissionsError}
+          lock={permissionLockOf(phase)}
         />
         {banner ? (
           <StatusBanner

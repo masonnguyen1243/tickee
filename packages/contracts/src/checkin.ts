@@ -114,6 +114,10 @@ export const CheckerListItem = z.object({
   status: z.enum(CheckerStatus),
   revokedAt: EventDateTime.nullable(),
   left: z.boolean(),
+  /** Story 11.4: lúc quyền Soát vé của dòng hết, min(giờ kết thúc thực tế, lúc hủy) (cùng nghĩa `EventMember.accessEndsAt`). */
+  accessEndsAt: EventDateTime.nullable().default(null),
+  /** Quyền của dòng đã hết theo thời gian ("Hết quyền"). */
+  expired: z.boolean().default(false),
 });
 export type CheckerListItem = z.infer<typeof CheckerListItem>;
 
@@ -130,7 +134,8 @@ export type CheckerList = z.infer<typeof CheckerList>;
  * - `checkerId` sai dạng, lạ hoặc của Sự kiện khác → `404 NOT_FOUND`;
  * - dòng có tập quyền khác đúng bộ Soát vé → `409 EVENT_MEMBER_NOT_SCANNER` (Story 11.3), kể cả Owner bấm;
  * - dòng của chính người gọi → `403 FORBIDDEN_ROLE`; Tài khoản Thành viên của dòng đã xóa → `404 MEMBER_ACCOUNT_NOT_FOUND`;
- * - "Khôi phục" khi Sự kiện đã kết thúc (kể cả "Kết thúc" sớm) → `409 EVENT_ALREADY_ENDED`; "Thu hồi" luôn được;
+ * - "Khôi phục" khi quyền Soát vé đã hết (Sự kiện đã kết thúc, kể cả "Kết thúc" sớm, hoặc đã hủy) → `409
+ *   EVENT_ACCESS_WINDOW_CLOSED` (`details.permission`, Story 11.4); "Thu hồi" luôn được;
  * - "Khôi phục" dòng `left` mà người gọi không phải Owner → `403 FORBIDDEN_ROLE`;
  * - "Thu hồi" thu hồi luôn lời mời email đang chờ của người đó ở Sự kiện.
  * Không nhận `Idempotency-Key`: gửi lại luôn ra cùng trạng thái đích.
@@ -159,7 +164,8 @@ export type AssignableAccountList = z.infer<typeof AssignableAccountList>;
  * `POST /v1/orgs/:orgId/events/:eventId/checkers` (`checkers.manage`, `201` `CheckerListItem`, Story 11.3): gán Tài khoản
  * Thành viên `username` của BTC với đúng bộ Soát vé, không cần xác nhận lại. Tên lạ, của BTC khác, của Tài khoản Tickee
  * hay đã xóa → `404 MEMBER_ACCOUNT_NOT_FOUND`; tài khoản đã có dòng bất kỳ ở Sự kiện → `409 EVENT_MEMBER_ASSIGNED`
- * (`details` `null`); Sự kiện đã hủy → `409 EVENT_CANCELLED`, đã kết thúc → `409 EVENT_ALREADY_ENDED`.
+ * (`details` `null`); quyền Soát vé đã hết (Sự kiện đã kết thúc hoặc đã hủy) → `409 EVENT_ACCESS_WINDOW_CLOSED`
+ * (`details.permission`, Story 11.4).
  */
 export const AssignCheckerRequest = z.object({ username: Username });
 export type AssignCheckerRequest = z.infer<typeof AssignCheckerRequest>;

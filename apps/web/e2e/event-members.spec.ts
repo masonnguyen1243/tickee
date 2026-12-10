@@ -11,7 +11,9 @@ import { memberships, mockOrganizerApi, organization, ORG_ID } from './organizer
  * REAUTH_REQUIRED; tài khoản lạ → 404 MEMBER_ACCOUNT_NOT_FOUND; dòng `active` khác tập → 409 EVENT_MEMBER_ASSIGNED kèm
  * `details.memberId`; dòng `revoked` → khôi phục với tập mới, 200; mới → 201); `PATCH …/members/:id` đổi tập quyền (cùng
  * luật xác nhận lại; dòng `revoked` → 409 EVENT_MEMBER_REVOKED); `POST …/members/:id/{revoke,restore}` trả 204 (lạ →
- * 404 NOT_FOUND). Ca nhìn từ api thật ở test tích hợp api.
+ * 404 NOT_FOUND). Story 11.4: Sự kiện đã kết thúc (hoặc đã hủy) → quyền Soát vé đã hết; quá 30 ngày ân hạn → mọi quyền
+ * đã hết; gán / khôi phục cấp quyền đã hết → 409 EVENT_ACCESS_WINDOW_CLOSED; danh sách kèm `accessEndsAt`, `expired`. Ca
+ * nhìn từ api thật ở test tích hợp api.
  */
 
 test.use({ timezoneId: 'America/New_York' });
@@ -28,6 +30,10 @@ const FAR_END = '2099-11-16T23:59:59+07:00';
 
 const MANAGER = ['event.edit', 'event.lifecycle', 'orders.view', 'review_queue.handle', 'checkers.manage', 'checkin.scan', 'checkin.lookup'];
 const SCANNER = ['checkin.scan', 'checkin.lookup'];
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Story 11.4: "Kết thúc" hôm qua (còn ân hạn) và 40 ngày trước (quá ân hạn), theo đồng hồ thật của trình duyệt. */
+const ENDED_YESTERDAY = new Date(Date.now() - DAY_MS).toISOString();
+const ENDED_LONG_AGO = new Date(Date.now() - 40 * DAY_MS).toISOString();
 
 type Member = {
   id: string;
@@ -137,7 +143,20 @@ const eventOf = (state: State) => ({
   updatedAt: '2026-11-03T03:00:00+07:00',
 });
 
-const scannerOnly = (permissions: string[]) => permissions.every((p) => SCANNER.includes(p));
+/** Cửa sổ quyền như api (Story 11.4): mốc kết thúc, hết ân hạn, quyền đã hết của một tập. */
+const accessEndOf = (state: State) => state.endedManuallyAt ?? FAR_END;
+const graceEndOf = (state: State) => new Date(Date.parse(accessEndOf(state)) + 30 * DAY_MS).toISOString();
+const ended = (state: State) => state.status === 'cancelled' || state.endedManuallyAt !== null;
+const expiredIn = (state: State, permissions: string[]): string[] =>
+  Date.parse(graceEndOf(state)) <= Date.now() ? permissions : ended(state) ? permissions.filter((p) => SCANNER.includes(p)) : [];
+const withWindow = (state: State, member: Member) => {
+  const onlyScanner = member.permissions.every((p) => SCANNER.includes(p));
+  return {
+    ...member,
+    accessEndsAt: onlyScanner ? accessEndOf(state) : graceEndOf(state),
+    expired: expiredIn(state, member.permissions).length === member.permissions.length,
+  };
+};
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((p) => b.includes(p));
 /** Tập đúng bằng bộ Soát vé không cần xác nhận lại (AD-26). */
 const needsReauth = (permissions: string[]) => !sameSet(permissions, SCANNER);
@@ -174,7 +193,9 @@ async function openApi(page: Page, initial: Partial<Omit<State, 'grants' | 'reau
       };
     },
     [`GET ${membersPath}`]: () =>
-      state.failList ? apiError(500, 'INTERNAL_ERROR') : { status: 200, body: { members: state.members, invitations: [] } },
+      state.failList
+        ? apiError(500, 'INTERNAL_ERROR')
+        : { status: 200, body: { members: state.members.map((m) => withWindow(state, m)), invitations: [] } },
     [`POST ${membersPath}`]: async (request) => {
       if (state.holdAssign) await state.holdAssign;
       if (state.failAssign) return apiError(500, 'INTERNAL_ERROR');
@@ -183,6 +204,8 @@ async function openApi(page: Page, initial: Partial<Omit<State, 'grants' | 'reau
       if (needsReauth(body.permissions) && !ok) return apiError(403, 'REAUTH_REQUIRED', { method: 'password' });
       const target = state.accounts.find((a) => a.username === body.username);
       if (!target) return apiError(404, 'MEMBER_ACCOUNT_NOT_FOUND');
+      const closed = expiredIn(state, body.permissions)[0];
+      if (closed) return apiError(409, 'EVENT_ACCESS_WINDOW_CLOSED', { permission: closed });
       const existing = state.members.find((m) => m.username === body.username);
       if (existing?.status === 'active') {
         if (!sameSet(existing.permissions, body.permissions)) {
@@ -232,10 +255,8 @@ async function openApi(page: Page, initial: Partial<Omit<State, 'grants' | 'reau
         if (state.failAction) return apiError(500, 'INTERNAL_ERROR');
         const member = state.members.find((m) => m.id === id);
         if (!member) return apiError(404, 'NOT_FOUND');
-        if (action === 'restore' && scannerOnly(member.permissions)) {
-          if (state.status === 'cancelled') return apiError(409, 'EVENT_CANCELLED');
-          if (state.endedManuallyAt) return apiError(409, 'EVENT_ALREADY_ENDED');
-        }
+        const closed = action === 'restore' ? expiredIn(state, member.permissions)[0] : undefined;
+        if (closed) return apiError(409, 'EVENT_ACCESS_WINDOW_CLOSED', { permission: closed });
         member.status = action === 'revoke' ? 'revoked' : 'active';
         member.left = false;
         return { status: 204 };
@@ -696,14 +717,14 @@ test('thu hồi lỗi 500 → báo trong hộp, bấm lại được; thành vi�
   await expect(page.locator('[data-slot="event-members-empty"]')).toBeVisible();
 });
 
-test('Sự kiện đã hủy: "Khôi phục" dòng chỉ có quyền Soát vé tắt kèm lý do; dòng có quyền khác vẫn khôi phục được', async ({
+test('Sự kiện đã hủy: "Khôi phục" dòng có quyền Soát vé tắt kèm lý do; dòng chỉ có quyền khác vẫn khôi phục được', async ({
   page,
 }) => {
-  const revokedManager: Member = { ...BINH, status: 'revoked' };
-  await openApi(page, { status: 'cancelled', members: [revokedManager, CUONG] });
+  const revokedViewer: Member = { ...BINH, permissions: ['orders.view'], status: 'revoked' };
+  await openApi(page, { status: 'cancelled', members: [revokedViewer, CUONG] });
   await page.goto(membersTab);
   await expect(memberRows(page).nth(1).getByRole('button', { name: 'Khôi phục 0912345678' })).toBeDisabled();
-  await expect(memberRows(page).nth(1)).toContainText('Sự kiện đã hủy');
+  await expect(memberRows(page).nth(1)).toContainText('Sự kiện đã quá thời hạn cấp quyền này.');
   await memberRows(page).nth(0).getByRole('button', { name: 'Khôi phục Bình Trần' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Khôi phục', exact: true }).click();
   await expect(page.getByText('Đã khôi phục quyền cho Bình Trần.')).toBeVisible();
@@ -762,4 +783,72 @@ test('320px: form gán với "Tùy chọn", ô chọn đang mở, hàng thành v
   await memberRows(page).first().getByRole('button', { name: /^Sửa quyền/ }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   expect(await overflow(page)).toBeLessThanOrEqual(0);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Hết quyền theo Sự kiện (Story 11.4)
+// ---------------------------------------------------------------------------------------------------------------
+
+test('Story 11.4, trong ân hạn: dòng còn quyền có "Còn quyền tới {ngày}", dòng chỉ Soát vé có badge "Hết quyền"; form gán tắt "Soát vé", "Quản lý CTV" kèm lý do', async ({
+  page,
+}) => {
+  const scanner: Member = { ...BINH, id: memberId(3), username: AN.username, displayName: AN.displayName, permissions: SCANNER };
+  const { calls } = await openApi(page, { endedManuallyAt: ENDED_YESTERDAY, members: [BINH, scanner] });
+  await page.goto(membersTab);
+  const grace = new Date(Date.parse(ENDED_YESTERDAY) + 30 * DAY_MS);
+  const day = new Date(grace.getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10).split('-').reverse().join('/');
+  await expect(memberRows(page).nth(0).locator('[data-slot="event-member-access-until"]')).toHaveText(`Còn quyền tới ${day}`);
+  await expect(memberRows(page).nth(0).locator('[data-slot="event-member-status"]')).toHaveCount(0);
+  await expect(memberRows(page).nth(1).locator('[data-slot="event-member-status"]')).toHaveText('Hết quyền');
+  await expect(memberRows(page).nth(1).locator('[data-slot="event-member-access-until"]')).toHaveCount(0);
+
+  // Form gán mở ở "Tùy chọn"; bộ có quyền Soát vé và hai ô Soát vé, Quản lý CTV tắt kèm lý do.
+  const reason = 'Sự kiện đã kết thúc — không cấp thêm quyền soát vé.';
+  await expect(assignCard(page).getByText(reason)).toBeVisible();
+  await expect(bundle(assignCard(page), 'Tùy chọn')).toBeChecked();
+  await expect(bundle(assignCard(page), 'Soát vé')).toBeDisabled();
+  await expect(bundle(assignCard(page), 'Soát vé')).toHaveAccessibleDescription(reason);
+  await expect(bundle(assignCard(page), 'Quản lý Sự kiện')).toBeDisabled();
+  const options = assignCard(page).getByRole('group', { name: 'Quyền tùy chọn' });
+  await expect(options.getByRole('checkbox', { name: 'Soát vé' })).toBeDisabled();
+  await expect(options.getByRole('checkbox', { name: 'Quản lý CTV' })).toBeDisabled();
+  await expect(options.getByRole('checkbox', { name: 'Xem Đơn' })).toBeEnabled();
+
+  // Quyền còn hạn vẫn gán được.
+  await pickAccount(page, 'Chi Lê');
+  await options.getByRole('checkbox', { name: 'Xem Đơn' }).check();
+  await assignButton(page).click();
+  await confirmReauth(page);
+  await expect(page.getByText('Đã gán Chi Lê vào Sự kiện.')).toBeVisible();
+  expect(assignPosts(calls).at(-1)?.body).toEqual({ username: 'clbcovua.chi', permissions: ['orders.view'] });
+});
+
+test('Story 11.4, quá ân hạn: form gán ẩn, thay bằng "Đã quá thời hạn cấp quyền cho Sự kiện này."; "Khôi phục" tắt kèm lý do', async ({
+  page,
+}) => {
+  const revokedViewer: Member = { ...BINH, permissions: ['orders.view'], status: 'revoked' };
+  await openApi(page, { endedManuallyAt: ENDED_LONG_AGO, members: [revokedViewer] });
+  await page.goto(membersTab);
+  await expect(page.locator('[data-slot="member-assign-closed"]')).toHaveText('Đã quá thời hạn cấp quyền cho Sự kiện này.');
+  await expect(assignCard(page)).toHaveCount(0);
+  const restore = memberRows(page).first().getByRole('button', { name: 'Khôi phục Bình Trần' });
+  await expect(restore).toBeDisabled();
+  await expect(restore).toHaveAccessibleDescription('Sự kiện đã quá thời hạn cấp quyền này.');
+});
+
+test('Story 11.4: gán khi Sự kiện vừa kết thúc ở server → 409 EVENT_ACCESS_WINDOW_CLOSED → banner cảnh báo "Sự kiện đã quá thời hạn cấp quyền này."', async ({
+  page,
+}) => {
+  const { calls, state } = await openApi(page);
+  await page.goto(membersTab);
+  await pickAccount(page, 'An Nguyễn');
+  await bundle(assignCard(page), 'Soát vé').check();
+  state.endedManuallyAt = ENDED_YESTERDAY;
+  await assignButton(page).click();
+  const banner = assignCard(page).locator('[data-slot="status-banner"]');
+  await expect(banner).toContainText('Chưa gán được');
+  await expect(banner).toContainText('Sự kiện đã quá thời hạn cấp quyền này.');
+  await expect(banner).toHaveAttribute('data-tone', 'warning');
+  expect(assignPosts(calls)).toHaveLength(1);
+  expect(state.members).toEqual([]);
 });

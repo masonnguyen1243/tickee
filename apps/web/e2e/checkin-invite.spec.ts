@@ -13,8 +13,8 @@ import { memberships, mockOrganizerApi, organization, ORG_ID } from './organizer
  * `CheckerListItem` (đã có dòng → 409 EVENT_MEMBER_ASSIGNED, không còn → 404 MEMBER_ACCOUNT_NOT_FOUND).
  *
  * Story 5.6: khối "CTV soát vé". `GET …/checkers` trả CTV theo lúc nhận; `POST …/checkers/:id/{revoke,restore}` đổi
- * trạng thái (đã ở trạng thái đích → 204 như thường; CTV lạ → 404 NOT_FOUND; khôi phục khi đã hủy → 409 EVENT_CANCELLED
- * (Story 7.1, xét trước); khôi phục khi đã kết thúc → 409 EVENT_ALREADY_ENDED).
+ * trạng thái (đã ở trạng thái đích → 204 như thường; CTV lạ → 404 NOT_FOUND; khôi phục khi đã hủy hoặc đã kết thúc → 409
+ * EVENT_ACCESS_WINDOW_CLOSED, Story 11.4).
  *
  * Story 5.7: khối `checkin-progress` đầu tab: `GET /checkin/events/:eventId` trả `state.checkin`, tự cập nhật qua SSE
  * `…/live` (giả bằng `EventSource` điều khiển được, hoặc 503 mặc định → polling 10 giây). Ca full-stack (stream thật,
@@ -190,8 +190,9 @@ function checkerAction(state: State, id: string, action: 'revoke' | 'restore'): 
   if (state.failAction) return apiError(500, 'INTERNAL_ERROR');
   const checker = state.checkers.find((c) => c.id === id);
   if (!checker) return apiError(404, 'NOT_FOUND');
-  if (action === 'restore' && state.status === 'cancelled') return apiError(409, 'EVENT_CANCELLED');
-  if (action === 'restore' && state.endedManuallyAt) return apiError(409, 'EVENT_ALREADY_ENDED');
+  if (action === 'restore' && (state.status === 'cancelled' || state.endedManuallyAt)) {
+    return apiError(409, 'EVENT_ACCESS_WINDOW_CLOSED');
+  }
   if (action === 'revoke' && checker.status === 'active') {
     checker.status = 'revoked';
     checker.revokedAt = '2026-11-24T09:00:00+07:00';
@@ -234,9 +235,8 @@ async function openApi(page: Page, initial: Partial<State> = {}): Promise<{ call
     }),
     [`POST ${checkersPath}`]: (request) => {
       if (state.failAssign) return apiError(500, 'INTERNAL_ERROR');
-      // Như api: Sự kiện đã hủy xét trước đã kết thúc (bộ Soát vé chỉ gán được khi Sự kiện còn mở).
-      if (state.status === 'cancelled') return apiError(409, 'EVENT_CANCELLED');
-      if (state.endedManuallyAt) return apiError(409, 'EVENT_ALREADY_ENDED');
+      // Như api (Story 11.4): bộ Soát vé chỉ gán được khi Sự kiện chưa kết thúc, chưa hủy.
+      if (state.status === 'cancelled' || state.endedManuallyAt) return apiError(409, 'EVENT_ACCESS_WINDOW_CLOSED');
       const { username } = request.postDataJSON() as { username: string };
       if (state.takenElsewhere?.includes(username)) {
         state.assignable = state.assignable.filter((a) => a.username !== username);
@@ -262,7 +262,19 @@ async function openApi(page: Page, initial: Partial<State> = {}): Promise<{ call
       return { status: 201, body: checker };
     },
     [`GET ${checkersPath}`]: () =>
-      state.failList ? apiError(500, 'INTERNAL_ERROR') : { status: 200, body: { checkers: state.checkers } },
+      state.failList
+        ? apiError(500, 'INTERNAL_ERROR')
+        : {
+            status: 200,
+            body: {
+              // Như api (Story 11.4): quyền Soát vé hết ở mốc kết thúc (hoặc lúc hủy).
+              checkers: state.checkers.map((c) => ({
+                ...c,
+                accessEndsAt: state.endedManuallyAt ?? FAR_END,
+                expired: state.status === 'cancelled' || state.endedManuallyAt !== null,
+              })),
+            },
+          },
     [`GET ${checkinApi}`]: () => {
       if (state.expireOnCheckin || state.signedOut) {
         state.signedOut = true;
@@ -373,35 +385,45 @@ test('tài khoản vừa được gán ở nơi khác (409 EVENT_MEMBER_ASSIGNED
   expect(assignPosts(calls)).toHaveLength(3);
 });
 
-for (const [label, change, message] of [
-  ['vừa bị hủy (409 EVENT_CANCELLED)', { status: 'cancelled' }, 'Sự kiện đã hủy, không gán được người soát vé. Đã tải lại.'],
-  [
-    'vừa kết thúc (409 EVENT_ALREADY_ENDED)',
-    { endedManuallyAt: '2026-11-20T08:30:00+07:00' },
-    'Sự kiện đã kết thúc, không gán được người soát vé. Đã tải lại.',
-  ],
+for (const [label, change] of [
+  ['vừa bị hủy', { status: 'cancelled' }],
+  ['vừa kết thúc', { endedManuallyAt: '2026-11-20T08:30:00+07:00' }],
 ] as const) {
-  test(`gán khi Sự kiện ${label} ở server: toast, không banner lỗi, tải lại Sự kiện và ô chọn`, async ({ page }) => {
+  test(`gán khi Sự kiện ${label} ở server (409 EVENT_ACCESS_WINDOW_CLOSED): toast, tải lại Sự kiện, ô gán ẩn`, async ({
+    page,
+  }) => {
     const { calls, state } = await openApi(page, { organizationHasAccounts: true, assignable: [AN] });
     await page.goto(checkinTab);
     await checkerPicker(page).click();
     await page.getByRole('option', { name: /An Nguyễn/ }).click();
     const eventLoads = calls.filter((c) => c.method === 'GET' && c.path === eventPath).length;
-    const assignableLoads = calls.filter((c) => c.method === 'GET' && c.path === `${checkersPath}/assignable`).length;
     Object.assign(state, change);
     await assignCheckerButton(page).click();
-    await expect(page.getByText(message)).toBeVisible();
-    await expect(assignForm(page).locator('[data-slot="status-banner"]')).toHaveCount(0);
+    await expect(page.getByText('Sự kiện đã quá thời hạn cấp quyền này. Đã tải lại.')).toBeVisible();
     await expect
       .poll(() => calls.filter((c) => c.method === 'GET' && c.path === eventPath).length)
       .toBeGreaterThan(eventLoads);
-    await expect
-      .poll(() => calls.filter((c) => c.method === 'GET' && c.path === `${checkersPath}/assignable`).length)
-      .toBeGreaterThan(assignableLoads);
-    await expect(checkerPicker(page)).toHaveText('Chọn tài khoản');
+    // Story 11.4: Sự kiện đã kết thúc (hoặc đã hủy) → ô chọn và "Gán soát vé" ẩn.
+    await expect(page.getByText('Sự kiện đã kết thúc — không gán thêm người soát vé.')).toBeVisible();
+    await expect(assignCheckerButton(page)).toHaveCount(0);
     expect(assignPosts(calls)).toHaveLength(1);
   });
 }
+
+test('Story 11.4: Sự kiện đã kết thúc → ô chọn và "Gán soát vé" ẩn, thay bằng câu giải thích (không gọi api gán được)', async ({
+  page,
+}) => {
+  const { calls } = await openApi(page, {
+    endedManuallyAt: '2026-11-20T08:30:00+07:00',
+    organizationHasAccounts: true,
+    assignable: [AN],
+  });
+  await page.goto(checkinTab);
+  await expect(page.getByText('Sự kiện đã kết thúc — không gán thêm người soát vé.')).toBeVisible();
+  await expect(checkerPicker(page)).toHaveCount(0);
+  await expect(assignCheckerButton(page)).toHaveCount(0);
+  expect(calls.filter((c) => c.path === `${checkersPath}/assignable`)).toEqual([]);
+});
 
 test('ô chọn tìm không phân biệt dấu: gõ "lan" thấy "Lân Trần", gõ "dung" thấy theo tên đăng nhập', async ({ page }) => {
   const LAN_ACCOUNT: Assignable = { username: 'clbcovua.tran', displayName: 'Lân Trần' };
@@ -671,6 +693,8 @@ test('Sự kiện đã kết thúc: "Khôi phục" tắt kèm lý do "Sự kiệ
   await expect(rowOf(page, 'cuong.le@vidu.vn').getByText('Sự kiện đã kết thúc', { exact: true })).toBeVisible();
   await expect(restore).toHaveAccessibleDescription('Sự kiện đã kết thúc');
   expect(actionsTo(calls, CUONG.id, 'restore')).toEqual([]);
+  // Story 11.4: dòng còn hoạt động nhưng quyền Soát vé đã hết → badge neutral "Hết quyền".
+  await expect(rowOf(page, 'Trần Thị Bình').locator('[data-slot="status-badge"]')).toHaveText('Hết quyền');
 
   await rowOf(page, 'Trần Thị Bình').getByRole('button', { name: 'Thu hồi' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Thu hồi', exact: true }).click();
@@ -679,7 +703,7 @@ test('Sự kiện đã kết thúc: "Khôi phục" tắt kèm lý do "Sự kiệ
   await expect(rowOf(page, 'Trần Thị Bình').getByRole('button', { name: 'Khôi phục' })).toBeDisabled();
 });
 
-test('Sự kiện vừa kết thúc ở server (409 EVENT_ALREADY_ENDED khi khôi phục): đóng Dialog, toast, tải lại Sự kiện → "Khôi phục" tắt kèm lý do', async ({
+test('Sự kiện vừa kết thúc ở server (409 EVENT_ACCESS_WINDOW_CLOSED khi khôi phục): đóng Dialog, toast, tải lại Sự kiện → "Khôi phục" tắt kèm lý do', async ({
   page,
 }) => {
   const { calls, state } = await openApi(page, { checkers: [CUONG] });
@@ -689,7 +713,7 @@ test('Sự kiện vừa kết thúc ở server (409 EVENT_ALREADY_ENDED khi khô
   state.endedManuallyAt = '2026-11-20T08:30:00+07:00';
   await restore.click();
   await page.getByRole('dialog').getByRole('button', { name: 'Khôi phục', exact: true }).click();
-  await expect(page.getByText('Sự kiện đã kết thúc, không khôi phục được CTV. Đã tải lại.')).toBeVisible();
+  await expect(page.getByText('Sự kiện đã quá thời hạn cấp quyền này. Đã tải lại.')).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(restore).toBeDisabled();
   await expect(restore).toHaveAccessibleDescription('Sự kiện đã kết thúc');
@@ -720,7 +744,7 @@ test('Sự kiện đã hủy (Story 7.1): "Khôi phục" tắt kèm lý do "Sự
   );
 });
 
-test('Sự kiện vừa bị hủy ở server (409 EVENT_CANCELLED khi khôi phục): đóng Dialog, toast, tải lại Sự kiện → "Khôi phục" tắt kèm lý do', async ({
+test('Sự kiện vừa bị hủy ở server (409 EVENT_ACCESS_WINDOW_CLOSED khi khôi phục): đóng Dialog, toast, tải lại Sự kiện → "Khôi phục" tắt kèm lý do', async ({
   page,
 }) => {
   const { calls, state } = await openApi(page, { checkers: [CUONG] });
@@ -730,7 +754,7 @@ test('Sự kiện vừa bị hủy ở server (409 EVENT_CANCELLED khi khôi ph�
   state.status = 'cancelled';
   await restore.click();
   await page.getByRole('dialog').getByRole('button', { name: 'Khôi phục', exact: true }).click();
-  await expect(page.getByText('Sự kiện đã hủy, không khôi phục được CTV. Đã tải lại.')).toBeVisible();
+  await expect(page.getByText('Sự kiện đã quá thời hạn cấp quyền này. Đã tải lại.')).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(restore).toBeDisabled();
   await expect(restore).toHaveAccessibleDescription('Sự kiện đã hủy');

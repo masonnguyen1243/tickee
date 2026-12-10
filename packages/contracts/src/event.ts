@@ -221,6 +221,11 @@ export const EventDetail = EventSummary.extend({
   organizationId: z.uuid(),
   /** Lúc BTC bấm "Kết thúc" (Story 2.12); có thì `effectiveEndAt` bằng mốc này và sửa giờ không đổi nó. */
   endedManuallyAt: EventDateTime.nullable(),
+  /**
+   * Lúc hủy (Story 11.1); `null` khi chưa hủy. Cùng `effectiveEndAt` là cửa sổ quyền của người không phải Owner (Story
+   * 11.4: web tắt gán Soát vé sau mốc kết thúc, ẩn form gán sau ân hạn). Mặc định `null` khi vắng (api cũ).
+   */
+  cancelledAt: EventDateTime.nullable().default(null),
   venue: z.string().nullable(),
   description: z.string().nullable(),
   refundPolicy: z.string().nullable(),

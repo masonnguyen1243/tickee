@@ -24,6 +24,7 @@ import {
   MEMBERSHIPS_QUERY_KEY,
   organizationQueryKey,
 } from "@/lib/organizer/api";
+import { membershipExpired } from "@/lib/organizer/event-access-window";
 import { unmarkEventLeft, wasEventLeft } from "@/lib/organizer/left-events";
 import { activeSection, canAccess } from "@/lib/organizer/nav";
 import {
@@ -204,6 +205,8 @@ type RevokedAccess = {
   orgId: string;
   access: OrganizationAccess;
   eventName: string | null;
+  /** Mất quyền vì hết ân hạn (Story 11.4), không phải bị thu hồi: `Dialog` đổi câu. */
+  expired: boolean;
 };
 
 /**
@@ -216,6 +219,9 @@ type RevokedAccess = {
  *   "Quyền của bạn ở Sự kiện này vừa thay đổi." (bị thu hồi ở Sự kiện khác cùng BTC, hay thu hồi rồi khôi phục, không
  *   khóa trang đang dùng);
  * - không tải lại được sau lỗi thu hồi → `Dialog` với câu chung (không nêu tên Sự kiện).
+ * Story 11.4: `403 EVENT_ACCESS_EXPIRED` cũng là lời nhắc tải lại. Sự kiện mất khỏi memberships vì hết hạn (mọi quyền
+ * của membership trước đó đã tới mốc hết của nó, `membershipExpired`; người chỉ Soát vé: ở mốc kết thúc) → `Dialog`
+ * "Quyền của bạn ở Sự kiện {tên} đã hết hạn."; còn quyền khác → chỉ tải lại điều hướng như khi quyền bị sửa.
  * Lỗi tới trong lúc đang tải lại không bị bỏ: tải lại thêm một lần sau khi lần đang chạy xong. Không làm gì khi `access`
  * không phải của thành viên (Owner có luồng riêng). Sự kiện mất đi vì chính người xem vừa "Rời Sự kiện" (Story 10.5-b,
  * `wasEventLeft`) không bật `Dialog`: lệnh rời tự báo toast và về trang đích.
@@ -239,6 +245,8 @@ function useEventAccessChanges(
     let reloading = false;
     /** Lỗi tới trong lúc đang tải lại: tải lại thêm một lần; `true` khi có lỗi loại thu hồi. */
     let pending: boolean | null = null;
+    /** Đã nhận `403 EVENT_ACCESS_EXPIRED` từ lần tải lại trước (Story 11.4): Sự kiện mất đi là do hết hạn. */
+    let expiredSeen = false;
 
     /** Tải lại memberships rồi kết luận; trả `true` khi đã mở `Dialog` (không cần tải lại nữa). */
     const reload = async (wasRevoked: boolean): Promise<boolean> => {
@@ -255,7 +263,7 @@ function useEventAccessChanges(
       } catch {
         // Không tải lại được: giữ quyền đang có; lỗi loại thu hồi thì vẫn báo, không đoán tên Sự kiện.
         if (!wasRevoked || !active) return false;
-        setRevoked({ orgId, access: before, eventName: null });
+        setRevoked({ orgId, access: before, eventName: null, expired: false });
         return true;
       }
       if (!active) return true;
@@ -265,14 +273,21 @@ function useEventAccessChanges(
         // Mọi Sự kiện vừa mất đều do tự rời: không phải bị thu hồi.
         if (before.events.length > 0 && before.events.every((event) => wasEventLeft(event.eventId))) return true;
         const only = before.events.length === 1 ? before.events[0] : undefined;
-        setRevoked({ orgId, access: before, eventName: (open ?? only)?.eventName ?? null });
+        const lost = open ?? only;
+        setRevoked({
+          orgId,
+          access: before,
+          eventName: lost?.eventName ?? null,
+          expired: expiredSeen || membershipExpired(lost),
+        });
         return true;
       }
       if (open && !assignedEventOf(after, open.eventId)) {
         if (wasEventLeft(open.eventId)) return true;
-        setRevoked({ orgId, access: before, eventName: open.eventName });
+        setRevoked({ orgId, access: before, eventName: open.eventName, expired: expiredSeen || membershipExpired(open) });
         return true;
       }
+      expiredSeen = false;
       if (accessSignature(after) !== accessSignature(before)) {
         toast.info(PERMISSIONS_CHANGED, { id: PERMISSIONS_CHANGED_TOAST_ID });
       }
@@ -289,10 +304,16 @@ function useEventAccessChanges(
       reloading = false;
     };
     const handle = (error: unknown) => {
+      if (hasErrorCode(error, ErrorCode.EVENT_ACCESS_EXPIRED)) expiredSeen = true;
       const wasRevoked =
         hasErrorCode(error, ErrorCode.EVENT_ACCESS_REVOKED) ||
         hasErrorCode(error, ErrorCode.NOT_A_MEMBER);
-      if (!wasRevoked && !hasErrorCode(error, ErrorCode.FORBIDDEN_ROLE)) return;
+      if (
+        !wasRevoked &&
+        !hasErrorCode(error, ErrorCode.FORBIDDEN_ROLE) &&
+        !hasErrorCode(error, ErrorCode.EVENT_ACCESS_EXPIRED)
+      )
+        return;
       if (reloading) {
         pending = (pending ?? false) || wasRevoked;
         return;
@@ -642,6 +663,7 @@ export function DashboardShell({
         <EventAccessRevokedDialog
           open={revokedAccess !== null}
           eventName={revokedAccess?.eventName ?? null}
+          expired={revokedAccess?.expired ?? false}
           leaving={leaving}
           onConfirm={leaveRevokedEvent}
         />

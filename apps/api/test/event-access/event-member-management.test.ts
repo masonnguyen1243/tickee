@@ -150,6 +150,8 @@ describe('GET …/members', () => {
         joinedAt: expect.any(String),
         status: 'active',
         left: false,
+        accessEndsAt: expect.any(String),
+        expired: false,
       },
       {
         id: scannerId,
@@ -164,6 +166,8 @@ describe('GET …/members', () => {
         joinedAt: expect.any(String),
         status: 'active',
         left: false,
+        accessEndsAt: expect.any(String),
+        expired: false,
       },
       {
         id: revokedId,
@@ -179,6 +183,8 @@ describe('GET …/members', () => {
         status: 'revoked',
         // Owner thu hồi (không phải tự rời).
         left: false,
+        accessEndsAt: expect.any(String),
+        expired: false,
       },
     ]);
     // Story 10.5-c: mỗi lời mời đang chờ kèm lúc mời và trạng thái gửi email (job chưa chạy: chưa gửi).
@@ -450,21 +456,29 @@ describe('POST …/members/:memberId/revoke và restore', () => {
     expect(await sheetOf(connection)).toEqual(UNTOUCHED);
   });
 
-  it('khôi phục dòng chỉ có quyền Soát vé khi Sự kiện đã hủy → 409 EVENT_CANCELLED, đã kết thúc → 409 EVENT_ALREADY_ENDED; dòng có quyền khác vẫn khôi phục được; thu hồi luôn được', async () => {
-    for (const [state, code] of [
-      [`status = 'cancelled'`, 'EVENT_CANCELLED'],
-      [`effective_end_at = now() - interval '1 second'`, 'EVENT_ALREADY_ENDED'],
-    ] as const) {
+  it('Story 11.4: khôi phục dòng có quyền Soát vé khi Sự kiện đã hủy hoặc đã kết thúc → 409 EVENT_ACCESS_WINDOW_CLOSED; dòng chỉ có quyền khác vẫn khôi phục được; thu hồi luôn được', async () => {
+    for (const state of [`status = 'cancelled'`, `effective_end_at = now() - interval '1 second'`] as const) {
+      const code = 'EVENT_ACCESS_WINDOW_CLOSED';
       const event = await createEvent();
       const scanner = await signUpEventMember(h, event, SCANNER);
-      const manager = await signUpEventMember(h, event, [Permission.ORDERS_VIEW, ...SCANNER]);
+      const manager = await signUpEventMember(h, event, [Permission.ORDERS_VIEW]);
+      // Tập trộn (có quyền khác lẫn Soát vé): quyền Soát vé đã hết nên cả dòng không khôi phục được.
+      const mixed = await signUpEventMember(h, event, [Permission.ORDERS_VIEW, ...SCANNER]);
+      const full = await signUpEventMember(h, event, MANAGER);
       await h.db.pool.query(`UPDATE events SET ${state} WHERE id = $1`, [event]);
       await act(scanner.memberId, 'revoke', event).expect(204);
       await act(manager.memberId, 'revoke', event).expect(204);
+      for (const row of [mixed, full]) {
+        await act(row.memberId, 'revoke', event).expect(204);
+        const res = await act(row.memberId, 'restore', event);
+        expect(res.status, state).toBe(409);
+        expect(errorOf(res.body)).toMatchObject({ code, details: { permission: 'checkin.scan' } });
+        expect((await memberOf(row.memberId)).status).toBe('revoked');
+      }
 
       const blocked = await act(scanner.memberId, 'restore', event);
-      expect(blocked.status, code).toBe(409);
-      expect(errorOf(blocked.body).code).toBe(code);
+      expect(blocked.status, state).toBe(409);
+      expect(errorOf(blocked.body)).toMatchObject({ code, details: { permission: 'checkin.scan' } });
       expect((await memberOf(scanner.memberId)).status).toBe('revoked');
       await act(manager.memberId, 'restore', event).expect(204);
       expect((await memberOf(manager.memberId)).status).toBe('active');

@@ -226,17 +226,20 @@ describe('POST …/members (Owner gán)', () => {
     expect(EventMember.parse(res.body).accountStatus).toBe('disabled');
   });
 
-  it('chỉ bộ Soát vé: Sự kiện đã hủy → 409 EVENT_CANCELLED, đã kết thúc → 409 EVENT_ALREADY_ENDED; tập có quyền khác vẫn gán được', async () => {
-    for (const [state, code] of [
-      [`status = 'cancelled', cancelled_at = now()`, 'EVENT_CANCELLED'],
-      [`effective_end_at = now() - interval '1 second'`, 'EVENT_ALREADY_ENDED'],
+  it('Story 11.4: bộ Soát vé ở Sự kiện đã hủy hoặc đã kết thúc → 409 EVENT_ACCESS_WINDOW_CLOSED kèm details.permission; tập có quyền khác vẫn gán được', async () => {
+    for (const state of [
+      `status = 'cancelled', cancelled_at = now()`,
+      `effective_end_at = now() - interval '1 second'`,
     ] as const) {
       const eventId = await newEvent();
       await h.db.pool.query(`UPDATE events SET ${state} WHERE id = $1`, [eventId]);
       const scanner = await account();
       const res = await assign(eventId, scanner.username, SCANNER);
-      expect(res.status, code).toBe(409);
-      expect(errorOf(res.body).code).toBe(code);
+      expect(res.status, state).toBe(409);
+      expect(errorOf(res.body)).toMatchObject({
+        code: 'EVENT_ACCESS_WINDOW_CLOSED',
+        details: { permission: 'checkin.scan' },
+      });
       expect(await rowOf(eventId, scanner.userId)).toBeUndefined();
       expect((await assign(eventId, scanner.username, [Permission.ORDERS_VIEW])).status).toBe(201);
     }

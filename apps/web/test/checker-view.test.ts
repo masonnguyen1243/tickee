@@ -17,6 +17,7 @@ import {
   ASSIGN_ENDED_MESSAGE,
   assignableViewOf,
   assignEventStaleMessage,
+  CHECKER_ASSIGN_ENDED,
   isAssignableStale,
   isCheckerGone,
   NO_MEMBER_ACCOUNTS_ASK,
@@ -52,6 +53,8 @@ const checker = (overrides: Partial<CheckerListItem> = {}): CheckerListItem => (
   status: 'active',
   revokedAt: null,
   left: false,
+  accessEndsAt: '2026-11-30T22:00:00+07:00',
+  expired: false,
   ...overrides,
 });
 
@@ -159,6 +162,19 @@ describe('checkerRowView', () => {
     expect(RESTORE_DISABLED_ENDED).toBe('Sự kiện đã kết thúc');
   });
 
+  it('Story 11.4: dòng đang hoạt động đã hết quyền → badge neutral "Hết quyền"', () => {
+    expect(checkerRowView(checker({ expired: true }), ENDED, true).badge).toEqual({ label: 'Hết quyền', tone: 'neutral' });
+    expect(checkerRowView(checker({ status: 'revoked', expired: true }), ENDED, true).badge.label).toBe('Đã thu hồi');
+    expect(CHECKER_ASSIGN_ENDED).toBe('Sự kiện đã kết thúc — không gán thêm người soát vé.');
+  });
+
+  it('EVENT_ACCESS_EXPIRED: màn hết quyền như Sự kiện đã kết thúc', () => {
+    expect(noAccessView(apiError(ErrorCode.EVENT_ACCESS_EXPIRED))).toEqual({
+      title: 'Bạn không còn quyền soát vé cho Sự kiện này.',
+      description: 'Sự kiện đã kết thúc.',
+    });
+  });
+
   it('Sự kiện đã kết thúc: "Thu hồi" vẫn bấm được', () => {
     expect(checkerRowView(checker(), ENDED, true)).toMatchObject({ action: 'revoke', disabledReason: null });
   });
@@ -264,6 +280,12 @@ describe('checkerName và checkerDialogView', () => {
     expect(RESTORE_ENDED_MESSAGE).toBe('Sự kiện đã kết thúc, không khôi phục được CTV. Đã tải lại.');
     expect(restoreStaleMessage(apiError(ErrorCode.EVENT_CANCELLED))).toBe(RESTORE_CANCELLED_MESSAGE);
     expect(RESTORE_CANCELLED_MESSAGE).toBe('Sự kiện đã hủy, không khôi phục được CTV. Đã tải lại.');
+    expect(restoreStaleMessage(apiError(ErrorCode.EVENT_ACCESS_WINDOW_CLOSED))).toBe(
+      'Sự kiện đã quá thời hạn cấp quyền này. Đã tải lại.',
+    );
+    expect(assignEventStaleMessage(apiError(ErrorCode.EVENT_ACCESS_WINDOW_CLOSED))).toBe(
+      'Sự kiện đã quá thời hạn cấp quyền này. Đã tải lại.',
+    );
     expect(restoreStaleMessage(apiError(ErrorCode.NOT_FOUND))).toBeNull();
     expect(restoreStaleMessage(new Error('x'))).toBeNull();
   });
@@ -277,6 +299,7 @@ describe('màn hết quyền của Màn quét', () => {
       ErrorCode.EVENT_ENDED,
       ErrorCode.CHECKIN_EVENT_CANCELLED,
       ErrorCode.FORBIDDEN_ROLE,
+      ErrorCode.EVENT_ACCESS_EXPIRED,
     ];
     expect([...NO_ACCESS_CODES].sort()).toEqual([...codes].sort());
     for (const code of codes) {

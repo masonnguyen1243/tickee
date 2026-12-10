@@ -1,7 +1,13 @@
 import { Controller, Get, Inject, Req, Res } from '@nestjs/common';
 import { DASHBOARD_EVENT_PERMISSIONS, Permission, RealtimeTopic } from '@tickee/contracts';
 import type { Request, Response } from 'express';
-import { Access, inEventScope, RequirePermission, type AccessContext } from '../../platform/access/index.js';
+import {
+  Access,
+  inEventScope,
+  RequirePermission,
+  streamValidUntil,
+  type AccessContext,
+} from '../../platform/access/index.js';
 import { RealtimeHub, streamSubscriberOf } from '../../platform/realtime/index.js';
 
 /**
@@ -28,13 +34,24 @@ export class OrganizationLiveController {
   @RequirePermission(DASHBOARD_EVENT_PERMISSIONS)
   live(@Access() ctx: AccessContext, @Req() req: Request, @Res() res: Response): void {
     const organization = ctx.organizationId;
-    this.realtime.open(req, res, (signal) => {
-      if (signal.organizationId !== organization) return false;
-      if (signal.type === RealtimeTopic.ORG_STATUS_CHANGED) return true;
-      return (
-        signal.type === RealtimeTopic.ORG_REVIEW_ITEMS_CHANGED &&
-        inEventScope(ctx, Permission.REVIEW_QUEUE_HANDLE, signal.eventId)
-      );
-    }, streamSubscriberOf(req, { userId: ctx.userId, organizationId: organization }));
+    // Story 11.4: người không phải Owner, stream đóng ở mốc hết sớm nhất của quyền dashboard họ đang có.
+    const subscriber = streamSubscriberOf(
+      req,
+      { userId: ctx.userId, organizationId: organization },
+      streamValidUntil(ctx, DASHBOARD_EVENT_PERMISSIONS),
+    );
+    this.realtime.open(
+      req,
+      res,
+      (signal) => {
+        if (signal.organizationId !== organization) return false;
+        if (signal.type === RealtimeTopic.ORG_STATUS_CHANGED) return true;
+        return (
+          signal.type === RealtimeTopic.ORG_REVIEW_ITEMS_CHANGED &&
+          inEventScope(ctx, Permission.REVIEW_QUEUE_HANDLE, signal.eventId)
+        );
+      },
+      subscriber,
+    );
   }
 }

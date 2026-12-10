@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { CHECKIN_EVENT_PERMISSIONS, eventPermissionSchema, type EventPermission } from './organizer/roles.js';
+
 // ---------------------------------------------------------------------------------------------------------------
 // Tài khoản Thành viên do BTC tạo (Epic 11, AD-19, AD-26, AD-30)
 // ---------------------------------------------------------------------------------------------------------------
@@ -32,9 +34,48 @@ export const MEMBER_ACCOUNTS_PER_ORG = 200;
 
 /**
  * Ân hạn (ngày) của quyền cấp Sự kiện ngoài Soát vé sau `accessEndsAt` (AD-14, AD-26): người không phải Owner còn xem Đơn,
- * xử lý hoàn tiền tới `accessEndsAt + MEMBER_GRACE_DAYS`. Story 11.4 áp ở guard.
+ * xử lý hoàn tiền tới `accessEndsAt + MEMBER_GRACE_DAYS` (Story 11.4).
  */
 export const MEMBER_GRACE_DAYS = 30;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Mốc của Sự kiện mà quyền người không phải Owner phụ thuộc (AD-14): giờ kết thúc thực tế và lúc hủy (nếu có). */
+export interface EventAccessWindowInput {
+  effectiveEndAt: Date;
+  cancelledAt: Date | null;
+}
+
+/** Hai mốc hết quyền của người không phải Owner ở một Sự kiện (Story 11.4). */
+export interface EventAccessWindow {
+  /** min(`effectiveEndAt`, `cancelledAt`): Soát vé (`checkin.*`) hết từ mốc này. */
+  accessEndsAt: Date;
+  /** `accessEndsAt + MEMBER_GRACE_DAYS`: mọi quyền cấp Sự kiện khác hết từ mốc này. */
+  graceEndsAt: Date;
+}
+
+/**
+ * Cửa sổ quyền của người không phải Owner ở một Sự kiện (AD-14, AD-26, Story 11.4), tính lại mỗi lần đọc: sửa giờ kết
+ * thúc dời mốc, "Kết thúc" sớm lấy lúc bấm (`effective_end_at`), hủy lấy `cancelled_at`. Owner không bao giờ hết quyền.
+ */
+export function eventAccessWindow(window: EventAccessWindowInput): EventAccessWindow {
+  const { effectiveEndAt, cancelledAt } = window;
+  const accessEndsAt = cancelledAt && cancelledAt.getTime() < effectiveEndAt.getTime() ? cancelledAt : effectiveEndAt;
+  return { accessEndsAt, graceEndsAt: new Date(accessEndsAt.getTime() + MEMBER_GRACE_DAYS * DAY_MS) };
+}
+
+/**
+ * `details` của `403 EVENT_ACCESS_EXPIRED` (route cần quyền mà người gọi từng có nhưng đã hết) và `409
+ * EVENT_ACCESS_WINDOW_CLOSED` (gán, khôi phục, sửa quyền thêm một quyền đã hết: quyền đầu tiên đã hết trong tập).
+ */
+export const EventAccessPermissionDetails = z.object({ permission: eventPermissionSchema });
+export type EventAccessPermissionDetails = z.infer<typeof EventAccessPermissionDetails>;
+
+/** Mốc hết của quyền `permission` (người không phải Owner): `checkin.*` ở `accessEndsAt`, quyền khác ở `graceEndsAt`. */
+export function permissionEndsAt(permission: EventPermission, window: EventAccessWindowInput): Date {
+  const { accessEndsAt, graceEndsAt } = eventAccessWindow(window);
+  return CHECKIN_EVENT_PERMISSIONS.includes(permission) ? accessEndsAt : graceEndsAt;
+}
 
 /** Cơ sở của đồng ý NĐ 13 (`users.consent_basis`): người dùng tự đồng ý, hoặc Owner xác nhận đã báo người dùng. */
 export const ConsentBasis = { SELF: 'self', OWNER_ATTESTED: 'owner_attested' } as const;
@@ -118,13 +159,16 @@ export const MemberAccountStatus = {
 } as const;
 export type MemberAccountStatus = (typeof MemberAccountStatus)[keyof typeof MemberAccountStatus];
 
-/** Một Sự kiện mà Tài khoản Thành viên đang có quyền (theo `effectivePermissions`). */
-export const MemberAccountEvent = z.object({ id: z.uuid(), name: z.string() });
+/**
+ * Một Sự kiện mà Tài khoản Thành viên đang được gán (dòng `active`, theo `effectivePermissions` bỏ qua thời gian).
+ * `expired`: mọi quyền của dòng đã hết theo cửa sổ của Sự kiện (Story 11.4); web không hiện Sự kiện này là "đang gán".
+ */
+export const MemberAccountEvent = z.object({ id: z.uuid(), name: z.string(), expired: z.boolean().default(false) });
 export type MemberAccountEvent = z.infer<typeof MemberAccountEvent>;
 
 /**
  * Một Tài khoản Thành viên chưa xóa của BTC. Không bao giờ có mật khẩu. `status`: `disabled` thắng `sign_in_locked`.
- * `events`: chỉ Sự kiện còn quyền. `lastSignedInAt`: ISO 8601, `null` = chưa đăng nhập.
+ * `events`: Sự kiện đang gán (kèm `expired`). `lastSignedInAt`: ISO 8601, `null` = chưa đăng nhập.
  */
 export const MemberAccountSummary = z.object({
   id: z.uuid(),

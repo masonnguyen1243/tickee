@@ -183,6 +183,14 @@ export const EventMember = z.object({
   joinedAt: DateTime,
   status: z.enum(EventMemberStatus),
   left: z.boolean(),
+  /**
+   * Story 11.4: lúc quyền cuối cùng của dòng hết theo cửa sổ của Sự kiện (bộ chỉ Soát vé: min(giờ kết thúc, lúc hủy); có
+   * quyền khác: thêm `MEMBER_GRACE_DAYS`). Web hiện "Còn quyền tới {ngày}" khi Sự kiện đã kết thúc.
+   * Mặc định `null`/`false` khi vắng (phản hồi của api cũ trong lúc deploy).
+   */
+  accessEndsAt: DateTime.nullable().default(null),
+  /** Mọi quyền của dòng đã hết theo thời gian ("Hết quyền"). */
+  expired: z.boolean().default(false),
 });
 export type EventMember = z.infer<typeof EventMember>;
 
@@ -193,8 +201,9 @@ export type EventMember = z.infer<typeof EventMember>;
  * `member_accounts` ở header `REAUTH_HEADER` (thiếu → `403 REAUTH_REQUIRED`); tập đúng bằng bộ Soát vé thì không. Kết quả:
  * chưa có dòng → `201` dòng `active` mới (audit `event_member.assigned`); dòng `revoked` → `200` khôi phục với tập mới
  * (audit `event_member.restored`); dòng `active` cùng tập → `200` trạng thái hiện tại, không ghi gì; dòng `active` tập
- * khác → `409 EVENT_MEMBER_ASSIGNED` (`details.memberId`). Tập quyền sai → `400 VALIDATION_FAILED`. Tập chỉ có Soát vé
- * khi Sự kiện đã hủy → `409 EVENT_CANCELLED`, đã kết thúc → `409 EVENT_ALREADY_ENDED`. Không nhận `Idempotency-Key`.
+ * khác → `409 EVENT_MEMBER_ASSIGNED` (`details.memberId`). Tập quyền sai → `400 VALIDATION_FAILED`. Tập có quyền đã hết
+ * theo cửa sổ của Sự kiện (Soát vé sau mốc kết thúc hay hủy; mọi quyền sau ân hạn) → `409 EVENT_ACCESS_WINDOW_CLOSED`
+ * (`details.permission`, Story 11.4). Không nhận `Idempotency-Key`.
  */
 export const AssignEventMemberRequest = z.object({ username: Username, permissions: eventPermissionsSchema });
 export type AssignEventMemberRequest = z.infer<typeof AssignEventMemberRequest>;
@@ -220,8 +229,9 @@ export type EventMemberList = z.infer<typeof EventMemberList>;
  * ngoài bộ Soát vé cần grant nhóm `member_accounts` (Story 11.3; thiếu → `403 REAUTH_REQUIRED`). Trùng tập đang có →
  * `204`, không ghi gì. Thành viên đang `revoked` → `409 EVENT_MEMBER_REVOKED`; tập quyền sai → `400 VALIDATION_FAILED`;
  * `memberId` sai dạng, lạ, của Sự kiện khác → `404 NOT_FOUND`; dòng của chính người gọi → `403 FORBIDDEN_ROLE`; Tài khoản
- * Thành viên của dòng đã xóa → `404 MEMBER_ACCOUNT_NOT_FOUND`. Mất `event.edit` thì kết nối Google Sheets người đó cấp ở
- * Sự kiện chuyển `auth_revoked` trong cùng transaction.
+ * Thành viên của dòng đã xóa → `404 MEMBER_ACCOUNT_NOT_FOUND`. Tập mới thêm một quyền đã hết theo cửa sổ của Sự kiện →
+ * `409 EVENT_ACCESS_WINDOW_CLOSED` (`details.permission`, Story 11.4; bỏ bớt quyền luôn được). Mất `event.edit` thì kết
+ * nối Google Sheets người đó cấp ở Sự kiện chuyển `auth_revoked` trong cùng transaction.
  */
 export const UpdateEventMemberRequest = z.object({ permissions: eventPermissionsSchema });
 export type UpdateEventMemberRequest = z.infer<typeof UpdateEventMemberRequest>;
@@ -232,8 +242,8 @@ export type UpdateEventMemberRequest = z.infer<typeof UpdateEventMemberRequest>;
  * - đã ở trạng thái đích → `204`, không ghi gì;
  * - dòng của chính người gọi → `403 FORBIDDEN_ROLE`; Tài khoản Thành viên của dòng đã xóa → `404 MEMBER_ACCOUNT_NOT_FOUND`;
  * - `memberId` sai dạng, lạ, của Sự kiện khác → `404 NOT_FOUND`; lời mời đã nhận hoặc không có → `404 NOT_FOUND`;
- * - "Khôi phục" một dòng chỉ có quyền Soát vé khi Sự kiện đã hủy → `409 EVENT_CANCELLED`, đã kết thúc →
- *   `409 EVENT_ALREADY_ENDED` (như route CTV); dòng có quyền khác khôi phục được ở mọi trạng thái Sự kiện;
+ * - "Khôi phục" một dòng có quyền đã hết theo cửa sổ của Sự kiện → `409 EVENT_ACCESS_WINDOW_CLOSED` (`details.permission`,
+ *   Story 11.4; như route CTV);
  * - "Thu hồi" luôn được, và chuyển kết nối Google Sheets người đó cấp ở Sự kiện sang `auth_revoked`.
  * Không nhận `Idempotency-Key`.
  */

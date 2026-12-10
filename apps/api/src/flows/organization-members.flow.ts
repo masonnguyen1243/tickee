@@ -1,6 +1,6 @@
 import type { EventMembersOfEvent, OrganizationEventMembers } from '@tickee/contracts';
 import { eventMembersOfOrganization } from '../modules/event-access/index.js';
-import { ticketEventsByIds } from '../modules/event/index.js';
+import { eventAccessWindowsOf, ticketEventsByIds } from '../modules/event/index.js';
 import type { AccessContext } from '../platform/access/index.js';
 import type { Database } from '../platform/db/index.js';
 import { toEventMembers } from './event-members.flow.js';
@@ -20,14 +20,14 @@ import { toEventMembers } from './event-members.flow.js';
  */
 export async function listOrganizationEventMembers(db: Database, ctx: AccessContext): Promise<OrganizationEventMembers> {
   const rows = await eventMembersOfOrganization(db.orm, ctx);
-  const [events, members] = await Promise.all([
-    ticketEventsByIds(
-      db.orm,
-      rows.map((row) => row.eventId),
-    ),
-    // Story 11.3: kèm hồ sơ Tài khoản Thành viên; dòng của tài khoản đã xóa bị bỏ.
-    toEventMembers(db.orm, ctx, rows),
+  const eventIds = rows.map((row) => row.eventId);
+  const [events, { windows }] = await Promise.all([
+    ticketEventsByIds(db.orm, eventIds),
+    // Story 11.4: cửa sổ quyền (cùng đồng hồ DB) cho `accessEndsAt`, `expired` của từng dòng.
+    eventAccessWindowsOf(db.orm, eventIds),
   ]);
+  // Story 11.3: kèm hồ sơ Tài khoản Thành viên; dòng của tài khoản đã xóa bị bỏ.
+  const members = await toEventMembers(db.orm, ctx, rows, (row) => windows.get(row.eventId));
   const memberOf = new Map(members.map((member) => [member.id, member]));
   // `rows` đã theo Sự kiện (mới nhất trước) rồi lúc vào: gom giữ nguyên thứ tự.
   const byEvent = new Map<string, EventMembersOfEvent>();

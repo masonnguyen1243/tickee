@@ -127,7 +127,7 @@ export async function acceptEventInvitationWithin(
     return accepted([...EVENT_PERMISSION_PRESETS.manager]);
   }
 
-  const joined = await joinByInvitation(tx, event, event.id, userId, invitation);
+  const joined = await joinByInvitation(tx, event, event, userId, invitation);
   if (joined.outcome === 'revoked') {
     throw new AppError(ErrorCode.EVENT_ACCESS_REVOKED, 'Bạn không còn quyền ở Sự kiện này.');
   }

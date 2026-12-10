@@ -57,7 +57,7 @@ describe('bảng quyền của tab và khối (Story 10.4)', () => {
   it('khối: thông tin, Google Sheets, thiết lập → Sửa; Ẩn/Kết thúc/Hủy và "Mở bán" → Vòng đời; tài khoản nhận tiền → chỉ Owner; Màn quét → Soát vé', () => {
     expect(EVENT_BLOCK_PERMISSIONS).toEqual({
       info: ['event.edit'],
-      sheets: ['event.edit'],
+      sheets: OWNER_ONLY,
       setup: ['event.edit'],
       lifecycle: ['event.lifecycle'],
       publish: ['event.lifecycle'],
@@ -78,11 +78,12 @@ describe('eventViewOf', () => {
     expect(Object.values(view.blocks).every(Boolean)).toBe(true);
   });
 
-  it('bộ manager: mọi tab trừ Thành viên; mọi khối trừ tài khoản nhận tiền', () => {
+  it('bộ manager: mọi tab trừ Thành viên; mọi khối trừ tài khoản nhận tiền và Google Sheets (chỉ Owner)', () => {
     const view = eventViewOf(MANAGER);
     expect(view.tabs).toEqual(['tong-quan', 'don', 'hang-ve', 'form-mua', 'check-in', 'cai-dat']);
     expect(view.blocks.payout).toBe(false);
-    const { payout: _payout, ...rest } = view.blocks;
+    expect(view.blocks.sheets).toBe(false);
+    const { payout: _payout, sheets: _sheets, ...rest } = view.blocks;
     expect(Object.values(rest).every(Boolean)).toBe(true);
   });
 
@@ -111,11 +112,11 @@ describe('eventViewOf', () => {
     });
   });
 
-  it('chỉ Sửa: Hạng vé là tab đầu; Cài đặt có thông tin và Sheets, không có vòng đời, không "Mở bán"', () => {
+  it('chỉ Sửa: Hạng vé là tab đầu; Cài đặt có thông tin, không Sheets (chỉ Owner), không có vòng đời, không "Mở bán"', () => {
     const view = eventViewOf(['event.edit']);
     expect(view.tabs).toEqual(['hang-ve', 'form-mua', 'cai-dat']);
     expect(view.firstTab).toBe('hang-ve');
-    expect(view.blocks).toMatchObject({ info: true, sheets: true, setup: true, lifecycle: false, publish: false, payout: false });
+    expect(view.blocks).toMatchObject({ info: true, sheets: false, setup: true, lifecycle: false, publish: false, payout: false });
   });
 
   it('chỉ Vòng đời: chỉ tab Cài đặt với nhóm vòng đời', () => {

@@ -494,6 +494,64 @@ describe('POST /v1/event-invitations/accept', () => {
     expect(await audits(memberId)).toEqual([]);
   });
 
+  describe('Story 11.4: không cấp quyền đã hết qua lời mời', () => {
+    /** Đặt giờ kết thúc thực tế của `event` (biểu thức SQL so với `now()`); giờ bắt đầu, kết thúc theo sau cho CHECK. */
+    const setEnd = (event: string, at: string) =>
+      h.db.pool.query(
+        `UPDATE events SET effective_end_at = ${at}, ends_at = ${at} - interval '6 hours',
+           starts_at = ${at} - interval '9 hours' WHERE id = $1`,
+        [event],
+      );
+
+    it('nhận lời mời Soát vé sau mốc kết thúc → 409 EVENT_ACCESS_WINDOW_CLOSED checkin.scan, không ghi dòng', async () => {
+      const event = await createEvent();
+      const invitee = await signUp(h);
+      const { invitation, token } = await invite(invitee.email, SCANNER, event);
+      await setEnd(event, `now() - interval '1 day'`);
+      const res = await accept(token, invitee.cookie);
+      expect(res.status).toBe(409);
+      expect(errorOf(res.body)).toMatchObject({
+        code: 'EVENT_ACCESS_WINDOW_CLOSED',
+        details: { permission: 'checkin.scan' },
+      });
+      expect(await memberRow(invitee.userId, event)).toEqual([]);
+      expect(await invitationRow(invitation.id)).toMatchObject({ accepted_at: null, accepted_by: null });
+    });
+
+    it('nhận lời mời Xem Đơn 31 ngày sau mốc kết thúc → 409 orders.view, không ghi dòng', async () => {
+      const event = await createEvent();
+      const invitee = await signUp(h);
+      const { token } = await invite(invitee.email, [Permission.ORDERS_VIEW], event);
+      await setEnd(event, `now() - interval '31 days'`);
+      const res = await accept(token, invitee.cookie);
+      expect(res.status).toBe(409);
+      expect(errorOf(res.body)).toMatchObject({
+        code: 'EVENT_ACCESS_WINDOW_CLOSED',
+        details: { permission: 'orders.view' },
+      });
+      expect(await memberRow(invitee.userId, event)).toEqual([]);
+    });
+
+    it('dòng đang revoked ở Sự kiện đã kết thúc → vẫn 403 EVENT_ACCESS_REVOKED, không phải 409', async () => {
+      const event = await createEvent();
+      const invitee = await signUp(h);
+      const { token } = await invite(invitee.email, SCANNER, event);
+      await addEventMember(h, {
+        eventId: event,
+        userId: invitee.userId,
+        permissions: SCANNER,
+        status: 'revoked',
+        revokedBy: owner.userId,
+        invitedVia: 'link',
+      });
+      await setEnd(event, `now() - interval '1 day'`);
+      const res = await accept(token, invitee.cookie);
+      expect(res.status).toBe(403);
+      expect(errorOf(res.body).code).toBe('EVENT_ACCESS_REVOKED');
+      expect((await memberRow(invitee.userId, event)).map((row) => row.status)).toEqual(['revoked']);
+    });
+  });
+
   it('người nhận là Owner của BTC → thành công, không ghi dòng thành viên, lời mời accepted', async () => {
     // Lời mời gửi khi người đó chưa là Owner; sau đó họ thành Owner của BTC (mô phỏng chuyển quyền bằng SQL).
     const formerOwner = await signUp(h);

@@ -1,7 +1,13 @@
 import { Controller, Get, Header, Inject, Req, Res } from '@nestjs/common';
 import { ErrorCode, Permission, RealtimeTopic, type CheckinEvent } from '@tickee/contracts';
 import type { Request, Response } from 'express';
-import { can, EventAccess, RequirePermission, type EventAccessContext } from '../../platform/access/index.js';
+import {
+  can,
+  EventAccess,
+  RequirePermission,
+  streamValidUntil,
+  type EventAccessContext,
+} from '../../platform/access/index.js';
 import { DATABASE, type Database } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
 import { RealtimeHub, streamSubscriberOf } from '../../platform/realtime/index.js';
@@ -46,7 +52,12 @@ export class CheckinEventController {
           (seesOrders && signal.type === RealtimeTopic.EVENT_ORDERS_CHANGED)) &&
         signal.eventId === eventId &&
         signal.organizationId === organizationId,
-      streamSubscriberOf(req, { userId: ctx.userId, organizationId, eventId }, ctx.isOwner ? null : ctx.accessEndsAt),
+      // Mốc hết sớm nhất của quyền bộ lọc dùng (Soát vé: `accessEndsAt`); Owner không có mốc.
+      streamSubscriberOf(
+        req,
+        { userId: ctx.userId, organizationId, eventId },
+        streamValidUntil(ctx, seesOrders ? [Permission.CHECKIN_SCAN, Permission.ORDERS_VIEW] : [Permission.CHECKIN_SCAN]),
+      ),
     );
   }
 

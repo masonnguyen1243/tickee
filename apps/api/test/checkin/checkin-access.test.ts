@@ -360,6 +360,8 @@ describe('harness không nạp CheckinModule (cổng quyền theo Sự kiện �
       organizationId: orgA,
       isOwner: false,
       eventPermissions: expect.objectContaining({ [eventA1.id]: MANAGER, [eventA2.id]: MANAGER }),
+      // Story 11.4: mốc hết quyền theo Sự kiện (Map, ra JSON là `{}`).
+      eventAccessEndsAt: {},
     });
     const outsider = await bare.http.get(`/v1/orgs/${orgA}/test-events`).set('cookie', stranger.cookie);
     expect(outsider.status).toBe(403);

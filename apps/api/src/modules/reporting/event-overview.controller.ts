@@ -1,7 +1,13 @@
 import { Controller, Get, Header, Inject, Param, Req, Res } from '@nestjs/common';
 import { Permission, RealtimeTopic, type EventOverview } from '@tickee/contracts';
 import type { Request, Response } from 'express';
-import { Access, inEventScope, RequirePermission, type AccessContext } from '../../platform/access/index.js';
+import {
+  Access,
+  inEventScope,
+  RequirePermission,
+  streamValidUntil,
+  type AccessContext,
+} from '../../platform/access/index.js';
 import { RealtimeHub, streamSubscriberOf } from '../../platform/realtime/index.js';
 import { EventOverviewService } from './event-overview.service.js';
 
@@ -54,7 +60,12 @@ export class EventOverviewController {
         ((EVENT_TOPICS.has(signal.type) && signal.eventId === event) ||
           (signal.type === RealtimeTopic.ORG_REVIEW_ITEMS_CHANGED &&
             inEventScope(ctx, Permission.REVIEW_QUEUE_HANDLE, signal.eventId))),
-      streamSubscriberOf(req, { userId: ctx.userId, organizationId: organization, eventId: event }),
+      // Story 11.4: người không phải Owner, stream đóng ở mốc hết sớm nhất của quyền bộ lọc dùng (sau ân hạn).
+      streamSubscriberOf(
+        req,
+        { userId: ctx.userId, organizationId: organization, eventId: event },
+        streamValidUntil(ctx, [Permission.ORDERS_VIEW, Permission.REVIEW_QUEUE_HANDLE]),
+      ),
     );
   }
 

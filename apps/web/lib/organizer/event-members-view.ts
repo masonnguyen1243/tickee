@@ -23,6 +23,16 @@ import {
 import type { StatusTone } from '@/components/tickee/tone';
 import { ApiError } from '@/lib/api/errors';
 
+import {
+  ACCESS_EXPIRED_LABEL,
+  ACCESS_WINDOW_CLOSED_MESSAGE,
+  ACCESS_WINDOW_CLOSED_NOTE,
+  accessUntilLabel,
+  lockedPermissionsOf,
+  PERMISSION_LOCKED_REASON,
+  type EventAccessPhase,
+} from './event-access-window';
+
 /*
  * Tab "Thành viên" của Sự kiện (Story 10.2, 11.3, mẫu `event-members`): câu chữ và hàm thuần cho form gán Tài khoản Thành
  * viên, hàng thành viên, hộp xác nhận và phân loại lỗi. Nhãn quyền lấy từ contracts. Kiểm bằng Vitest môi trường node;
@@ -49,6 +59,42 @@ export type PermissionSelection = {
 
 /** Lựa chọn mặc định của form gán: bộ "Quản lý Sự kiện", "Tùy chọn" chưa tích gì. */
 export const DEFAULT_SELECTION: PermissionSelection = { bundle: EventPermissionBundle.MANAGER, custom: [] };
+
+/**
+ * Lựa chọn mặc định theo pha của Sự kiện (Story 11.4): sau mốc kết thúc "Quản lý Sự kiện" có quyền Soát vé đã hết, nên
+ * form gán mở ở "Tùy chọn".
+ */
+export const defaultSelectionOf = (phase: EventAccessPhase): PermissionSelection =>
+  phase === 'open' ? DEFAULT_SELECTION : { bundle: EventPermissionBundle.CUSTOM, custom: [] };
+
+/** Quyền không cấp thêm được (`lockedPermissionsOf`) mà ô chọn quyền tắt, kèm lý do. */
+export type PermissionLock = {
+  locked: readonly EventPermission[];
+  /** Quyền người này đang có: không tính là "cấp thêm" (hộp "Sửa quyền"). */
+  held: readonly EventPermission[];
+  reason: string;
+};
+
+/** Tập `permissions` cấp thêm một quyền đã khóa (không có trong `held`). */
+export const addsLockedPermission = (permissions: readonly EventPermission[], lock: PermissionLock | null): boolean =>
+  lock !== null && permissions.some((p) => lock.locked.includes(p) && !lock.held.includes(p));
+
+/** Quyền của một bộ dựng sẵn (`custom` không có tập riêng). */
+export const bundlePermissions = (bundle: EventPermissionBundle): readonly EventPermission[] =>
+  bundle === EventPermissionBundle.CUSTOM ? [] : EVENT_PERMISSION_PRESETS[bundle];
+
+/** Khóa của ô chọn quyền theo pha (`null` khi chưa kết thúc); `held`: quyền đang có (hộp "Sửa quyền"). */
+export const permissionLockOf = (
+  phase: EventAccessPhase,
+  held: readonly EventPermission[] = [],
+): PermissionLock | null =>
+  phase === 'open'
+    ? null
+    : {
+        locked: lockedPermissionsOf(phase),
+        held,
+        reason: phase === 'closed' ? ACCESS_WINDOW_CLOSED_NOTE : PERMISSION_LOCKED_REASON,
+      };
 
 /** Các mục (`key`) mà tập quyền có đủ. */
 export const optionKeysOf = (permissions: readonly EventPermission[]): string[] =>
@@ -117,11 +163,11 @@ export const INVITED_VIA_LABEL: Readonly<Record<EventMemberInvitedVia, string>> 
   [EventMemberInvitedVia.ASSIGNED]: 'Được gán',
 };
 
-export const RESTORE_DISABLED_ENDED = 'Sự kiện đã kết thúc';
-export const RESTORE_DISABLED_CANCELLED = 'Sự kiện đã hủy';
+/** Badge neutral của dòng đã hết mọi quyền (Story 11.4). */
+export const EVENT_MEMBER_EXPIRED_BADGE: Badge = { label: ACCESS_EXPIRED_LABEL, tone: 'neutral' };
 
-/** Trạng thái của Sự kiện đang hiện mà "Khôi phục" một dòng chỉ có quyền Soát vé phải xét. */
-export type MemberEventState = { cancelled: boolean; ended: boolean };
+/** Trạng thái của Sự kiện đang hiện: pha cửa sổ quyền (Story 11.4). */
+export type MemberEventState = { phase: EventAccessPhase };
 
 /**
  * Tên gọi thành viên trong hộp xác nhận và toast: tên hiển thị của Tài khoản Thành viên, rồi tên, email, số điện thoại
@@ -140,8 +186,10 @@ export type MemberRowView = {
   permissions: string[];
   /** "Gán lúc HH:mm dd/MM/yyyy" hoặc "Lời mời email · Nhận lúc …". */
   joined: string;
-  /** Trạng thái: không badge (đang có quyền), "Đã thu hồi", "Đã rời", "Tài khoản đã khóa". */
+  /** Trạng thái: không badge (đang có quyền), "Đã thu hồi", "Đã rời", "Hết quyền", "Tài khoản đã khóa". */
   badge: Badge | null;
+  /** "Còn quyền tới {ngày}" khi Sự kiện đã kết thúc và dòng còn quyền; `null` còn lại. */
+  accessUntil: string | null;
   /** "Sửa quyền" chỉ có với thành viên `active`. */
   canEdit: boolean;
   action: EventMemberAction;
@@ -153,14 +201,16 @@ export type MemberRowView = {
 export function memberRowView(member: EventMember, event: MemberEventState): MemberRowView {
   const active = member.status === EventMemberStatus.ACTIVE;
   const action = active ? EventMemberAction.REVOKE : EventMemberAction.RESTORE;
-  let disabledReason: string | null = null;
-  if (!active && scannerOnly(member.permissions)) {
-    if (event.cancelled) disabledReason = RESTORE_DISABLED_CANCELLED;
-    else if (event.ended) disabledReason = RESTORE_DISABLED_ENDED;
-  }
+  // Khôi phục không mở lại quyền đã hết (Story 11.4): dòng có quyền đã khóa ở pha này thì tắt nút.
+  // Luật của api: quyền Soát vé hết ở mốc kết thúc, mọi quyền hết sau ân hạn.
+  const expired =
+    event.phase === 'closed' ||
+    (event.phase === 'ended' && member.permissions.some((p) => CHECKIN_EVENT_PERMISSIONS.includes(p)));
+  const disabledReason = !active && expired ? ACCESS_WINDOW_CLOSED_MESSAGE : null;
   const at = formatVnDateTime(member.joinedAt);
   let badge: Badge | null = null;
   if (!active) badge = member.left ? EVENT_MEMBER_LEFT_BADGE : EVENT_MEMBER_REVOKED_BADGE;
+  else if (member.expired) badge = EVENT_MEMBER_EXPIRED_BADGE;
   else if (member.accountStatus === EventMemberAccountStatus.DISABLED) badge = ACCOUNT_DISABLED_BADGE;
   const legacyLabel = member.name ?? member.email ?? member.phone ?? DELETED_ACCOUNT;
   return {
@@ -173,6 +223,7 @@ export function memberRowView(member: EventMember, event: MemberEventState): Mem
         ? `Gán lúc ${at}`
         : `${INVITED_VIA_LABEL[member.invitedVia]} · Nhận lúc ${at}`,
     badge,
+    accessUntil: active && !member.expired && event.phase !== 'open' ? accessUntilLabel(member.accessEndsAt) : null,
     canEdit: active,
     action,
     actionLabel: active ? 'Thu hồi' : 'Khôi phục',
@@ -304,8 +355,8 @@ const isCode = (error: unknown, ...codes: ErrorCode[]): error is ApiError =>
 
 export const MEMBER_GONE_MESSAGE = 'Thành viên này không còn trong Sự kiện. Đã tải lại danh sách.';
 export const MEMBER_REVOKED_MESSAGE = 'Thành viên này đã bị thu hồi. Khôi phục trước khi sửa quyền. Đã tải lại danh sách.';
-export const RESTORE_ENDED_MESSAGE = 'Sự kiện đã kết thúc, không khôi phục được quyền Soát vé. Đã tải lại.';
-export const RESTORE_CANCELLED_MESSAGE = 'Sự kiện đã hủy, không khôi phục được quyền Soát vé. Đã tải lại.';
+/** Toast của `409 EVENT_ACCESS_WINDOW_CLOSED` ở khôi phục / sửa quyền (nơi gọi tải lại). */
+export const WINDOW_CLOSED_STALE_MESSAGE = `${ACCESS_WINDOW_CLOSED_MESSAGE} Đã tải lại.`;
 
 /** `404` của thao tác trên thành viên: dòng, Sự kiện hay Tài khoản Thành viên của dòng không còn ở server. */
 export const isGone = (error: unknown): boolean =>
@@ -318,14 +369,12 @@ export const isGone = (error: unknown): boolean =>
 export function memberStaleMessage(error: unknown): string | null {
   if (isGone(error)) return MEMBER_GONE_MESSAGE;
   if (isCode(error, ErrorCode.EVENT_MEMBER_REVOKED)) return MEMBER_REVOKED_MESSAGE;
-  if (isCode(error, ErrorCode.EVENT_CANCELLED)) return RESTORE_CANCELLED_MESSAGE;
-  if (isCode(error, ErrorCode.EVENT_ALREADY_ENDED)) return RESTORE_ENDED_MESSAGE;
+  if (isCode(error, ErrorCode.EVENT_ACCESS_WINDOW_CLOSED)) return WINDOW_CLOSED_STALE_MESSAGE;
   return null;
 }
 
-/** Lỗi của "Khôi phục" làm dữ liệu Sự kiện trên trang cũ (cần tải lại cả Sự kiện). */
-export const isEventStale = (error: unknown): boolean =>
-  isCode(error, ErrorCode.EVENT_CANCELLED, ErrorCode.EVENT_ALREADY_ENDED);
+/** Lỗi của "Khôi phục" / "Sửa quyền" làm dữ liệu Sự kiện trên trang cũ (cần tải lại cả Sự kiện: mốc kết thúc đã đổi). */
+export const isEventStale = (error: unknown): boolean => isCode(error, ErrorCode.EVENT_ACCESS_WINDOW_CLOSED);
 
 /**
  * Ô sai của một lỗi `400 VALIDATION_FAILED` ở gán hay sửa quyền, đọc từ `details.issues[].path` của api (`username`,
@@ -360,7 +409,8 @@ export const ASSIGN_FAILED_TITLE = 'Chưa gán được';
 
 /**
  * Lỗi api của lệnh gán (ngoài `REAUTH_REQUIRED` và `409 EVENT_MEMBER_ASSIGNED` nơi gọi xử lý riêng): tài khoản không
- * còn hay tên sai → tại ô chọn; tập quyền sai → tại nhóm quyền; Sự kiện đã hủy/kết thúc → banner cảnh báo; còn lại banner lỗi.
+ * còn hay tên sai → tại ô chọn; tập quyền sai → tại nhóm quyền; `409 EVENT_ACCESS_WINDOW_CLOSED` (Story 11.4) → banner cảnh
+ * báo "Sự kiện đã quá thời hạn cấp quyền này."; còn lại banner lỗi.
  */
 export function assignFailure(error: unknown): AssignFailure {
   const field = validationFieldOf(error);
@@ -368,8 +418,8 @@ export function assignFailure(error: unknown): AssignFailure {
   if (field === 'username' || isCode(error, ErrorCode.MEMBER_ACCOUNT_NOT_FOUND)) {
     return { at: 'account', message: ASSIGN_ACCOUNT_GONE };
   }
-  if (isCode(error, ErrorCode.EVENT_CANCELLED, ErrorCode.EVENT_ALREADY_ENDED)) {
-    return { at: 'banner', tone: 'warning', title: ASSIGN_FAILED_TITLE, message: error.message };
+  if (isCode(error, ErrorCode.EVENT_ACCESS_WINDOW_CLOSED)) {
+    return { at: 'banner', tone: 'warning', title: ASSIGN_FAILED_TITLE, message: ACCESS_WINDOW_CLOSED_MESSAGE };
   }
   return {
     at: 'banner',

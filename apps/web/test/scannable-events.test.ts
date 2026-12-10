@@ -87,6 +87,8 @@ describe('scannableAssignedEvents (Story 10.4)', () => {
       startsAt: iso(NOW),
       organizationId: ORG,
       organizationName: 'CLB',
+      accessEndsAt: null,
+      graceEndsAt: null,
       permissions,
       ...overrides,
     };

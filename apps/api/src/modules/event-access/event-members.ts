@@ -2,18 +2,30 @@ import {
   CheckerAction,
   ErrorCode,
   EVENT_PERMISSION_PRESETS,
+  eventAccessWindow,
   normalizeEventPermissions,
+  permissionEndsAt,
   type EventPermission,
 } from '@tickee/contracts';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
-import { orgScope, type AccessContext, type EventMemberStatus } from '../../platform/access/index.js';
+import {
+  orgScope,
+  type AccessContext,
+  type EventMemberStatus,
+  type OrganizationEventAccess,
+} from '../../platform/access/index.js';
 import { audit, type AuditAction } from '../../platform/audit/index.js';
 import type { DbExecutor, Tx } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
 import { realtime } from '../../platform/realtime/index.js';
-import { eventCancelled, lockEventForCheckerInvite, type LockedCheckinEventRef } from '../event/index.js';
+import {
+  eventAccessWindowsOf,
+  lockEventForCheckerInvite,
+  type EventAccessWindowRef,
+  type LockedCheckinEventRef,
+} from '../event/index.js';
 import { memberAccountStatesOf, userContacts } from '../identity/index.js';
-import { effectivePermissions } from './effective-permissions.js';
+import { effectivePermissions, type EffectiveAccess } from './effective-permissions.js';
 import { inviteActiveSql, type InviteEventState } from './invite-rule.js';
 import { hashCheckerInviteToken } from './invite-token.js';
 import { checkerInvites, eventMembers } from './schema.js';
@@ -127,69 +139,115 @@ export async function memberStatusOf(
 ): Promise<EventMemberState | null> {
   const row = await memberRowOf(db, scope, eventId, userId, options);
   if (!row) return null;
-  const accounts = await memberAccountStatesOf(db, [userId]);
-  const access = effectivePermissions(
-    { organizationId: scope.organizationId, ...row },
-    null,
-    accounts.get(userId),
-    new Date(),
-  );
+  const [accounts, { now, windows }] = await Promise.all([
+    memberAccountStatesOf(db, [userId]),
+    eventAccessWindowsOf(db, [eventId]),
+  ]);
+  const window = windows.get(eventId.toLowerCase());
+  if (!window) return null;
+  const access = effectivePermissions({ organizationId: scope.organizationId, ...row }, window, accounts.get(userId), now);
   return access.status ? { status: access.status, permissions: [...access.permissions] } : null;
 }
 
 /**
- * Tập quyền còn hiệu lực (`effectivePermissions`) của `userId` ở từng Sự kiện của BTC `scope` (cổng quyền, nhánh chỉ có
- * `:orgId`): Sự kiện không còn quyền nào không có trong map.
+ * Quyền (`effectivePermissions`, cửa sổ thật của từng Sự kiện, Story 11.4) của `userId` ở từng Sự kiện của BTC `scope`
+ * (cổng quyền, nhánh chỉ có `:orgId`): quyền còn hạn (Sự kiện không còn quyền nào không có), quyền đã hết, và
+ * `accessEndsAt` của các Sự kiện còn quyền.
  */
 export async function activePermissionsInOrganization(
   db: DbExecutor,
   scope: Scope,
   userId: string,
-): Promise<Map<string, EventPermission[]>> {
+): Promise<OrganizationEventAccess> {
   const rows = await db
-    .select({ eventId: em.eventId, organizationId: em.organizationId, status: em.status, permissions: em.permissions })
+    .select({
+      eventId: em.eventId,
+      userId: em.userId,
+      organizationId: em.organizationId,
+      status: em.status,
+      permissions: em.permissions,
+    })
     .from(em)
     .where(and(orgScope(scope)(em), eq(em.userId, userId)));
-  if (rows.length === 0) return new Map();
-  const account = (await memberAccountStatesOf(db, [userId])).get(userId);
-  const now = new Date();
-  const result = new Map<string, EventPermission[]>();
-  for (const row of rows) {
-    const { permissions } = effectivePermissions({ ...row, permissions: permissionsOf(row) }, null, account, now);
-    if (permissions.length > 0) result.set(row.eventId, [...permissions]);
+  const permissions = new Map<string, EventPermission[]>();
+  const expired = new Map<string, EventPermission[]>();
+  const accessEndsAt = new Map<string, Date>();
+  const cancelled = new Set<string>();
+  for (const row of await withEffectivePermissions(db, rows, { keepExpired: true })) {
+    if (row.effective.length > 0) {
+      permissions.set(row.eventId, row.effective);
+      accessEndsAt.set(row.eventId, row.accessEndsAt);
+    }
+    if (row.expired.length > 0) expired.set(row.eventId, row.expired);
+    if (row.expired.length > 0 && row.cancelled) cancelled.add(row.eventId);
   }
-  return result;
+  return { permissions, expired, accessEndsAt, cancelled };
 }
 
+/** Dòng thô kèm kết quả `effectivePermissions` theo cửa sổ của Sự kiện của dòng. */
+type WithEffective<T> = T & {
+  /** Quyền còn hạn. */
+  effective: EventPermission[];
+  /** Quyền của dòng `active` đã hết theo thời gian. */
+  expired: EventPermission[];
+  /** Mốc hết Soát vé (min(giờ kết thúc thực tế, lúc hủy)) và mốc hết quyền khác của Sự kiện của dòng. */
+  accessEndsAt: Date;
+  graceEndsAt: Date;
+  /** Sự kiện của dòng đã hủy. */
+  cancelled: boolean;
+};
+
 /**
- * Lọc các dòng thô `rows` theo `effectivePermissions`: giữ dòng còn ít nhất một quyền (và có `permission` khi truyền), kèm
- * tập quyền còn hiệu lực. Một lần đọc trạng thái tài khoản cho cả danh sách.
+ * Lọc các dòng thô `rows` theo `effectivePermissions` với cửa sổ thật của Sự kiện của từng dòng và đồng hồ DB (Story
+ * 11.4): giữ dòng còn ít nhất một quyền còn hạn, kèm quyền còn hạn, quyền đã hết và hai
+ * mốc. `keepExpired`: giữ cả dòng `active` đã hết mọi quyền (cổng quyền cần biết quyền đã hết). Một lần đọc trạng thái tài
+ * khoản và một lần đọc cửa sổ cho cả danh sách. Sự kiện không còn (hay khác BTC của dòng) → bỏ dòng.
  */
 async function withEffectivePermissions<
-  T extends { userId: string; organizationId: string; status: EventMemberStatus; permissions: string[] },
->(db: DbExecutor, rows: readonly T[], permission?: EventPermission): Promise<(T & { effective: EventPermission[] })[]> {
+  T extends { eventId: string; userId: string; organizationId: string; status: EventMemberStatus; permissions: string[] },
+>(
+  db: DbExecutor,
+  rows: readonly T[],
+  options: { keepExpired?: boolean } = {},
+): Promise<WithEffective<T>[]> {
   if (rows.length === 0) return [];
-  const accounts = await memberAccountStatesOf(
-    db,
-    rows.map((row) => row.userId),
-  );
-  const now = new Date();
+  const [accounts, { now, windows }] = await Promise.all([
+    memberAccountStatesOf(
+      db,
+      rows.map((row) => row.userId),
+    ),
+    eventAccessWindowsOf(
+      db,
+      rows.map((row) => row.eventId),
+    ),
+  ]);
   return rows.flatMap((row) => {
-    const { permissions } = effectivePermissions(
+    const window = windows.get(row.eventId);
+    if (!window || window.organizationId !== row.organizationId) return [];
+    const access: EffectiveAccess = effectivePermissions(
       { organizationId: row.organizationId, status: row.status, permissions: permissionsOf(row) },
-      null,
+      window,
       accounts.get(row.userId),
       now,
     );
-    if (permissions.length === 0 || (permission && !permissions.includes(permission))) return [];
-    return [{ ...row, effective: [...permissions] }];
+    const kept = access.permissions.length > 0 || (options.keepExpired && access.expired.length > 0);
+    if (!kept) return [];
+    return [
+      {
+        ...row,
+        effective: [...access.permissions],
+        expired: [...access.expired],
+        ...eventAccessWindow(window),
+        cancelled: window.status === 'cancelled',
+      },
+    ];
   });
 }
 
 /**
  * Read model tên hiển thị (nhật ký thao tác của `reporting`, người cấp Google Sheets của `integration`): tên của các tài
- * khoản trong `userIds` còn quyền (`effectivePermissions`) ở ít nhất một Sự kiện của BTC `scope`, chỉ tên (không email).
- * Tài khoản không có tên → chuỗi rỗng; id không còn quyền ở đâu (kể cả đã bị thu hồi) không có trong kết quả — bên gọi
+ * khoản trong `userIds` còn dòng `active` ở ít nhất một Sự kiện của BTC `scope` (kể cả dòng đã hết quyền theo thời gian,
+ * Story 11.4), chỉ tên (không email). Tài khoản không có tên → chuỗi rỗng; id bị thu hồi khắp nơi không có — bên gọi
  * hiện tên chung. Bổ sung cho `organizer.memberNamesOf` (chỉ Owner). Danh sách rỗng → không chạm DB.
  */
 export async function eventMemberNamesOf(
@@ -200,44 +258,36 @@ export async function eventMemberNamesOf(
   const ids = [...new Set(userIds)];
   if (ids.length === 0) return new Map();
   const rows = await db
-    .select({ userId: em.userId, organizationId: em.organizationId, status: em.status, permissions: em.permissions })
+    .select({
+      eventId: em.eventId,
+      userId: em.userId,
+      organizationId: em.organizationId,
+      status: em.status,
+      permissions: em.permissions,
+    })
     .from(em)
     .where(and(orgScope(scope)(em), inArray(em.userId, ids)));
-  const holders = [...new Set((await withEffectivePermissions(db, rows)).map((row) => row.userId))];
+  // Tên là lịch sử (người đã thao tác), không phải quyền: giữ cả người đã hết quyền theo thời gian (Story 11.4).
+  const kept = await withEffectivePermissions(db, rows, { keepExpired: true });
+  const holders = [...new Set(kept.map((row) => row.userId))];
   const contacts = await userContacts(db, holders);
   return new Map(holders.map((userId) => [userId, contacts.get(userId)?.name ?? '']));
-}
-
-/**
- * Read model người nhận thông báo của một Sự kiện (Story 10.5, AD-26): `userId` của mọi Thành viên Sự kiện còn quyền
- * `permission` (`effectivePermissions`) ở đúng Sự kiện `eventId` (BTC `scope`), theo lúc vào tăng dần (rồi id). Đọc lúc
- * gọi: người vừa bị thu hồi, vừa rời, vừa mất quyền đó, bị khóa hay không phải Tài khoản Thành viên không có trong kết
- * quả. Owner không có dòng ở đây; bên gọi tự thêm Owner (`organizer.ownerUserIdsOf`).
- */
-export async function activeMemberUserIdsWithPermission(
-  db: DbExecutor,
-  scope: Scope,
-  eventId: string,
-  permission: EventPermission,
-): Promise<string[]> {
-  const rows = await db
-    .select({ userId: em.userId, organizationId: em.organizationId, status: em.status, permissions: em.permissions })
-    .from(em)
-    .where(and(orgScope(scope)(em), eq(em.eventId, eventId)))
-    .orderBy(asc(em.createdAt), asc(em.id));
-  return (await withEffectivePermissions(db, rows, permission)).map((row) => row.userId);
 }
 
 /** Một Sự kiện mà một người còn quyền (cho `GET /v1/me/memberships`; tên đọc ở `flows`). */
 export interface ActiveMembershipRow {
   eventId: string;
   organizationId: string;
+  /** Quyền còn hạn (Story 11.4). */
   permissions: EventPermission[];
+  /** Mốc hết Soát vé và mốc hết quyền khác (Story 11.4). */
+  accessEndsAt: Date;
+  graceEndsAt: Date;
 }
 
 /**
- * Mọi Sự kiện trên mọi BTC mà `userId` còn quyền (`effectivePermissions`), theo lúc vào tăng dần (rồi id). Dòng `revoked`
- * và dòng của người không phải Tài khoản Thành viên không có.
+ * Mọi Sự kiện trên mọi BTC mà `userId` còn ít nhất một quyền còn hạn (`effectivePermissions`, Story 11.4), theo lúc vào
+ * tăng dần (rồi id). Dòng `revoked`, Sự kiện đã hết mọi quyền và dòng của người không phải Tài khoản Thành viên không có.
  */
 export async function activeMembershipsOfUser(db: DbExecutor, userId: string): Promise<ActiveMembershipRow[]> {
   const rows = await db
@@ -255,6 +305,8 @@ export async function activeMembershipsOfUser(db: DbExecutor, userId: string): P
     eventId: row.eventId,
     organizationId: row.organizationId,
     permissions: row.effective,
+    accessEndsAt: row.accessEndsAt,
+    graceEndsAt: row.graceEndsAt,
   }));
 }
 
@@ -340,16 +392,63 @@ const ACTION_RULES = {
   [CheckerAction.RESTORE]: { status: 'active', audit: 'event_member.restored' },
 } as const satisfies Record<CheckerAction, { status: EventMemberStatus; audit: AuditAction }>;
 
+/** Phần Sự kiện mà luật "không mở lại quyền đã hết" cần (đọc cùng lúc khóa Sự kiện, đồng hồ DB). */
+export type AccessWindowEvent = Pick<LockedCheckinEventRef, 'status' | 'ended' | 'effectiveEndAt' | 'cancelledAt' | 'now'>;
+
+const isCheckinPermission = (permission: EventPermission): boolean => SCANNER_PERMISSIONS.includes(permission);
+
 /**
- * Luật khôi phục một dòng chỉ có quyền Soát vé (quyền Soát vé hết khi Sự kiện kết thúc hoặc bị hủy, AD-14): Sự kiện đã
- * hủy → `409 EVENT_CANCELLED` (xét trước); đã kết thúc → `409 EVENT_ALREADY_ENDED`. Dùng chung cho route CTV và "Khôi
- * phục" ở tab Thành viên.
+ * Quyền đầu tiên (theo thứ tự khai báo) trong `permissions` đã hết theo cửa sổ của Sự kiện `event` (Story 11.4, AD-14),
+ * so với đồng hồ DB lúc khóa Sự kiện: `checkin.*` hết khi Sự kiện đã hủy hay đã kết thúc (cùng luật `ended` của cổng
+ * check-in, kể cả "Kết thúc" sớm) hoặc đã tới `accessEndsAt`; quyền khác hết từ `accessEndsAt + MEMBER_GRACE_DAYS`.
+ * Không quyền nào hết → `null`.
  */
-function assertScannerRestorable(event: LockedCheckinEventRef): void {
-  if (event.status === 'cancelled') throw eventCancelled();
-  if (event.ended) {
-    throw new AppError(ErrorCode.EVENT_ALREADY_ENDED, 'Sự kiện đã kết thúc, không khôi phục được CTV.');
+export function firstExpiredPermission(
+  event: AccessWindowEvent,
+  permissions: readonly EventPermission[],
+): EventPermission | null {
+  const now = event.now.getTime();
+  for (const permission of normalizeEventPermissions(permissions)) {
+    const end = permissionEndsAt(permission, event).getTime();
+    const checkinClosed = isCheckinPermission(permission) && (event.status === 'cancelled' || event.ended);
+    if (checkinClosed || now >= end) return permission;
   }
+  return null;
+}
+
+/**
+ * Mốc của một dòng cho danh sách (Story 11.4): `accessEndsAt` là lúc quyền cuối cùng của tập `permissions` hết theo cửa
+ * sổ của Sự kiện (bộ chỉ Soát vé: min(giờ kết thúc, lúc hủy); có quyền khác: thêm `MEMBER_GRACE_DAYS`); `expired`: mọi
+ * quyền của tập đã hết (cùng luật `firstExpiredPermission`).
+ */
+export function memberAccessWindowOf(
+  event: AccessWindowEvent,
+  permissions: readonly EventPermission[],
+): { accessEndsAt: Date; expired: boolean } {
+  let accessEndsAt = eventAccessWindow(event).accessEndsAt;
+  let expired = true;
+  for (const permission of permissions) {
+    const end = permissionEndsAt(permission, event);
+    if (end.getTime() > accessEndsAt.getTime()) accessEndsAt = end;
+    if (expired && firstExpiredPermission(event, [permission]) === null) expired = false;
+  }
+  return { accessEndsAt, expired };
+}
+
+/** Gán, khôi phục hay sửa quyền thêm một quyền đã hết hạn ở Sự kiện (Story 11.4). */
+export const eventAccessWindowClosed = (permission: EventPermission) =>
+  new AppError(ErrorCode.EVENT_ACCESS_WINDOW_CLOSED, 'Sự kiện đã quá thời hạn cấp quyền này.', {
+    details: { permission },
+  });
+
+/**
+ * Luật "không mở lại quyền đã hết" (Story 11.4, AD-26): tập `permissions` mà lệnh sắp cấp (gán, khôi phục, phần thêm
+ * của sửa quyền) có quyền đã hết theo cửa sổ của Sự kiện → `409 EVENT_ACCESS_WINDOW_CLOSED` kèm `details.permission`
+ * (quyền đầu tiên đã hết). Thu hồi không qua đây. Thay `EVENT_CANCELLED`/`EVENT_ALREADY_ENDED` của Story 5.6, 11.3.
+ */
+export function assertAccessWindowOpen(event: AccessWindowEvent, permissions: readonly EventPermission[]): void {
+  const expired = firstExpiredPermission(event, permissions);
+  if (expired) throw eventAccessWindowClosed(expired);
 }
 
 /** Dòng do chính người đó tự "Rời Sự kiện": chỉ Owner khôi phục được (câu của hộp thoại rời, Story 10.5-b). */
@@ -380,8 +479,8 @@ export interface ScannerStatusChange {
 /**
  * "Thu hồi" (`revoke`) hoặc "Khôi phục" (`restore`) người Soát vé `checkerId` của Sự kiện `event`, trong `tx` của
  * `flows.setCheckerStatus` (đã kiểm lại người thực hiện, khóa `users` của chủ dòng rồi khóa Sự kiện `FOR UPDATE`):
- * 1. khôi phục khi Sự kiện đã hủy → `409 EVENT_CANCELLED` (Story 7.1, xét trước mọi kiểm khác), khi Sự kiện đã kết thúc
- *    → `409 EVENT_ALREADY_ENDED`; thu hồi không bị chặn theo thời gian hay trạng thái Sự kiện;
+ * 1. khôi phục khi quyền Soát vé đã hết (Sự kiện đã hủy hay đã kết thúc) → `409 EVENT_ACCESS_WINDOW_CLOSED` (Story 11.4,
+ *    xét trước mọi kiểm khác); thu hồi không bị chặn theo thời gian hay trạng thái Sự kiện;
  * 2. khóa dòng `FOR UPDATE`: `checkerId` sai dạng, lạ, của Sự kiện khác → `404 NOT_FOUND`; dòng của chính người gọi →
  *    `403 FORBIDDEN_ROLE`; tập quyền khác đúng bộ Soát vé → `409 EVENT_MEMBER_NOT_SCANNER` (Story 11.3, kể cả Owner);
  * 3. khôi phục dòng do chính người đó tự "Rời Sự kiện" mà người gọi không phải Owner (`actorIsOwner`, đã kiểm lại trong
@@ -400,7 +499,8 @@ export async function setScannerStatus(
   actorIsOwner: boolean,
 ): Promise<ScannerStatusChange> {
   const rule = ACTION_RULES[action];
-  if (action === CheckerAction.RESTORE) assertScannerRestorable(event);
+  // Dòng ở route CTV luôn đúng bộ Soát vé (kiểm dưới): xét cửa sổ trước mọi kiểm khác, như luật cũ.
+  if (action === CheckerAction.RESTORE) assertAccessWindowOpen(event, SCANNER_PERMISSIONS);
   if (!UUID.test(checkerId)) throw checkerNotFound();
   const [row] = await tx
     .select({ id: em.id, status: em.status, userId: em.userId, revokedBy: em.revokedBy, permissions: em.permissions })
@@ -489,16 +589,30 @@ export interface JoinByInvitationResult {
  * Nhận lời mời email: ghi `userId` làm thành viên `active` của Sự kiện `eventId` (BTC `scope`) với tập `permissions`,
  * `invited_via = 'email'`, `invited_by = invitedBy`, trong `tx` của bên gọi (đã khóa Sự kiện `FOR SHARE`).
  * `INSERT … ON CONFLICT DO NOTHING` trên unique `(event_id, user_id)`; đã có dòng thì khóa dòng đó (`FOR UPDATE`): dòng
- * `revoked` không được kích hoạt lại; dòng `active` nhận hợp của hai tập quyền (AD-30). Bên gọi ghi audit theo `outcome`.
+ * `revoked` không được kích hoạt lại; dòng `active` nhận hợp của hai tập quyền (AD-30). Lời mời chèn mới hay gộp thêm một
+ * quyền đã hết theo cửa sổ của Sự kiện → `409 EVENT_ACCESS_WINDOW_CLOSED` (Story 11.4). Bên gọi ghi audit theo `outcome`.
  */
 export async function joinByInvitation(
   tx: Tx,
   scope: Scope,
-  eventId: string,
+  event: AccessWindowEvent & { id: string },
   userId: string,
   invitation: { permissions: readonly EventPermission[]; invitedBy: string },
 ): Promise<JoinByInvitationResult> {
+  const eventId = event.id;
   const invited = normalizeEventPermissions(invitation.permissions);
+  // Story 11.4: không cấp quyền đã hết qua lời mời (chèn mới hay gộp thêm), xét trước mọi ghi.
+  const [had] = await tx
+    .select({ status: em.status, permissions: em.permissions })
+    .from(em)
+    .where(and(orgScope(scope)(em), eq(em.eventId, eventId), eq(em.userId, userId)));
+  if (had?.status !== 'revoked') {
+    const held = had ? permissionsOf(had) : [];
+    assertAccessWindowOpen(
+      event,
+      invited.filter((permission) => !held.includes(permission)),
+    );
+  }
   const [inserted] = await tx
     .insert(em)
     .values({
@@ -657,8 +771,8 @@ export interface AssignMemberResult {
  * - `onlyIfAbsent` (người có `checkers.manage`) và đã có dòng bất kỳ → `409 EVENT_MEMBER_ASSIGNED` (không `memberId`);
  * - dòng `revoked` → về `active` với tập mới (giữ người gán đầu); audit `event_member.restored`;
  * - dòng `active` cùng tập → `unchanged`, không ghi gì; tập khác → `409 EVENT_MEMBER_ASSIGNED` (`details.memberId`).
- * Tập chỉ có Soát vé theo luật khôi phục của route CTV (`assertScannerRestorable`: đã hủy, đã kết thúc → `409`), xét khi có
- * ghi. Bên gọi phát `access_changed` khi có ghi.
+ * Tập có quyền đã hết theo cửa sổ của Sự kiện → `409 EVENT_ACCESS_WINDOW_CLOSED` (`assertAccessWindowOpen`, Story 11.4),
+ * xét khi có ghi. Bên gọi phát `access_changed` khi có ghi.
  */
 export async function assignMember(
   tx: Tx,
@@ -680,7 +794,7 @@ export async function assignMember(
       if (same) return { outcome: 'unchanged', member: current };
       throw eventMemberAssigned(current.id);
     }
-    if (isScannerSet(target)) assertScannerRestorable(event);
+    assertAccessWindowOpen(event, target);
     const changedFields = ['status'];
     if (normalizeEventPermissions(current.permissions).join() !== target.join()) changedFields.push('permissions');
     await tx
@@ -699,7 +813,7 @@ export async function assignMember(
       member: { ...current, status: 'active', permissions: target, revokedBy: null },
     };
   }
-  if (isScannerSet(target)) assertScannerRestorable(event);
+  assertAccessWindowOpen(event, target);
   const [inserted] = await tx
     .insert(em)
     .values({
@@ -735,8 +849,9 @@ export interface PermissionChange {
 
 /**
  * "Sửa quyền": thay cả tập quyền của thành viên `memberId` bằng `permissions` (đã qua `eventPermissionsSchema`), trong
- * `tx` của bên gọi (đã khóa Sự kiện `FOR UPDATE`). Dòng `revoked` → `409 EVENT_MEMBER_REVOKED`; không có dòng →
- * `404 NOT_FOUND`. Tập quyền trùng tập đang có → không ghi gì, không audit. Đổi thì audit
+ * `tx` của bên gọi (đã khóa Sự kiện `event` `FOR UPDATE`). Dòng `revoked` → `409 EVENT_MEMBER_REVOKED`; không có dòng →
+ * `404 NOT_FOUND`. Tập quyền trùng tập đang có → không ghi gì, không audit. Phần thêm có quyền đã hết theo cửa sổ của Sự
+ * kiện → `409 EVENT_ACCESS_WINDOW_CLOSED` (Story 11.4). Đổi thì audit
  * `event_member.permissions_changed` (`changedFields: ['permissions']`). Có hiệu lực ở request kế tiếp của người đó
  * (quyền đọc lại mỗi request). Bên gọi xử lý hệ quả mất `event.edit` (kết nối Google Sheets). `beforeWrite` chạy ngay
  * trước khi ghi (chỉ khi tập đổi).
@@ -744,17 +859,22 @@ export interface PermissionChange {
 export async function setEventMemberPermissions(
   tx: Tx,
   ctx: Pick<AccessContext, 'organizationId' | 'userId'>,
-  eventId: string,
+  event: LockedCheckinEventRef,
   memberId: string,
   permissions: readonly EventPermission[],
   beforeWrite?: () => Promise<void>,
 ): Promise<PermissionChange> {
-  const member = await lockEventMember(tx, ctx, eventId, memberId);
+  const member = await lockEventMember(tx, ctx, event.id, memberId);
   if (member.status === 'revoked') throw eventMemberRevoked();
   const before = normalizeEventPermissions(member.permissions);
   const after = normalizeEventPermissions(permissions);
   const changed = before.length !== after.length || before.some((permission, i) => permission !== after[i]);
   if (!changed) return { userId: member.userId, before, after, changed };
+  // Story 11.4: chỉ phần thêm mới xét cửa sổ (bỏ bớt quyền, giữ quyền đã có luôn được).
+  assertAccessWindowOpen(
+    event,
+    after.filter((permission) => !before.includes(permission)),
+  );
   // Kiểm của bên gọi chỉ khi thực sự ghi (Story 11.3: grant nhóm; cùng tập → `204`, dòng `revoked` → `409` trước).
   if (beforeWrite) await beforeWrite();
   await tx.update(em).set({ permissions: after }).where(eq(em.id, member.id));
@@ -815,9 +935,8 @@ export async function revokeMemberOfEvent(
 
 /**
  * "Khôi phục" thành viên `memberId` về `active` với tập quyền cũ, trong `tx` của bên gọi đã khóa Sự kiện `event`
- * (`FOR UPDATE`). Đã `active` → không ghi gì. Dòng chỉ có quyền Soát vé theo luật của route CTV
- * (`assertScannerRestorable`: Sự kiện đã hủy hoặc đã kết thúc → `409`); dòng có quyền khác khôi phục được ở mọi trạng
- * thái Sự kiện. Không có dòng → `404 NOT_FOUND`. Audit `event_member.restored`. Trả tài khoản của dòng vừa khôi phục
+ * (`FOR UPDATE`). Đã `active` → không ghi gì. Tập quyền của dòng có quyền đã hết theo cửa sổ của Sự kiện → `409
+ * EVENT_ACCESS_WINDOW_CLOSED` (Story 11.4). Không có dòng → `404 NOT_FOUND`. Audit `event_member.restored`. Trả tài khoản của dòng vừa khôi phục
  * (`null` khi đã `active`, không ghi gì) để bên gọi phát `access_changed`.
  */
 export async function restoreEventMember(
@@ -828,9 +947,7 @@ export async function restoreEventMember(
 ): Promise<string | null> {
   const member = await lockEventMember(tx, ctx, event.id, memberId);
   if (member.status === 'active') return null;
-  if (member.permissions.every((permission) => SCANNER_PERMISSIONS.includes(permission))) {
-    assertScannerRestorable(event);
-  }
+  assertAccessWindowOpen(event, member.permissions);
   const rule = ACTION_RULES[CheckerAction.RESTORE];
   await tx.update(em).set({ status: rule.status, revokedBy: null, revokedAt: null }).where(eq(em.id, member.id));
   await audit.record(tx, {

@@ -1007,6 +1007,38 @@ describe('cách ly Tài khoản Thành viên (Story 11.2)', () => {
   });
 });
 
+describe('cách ly theo thời gian: stream SSE đóng khi quá hạn (Story 11.4)', () => {
+  it('stream overview/live của Tài khoản Thành viên đóng ở mốc hết ân hạn; mở lại → 403 EVENT_ACCESS_EXPIRED; stream của Owner vẫn mở', async () => {
+    const http = await listen(h.app);
+    try {
+      const eventId = (await h.http.post(`/v1/orgs/${orgA}/events`).set('cookie', ownerA.cookie).send(draft).expect(201)).body
+        .id as string;
+      const member = await signUpMember(h, orgA);
+      await addEventMember(h, { eventId, userId: member.userId, permissions: MANAGER });
+      // Ân hạn hết sau ~3 giây theo đồng hồ DB.
+      await h.db.pool.query(
+        `UPDATE events SET effective_end_at = now() - interval '30 days' + interval '3 seconds',
+           ends_at = now() - interval '31 days', starts_at = now() - interval '32 days' WHERE id = $1`,
+        [eventId],
+      );
+      const path = `/v1/orgs/${orgA}/events/${eventId}/overview/live`;
+      const stream = await openSse(http.baseUrl, path, { cookie: member.cookie });
+      expect(stream.status).toBe(200);
+      const ownerStream = await openSse(http.baseUrl, path, { cookie: ownerA.cookie });
+      await Promise.race([stream.ended, new Promise((resolve) => setTimeout(resolve, 8_000))]);
+      expect(stream.isEnded()).toBe(true);
+      expect(ownerStream.isEnded()).toBe(false);
+      ownerStream.close();
+      const again = await openSse(http.baseUrl, path, { cookie: member.cookie });
+      await again.ended;
+      expect(again.status).toBe(403);
+      expect(ErrorResponse.parse(JSON.parse(again.text())).error.code).toBe('EVENT_ACCESS_EXPIRED');
+    } finally {
+      await http.close();
+    }
+  });
+});
+
 describe('cách ly gán Tài khoản Thành viên vào Sự kiện (Story 11.3)', () => {
   const grantOf = async (cookie: string) =>
     (

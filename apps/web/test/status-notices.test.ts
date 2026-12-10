@@ -281,6 +281,8 @@ describe('mất quyền ghi Google Sheets (Story 6.6)', () => {
       startsAt: '2099-11-16T07:00:00+07:00',
       organizationId: ORG,
       organizationName: 'BTC',
+      accessEndsAt: null,
+      graceEndsAt: null,
       permissions,
     });
     const access = (viewer: 'owner' | 'member', events: EventMembership[] = []): OrganizationAccess => ({

@@ -299,7 +299,7 @@ export const memberships = (organizations: readonly unknown[] = [], events: read
 
 /**
  * Một dòng `events` của `GET /me/memberships` (`EventMembership`, Story 10.4): Sự kiện được giao kèm BTC sở hữu, tập quyền
- * và trạng thái Sự kiện. Mặc định Sự kiện đang mở bán của `ORG_ID`.
+ * và trạng thái Sự kiện. Mặc định Sự kiện đang mở bán của `ORG_ID`; `accessEndsAt`/`graceEndsAt` (Story 11.4) xa trong tương lai.
  */
 export const eventMembership = (eventId: string, permissions: readonly string[], overrides: Record<string, unknown> = {}) => ({
   eventId,
@@ -310,6 +310,9 @@ export const eventMembership = (eventId: string, permissions: readonly string[],
   organizationId: ORG_ID,
   organizationName: 'CLB Cờ Vua Quận 3',
   permissions,
+  // Story 11.4: mốc hết Soát vé và hết ân hạn (mặc định xa trong tương lai: Sự kiện chưa kết thúc).
+  accessEndsAt: '2099-11-16T22:00:00+07:00',
+  graceEndsAt: '2099-12-16T22:00:00+07:00',
   ...overrides,
 });
 

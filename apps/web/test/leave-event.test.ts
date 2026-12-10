@@ -16,6 +16,8 @@ const assigned = (eventId: string): EventMembership => ({
   startsAt: '2099-11-16T12:00:00.000Z',
   organizationId: ORG,
   organizationName: 'CLB Cờ Vua Quận 3',
+  accessEndsAt: null,
+  graceEndsAt: null,
   permissions: ['orders.view'],
 });
 

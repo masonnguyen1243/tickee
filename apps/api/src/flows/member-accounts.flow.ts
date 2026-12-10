@@ -8,8 +8,12 @@ import {
   type MemberAccountSummary,
 } from '@tickee/contracts';
 import type { PgBoss } from 'pg-boss';
-import { effectivePermissions, eventMembersOfOrganization } from '../modules/event-access/index.js';
-import { lockEventForCheckerInvite, ticketEventsByIds } from '../modules/event/index.js';
+import {
+  effectivePermissions,
+  eventMembersOfOrganization,
+  memberAccessWindowOf,
+} from '../modules/event-access/index.js';
+import { eventAccessWindowsOf, lockEventForCheckerInvite, ticketEventsByIds } from '../modules/event/index.js';
 import {
   assertReauthGroup,
   createMemberAccountRow,
@@ -80,37 +84,39 @@ const statusOf = (row: Pick<MemberAccountRow, 'disabled' | 'signInLocked'>): Mem
 
 /**
  * `GET /v1/orgs/:orgId/member-accounts`: mọi Tài khoản Thành viên chưa xóa của BTC (tạo trước đứng trước), tiền tố đã
- * chốt, số tài khoản và trần. `events`: Sự kiện của BTC mà tài khoản còn quyền theo `effectivePermissions` nếu không bị
- * khóa (Sự kiện tạo sau đứng trước): "Khóa" giữ các Sự kiện đang gán; dòng đã thu hồi → không có.
+ * chốt, số tài khoản và trần. `events`: Sự kiện của BTC mà tài khoản đang được gán theo `effectivePermissions` nếu không bị
+ * khóa (Sự kiện tạo sau đứng trước): "Khóa" giữ các Sự kiện đang gán; dòng đã thu hồi → không có; dòng đã hết mọi quyền
+ * theo cửa sổ của Sự kiện (Story 11.4) → có, `expired = true`.
  */
 export async function listMemberAccounts(deps: MemberAccountsDeps, ctx: AccessContext): Promise<MemberAccountList> {
   const { db } = deps;
   const { prefix, accounts } = await deps.accounts.list(db.orm, ctx.organizationId);
   const ids = new Set(accounts.map((account) => account.id));
   const rows = (await eventMembersOfOrganization(db.orm, ctx)).filter((row) => ids.has(row.userId));
-  const [states, events] = await Promise.all([
+  const eventIds = rows.map((row) => row.eventId);
+  const [states, events, { windows }] = await Promise.all([
     memberAccountStatesOf(db.orm, [...new Set(rows.map((row) => row.userId))]),
-    ticketEventsByIds(
-      db.orm,
-      rows.map((row) => row.eventId),
-    ),
+    ticketEventsByIds(db.orm, eventIds),
+    eventAccessWindowsOf(db.orm, eventIds),
   ]);
-  const now = new Date();
-  const eventsOf = new Map<string, { id: string; name: string }[]>();
+  const eventsOf = new Map<string, { id: string; name: string; expired: boolean }[]>();
   for (const row of rows) {
     const event = events.get(row.eventId);
-    if (!event || event.organizationId !== ctx.organizationId) continue;
+    const window = windows.get(row.eventId);
+    if (!event || !window || event.organizationId !== ctx.organizationId) continue;
     // "Khóa" giữ các Sự kiện đang gán: tính như khi tài khoản chưa khóa (dòng thu hồi, khác BTC, tài khoản đã xóa vẫn loại).
+    // Story 11.4: cửa sổ thật của Sự kiện (kể cả lúc hủy); dòng đã hết mọi quyền vẫn có, kèm `expired`.
     const state = states.get(row.userId);
     const access = effectivePermissions(
       { organizationId: ctx.organizationId, status: row.status, permissions: row.permissions },
-      { effectiveEndAt: event.effectiveEndAt, cancelledAt: null },
+      window,
       state && { ...state, disabledAt: null },
-      now,
+      window.now,
     );
-    if (access.permissions.length === 0) continue;
+    if (access.permissions.length === 0 && access.expired.length === 0) continue;
+    const { expired } = memberAccessWindowOf(window, row.permissions);
     const list = eventsOf.get(row.userId) ?? [];
-    if (!list.some((item) => item.id === event.id)) list.push({ id: event.id, name: event.name });
+    if (!list.some((item) => item.id === event.id)) list.push({ id: event.id, name: event.name, expired });
     eventsOf.set(row.userId, list);
   }
   return {

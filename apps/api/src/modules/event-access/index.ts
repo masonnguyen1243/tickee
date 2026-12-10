@@ -34,13 +34,19 @@ export {
 export { activeMembershipsOfUser, type ActiveMembershipRow } from './event-members.js';
 // Tên hiển thị của Thành viên Sự kiện `active` trong BTC (`reporting`, `integration`).
 export { eventMemberNamesOf } from './event-members.js';
-// Người nhận thông báo của một Sự kiện theo quyền (Story 10.5; `integration`: email mất quyền Google Sheets).
-export { activeMemberUserIdsWithPermission } from './event-members.js';
 // Người cấp Google Sheets (`integration`): Owner hoặc thành viên có `event.edit`, đọc bằng `memberStatusOf` ở trên.
 // Khóa và xóa mọi dòng của một người trong BTC (`flows.acceptOwnershipTransfer`, Story 10.5-a).
 export { deleteMembersOfUser, lockMembersOfUser } from './event-members.js';
 // Tab Thành viên của Owner (Story 10.2): `flows/event-members.flow.ts` và `flows/event-invitation.flow.ts`.
 // Story 11.3: gán Tài khoản Thành viên, đọc dòng trước khi khóa, chặn tự sửa.
+// Story 11.4: không mở lại quyền đã hết (gán, khôi phục, sửa quyền).
+export {
+  assertAccessWindowOpen,
+  eventAccessWindowClosed,
+  firstExpiredPermission,
+  memberAccessWindowOf,
+  type AccessWindowEvent,
+} from './event-members.js';
 export {
   assignMember,
   eventMemberAssigned,
