@@ -200,8 +200,9 @@ export class ReviewQueueService {
   }
 
   /**
-   * Dòng thao tác của mục từ audit (`review_item.*`, chỉ của BTC người xem), cũ trước, kèm tên thành viên đã làm (rỗng
-   * khi tài khoản không có tên hoặc không còn là thành viên: web hiện tên chung). Dòng "Bỏ qua" kèm lý do của mục; dòng
+   * Dòng thao tác của mục từ audit (`review_item.*`, chỉ của BTC người xem), cũ trước, kèm tên người đã làm: Owner
+   * hiện tại hay Tài khoản Thành viên của BTC, kể cả đã bị thu hồi, khóa hay xóa (tên là lịch sử, không phải quyền);
+   * rỗng khi tài khoản không có tên hoặc không thuộc BTC: web hiện tên chung. Dòng "Bỏ qua" kèm lý do của mục; dòng
    * "Đã ghép với Đơn" kèm mã Đơn được ghép (đọc qua liên kết, audit không chứa giá trị).
    */
   private async actionLogOf(
@@ -216,7 +217,8 @@ export class ReviewQueueService {
     });
     if (trail.length === 0) return [];
     const actors = trail.flatMap((entry) => (entry.actorUserId ? [entry.actorUserId] : []));
-    // Owner (`organizer`) và Thành viên Sự kiện còn `active` trong BTC (`event-access`); người khác hiện tên chung.
+    // Owner hiện tại (`organizer`) và Tài khoản Thành viên của BTC, kể cả bị thu hồi, khóa hay xóa (`event-access`);
+    // người khác hiện tên chung.
     const names = new Map([
       ...(await eventMemberNamesOf(this.db.orm, ctx, actors)),
       ...(await memberNamesOf(this.db.orm, ctx, actors)),

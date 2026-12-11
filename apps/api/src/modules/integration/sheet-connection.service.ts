@@ -139,7 +139,8 @@ export class SheetConnectionService {
   ) {}
 
   /**
-   * Kết nối của Sự kiện (`connection: null` khi chưa kết nối). Tên người cấp chỉ khi người đó còn trong BTC và có tên.
+   * Kết nối của Sự kiện (`connection: null` khi chưa kết nối). Tên người cấp khi người đó là Owner hiện tại hay Tài
+   * khoản Thành viên của BTC (kể cả đã bị thu hồi, khóa hay xóa: tên là lịch sử) và có tên.
    * Quyền `sheets.manage` cấp BTC (Story 11.1): guard chỉ kiểm Owner; Sự kiện lạ, sai dạng, của BTC khác hay biến mất
    * giữa chừng → `404 EVENT_NOT_FOUND`.
    */
@@ -147,7 +148,7 @@ export class SheetConnectionService {
     await assertEventOfOrganization(this.db.orm, ctx, eventId);
     const row = await connectionOfEvent(this.db.orm, ctx, eventId);
     if (!row) return { connection: null };
-    // Owner (`organizer`) hoặc Thành viên Sự kiện còn `active` trong BTC (`event-access`).
+    // Owner hiện tại (`organizer`) hoặc Tài khoản Thành viên của BTC, kể cả bị thu hồi, khóa hay xóa (`event-access`).
     const names = new Map([
       ...(await eventMemberNamesOf(this.db.orm, ctx, [row.grantedByUserId])),
       ...(await memberNamesOf(this.db.orm, ctx, [row.grantedByUserId])),

@@ -9,9 +9,9 @@ import type { MemberAccountState } from '../identity/index.js';
 
 /*
  * Một hàm quyền duy nhất (Story 11.1, AD-30): mọi chỗ cần biết một người còn quyền gì ở một Sự kiện — cổng quyền
- * (`EventAccessResolver`), `GET /v1/me/memberships`, người nhận thông báo, tên hiển thị của thành viên, người cấp Google
- * Sheets — đọc dòng `event_members` THÔ (không lọc `status` ở SQL) rồi gọi `effectivePermissions`. Không chỗ nào tự lọc
- * theo `status`.
+ * (`EventAccessResolver`), `GET /v1/me/memberships`, người nhận thông báo, người cấp Google Sheets — đọc dòng
+ * `event_members` THÔ (không lọc `status` ở SQL) rồi gọi `effectivePermissions`. Không chỗ nào tự lọc theo `status`.
+ * Tên hiển thị trong lịch sử (`eventMemberNamesOf`) không đi qua đây: tên là lịch sử, không phải quyền.
  */
 
 /** Dòng `event_members` thô (mọi trạng thái). */

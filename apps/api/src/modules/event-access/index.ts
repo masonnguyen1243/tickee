@@ -22,7 +22,7 @@ export {
 } from './event-members.js';
 // `GET /v1/me/memberships` (`flows.listMemberships`): Sự kiện mà một người là thành viên `active`.
 export { activeMembershipsOfUser, type ActiveMembershipRow } from './event-members.js';
-// Tên hiển thị của Thành viên Sự kiện `active` trong BTC (`reporting`, `integration`).
+// Tên trong lịch sử của Tài khoản Thành viên của BTC, kể cả bị thu hồi, khóa hay xóa (`reporting`, `integration`).
 export { eventMemberNamesOf } from './event-members.js';
 // Người cấp Google Sheets (`integration`): Owner hoặc thành viên có `event.edit`, đọc bằng `memberStatusOf` ở trên.
 // Khóa và xóa mọi dòng của một người trong BTC (`flows.acceptOwnershipTransfer`, Story 10.5-a).

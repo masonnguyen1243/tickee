@@ -1871,3 +1871,11 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   summary: Vitest api `apps/api/test/event/event-cancel.test.ts:1266` "worker thật: job gốc ordering.event-cancelled › hủy qua HTTP → job gốc completed → email hủy tới đúng Người mua…" (project api, CI) đỏ: job email hủy còn `active` thay vì `completed` (`:1291`). Test đọc trạng thái một lần ngay sau khi thấy email, trong khi pg-boss chỉ đánh dấu `completed` sau khi handler trả về.
   evidence: CI run 48732135475 (PR #138, 11/12/2026) đỏ 1/2614; local chạy cả file xanh 23/23. Commit chạm file test lần cuối 5ee54f7. Đã sửa ở lượt này: đổi đọc một lần thành `expect.poll` 15 s; chạy lại file xanh 23/23.
   story: E2-8
+- source_spec: `_bmad-output/implementation-artifacts/spec-epic-11-retro-e11-3-ten-lich-su-tai-khoan-khoa-xoa.md`
+  summary: Owner cũ mất tên trong lịch sử sau chuyển quyền Owner: nhật ký thao tác Cần xử lý hiện tên chung, `connectedByName` của kết nối Google Sheets do Owner cũ cấp là `null`, vì `organizer.memberNamesOf` chỉ đọc dòng `members` hiện tại và chuyển quyền xóa dòng của Owner cũ.
+  evidence: Review E11-3 (11/12/2026, Blind Hunter và Edge Case Hunter); `organizer/ownership-transfers.ts:263` `delete(members)`; `organizer/organizer.service.ts:77-93`. Có từ Story 10.5-a; E11-3 chỉ sửa tên Tài khoản Thành viên (F3).
+  story: epic-10-retro-a3-siet-chuyen-quyen-owner
+- source_spec: `_bmad-output/implementation-artifacts/spec-epic-11-retro-e11-3-ten-lich-su-tai-khoan-khoa-xoa.md`
+  summary: Chưa có luật xóa trắng hay ẩn danh tên của Tài khoản Thành viên đã bị Owner xóa (NĐ 13): dòng `users` giữ tên vô thời hạn cho lịch sử check-in, và từ E11-3 cả nhật ký Cần xử lý lẫn tên người cấp Google Sheets.
+  evidence: Review E11-3 (11/12/2026, Blind Hunter); `identity/schema.ts:57`, `identity/member-account-commands.ts:235` (xóa chỉ đặt `deleted_at`). Mục `deferred-work.md` về `deleteAccount`/`anonymize_user` (Story 7.6) chỉ nói tài khoản Tickee thường. Cần ý kiến pháp chế về thời hạn giữ tên trong lịch sử.
+  story: E11-6
