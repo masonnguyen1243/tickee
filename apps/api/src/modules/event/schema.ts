@@ -75,6 +75,12 @@ export const events = pgTable(
      * Không có trong `EventDetail`.
      */
     timeVenueVersion: integer('time_venue_version').notNull().default(0),
+    /**
+     * Lúc hủy Sự kiện (Story 11.1, AD-14, AD-28): có khi và chỉ khi `status = 'cancelled'` (CHECK); `flows.cancelEvent`
+     * đặt cùng lệnh chuyển `cancelled`. Mốc `accessEndsAt` = min(`effective_end_at`, `cancelled_at`) của người không phải
+     * Owner (Story 11.4).
+     */
+    cancelledAt: timestamptz('cancelled_at'),
     createdAt: createdAt(),
     updatedAt: timestamptz('updated_at')
       .notNull()
@@ -88,6 +94,7 @@ export const events = pgTable(
     check('events_ends_after_starts_check', sql`${t.endsAt} > ${t.startsAt}`),
     check('events_max_tickets_per_order_check', sql`${t.maxTicketsPerOrder} BETWEEN 1 AND 50`),
     check('events_time_venue_version_check', sql`${t.timeVenueVersion} >= 0`),
+    check('events_cancelled_at_check', sql`(${t.status} = 'cancelled') = (${t.cancelledAt} IS NOT NULL)`),
     check(
       'events_ended_manually_check',
       sql`${t.endedManuallyAt} IS NULL OR ${t.effectiveEndAt} = ${t.endedManuallyAt}`,

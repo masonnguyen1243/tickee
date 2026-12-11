@@ -201,7 +201,7 @@ const strayCode = () =>
 
 const setEvent = (eventId: string, set: string) => h.db.pool.query(`UPDATE events SET ${set} WHERE id = $1`, [eventId]);
 const ENDED = "effective_end_at = now() - interval '1 minute'";
-const CANCELLED = "status = 'cancelled'";
+const CANCELLED = "status = 'cancelled', cancelled_at = now()";
 const LOCKED = "locked_at = now(), locked_by = '00000000-0000-4000-8000-000000000001', lock_reason = 'test'";
 /** Hàng "BTC bị khóa" (Story 7.4): đặt ba cột khóa của `organizations` thay cho cột của Sự kiện. */
 const ORG_LOCKED = 'organization';

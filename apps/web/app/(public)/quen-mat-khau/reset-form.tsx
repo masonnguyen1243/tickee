@@ -14,7 +14,13 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { confirmPasswordReset, requestPasswordReset } from '@/lib/auth/api';
-import { resetConfirmFailure, resetRequestMessage, type ResetConfirmFailure } from '@/lib/auth/form-errors';
+import {
+  isUsernameShaped,
+  MEMBER_RESET_MESSAGE,
+  resetConfirmFailure,
+  resetRequestMessage,
+  type ResetConfirmFailure,
+} from '@/lib/auth/form-errors';
 import { newPasswordPairErrors } from '@/lib/auth/password-rules';
 import { LOGIN_PATH } from '@/lib/auth/return-to';
 
@@ -102,6 +108,11 @@ export function ResetForm({ returnTo }: ResetFormProps) {
   const submitEmail = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (send.isPending) return;
+    // Tài khoản Thành viên (Story 11.1) không có email, không tự đặt lại mật khẩu: chỉ Owner đặt lại.
+    if (isUsernameShaped(email)) {
+      setEmailError(MEMBER_RESET_MESSAGE);
+      return;
+    }
     const parsed = EmailAddress.safeParse(email);
     if (!parsed.success) {
       setEmailError(email.trim() === '' ? 'Nhập email.' : 'Email chưa đúng định dạng.');

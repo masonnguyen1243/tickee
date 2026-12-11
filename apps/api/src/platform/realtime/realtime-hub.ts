@@ -16,7 +16,7 @@ import {
 } from '@tickee/contracts';
 import pg from 'pg';
 import { AppError } from '../http/app-error.js';
-import { REALTIME_CHANNEL } from './notify.js';
+import { ACCESS_CHANGED, AccessChangedSignal, REALTIME_CHANNEL } from './notify.js';
 
 /** Token DI của cấu hình hub. */
 export const REALTIME_OPTIONS = Symbol('REALTIME_OPTIONS');
@@ -30,6 +30,30 @@ export interface RealtimeOptions {
   /** Chờ trước lần nối lại `LISTEN` đầu (ms), gấp đôi sau mỗi lần thất bại, tối đa `reconnectMaxMs`. */
   reconnectInitialMs?: number;
   reconnectMaxMs?: number;
+  /** Trần đời của mỗi stream (ms); mặc định `STREAM_MAX_LIFETIME_MS` (15 phút, AD-17). Test rút ngắn. */
+  maxLifetimeMs?: number;
+  /** Ngẫu nhiên cộng thêm vào trần đời, tối đa (ms); mặc định `STREAM_LIFETIME_JITTER_MS` (60 giây). */
+  lifetimeJitterMs?: number;
+}
+
+/** Trần đời của mỗi stream SSE (AD-17, Story 11.1): hết trần thì hub đóng, client mở lại qua guard. */
+export const STREAM_MAX_LIFETIME_MS = 15 * 60 * 1000;
+/** Ngẫu nhiên tối đa cộng vào trần đời: client mở cùng lúc không cùng lúc mở lại. */
+export const STREAM_LIFETIME_JITTER_MS = 60 * 1000;
+/** `setTimeout` chỉ nhận tối đa 2^31-1 ms; mốc xa hơn thì trần đời đóng trước. */
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
+/**
+ * Người đăng ký một stream có phiên (AD-17, Story 11.1): người, phiên, BTC của stream, Sự kiện (stream của một Sự kiện) và
+ * `validUntil` — mốc hết sớm nhất của các quyền mà bộ lọc cần (theo `effectivePermissions`; `null` khi không có mốc). Hub
+ * đóng stream ở `validUntil`, và khi nhận `access_changed` của `userId` (khớp `eventId` khi tín hiệu có).
+ */
+export interface StreamSubscriber {
+  userId: string;
+  sessionId: string;
+  organizationId: string;
+  eventId?: string;
+  validUntil?: Date | null;
 }
 
 /** Bộ lọc của một người đăng ký trên payload `{type, id, organizationId, eventId}` (đã kiểm quyền lúc mở stream). */
@@ -39,6 +63,9 @@ interface Stream {
   res: ServerResponse;
   filter: SignalFilter;
   heartbeat: NodeJS.Timeout;
+  /** Đóng stream khi hết trần đời hoặc tới `validUntil` (mốc nào tới trước). */
+  expiry: NodeJS.Timeout;
+  subscriber: StreamSubscriber | null;
 }
 
 const CONNECT_TIMEOUT_MS = 3_000;
@@ -72,6 +99,8 @@ export class RealtimeHub implements OnModuleInit, OnModuleDestroy, OnApplication
   private readonly heartbeatMs: number;
   private readonly reconnectInitialMs: number;
   private readonly reconnectMaxMs: number;
+  private readonly maxLifetimeMs: number;
+  private readonly lifetimeJitterMs: number;
   private client: pg.Client | null = null;
   private listening = false;
   private closing = false;
@@ -82,6 +111,8 @@ export class RealtimeHub implements OnModuleInit, OnModuleDestroy, OnApplication
     this.heartbeatMs = options.heartbeatMs ?? REALTIME_HEARTBEAT_SECONDS * 1000;
     this.reconnectInitialMs = options.reconnectInitialMs ?? 1_000;
     this.reconnectMaxMs = options.reconnectMaxMs ?? 5_000;
+    this.maxLifetimeMs = options.maxLifetimeMs ?? STREAM_MAX_LIFETIME_MS;
+    this.lifetimeJitterMs = options.lifetimeJitterMs ?? STREAM_LIFETIME_JITTER_MS;
   }
 
   /** `LISTEN` đang chạy và hub chưa tắt (`/readyz`). */
@@ -122,9 +153,11 @@ export class RealtimeHub implements OnModuleInit, OnModuleDestroy, OnApplication
   /**
    * Mở stream SSE trên `res` cho người đăng ký với bộ lọc `filter` (người gọi đã kiểm phiên và quyền). Hub đang tắt
    * hoặc `LISTEN` chưa sẵn sàng (như `/readyz`) → ném `503 SERVICE_UNAVAILABLE` trước khi ghi gì vào response: client
-   * tiếp tục polling thay vì tưởng đã kết nối mà không tín hiệu nào tới. Stream sống tới khi client ngắt hoặc hub tắt.
+   * tiếp tục polling thay vì tưởng đã kết nối mà không tín hiệu nào tới. Stream sống tới khi client ngắt, hub tắt, hết
+   * trần đời (15 phút + ngẫu nhiên ≤ 60 giây), tới `subscriber.validUntil`, hoặc `access_changed` của người đăng ký
+   * (Story 11.1). Route công khai (Đơn theo mã truy cập) không có `subscriber`: chỉ trần đời.
    */
-  open(req: IncomingMessage, res: ServerResponse, filter: SignalFilter): void {
+  open(req: IncomingMessage, res: ServerResponse, filter: SignalFilter, subscriber: StreamSubscriber | null = null): void {
     if (!this.isReady()) {
       throw new AppError(ErrorCode.SERVICE_UNAVAILABLE, 'Máy chủ đang khởi động lại. Bạn thử lại sau ít giây.');
     }
@@ -143,12 +176,18 @@ export class RealtimeHub implements OnModuleInit, OnModuleDestroy, OnApplication
     const retryMs = RETRY_MIN_MS + Math.floor(Math.random() * (RETRY_MAX_MS - RETRY_MIN_MS + 1));
     res.write(`retry: ${retryMs}\n: connected\n\n`);
 
+    const lifetime = this.maxLifetimeMs + Math.floor(Math.random() * (this.lifetimeJitterMs + 1));
+    const untilValid = subscriber?.validUntil ? subscriber.validUntil.getTime() - Date.now() : Number.POSITIVE_INFINITY;
+    const closeIn = Math.max(0, Math.min(lifetime, untilValid, MAX_TIMEOUT_MS));
     const stream: Stream = {
       res,
       filter,
+      subscriber,
       heartbeat: setInterval(() => this.write(stream, ': heartbeat\n\n'), this.heartbeatMs),
+      expiry: setTimeout(() => this.close(stream), closeIn),
     };
     stream.heartbeat.unref();
+    stream.expiry.unref();
     this.streams.add(stream);
     // `close` của response (không phải của request: từ Node 16 request phát `close` ngay khi đọc xong) = kết nối đóng.
     const done = () => this.drop(stream);
@@ -158,7 +197,14 @@ export class RealtimeHub implements OnModuleInit, OnModuleDestroy, OnApplication
 
   private drop(stream: Stream): void {
     clearInterval(stream.heartbeat);
+    clearTimeout(stream.expiry);
     this.streams.delete(stream);
+  }
+
+  /** Hub chủ động đóng một stream (hết hạn, mất quyền): client mở lại qua guard như khi mất kết nối. */
+  private close(stream: Stream): void {
+    this.drop(stream);
+    if (!stream.res.writableEnded) stream.res.end();
   }
 
   private write(stream: Stream, chunk: string): void {
@@ -233,19 +279,51 @@ export class RealtimeHub implements OnModuleInit, OnModuleDestroy, OnApplication
     this.reconnectTimer = null;
   }
 
-  /** Một `NOTIFY`: kiểm dạng payload rồi đẩy `{ type }` tới các stream có bộ lọc khớp. */
+  /**
+   * Một `NOTIFY`: tín hiệu nội bộ `access_changed` (Story 11.1, không đẩy ra client) đóng mọi stream của người đó (khớp
+   * `eventId` khi tín hiệu có); tín hiệu khác kiểm dạng payload rồi đẩy `{ type }` tới các stream có bộ lọc khớp.
+   */
   private dispatch(message: pg.Notification): void {
     if (message.channel !== REALTIME_CHANNEL || !message.payload) return;
-    let signal: RealtimeSignal;
+    let raw: unknown;
     try {
-      signal = RealtimeSignal.parse(JSON.parse(message.payload));
+      raw = JSON.parse(message.payload);
     } catch {
       this.logger.warn('Tín hiệu realtime sai dạng; bỏ qua');
       return;
     }
+    if ((raw as { type?: unknown } | null)?.type === ACCESS_CHANGED) {
+      const parsed = AccessChangedSignal.safeParse(raw);
+      if (!parsed.success) {
+        this.logger.warn('Tín hiệu access_changed sai dạng; bỏ qua');
+        return;
+      }
+      this.closeStreamsOf(parsed.data);
+      return;
+    }
+    const parsed = RealtimeSignal.safeParse(raw);
+    if (!parsed.success) {
+      this.logger.warn('Tín hiệu realtime sai dạng; bỏ qua');
+      return;
+    }
+    const signal = parsed.data;
     const data = frame({ type: signal.type });
     for (const stream of this.streams) {
       if (stream.filter(signal)) this.write(stream, data);
     }
+  }
+
+  /** Đóng mọi stream của `userId` ở BTC `organizationId` (chỉ stream của đúng Sự kiện `eventId` khi tín hiệu có, cộng stream cấp BTC). */
+  private closeStreamsOf(signal: AccessChangedSignal): void {
+    let closed = 0;
+    for (const stream of [...this.streams]) {
+      const subscriber = stream.subscriber;
+      if (!subscriber || subscriber.userId !== signal.userId) continue;
+      if (subscriber.organizationId !== signal.organizationId) continue;
+      if (signal.eventId && subscriber.eventId && subscriber.eventId !== signal.eventId) continue;
+      this.close(stream);
+      closed += 1;
+    }
+    if (closed > 0) this.logger.log({ userId: signal.userId, streams: closed }, 'Đóng stream SSE do quyền thay đổi');
   }
 }

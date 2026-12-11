@@ -90,7 +90,7 @@ export function EventSectionForbidden({ eventId, view }: { eventId: string; view
     <EmptyState
       icon={Lock}
       title="Bạn chưa được cấp quyền cho mục này."
-      description="Liên hệ Owner của Sự kiện."
+      description="Liên hệ BTC của Sự kiện."
       className="rounded-lg bg-card px-card-padding shadow-card"
       action={
         <Button asChild variant="secondary">

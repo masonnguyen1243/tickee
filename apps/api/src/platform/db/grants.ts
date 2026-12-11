@@ -28,7 +28,10 @@ export const APPEND_ONLY_TABLES = [
  * không khai báo trường này nên không nhận từ input, và không code nào khác INSERT `users`.
  */
 export const UPDATE_PROTECTED_COLUMNS: Readonly<Record<string, readonly string[]>> = {
-  'public.users': ['platform_admin'],
+  // `organization_id` (Story 11.1, AD-19): BTC của Tài khoản Thành viên không đổi sau khi tạo. `kind` không nằm ở đây vì
+  // đăng ký bằng email của dòng người mua chuyển `buyer_record` → `owner_account`; trigger `users_kind_guard` (migration
+  // 0060) chặn mọi lần đổi `kind` khác ở DB.
+  'public.users': ['platform_admin', 'organization_id'],
   // Bản chụp bất biến của Đơn lúc đặt (Story 3.2): chỉ `status`, `payment_link`, `expires_at`, `updated_at` (và cột thêm
   // sau, vd. `cancel_reason` của Story 4.4) ghi được.
   'public.orders': [
@@ -86,23 +89,16 @@ export const UPDATE_PROTECTED_COLUMNS: Readonly<Record<string, readonly string[]
     'request_id',
     'received_at',
   ],
-  // Link mời CTV (Story 5.1): chỉ `revoked_at` ghi được ("Tạo link mới" thu hồi link cũ); token hash, Sự kiện và hạn cố
-  // định từ lúc tạo.
-  'public.checker_invites': ['id', 'organization_id', 'event_id', 'token_hash', 'expires_at', 'created_at'],
   // Thành viên Sự kiện (Story 10.1): chỉ `permissions`, `status`, `revoked_by`, `revoked_at` ghi được (sửa quyền, thu
-  // hồi, khôi phục); BTC, Sự kiện, tài khoản, cách vào, người mời và lúc vào cố định từ lúc vào.
-  'public.event_members': ['id', 'organization_id', 'event_id', 'user_id', 'invited_via', 'invited_by', 'created_at'],
-  // Lời mời Sự kiện qua email (Story 10.2): chỉ `token_hash`, `email_sent_at` (worker gửi email), `accepted_at`,
-  // `accepted_by` (nhận) và `revoked_at` (thu hồi, mời lại) ghi được; Sự kiện, email, tập quyền, hạn và người mời cố định.
-  'public.event_invitations': [
+  // hồi, khôi phục); BTC, Sự kiện, tài khoản và lúc vào cố định từ lúc vào.
+  // `assigned_by` (Story 11.3): người gán ghi lúc chèn; khôi phục bằng lệnh gán không đổi người gán đầu.
+  'public.event_members': [
     'id',
     'organization_id',
     'event_id',
-    'email',
-    'permissions',
-    'expires_at',
-    'invited_by',
+    'user_id',
     'created_at',
+    'assigned_by',
   ],
   // Lời mời chuyển quyền Owner (Story 10.5-a): chỉ `token_hash`, `email_sent_at` (worker gửi email), `accepted_at`,
   // `accepted_by` (nhận) và `revoked_at` (hủy, mời lại) ghi được; BTC, email, hạn và người mời cố định.

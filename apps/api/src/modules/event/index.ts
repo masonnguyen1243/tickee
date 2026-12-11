@@ -3,11 +3,12 @@ export {
   assertCheckinOpen,
   checkinEventById,
   checkinEventOf,
-  lockCheckinEventByIdForShare,
-  lockEventForCheckerInvite,
+  eventAccessWindowsOf,
+  lockEventForMemberChange,
   type CheckinClosedReason,
   type CheckinEventDetail,
   type CheckinEventRef,
+  type EventAccessWindowRef,
   type LockedCheckinEventRef,
 } from './checkin-gate.js';
 export { cancelEventRow } from './event-status.service.js';

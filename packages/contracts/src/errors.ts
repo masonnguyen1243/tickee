@@ -21,7 +21,10 @@ export const ErrorCode = {
   OTP_LOCKED: 'OTP_LOCKED',
   /** Đăng nhập thất bại (không có tài khoản, không có mật khẩu hoặc sai mật khẩu: cùng một mã và một thông báo). */
   INVALID_CREDENTIALS: 'INVALID_CREDENTIALS',
-  /** Đăng nhập sai quá nhiều lần (theo `identifier` hoặc theo IP); `details.retryAfterSeconds`. */
+  /**
+   * Đăng nhập sai quá nhiều lần (theo tài khoản: `identifier` hoặc user đã tra ra; hoặc theo IP); `details`:
+   * `SignInLockedDetails` (`retryAfterSeconds`, `scope`).
+   */
   SIGN_IN_LOCKED: 'SIGN_IN_LOCKED',
   /**
    * Nhập sai mật khẩu quá nhiều lần ở bước xác nhận lại hoặc đổi mật khẩu: khóa tài khoản 15 phút;
@@ -47,32 +50,27 @@ export const ErrorCode = {
    */
   FORBIDDEN_ROLE: 'FORBIDDEN_ROLE',
   /**
-   * Người gọi có dòng Thành viên Sự kiện đã bị thu hồi (`revoked`) ở Sự kiện trong đường dẫn (Story 10.1, AD-26). Không
-   * tự vào lại bằng lời mời hay link nào; chỉ "Khôi phục" đưa dòng về `active`. `POST /v1/checkin/invites/accept` cũng
-   * trả mã này khi người đã bị thu hồi nhận lại link soát vé, link cũ hay link mới (Story 10.3).
+   * Người gọi có dòng Thành viên Sự kiện đã bị thu hồi (`revoked`) ở Sự kiện trong đường dẫn (Story 10.1, AD-26). Chỉ
+   * "Khôi phục" (hoặc Owner gán lại) đưa dòng về `active`.
    */
   EVENT_ACCESS_REVOKED: 'EVENT_ACCESS_REVOKED',
-  /** Mời email của chính Owner BTC vào Sự kiện (Story 10.2): Owner đã có mọi quyền. Không ghi gì. */
-  EVENT_INVITATION_OWNER: 'EVENT_INVITATION_OWNER',
   /**
-   * Thao tác cần thành viên `active` mà người đó đang bị thu hồi ở Sự kiện (Story 10.2): mời email của họ, hoặc sửa
-   * quyền dòng `revoked`. Không ghi gì; Owner dùng "Khôi phục".
+   * Thao tác cần thành viên `active` mà người đó đang bị thu hồi ở Sự kiện (Story 10.2): sửa quyền dòng `revoked`. Không ghi gì; Owner dùng "Khôi phục".
    */
   EVENT_MEMBER_REVOKED: 'EVENT_MEMBER_REVOKED',
-  /** Một Sự kiện đã gửi `EVENT_INVITATION_DAILY_LIMIT` lời mời trong 24 giờ (Story 10.2). Không ghi gì. */
-  EVENT_INVITATION_LIMIT_REACHED: 'EVENT_INVITATION_LIMIT_REACHED',
   /**
-   * Link lời mời Sự kiện không dùng được (Story 10.2): token sai hoặc sai dạng, lời mời hết hạn, đã nhận, đã thu hồi,
-   * hoặc Sự kiện không còn. Một mã và một câu cho mọi trường hợp; không lộ tên Sự kiện, tên BTC hay email.
+   * Gán một Tài khoản Thành viên đã có dòng ở Sự kiện (Story 11.3): Owner gán khi dòng `active` mang tập quyền khác
+   * (`details.memberId`, `EventMemberAssignedDetails`: web mở "Sửa quyền" của dòng đó); người có `checkers.manage` gán
+   * tài khoản đã có dòng bất kỳ (`details` là `null`). Không ghi gì.
    */
-  EVENT_INVITATION_INVALID: 'EVENT_INVITATION_INVALID',
+  EVENT_MEMBER_ASSIGNED: 'EVENT_MEMBER_ASSIGNED',
   /**
-   * Nhận lời mời Sự kiện bằng tài khoản có email khác email được mời, hoặc tài khoản không có email (Story 10.2).
-   * `details.maskedEmail` (`EventInvitationEmailMismatchDetails`). Không ghi gì.
+   * "Thu hồi"/"Khôi phục" ở route CTV (`…/checkers/:checkerId/*`) trên dòng có tập quyền khác đúng bộ Soát vé (Story
+   * 11.3): người có `checkers.manage` chỉ quản lý dòng `scanner`; Owner quản lý dòng khác ở tab Thành viên. Không ghi gì.
    */
-  EVENT_INVITATION_EMAIL_MISMATCH: 'EVENT_INVITATION_EMAIL_MISMATCH',
+  EVENT_MEMBER_NOT_SCANNER: 'EVENT_MEMBER_NOT_SCANNER',
   /**
-   * "Gửi lại" email của một lời mời đang chờ (vào Sự kiện hoặc chuyển quyền Owner, Story 10.5-c) mà email đã gửi rồi:
+   * "Gửi lại" email của một lời mời chuyển quyền Owner đang chờ (Story 10.5-c) mà email đã gửi rồi:
    * gửi lại sẽ sinh token mới và làm link trong email trước hết dùng. Không xếp job nào.
    */
   INVITATION_EMAIL_ALREADY_SENT: 'INVITATION_EMAIL_ALREADY_SENT',
@@ -320,12 +318,6 @@ export const ErrorCode = {
    */
   EVENT_IMAGE_RATE_LIMITED: 'EVENT_IMAGE_RATE_LIMITED',
   /**
-   * Link mời CTV không dùng được (Story 5.2): token sai hoặc sai dạng, link đã hết hạn hoặc bị thu hồi ("Tạo link mới"),
-   * Sự kiện đã hủy hoặc đã kết thúc. Một mã và một câu cho mọi trường hợp; không lộ tên Sự kiện, tên BTC hay id. Không
-   * ghi gì.
-   */
-  CHECKER_INVITE_INVALID: 'CHECKER_INVITE_INVALID',
-  /**
    * CTV `active` gọi route `/v1/checkin/events/:eventId/…` khi Sự kiện đã kết thúc (Story 5.6, AD-14): đã bấm "Kết thúc",
    * hoặc đồng hồ DB đã tới `effective_end_at`. Quyền Soát vé của người không phải Owner tự hết ở mốc này; tính lại ở mỗi
    * request. Owner không nhận mã này (quét vẫn ra `invalid EVENT_ENDED`).
@@ -354,11 +346,45 @@ export const ErrorCode = {
    * `details`: `EventReportRateLimitedDetails` (`retryAfterSeconds` theo giới hạn chặn lâu nhất).
    */
   EVENT_REPORT_RATE_LIMITED: 'EVENT_REPORT_RATE_LIMITED',
+  /**
+   * Tài khoản Thành viên đã bị Owner khóa (`users.disabled_at`, Story 11.1, AD-26): `MemberAccountGuard` trả mã này và xóa
+   * session vừa dùng. Web xóa cache và về màn đăng nhập với "Tài khoản đã bị khóa. Liên hệ BTC."
+   */
+  ACCOUNT_DISABLED: 'ACCOUNT_DISABLED',
+  /**
+   * Id hay tên đăng nhập không phải Tài khoản Thành viên chưa xóa của BTC trong đường dẫn (`memberAccountScope`, AD-13):
+   * tài khoản lạ, của BTC khác, của `owner_account` hay đã xóa — một mã, một câu.
+   */
+  MEMBER_ACCOUNT_NOT_FOUND: 'MEMBER_ACCOUNT_NOT_FOUND',
+  /** Tên đăng nhập đã có, kể cả của tài khoản đã xóa (tên đã xóa không dùng lại, AD-19). Story 11.2. */
+  USERNAME_TAKEN: 'USERNAME_TAKEN',
+  /** Tiền tố tên đăng nhập đã thuộc BTC khác (kể cả khi vỡ unique lúc commit). Story 11.2. */
+  USERNAME_PREFIX_TAKEN: 'USERNAME_PREFIX_TAKEN',
+  /** BTC đã chốt tiền tố mà request gửi tiền tố khác. `details.prefix`: tiền tố đã chốt. Story 11.2. */
+  USERNAME_PREFIX_LOCKED: 'USERNAME_PREFIX_LOCKED',
+  /** BTC đã có `MEMBER_ACCOUNTS_PER_ORG` Tài khoản Thành viên chưa xóa. Story 11.2. */
+  MEMBER_ACCOUNT_LIMIT: 'MEMBER_ACCOUNT_LIMIT',
+  /**
+   * Tạo Tài khoản Thành viên quá nhanh (Story 11.2): vượt `MEMBER_ACCOUNT_CREATE_LIMITS` theo Owner. Không tạo gì. Response
+   * mang header `Retry-After`; `details`: `RateLimitedDetails`.
+   */
+  RATE_LIMITED: 'RATE_LIMITED',
+  /**
+   * Quyền cấp Sự kiện (ngoài Soát vé) của người không phải Owner đã hết: quá `accessEndsAt` + `MEMBER_GRACE_DAYS`
+   * (AD-14, AD-26). `details.permission`. Story 11.4.
+   */
+  EVENT_ACCESS_EXPIRED: 'EVENT_ACCESS_EXPIRED',
+  /** Gán, khôi phục hay thêm một quyền đã hết hạn ở Sự kiện (AD-26). `details.permission`. Story 11.4. */
+  EVENT_ACCESS_WINDOW_CLOSED: 'EVENT_ACCESS_WINDOW_CLOSED',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
 
 export const errorCodeSchema = z.enum(ErrorCode);
+
+/** `details` của lỗi `RATE_LIMITED`: số giây phải chờ (cũng ở header `Retry-After`). */
+export const RateLimitedDetails = z.object({ retryAfterSeconds: z.number().int().positive() });
+export type RateLimitedDetails = z.infer<typeof RateLimitedDetails>;
 
 /** Dạng lỗi HTTP duy nhất: `{ "error": { "code", "message", "details" } }`. */
 export const ErrorResponse = z.object({

@@ -16,7 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Database } from '../../src/platform/db/index.js';
 import { migrationDatabaseUrl } from '../helpers.js';
 import { createHarness, newEmail, reauthToken, signUp, signUpPhoneOnly, type Harness } from '../identity/harness.js';
-import { inviteByEmail } from '../support/event-invitations.js';
+import { signUpMemberAccount } from '../support/member-accounts.js';
 import { addEventMember, MANAGER, signUpEventMember } from '../support/event-members.js';
 import {
   deliverOwnershipTransfer,
@@ -323,15 +323,14 @@ describe('Owner mời chuyển quyền', () => {
     const manager = await signUpEventMember(h, eventId, MANAGER);
     const outsider = await signUp(h);
     const body = { email: newEmail(), organizationName: ORG_NAME };
+    // Tài khoản Thành viên không xác nhận lại được (`MemberAccountGuard`): gửi không kèm token xác nhận lại.
     const calls = async (user: { cookie: string }) => [
       await h.http.get(path(orgId)).set('cookie', user.cookie),
-      await postInvite(orgId, user, body),
+      await postInvite(orgId, user, body, user === manager ? null : undefined),
       await h.http.post(`${path(orgId)}/cancel`).set('cookie', user.cookie),
     ];
-    for (const res of await calls(manager)) {
-      expectError(res, 403, 'FORBIDDEN_ROLE');
-      expect(errorOf(res).details).toEqual({ permission: Permission.MEMBERS_MANAGE });
-    }
+    // Story 11.1: `MemberAccountGuard` chặn trước `PermissionGuard`, không kèm `details`.
+    for (const res of await calls(manager)) expectError(res, 403, 'FORBIDDEN_ROLE');
     for (const res of await calls(outsider)) expectError(res, 403, 'NOT_A_MEMBER');
     expectError(await h.http.get(path(orgId)), 401, 'UNAUTHENTICATED');
     expect(await transferCount(orgId)).toBe(0);
@@ -493,9 +492,9 @@ describe('nhận quyền Owner', () => {
     const otherEvent = await createDraftEvent(h, other.orgId, other.owner);
     await addEventMember(h, { eventId: otherEvent, userId: invitee.userId });
 
+    // Story 11.1 (Quyết định 1): dòng của tài khoản Tickee không cho quyền gì, nhưng vẫn bị xóa khi nhận quyền Owner.
     const before = MembershipList.parse((await h.http.get('/v1/me/memberships').set('cookie', invitee.cookie).expect(200)).body);
-    expect(before.organizations).toEqual([]);
-    expect(before.events.map((e) => e.eventId).sort()).toEqual([activeEvent, otherEvent].sort());
+    expect(before).toEqual({ organizations: [], events: [] });
 
     const { token } = await invite(orgId, owner, invitee.email);
     await accept(token, invitee.cookie).expect(200);
@@ -505,7 +504,7 @@ describe('nhận quyền Owner', () => {
     expect(await eventMemberRows(other.orgId, invitee.userId)).toEqual([{ event_id: otherEvent, status: 'active' }]);
     const after = MembershipList.parse((await h.http.get('/v1/me/memberships').set('cookie', invitee.cookie).expect(200)).body);
     expect(after.organizations).toEqual([expect.objectContaining({ organizationId: orgId, name: ORG_NAME })]);
-    expect(after.events.map((e) => e.eventId)).toEqual([otherEvent]);
+    expect(after.events).toEqual([]);
     // Sự kiện từng bị thu hồi nay mở được với tư cách Owner.
     await h.http.get(`/v1/orgs/${orgId}/events/${revokedEvent}`).set('cookie', invitee.cookie).expect(200);
   });
@@ -707,38 +706,33 @@ describe('đua với lần nhận quyền', () => {
   }
 });
 
-describe('lời mời Sự kiện đang chờ của Owner mới', () => {
-  it('nhận quyền → mọi lời mời Sự kiện đang chờ gửi tới email của Owner mới ở BTC bị thu hồi (audit, actor là Owner mới); lời mời của email khác và của BTC khác giữ nguyên', async () => {
-    const { owner, orgId } = await newOrg();
-    const [eventA, eventB] = [await createDraftEvent(h, orgId, owner), await createDraftEvent(h, orgId, owner)];
-    const other = await newOrg('BTC khác');
-    const otherEvent = await createDraftEvent(h, other.orgId, other.owner);
-    const invitee = await signUp(h);
-    const mine = [
-      await inviteByEmail(h, { orgId, eventId: eventA, owner, email: invitee.email }),
-      await inviteByEmail(h, { orgId, eventId: eventB, owner, email: invitee.email }),
-    ];
-    const someoneElse = await inviteByEmail(h, { orgId, eventId: eventA, owner, email: newEmail() });
-    const elsewhere = await inviteByEmail(h, { orgId: other.orgId, eventId: otherEvent, owner: other.owner, email: invitee.email });
-    const revokedAt = async (id: string) =>
-      (await h.db.pool.query<{ revoked_at: Date | null }>('SELECT revoked_at FROM event_invitations WHERE id = $1', [id])).rows[0]!
-        .revoked_at;
-
-    const { token } = await invite(orgId, owner, invitee.email);
-    for (const invitation of mine) expect(await revokedAt(invitation.id)).toBeNull();
-    await accept(token, invitee.cookie).expect(200);
-
-    for (const invitation of mine) {
-      expect(await revokedAt(invitation.id)).toBeInstanceOf(Date);
-      expect((await audits(invitation.id)).at(-1)).toEqual({
-        action: 'event_invitation.revoked',
-        actor_user_id: invitee.userId,
-        organization_id: orgId,
-        target_type: 'event_invitation',
-      });
+describe('người nhận đã là Owner của BTC khác (Story 11.5)', () => {
+  it('Owner của BTC B nhận quyền Owner BTC A → 200; là Owner của cả hai; GET /v1/me/memberships có cả hai BTC; gọi được route Owner ở cả hai', async () => {
+    const a = await newOrg('BTC A nhận thêm');
+    const b = await newOrg('BTC B của người nhận');
+    const { token } = await invite(a.orgId, a.owner, b.owner.email, 'BTC A nhận thêm');
+    const res = await accept(token, b.owner.cookie);
+    expect(res.status, res.text).toBe(200);
+    expect(await memberRows(a.orgId)).toEqual([{ user_id: b.owner.userId, role: 'owner' }]);
+    expect(await memberRows(b.orgId)).toEqual([{ user_id: b.owner.userId, role: 'owner' }]);
+    const list = MembershipList.parse((await h.http.get('/v1/me/memberships').set('cookie', b.owner.cookie).expect(200)).body);
+    expect(list.organizations.map((o) => o.organizationId).sort()).toEqual([a.orgId, b.orgId].sort());
+    expect(list.events).toEqual([]);
+    for (const orgId of [a.orgId, b.orgId]) {
+      await h.http.get(path(orgId)).set('cookie', b.owner.cookie).expect(200);
     }
-    expect(await revokedAt(someoneElse.id)).toBeNull();
-    expect(await revokedAt(elsewhere.id)).toBeNull();
+    // Owner cũ của A không còn BTC nào.
+    const former = MembershipList.parse((await h.http.get('/v1/me/memberships').set('cookie', a.owner.cookie).expect(200)).body);
+    expect(former).toEqual({ organizations: [], events: [] });
+  });
+
+  it('Tài khoản Thành viên nhận bằng link thật → 403 FORBIDDEN_ROLE; lời mời vẫn chờ, Owner không đổi', async () => {
+    const a = await newOrg();
+    const account = await signUpMemberAccount(h, a.orgId);
+    const { token } = await invite(a.orgId, a.owner, newEmail());
+    expectError(await accept(token, account.cookie), 403, 'FORBIDDEN_ROLE');
+    expect(await memberRows(a.orgId)).toEqual([{ user_id: a.owner.userId, role: 'owner' }]);
+    expect(await pendingOf(a.orgId, a.owner)).not.toBeNull();
   });
 });
 

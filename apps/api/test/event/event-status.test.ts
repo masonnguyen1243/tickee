@@ -8,7 +8,7 @@ import { BOSS } from '../../src/platform/jobs/index.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { uniquePhone } from '../helpers.js';
 import { createOrg } from '../organizer/org-fixtures.js';
-import { addEventMember, signUpEventMember } from '../support/event-members.js';
+import { addEventMember, signUpEventMember, signUpMember } from '../support/event-members.js';
 
 /*
  * Story 2.12: Ẩn (`published` → `hidden`), Hiện lại (`hidden` → `published`) và Kết thúc sớm (`ended_manually_at` =
@@ -39,12 +39,13 @@ beforeAll(async () => {
   boss = h.app.get<PgBoss>(BOSS);
   await h.app.get(PublicPageQueues).ready();
   owner = await signUp(h);
-  member = await signUp(h);
   ownerB = await signUp(h);
 });
 beforeEach(async () => {
   orgId = (await createOrg(h, owner, { name: 'CLB Chạy Bộ' }))
     .id as string;
+  // Story 11.1: chỉ Tài khoản Thành viên của BTC có quyền qua `event_members`.
+  member = await signUpMember(h, orgId);
 });
 afterAll(async () => {
   await h.close();
@@ -139,7 +140,7 @@ describe('POST …/hide và …/unhide', () => {
 
   it.each(['draft', 'hidden', 'cancelled'] as const)('Ẩn khi %s → 409 EVENT_STATUS_CONFLICT, không ghi', async (status) => {
     const event = await newEvent();
-    await h.db.orm.execute(sql`UPDATE events SET status = ${status} WHERE id = ${event.id}`);
+    await h.db.orm.execute(sql`UPDATE events SET status = ${status}, cancelled_at = CASE WHEN ${status} = 'cancelled' THEN now() END WHERE id = ${event.id}`);
     const res = await act('hide', event.id).expect(409);
     expect(errorOf(res.body)).toMatchObject({ code: 'EVENT_STATUS_CONFLICT', details: { status } });
     expect((await row(event.id)).status).toBe(status);
@@ -149,7 +150,7 @@ describe('POST …/hide và …/unhide', () => {
 
   it.each(['draft', 'published', 'cancelled'] as const)('Hiện lại khi %s → 409 EVENT_STATUS_CONFLICT', async (status) => {
     const event = await newEvent();
-    await h.db.orm.execute(sql`UPDATE events SET status = ${status} WHERE id = ${event.id}`);
+    await h.db.orm.execute(sql`UPDATE events SET status = ${status}, cancelled_at = CASE WHEN ${status} = 'cancelled' THEN now() END WHERE id = ${event.id}`);
     const res = await act('unhide', event.id).expect(409);
     expect(errorOf(res.body)).toMatchObject({ code: 'EVENT_STATUS_CONFLICT', details: { status } });
     expect((await row(event.id)).status).toBe(status);
@@ -270,7 +271,7 @@ describe('POST …/end', () => {
   it.each(['draft', 'cancelled'] as const)('%s → 409 EVENT_STATUS_CONFLICT, không ghi', async (status) => {
     const event = await newEvent();
     await h.db.orm.execute(
-      sql`UPDATE events SET status = ${status}, starts_at = now() - interval '1 hour' WHERE id = ${event.id}`,
+      sql`UPDATE events SET status = ${status}, cancelled_at = CASE WHEN ${status} = 'cancelled' THEN now() END, starts_at = now() - interval '1 hour' WHERE id = ${event.id}`,
     );
     const res = await act('end', event.id).expect(409);
     expect(errorOf(res.body)).toMatchObject({ code: 'EVENT_STATUS_CONFLICT', details: { status } });

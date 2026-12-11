@@ -1,25 +1,21 @@
 import {
-  AcceptedCheckerInvite,
-  CHECKER_INVITE_ACCEPT_API_PATH,
-  CHECKER_INVITE_PREVIEW_API_PATH,
+  assignableCheckersApiPath,
+  AssignableAccountList,
   CheckerAction,
   checkerActionApiPath,
-  checkerInviteApiPath,
   CheckerList,
+  CheckerListItem,
   checkersApiPath,
-  CheckerInvitePreview,
-  CheckerInviteResponse,
   CheckinEvent,
   checkinEventApiPath,
   CheckinLookupResult,
   checkinLookupApiPath,
   checkinManualCheckinApiPath,
   checkinScanApiPath,
-  CreatedCheckerInvite,
   IDEMPOTENCY_KEY_HEADER,
   lookupQueryKey,
   ScanResult,
-  type CheckerInviteTokenRequest,
+  type AssignCheckerRequest,
   type CheckinLookupRequest,
   type LookupQuery,
   type ScanRequest,
@@ -29,29 +25,6 @@ import { z } from 'zod';
 import { apiRequest } from '@/lib/api/client';
 import { serviceUnavailableError } from '@/lib/api/errors';
 
-/** Khóa TanStack Query: link mời CTV mới nhất của một Sự kiện (không có token). */
-export const checkerInviteQueryKey = (orgId: string, eventId: string) =>
-  ['checkin', 'checker-invite', orgId, eventId] as const;
-
-/**
- * Khóa TanStack Query giữ token của link vừa tạo (`{ inviteId, token }`), chỉ trong bộ nhớ của tab trình duyệt: không
- * `sessionStorage`, không bao giờ gọi mạng (`skipToken`). Chuyển tab trong app vẫn sao chép được; tải lại hay đóng trang
- * thì mất, đăng xuất thì bị xóa cùng cache.
- */
-export const checkerInviteTokenQueryKey = (orgId: string, eventId: string) =>
-  ['checkin', 'checker-invite-token', orgId, eventId] as const;
-
-/** Token của link vừa tạo, gắn với id link để không bao giờ sao chép token của link đã bị thay. */
-export type CheckerInviteToken = { inviteId: string; token: string };
-
-/** `GET /v1/orgs/:orgId/events/:eventId/checker-invite`: link mới nhất (`invite: null` khi chưa có). */
-export const fetchCheckerInvite = (orgId: string, eventId: string, signal?: AbortSignal) =>
-  apiRequest(checkerInviteApiPath(orgId, eventId), { schema: CheckerInviteResponse, init: { signal } });
-
-/** `POST …/checker-invite` ("Tạo link mới", không body): link mới kèm token; link cũ hết hiệu lực ngay. */
-export const createCheckerInvite = (orgId: string, eventId: string) =>
-  apiRequest(checkerInviteApiPath(orgId, eventId), { schema: CreatedCheckerInvite, init: { method: 'POST' } });
-
 // ---------------------------------------------------------------------------------------------------------------
 // CTV của Sự kiện: danh sách, thu hồi, khôi phục (Story 5.6)
 // ---------------------------------------------------------------------------------------------------------------
@@ -59,13 +32,32 @@ export const createCheckerInvite = (orgId: string, eventId: string) =>
 /** Khóa TanStack Query: danh sách CTV của một Sự kiện. */
 export const checkersQueryKey = (orgId: string, eventId: string) => ['checkin', 'checkers', orgId, eventId] as const;
 
-/** `GET /v1/orgs/:orgId/events/:eventId/checkers`: mọi CTV đã nhận lời mời (kể cả đã thu hồi), theo lúc nhận. */
+/** `GET /v1/orgs/:orgId/events/:eventId/checkers`: mọi người soát vé (kể cả đã thu hồi), theo lúc vào. */
 export const fetchCheckers = (orgId: string, eventId: string, signal?: AbortSignal) =>
   apiRequest(checkersApiPath(orgId, eventId), { schema: CheckerList, init: { signal } });
 
+/** Khóa TanStack Query: Tài khoản Thành viên gán được làm người soát vé của một Sự kiện (Story 11.3). */
+export const assignableCheckersQueryKey = (orgId: string, eventId: string) =>
+  ['checkin', 'assignable-checkers', orgId, eventId] as const;
+
+/** `GET …/checkers/assignable`: Tài khoản Thành viên của BTC chưa có dòng nào ở Sự kiện (chỉ tên hiển thị, tên đăng nhập). */
+export const fetchAssignableCheckers = (orgId: string, eventId: string, signal?: AbortSignal) =>
+  apiRequest(assignableCheckersApiPath(orgId, eventId), { schema: AssignableAccountList, init: { signal } });
+
+/**
+ * `POST …/checkers` (`201`): gán Tài khoản Thành viên với đúng bộ Soát vé, không cần xác nhận lại. Tài khoản đã có dòng
+ * ở Sự kiện → `409 EVENT_MEMBER_ASSIGNED`; không còn trong BTC → `404 MEMBER_ACCOUNT_NOT_FOUND`.
+ */
+export const assignChecker = (orgId: string, eventId: string, body: AssignCheckerRequest) =>
+  apiRequest(checkersApiPath(orgId, eventId), {
+    schema: CheckerListItem,
+    init: { method: 'POST', body: JSON.stringify(body) },
+  });
+
 /**
  * `POST …/checkers/:checkerId/revoke` (không body, `204`): CTV không quét hay tra tay được nữa từ request kế tiếp. Đã
- * thu hồi → `204` như thường; CTV không còn trong Sự kiện → `404 NOT_FOUND`.
+ * thu hồi → `204` như thường; CTV không còn trong Sự kiện → `404 NOT_FOUND`; dòng khác bộ Soát vé →
+ * `409 EVENT_MEMBER_NOT_SCANNER`.
  */
 export const revokeChecker = (orgId: string, eventId: string, checkerId: string) =>
   apiRequest(checkerActionApiPath(orgId, eventId, checkerId, CheckerAction.REVOKE), {
@@ -84,40 +76,11 @@ export const restoreChecker = (orgId: string, eventId: string, checkerId: string
   });
 
 // ---------------------------------------------------------------------------------------------------------------
-// Nhận lời mời CTV và Màn quét (Story 5.2)
+// Màn quét (Story 5.2)
 // ---------------------------------------------------------------------------------------------------------------
-
-/**
- * Khóa TanStack Query: xem trước link mời CTV `token` (chỉ trong bộ nhớ của tab). Đăng nhập xong cache bị làm mới,
- * nên quay về `/loi-moi-ctv` thì xem trước tải lại với phiên mới (có `scanEventId` khi đã có quyền quét).
- */
-export const checkerInvitePreviewQueryKey = (token: string) => ['checkin', 'invite-preview', token] as const;
 
 /** Khóa TanStack Query: Sự kiện của Màn quét. */
 export const checkinEventQueryKey = (eventId: string) => ['checkin', 'event', eventId] as const;
-
-/** Token chỉ đi trong body `POST`, không bao giờ trong đường dẫn hay query. */
-const tokenBody = (token: string, signal?: AbortSignal): RequestInit => ({
-  method: 'POST',
-  body: JSON.stringify({ token } satisfies CheckerInviteTokenRequest),
-  signal,
-});
-
-/**
- * `POST /v1/checkin/invites/preview` (không bắt buộc đăng nhập): tên Sự kiện, tên BTC, và `scanEventId` khi phiên hiện
- * tại đã quét được Sự kiện. Link hỏng → `404 CHECKER_INVITE_INVALID`.
- */
-export const previewCheckerInvite = (token: string, signal?: AbortSignal) =>
-  apiRequest(CHECKER_INVITE_PREVIEW_API_PATH, { schema: CheckerInvitePreview, init: tokenBody(token, signal) });
-
-/**
- * `POST /v1/checkin/invites/accept` (cần đăng nhập): `{ eventId, canScan }`. `canScan`: người nhận là Owner hoặc có
- * quyền Soát vé ở Sự kiện (chỉ xét quyền: vẫn `true` khi Sự kiện đã kết thúc hay đã hủy, Màn quét tự báo hết quyền);
- * `false` khi đã là Thành viên Sự kiện mà không có quyền Soát vé (không vào Màn quét). Link hỏng → `404
- * CHECKER_INVITE_INVALID`; đã bị thu hồi → `403 EVENT_ACCESS_REVOKED`.
- */
-export const acceptCheckerInvite = (token: string) =>
-  apiRequest(CHECKER_INVITE_ACCEPT_API_PATH, { schema: AcceptedCheckerInvite, init: tokenBody(token) });
 
 /**
  * `GET /v1/checkin/events/:eventId` (`checkin.scan`): Sự kiện của Màn quét. Không có quyền → `403 NOT_A_MEMBER`; CTV bị

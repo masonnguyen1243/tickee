@@ -25,7 +25,7 @@ export const assignedEventBadge = (event: Pick<EventMembership, 'status' | 'ende
 
 /**
  * Toast khi trạng thái Sự kiện ở server khác thứ đang hiện (409: người khác vừa Ẩn, Kết thúc, Hủy…) và trang vừa tải
- * lại Sự kiện. Dùng chung cho tab Cài đặt (trạng thái bán, Hủy Sự kiện) và tab Check-in (link mời CTV).
+ * lại Sự kiện. Dùng chung cho tab Cài đặt (trạng thái bán, Hủy Sự kiện) và tab Check-in (gán người soát vé).
  */
 export const EVENT_STATUS_STALE_MESSAGE = 'Trạng thái Sự kiện vừa đổi. Đã tải lại.';
 

@@ -1797,3 +1797,77 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   story: E2-8
   summary: Sau Story 10.5-c: lỗi fixture số điện thoại trùng và worker hết giờ dừng không còn xuất hiện (bộ api xanh trọn 2630 và 2634 test ở hai lượt chạy toàn bộ). Còn lại (08/12/2026): (1) `pnpm test:e2e:fullstack` đỏ hai lượt liên tiếp ngay sau lượt chạy Playwright mock dài: lượt đầu "Process from config.webServer was not able to start", lượt sau hai bài mời (`event-invitation`, `ownership-transfer`, `ios-webkit`) không thấy email trong 20 giây; năm lượt chạy lại sau đó (ba trực tiếp, hai qua lệnh gốc) đều xanh 9/9. Nghi stack của lượt trước chưa dừng hẳn (worker giờ dừng êm tối đa 30 giây), chưa kiểm. (2) `e2e/purchase.spec.ts:1354` (`android-chromium`, "chưa có link → … Thử lại") đỏ một lần. (3) `e2e/event-image.spec.ts:348,:523` đã thêm bước chờ ở story này; lượt chạy toàn bộ sau đó không còn đỏ ở hai ca này, nhưng lỗi gốc của `:523` chưa tái hiện được nên chưa chắc đã hết.
   evidence: `verify2-10-5c.log`, `fs-10-5c-*.log`, `fsroot-10-5c-*.log` của lượt làm Story 10.5-c.
+- source_spec: `_bmad-output/implementation-artifacts/spec-11-1-nen-tai-khoan-thanh-vien.md`
+  story: 11.5
+  summary: Trong lúc triển khai cuốn chiếu migration 0060, bản api cũ (`findOrCreateUserByEmail` không đặt `kind`) chèn dòng người mua với mặc định `owner_account`; `users_kind_guard` cấm đổi ngược nên dòng đó sai loại mãi. Migration phiên bản 2 (11.5) chạy lại backfill `buyer_record` theo quy tắc `isBuyerRow` (tắt trigger trong lệnh đó) sau khi bản cũ đã rút hết. Giá của việc hoãn: chưa golive nên chưa có dòng nào; nếu lên production trước 11.5 thì người mua mới tạo trong lúc cuốn chiếu bị xếp nhầm Tài khoản Tickee.
+  evidence: `apps/api/drizzle/0060_member_accounts.sql:16,51-61`. Lớp blind-hunter và edge-case-hunter của review 11.1.
+  - Đã xử lý (11/12/2026, 11.5): mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-11-5-don-mo-hinh-loi-moi.md`. Bằng chứng: `apps/api/drizzle/0063_invitation_model_v2.sql:22-30` (sửa người mua theo `isBuyerRow`, tắt `users_kind_guard`), `apps/api/test/event-access/invitation-model-v2-migration.test.ts`.
+- source_spec: `_bmad-output/implementation-artifacts/spec-11-1-nen-tai-khoan-thanh-vien.md`
+  story: 11.5
+  summary: Chưa rõ: `Me` giờ là discriminated union bắt buộc `kind`; nếu web mới lên trước api thì `fetchMe` không parse được, mọi trang hỏng. Nếu đúng: medium. Cần chốt thứ tự triển khai (api trước web) trong điều kiện deploy của A4, hoặc cho `kind` mặc định `owner_account` khi thiếu.
+  evidence: `packages/contracts/src/identity.ts` (`Me`). Để chốt: tìm thứ tự deploy api/web trong runbook hoặc CI; chưa thấy ghi ở đâu. Lớp blind-hunter của review 11.1.
+  - Đã xử lý (11/12/2026, 11.5): mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-11-5-don-mo-hinh-loi-moi.md`. Bằng chứng: `README.md:672` ("api lên trước web", mục "Điều kiện triển khai Epic 11").
+- source_spec: `_bmad-output/implementation-artifacts/spec-11-1-nen-tai-khoan-thanh-vien.md`
+  story: 11.5
+  summary: Job một lần `integration.revoke-non-owner-sheet-grants` (`SheetOwnerOnlyWorker`) được xếp lại mỗi lần worker khởi động, không có hạn gỡ. Gỡ worker và queue khi dọn ở 11.5. Giá của việc hoãn: thêm một lượt quét `sheet_connections` mỗi lần khởi động; chạy lại không đổi gì.
+  evidence: `apps/api/src/modules/integration/sheet-owner-only-jobs.ts:41-56`. Lớp blind-hunter của review 11.1.
+  - Đã xử lý (11/12/2026, 11.5): mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-11-5-don-mo-hinh-loi-moi.md`. Bằng chứng: `apps/api/src/platform/jobs/retired-queues.ts:23`; `sheet-owner-only-jobs.ts` đã xóa, việc thu hồi chuyển vào `0063`.
+- source_spec: `_bmad-output/implementation-artifacts/spec-11-1-nen-tai-khoan-thanh-vien.md`
+  story: 11.2
+  summary: Nhánh tài khoản đã xóa của `MemberAccountGuard` (xóa session, `401 UNAUTHENTICATED`) chưa có test; viết cùng route xóa Tài khoản Thành viên của 11.2. Giá của việc hoãn: thấp, chưa đường nào đặt `deleted_at` ngoài test.
+  evidence: `apps/api/src/modules/identity/member-account.guard.ts:51-53`; grep `deleted_at` trong `apps/api/test` chỉ thấy ca đăng nhập và test migration. Lớp verification-gap của review 11.1.
+  - Đã xử lý (10/12/2026, 11.2): mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-11-2-owner-quan-ly-tai-khoan-thanh-vien.md`. Bằng chứng: `apps/api/test/flows/member-accounts.test.ts:533`.
+- source_spec: `_bmad-output/implementation-artifacts/spec-11-1-nen-tai-khoan-thanh-vien.md`
+  story: E2-8
+  summary: Test chập chờn ở lượt làm Story 11.1 (09/12/2026), ở file story không sửa, xanh khi chạy lại riêng: Playwright `e2e/public-event-revalidate.spec.ts` (`android-chromium`) đỏ một lần, chạy riêng xanh 2/2; worker test `event-change-email`, `invitation-resend`, `sheet-flush-worker` đỏ khi các fork chạy file song song trên cùng DB, xanh khi chạy tuần tự.
+  evidence: Báo cáo của subagent implement 11.1. `e2e-fullstack` chưa chạy ở lượt này.
+- source_spec: `_bmad-output/implementation-artifacts/spec-11-2-owner-quan-ly-tai-khoan-thanh-vien.md`
+  summary: Test chập chờn ở lượt làm Story 11.2 (10/12/2026), file story không sửa: `apps/api/test/reporting/event-orders.test.ts` › ca "lịch sử: Đơn review…" đỏ một lần trong lượt chạy toàn bộ bộ api (2706/2707), chạy lại riêng file xanh.
+  evidence: Báo cáo subagent implement 11.2 (chạy riêng 17/17); lượt kiểm của step-03 chạy lại xanh. Commit chạm file test lần cuối: `83b28d0`.
+  story: E2-8
+- source_spec: `_bmad-output/implementation-artifacts/spec-11-2-owner-quan-ly-tai-khoan-thanh-vien.md`
+  summary: Chưa rõ: lệnh xóa Tài khoản Thành viên khóa `users FOR UPDATE` rồi mới khóa từng Sự kiện (`events FOR UPDATE`), còn `events` chưa có trong thứ tự khóa toàn cục (`organizations` → `member_username_prefixes` → `users` → `event_members`). Lệnh gán của 11.3 nếu khóa Sự kiện trước rồi `users` của tài khoản thì có thể deadlock với lệnh xóa. Nếu đúng: medium. 11.3 chốt thứ tự (đề xuất `users` trước `events`, ghi vào spine AD-30).
+  evidence: `apps/api/src/flows/member-accounts.flow.ts` (`deleteMemberAccountById`). Để chốt: liệt kê thứ tự khóa của lệnh gán 11.3 và mọi flow khóa Sự kiện rồi đọc `users`. Lớp blind-hunter và edge-case-hunter của review 11.2.
+  story: 11.3
+  - Đã xử lý (10/12/2026, 11.3): mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-11-3-gan-tai-khoan-thanh-vien-vao-su-kien.md`. Thứ tự toàn cục `organizations` → `member_username_prefixes` → `users` → `events` → `event_members`: mọi lệnh gán, sửa quyền, thu hồi, khôi phục khóa `users FOR SHARE` trước `events FOR UPDATE`. Bằng chứng: `apps/api/src/flows/event-members.flow.ts` (`onMember`, `assignEventMember`), `apps/api/src/flows/checkers.flow.ts`; test đồng thời ở `apps/api/test/event-access/event-member-assignment.test.ts` (describe "đồng thời"). Spine AD-30 còn phải thêm `events` vào thứ tự khóa.
+- source_spec: `_bmad-output/implementation-artifacts/spec-11-2-owner-quan-ly-tai-khoan-thanh-vien.md`
+  summary: `listMemberAccounts` truyền `cancelledAt: null` cho `effectivePermissions` vì `ticketEventsByIds` không trả `cancelledAt`; khi 11.4 áp `accessEndsAt` và ân hạn, Sự kiện đã hủy vẫn hiện như đang gán ở trang Thành viên. Giá của việc hoãn: không có tác hại tới khi 11.4 dùng cửa sổ.
+  evidence: `apps/api/src/flows/member-accounts.flow.ts` (`listMemberAccounts`); `event-access-resolver.impl.ts` truyền `cancelledAt` thật. Lớp verification-gap của review 11.2.
+  story: 11.4
+  - Đã xử lý (10/12/2026, 11.4): mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-11-4-het-quyen-theo-su-kien.md`. Bằng chứng: `apps/api/src/flows/member-accounts.flow.ts` (`listMemberAccounts` dùng cửa sổ thật), `apps/api/test/flows/member-accounts.test.ts`.
+- source_spec: `_bmad-output/implementation-artifacts/spec-11-2-owner-quan-ly-tai-khoan-thanh-vien.md`
+  summary: Route `GET /v1/orgs/:orgId/event-members` và `fetchOrganizationEventMembers` (bảng "Thành viên theo Sự kiện" của 10.5-c) không còn nơi gọi sau khi 11.2 thay trang Thành viên; gỡ cùng dọn mô hình lời mời. Giá của việc hoãn: một route chỉ Owner đọc được còn sống.
+  evidence: `apps/api/src/flows/organization-members.controller.ts:17`, `apps/web/lib/organizer/api.ts`. Spec 11.2 › Never; lớp edge-case-hunter của review 11.2.
+  story: 11.5
+  - Đã xử lý (11/12/2026, 11.5): mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-11-5-don-mo-hinh-loi-moi.md`. Bằng chứng: `apps/api/test/organizer/isolation.test.ts:145` (route đã gỡ); `organization-members.controller.ts` đã xóa.
+- source_spec: `_bmad-output/implementation-artifacts/spec-11-3-gan-tai-khoan-thanh-vien-vao-su-kien.md`
+  story: 11.4
+  summary: Tab Check-in vẫn bật "Gán soát vé" khi Sự kiện đã kết thúc hoặc đã hủy; mọi lần bấm nhận `409`. Làm cùng phần ẩn picker sau mốc kết thúc ("Sự kiện đã kết thúc — không gán thêm người soát vé.") của 11.4. Giá của việc hoãn: tới 11.4, người dùng bấm rồi mới thấy lỗi.
+  evidence: `apps/web/app/(dashboard)/btc/[orgId]/su-kien/[eventId]/checker-assign.tsx` không nhận trạng thái Sự kiện. Lớp edge-case-hunter của review 11.3.
+  - Đã xử lý (10/12/2026, 11.4): mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-11-4-het-quyen-theo-su-kien.md`. Bằng chứng: `apps/web/app/(dashboard)/btc/[orgId]/su-kien/[eventId]/checker-list.tsx` (thay ô gán bằng "Sự kiện đã kết thúc — không gán thêm người soát vé."), `apps/web/e2e/checkin-invite.spec.ts`.
+- source_spec: `_bmad-output/implementation-artifacts/spec-11-3-gan-tai-khoan-thanh-vien-vao-su-kien.md`
+  story: epic-11-retro
+  summary: Spine AD-30 chưa thêm `events` vào thứ tự khóa toàn cục (`organizations` → `member_username_prefixes` → `users` → `events` → `event_members`) mà 11.3 đã áp trong code. Giá của việc hoãn: spine lệch code tới lần đối chiếu sau retro.
+  evidence: `_bmad-output/planning-artifacts/architecture/architecture-tickee-2026-10-28/ARCHITECTURE-SPINE.md` AD-30; Design Notes của spec 11.3. Lớp blind-hunter của review 11.3.
+  - Story nhận (11/12/2026, epic-11-retro): `epic-11-retro-e11-4-dong-bo-dac-ta` (E11-4, đồng bộ spine AD-30). Retro: `_bmad-output/implementation-artifacts/epic-11-retro-2026-12-11.md`.
+- source_spec: `_bmad-output/implementation-artifacts/spec-11-3-gan-tai-khoan-thanh-vien-vao-su-kien.md`
+  story: 11.4
+  summary: 7 test của `packages/contracts` đỏ sẵn trước Story 11.3 (`event-access-view.test.ts` ×3, `google-sheets.test.ts`, `identity.test.ts` ×2, `organizer.test.ts`); `## Verification` của các spec Epic 11 không chạy gói này. Sửa ở 11.4, story kế tiếp đụng quyền Sự kiện, và thêm `pnpm --filter @tickee/contracts test` vào Verification. Giá của việc hoãn: thay đổi contracts không có lưới test.
+  evidence: `pnpm --filter @tickee/contracts test` ngày 10/12/2026: 7 failed; subagent implement 11.3 kiểm bằng `git stash` thấy đỏ ở baseline `9589348`.
+  - Đã xử lý (10/12/2026, 11.4): mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-11-4-het-quyen-theo-su-kien.md`. Bằng chứng: `pnpm --filter @tickee/contracts test` 517/517 ngày 10/12/2026; lệnh này đã vào `## Verification` của spec 11.4.
+- source_spec: `_bmad-output/implementation-artifacts/spec-11-3-gan-tai-khoan-thanh-vien-vao-su-kien.md`
+  story: E2-8
+  summary: Test đỏ rồi xanh ở lượt làm Story 11.3 (10/12/2026), ở file story không sửa: Playwright `e2e/public-event-revalidate.spec.ts:15` (`android-chromium`, lần thứ hai sau 11.1) và api `dead-letter`, `link-latency-alert`, `ipn-dev-checkout`, `payout-targets`, `account-reset-password-cli` khi hai lượt api chạy chồng nhau. Giá của việc hoãn: lượt kiểm sau có thể đỏ giả.
+  evidence: Báo cáo subagent implement 11.3 (chạy riêng xanh); lượt kiểm đầy đủ của step-04 xanh hết (api 2738/2738, e2e 1934/1934).
+- source_spec: `_bmad-output/implementation-artifacts/spec-11-4-het-quyen-theo-su-kien.md`
+  story: E2-8
+  summary: Test đỏ rồi xanh ở lượt làm Story 11.4 (10/12/2026), ở file story không sửa: api `payment-service.test.ts` › "job dò…" quá 30 s khi chạy cùng e2e; Playwright `publish.spec.ts:267` (`ios-webkit`). Giá của việc hoãn: lượt kiểm sau có thể đỏ giả.
+  evidence: Báo cáo subagent implement 11.4 (chạy lại riêng xanh: 51/51 và 92/92 hai lần); lượt kiểm đầy đủ của step-04 xanh hết (api 2760/2760, e2e 1952/1952).
+- source_spec: `_bmad-output/implementation-artifacts/spec-11-5-don-mo-hinh-loi-moi.md`
+  summary: Test chập chờn ở lượt làm Story 11.5 (11/12/2026), xanh khi chạy lại: `e2e/checkin-scan.spec.ts` (`android-chromium`) đỏ 4 ca khi chạy cùng lúc với bộ api, chạy riêng xanh 74/74; `e2e-fullstack/paid-order.spec.ts` đỏ một lần vì hết giờ chờ SSE, lượt sau xanh 8/8; `apps/api/test` › `review-queue` đỏ một lần do mã đơn ngẫu nhiên trùng.
+  evidence: Báo cáo subagent implement 11.5; lượt kiểm đầy đủ sau review xanh (e2e 1852/1852, fullstack 8/8). Ngoài ra `test/dev-check/run.test.ts` đỏ vì DB `tickee_test` trên máy còn hash của bản `0063` trước khi vá (chỉ ở máy local, CI dựng DB mới); đã sửa hash, chạy lại xanh.
+  story: E2-8
+- source_spec: `_bmad-output/implementation-artifacts/spec-bo-xac-nhan-lai-va-o-tich-tai-khoan-thanh-vien.md`
+  summary: Vitest api `apps/api/test/event/event-cancel.test.ts:1266` "worker thật: job gốc ordering.event-cancelled › hủy qua HTTP → job gốc completed → email hủy tới đúng Người mua…" (project api, CI) đỏ: job email hủy còn `active` thay vì `completed` (`:1291`). Test đọc trạng thái một lần ngay sau khi thấy email, trong khi pg-boss chỉ đánh dấu `completed` sau khi handler trả về.
+  evidence: CI run 48732135475 (PR #138, 11/12/2026) đỏ 1/2614; local chạy cả file xanh 23/23. Commit chạm file test lần cuối 5ee54f7. Đã sửa ở lượt này: đổi đọc một lần thành `expect.poll` 15 s; chạy lại file xanh 23/23.
+  story: E2-8

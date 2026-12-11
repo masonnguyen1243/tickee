@@ -41,6 +41,10 @@ type ScannerViewportProps = {
   sending?: boolean;
   /** Chạm "Tra tay": mở `manual-lookup`. */
   onManualLookup: () => void;
+  /** Thay tiêu đề mặc định (`<h1>` tên Sự kiện), vd. tên Sự kiện có link về "Sự kiện được giao" (Story 11.1). */
+  title?: ReactNode;
+  /** Ở đầu hàng tiêu đề, bên phải số đã check-in: menu tài khoản của Màn quét (Story 11.1). */
+  menu?: ReactNode;
 };
 
 /**
@@ -60,6 +64,8 @@ export function ScannerViewport({
   offline = false,
   sending = false,
   onManualLookup,
+  title,
+  menu,
 }: ScannerViewportProps) {
   return (
     <div data-slot="scanner-viewport" className="flex min-h-0 flex-1 flex-col">
@@ -69,13 +75,14 @@ export function ScannerViewport({
         </div>
       ) : null}
       <header className="flex items-end justify-between gap-stack px-gutter-mobile pt-2 pb-3">
-        <h1 className="min-w-0 text-label wrap-break-word">{eventName}</h1>
-        <p data-slot="scanner-count" className="shrink-0 text-right">
+        {title ?? <h1 className="min-w-0 text-label wrap-break-word">{eventName}</h1>}
+        <p data-slot="scanner-count" className="ml-auto shrink-0 text-right">
           <span className="block text-meta text-muted-foreground">Đã check-in</span>{' '}
           <span className="block text-total tabular-nums">
             {checkedInCount}/{validTicketCount}
           </span>
         </p>
+        {menu}
       </header>
       {notice ? <div className="px-gutter-mobile pb-3">{notice}</div> : null}
       <div

@@ -5,9 +5,7 @@ import { hasCheckinMock } from './checkin-mock';
 import { apiError, WEB_ORIGIN, type Call, type Handler } from './identity-mock';
 
 /*
- * API BTC giả bằng `page.route`: `/v1/orgs`, `/v1/orgs/**`, `/v1/me/memberships`, `/v1/me/events/:eventId/leave` ("Rời Sự
- * kiện", Story 10.5-b; không có mặc định), `/v1/event-invitations/*`,
- * `/v1/ownership-transfers/*`, và số liệu
+ * API BTC giả bằng `page.route`: `/v1/orgs`, `/v1/orgs/**`, `/v1/me/memberships`, `/v1/ownership-transfers/*`, và số liệu
  * check-in của tab Check-in (Story 5.7) `GET /v1/checkin/events/:eventId` cùng SSE `…/live` (xem `identity-mock.ts`;
  * spec nào cài thêm `mockCheckinApi`, trước hay sau, thì API CTV giả đó nhận mọi `/v1/checkin/**`). Mặc định
  * `GET /me/memberships` (→ `{ organizations: [], events: [] }`), `GET /orgs/:id/notices` (dashboard luôn tải dải banner) và
@@ -29,11 +27,11 @@ import { apiError, WEB_ORIGIN, type Call, type Handler } from './identity-mock';
  * `checkin-progress` của tab Check-in, Story 5.7) → chưa có Hạng vé, Vé nào (`emptyCheckinEvent`), SSE
  * `GET /checkin/events/:eventId/live` → 503 (không realtime: polling 10 giây), `GET /orgs/:id/events/:eventId/google-sheets`
  * (mục "Google Sheets" của tab Cài đặt, Story 6.4) → chưa kết nối (`{ connection: null }`),
- * `GET /orgs/:id/events/:eventId/members` (tab Thành viên, Story 10.2) → chưa mời ai, `GET /orgs/:id/ownership-transfer`
- * (Cài đặt BTC, Story 10.5-a) → không có lời mời đang chờ, `GET /orgs/:id/event-members` (trang Thành viên cấp BTC, Story
- * 10.5-c) → chưa có ai ở Sự kiện nào; lời gọi không có handler → 500.
- * Trang nhận lời mời Sự kiện (`/v1/event-invitations/*`, Story 10.2) và trang nhận quyền Owner
- * (`/v1/ownership-transfers/*`, Story 10.5-a) cũng đi qua đây, không có mặc định.
+ * `GET /orgs/:id/events/:eventId/members` (tab Thành viên, Story 10.2) → chưa gán ai,
+ * `GET /orgs/:id/events/:eventId/checkers/assignable` (ô gán người soát vé, Story 11.3) → BTC chưa có tài khoản,
+ * `GET /orgs/:id/member-accounts` (ô gán của tab Thành viên, Story 11.3) → chưa có tài khoản nào, `GET /orgs/:id/ownership-transfer`
+ * (Cài đặt BTC, Story 10.5-a) → không có lời mời đang chờ; lời gọi không có handler → 500.
+ * Trang nhận quyền Owner (`/v1/ownership-transfers/*`, Story 10.5-a) cũng đi qua đây, không có mặc định.
  *
  * Ảnh Sự kiện (Story 4.8-b): `presignReply` cho handler `POST /orgs/:id/event-images`, `mockImageStorage` giả object
  * storage (host riêng, không qua api) cho PUT của trình duyệt và ảnh công khai.
@@ -42,7 +40,7 @@ import { apiError, WEB_ORIGIN, type Call, type Handler } from './identity-mock';
 export const ORG_ID = '019a3b2c-5678-7abc-8def-0123456789ab';
 export const OTHER_ORG_ID = '019a3b2c-9999-7abc-8def-0123456789ab';
 
-const ORGANIZER_PATH = /\/v1\/(orgs(\/|$)|me\/memberships$|me\/events\/[^/]+\/leave$|event-invitations\/|ownership-transfers\/|checkin\/events\/[^/]+(\/live)?$)/;
+const ORGANIZER_PATH = /\/v1\/(orgs(\/|$)|me\/memberships$|ownership-transfers\/|checkin\/events\/[^/]+(\/live)?$)/;
 const CHECKIN_PATH = /\/v1\/checkin\//;
 const NOTICES_KEY = /^GET \/orgs\/[^/]+\/notices$/;
 const EVENTS_KEY = /^GET \/orgs\/[^/]+\/events$/;
@@ -64,8 +62,9 @@ const CHECKERS_KEY = /^GET \/orgs\/[^/]+\/events\/[^/]+\/checkers$/;
 const CHECKIN_EVENT_KEY = /^GET \/checkin\/events\/([^/]+)$/;
 const CHECKIN_EVENT_LIVE_KEY = /^GET \/checkin\/events\/[^/]+\/live$/;
 const EVENT_MEMBERS_KEY = /^GET \/orgs\/[^/]+\/events\/[^/]+\/members$/;
+const ASSIGNABLE_CHECKERS_KEY = /^GET \/orgs\/[^/]+\/events\/[^/]+\/checkers\/assignable$/;
+const MEMBER_ACCOUNTS_KEY = /^GET \/orgs\/[^/]+\/member-accounts$/;
 const OWNERSHIP_TRANSFER_KEY = /^GET \/orgs\/[^/]+\/ownership-transfer$/;
-const ORG_EVENT_MEMBERS_KEY = /^GET \/orgs\/[^/]+\/event-members$/;
 const GOOGLE_SHEETS_KEY = /^GET \/orgs\/[^/]+\/events\/[^/]+\/google-sheets$/;
 
 /** Đường SSE cấp BTC (Story 4.2-b), để `fakeEventSource` chọn đúng stream giữa stream của khung và stream của trang. */
@@ -216,12 +215,19 @@ function defaultHandler(key: string): Handler | undefined {
   if (CHECKIN_EVENT_LIVE_KEY.test(key)) return () => apiError(503, 'SERVICE_UNAVAILABLE');
   // Tab Cài đặt luôn tải mục "Google Sheets" (Story 6.4): mặc định chưa kết nối.
   if (GOOGLE_SHEETS_KEY.test(key)) return () => ({ status: 200, body: { connection: null } });
-  // Tab Thành viên luôn tải thành viên và lời mời đang chờ (Story 10.2): mặc định chưa mời ai.
-  if (EVENT_MEMBERS_KEY.test(key)) return () => ({ status: 200, body: { members: [], invitations: [] } });
+  // Tab Thành viên luôn tải thành viên (Story 10.2, 11.3): mặc định chưa gán ai.
+  if (EVENT_MEMBERS_KEY.test(key)) return () => ({ status: 200, body: { members: [] } });
+  // Tab Check-in (người có Quản lý CTV) luôn tải ô gán người soát vé (Story 11.3): mặc định BTC chưa có tài khoản nào.
+  if (ASSIGNABLE_CHECKERS_KEY.test(key)) {
+    return () => ({ status: 200, body: { accounts: [], organizationHasAccounts: false } });
+  }
+  // Tab Thành viên của Sự kiện tải Tài khoản Thành viên của BTC cho ô gán (Story 11.3): mặc định chưa có tài khoản nào.
+  if (MEMBER_ACCOUNTS_KEY.test(key)) {
+    return () => ({ status: 200, body: { prefix: null, count: 0, limit: 200, accounts: [] } });
+  }
   // Cài đặt BTC luôn tải lời mời chuyển quyền đang chờ (Story 10.5-a): mặc định không có.
   if (OWNERSHIP_TRANSFER_KEY.test(key)) return () => ({ status: 200, body: { transfer: null } });
   // Trang Thành viên cấp BTC luôn tải bảng "ai đang ở Sự kiện nào" (Story 10.5-c): mặc định chưa có ai.
-  if (ORG_EVENT_MEMBERS_KEY.test(key)) return () => ({ status: 200, body: { events: [] } });
   return undefined;
 }
 
@@ -287,7 +293,7 @@ export const memberships = (organizations: readonly unknown[] = [], events: read
 
 /**
  * Một dòng `events` của `GET /me/memberships` (`EventMembership`, Story 10.4): Sự kiện được giao kèm BTC sở hữu, tập quyền
- * và trạng thái Sự kiện. Mặc định Sự kiện đang mở bán của `ORG_ID`.
+ * và trạng thái Sự kiện. Mặc định Sự kiện đang mở bán của `ORG_ID`; `accessEndsAt`/`graceEndsAt` (Story 11.4) xa trong tương lai.
  */
 export const eventMembership = (eventId: string, permissions: readonly string[], overrides: Record<string, unknown> = {}) => ({
   eventId,
@@ -298,6 +304,9 @@ export const eventMembership = (eventId: string, permissions: readonly string[],
   organizationId: ORG_ID,
   organizationName: 'CLB Cờ Vua Quận 3',
   permissions,
+  // Story 11.4: mốc hết Soát vé và hết ân hạn (mặc định xa trong tương lai: Sự kiện chưa kết thúc).
+  accessEndsAt: '2099-11-16T22:00:00+07:00',
+  graceEndsAt: '2099-12-16T22:00:00+07:00',
   ...overrides,
 });
 

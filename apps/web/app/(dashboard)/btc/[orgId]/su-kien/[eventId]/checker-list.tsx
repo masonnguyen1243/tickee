@@ -14,8 +14,15 @@ import { handledElsewhere } from '@/lib/api/handled-elsewhere';
 import { messageOf } from '@/lib/api/message-of';
 import { hasErrorCode } from '@/lib/auth/api';
 import { useGoToLogin } from '@/lib/auth/use-go-to-login';
-import { checkersQueryKey, fetchCheckers, restoreChecker, revokeChecker } from '@/lib/checkin/api';
 import {
+  assignableCheckersQueryKey,
+  checkersQueryKey,
+  fetchCheckers,
+  restoreChecker,
+  revokeChecker,
+} from '@/lib/checkin/api';
+import {
+  CHECKER_ASSIGN_ENDED,
   CHECKER_GONE_MESSAGE,
   checkerDialogView,
   checkerName,
@@ -27,16 +34,18 @@ import {
   type CheckerEventState,
 } from '@/lib/checkin/checker-view';
 import { eventQueryKey, eventsQueryKey } from '@/lib/event/api';
+import { eventAccessPhase } from '@/lib/organizer/event-access-window';
 
 import { isEventEnded } from '../event-status';
 import { ActionWithReason } from './action-with-reason';
+import { CheckerAssign } from './checker-assign';
 
 /*
- * Khối "CTV soát vé" của tab Check-in (Story 5.6, FR-26, UX-DR39): mọi CTV đã nhận lời mời của Sự kiện, theo lúc nhận
- * (hàng không đổi chỗ khi đổi trạng thái). Mỗi hàng: tên (không có thì email hay số điện thoại), email (không có thì số điện thoại), "Nhận lúc …", trạng thái và nút
- * "Thu hồi" (`destructive`) hoặc "Khôi phục" (`secondary`). Sự kiện đã kết thúc (cùng nguồn `isEventEnded` với "Tạo link
- * mới") hoặc đã hủy (Story 7.1): "Khôi phục" tắt kèm lý do, "Thu hồi" vẫn bấm được. CTV tự "Rời Sự kiện" hiện "Đã rời";
- * chỉ Owner khôi phục được (người khác: nút tắt kèm lý do). Cả hai thao tác hỏi trước bằng
+ * Khối "CTV soát vé" của tab Check-in (Story 5.6, 11.3, FR-26, UX-DR39): ô gán Tài khoản Thành viên làm người soát vé
+ * (`checker-assign.tsx`) rồi mọi người soát vé của Sự kiện, theo lúc vào (hàng không đổi chỗ khi đổi trạng thái). Mỗi
+ * hàng: tên hiển thị và tên đăng nhập, "Gán lúc …", trạng thái và nút
+ * "Thu hồi" (`destructive`) hoặc "Khôi phục" (`secondary`). Sự kiện đã kết thúc hoặc đã hủy (Story 7.1): "Khôi phục" tắt
+ * kèm lý do, "Thu hồi" vẫn bấm được. Cả hai thao tác hỏi trước bằng
  * `ConfirmDialog` nêu hậu quả. Không realtime: Màn quét đang mở của CTV đổi ở lượt request kế tiếp.
  */
 
@@ -55,22 +64,24 @@ function ListSkeleton() {
 function CheckerRow({
   checker,
   eventState,
-  owner,
   onAction,
 }: {
   checker: CheckerListItem;
   eventState: CheckerEventState;
-  /** Người xem là Owner của BTC. */
-  owner: boolean;
   onAction: (target: Target) => void;
 }) {
-  const view = checkerRowView(checker, eventState, owner);
+  const view = checkerRowView(checker, eventState);
   return (
     <li className="flex items-center gap-3 py-3" data-slot="checker-row">
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <span data-slot="checker-name" className="text-body break-words">
           {view.label}
         </span>
+        {view.username ? (
+          <span data-slot="checker-username" className="font-mono text-meta break-all text-muted-foreground">
+            {view.username}
+          </span>
+        ) : null}
         {view.contact ? (
           <span data-slot="checker-contact" className="text-meta break-all text-muted-foreground">
             {view.contact}
@@ -105,7 +116,7 @@ function CheckerRow({
 /**
  * Hộp xác nhận "Thu hồi" / "Khôi phục" (mẫu `RemoveDialog`). Xong → đóng, toast, tải lại danh sách. `404` (CTV hay Sự kiện không còn)
  * → đóng, toast, tải lại danh sách; `409 EVENT_ALREADY_ENDED` hoặc `EVENT_CANCELLED` (Story 7.1) khi khôi phục → đóng,
- * toast, tải lại Sự kiện và danh sách; `403 FORBIDDEN_ROLE` khi khôi phục (CTV vừa tự rời, chỉ Owner khôi phục được) →
+ * toast, tải lại Sự kiện và danh sách; `403 FORBIDDEN_ROLE` khi khôi phục (người xem vừa mất quyền) →
  * đóng, toast câu của api, tải lại danh sách; `401` → đăng nhập; lỗi khác hiện trong `Dialog`. `target` giữ lần mở gần nhất
  * để nội dung không đổi khi đang đóng.
  */
@@ -143,6 +154,7 @@ function CheckerActionDialog({
         onClose();
         toast.info(CHECKER_GONE_MESSAGE);
         void queryClient.invalidateQueries({ queryKey: listKey });
+        void queryClient.invalidateQueries({ queryKey: assignableCheckersQueryKey(orgId, eventId) });
       } else if (stale) {
         onClose();
         toast.info(stale);
@@ -190,7 +202,7 @@ function CheckerActionDialog({
   );
 }
 
-/** Khối "CTV soát vé", đặt sau khối "Link mời CTV". `owner`: người xem là Owner của BTC (khôi phục được CTV tự rời). */
+/** Khối "CTV soát vé". `owner`: người xem là Owner của BTC (ô gán dùng). */
 export function CheckerList({ orgId, event, owner }: { orgId: string; event: EventDetail; owner: boolean }) {
   const titleId = useId();
   const [target, setTarget] = useState<Target | null>(null);
@@ -217,7 +229,7 @@ export function CheckerList({ orgId, event, owner }: { orgId: string; event: Eve
       ) : (
         <ul className="flex min-w-0 flex-col divide-y divide-border">
           {checkers.map((checker) => (
-            <CheckerRow key={checker.id} checker={checker} eventState={eventState} owner={owner} onAction={onAction} />
+            <CheckerRow key={checker.id} checker={checker} eventState={eventState} onAction={onAction} />
           ))}
         </ul>
       );
@@ -248,9 +260,17 @@ export function CheckerList({ orgId, event, owner }: { orgId: string; event: Eve
         CTV soát vé
       </h2>
       <p className="text-meta text-muted-foreground">
-        CTV đã nhận lời mời của Sự kiện này. Thu hồi có hiệu lực từ lượt quét kế tiếp của CTV. Người có quyền khác
-        quản lý ở tab Thành viên.
+        Người soát vé của Sự kiện này. Thu hồi có hiệu lực từ lượt quét kế tiếp của CTV. Người có quyền khác quản lý ở
+        tab Thành viên.
       </p>
+      {eventAccessPhase(event) === 'open' ? (
+        <CheckerAssign orgId={orgId} eventId={event.id} owner={owner} />
+      ) : (
+        // Story 11.4: sau mốc kết thúc (hoặc đã hủy) quyền Soát vé đã hết, không gán thêm được.
+        <p data-slot="checker-assign-ended" className="text-body text-muted-foreground">
+          {CHECKER_ASSIGN_ENDED}
+        </p>
+      )}
       {body}
       <CheckerActionDialog
         orgId={orgId}

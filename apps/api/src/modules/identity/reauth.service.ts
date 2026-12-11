@@ -72,7 +72,7 @@ export const reauthProof = (req: SessionRequest, token: string | undefined): Rea
   token,
 });
 
-/** Điều kiện của một lần xác nhận còn dùng được: `token` của đúng user và session, chưa dùng, chưa hết hạn. */
+/** Điều kiện của một lần xác nhận dùng một lần còn dùng được: `token` của đúng user và session, chưa dùng, chưa hết hạn. */
 const usableGrant = (token: string, input: { userId: string } & ReauthProof) =>
   and(
     eq(reauthGrants.tokenHash, hashReauthToken(token)),
@@ -137,7 +137,7 @@ export class ReauthService {
     return this.db.transaction((tx) => this.issueGrant(tx, session.user.id, session.session.token));
   }
 
-  /** Cấp lần xác nhận cho session `sessionToken` của user (session không còn → `UNAUTHENTICATED`). */
+  /** Cấp lần xác nhận dùng một lần cho session `sessionToken` của user (session không còn → `UNAUTHENTICATED`). */
   private async issueGrant(tx: Tx, userId: string, sessionToken: string): Promise<ReauthGrant> {
     const [current] = await tx
       .select({ id: sessions.id })

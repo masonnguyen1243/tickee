@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Controller, Get, Module } from '@nestjs/common';
-import { CheckinEvent, CreatedCheckerInvite, ErrorResponse, EventDetail, Permission } from '@tickee/contracts';
+import { CheckinEvent, ErrorResponse, EventDetail, Permission } from '@tickee/contracts';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CheckinModule } from '../../src/modules/checkin/index.js';
@@ -14,11 +14,11 @@ import {
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { EventsTestController, plainAccess } from '../organizer/test-controllers.js';
 import { createOrg } from '../organizer/org-fixtures.js';
-import { addEventMember, MANAGER, revokeEventMember, SCANNER } from '../support/event-members.js';
+import { addEventMember, MANAGER, revokeEventMember, SCANNER, signUpMember } from '../support/event-members.js';
 
 /*
  * Story 5.2-a: nhánh Sự kiện của `PermissionGuard` (route CTV `/v1/checkin/events/:eventId/…`, AD-26) và
- * `GET /v1/checkin/events/:eventId`. BTC A có hai Sự kiện (A1, A2), BTC B có B1; CTV nhận lời mời của A1 (dòng
+ * `GET /v1/checkin/events/:eventId`. BTC A có hai Sự kiện (A1, A2), BTC B có B1; CTV là Tài khoản Thành viên được gán ở A1 (dòng
  * `event_members` bộ Soát vé); `manager` là Thành viên Sự kiện bộ `manager` của A1 và A2 (Story 10.1, chèn bằng
  * `addEventMember`). Thu hồi đặt bằng SQL.
  */
@@ -125,21 +125,19 @@ beforeAll(async () => {
     { controllers: [LookupTestController, OrdersTestController, OwnerOnlyEventTestController, EventsTestController] },
   );
   owner = await signUp(h);
-  manager = await signUp(h);
-  ctv = await signUp(h);
   stranger = await signUp(h);
   ownerB = await signUp(h);
   orgA = (await createOrg(h, owner, { name: 'BTC A' })).id;
   orgB = (await createOrg(h, ownerB, { name: 'BTC B' })).id;
+  // Story 11.1 (Quyết định 1): người có quyền qua `event_members` là Tài khoản Thành viên của BTC A.
+  manager = await signUpMember(h, orgA);
+  ctv = await signUpMember(h, orgA);
   eventA1 = await createEvent(orgA, owner.cookie, true);
   eventA2 = await createEvent(orgA, owner.cookie, true);
   for (const event of [eventA1, eventA2]) await addEventMember(h, { eventId: event.id, userId: manager.userId });
   eventB1 = await createEvent(orgB, ownerB.cookie, true);
-  const invite = CreatedCheckerInvite.parse(
-    (await h.http.post(`/v1/orgs/${orgA}/events/${eventA1.id}/checker-invite`).set('cookie', owner.cookie).expect(201))
-      .body,
-  );
-  await h.http.post('/v1/checkin/invites/accept').set('cookie', ctv.cookie).send({ token: invite.token }).expect(200);
+  // CTV: dòng bộ Soát vé chèn thẳng (luồng gán qua route ở event-member-assignment.test.ts).
+  await addEventMember(h, { eventId: eventA1.id, userId: ctv.userId, permissions: SCANNER });
 });
 afterAll(async () => {
   await h.close();
@@ -208,7 +206,7 @@ describe('cách ly route CTV → 403 NOT_A_MEMBER, không lộ dữ liệu', () 
       `/v1/orgs/${orgA}`,
       `/v1/orgs/${orgA}/events`,
       `/v1/orgs/${orgA}/events/${eventA1.id}`,
-      `/v1/orgs/${orgA}/events/${eventA1.id}/checker-invite`,
+      `/v1/orgs/${orgA}/events/${eventA1.id}/checkers`,
       `/v1/orgs/${orgA}/test-events`,
     ]) {
       const res = await get(path, ctv.cookie);
@@ -216,9 +214,14 @@ describe('cách ly route CTV → 403 NOT_A_MEMBER, không lộ dữ liệu', () 
       expect(errorOf(res.body).code, path).toBe('FORBIDDEN_ROLE');
       expect(res.text, path).not.toContain(draft.name);
     }
+    for (const path of [`/v1/orgs/${orgA}/events/${eventA2.id}`, `/v1/orgs/${orgA}/events/${eventA2.id}/checkers`]) {
+      const res = await get(path, ctv.cookie);
+      expect(res.status, path).toBe(403);
+      expect(errorOf(res.body).code, path).toBe('NOT_A_MEMBER');
+      expect(res.text, path).not.toContain(draft.name);
+    }
+    // BTC khác: Tài khoản Thành viên bị `MemberAccountGuard` chặn trước (`:orgId` khác BTC của tài khoản, Story 11.1).
     for (const path of [
-      `/v1/orgs/${orgA}/events/${eventA2.id}`,
-      `/v1/orgs/${orgA}/events/${eventA2.id}/checker-invite`,
       `/v1/orgs/${orgB}`,
       `/v1/orgs/${orgB}/events`,
       `/v1/orgs/${orgB}/events/${eventB1.id}`,
@@ -226,7 +229,7 @@ describe('cách ly route CTV → 403 NOT_A_MEMBER, không lộ dữ liệu', () 
     ]) {
       const res = await get(path, ctv.cookie);
       expect(res.status, path).toBe(403);
-      expect(errorOf(res.body).code, path).toBe('NOT_A_MEMBER');
+      expect(errorOf(res.body).code, path).toBe('FORBIDDEN_ROLE');
       expect(res.text, path).not.toContain(draft.name);
     }
   });
@@ -241,7 +244,9 @@ describe('quyền và EventAccessContext', () => {
       eventId: eventA1.id,
       isOwner: true,
       permissions: MANAGER,
+      accessEndsAt: null,
     });
+    // Story 11.1: người không phải Owner có mốc hết quyền (min(effective_end_at, cancelled_at)).
     const managerCtx = await get(checkinPath(eventA1.id, '/test-lookup'), manager.cookie).expect(200);
     expect(managerCtx.body).toEqual({
       userId: manager.userId,
@@ -249,6 +254,7 @@ describe('quyền và EventAccessContext', () => {
       eventId: eventA1.id,
       isOwner: false,
       permissions: MANAGER,
+      accessEndsAt: expect.any(String),
     });
     const ctvCtx = await get(checkinPath(eventA1.id.toUpperCase(), '/test-lookup'), ctv.cookie).expect(200);
     expect(ctvCtx.body).toEqual({
@@ -257,6 +263,7 @@ describe('quyền và EventAccessContext', () => {
       eventId: eventA1.id,
       isOwner: false,
       permissions: SCANNER,
+      accessEndsAt: expect.any(String),
     });
   });
 
@@ -272,7 +279,9 @@ describe('quyền và EventAccessContext', () => {
     for (const cookie of [manager.cookie, ctv.cookie]) {
       const denied = await get(ownerOnly, cookie);
       expect(denied.status).toBe(403);
-      expect(errorOf(denied.body)).toMatchObject({ code: 'FORBIDDEN_ROLE', details: { permission: 'members.manage' } });
+      // Tài khoản Thành viên: route quyền cấp BTC nằm ngoài danh sách của `MemberAccountGuard` (Story 11.1), chặn trước
+      // `PermissionGuard` nên không có `details.permission`.
+      expect(errorOf(denied.body).code).toBe('FORBIDDEN_ROLE');
     }
   });
 
@@ -317,7 +326,6 @@ describe('quyền và EventAccessContext', () => {
       permissions: SCANNER,
       status: 'revoked',
       revokedBy: owner.userId,
-      invitedVia: 'link',
     });
     const res = await get(checkinPath(eventA2.id, '/test-lookup'), owner.cookie).expect(200);
     expect(res.body).toMatchObject({ isOwner: true, permissions: MANAGER });
@@ -351,6 +359,8 @@ describe('harness không nạp CheckinModule (cổng quyền theo Sự kiện �
       organizationId: orgA,
       isOwner: false,
       eventPermissions: expect.objectContaining({ [eventA1.id]: MANAGER, [eventA2.id]: MANAGER }),
+      // Story 11.4: mốc hết quyền theo Sự kiện (Map, ra JSON là `{}`).
+      eventAccessEndsAt: {},
     });
     const outsider = await bare.http.get(`/v1/orgs/${orgA}/test-events`).set('cookie', stranger.cookie);
     expect(outsider.status).toBe(403);

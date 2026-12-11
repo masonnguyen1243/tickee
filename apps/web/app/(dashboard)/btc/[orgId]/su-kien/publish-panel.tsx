@@ -93,7 +93,7 @@ export const PUBLISH_CONDITION_COPY: Readonly<Record<PublishConditionCode, Condi
 };
 
 /** Thay cho nút "Mở bán" khi người xem không có quyền Vòng đời Sự kiện (Story 10.4). */
-const PUBLISH_FORBIDDEN = 'Nhờ Owner hoặc người có quyền mở bán.';
+const PUBLISH_FORBIDDEN = 'Nhờ BTC hoặc người có quyền mở bán.';
 
 /** Ngữ cảnh của người xem để chọn câu: Owner hay Thành viên Sự kiện. */
 type CopyContext = { viewer: Viewer };
@@ -104,7 +104,7 @@ type CopyContext = { viewer: Viewer };
  */
 function conditionCopy(code: PublishConditionCode, { viewer }: CopyContext): ConditionCopy {
   if (code === 'PAYOUT_ACCOUNT_LINKED' && !viewerHasOrgPermission(viewer, Permission.PAYOUT_ACCOUNT_MANAGE)) {
-    return { message: PUBLISH_CONDITION_COPY[code].message, hint: 'Nhờ Owner liên kết tài khoản nhận tiền.' };
+    return { message: PUBLISH_CONDITION_COPY[code].message, hint: 'Nhờ BTC liên kết tài khoản nhận tiền.' };
   }
   return PUBLISH_CONDITION_COPY[code];
 }

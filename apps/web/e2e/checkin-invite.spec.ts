@@ -7,14 +7,14 @@ import { fakeEventSource, setVisibility } from './live-mock';
 import { memberships, mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
 
 /*
- * Tab Check-in của Sự kiện (Story 5.1): khối "Link mời CTV"; thẻ "Màn quét" với "Mở Màn quét" (Story 5.2). API giả có trạng thái, luật như server: `GET …/checker-invite`
- * trả link mới nhất (không token), `POST` thu hồi link cũ rồi tạo link mới kèm token (nháp → 409 EVENT_STATUS_CONFLICT,
- * đã hủy → 409 EVENT_CANCELLED, đã kết thúc → 409 EVENT_ALREADY_ENDED). Link đầy đủ chỉ có ngay sau khi tạo (token trong
- * bộ nhớ): chuyển tab vẫn sao chép được, tải lại thì "Sao chép link" tắt kèm lý do.
+ * Tab Check-in của Sự kiện (Story 5.1): thẻ "Màn quét" với "Mở Màn quét" (Story 5.2). Khối "Link mời CTV" đã gỡ ở Story
+ * 11.3, thay bằng ô gán Tài khoản Thành viên làm người soát vé: `GET …/checkers/assignable` trả tài khoản chưa có dòng
+ * nào ở Sự kiện (chỉ tên hiển thị, tên đăng nhập) và `organizationHasAccounts`; `POST …/checkers` `{username}` → 201
+ * `CheckerListItem` (đã có dòng → 409 EVENT_MEMBER_ASSIGNED, không còn → 404 MEMBER_ACCOUNT_NOT_FOUND).
  *
  * Story 5.6: khối "CTV soát vé". `GET …/checkers` trả CTV theo lúc nhận; `POST …/checkers/:id/{revoke,restore}` đổi
- * trạng thái (đã ở trạng thái đích → 204 như thường; CTV lạ → 404 NOT_FOUND; khôi phục khi đã hủy → 409 EVENT_CANCELLED
- * (Story 7.1, xét trước); khôi phục khi đã kết thúc → 409 EVENT_ALREADY_ENDED).
+ * trạng thái (đã ở trạng thái đích → 204 như thường; CTV lạ → 404 NOT_FOUND; khôi phục khi đã hủy hoặc đã kết thúc → 409
+ * EVENT_ACCESS_WINDOW_CLOSED, Story 11.4).
  *
  * Story 5.7: khối `checkin-progress` đầu tab: `GET /checkin/events/:eventId` trả `state.checkin`, tự cập nhật qua SSE
  * `…/live` (giả bằng `EventSource` điều khiển được, hoặc 503 mặc định → polling 10 giây). Ca full-stack (stream thật,
@@ -31,44 +31,34 @@ const base = `/btc/${ORG_ID}/su-kien/${EVENT_ID}`;
 const SCAN_PATH = `/events/${EVENT_ID}`;
 const checkinTab = `${base}?tab=check-in`;
 const eventPath = `/orgs/${ORG_ID}/events/${EVENT_ID}`;
-const invitePath = `${eventPath}/checker-invite`;
-
-/** Hạn mọi link API giả tạo (Sự kiện còn xa mới kết thúc). */
-const EXPIRES_AT = '2099-11-09T10:04:00+07:00';
-const EXPIRY_TEXT = 'Hết hạn lúc 10:04 09/11/2099 (giờ Việt Nam)';
 const FAR_END = '2099-11-16T23:59:59+07:00';
 
-const NO_TOKEN_REASON = 'Link đầy đủ chỉ hiện ngay sau khi tạo. Tạo link mới để có link gửi đi.';
-const CONSEQUENCES = 'Link cũ hết hiệu lực ngay. CTV đã nhận lời mời vẫn giữ quyền.';
-
-const inviteId = (n: number) => `019a3b2c-0b00-7abc-8def-${String(n).padStart(12, '0')}`;
-/** Token base64url 22 ký tự thứ `n`. */
-const token = (n: number) => `AbCdEfGhIjKlMnOpQrSt-${String.fromCharCode(64 + n)}`;
-
 type Status = 'draft' | 'published' | 'hidden' | 'cancelled';
-type Invite = { id: string; createdAt: string; expiresAt: string; active: boolean };
+type Assignable = { username: string; displayName: string };
 type Checker = {
   id: string;
   name: string | null;
   email: string | null;
   phone: string | null;
+  username: string | null;
+  displayName: string | null;
+  accountStatus: 'active' | 'disabled' | null;
   acceptedAt: string;
   status: 'active' | 'revoked';
   revokedAt: string | null;
-  /** Dòng `revoked` do chính CTV tự "Rời Sự kiện". */
-  left: boolean;
 };
 type State = {
   status: Status;
   /** Đã bấm "Kết thúc": cũng là `effectiveEndAt`. */
   endedManuallyAt: string | null;
-  /** Link mới nhất trước (đã có sẵn trước khi mở trang, hoặc API giả vừa tạo). */
-  invites: Invite[];
-  created: number;
-  /** Chặn phản hồi `POST` tới khi promise xong. */
-  holdCreate?: Promise<void>;
-  /** `POST` trả 500. */
-  failCreate?: boolean;
+  /** Tài khoản Thành viên của BTC chưa có dòng nào ở Sự kiện (Story 11.3). */
+  assignable: Assignable[];
+  /** BTC có ít nhất một Tài khoản Thành viên chưa xóa. */
+  organizationHasAccounts: boolean;
+  /** Tài khoản đã có dòng ở Sự kiện (gán ở nơi khác) mà trang chưa biết: `POST …/checkers` → 409. */
+  takenElsewhere?: string[];
+  /** `POST …/checkers` trả 500. */
+  failAssign?: boolean;
   /** CTV của Sự kiện, theo lúc nhận (Story 5.6). */
   checkers: Checker[];
   /** `GET …/checkers` trả 500. */
@@ -138,10 +128,12 @@ const BINH: Checker = {
   name: 'Trần Thị Bình',
   email: 'binh@vidu.vn',
   phone: '0901234567',
+  username: null,
+  displayName: null,
+  accountStatus: null,
   acceptedAt: '2026-11-22T10:04:00+07:00',
   status: 'active',
   revokedAt: null,
-  left: false,
 };
 /** CTV đăng nhập OTP (không tên), đã bị thu hồi. */
 const CUONG: Checker = {
@@ -149,21 +141,12 @@ const CUONG: Checker = {
   name: null,
   email: 'cuong.le@vidu.vn',
   phone: null,
+  username: null,
+  displayName: null,
+  accountStatus: null,
   acceptedAt: '2026-11-22T11:30:00+07:00',
   status: 'revoked',
   revokedAt: '2026-11-23T08:00:00+07:00',
-  left: false,
-};
-/** CTV đã tự "Rời Sự kiện". */
-const LAN: Checker = {
-  id: checkerId(4),
-  name: 'Phạm Thị Lan',
-  email: 'lan@vidu.vn',
-  phone: null,
-  acceptedAt: '2026-11-23T10:00:00+07:00',
-  status: 'revoked',
-  revokedAt: '2026-11-23T12:00:00+07:00',
-  left: true,
 };
 /** Tài khoản không còn. */
 const GHOST: Checker = {
@@ -171,23 +154,22 @@ const GHOST: Checker = {
   name: null,
   email: null,
   phone: null,
+  username: null,
+  displayName: null,
+  accountStatus: null,
   acceptedAt: '2026-11-23T09:15:00+07:00',
   status: 'active',
   revokedAt: null,
-  left: false,
 };
 
-/**
- * Luật thu hồi / khôi phục trên `state.checkers`, như server với người gọi là Owner (người xem của spec này): không có
- * luật "dòng `left` chỉ Owner khôi phục được" (`403 FORBIDDEN_ROLE` với người không phải Owner; ca đó ở
- * `event-member-dashboard.spec.ts`).
- */
+/** Luật thu hồi / khôi phục trên `state.checkers`, như server với người gọi là Owner (người xem của spec này). */
 function checkerAction(state: State, id: string, action: 'revoke' | 'restore'): Reply {
   if (state.failAction) return apiError(500, 'INTERNAL_ERROR');
   const checker = state.checkers.find((c) => c.id === id);
   if (!checker) return apiError(404, 'NOT_FOUND');
-  if (action === 'restore' && state.status === 'cancelled') return apiError(409, 'EVENT_CANCELLED');
-  if (action === 'restore' && state.endedManuallyAt) return apiError(409, 'EVENT_ALREADY_ENDED');
+  if (action === 'restore' && (state.status === 'cancelled' || state.endedManuallyAt)) {
+    return apiError(409, 'EVENT_ACCESS_WINDOW_CLOSED');
+  }
   if (action === 'revoke' && checker.status === 'active') {
     checker.status = 'revoked';
     checker.revokedAt = '2026-11-24T09:00:00+07:00';
@@ -195,7 +177,6 @@ function checkerAction(state: State, id: string, action: 'revoke' | 'restore'): 
   if (action === 'restore' && checker.status === 'revoked') {
     checker.status = 'active';
     checker.revokedAt = null;
-    checker.left = false;
   }
   return { status: 204 };
 }
@@ -204,8 +185,8 @@ async function openApi(page: Page, initial: Partial<State> = {}): Promise<{ call
   const state: State = {
     status: 'published',
     endedManuallyAt: null,
-    invites: [],
-    created: 0,
+    assignable: [],
+    organizationHasAccounts: false,
     checkin: progressBody([]),
     failCheckin: 0,
     ...initial,
@@ -224,21 +205,51 @@ async function openApi(page: Page, initial: Partial<State> = {}): Promise<{ call
     [`GET /orgs/${ORG_ID}`]: () => organization(),
     'GET /me/memberships': () => memberships([{ organizationId: ORG_ID, name: ORG_NAME, role: 'owner' }]),
     [`GET ${eventPath}`]: () => ({ status: 200, body: eventOf(state) }),
-    [`GET ${invitePath}`]: () => ({ status: 200, body: { invite: state.invites[0] ?? null } }),
-    [`POST ${invitePath}`]: async () => {
-      if (state.holdCreate) await state.holdCreate;
-      if (state.failCreate) return apiError(500, 'INTERNAL_ERROR');
-      if (state.status === 'cancelled') return apiError(409, 'EVENT_CANCELLED');
-      if (state.status === 'draft') return apiError(409, 'EVENT_STATUS_CONFLICT', { status: state.status });
-      if (state.endedManuallyAt) return apiError(409, 'EVENT_ALREADY_ENDED');
-      state.created += 1;
-      state.invites = state.invites.map((i) => ({ ...i, active: false }));
-      const invite = { id: inviteId(state.created), createdAt: '2026-11-22T10:04:00+07:00', expiresAt: EXPIRES_AT, active: true };
-      state.invites.unshift(invite);
-      return { status: 201, body: { invite, token: token(state.created) } };
+    [`GET ${checkersPath}/assignable`]: () => ({
+      status: 200,
+      body: { accounts: state.assignable, organizationHasAccounts: state.organizationHasAccounts },
+    }),
+    [`POST ${checkersPath}`]: (request) => {
+      if (state.failAssign) return apiError(500, 'INTERNAL_ERROR');
+      // Như api (Story 11.4): bộ Soát vé chỉ gán được khi Sự kiện chưa kết thúc, chưa hủy.
+      if (state.status === 'cancelled' || state.endedManuallyAt) return apiError(409, 'EVENT_ACCESS_WINDOW_CLOSED');
+      const { username } = request.postDataJSON() as { username: string };
+      if (state.takenElsewhere?.includes(username)) {
+        state.assignable = state.assignable.filter((a) => a.username !== username);
+        return apiError(409, 'EVENT_MEMBER_ASSIGNED');
+      }
+      const target = state.assignable.find((a) => a.username === username);
+      if (!target) return apiError(404, 'MEMBER_ACCOUNT_NOT_FOUND');
+      state.assignable = state.assignable.filter((a) => a.username !== username);
+      const checker: Checker = {
+        id: checkerId(100 + state.checkers.length),
+        name: null,
+        email: null,
+        phone: null,
+        username: target.username,
+        displayName: target.displayName,
+        accountStatus: 'active',
+        acceptedAt: '2026-11-24T09:00:00+07:00',
+        status: 'active',
+        revokedAt: null,
+      };
+      state.checkers.push(checker);
+      return { status: 201, body: checker };
     },
     [`GET ${checkersPath}`]: () =>
-      state.failList ? apiError(500, 'INTERNAL_ERROR') : { status: 200, body: { checkers: state.checkers } },
+      state.failList
+        ? apiError(500, 'INTERNAL_ERROR')
+        : {
+            status: 200,
+            body: {
+              // Như api (Story 11.4): quyền Soát vé hết ở mốc kết thúc (hoặc lúc hủy).
+              checkers: state.checkers.map((c) => ({
+                ...c,
+                accessEndsAt: state.endedManuallyAt ?? FAR_END,
+                expired: state.status === 'cancelled' || state.endedManuallyAt !== null,
+              })),
+            },
+          },
     [`GET ${checkinApi}`]: () => {
       if (state.expireOnCheckin || state.signedOut) {
         state.signedOut = true;
@@ -256,221 +267,174 @@ async function openApi(page: Page, initial: Partial<State> = {}): Promise<{ call
   return { calls, state };
 }
 
-const block = (page: Page) => page.locator('[data-slot="checker-invite"]');
 const scanCard = (page: Page) => page.locator('[data-slot="scan-screen-card"]');
 const scanLink = (page: Page) => scanCard(page).getByRole('link', { name: 'Mở Màn quét' });
-const copyButton = (page: Page) => block(page).getByRole('button', { name: 'Sao chép link' });
-const createButton = (page: Page) => block(page).getByRole('button', { name: 'Tạo link mới' });
-const posts = (calls: Call[]) => calls.filter((c) => c.method === 'POST' && c.path === invitePath);
-const linkOf = (page: Page, n: number) => `${new URL(page.url()).origin}/loi-moi-ctv#${token(n)}`;
 
-test('tạo lần đầu không hỏi (spinner, không gửi lặp) → link đầy đủ, "Sao chép link" (toast "Đã sao chép"); chuyển tab vẫn sao chép được; tải lại thì tắt kèm lý do', async ({
-  page,
-  browserName,
-}) => {
-  if (browserName === 'chromium') await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  let release = () => {};
-  const { calls, state } = await openApi(page, { holdCreate: new Promise<void>((resolve) => (release = resolve)) });
-  await page.goto(checkinTab);
-  await expect(page.getByRole('tab', { name: 'Check-in' })).toHaveAttribute('aria-selected', 'true');
-  await expect(block(page).getByRole('heading', { name: 'Link mời CTV' })).toBeVisible();
-  await expect(block(page).locator('[data-slot="checker-invite-empty"]')).toHaveText('Chưa có link mời');
-  await expect(copyButton(page)).toHaveCount(0);
-  await expect(page.getByText('Sắp có', { exact: true })).toHaveCount(0);
+// ---------------------------------------------------------------------------------------------------------------
+// Gán người soát vé (Story 11.3)
+// ---------------------------------------------------------------------------------------------------------------
 
-  await createButton(page).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(createButton(page)).toHaveAttribute('aria-busy', 'true');
-  await createButton(page).click({ force: true });
-  release();
-  await expect(page.getByText('Đã tạo link mời CTV mới.')).toBeVisible();
-  expect(posts(calls)).toHaveLength(1);
-  state.holdCreate = undefined;
+const assignForm = (page: Page) => page.locator('[data-slot="checker-assign"]');
+const assignEmpty = (page: Page) => page.locator('[data-slot="checker-assign-empty"]');
+const checkerPicker = (page: Page) => assignForm(page).getByRole('combobox', { name: 'Tài khoản soát vé', exact: true });
+const assignCheckerButton = (page: Page) => assignForm(page).getByRole('button', { name: /^Gán soát vé( Đang xử lý)?$/ });
+const assignPosts = (calls: Call[]) => calls.filter((c) => c.method === 'POST' && c.path === checkersPath);
+const AN: Assignable = { username: 'clbcovua.an', displayName: 'An Nguyễn' };
+const DUNG: Assignable = { username: 'clbcovua.dung', displayName: 'Dũng Phạm' };
 
-  await expect(block(page).locator('[data-slot="status-badge"]')).toHaveText('Còn hạn');
-  await expect(block(page).locator('[data-slot="checker-invite-expiry"]')).toHaveText(EXPIRY_TEXT);
-  await expect(block(page).locator('[data-slot="checker-invite-url"]')).toHaveText(linkOf(page, 1));
-  await copyButton(page).click();
-  await expect(page.getByText('Đã sao chép')).toBeVisible();
-  if (browserName === 'chromium') expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(linkOf(page, 1));
-
-  // Chuyển tab trong app: token vẫn trong bộ nhớ.
-  await page.getByRole('tab', { name: 'Tổng quan' }).click();
-  await page.waitForURL((url) => url.pathname === base && url.search === '');
-  await page.getByRole('tab', { name: 'Check-in' }).click();
-  await page.waitForURL((url) => url.search === '?tab=check-in');
-  await expect(block(page).locator('[data-slot="checker-invite-url"]')).toHaveText(linkOf(page, 1));
-  await expect(copyButton(page)).toBeEnabled();
-
-  // Tải lại: link vẫn còn hạn nhưng không còn link đầy đủ.
-  await page.reload();
-  await expect(block(page).locator('[data-slot="status-badge"]')).toHaveText('Còn hạn');
-  await expect(block(page).locator('[data-slot="checker-invite-url"]')).toHaveCount(0);
-  await expect(copyButton(page)).toBeDisabled();
-  await expect(block(page).getByText(NO_TOKEN_REASON)).toBeVisible();
-  await expect(copyButton(page)).toHaveAccessibleDescription(NO_TOKEN_REASON);
-  expect(posts(calls)).toHaveLength(1);
-});
-
-test('đã có link còn hạn: "Tạo link mới" mở Dialog nêu hậu quả; "Hủy" không gọi api; xác nhận → link mới sao chép được', async ({
-  page,
-  browserName,
-}) => {
-  if (browserName === 'chromium') await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  const existing = { id: inviteId(90), createdAt: '2026-11-21T09:00:00+07:00', expiresAt: EXPIRES_AT, active: true };
-  const { calls } = await openApi(page, { invites: [existing] });
-  await page.goto(checkinTab);
-  await expect(block(page).locator('[data-slot="status-badge"]')).toHaveText('Còn hạn');
-  await expect(block(page).locator('[data-slot="checker-invite-expiry"]')).toHaveText(EXPIRY_TEXT);
-  await expect(copyButton(page)).toBeDisabled();
-  await expect(block(page).getByText(NO_TOKEN_REASON)).toBeVisible();
-
-  await createButton(page).click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog.getByRole('heading', { name: 'Tạo link mới?' })).toBeVisible();
-  await expect(dialog.getByText(CONSEQUENCES, { exact: true })).toBeVisible();
-  await dialog.getByRole('button', { name: 'Hủy' }).click();
-  await expect(dialog).toHaveCount(0);
-  expect(posts(calls)).toEqual([]);
-
-  await createButton(page).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Tạo link mới' }).click();
-  await expect(page.getByText('Đã tạo link mời CTV mới.')).toBeVisible();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  expect(posts(calls)).toHaveLength(1);
-  await expect(block(page).locator('[data-slot="checker-invite-url"]')).toHaveText(linkOf(page, 1));
-  await expect(block(page).getByText(NO_TOKEN_REASON)).toHaveCount(0);
-  await copyButton(page).click();
-  await expect(page.getByText('Đã sao chép')).toBeVisible();
-  if (browserName === 'chromium') expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(linkOf(page, 1));
-});
-
-test('tạo lại qua Dialog lỗi 500: Dialog giữ mở kèm banner lỗi, không có banner trong khối; xác nhận lại thì tạo được', async ({
+test('BTC chưa có Tài khoản Thành viên, người xem là Owner: link "Tạo Tài khoản Thành viên" tới trang Thành viên; không có ô chọn', async ({
   page,
 }) => {
-  const existing = { id: inviteId(90), createdAt: '2026-11-21T09:00:00+07:00', expiresAt: EXPIRES_AT, active: true };
-  const { calls, state } = await openApi(page, { invites: [existing], failCreate: true });
+  await openApi(page, { organizationHasAccounts: false });
   await page.goto(checkinTab);
-  await createButton(page).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByRole('button', { name: 'Tạo link mới' }).click();
-  const banner = dialog.locator('[data-slot="status-banner"]');
-  await expect(banner).toContainText('Chưa tạo được link mời');
-  await expect(banner).toContainText('Lỗi giả lập');
-  await expect(dialog.getByRole('heading', { name: 'Tạo link mới?' })).toBeVisible();
-  await expect(block(page).locator('[data-slot="status-banner"]')).toHaveCount(0);
-  expect(posts(calls)).toHaveLength(1);
-
-  state.failCreate = false;
-  await dialog.getByRole('button', { name: 'Tạo link mới' }).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(block(page).locator('[data-slot="checker-invite-url"]')).toHaveText(linkOf(page, 1));
-  await expect(block(page).locator('[data-slot="status-banner"]')).toHaveCount(0);
-  expect(posts(calls)).toHaveLength(2);
+  const link = assignEmpty(page).getByRole('link', { name: 'Tạo Tài khoản Thành viên' });
+  await expect(link).toHaveAttribute('href', `/btc/${ORG_ID}/thanh-vien`);
+  await expect(assignForm(page)).toHaveCount(0);
+  await expect(page.getByText('Nhờ BTC tạo tài khoản.')).toHaveCount(0);
 });
 
-test('người khác vừa tạo link mới (GET trả link khác id): không còn link đầy đủ, "Sao chép link" tắt kèm lý do', async ({
+test('mọi tài khoản đã có trong Sự kiện: "Mọi tài khoản của BTC đã có trong Sự kiện này."', async ({ page }) => {
+  await openApi(page, { organizationHasAccounts: true, assignable: [] });
+  await page.goto(checkinTab);
+  await expect(assignEmpty(page)).toHaveText('Mọi tài khoản của BTC đã có trong Sự kiện này.');
+  await expect(assignForm(page)).toHaveCount(0);
+});
+
+test('"Gán soát vé": ô chọn chỉ hiện tên hiển thị và tên đăng nhập; POST {username}, toast, hàng mới "Gán lúc …" với tên đăng nhập; gán hết → câu "Mọi tài khoản…"', async ({
   page,
 }) => {
-  const { calls, state } = await openApi(page);
+  const { calls } = await openApi(page, { organizationHasAccounts: true, assignable: [AN, DUNG] });
   await page.goto(checkinTab);
-  await createButton(page).click();
-  await expect(block(page).locator('[data-slot="checker-invite-url"]')).toHaveText(linkOf(page, 1));
+  // Chưa chọn: báo tại ô, không gọi api.
+  await assignCheckerButton(page).click();
+  await expect(assignForm(page).getByText('Chọn một tài khoản.')).toBeVisible();
+  await expect(checkerPicker(page)).toBeFocused();
+  expect(assignPosts(calls)).toHaveLength(0);
 
-  // Link của trang này bị thu hồi; link mới nhất là của người khác (token không có ở trình duyệt này).
-  const newer = { id: inviteId(99), createdAt: '2026-11-22T11:00:00+07:00', expiresAt: EXPIRES_AT, active: true };
-  state.invites = [newer, ...state.invites.map((i) => ({ ...i, active: false }))];
-  const gets = () => calls.filter((c) => c.method === 'GET' && c.path === invitePath).length;
-  const before = gets();
-  // Quá `staleTime` (30s) rồi quay lại tab → TanStack Query tải lại link.
-  await page.clock.setFixedTime(Date.now() + 60_000);
-  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
-  await expect.poll(gets).toBeGreaterThan(before);
+  await checkerPicker(page).click();
+  const options = page.getByRole('option');
+  await expect(options).toHaveText(['An Nguyễnclbcovua.an', 'Dũng Phạmclbcovua.dung']);
+  await options.filter({ hasText: 'An Nguyễn' }).click();
+  await expect(assignForm(page).getByText('Chọn một tài khoản.')).toHaveCount(0);
+  await assignCheckerButton(page).click();
+  await expect(page.getByText('Đã gán An Nguyễn soát vé cho Sự kiện.')).toBeVisible();
+  expect(assignPosts(calls).map((c) => c.body)).toEqual([{ username: 'clbcovua.an' }]);
+  const row = rowOf(page, 'An Nguyễn');
+  await expect(row.locator('[data-slot="checker-username"]')).toHaveText('clbcovua.an');
+  await expect(row.locator('[data-slot="checker-accepted"]')).toHaveText('Gán lúc 09:00 24/11/2026');
+  await expect(row.locator('[data-slot="status-badge"]')).toHaveText('Đang hoạt động');
 
-  await expect(block(page).locator('[data-slot="checker-invite-url"]')).toHaveCount(0);
-  await expect(block(page).locator('[data-slot="status-badge"]')).toHaveText('Còn hạn');
-  await expect(copyButton(page)).toBeDisabled();
-  await expect(copyButton(page)).toHaveAccessibleDescription(NO_TOKEN_REASON);
+  // Bằng bàn phím: Enter mở, gõ tìm, Enter chọn.
+  await checkerPicker(page).focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('dung');
+  await expect(page.getByRole('option')).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await expect(checkerPicker(page)).toHaveText(/Dũng Phạm · clbcovua\.dung/);
+  await assignCheckerButton(page).click();
+  await expect(page.getByText('Đã gán Dũng Phạm soát vé cho Sự kiện.')).toBeVisible();
+  await expect(assignEmpty(page)).toHaveText('Mọi tài khoản của BTC đã có trong Sự kiện này.');
+  await expect(checkerRows(page)).toHaveCount(2);
 });
 
-test('Sự kiện đã kết thúc: link cũ "Đã hết hạn" kèm thời điểm (mốc kết thúc), hai nút tắt kèm lý do, không gọi api', async ({
+test('tài khoản vừa được gán ở nơi khác (409 EVENT_MEMBER_ASSIGNED) → toast, tải lại ô chọn; lỗi 500 → banner lỗi, bấm lại được', async ({
   page,
 }) => {
-  const ended = '2026-11-20T08:30:00+07:00';
-  const old = { id: inviteId(91), createdAt: '2026-11-19T09:00:00+07:00', expiresAt: ended, active: false };
-  const { calls } = await openApi(page, { endedManuallyAt: ended, invites: [old] });
+  const { calls, state } = await openApi(page, { organizationHasAccounts: true, assignable: [AN, DUNG], takenElsewhere: [AN.username] });
   await page.goto(checkinTab);
-  await expect(block(page).locator('[data-slot="status-badge"]')).toHaveText('Đã hết hạn');
-  await expect(block(page).locator('[data-slot="checker-invite-expiry"]')).toHaveText(
-    'Hết hạn lúc 08:30 20/11/2026 (giờ Việt Nam)',
-  );
-  const createReason = 'Sự kiện đã kết thúc, không tạo được link mời mới.';
-  await expect(createButton(page)).toBeDisabled();
-  await expect(block(page).getByText(createReason)).toBeVisible();
-  await expect(createButton(page)).toHaveAccessibleDescription(createReason);
-  await expect(copyButton(page)).toBeDisabled();
-  await expect(block(page).getByText('Link đã hết hạn.', { exact: true })).toBeVisible();
-  expect(posts(calls)).toEqual([]);
+  await checkerPicker(page).click();
+  await page.getByRole('option', { name: /An Nguyễn/ }).click();
+  await assignCheckerButton(page).click();
+  await expect(page.getByText('Tài khoản này không còn gán được. Đã tải lại danh sách.')).toBeVisible();
+  await checkerPicker(page).click();
+  await expect(page.getByRole('option')).toHaveCount(1);
+  await page.getByRole('option', { name: /Dũng Phạm/ }).click();
+
+  state.failAssign = true;
+  await assignCheckerButton(page).click();
+  const banner = assignForm(page).locator('[data-slot="status-banner"]');
+  await expect(banner).toContainText('Chưa gán được');
+  state.failAssign = false;
+  await assignCheckerButton(page).click();
+  await expect(page.getByText('Đã gán Dũng Phạm soát vé cho Sự kiện.')).toBeVisible();
+  expect(assignPosts(calls)).toHaveLength(3);
 });
 
-test('Sự kiện đã hủy (Story 7.1): link cũ "Hết hiệu lực" kèm "Link hết hiệu lực vì Sự kiện đã hủy.", không thời điểm; hai nút tắt kèm lý do', async ({
+for (const [label, change] of [
+  ['vừa bị hủy', { status: 'cancelled' }],
+  ['vừa kết thúc', { endedManuallyAt: '2026-11-20T08:30:00+07:00' }],
+] as const) {
+  test(`gán khi Sự kiện ${label} ở server (409 EVENT_ACCESS_WINDOW_CLOSED): toast, tải lại Sự kiện, ô gán ẩn`, async ({
+    page,
+  }) => {
+    const { calls, state } = await openApi(page, { organizationHasAccounts: true, assignable: [AN] });
+    await page.goto(checkinTab);
+    await checkerPicker(page).click();
+    await page.getByRole('option', { name: /An Nguyễn/ }).click();
+    const eventLoads = calls.filter((c) => c.method === 'GET' && c.path === eventPath).length;
+    Object.assign(state, change);
+    await assignCheckerButton(page).click();
+    await expect(page.getByText('Sự kiện đã quá thời hạn cấp quyền này. Đã tải lại.')).toBeVisible();
+    await expect
+      .poll(() => calls.filter((c) => c.method === 'GET' && c.path === eventPath).length)
+      .toBeGreaterThan(eventLoads);
+    // Story 11.4: Sự kiện đã kết thúc (hoặc đã hủy) → ô chọn và "Gán soát vé" ẩn.
+    await expect(page.getByText('Sự kiện đã kết thúc — không gán thêm người soát vé.')).toBeVisible();
+    await expect(assignCheckerButton(page)).toHaveCount(0);
+    expect(assignPosts(calls)).toHaveLength(1);
+  });
+}
+
+test('Story 11.4: Sự kiện đã kết thúc → ô chọn và "Gán soát vé" ẩn, thay bằng câu giải thích (không gọi api gán được)', async ({
   page,
 }) => {
-  // api giữ `expiresAt` cũ (còn ở tương lai) và chỉ đặt `active: false`.
-  const old = { id: inviteId(92), createdAt: '2026-11-19T09:00:00+07:00', expiresAt: EXPIRES_AT, active: false };
-  const { calls } = await openApi(page, { status: 'cancelled', invites: [old] });
+  const { calls } = await openApi(page, {
+    endedManuallyAt: '2026-11-20T08:30:00+07:00',
+    organizationHasAccounts: true,
+    assignable: [AN],
+  });
   await page.goto(checkinTab);
-  await expect(block(page).locator('[data-slot="status-badge"]')).toHaveText('Hết hiệu lực');
-  await expect(block(page).locator('[data-slot="checker-invite-expiry"]')).toHaveText(
-    'Link hết hiệu lực vì Sự kiện đã hủy.',
-  );
-  await expect(block(page).getByText(EXPIRY_TEXT)).toHaveCount(0);
-  const createReason = 'Sự kiện đã hủy, không tạo được link mời mới.';
-  await expect(createButton(page)).toBeDisabled();
-  await expect(createButton(page)).toHaveAccessibleDescription(createReason);
-  await expect(copyButton(page)).toBeDisabled();
-  await expect(copyButton(page)).toHaveAccessibleDescription('Link đã hết hiệu lực.');
-  expect(posts(calls)).toEqual([]);
+  await expect(page.getByText('Sự kiện đã kết thúc — không gán thêm người soát vé.')).toBeVisible();
+  await expect(checkerPicker(page)).toHaveCount(0);
+  await expect(assignCheckerButton(page)).toHaveCount(0);
+  expect(calls.filter((c) => c.path === `${checkersPath}/assignable`)).toEqual([]);
 });
 
-test('Sự kiện nháp: "Tạo link mới" tắt kèm lý do "Đăng Sự kiện trước khi mời CTV."', async ({ page }) => {
-  const { calls } = await openApi(page, { status: 'draft' });
+test('ô chọn tìm không phân biệt dấu: gõ "lan" thấy "Lân Trần", gõ "dung" thấy theo tên đăng nhập', async ({ page }) => {
+  const LAN_ACCOUNT: Assignable = { username: 'clbcovua.tran', displayName: 'Lân Trần' };
+  await openApi(page, { organizationHasAccounts: true, assignable: [AN, DUNG, LAN_ACCOUNT] });
   await page.goto(checkinTab);
-  await expect(block(page).locator('[data-slot="checker-invite-empty"]')).toHaveText('Chưa có link mời');
-  await expect(createButton(page)).toBeDisabled();
-  await expect(block(page).getByText('Đăng Sự kiện trước khi mời CTV.', { exact: true })).toBeVisible();
-  expect(posts(calls)).toEqual([]);
+  await checkerPicker(page).click();
+  const search = page.locator('[data-slot="command-input"]');
+  await search.fill('lan');
+  await expect(page.getByRole('option')).toHaveCount(1);
+  await expect(page.getByRole('option')).toContainText('Lân Trần');
+  await search.fill('DUNG');
+  await expect(page.getByRole('option')).toHaveCount(1);
+  await expect(page.getByRole('option')).toContainText('Dũng Phạm');
 });
 
-test('tạo link lỗi 500: banner "Chưa tạo được link mời"; bấm lại tạo được', async ({ page }) => {
-  const { calls, state } = await openApi(page, { failCreate: true });
+test('320px: ô chọn đang mở với tên dài không làm cuộn ngang; "Gán soát vé" nằm trọn trong màn', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 667 });
+  const long: Assignable = {
+    username: 'clbcovua.nguyenthiphuongthaohoangleminhchau2026',
+    displayName: 'Nguyễn Thị Phương Thảo Hoàng Lê Minh Châu Ban Tổ Chức',
+  };
+  await openApi(page, { organizationHasAccounts: true, assignable: [long] });
   await page.goto(checkinTab);
-  await createButton(page).click();
-  const banner = block(page).locator('[data-slot="status-banner"]');
-  await expect(banner).toContainText('Chưa tạo được link mời');
-  await expect(banner).toContainText('Lỗi giả lập');
-  await expect(block(page).locator('[data-slot="checker-invite-empty"]')).toBeVisible();
-
-  state.failCreate = false;
-  await createButton(page).click();
-  await expect(block(page).locator('[data-slot="checker-invite-url"]')).toHaveText(linkOf(page, 1));
-  await expect(banner).toHaveCount(0);
-  expect(posts(calls)).toHaveLength(2);
+  const box = (await assignCheckerButton(page).boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(320);
+  expect(box.height).toBeGreaterThanOrEqual(24);
+  await checkerPicker(page).click();
+  await expect(page.getByRole('option')).toBeVisible();
+  const option = (await page.getByRole('option').boundingBox())!;
+  expect(option.x + option.width).toBeLessThanOrEqual(320);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+  ).toBeLessThanOrEqual(0);
 });
 
-test('Sự kiện vừa kết thúc ở server (409 EVENT_ALREADY_ENDED): toast, tải lại Sự kiện → nút tắt kèm lý do', async ({ page }) => {
-  const { state } = await openApi(page);
-  await page.goto(checkinTab);
-  await expect(createButton(page)).toBeEnabled();
-  state.endedManuallyAt = '2026-11-20T08:30:00+07:00';
-  await createButton(page).click();
-  await expect(page.getByText('Trạng thái Sự kiện vừa đổi. Đã tải lại.')).toBeVisible();
-  await expect(createButton(page)).toBeDisabled();
-  await expect(block(page).getByText('Sự kiện đã kết thúc, không tạo được link mời mới.')).toBeVisible();
-  await expect(block(page).locator('[data-slot="status-banner"]')).toHaveCount(0);
-});
-
-test('khối checkin-progress đầu tab, rồi thẻ "Màn quét", khối link mời, khối "CTV soát vé" sau cùng; "Mở Màn quét" mở Màn quét của Sự kiện (Owner không cần lời mời)', async ({
+test('khối checkin-progress đầu tab, rồi thẻ "Màn quét", khối "CTV soát vé" sau cùng (không còn khối link mời); "Mở Màn quét" mở Màn quét của Sự kiện (Owner không cần lời mời)', async ({
   page,
 }) => {
   await openApi(page);
@@ -480,7 +444,8 @@ test('khối checkin-progress đầu tab, rồi thẻ "Màn quét", khối link 
   const order = await page
     .locator('[data-slot="checkin-tab"] > section')
     .evaluateAll((sections) => sections.map((s) => s.getAttribute('data-slot')));
-  expect(order).toEqual(['checkin-progress', 'scan-screen-card', 'checker-invite', 'checker-list']);
+  expect(order).toEqual(['checkin-progress', 'scan-screen-card', 'checker-list']);
+  await expect(page.getByText('Link mời CTV')).toHaveCount(0);
   await expect(scanLink(page)).toHaveAttribute('href', SCAN_PATH);
 
   await scanLink(page).click();
@@ -530,41 +495,79 @@ const actionsTo = (calls: Call[], id: string, action: 'revoke' | 'restore') =>
 
 const REVOKE_TITLE = 'Thu hồi quyền soát vé của Trần Thị Bình?';
 const REVOKE_CONSEQUENCES =
-  'Trần Thị Bình không quét hay tra tay được nữa, có hiệu lực từ lượt quét kế tiếp. Link mời không cho người này nhận lại; bạn có thể khôi phục sau.';
+  'Trần Thị Bình không quét hay tra tay được nữa, có hiệu lực từ lượt quét kế tiếp. Bạn có thể khôi phục sau.';
 const RESTORE_TITLE = 'Khôi phục quyền soát vé cho cuong.le@vidu.vn?';
 const RESTORE_CONSEQUENCES = 'cuong.le@vidu.vn quét và tra tay lại được cho Sự kiện này tới khi Sự kiện kết thúc.';
 
-test('danh sách CTV: theo lúc nhận; tên + email, "Nhận lúc" giờ Việt Nam, trạng thái, "Thu hồi"/"Khôi phục"; không tên → email; tài khoản không còn → "Tài khoản đã xóa"', async ({
+test('danh sách CTV: theo lúc gán; tên hiển thị + tên đăng nhập, "Gán lúc" giờ Việt Nam, trạng thái, "Thu hồi"/"Khôi phục"; tài khoản không còn → "Tài khoản đã xóa"', async ({
   page,
 }) => {
-  await openApi(page, { checkers: [BINH, CUONG, GHOST] });
+  const member = (n: number, username: string, displayName: string, at: string, status: Checker['status']): Checker => ({
+    id: checkerId(n),
+    name: null,
+    email: null,
+    phone: null,
+    username,
+    displayName,
+    accountStatus: 'active',
+    acceptedAt: at,
+    status,
+    revokedAt: status === 'revoked' ? '2026-11-23T08:00:00+07:00' : null,
+  });
+  const an = member(7, 'clbcovua.an', 'An Nguyễn', '2026-11-22T10:04:00+07:00', 'active');
+  const dung = member(8, 'clbcovua.dung', 'Dũng Phạm', '2026-11-22T11:30:00+07:00', 'revoked');
+  await openApi(page, { checkers: [an, dung, GHOST] });
   await page.goto(checkinTab);
   await expect(checkerList(page).getByRole('heading', { name: 'CTV soát vé' })).toBeVisible();
   await expect(checkerRows(page)).toHaveCount(3);
   await expect(checkerRows(page).locator('[data-slot="checker-name"]')).toHaveText([
-    'Trần Thị Bình',
-    'cuong.le@vidu.vn',
+    'An Nguyễn',
+    'Dũng Phạm',
     'Tài khoản đã xóa',
   ]);
 
-  const binh = checkerRows(page).nth(0);
-  await expect(binh.locator('[data-slot="checker-contact"]')).toHaveText('binh@vidu.vn');
-  await expect(binh.locator('[data-slot="checker-accepted"]')).toHaveText('Nhận lúc 10:04 22/11/2026');
-  await expect(binh.locator('[data-slot="status-badge"]')).toHaveText('Đang hoạt động');
-  await expect(binh.locator('[data-slot="status-badge"]')).toHaveAttribute('data-tone', 'success');
-  await expect(binh.getByRole('button', { name: 'Thu hồi' })).toHaveClass(/bg-destructive/);
+  const first = checkerRows(page).nth(0);
+  await expect(first.locator('[data-slot="checker-username"]')).toHaveText('clbcovua.an');
+  await expect(first.locator('[data-slot="checker-contact"]')).toHaveCount(0);
+  await expect(first.locator('[data-slot="checker-accepted"]')).toHaveText('Gán lúc 10:04 22/11/2026');
+  await expect(first.locator('[data-slot="status-badge"]')).toHaveText('Đang hoạt động');
+  await expect(first.locator('[data-slot="status-badge"]')).toHaveAttribute('data-tone', 'success');
+  await expect(first.getByRole('button', { name: 'Thu hồi' })).toHaveClass(/bg-destructive/);
 
-  const cuong = checkerRows(page).nth(1);
-  await expect(cuong.locator('[data-slot="checker-contact"]')).toHaveCount(0);
-  await expect(cuong.locator('[data-slot="checker-accepted"]')).toHaveText('Nhận lúc 11:30 22/11/2026');
-  await expect(cuong.locator('[data-slot="status-badge"]')).toHaveText('Đã thu hồi');
-  await expect(cuong.locator('[data-slot="status-badge"]')).toHaveAttribute('data-tone', 'neutral');
-  await expect(cuong.getByRole('button', { name: 'Khôi phục' })).toBeEnabled();
-  await expect(cuong.getByRole('button', { name: 'Khôi phục' })).toHaveClass(/bg-card/);
+  const second = checkerRows(page).nth(1);
+  await expect(second.locator('[data-slot="checker-username"]')).toHaveText('clbcovua.dung');
+  await expect(second.locator('[data-slot="checker-accepted"]')).toHaveText('Gán lúc 11:30 22/11/2026');
+  await expect(second.locator('[data-slot="status-badge"]')).toHaveText('Đã thu hồi');
+  await expect(second.locator('[data-slot="status-badge"]')).toHaveAttribute('data-tone', 'neutral');
+  await expect(second.getByRole('button', { name: 'Khôi phục' })).toBeEnabled();
+  await expect(second.getByRole('button', { name: 'Khôi phục' })).toHaveClass(/bg-card/);
 
   const ghost = checkerRows(page).nth(2);
   await expect(ghost.locator('[data-slot="checker-contact"]')).toHaveCount(0);
+  await expect(ghost.locator('[data-slot="checker-accepted"]')).toHaveText('Gán lúc 09:15 23/11/2026');
   await expect(ghost.getByRole('button', { name: 'Thu hồi' })).toBeEnabled();
+});
+
+test('Tài khoản Thành viên đang khóa: hàng active hiện "Tài khoản đã khóa" (neutral), tên đăng nhập; "Thu hồi" vẫn bấm được', async ({
+  page,
+}) => {
+  const locked: Checker = {
+    ...BINH,
+    id: checkerId(6),
+    name: null,
+    email: null,
+    phone: null,
+    username: 'clbcovua.an',
+    displayName: 'An Nguyễn',
+    accountStatus: 'disabled',
+  };
+  await openApi(page, { checkers: [locked] });
+  await page.goto(checkinTab);
+  const row = rowOf(page, 'An Nguyễn');
+  await expect(row.locator('[data-slot="checker-username"]')).toHaveText('clbcovua.an');
+  await expect(row.locator('[data-slot="status-badge"]')).toHaveText('Tài khoản đã khóa');
+  await expect(row.locator('[data-slot="status-badge"]')).toHaveAttribute('data-tone', 'neutral');
+  await expect(row.getByRole('button', { name: 'Thu hồi An Nguyễn' })).toBeEnabled();
 });
 
 test('CTV không có email: tên ở dòng chính, số điện thoại ở dòng phụ; không tên thì số điện thoại là dòng chính', async ({
@@ -580,10 +583,10 @@ test('CTV không có email: tên ở dòng chính, số điện thoại ở dòn
   await expect(checkerRows(page).nth(0).getByRole('button', { name: 'Thu hồi Phạm Dũng' })).toBeVisible();
 });
 
-test('chưa có CTV: "Chưa có CTV nào nhận lời mời."', async ({ page }) => {
+test('chưa có CTV: "Chưa có người soát vé nào."', async ({ page }) => {
   await openApi(page);
   await page.goto(checkinTab);
-  await expect(checkerList(page).locator('[data-slot="checker-list-empty"]')).toHaveText('Chưa có CTV nào nhận lời mời.');
+  await expect(checkerList(page).locator('[data-slot="checker-list-empty"]')).toHaveText('Chưa có người soát vé nào.');
   await expect(checkerRows(page)).toHaveCount(0);
 });
 
@@ -643,32 +646,12 @@ test('"Khôi phục": Dialog xác nhận thường (primary-on-light); xác nh�
   await expect(row.getByRole('button', { name: 'Thu hồi' })).toBeVisible();
 });
 
-test('CTV tự rời, người xem là Owner: nhãn "Đã rời" (CTV do người khác thu hồi vẫn "Đã thu hồi"); "Khôi phục" bấm được → hàng "Đang hoạt động"', async ({
-  page,
-}) => {
-  const { calls } = await openApi(page, { checkers: [CUONG, LAN] });
+test('Story 11.5: không còn nhãn "Đã rời"; mọi dòng đã thu hồi hiện "Đã thu hồi"', async ({ page }) => {
+  await openApi(page, { checkers: [BINH, CUONG] });
   await page.goto(checkinTab);
   await expect(rowOf(page, 'cuong.le@vidu.vn').locator('[data-slot="status-badge"]')).toHaveText('Đã thu hồi');
-  const row = rowOf(page, 'Phạm Thị Lan');
-  await expect(row.locator('[data-slot="status-badge"]')).toHaveText('Đã rời');
-  const restore = row.getByRole('button', { name: 'Khôi phục' });
-  await expect(restore).toBeEnabled();
-  await expect(row.getByText('Người này đã tự rời. Chỉ Owner khôi phục được.')).toHaveCount(0);
-  await restore.click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Khôi phục', exact: true }).click();
-  await expect(page.getByText('Đã khôi phục quyền soát vé cho Phạm Thị Lan.')).toBeVisible();
-  expect(actionsTo(calls, LAN.id, 'restore')).toHaveLength(1);
-  await expect(row.locator('[data-slot="status-badge"]')).toHaveText('Đang hoạt động');
-  await expect(row.getByRole('button', { name: 'Thu hồi' })).toBeVisible();
-});
-
-test('CTV tự rời, Sự kiện đã kết thúc: Owner cũng không khôi phục được, lý do "Sự kiện đã kết thúc"', async ({ page }) => {
-  await openApi(page, { endedManuallyAt: '2026-11-20T08:30:00+07:00', checkers: [LAN] });
-  await page.goto(checkinTab);
-  const row = rowOf(page, 'Phạm Thị Lan');
-  await expect(row.locator('[data-slot="status-badge"]')).toHaveText('Đã rời');
-  await expect(row.getByRole('button', { name: 'Khôi phục' })).toBeDisabled();
-  await expect(row.getByRole('button', { name: 'Khôi phục' })).toHaveAccessibleDescription('Sự kiện đã kết thúc');
+  await expect(page.getByText('Đã rời', { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/tự rời/)).toHaveCount(0);
 });
 
 test('Sự kiện đã kết thúc: "Khôi phục" tắt kèm lý do "Sự kiện đã kết thúc" (không gọi api); "Thu hồi" vẫn bấm được', async ({
@@ -681,6 +664,8 @@ test('Sự kiện đã kết thúc: "Khôi phục" tắt kèm lý do "Sự kiệ
   await expect(rowOf(page, 'cuong.le@vidu.vn').getByText('Sự kiện đã kết thúc', { exact: true })).toBeVisible();
   await expect(restore).toHaveAccessibleDescription('Sự kiện đã kết thúc');
   expect(actionsTo(calls, CUONG.id, 'restore')).toEqual([]);
+  // Story 11.4: dòng còn hoạt động nhưng quyền Soát vé đã hết → badge neutral "Hết quyền".
+  await expect(rowOf(page, 'Trần Thị Bình').locator('[data-slot="status-badge"]')).toHaveText('Hết quyền');
 
   await rowOf(page, 'Trần Thị Bình').getByRole('button', { name: 'Thu hồi' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Thu hồi', exact: true }).click();
@@ -689,7 +674,7 @@ test('Sự kiện đã kết thúc: "Khôi phục" tắt kèm lý do "Sự kiệ
   await expect(rowOf(page, 'Trần Thị Bình').getByRole('button', { name: 'Khôi phục' })).toBeDisabled();
 });
 
-test('Sự kiện vừa kết thúc ở server (409 EVENT_ALREADY_ENDED khi khôi phục): đóng Dialog, toast, tải lại Sự kiện → "Khôi phục" tắt kèm lý do', async ({
+test('Sự kiện vừa kết thúc ở server (409 EVENT_ACCESS_WINDOW_CLOSED khi khôi phục): đóng Dialog, toast, tải lại Sự kiện → "Khôi phục" tắt kèm lý do', async ({
   page,
 }) => {
   const { calls, state } = await openApi(page, { checkers: [CUONG] });
@@ -699,12 +684,10 @@ test('Sự kiện vừa kết thúc ở server (409 EVENT_ALREADY_ENDED khi khô
   state.endedManuallyAt = '2026-11-20T08:30:00+07:00';
   await restore.click();
   await page.getByRole('dialog').getByRole('button', { name: 'Khôi phục', exact: true }).click();
-  await expect(page.getByText('Sự kiện đã kết thúc, không khôi phục được CTV. Đã tải lại.')).toBeVisible();
+  await expect(page.getByText('Sự kiện đã quá thời hạn cấp quyền này. Đã tải lại.')).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(restore).toBeDisabled();
   await expect(restore).toHaveAccessibleDescription('Sự kiện đã kết thúc');
-  // Khối link mời đọc cùng Sự kiện vừa tải lại.
-  await expect(createButton(page)).toBeDisabled();
   expect(actionsTo(calls, CUONG.id, 'restore')).toHaveLength(1);
 });
 
@@ -732,24 +715,20 @@ test('Sự kiện đã hủy (Story 7.1): "Khôi phục" tắt kèm lý do "Sự
   );
 });
 
-test('Sự kiện vừa bị hủy ở server (409 EVENT_CANCELLED khi khôi phục): đóng Dialog, toast, tải lại Sự kiện → "Khôi phục" tắt kèm lý do, link mời hết hiệu lực', async ({
+test('Sự kiện vừa bị hủy ở server (409 EVENT_ACCESS_WINDOW_CLOSED khi khôi phục): đóng Dialog, toast, tải lại Sự kiện → "Khôi phục" tắt kèm lý do', async ({
   page,
 }) => {
-  const old = { id: inviteId(93), createdAt: '2026-11-19T09:00:00+07:00', expiresAt: EXPIRES_AT, active: true };
-  const { calls, state } = await openApi(page, { checkers: [CUONG], invites: [old] });
+  const { calls, state } = await openApi(page, { checkers: [CUONG] });
   await page.goto(checkinTab);
   const restore = rowOf(page, 'cuong.le@vidu.vn').getByRole('button', { name: 'Khôi phục' });
   await expect(restore).toBeEnabled();
-  await expect(block(page).locator('[data-slot="status-badge"]')).toHaveText('Còn hạn');
   state.status = 'cancelled';
   await restore.click();
   await page.getByRole('dialog').getByRole('button', { name: 'Khôi phục', exact: true }).click();
-  await expect(page.getByText('Sự kiện đã hủy, không khôi phục được CTV. Đã tải lại.')).toBeVisible();
+  await expect(page.getByText('Sự kiện đã quá thời hạn cấp quyền này. Đã tải lại.')).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(restore).toBeDisabled();
   await expect(restore).toHaveAccessibleDescription('Sự kiện đã hủy');
-  await expect(block(page).locator('[data-slot="status-badge"]')).toHaveText('Hết hiệu lực');
-  await expect(createButton(page)).toBeDisabled();
   expect(actionsTo(calls, CUONG.id, 'restore')).toHaveLength(1);
 });
 

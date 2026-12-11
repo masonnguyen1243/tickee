@@ -1,4 +1,4 @@
-import { ErrorCode, OtpInvalidDetails } from '@tickee/contracts';
+import { ErrorCode, OtpInvalidDetails, SignInLockedDetails, SignInLockScope, USERNAME } from '@tickee/contracts';
 import { z } from 'zod';
 
 import { ApiError } from '@/lib/api/errors';
@@ -36,12 +36,35 @@ export function waitMessage(error: ApiError, lead = 'Bạn đã thử quá nhi�
 
 const isCode = (error: unknown, code: ErrorCode): error is ApiError => error instanceof ApiError && error.code === code;
 
-export const INVALID_CREDENTIALS_MESSAGE = 'Số điện thoại, email hoặc mật khẩu chưa đúng.';
+export const INVALID_CREDENTIALS_MESSAGE = 'SĐT, email, tên đăng nhập hoặc mật khẩu chưa đúng.';
 
-/** Đăng nhập: mọi thất bại danh tính là một câu chung; khóa kèm thời gian chờ. */
-export function signInMessage(error: unknown): string {
+/** Phiên của Tài khoản Thành viên kết thúc giữa phiên (BTC đặt lại mật khẩu hoặc xóa tài khoản, Story 11.2). */
+export const SESSION_ENDED_MESSAGE = 'Phiên đăng nhập đã kết thúc. Đăng nhập lại hoặc liên hệ BTC.';
+
+/** Tài khoản Thành viên bị BTC khóa giữa phiên (`ACCOUNT_DISABLED`, Story 11.1). */
+export const ACCOUNT_DISABLED_MESSAGE = 'Tài khoản đã bị khóa. Liên hệ BTC.';
+
+/** Quên mật khẩu với chuỗi dạng tên đăng nhập (Story 11.1). */
+export const MEMBER_RESET_MESSAGE = 'Tài khoản do BTC cấp không tự đặt lại mật khẩu được. Liên hệ BTC.';
+
+/** Câu thêm khi Tài khoản Thành viên bị tạm khóa đăng nhập theo tài khoản (Story 11.1): Owner gỡ được. */
+export const MEMBER_UNLOCK_HINT = 'Tài khoản do BTC cấp: BTC có thể gỡ tạm khóa cho bạn.';
+
+/** Chuỗi gõ vào ô định danh có dạng tên đăng nhập của Tài khoản Thành viên (`tiền tố.tên`). */
+export const isUsernameShaped = (identifier: string): boolean => USERNAME.test(identifier.trim().toLowerCase());
+
+/**
+ * Đăng nhập: mọi thất bại danh tính là một câu chung; tạm khóa kèm thời gian chờ, và — khi ô có dạng tên đăng nhập và
+ * khóa theo tài khoản (`details.scope = 'account'`, không phải theo IP) — thêm câu BTC gỡ được tạm khóa.
+ */
+export function signInMessage(error: unknown, identifier = ''): string {
   if (isCode(error, ErrorCode.INVALID_CREDENTIALS)) return INVALID_CREDENTIALS_MESSAGE;
-  if (isCode(error, ErrorCode.SIGN_IN_LOCKED)) return waitMessage(error, 'Bạn đã đăng nhập sai quá nhiều lần.');
+  if (isCode(error, ErrorCode.SIGN_IN_LOCKED)) {
+    const message = waitMessage(error, 'Bạn đã đăng nhập sai quá nhiều lần.');
+    const details = SignInLockedDetails.safeParse(error.details);
+    const byAccount = details.success && details.data.scope === SignInLockScope.ACCOUNT;
+    return byAccount && isUsernameShaped(identifier) ? `${message} ${MEMBER_UNLOCK_HINT}` : message;
+  }
   return messageOf(error);
 }
 

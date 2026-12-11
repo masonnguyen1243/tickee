@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
   CheckinEvent,
-  CreatedCheckerInvite,
   ErrorResponse,
   IDEMPOTENCY_KEY_HEADER,
   ScanResult,
@@ -25,7 +24,7 @@ import {
   type User,
 } from '../ordering/order-fixtures.js';
 import { listen, openSse, sleep, type SseClient } from '../platform/sse-client.js';
-import { addEventMember, MANAGER, revokeEventMember } from '../support/event-members.js';
+import { addEventMember, MANAGER, revokeEventMember, SCANNER, signUpMember } from '../support/event-members.js';
 
 /*
  * Story 5.7: số check-in theo Hạng vé của `GET /v1/checkin/events/:eventId` và stream `GET …/live`
@@ -34,7 +33,8 @@ import { addEventMember, MANAGER, revokeEventMember } from '../support/event-mem
  * `event_orders_changed` cho cùng Sự kiện. Story 6.2: stream của Owner và của Thành viên có `orders.view` nhận thêm
  * `event_orders_changed` của đúng Sự kiện (Vé mới phát làm tăng mẫu số N), stream của CTV không bao giờ nhận (AD-17).
  * `manager` là Thành viên Sự kiện bộ `manager` của mọi Sự kiện `tieredEvent()` tạo cho BTC chính (Story 10.1). Trạng
- * thái Vé, CTV, tên Hạng vé và mốc kết thúc đặt bằng SQL.
+ * thái Vé, CTV, tên Hạng vé và mốc kết thúc đặt bằng SQL. Story 11.1: `manager` và CTV là Tài khoản Thành viên (dòng
+ * CTV chèn thẳng); stream đóng khi bị thu hồi qua route và ở mốc hết quyền của người không phải Owner.
  */
 
 const TIERS = ['Vé thường', 'Vé VIP', 'Vé mời'] as const;
@@ -55,7 +55,8 @@ beforeAll(async () => {
   h = await createHarness({}, { overrides: [rejectingTingee] });
   org = await paidReadyOrg(h, { name: 'CLB Bóng Rổ Gò Vấp' });
   otherOrg = await paidReadyOrg(h, { name: 'CLB Bơi Lội Thủ Đức' });
-  manager = await signUp(h);
+  // Story 11.1 (Quyết định 1): người có quyền qua `event_members` là Tài khoản Thành viên.
+  manager = await signUpMember(h, org.orgId);
   http = await listen(h.app);
 });
 beforeEach(async () => {
@@ -82,15 +83,13 @@ async function tieredEvent(owner: Org = org): Promise<SaleEvent> {
   return sale;
 }
 
-/** Tài khoản mới nhận lời mời CTV của Sự kiện (Owner tạo link mới). */
+/**
+ * CTV mới của Sự kiện: Tài khoản Thành viên có dòng bộ Soát vé (Story 11.1, Quyết định 1: dòng
+ * của tài khoản Tickee không cho quyền; luồng gán qua route kiểm ở `event-member-assignment.test.ts`).
+ */
 async function checkerOf(sale: SaleEvent, owner: Org = org): Promise<User> {
-  const created = await signUp(h);
-  const res = await h.http
-    .post(`/v1/orgs/${owner.orgId}/events/${sale.event.id}/checker-invite`)
-    .set('cookie', owner.owner.cookie)
-    .expect(201);
-  const { token } = CreatedCheckerInvite.parse(res.body);
-  await h.http.post('/v1/checkin/invites/accept').set('cookie', created.cookie).send({ token }).expect(200);
+  const created = await signUpMember(h, owner.orgId);
+  await addEventMember(h, { eventId: sale.event.id, userId: created.userId, permissions: SCANNER });
   return created;
 }
 
@@ -390,20 +389,43 @@ describe('stream GET /v1/checkin/events/:eventId/live (Story 5.7, AD-17)', () =>
     await expectRejected(await live(sale.event.id), 401, 'UNAUTHENTICATED');
   });
 
-  it('CTV bị thu hồi khi stream đang mở: server không đóng stream (tín hiệu vẫn tới); lần tải lại kế tiếp → 403 EVENT_ACCESS_REVOKED', async () => {
+  it('CTV bị thu hồi khi stream đang mở (qua route "Thu hồi"): server đóng stream (access_changed, Story 11.1); mở lại hay tải lại → 403 EVENT_ACCESS_REVOKED', async () => {
     const sale = await tieredEvent();
     const ctv = await checkerOf(sale);
-    const [ticket] = await issue(sale, 0);
     const s = await live(sale.event.id, ctv.cookie);
     expect(s.status).toBe(200);
+    const owner = await live(sale.event.id, org.owner.cookie);
 
-    await revokeChecker(sale.event.id, ctv.userId);
-    await scanOk(sale.event.id, org.owner, ticket!);
-    expect((await s.waitForMessages(1, 1_000))[0]!.raw).toBe(CHECKINS_CHANGED);
-    expect(s.isEnded()).toBe(false);
+    const { rows } = await h.db.pool.query<{ id: string }>(
+      'SELECT id FROM event_members WHERE event_id = $1 AND user_id = $2',
+      [sale.event.id, ctv.userId],
+    );
+    await h.http
+      .post(`/v1/orgs/${org.orgId}/events/${sale.event.id}/checkers/${rows[0]!.id}/revoke`)
+      .set('cookie', org.owner.cookie)
+      .expect(204);
+    await Promise.race([s.ended, sleep(1_500)]);
+    expect(s.isEnded()).toBe(true);
+    // Stream của người khác (Owner) không bị đóng.
+    expect(owner.isEnded()).toBe(false);
 
+    await expectRejected(await live(sale.event.id, ctv.cookie), 403, 'EVENT_ACCESS_REVOKED');
     const res = await h.http.get(eventPath(sale.event.id)).set('cookie', ctv.cookie);
     expect(res.status).toBe(403);
     expect(errorOf(res.body)).toEqual({ code: 'EVENT_ACCESS_REVOKED', message: ACCESS_REVOKED, details: null });
+  });
+
+  it('stream của CTV đóng ở mốc hết quyền (validUntil = effective_end_at, Story 11.1); mở lại → 403 EVENT_ENDED; stream của Owner vẫn mở', async () => {
+    const sale = await tieredEvent();
+    const ctv = await checkerOf(sale);
+    await h.db.orm.execute(sql`UPDATE events SET effective_end_at = now() + interval '1500 milliseconds' WHERE id = ${sale.event.id}`);
+    const s = await live(sale.event.id, ctv.cookie);
+    expect(s.status).toBe(200);
+    const owner = await live(sale.event.id, org.owner.cookie);
+    expect(s.isEnded()).toBe(false);
+    await Promise.race([s.ended, sleep(4_000)]);
+    expect(s.isEnded()).toBe(true);
+    expect(owner.isEnded()).toBe(false);
+    await expectRejected(await live(sale.event.id, ctv.cookie), 403, 'EVENT_ENDED');
   });
 });

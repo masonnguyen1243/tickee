@@ -91,6 +91,17 @@ test('email sai dạng hoặc trống: báo tại ô, không gọi api', async (
   expect(requests(calls)).toHaveLength(0);
 });
 
+test('Story 11.1: gõ dạng tên đăng nhập → "Tài khoản do BTC cấp không tự đặt lại mật khẩu được. Liên hệ BTC.", không gọi api', async ({
+  page,
+}) => {
+  const calls = await mockIdentityApi(page, { 'POST /identity/password-reset': sent });
+  await page.goto('/quen-mat-khau');
+  await page.getByLabel('Email', { exact: true }).fill(' ClbCoVua.Lan ');
+  await page.getByRole('button', { name: 'Gửi mã' }).click();
+  await expect(page.getByText('Tài khoản do BTC cấp không tự đặt lại mật khẩu được. Liên hệ BTC.')).toBeVisible();
+  expect(requests(calls)).toHaveLength(0);
+});
+
 test('gửi thư lỗi (503): "Chưa gửi được email", vẫn ở bước email', async ({ page }) => {
   await mockIdentityApi(page, { 'POST /identity/password-reset': () => apiError(503, 'SERVICE_UNAVAILABLE') });
   await page.goto('/quen-mat-khau');

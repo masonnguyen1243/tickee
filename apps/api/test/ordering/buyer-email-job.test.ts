@@ -327,7 +327,7 @@ describe('sendBuyerEmail (handler)', () => {
     expect(await send({ kind: 'tickets', orderId: pending.orderId })).toBe('skipped');
     expect(await send({ kind: 'tickets', orderId: randomUUID() })).toBe('skipped');
     const cancelled = await freeOrder(1);
-    await h.db.pool.query("UPDATE events SET status = 'cancelled' WHERE id = $1", [cancelled.sale.event.id]);
+    await h.db.pool.query("UPDATE events SET status = 'cancelled', cancelled_at = now() WHERE id = $1", [cancelled.sale.event.id]);
     expect(await send({ kind: 'tickets', orderId: cancelled.orderId })).toBe('skipped');
     const paid = await freeOrder(1);
     expect(await send({ kind: 'orphan_sold_out', orderId: paid.orderId })).toBe('skipped');

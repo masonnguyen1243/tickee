@@ -26,13 +26,13 @@ export const JobQueue = {
   /** Dead-letter của `ORGANIZER_NOTIFY_EVENT_PAYOUT_CHANGED`: job hết lượt retry được chép sang đây. */
   ORGANIZER_NOTIFY_EVENT_PAYOUT_CHANGED_DEAD_LETTER: 'organizer.notify-event-payout-changed.dead-letter',
   /**
-   * Email mời một người vào một Sự kiện (`event-access`, Story 10.2). Payload `SendEventInvitationPayload`: id lời mời và
-   * tên BTC lúc mời (`event-access` không đọc được `organizer`); không email, không token. Worker sinh token lúc gửi, ghi
-   * hash vào lời mời rồi gửi email. Enqueue cùng `tx` của lệnh mời.
+   * Email tóm tắt thao tác Tài khoản Thành viên (tạo, đặt lại mật khẩu, mở khóa) gửi Owner (`organizer`, Story 11.2,
+   * AD-12). Enqueue cùng `tx` của thao tác, gom theo BTC trong `MEMBER_ACCOUNT_NOTICE_WINDOW_SECONDS`; payload chỉ id BTC
+   * (job con thêm id đợt và người nhận). Không bao giờ có mật khẩu.
    */
-  EVENT_ACCESS_SEND_INVITATION: 'event-access.send-invitation',
-  /** Dead-letter của `EVENT_ACCESS_SEND_INVITATION`: job hết lượt retry được chép sang đây. */
-  EVENT_ACCESS_SEND_INVITATION_DEAD_LETTER: 'event-access.send-invitation.dead-letter',
+  ORGANIZER_NOTIFY_MEMBER_ACCOUNT_CHANGED: 'organizer.notify-member-account-changed',
+  /** Dead-letter của `ORGANIZER_NOTIFY_MEMBER_ACCOUNT_CHANGED`. */
+  ORGANIZER_NOTIFY_MEMBER_ACCOUNT_CHANGED_DEAD_LETTER: 'organizer.notify-member-account-changed.dead-letter',
   /**
    * Email mời nhận quyền Owner của một BTC (`organizer`, Story 10.5-a). Payload `SendOwnershipTransferInvitationPayload`:
    * chỉ id lời mời; không email, không token. Worker sinh token lúc gửi, ghi hash vào lời mời rồi gửi email. Enqueue cùng
@@ -292,16 +292,6 @@ export const SheetsAuthRevokedEmailPayload = z.object({
   recipientUserId: z.uuid().optional(),
 });
 export type SheetsAuthRevokedEmailPayload = z.infer<typeof SheetsAuthRevokedEmailPayload>;
-
-/**
- * Payload của job `event-access.send-invitation` (Story 10.2): id lời mời và tên BTC lúc mời. Không email, không token:
- * email người nhận đọc từ dòng lời mời lúc gửi, token sinh trong worker.
- */
-export const SendEventInvitationPayload = z.object({
-  invitationId: z.uuid(),
-  organizationName: z.string().min(1),
-});
-export type SendEventInvitationPayload = z.infer<typeof SendEventInvitationPayload>;
 
 /**
  * Payload của job `organizer.send-ownership-transfer-invitation` (Story 10.5-a): chỉ id lời mời. Không email, không

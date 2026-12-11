@@ -7,6 +7,7 @@ import {
   EventDetail,
   MembershipList,
   Permission,
+  toEventIso,
   type EventPermission,
 } from '@tickee/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -20,15 +21,21 @@ import {
 } from '../../src/platform/access/index.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { createOrg } from '../organizer/org-fixtures.js';
-import { addEventMember, MANAGER, revokeEventMember, SCANNER } from '../support/event-members.js';
+import { addEventMember, MANAGER, revokeEventMember, SCANNER, signUpMember } from '../support/event-members.js';
 
 /*
  * Story 10.1: `PermissionGuard` theo Sự kiện (AD-26), từng dòng của I/O Matrix trong spec. BTC X (Owner `owner`) có Sự
  * kiện A và B; BTC Y (Owner `ownerY`) có Sự kiện C. Thành viên Sự kiện chèn bằng SQL (`addEventMember`).
  */
 
-/** `AccessContext` dạng JSON (Map → object) để so trong test. */
-const plain = (ctx: AccessContext) => ({ ...ctx, eventPermissions: Object.fromEntries(ctx.eventPermissions) });
+/** `AccessContext` dạng JSON (Map → object) để so trong test; `eventAccessEndsAt` (Story 11.4) chỉ có với người không phải Owner. */
+const plain = (ctx: AccessContext) => ({
+  ...ctx,
+  eventPermissions: Object.fromEntries(ctx.eventPermissions),
+  ...(ctx.eventAccessEndsAt
+    ? { eventAccessEndsAt: Object.fromEntries([...ctx.eventAccessEndsAt].map(([id, at]) => [id, at.toISOString()])) }
+    : {}),
+});
 
 /** Route có `:orgId` + `:eventId`, quyền cấp Sự kiện: trả cả hai ctx. */
 @Controller('orgs/:orgId/events/:eventId/test-access')
@@ -81,6 +88,13 @@ class OrganizationRouteTestController {
   dashboard(@Access() ctx: AccessContext) {
     return plain(ctx);
   }
+
+  /** Quyền Soát vé trên route gộp (Story 11.4: mã hết quyền theo trạng thái Sự kiện). */
+  @Get('scan')
+  @RequirePermission(Permission.CHECKIN_SCAN)
+  scan(@Access() ctx: AccessContext) {
+    return plain(ctx);
+  }
 }
 
 /** Cấu hình sai: trộn hai nhóm quyền; quyền cấp BTC trên route không có `:orgId`. */
@@ -106,7 +120,7 @@ const draft = {
   refundPolicy: 'Không hoàn vé.',
 };
 
-type User = Awaited<ReturnType<typeof signUp>>;
+type User = { cookie: string; userId: string };
 
 let h: Harness;
 let owner: User;
@@ -152,16 +166,21 @@ beforeAll(async () => {
     {},
     { controllers: [EventRouteTestController, OrganizationRouteTestController, MisconfiguredTestController] },
   );
-  [owner, ownerY, manager, scanner, viewer, revoked, outsider] = await Promise.all(
-    Array.from({ length: 7 }, () => signUp(h)),
-  ) as [User, User, User, User, User, User, User];
+  [owner, ownerY, outsider] = [await signUp(h), await signUp(h), await signUp(h)];
   orgX = (await createOrg(h, owner, { name: 'BTC X' })).id;
+  // Story 11.1: chỉ Tài khoản Thành viên có quyền qua `event_members`.
+  [manager, scanner, viewer, revoked] = [
+    await signUpMember(h, orgX),
+    await signUpMember(h, orgX),
+    await signUpMember(h, orgX),
+    await signUpMember(h, orgX),
+  ];
   orgY = (await createOrg(h, ownerY, { name: 'BTC Y' })).id;
   eventA = await createEvent(orgX, owner, true);
   eventB = await createEvent(orgX, owner, true);
   eventC = await createEvent(orgY, ownerY, true);
   await addEventMember(h, { eventId: eventA, userId: manager.userId, permissions: MANAGER });
-  await addEventMember(h, { eventId: eventA, userId: scanner.userId, permissions: SCANNER, invitedVia: 'link' });
+  await addEventMember(h, { eventId: eventA, userId: scanner.userId, permissions: SCANNER });
   await addEventMember(h, { eventId: eventA, userId: viewer.userId, permissions: [Permission.ORDERS_VIEW] });
   await addEventMember(h, { eventId: eventA, userId: revoked.userId, status: 'revoked', revokedBy: owner.userId });
 });
@@ -178,6 +197,7 @@ describe('route có :eventId, quyền cấp Sự kiện', () => {
       eventId: eventA,
       isOwner: true,
       permissions: [...EVENT_PERMISSION_PRESETS.manager],
+      accessEndsAt: null,
     });
     expect(res.body.access).toEqual({ userId: owner.userId, organizationId: orgX, isOwner: true, eventPermissions: {} });
     expect(res.body.canEdit).toBe(true);
@@ -193,12 +213,16 @@ describe('route có :eventId, quyền cấp Sự kiện', () => {
       eventId: eventA,
       isOwner: false,
       permissions: ['orders.view'],
+      // Story 11.1: mốc hết quyền của người không phải Owner = `effective_end_at` (Sự kiện chưa hủy).
+      accessEndsAt: expect.any(String),
     });
     expect(res.body.access).toEqual({
       userId: viewer.userId,
       organizationId: orgX,
       isOwner: false,
       eventPermissions: { [eventA]: ['orders.view'] },
+      // Story 11.4: mốc của Sự kiện cho `validUntil` của stream.
+      eventAccessEndsAt: { [eventA]: res.body.event.accessEndsAt },
     });
     expect(res.body.canEdit).toBe(false);
     const managed = await get(eventPath(orgX, eventA, '/test-access/orders'), manager).expect(200);
@@ -232,7 +256,6 @@ describe('route có :eventId, quyền cấp Sự kiện', () => {
       ['Owner BTC X, Sự kiện của BTC Y trên đường dẫn BTC X', eventPath(orgX, eventC, '/test-access/orders'), owner],
       ['Owner BTC Y, Sự kiện của mình trên đường dẫn BTC X', eventPath(orgX, eventC, '/test-access/orders'), ownerY],
       ['Owner BTC X, Sự kiện của BTC Y', eventPath(orgY, eventC, '/test-access/orders'), owner],
-      ['Thành viên A, đúng Sự kiện nhưng sai BTC', eventPath(orgY, eventA, '/test-access/orders'), manager],
       ['Sự kiện không tồn tại', eventPath(orgX, randomUUID(), '/test-access/orders'), owner],
       ['eventId sai dạng', eventPath(orgX, 'khong-phai-uuid', '/test-access/orders'), owner],
       ['orgId sai dạng', eventPath('khong-phai-uuid', eventA, '/test-access/orders'), owner],
@@ -251,6 +274,8 @@ describe('route có :eventId, quyền cấp Sự kiện', () => {
       messages.add(error.message);
     }
     expect([...messages]).toHaveLength(1);
+    // Story 11.1: Tài khoản Thành viên gọi đường dẫn của BTC khác bị `MemberAccountGuard` chặn trước.
+    expect((await forbidden(eventPath(orgY, eventA, '/test-access/orders'), manager)).code).toBe('FORBIDDEN_ROLE');
   });
 
   it('eventId và orgId chữ hoa vẫn là cùng Sự kiện', async () => {
@@ -263,11 +288,12 @@ describe('route chỉ có :orgId', () => {
   it('quyền cấp BTC: Owner qua; Thành viên có dòng active → 403 FORBIDDEN_ROLE; người ngoài và dòng revoked → 403 NOT_A_MEMBER', async () => {
     const res = await get(`/v1/orgs/${orgX}/test-access/owner-only`, owner).expect(200);
     expect(res.body).toEqual({ userId: owner.userId, organizationId: orgX, isOwner: true, eventPermissions: {} });
-    for (const member of [manager, scanner, viewer]) {
+    // Story 11.1: Tài khoản Thành viên (kể cả dòng revoked) bị `MemberAccountGuard` chặn ở route ngoài danh sách.
+    for (const member of [manager, scanner, viewer, revoked]) {
       const error = await forbidden(`/v1/orgs/${orgX}/test-access/owner-only`, member);
-      expect(error).toMatchObject({ code: 'FORBIDDEN_ROLE', details: { permission: 'org.read' } });
+      expect(error.code).toBe('FORBIDDEN_ROLE');
     }
-    for (const stranger of [outsider, revoked, ownerY]) {
+    for (const stranger of [outsider, ownerY]) {
       expect((await forbidden(`/v1/orgs/${orgX}/test-access/owner-only`, stranger)).code).toBe('NOT_A_MEMBER');
     }
     // Route thật: `GET /v1/orgs/:orgId` (`org.read`).
@@ -277,7 +303,7 @@ describe('route chỉ có :orgId', () => {
   it('quyền cấp BTC trên route có :eventId (vd. …/events/:eventId/payout-account): Thành viên manager → 403 FORBIDDEN_ROLE', async () => {
     await get(eventPath(orgX, eventA, '/test-access/owner-only'), owner).expect(200);
     const error = await forbidden(eventPath(orgX, eventA, '/test-access/owner-only'), manager);
-    expect(error).toMatchObject({ code: 'FORBIDDEN_ROLE', details: { permission: 'payout_account.manage' } });
+    expect(error.code).toBe('FORBIDDEN_ROLE');
     expect((await forbidden(eventPath(orgX, eventA, '/test-access/owner-only'), outsider)).code).toBe('NOT_A_MEMBER');
     // Route thật, trước khi đọc body.
     const real = await h.http.put(eventPath(orgX, eventA, '/payout-account')).set('cookie', manager.cookie).send({});
@@ -295,6 +321,7 @@ describe('route chỉ có :orgId', () => {
         organizationId: orgX,
         isOwner: false,
         eventPermissions: { [eventA]: MANAGER, [eventB]: ['orders.view'] },
+        eventAccessEndsAt: { [eventA]: expect.any(String), [eventB]: expect.any(String) },
         canHandle: true,
         canCreate: false,
       });
@@ -323,7 +350,9 @@ describe('route chỉ có :orgId', () => {
   it('BTC không tồn tại, orgId sai dạng → 403 NOT_A_MEMBER', async () => {
     for (const orgId of [randomUUID(), 'khong-phai-uuid', `${orgX}x`]) {
       for (const suffix of ['owner-only', 'review']) {
-        expect((await forbidden(`/v1/orgs/${orgId}/test-access/${suffix}`, manager)).code, orgId).toBe('NOT_A_MEMBER');
+        expect((await forbidden(`/v1/orgs/${orgId}/test-access/${suffix}`, owner)).code, orgId).toBe('NOT_A_MEMBER');
+        // Tài khoản Thành viên: `:orgId` khác BTC của tài khoản → `MemberAccountGuard` chặn trước (Story 11.1).
+        expect((await forbidden(`/v1/orgs/${orgId}/test-access/${suffix}`, manager)).code, orgId).toBe('FORBIDDEN_ROLE');
       }
     }
   });
@@ -331,7 +360,7 @@ describe('route chỉ có :orgId', () => {
 
 describe('quyền đọc lại ở mỗi request, không cache', () => {
   it('thu hồi và đổi quyền có hiệu lực ở request kế tiếp', async () => {
-    const user = await signUp(h);
+    const user = await signUpMember(h, orgX);
     const path = eventPath(orgX, eventA, '/test-access/orders');
     expect((await forbidden(path, user)).code).toBe('NOT_A_MEMBER');
     await addEventMember(h, { eventId: eventA, userId: user.userId, permissions: [Permission.ORDERS_VIEW] });
@@ -355,9 +384,9 @@ describe('quyền theo thời gian (AD-14)', () => {
   beforeAll(async () => {
     ended = await createEvent(orgX, owner, true);
     cancelled = await createEvent(orgX, owner, true);
-    members.scan = await signUp(h);
-    members.orders = await signUp(h);
-    members.both = await signUp(h);
+    members.scan = await signUpMember(h, orgX);
+    members.orders = await signUpMember(h, orgX);
+    members.both = await signUpMember(h, orgX);
     const sets: Record<'scan' | 'orders' | 'both', EventPermission[]> = {
       scan: SCANNER,
       orders: [Permission.ORDERS_VIEW],
@@ -400,6 +429,17 @@ describe('quyền theo thời gian (AD-14)', () => {
     }
   });
 
+  it('route gộp cần Soát vé: quyền chỉ hết ở Sự kiện đã hủy → 403 CHECKIN_EVENT_CANCELLED; ở Sự kiện đã kết thúc → EVENT_ENDED', async () => {
+    for (const [eventId, code] of [
+      [cancelled, 'CHECKIN_EVENT_CANCELLED'],
+      [ended, 'EVENT_ENDED'],
+    ] as const) {
+      const user = await signUpMember(h, orgX);
+      await addEventMember(h, { eventId, userId: user.userId, permissions: SCANNER });
+      expect((await forbidden(`/v1/orgs/${orgX}/test-access/scan`, user)).code, code).toBe(code);
+    }
+  });
+
   it('Owner qua cả khi Sự kiện đã hủy hay đã kết thúc; dòng revoked vẫn EVENT_ACCESS_REVOKED', async () => {
     for (const eventId of [ended, cancelled]) {
       await get(`/v1/checkin/events/${eventId}`, owner).expect(200);
@@ -424,29 +464,47 @@ describe('cấu hình sai → 500, không lặng lẽ trả 403', () => {
 });
 
 describe('GET /v1/me/memberships', () => {
-  it('Owner của một BTC và thành viên active của hai Sự kiện ở BTC khác: organizations một dòng, events hai dòng kèm đúng tập quyền; dòng revoked không có', async () => {
-    const user = await signUp(h);
-    const own = await createOrg(h, user, { name: 'BTC của tôi' });
+  it('Tài khoản Thành viên active ở hai Sự kiện của BTC: organizations rỗng, events hai dòng kèm đúng tập quyền; dòng revoked không có', async () => {
+    const user = await signUpMember(h, orgX);
+    const second = await createEvent(orgX, owner, true);
     const third = await createEvent(orgX, owner);
     await addEventMember(h, { eventId: eventA, userId: user.userId, permissions: MANAGER });
-    await addEventMember(h, { eventId: eventC, userId: user.userId, permissions: SCANNER, invitedVia: 'link' });
+    await addEventMember(h, { eventId: second, userId: user.userId, permissions: SCANNER });
     await addEventMember(h, { eventId: third, userId: user.userId, status: 'revoked', revokedBy: owner.userId });
 
     // Story 10.4: mỗi Sự kiện kèm trạng thái, `ended` (đồng hồ DB) và giờ bắt đầu.
     const state = { eventName: draft.name, status: 'published', ended: false, startsAt: '2099-11-16T12:00:00.000Z' };
+    // Story 11.4: mốc hết Soát vé = `effective_end_at`, mốc hết quyền khác = +30 ngày.
+    const { rows } = await h.db.pool.query<{ effective_end_at: Date }>('SELECT effective_end_at FROM events WHERE id = $1', [eventA]);
+    const accessEndsAt = toEventIso(rows[0]!.effective_end_at);
+    const graceEndsAt = toEventIso(new Date(rows[0]!.effective_end_at.getTime() + 30 * 24 * 60 * 60 * 1000));
+    const windows = { accessEndsAt, graceEndsAt };
     const res = await get('/v1/me/memberships', user).expect(200);
     expect(res.headers['cache-control']).toBe('no-store');
-    expect(MembershipList.parse(res.body)).toEqual({
+    const list = MembershipList.parse(res.body);
+    expect(list.organizations).toEqual([]);
+    expect(list.events).toHaveLength(2);
+    expect(list.events).toEqual(
+      expect.arrayContaining([
+        { eventId: eventA, ...state, ...windows, organizationId: orgX, organizationName: 'BTC X', permissions: MANAGER },
+        { eventId: second, ...state, ...windows, organizationId: orgX, organizationName: 'BTC X', permissions: SCANNER },
+      ]),
+    );
+  });
+
+  it('Story 11.1 (Quyết định 1): Owner một BTC có dòng event_members ở BTC khác (tài khoản Tickee) → dòng đó không cho gì', async () => {
+    const user = await signUp(h);
+    const own = await createOrg(h, user, { name: 'BTC của tôi' });
+    await addEventMember(h, { eventId: eventC, userId: user.userId, permissions: SCANNER });
+    expect(MembershipList.parse((await get('/v1/me/memberships', user).expect(200)).body)).toEqual({
       organizations: [{ organizationId: own.id, name: 'BTC của tôi', role: 'owner' }],
-      events: [
-        { eventId: eventA, ...state, organizationId: orgX, organizationName: 'BTC X', permissions: MANAGER },
-        { eventId: eventC, ...state, organizationId: orgY, organizationName: 'BTC Y', permissions: SCANNER },
-      ],
+      events: [],
     });
+    expect((await forbidden(`/v1/checkin/events/${eventC}`, user)).code).toBe('NOT_A_MEMBER');
   });
 
   it('Story 10.4: Sự kiện nháp, đã hủy và đã kết thúc trả đúng status và ended', async () => {
-    const user = await signUp(h);
+    const user = await signUpMember(h, orgX);
     const drafted = await createEvent(orgX, owner);
     const cancelledEvent = await createEvent(orgX, owner, true);
     const endedEvent = await createEvent(orgX, owner, true);

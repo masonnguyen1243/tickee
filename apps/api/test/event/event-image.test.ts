@@ -386,7 +386,7 @@ describe('đổi ảnh Sự kiện đã mở bán', () => {
   it('Sự kiện đã hủy → 409 EVENT_CANCELLED, ảnh giữ nguyên, không audit', async () => {
     const key = await uploadKey();
     const event = EventDetail.parse((await createEvent({ imageKey: key }).expect(201)).body);
-    await h.db.orm.execute(sql`UPDATE events SET status = 'cancelled' WHERE id = ${event.id}`);
+    await h.db.orm.execute(sql`UPDATE events SET status = 'cancelled', cancelled_at = now() WHERE id = ${event.id}`);
     for (const imageKey of [await uploadKey(), null]) {
       const res = await patchEvent(event.id, bodyOf(event, { imageKey })).expect(409);
       expect(ErrorResponse.parse(res.body).error.code).toBe('EVENT_CANCELLED');

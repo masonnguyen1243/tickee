@@ -4,7 +4,6 @@ import { MeterProvider, MetricReader, type DataPoint } from '@opentelemetry/sdk-
 import { InMemorySpanExporter, SimpleSpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace';
 import {
   CheckinEvent,
-  CreatedCheckerInvite,
   ErrorResponse,
   Permission,
   ScanResult,
@@ -36,7 +35,7 @@ import {
   type SaleEvent,
   type User,
 } from '../ordering/order-fixtures.js';
-import { addEventMember, MANAGER, revokeEventMember, SCANNER, signUpEventMember } from '../support/event-members.js';
+import { addEventMember, MANAGER, revokeEventMember, SCANNER, signUpEventMember, signUpMember } from '../support/event-members.js';
 
 /*
  * Story 5.3-a: `POST /v1/checkin/events/:eventId/scans` (quét Mã QR vé, `ticketing.checkIn`, AD-15/AD-16) và số đếm của
@@ -81,7 +80,8 @@ beforeAll(async () => {
   h = await createHarness({}, { overrides: [rejectingTingee] });
   org = await paidReadyOrg(h, { name: 'CLB Chạy Bộ Quận 1' });
   emails.push(org.owner.email);
-  manager = await user();
+  // Story 11.1 (Quyết định 1): người có quyền qua `event_members` là Tài khoản Thành viên.
+  manager = await member();
   main = await freeEvent();
   await addEventMember(h, { eventId: main.event.id, userId: manager.userId, permissions: MANAGER });
   ctv = await checkerOf(main);
@@ -113,15 +113,22 @@ async function user(): Promise<User> {
 /** Sự kiện 0đ đã mở bán của BTC `owner` (mặc định BTC chính). */
 const freeEvent = (owner: Org = org) => eventOnSale(owner, [{ name: TIER, price: 0, capacity: 100 }]);
 
-/** Tài khoản mới nhận lời mời CTV của Sự kiện (Owner tạo link mới). */
+/** Tài khoản Thành viên mới của BTC `owner` (Story 11.1). */
+async function member(owner: Org = org): Promise<User> {
+  const created = await signUpMember(h, owner.orgId);
+  // Ca `checkedBy` theo vai cần người không tên như tài khoản Tickee mới đăng ký (fixture đặt `name` = tên hiển thị).
+  await h.db.orm.execute(sql`UPDATE users SET name = '' WHERE id = ${created.userId}`);
+  emails.push(created.email);
+  return created;
+}
+
+/**
+ * CTV mới của Sự kiện: Tài khoản Thành viên có dòng bộ Soát vé (Story 11.1, Quyết định 1: dòng
+ * của tài khoản Tickee không cho quyền quét; luồng gán qua route kiểm ở `event-member-assignment.test.ts`).
+ */
 async function checkerOf(sale: SaleEvent, owner: Org = org): Promise<User> {
-  const created = await user();
-  const res = await h.http
-    .post(`/v1/orgs/${owner.orgId}/events/${sale.event.id}/checker-invite`)
-    .set('cookie', owner.owner.cookie)
-    .expect(201);
-  const { token } = CreatedCheckerInvite.parse(res.body);
-  await h.http.post('/v1/checkin/invites/accept').set('cookie', created.cookie).send({ token }).expect(200);
+  const created = await member(owner);
+  await addEventMember(h, { eventId: sale.event.id, userId: created.userId, permissions: SCANNER });
   return created;
 }
 
@@ -446,6 +453,7 @@ describe('POST /v1/checkin/events/:eventId/scans', () => {
       organizationId: org.orgId,
       eventId: main.event.id,
       isOwner: false,
+      accessEndsAt: null,
       permissions: SCANNER,
     };
     const otherKey = TicketQrKeys.parse(`v1:${Buffer.alloc(32, 7).toString('base64')}`);
@@ -544,11 +552,11 @@ describe('POST /v1/checkin/events/:eventId/scans', () => {
         sql`UPDATE events SET ended_manually_at = now() + interval '5 seconds', effective_end_at = now() + interval '5 seconds'
             WHERE id = ${eventId}`,
       ),
-    cancelled: (eventId: string) => h.db.orm.execute(sql`UPDATE events SET status = 'cancelled' WHERE id = ${eventId}`),
+    cancelled: (eventId: string) => h.db.orm.execute(sql`UPDATE events SET status = 'cancelled', cancelled_at = now() WHERE id = ${eventId}`),
     /** Vừa hủy vừa quá `effective_end_at`: hủy thắng. */
     cancelled_and_ended: (eventId: string) =>
       h.db.orm.execute(
-        sql`UPDATE events SET status = 'cancelled', effective_end_at = now() - interval '1 second' WHERE id = ${eventId}`,
+        sql`UPDATE events SET status = 'cancelled', cancelled_at = now(), effective_end_at = now() - interval '1 second' WHERE id = ${eventId}`,
       ),
   } satisfies Record<string, (eventId: string) => Promise<unknown>>;
 
@@ -620,6 +628,7 @@ describe('POST /v1/checkin/events/:eventId/scans', () => {
         organizationId: org.orgId,
         eventId: sale.event.id,
         isOwner: false,
+        accessEndsAt: null,
         permissions: MANAGER,
       };
       const sheets: SheetRowChanges = { boss: h.app.get(BOSS), queues: h.app.get(SheetRowChangedQueues) };

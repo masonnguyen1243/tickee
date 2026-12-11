@@ -519,7 +519,7 @@ describe('GET /v1/orders/:code?k= — Sự kiện đã kết thúc', () => {
     const created = parseOrder(
       (await register(buyer, sale.event.slug, [{ ticketTypeId: sale.tiers[0]!.id, quantity: 1 }]).expect(201)).body,
     );
-    await endEvent(sale.event.id, ", status = 'cancelled'");
+    await endEvent(sale.event.id, ", status = 'cancelled', cancelled_at = now()");
     const readTickets = vi.spyOn(tickets, 'ticketsOfOrder');
     const res = await getOrder(h, created.code);
     expect(parseOrder(res.body)).toMatchObject({ buyerStatus: 'event_cancelled', event: { ended: true }, tickets: [] });

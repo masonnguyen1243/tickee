@@ -1,5 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
+import { isMemberAccountMe } from '@tickee/contracts';
 
+import { fetchMe, ME_QUERY_KEY } from '@/lib/auth/api';
 import { DEFAULT_RETURN_TO, ORGANIZATIONS_PATH } from '@/lib/auth/return-to';
 
 import { fetchMemberships, MEMBERSHIPS_QUERY_KEY } from './api';
@@ -12,6 +14,13 @@ import { landsOnAssignedEvents } from './viewer';
  * nhập.
  */
 export async function landingAfterSignIn(queryClient: QueryClient): Promise<string> {
+  try {
+    // Tài khoản Thành viên (Story 11.1) không có trang chủ riêng: luôn tới trang đích `/btc` (kể cả khi chưa được giao gì).
+    const me = await queryClient.fetchQuery({ queryKey: ME_QUERY_KEY, queryFn: ({ signal }) => fetchMe(signal), retry: false });
+    if (isMemberAccountMe(me)) return ORGANIZATIONS_PATH;
+  } catch {
+    // Không đọc được `me`: theo memberships như trước.
+  }
   try {
     const memberships = await queryClient.fetchQuery({
       queryKey: MEMBERSHIPS_QUERY_KEY,

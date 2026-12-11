@@ -48,7 +48,6 @@ describe('form có ô mật khẩu gửi bằng POST', () => {
         'app/(public)/dang-ky/register-form.tsx',
         'app/(public)/quen-mat-khau/reset-form.tsx',
         'components/tickee/change-password-dialog.tsx',
-        'components/tickee/invited-register-form.tsx',
         'components/tickee/reauth-dialog.tsx',
       ]),
     );

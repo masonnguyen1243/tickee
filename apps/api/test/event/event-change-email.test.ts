@@ -440,7 +440,7 @@ describe('job gốc và job con (gọi thẳng)', () => {
       sale.event.id,
     ]);
 
-    await h.db.pool.query("UPDATE events SET status = 'cancelled' WHERE id = $1", [sale.event.id]);
+    await h.db.pool.query("UPDATE events SET status = 'cancelled', cancelled_at = now() WHERE id = $1", [sale.event.id]);
     expect(await sendEventChangeEmail(sender(), payload, buyer.userId)).toBe('skipped');
     expect(await fanOutEventChangeEmail(h.db, boss, randomUUID(), payload)).toBe('skipped');
     expect(email.sent).toEqual([]);
@@ -623,7 +623,7 @@ describe('worker', () => {
   it('Sự kiện hủy trước khi job chạy → không email', async () => {
     const sale = await saleEvent();
     const buyer = await buyFree(sale);
-    await h.db.pool.query("UPDATE events SET status = 'cancelled' WHERE id = $1", [sale.event.id]);
+    await h.db.pool.query("UPDATE events SET status = 'cancelled', cancelled_at = now() WHERE id = $1", [sale.event.id]);
     const jobId = await workerBoss.send(QUEUE, { eventId: sale.event.id, version: 1, userId: buyer.userId });
     await expect.poll(async () => (await workerBoss.getJobById(QUEUE, jobId!))?.state, { timeout: 15_000, interval: 100 }).toBe(
       'completed',

@@ -42,32 +42,32 @@ describe('dịch vụ thanh toán bị ngắt (Story 4.2-b): câu theo vai, mộ
         title: 'Mọi Sự kiện có phí đang Tạm ngừng bán',
         owner: 'Tingee báo đã hết Token (gói dịch vụ hết hạn).',
         action: 'Mua thêm Token',
-        member: 'Tingee báo đã hết Token. Nhờ Owner mua thêm Token.',
+        member: 'Tingee báo đã hết Token. Nhờ BTC mua thêm Token.',
       },
       PAYMENT_SERVICE_SUSPENDED_TINGEE_DISABLED: {
         title: 'Tingee đang tạm ngừng dịch vụ thanh toán của BTC',
         owner: PAUSED,
         action: 'Xem chi tiết',
-        member: `${PAUSED} Nhờ Owner liên hệ Tingee.`,
+        member: `${PAUSED} Nhờ BTC liên hệ Tingee.`,
       },
       PAYMENT_SERVICE_SUSPENDED_CREDENTIAL_INVALID: {
         title: 'Key Tingee không còn dùng được',
         owner: PAUSED,
         action: 'Nhập lại key',
-        member: `${PAUSED} Nhờ Owner cập nhật key Tingee.`,
+        member: `${PAUSED} Nhờ BTC cập nhật key Tingee.`,
       },
       PAYMENT_SERVICE_SUSPENDED_GATEWAY_PERMISSION_MISSING: {
         title: 'Key Tingee chưa được cấp quyền Cổng thanh toán',
         owner: PAUSED,
         action: 'Xem cách xử lý',
-        member: `${PAUSED} Nhờ Owner cấp quyền Cổng thanh toán cho key Tingee.`,
+        member: `${PAUSED} Nhờ BTC cấp quyền Cổng thanh toán cho key Tingee.`,
       },
       // Story 4.2-d (Mason chốt 14/11/2026).
       PAYMENT_SERVICE_SUSPENDED_PAYOUT_ACCOUNT_NOT_ALLOWED: {
         title: 'Tài khoản nhận tiền chưa dùng được với Cổng thanh toán',
         owner: PAUSED,
         action: 'Xem cách xử lý',
-        member: `${PAUSED} Nhờ Owner cho phép tài khoản trên Cổng thanh toán Tingee hoặc chọn tài khoản nhận tiền khác.`,
+        member: `${PAUSED} Nhờ BTC cho phép tài khoản trên Cổng thanh toán Tingee hoặc chọn tài khoản nhận tiền khác.`,
       },
     } as const;
     for (const [code, copy] of Object.entries(table) as [keyof typeof table, (typeof table)[keyof typeof table]][]) {
@@ -119,7 +119,7 @@ describe('chưa liên kết tài khoản nhận tiền: câu theo vai (Story 2.6
       action: { label: 'Liên kết ngay', section: 'payout-account' },
     });
     const member = statusNoticeContent('PAYOUT_ACCOUNT_NOT_LINKED', 'member');
-    expect(member.description).toBe('Nhờ Owner liên kết tài khoản nhận tiền.');
+    expect(member.description).toBe('Nhờ BTC liên kết tài khoản nhận tiền.');
     expect(member.action).toBeUndefined();
     // Mã không theo vai: cùng nội dung cho mọi vai.
     expect(statusNoticeContent('token_below_threshold', 'member')).toBe(
@@ -270,7 +270,7 @@ describe('mất quyền ghi Google Sheets (Story 6.6)', () => {
     }
   });
 
-  it('Story 10.5: "Kết nối lại" chỉ có khi người xem có khối sheets của đúng Sự kiện đó (Owner, hoặc thành viên có event.edit ở Sự kiện ấy)', () => {
+  it('Story 11.1: "Kết nối lại" chỉ có khi người xem có khối sheets của đúng Sự kiện đó (chỉ Owner)', () => {
     const action = statusNoticeContent('SHEETS_AUTH_REVOKED', 'member', { eventId: EVENT }).action!;
     const notice = { data: { eventId: EVENT, eventName: 'X' } };
     const assigned = (eventId: string, permissions: EventPermission[]): EventMembership => ({
@@ -281,6 +281,8 @@ describe('mất quyền ghi Google Sheets (Story 6.6)', () => {
       startsAt: '2099-11-16T07:00:00+07:00',
       organizationId: ORG,
       organizationName: 'BTC',
+      accessEndsAt: null,
+      graceEndsAt: null,
       permissions,
     });
     const access = (viewer: 'owner' | 'member', events: EventMembership[] = []): OrganizationAccess => ({
@@ -291,11 +293,11 @@ describe('mất quyền ghi Google Sheets (Story 6.6)', () => {
     });
     const link = { label: 'Kết nối lại', href: `/btc/${ORG}/su-kien/${EVENT}?tab=cai-dat&ket-noi-lai=1`, external: false };
     expect(statusNoticeLinkFor(action, notice, access('owner'))).toEqual(link);
-    expect(statusNoticeLinkFor(action, notice, access('member', [assigned(EVENT, ['event.edit'])]))).toEqual(link);
-    // Id Sự kiện trên memberships và trên notice so không phân biệt hoa thường.
-    expect(statusNoticeLinkFor(action, notice, access('member', [assigned(EVENT.toUpperCase(), ['event.edit'])]))).toEqual(link);
-    // Thiếu `event.edit` ở Sự kiện đó, chỉ có ở Sự kiện khác, hoặc không được giao: không nút.
+    // Story 11.1: Google Sheets chỉ Owner (`sheets.manage`) — thành viên có `event.edit` ở đúng Sự kiện đó cũng không có
+    // nút; thiếu `event.edit`, chỉ có ở Sự kiện khác, hoặc không được giao: không nút.
     for (const events of [
+      [assigned(EVENT, ['event.edit'])],
+      [assigned(EVENT.toUpperCase(), ['event.edit'])],
       [assigned(EVENT, ['orders.view', 'event.lifecycle'])],
       [assigned(EVENT, ['orders.view']), assigned(OTHER_EVENT, ['event.edit'])],
       [],
@@ -347,7 +349,7 @@ describe('mất quyền ghi Google Sheets (Story 6.6)', () => {
 describe('BTC hoặc Sự kiện bị khóa (Story 7.4)', () => {
   const EVENT = '019a3b2c-0714-7abc-8def-0123456789ab';
 
-  it('BTC bị khóa: tiêu đề của UX, mô tả có lý do và chữ "Liên hệ Tingee", không hành động; `member` thấy "Nhờ Owner liên hệ Tingee."', () => {
+  it('BTC bị khóa: tiêu đề của UX, mô tả có lý do và chữ "Liên hệ Tingee", không hành động; `member` thấy "Nhờ BTC liên hệ Tingee."', () => {
     const data = { reason: 'Nhiều báo cáo lừa đảo chưa được làm rõ' };
     const owner = statusNoticeContent('ORGANIZATION_LOCKED', 'owner', data);
     expect(owner).toEqual({
@@ -355,12 +357,12 @@ describe('BTC hoặc Sự kiện bị khóa (Story 7.4)', () => {
       description: 'Lý do: Nhiều báo cáo lừa đảo chưa được làm rõ. Liên hệ Tingee.',
     });
     expect(ORGANIZATION_LOCKED_TITLE).toBe(owner.title);
-    // Thành viên Sự kiện (Story 10.5): cùng tiêu đề và lý do, câu "Nhờ Owner liên hệ Tingee.", không hành động.
+    // Thành viên Sự kiện (Story 10.5): cùng tiêu đề và lý do, câu "Nhờ BTC liên hệ Tingee.", không hành động.
     expect(statusNoticeContent('ORGANIZATION_LOCKED', 'member', data)).toEqual({
       title: owner.title,
-      description: 'Lý do: Nhiều báo cáo lừa đảo chưa được làm rõ. Nhờ Owner liên hệ Tingee.',
+      description: 'Lý do: Nhiều báo cáo lừa đảo chưa được làm rõ. Nhờ BTC liên hệ Tingee.',
     });
-    expect(statusNoticeContent('ORGANIZATION_LOCKED', 'member', {}).description).toBe('Nhờ Owner liên hệ Tingee.');
+    expect(statusNoticeContent('ORGANIZATION_LOCKED', 'member', {}).description).toBe('Nhờ BTC liên hệ Tingee.');
     // Lý do đã có dấu câu cuối: không lặp dấu chấm.
     expect(statusNoticeContent('ORGANIZATION_LOCKED', 'owner', { reason: '  Vi phạm điều khoản.  ' }).description).toBe(
       'Lý do: Vi phạm điều khoản. Liên hệ Tingee.',

@@ -552,8 +552,8 @@ test('Owner mở Thành viên từ sidebar: trang Thành viên thật, mục đa
   await sidebar(page).getByRole('link', { name: 'Thành viên', exact: true }).click();
   await page.waitForURL(`**${base}/thanh-vien`);
   await expect(page.getByRole('heading', { name: 'Thành viên', level: 1 })).toBeVisible();
-  await expect(page.getByText('Mời người vào từng Sự kiện ở tab Thành viên của Sự kiện.')).toBeVisible();
-  await expect(page.locator('[data-slot="member-row"]').getByText(EMAIL)).toBeVisible();
+  // Trang Tài khoản Thành viên (Story 11.2); API giả mặc định chưa có route `member-accounts` → banner lỗi tải.
+  await expect(page.locator('[data-slot="member-accounts"]')).toBeVisible();
   await expect(page.getByText('Sắp có', { exact: true })).toHaveCount(0);
   await expect(page.getByText('Chỉ Owner xem được mục này.')).toHaveCount(0);
   await expect(sidebar(page).getByRole('link', { name: 'Thành viên', exact: true })).toHaveAttribute('aria-current', 'page');

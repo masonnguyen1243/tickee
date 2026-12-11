@@ -6,26 +6,38 @@ import { eventMembership, memberships, mockOrganizerApi, ORG_ID } from './organi
 
 /*
  * Tài khoản đăng nhập mà không là Owner của BTC nào và không được giao Sự kiện nào: `/btc` hiện trạng thái rỗng, không có
- * lối tạo BTC (BTC chỉ được tạo cùng lúc đăng ký). Người được giao Sự kiện (Story 10.4): `/btc` là trang đích theo quyền
+ * lối tạo BTC (BTC chỉ được tạo cùng lúc đăng ký). Story 11.5: `owner_account` (Owner cũ đã chuyển quyền BTC duy nhất) thấy
+ * "Bạn không còn là Owner của BTC nào."; tài khoản khác giữ câu cũ, không còn câu về link mời. Người được giao Sự kiện (Story 10.4): `/btc` là trang đích theo quyền
  * (chi tiết ở `event-member-dashboard.spec.ts`). `/tao-btc` không còn. Menu tài khoản hiện tên, số điện thoại, email nếu có.
  */
 
 const CONSENTED = '2026-10-29T01:02:03.000Z';
-const EMPTY_TITLE = 'Tài khoản này chưa thuộc ban tổ chức nào';
+const EMPTY_TITLE = 'Bạn không còn là Owner của BTC nào.';
+const NEVER_OWNER_TITLE = 'Tài khoản này chưa thuộc ban tổ chức nào';
 
 const accountButton = (page: Page) => page.getByRole('banner').getByRole('button', { name: /^Tài khoản:/ });
 
-test('chưa thuộc BTC nào: trạng thái rỗng, có "Đăng xuất", không có nút tạo BTC', async ({ page }) => {
+test('Owner cũ không còn BTC nào: "Bạn không còn là Owner của BTC nào." + "Đăng xuất", không có nút tạo BTC, không câu link mời', async ({ page }) => {
   await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED, { email: null, name: 'Phạm Dũng' }) });
   await mockOrganizerApi(page);
   await page.goto('/btc');
   await expect(page.getByText(EMPTY_TITLE)).toBeVisible();
-  // Hướng dẫn cho CTV: mở lại link mời đã nhận (đường vào Màn quét vẫn là link mời).
-  await expect(page.getByText(/link mời đã nhận/)).toBeVisible();
+  await expect(page.getByText(NEVER_OWNER_TITLE)).toHaveCount(0);
+  await expect(page.getByText(/link mời/)).toHaveCount(0);
   await expect(page.getByRole('main').getByRole('button', { name: 'Đăng xuất' })).toBeVisible();
   await expect(page.getByText(/Tạo BTC/)).toHaveCount(0);
   await expect(page.getByRole('link', { name: /Tạo BTC/ })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+});
+
+test('tài khoản chưa từng là Owner (buyer_record): giữ câu cũ, không còn câu về link mời; có "Đăng xuất"', async ({ page }) => {
+  await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED, { kind: 'buyer_record' }) });
+  await mockOrganizerApi(page);
+  await page.goto('/btc');
+  await expect(page.getByText(NEVER_OWNER_TITLE)).toBeVisible();
+  await expect(page.getByText(EMPTY_TITLE)).toHaveCount(0);
+  await expect(page.getByText(/link mời/)).toHaveCount(0);
+  await expect(page.getByRole('main').getByRole('button', { name: 'Đăng xuất' })).toBeVisible();
 });
 
 test('"Đăng xuất" ở trạng thái rỗng hủy phiên rồi về trang chủ', async ({ page }) => {

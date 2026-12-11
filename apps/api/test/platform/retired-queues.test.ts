@@ -13,10 +13,13 @@ import { workerConfig } from '../helpers.js';
  */
 
 describe('RETIRED_QUEUES', () => {
-  it('có queue email lời mời của mô hình vai cũ và dead-letter của nó, queue gốc đứng trước dead-letter', () => {
+  it('có queue đã gỡ (lời mời vào BTC, lời mời vào Sự kiện, job một lần của Google Sheets), queue gốc đứng trước dead-letter', () => {
     expect(RETIRED_QUEUES).toEqual([
       'organizer.send-admin-invitation',
       'organizer.send-admin-invitation.dead-letter',
+      'event-access.send-invitation',
+      'event-access.send-invitation.dead-letter',
+      'integration.revoke-non-owner-sheet-grants',
     ]);
     for (const name of RETIRED_QUEUES.filter((queue) => queue.endsWith('.dead-letter'))) {
       const origin = name.slice(0, -'.dead-letter'.length);
@@ -74,7 +77,7 @@ describe('vai worker lúc khởi động (pg-boss thật)', () => {
       expect(await boss.getQueue(origin)).toBeNull();
       expect(await boss.getQueue(deadLetter)).toBeNull();
       // Queue đang dùng không bị đụng.
-      expect((await boss.getQueue(JobQueue.EVENT_ACCESS_SEND_INVITATION))?.name).toBe(JobQueue.EVENT_ACCESS_SEND_INVITATION);
+      expect((await boss.getQueue(JobQueue.EVENT_REVALIDATE_PUBLIC_PAGE))?.name).toBe(JobQueue.EVENT_REVALIDATE_PUBLIC_PAGE);
     } finally {
       await second.close();
     }

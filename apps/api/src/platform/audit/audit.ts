@@ -226,31 +226,30 @@ export type AuditAction =
    */
   | 'ticket.share_link_regenerated'
   /**
-   * Owner/Thành viên Sự kiện có quyền "Tạo link mới" mời CTV của Sự kiện (Story 5.1, AD-30; đối tượng: `{ type: 'checker_invite', id }`).
-   * Không ghi token hay hash.
+   * TÊN LỊCH SỬ (Story 11.5): link soát vé chung (Story 5.1) đã gỡ. KHÔNG còn code nào ghi; giữ trong union vì
+   * `audit_events` chỉ cho INSERT nên dòng cũ còn mang các giá trị này (đối tượng cũ: `checker_invite`).
    */
   | 'checker_invite.created'
-  /**
-   * Link mời CTV bị thu hồi vì Owner/Thành viên Sự kiện có quyền tạo link mới cho cùng Sự kiện (Story 5.1; cùng transaction với
-   * `checker_invite.created`; đối tượng: link cũ). CTV đã nhận lời mời vẫn giữ quyền.
-   */
   | 'checker_invite.revoked'
   /**
-   * Tài khoản vào một Sự kiện làm Thành viên Sự kiện (Story 10.1; nhận link soát vé lần đầu, `flows.acceptCheckerInvite`,
-   * hoặc nhận lời mời email, `flows.acceptEventInvitation`, Story 10.2;
-   * actor: chính tài khoản đó; đối tượng: `{ type: 'event_member', id }`; `organizationId`: BTC sở hữu Sự kiện). Nhận lại
-   * khi đã là thành viên `active` không ghi. Không ghi token hay hash.
+   * TÊN LỊCH SỬ (Story 11.5): nhận link soát vé hoặc lời mời email vào Sự kiện (Story 10.1, 10.2; đối tượng cũ:
+   * `event_member`). KHÔNG còn code nào ghi; giữ trong union cho dòng cũ của `audit_events`.
    */
   | 'event_member.joined'
+  /**
+   * Owner (hoặc người có `checkers.manage`, chỉ bộ Soát vé) gán một Tài khoản Thành viên vào Sự kiện lần đầu (Story 11.3;
+   * đối tượng: `{ type: 'event_member', id }`; `changedFields: ['permissions']`). Gán tài khoản có dòng `revoked` ghi
+   * `event_member.restored`; gán lại cùng tập không ghi. Không ghi tên đăng nhập.
+   */
+  | 'event_member.assigned'
   /**
    * "Thu hồi" một Thành viên Sự kiện `active` (Story 5.6, 10.1; đối tượng: `{ type: 'event_member', id }`;
    * `changedFields: ['status']`). Thu hồi lặp (dòng đã `revoked`) không ghi.
    */
   | 'event_member.revoked'
   /**
-   * Thành viên Sự kiện tự "Rời Sự kiện" (Story 10.5; actor: chính họ; đối tượng: `{ type: 'event_member', id }`;
-   * `changedFields: ['status']`). Dòng thành `revoked` như khi bị thu hồi, nhưng lần rời ghi action này thay cho
-   * `event_member.revoked`. Rời lặp (dòng đã `revoked`) không ghi.
+   * TÊN LỊCH SỬ (Story 11.5): "Rời Sự kiện" (Story 10.5) đã gỡ; thu hồi nào cũng ghi `event_member.revoked`. KHÔNG còn
+   * code nào ghi; giữ trong union cho dòng cũ của `audit_events`.
    */
   | 'event_member.left'
   /**
@@ -260,24 +259,24 @@ export type AuditAction =
    */
   | 'event_member.restored'
   /**
-   * Owner mời một email vào Sự kiện (Story 10.2; đối tượng: `{ type: 'event_invitation', id }`; `changedFields:
-   * ['permissions']`). Không ghi email (kể cả dạng đã che), token hay hash: email nằm ở dòng lời mời.
+   * TÊN LỊCH SỬ (Story 11.5): lời mời email vào Sự kiện (Story 10.2) đã gỡ. KHÔNG còn code nào ghi; giữ trong union cho
+   * dòng cũ của `audit_events`.
    */
   | 'event_member.invited'
   /**
    * Tập quyền của một Thành viên Sự kiện `active` đổi (Story 10.2; đối tượng: `{ type: 'event_member', id }`;
-   * `changedFields: ['permissions']`): Owner "Sửa quyền" (actor: Owner), hoặc người đó nhận một lời mời khi đã là thành
-   * viên nên tập quyền thành hợp của hai tập (actor: chính họ). Tập quyền không đổi thì không ghi.
+   * `changedFields: ['permissions']`): Owner "Sửa quyền" (actor: Owner). Tập quyền không đổi thì không ghi. (Trước Story
+   * 11.5 còn ghi khi người đó nhận thêm một lời mời email; đường đó đã gỡ.)
    */
   | 'event_member.permissions_changed'
   /**
-   * Lời mời Sự kiện đang chờ bị thu hồi (Story 10.2; đối tượng: `{ type: 'event_invitation', id }`): Owner bấm "Thu hồi
-   * lời mời", hoặc mời lại cùng email (cùng transaction với `event_member.invited` của lời mời mới).
+   * TÊN LỊCH SỬ (Story 11.5): thu hồi lời mời email vào Sự kiện (Story 10.2) đã gỡ. KHÔNG còn code nào ghi; giữ trong
+   * union cho dòng cũ của `audit_events` (đối tượng cũ: `event_invitation`).
    */
   | 'event_invitation.revoked'
   /**
-   * Owner bấm "Gửi lại" cho lời mời Sự kiện đang chờ mà email chưa gửi được (Story 10.5-c; đối tượng:
-   * `{ type: 'event_invitation', id }`): xếp lại job gửi email, lời mời không đổi.
+   * TÊN LỊCH SỬ (Story 11.5): "Gửi lại" email lời mời vào Sự kiện (Story 10.5-c; đối tượng cũ: `event_invitation`).
+   * KHÔNG còn code nào ghi; giữ trong union cho dòng cũ của `audit_events`.
    */
   | 'event_invitation.email_resent'
   /**
@@ -314,7 +313,29 @@ export type AuditAction =
    * ở callback OAuth. `changedFields`: `granted_by_user_id`, `refresh_token`, `status`, thêm `spreadsheet_id` khi phải tạo
    * Sheet mới (lần đẩy đầu chạy lại). Không ghi token, `code` hay `state`.
    */
-  | 'sheet_connection.reconnected';
+  | 'sheet_connection.reconnected'
+  /**
+   * Vòng đời Tài khoản Thành viên do Owner thực hiện (Story 11.2; actor: Owner; đối tượng: `{ type: 'member_account', id
+   * }`; `organizationId`: BTC của tài khoản). Không bao giờ ghi tên đăng nhập, tên hiển thị hay mật khẩu:
+   * - `created`: tạo tài khoản (`changedFields: []`);
+   * - `disabled` / `enabled`: "Khóa" / "Mở khóa" (`changedFields: ['disabled_at']`);
+   * - `password_reset`: "Đặt lại mật khẩu" (`changedFields: ['password']`);
+   * - `sign_in_unlocked`: "Gỡ tạm khóa" đăng nhập (`changedFields: []`);
+   * - `deleted`: "Xóa" (`changedFields: ['deleted_at']`), cùng transaction với `event_member.revoked` của từng Sự kiện.
+   * - `event_assigned` / `event_permissions_changed`: Owner gán tài khoản vào Sự kiện (kể cả khôi phục dòng đã thu hồi với
+   *   tập mới) hoặc "Sửa quyền", khi tập quyền sau lệnh có quyền ngoài bộ Soát vé (`changedFields: ['permissions']`; ghi
+   *   thêm, cạnh `event_member.*`, chỉ để vào email tóm tắt; 11/12/2026). Lệnh chỉ trong bộ Soát vé không ghi.
+   * Các hành động `created`, `password_reset`, `enabled`, `event_assigned`, `event_permissions_changed` vào email tóm tắt
+   * cho Owner (`organizer`, AD-12).
+   */
+  | 'member_account.created'
+  | 'member_account.disabled'
+  | 'member_account.enabled'
+  | 'member_account.deleted'
+  | 'member_account.password_reset'
+  | 'member_account.sign_in_unlocked'
+  | 'member_account.event_assigned'
+  | 'member_account.event_permissions_changed';
 
 export interface AuditEvent {
   /** `null` = hệ thống. */

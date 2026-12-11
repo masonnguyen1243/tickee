@@ -421,6 +421,41 @@
       "when": 1796712342418,
       "tag": "0059_drop_legacy_access",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1796803915758,
+      "tag": "0060_member_accounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1796870890679,
+      "tag": "0061_member_account_management",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1796878020041,
+      "tag": "0062_event_member_assignment",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1796952948594,
+      "tag": "0063_invitation_model_v2",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1796973610223,
+      "tag": "0064_reauth_drop_group_scope",
+      "breakpoints": true
     }
   ]
 }

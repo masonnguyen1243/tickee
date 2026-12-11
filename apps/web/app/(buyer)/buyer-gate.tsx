@@ -10,7 +10,8 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ApiError } from '@/lib/api/errors';
 import { fetchMe, hasErrorCode, ME_QUERY_KEY } from '@/lib/auth/api';
-import { CONSENT_PATH, LOGIN_PATH, withReturnTo } from '@/lib/auth/return-to';
+import { CONSENT_PATH, withReturnTo } from '@/lib/auth/return-to';
+import { loginPathAfter401 } from '@/lib/auth/session-ended';
 
 /** Khung chờ chung của bề mặt Người mua (đang tải tài khoản). */
 export function BuyerSkeleton() {
@@ -35,7 +36,7 @@ export function BuyerGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const here = `${window.location.pathname}${window.location.search}`;
-    if (unauthenticated) router.replace(withReturnTo(LOGIN_PATH, here));
+    if (unauthenticated) router.replace(loginPathAfter401(here));
     else if (me.data && !me.data.consentedAt) router.replace(withReturnTo(CONSENT_PATH, here));
   }, [unauthenticated, me.data, router]);
 

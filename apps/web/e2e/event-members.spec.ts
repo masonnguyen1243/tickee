@@ -1,16 +1,19 @@
-import type { Page } from '@playwright/test';
+import type { Page, Request } from '@playwright/test';
 
 import { expect, test } from './fixtures';
 import { apiError, me, mockIdentityApi, type Call, type Handler, type Reply } from './identity-mock';
 import { memberships, mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
 
 /*
- * Tab "Thành viên" của Sự kiện (Story 10.2, chỉ Owner). API giả có trạng thái, luật như server: `GET …/members` trả thành
- * viên theo lúc vào và lời mời đang chờ (mới nhất trước); `POST …/invitations` thay lời mời đang chờ của cùng email (email
- * Owner → 409 EVENT_INVITATION_OWNER, người đang bị thu hồi → 409 EVENT_MEMBER_REVOKED, quá hạn mức → 429); `PATCH
- * …/members/:id` đổi tập quyền (dòng `revoked` → 409 EVENT_MEMBER_REVOKED); `POST …/members/:id/{revoke,restore}` và
- * `POST …/invitations/:id/revoke` trả 204 (lạ → 404 NOT_FOUND); `POST …/invitations/:id/resend` (Story 10.5-c) trả 204
- * khi email chưa gửi, 409 INVITATION_EMAIL_ALREADY_SENT khi đã gửi, 404 khi lời mời không còn. Ca nhìn từ api thật ở test tích hợp api.
+ * Tab "Thành viên" của Sự kiện (Story 10.2, 11.3, chỉ Owner). API giả có trạng thái, luật như server: `GET …/members` trả
+ * thành viên theo lúc vào; `GET /orgs/:id/member-accounts` trả Tài khoản Thành viên của BTC; `POST …/members` gán
+ * `{username, permissions}` (không cần xác nhận lại, 11/12/2026: header `X-Reauth-Token` chỉ được ghi lại để kiểm web không
+ * gửi; tài khoản lạ → 404 MEMBER_ACCOUNT_NOT_FOUND; dòng `active` khác tập → 409 EVENT_MEMBER_ASSIGNED kèm
+ * `details.memberId`; dòng `revoked` → khôi phục với tập mới, 200; mới → 201); `PATCH …/members/:id` đổi tập quyền (dòng
+ * `revoked` → 409 EVENT_MEMBER_REVOKED); `POST …/members/:id/{revoke,restore}` trả 204 (lạ →
+ * 404 NOT_FOUND). Story 11.4: Sự kiện đã kết thúc (hoặc đã hủy) → quyền Soát vé đã hết; quá 30 ngày ân hạn → mọi quyền
+ * đã hết; gán / khôi phục cấp quyền đã hết → 409 EVENT_ACCESS_WINDOW_CLOSED; danh sách kèm `accessEndsAt`, `expired`. Ca
+ * nhìn từ api thật ở test tích hợp api.
  */
 
 test.use({ timezoneId: 'America/New_York' });
@@ -23,83 +26,92 @@ const base = `/btc/${ORG_ID}/su-kien/${EVENT_ID}`;
 const membersTab = `${base}?tab=thanh-vien`;
 const eventPath = `/orgs/${ORG_ID}/events/${EVENT_ID}`;
 const membersPath = `${eventPath}/members`;
-const invitationsPath = `${eventPath}/invitations`;
-const OWNER_EMAIL = 'owner@vidu.vn';
 const FAR_END = '2099-11-16T23:59:59+07:00';
 
 const MANAGER = ['event.edit', 'event.lifecycle', 'orders.view', 'review_queue.handle', 'checkers.manage', 'checkin.scan', 'checkin.lookup'];
 const SCANNER = ['checkin.scan', 'checkin.lookup'];
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Story 11.4: "Kết thúc" hôm qua (còn ân hạn) và 40 ngày trước (quá ân hạn), theo đồng hồ thật của trình duyệt. */
+const ENDED_YESTERDAY = new Date(Date.now() - DAY_MS).toISOString();
+const ENDED_LONG_AGO = new Date(Date.now() - 40 * DAY_MS).toISOString();
 
 type Member = {
   id: string;
   name: string | null;
   email: string | null;
   phone: string | null;
+  username: string | null;
+  displayName: string | null;
+  accountStatus: 'active' | 'disabled' | null;
   permissions: string[];
-  invitedVia: 'email' | 'link';
   joinedAt: string;
   status: 'active' | 'revoked';
-  left: boolean;
 };
-type Invitation = {
+type Account = {
   id: string;
-  email: string;
-  permissions: string[];
-  expiresAt: string;
-  createdAt: string;
-  emailSentAt: string | null;
+  username: string;
+  displayName: string;
+  status: 'active' | 'disabled' | 'sign_in_locked';
+  events: { id: string; name: string }[];
+  lastSignedInAt: string | null;
 };
 type State = {
   status: 'published' | 'cancelled';
   endedManuallyAt: string | null;
   members: Member[];
-  invitations: Invitation[];
+  accounts: Account[];
   created: number;
-  limitReached?: boolean;
-  failInvite?: boolean;
+  failAssign?: boolean;
   failAction?: boolean;
   failList?: boolean;
-  holdInvite?: Promise<void>;
-  /** Phản hồi của `POST …/invitations/:id/resend` thay cho `204` (Story 10.5-c). */
-  resendReply?: Reply;
+  holdAssign?: Promise<void>;
+  /** `GET /orgs/:id/member-accounts` chờ tới khi promise xong. */
+  holdAccounts?: Promise<void>;
+  /** `X-Reauth-Token` của từng lệnh ghi lên `…/members`, theo thứ tự (luôn `null`: web không còn gửi). */
+  reauthHeaders: (string | null)[];
 };
 
 const memberId = (n: number) => `019a3b2c-0c00-7abc-8def-${String(n).padStart(12, '0')}`;
-const invitationId = (n: number) => `019a3b2c-0f00-7abc-8def-${String(n).padStart(12, '0')}`;
+const accountId = (n: number) => `019a3b2c-0a00-7abc-8def-${String(n).padStart(12, '0')}`;
+const account = (n: number, overrides: Partial<Account> = {}): Account => ({
+  id: accountId(n),
+  username: `clbcovua.tv${n}`,
+  displayName: `Thành viên ${n}`,
+  status: 'active',
+  events: [],
+  lastSignedInAt: null,
+  ...overrides,
+});
+
+const AN = account(1, { username: 'clbcovua.an', displayName: 'An Nguyễn' });
+const BINH_ACCOUNT = account(2, { username: 'clbcovua.binh', displayName: 'Bình Trần' });
+const CHI = account(3, { username: 'clbcovua.chi', displayName: 'Chi Lê', status: 'disabled' });
 
 const BINH: Member = {
   id: memberId(1),
-  name: 'Trần Thị Bình',
-  email: 'binh@vidu.vn',
-  phone: '0901234567',
+  name: null,
+  email: null,
+  phone: null,
+  username: BINH_ACCOUNT.username,
+  displayName: BINH_ACCOUNT.displayName,
+  accountStatus: 'active',
   permissions: MANAGER,
-  invitedVia: 'email',
   joinedAt: '2026-12-01T10:04:00+07:00',
   status: 'active',
-  left: false,
 };
+/** Dòng của Tài khoản Tickee (dữ liệu lệch; migration 0063 đã xóa những dòng như vậy, giữ để kiểm cách hiện). */
 const CUONG: Member = {
   id: memberId(2),
   name: null,
   email: null,
   phone: '0912345678',
+  username: null,
+  displayName: null,
+  accountStatus: null,
   permissions: SCANNER,
-  invitedVia: 'link',
   joinedAt: '2026-12-02T11:30:00+07:00',
   status: 'revoked',
-  left: false,
 };
-const PENDING: Invitation = {
-  id: invitationId(90),
-  email: 'cho@vidu.vn',
-  permissions: ['orders.view'],
-  expiresAt: '2026-12-13T10:04:00+07:00',
-  // Email mời đã gửi: hàng hiện như trước Story 10.5-c (không dòng trạng thái, không "Gửi lại").
-  createdAt: '2026-12-06T10:04:00+07:00',
-  emailSentAt: '2026-12-06T10:04:03+07:00',
-};
-/** Lời mời tạo đã lâu mà email chưa gửi được (Story 10.5-c). */
-const UNSENT: Invitation = { ...PENDING, id: invitationId(92), email: 'chua-gui@vidu.vn', emailSentAt: null };
 
 const eventOf = (state: State) => ({
   id: EVENT_ID,
@@ -123,56 +135,97 @@ const eventOf = (state: State) => ({
   updatedAt: '2026-11-03T03:00:00+07:00',
 });
 
-const scannerOnly = (permissions: string[]) => permissions.every((p) => SCANNER.includes(p));
+/** Cửa sổ quyền như api (Story 11.4): mốc kết thúc, hết ân hạn, quyền đã hết của một tập. */
+const accessEndOf = (state: State) => state.endedManuallyAt ?? FAR_END;
+const graceEndOf = (state: State) => new Date(Date.parse(accessEndOf(state)) + 30 * DAY_MS).toISOString();
+const ended = (state: State) => state.status === 'cancelled' || state.endedManuallyAt !== null;
+const expiredIn = (state: State, permissions: string[]): string[] =>
+  Date.parse(graceEndOf(state)) <= Date.now() ? permissions : ended(state) ? permissions.filter((p) => SCANNER.includes(p)) : [];
+const withWindow = (state: State, member: Member) => {
+  const onlyScanner = member.permissions.every((p) => SCANNER.includes(p));
+  return {
+    ...member,
+    accessEndsAt: onlyScanner ? accessEndOf(state) : graceEndOf(state),
+    expired: expiredIn(state, member.permissions).length === member.permissions.length,
+  };
+};
+const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((p) => b.includes(p));
 
-async function openApi(page: Page, initial: Partial<State> = {}): Promise<{ calls: Call[]; state: State }> {
+async function openApi(page: Page, initial: Partial<Omit<State, 'reauthHeaders'>> = {}) {
   const state: State = {
     status: 'published',
     endedManuallyAt: null,
     created: 0,
+    accounts: [AN, BINH_ACCOUNT, CHI],
     ...initial,
     members: (initial.members ?? []).map((m) => ({ ...m })),
-    invitations: (initial.invitations ?? []).map((i) => ({ ...i })),
+    reauthHeaders: [],
+  };
+  const recordReauth = (request: Request) => {
+    state.reauthHeaders.push(request.headers()['x-reauth-token'] ?? null);
   };
   const handlers: Record<string, Handler> = {
     [`GET /orgs/${ORG_ID}`]: () => organization(),
     'GET /me/memberships': () => memberships([{ organizationId: ORG_ID, name: ORG_NAME, role: 'owner' }]),
     [`GET ${eventPath}`]: () => ({ status: 200, body: eventOf(state) }),
+    [`GET /orgs/${ORG_ID}/member-accounts`]: async () => {
+      if (state.holdAccounts) await state.holdAccounts;
+      return {
+        status: 200,
+        body: { prefix: 'clbcovua', count: state.accounts.length, limit: 200, accounts: state.accounts },
+      };
+    },
     [`GET ${membersPath}`]: () =>
       state.failList
         ? apiError(500, 'INTERNAL_ERROR')
-        : { status: 200, body: { members: state.members, invitations: state.invitations } },
-    [`POST ${invitationsPath}`]: async (request) => {
-      if (state.holdInvite) await state.holdInvite;
-      if (state.failInvite) return apiError(500, 'INTERNAL_ERROR');
-      const body = request.postDataJSON() as { email: string; permissions: string[] };
-      if (body.email === OWNER_EMAIL) return apiError(409, 'EVENT_INVITATION_OWNER');
-      if (state.members.some((m) => m.email === body.email && m.status === 'revoked')) {
-        return apiError(409, 'EVENT_MEMBER_REVOKED');
+        : { status: 200, body: { members: state.members.map((m) => withWindow(state, m)) } },
+    [`POST ${membersPath}`]: async (request) => {
+      if (state.holdAssign) await state.holdAssign;
+      if (state.failAssign) return apiError(500, 'INTERNAL_ERROR');
+      const body = request.postDataJSON() as { username: string; permissions: string[] };
+      recordReauth(request);
+      const target = state.accounts.find((a) => a.username === body.username);
+      if (!target) return apiError(404, 'MEMBER_ACCOUNT_NOT_FOUND');
+      const closed = expiredIn(state, body.permissions)[0];
+      if (closed) return apiError(409, 'EVENT_ACCESS_WINDOW_CLOSED', { permission: closed });
+      const existing = state.members.find((m) => m.username === body.username);
+      if (existing?.status === 'active') {
+        if (!sameSet(existing.permissions, body.permissions)) {
+          return apiError(409, 'EVENT_MEMBER_ASSIGNED', { memberId: existing.id });
+        }
+        return { status: 200, body: existing };
       }
-      if (state.limitReached) return apiError(429, 'EVENT_INVITATION_LIMIT_REACHED');
+      if (existing) {
+        existing.status = 'active';
+        existing.permissions = body.permissions;
+        return { status: 200, body: existing };
+      }
       state.created += 1;
-      const invitation = {
-        id: invitationId(state.created),
-        email: body.email,
+      const member: Member = {
+        id: memberId(100 + state.created),
+        name: null,
+        email: null,
+        phone: null,
+        username: target.username,
+        displayName: target.displayName,
+        accountStatus: target.status === 'disabled' ? 'disabled' : 'active',
         permissions: body.permissions,
-        expiresAt: '2026-12-13T10:04:00+07:00',
-        // Như api thật: lời mời vừa tạo, job gửi email chưa chạy.
-        createdAt: new Date().toISOString(),
-        emailSentAt: null,
+        joinedAt: '2026-12-08T09:00:00+07:00',
+        status: 'active',
       };
-      state.invitations = [invitation, ...state.invitations.filter((i) => i.email !== body.email)];
-      return { status: 201, body: invitation };
+      state.members.push(member);
+      return { status: 201, body: member };
     },
   };
-  // Route theo từng thành viên / lời mời có lúc mở trang (kể cả sau đó bị gỡ khỏi `state`: → 404).
-  for (const { id } of state.members) {
+  const memberRoutes = (id: string) => {
     handlers[`PATCH ${membersPath}/${id}`] = (request): Reply => {
       if (state.failAction) return apiError(500, 'INTERNAL_ERROR');
+      const permissions = (request.postDataJSON() as { permissions: string[] }).permissions;
+      recordReauth(request);
       const member = state.members.find((m) => m.id === id);
       if (!member) return apiError(404, 'NOT_FOUND');
       if (member.status === 'revoked') return apiError(409, 'EVENT_MEMBER_REVOKED');
-      member.permissions = (request.postDataJSON() as { permissions: string[] }).permissions;
+      member.permissions = permissions;
       return { status: 204 };
     };
     for (const action of ['revoke', 'restore'] as const) {
@@ -180,49 +233,40 @@ async function openApi(page: Page, initial: Partial<State> = {}): Promise<{ call
         if (state.failAction) return apiError(500, 'INTERNAL_ERROR');
         const member = state.members.find((m) => m.id === id);
         if (!member) return apiError(404, 'NOT_FOUND');
-        if (action === 'restore' && scannerOnly(member.permissions)) {
-          if (state.status === 'cancelled') return apiError(409, 'EVENT_CANCELLED');
-          if (state.endedManuallyAt) return apiError(409, 'EVENT_ALREADY_ENDED');
-        }
+        const closed = action === 'restore' ? expiredIn(state, member.permissions)[0] : undefined;
+        if (closed) return apiError(409, 'EVENT_ACCESS_WINDOW_CLOSED', { permission: closed });
         member.status = action === 'revoke' ? 'revoked' : 'active';
-        member.left = false;
         return { status: 204 };
       };
     }
-  }
-  for (const { id } of state.invitations) {
-    handlers[`POST ${invitationsPath}/${id}/revoke`] = (): Reply => {
-      if (state.failAction) return apiError(500, 'INTERNAL_ERROR');
-      if (!state.invitations.some((i) => i.id === id)) return apiError(404, 'NOT_FOUND');
-      state.invitations = state.invitations.filter((i) => i.id !== id);
-      return { status: 204 };
-    };
-    handlers[`POST ${invitationsPath}/${id}/resend`] = (): Reply => {
-      if (state.resendReply) return state.resendReply;
-      const invitation = state.invitations.find((i) => i.id === id);
-      if (!invitation) return apiError(404, 'NOT_FOUND');
-      if (invitation.emailSentAt !== null) return apiError(409, 'INVITATION_EMAIL_ALREADY_SENT');
-      return { status: 204 };
-    };
-  }
-  await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED, { email: OWNER_EMAIL }) });
+  };
+  // Route theo từng thành viên có lúc mở trang và mọi id api giả có thể cấp sau (kể cả sau đó bị gỡ: → 404).
+  for (const { id } of state.members) memberRoutes(id);
+  for (let n = 101; n <= 105; n += 1) memberRoutes(memberId(n));
+  const identityCalls = await mockIdentityApi(page, {
+    'GET /identity/me': () => me(CONSENTED),
+  });
   const calls = await mockOrganizerApi(page, handlers);
-  return { calls, state };
+  return { calls, state, identityCalls };
 }
 
-const inviteCard = (page: Page) => page.locator('[data-slot="event-member-invite"]');
-const emailField = (page: Page) => inviteCard(page).getByLabel('Email', { exact: true });
-const sendButton = (page: Page) => inviteCard(page).getByRole('button', { name: 'Gửi lời mời' });
+const assignCard = (page: Page) => page.locator('[data-slot="event-member-assign"]');
+const accountPicker = (page: Page) => assignCard(page).getByRole('combobox', { name: 'Tài khoản', exact: true });
+const assignButton = (page: Page) => assignCard(page).getByRole('button', { name: /^Gán( Đang xử lý)?$/ });
 const bundle = (scope: ReturnType<Page['locator']>, name: string) => scope.getByRole('radio', { name: new RegExp(`^${name}`) });
 const memberRows = (page: Page) => page.locator('[data-slot="event-member-row"]');
-const invitationRows = (page: Page) => page.locator('[data-slot="event-invitation-row"]');
-const invitePosts = (calls: Call[]) => calls.filter((c) => c.method === 'POST' && c.path === invitationsPath);
-const resendPosts = (calls: Call[]) => calls.filter((c) => c.method === 'POST' && c.path.endsWith('/resend'));
-const emailStatus = (row: ReturnType<Page['locator']>) => row.locator('[data-slot="event-invitation-email-status"]');
+const assignPosts = (calls: Call[]) => calls.filter((c) => c.method === 'POST' && c.path === membersPath);
+const reauthCalls = (calls: Call[]) => calls.filter((c) => c.path === '/identity/reauth');
 const overflow = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
-test('tab "Thành viên" đứng ngay sau "Check-in"; chưa mời ai → empty-state; form mặc định bộ "Quản lý Sự kiện"', async ({
+/** Mở ô chọn và chọn mục có tên hiển thị `name`. */
+async function pickAccount(page: Page, name: string) {
+  await accountPicker(page).click();
+  await page.getByRole('option', { name: new RegExp(name) }).click();
+}
+
+test('tab "Thành viên" đứng ngay sau "Check-in"; chưa gán ai → empty-state; form gán mặc định bộ "Quản lý Sự kiện"; không còn form mời email', async ({
   page,
 }) => {
   await openApi(page);
@@ -230,147 +274,287 @@ test('tab "Thành viên" đứng ngay sau "Check-in"; chưa mời ai → empty-s
   const tabs = page.getByRole('tablist', { name: 'Mục của Sự kiện' }).getByRole('tab');
   await expect(tabs).toHaveText(['Tổng quan', 'Đơn', 'Hạng vé', 'Form mua', 'Check-in', 'Thành viên', 'Cài đặt']);
   await expect(page.getByRole('tab', { name: 'Thành viên' })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.locator('[data-slot="event-members-empty"]')).toContainText('Chưa mời ai vào Sự kiện này.');
-  await expect(bundle(inviteCard(page), 'Quản lý Sự kiện')).toBeChecked();
-  await expect(inviteCard(page).getByRole('group', { name: 'Quyền tùy chọn' })).toHaveCount(0);
+  const empty = page.locator('[data-slot="event-members-empty"]');
+  await expect(empty).toContainText('Chưa gán ai vào Sự kiện này.');
+  // BTC đã có tài khoản: không có link tạo.
+  await expect(empty.getByRole('link', { name: 'Tạo Tài khoản Thành viên' })).toHaveCount(0);
+  await expect(bundle(assignCard(page), 'Quản lý Sự kiện')).toBeChecked();
+  await expect(assignCard(page).getByRole('group', { name: 'Quyền tùy chọn' })).toHaveCount(0);
+  await expect(page.getByLabel('Email', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Gửi lời mời' })).toHaveCount(0);
+  await expect(page.locator('[data-slot="event-invitation-row"]')).toHaveCount(0);
 });
 
-test('mời bộ "Quản lý Sự kiện": gửi email đã chuẩn hóa và đủ bảy quyền, toast, lời mời hiện trong danh sách không cần tải lại; không gửi lặp', async ({
+test('BTC chưa có Tài khoản Thành viên: empty-state kèm link "Tạo Tài khoản Thành viên" tới trang Thành viên', async ({ page }) => {
+  await openApi(page, { accounts: [] });
+  await page.goto(membersTab);
+  const link = page.locator('[data-slot="event-members-empty"]').getByRole('link', { name: 'Tạo Tài khoản Thành viên' });
+  await expect(link).toHaveAttribute('href', `/btc/${ORG_ID}/thanh-vien`);
+});
+
+test('BTC chưa có Tài khoản Thành viên nhưng còn dòng cũ: link "Tạo Tài khoản Thành viên" ở chỗ form gán, không có ô chọn', async ({
   page,
 }) => {
-  let release = () => {};
-  const { calls } = await openApi(page, { holdInvite: new Promise<void>((resolve) => (release = resolve)) });
+  await openApi(page, { accounts: [], members: [CUONG] });
   await page.goto(membersTab);
-  await emailField(page).fill('  Moi.Nguoi@Vidu.vn ');
-  await sendButton(page).click();
-  await expect(sendButton(page)).toHaveAttribute('aria-busy', 'true');
-  // Bấm lại khi đang gửi: không có lời gọi thứ hai.
-  await sendButton(page).click({ force: true });
-  release();
-  await expect(page.getByText('Đã tạo lời mời cho moi.nguoi@vidu.vn. Email đang được gửi.')).toBeVisible();
-  await expect(page.getByText(/Đã gửi lời mời/)).toHaveCount(0);
-  await expect(emailField(page)).toHaveValue('');
-  expect(invitePosts(calls).map((c) => c.body)).toEqual([{ email: 'moi.nguoi@vidu.vn', permissions: MANAGER }]);
-  const row = invitationRows(page);
-  await expect(row).toHaveCount(1);
-  await expect(row.locator('[data-slot="event-invitation-email"]')).toHaveText('moi.nguoi@vidu.vn');
-  await expect(row).toContainText('Quản lý Sự kiện');
-  await expect(row.locator('[data-slot="event-invitation-expires"]')).toHaveText(
-    'Hết hạn lúc 10:04 13/12/2026 (giờ Việt Nam)',
+  await expect(page.locator('[data-slot="event-member-row"]')).toHaveCount(1);
+  const noAccounts = page.locator('[data-slot="member-assign-no-accounts"]');
+  await expect(noAccounts.getByRole('link', { name: 'Tạo Tài khoản Thành viên' })).toHaveAttribute(
+    'href',
+    `/btc/${ORG_ID}/thanh-vien`,
   );
-});
-
-test('"Tùy chọn": sáu ô kèm mô tả, chưa tích gì thì báo tại nhóm quyền và không gọi api; ô "Soát vé" gửi cả hai quyền checkin', async ({
-  page,
-}) => {
-  const { calls } = await openApi(page);
-  await page.goto(membersTab);
-  await emailField(page).fill('ctv@vidu.vn');
-  await bundle(inviteCard(page), 'Tùy chọn').check();
-  const options = inviteCard(page).getByRole('group', { name: 'Quyền tùy chọn' });
-  await expect(options.getByRole('checkbox')).toHaveCount(6);
-  await expect(options).toContainText('Quét Mã QR vé và tra tay trên Màn quét');
-  await sendButton(page).click();
-  await expect(inviteCard(page).getByText('Chọn ít nhất một quyền.')).toBeVisible();
-  expect(invitePosts(calls)).toHaveLength(0);
-
-  await options.getByRole('checkbox', { name: 'Soát vé' }).check();
-  await options.getByRole('checkbox', { name: 'Xem Đơn' }).check();
-  await expect(inviteCard(page).getByText('Chọn ít nhất một quyền.')).toHaveCount(0);
-  await sendButton(page).click();
-  await expect(page.getByText('Đã tạo lời mời cho ctv@vidu.vn. Email đang được gửi.')).toBeVisible();
-  expect(invitePosts(calls).map((c) => c.body)).toEqual([
-    { email: 'ctv@vidu.vn', permissions: ['orders.view', 'checkin.scan', 'checkin.lookup'] },
-  ]);
-  await expect(invitationRows(page).first()).toContainText('Xem Đơn');
-  await expect(invitationRows(page).first()).toContainText('Soát vé');
-});
-
-test('lỗi email hiện tại ô: bỏ trống, sai dạng (không gọi api), email của Owner, người đang bị thu hồi', async ({ page }) => {
-  const revoked: Member = { ...BINH, status: 'revoked' };
-  const { calls } = await openApi(page, { members: [revoked] });
-  await page.goto(membersTab);
-  await sendButton(page).click();
-  await expect(inviteCard(page).getByText('Nhập email người bạn muốn mời.')).toBeVisible();
-  await emailField(page).fill('khong-phai-email');
-  await sendButton(page).click();
-  await expect(inviteCard(page).getByText('Email chưa đúng định dạng.')).toBeVisible();
-  await expect(emailField(page)).toHaveAttribute('aria-invalid', 'true');
-  expect(invitePosts(calls)).toHaveLength(0);
-
-  await emailField(page).fill(OWNER_EMAIL);
-  await sendButton(page).click();
-  await expect(inviteCard(page).getByText('Đây là email của Owner. Owner đã có mọi quyền ở Sự kiện.')).toBeVisible();
-  await expect(inviteCard(page).locator('[data-slot="status-banner"]')).toHaveCount(0);
-
-  await emailField(page).fill(BINH.email!);
-  await sendButton(page).click();
-  await expect(inviteCard(page).getByText(/Người này đã bị thu hồi ở Sự kiện\. Dùng "Khôi phục"/)).toBeVisible();
-  await expect(invitationRows(page)).toHaveCount(0);
-});
-
-test('quá hạn mức → banner cảnh báo với câu của api; lỗi 500 → banner lỗi kèm "Thử lại" gửi lại được', async ({ page }) => {
-  const { calls, state } = await openApi(page, { limitReached: true });
-  await page.goto(membersTab);
-  await emailField(page).fill('a@vidu.vn');
-  await sendButton(page).click();
-  const banner = inviteCard(page).locator('[data-slot="status-banner"]');
-  await expect(banner).toHaveAttribute('data-tone', 'warning');
-  await expect(banner).toContainText('Đã đạt giới hạn lời mời');
-
-  state.limitReached = false;
-  state.failInvite = true;
-  await sendButton(page).click();
-  await expect(banner).toHaveAttribute('data-tone', 'danger');
-  await expect(banner).toContainText('Chưa gửi được lời mời');
-  state.failInvite = false;
-  await banner.getByRole('button', { name: 'Thử lại' }).click();
-  await expect(page.getByText('Đã tạo lời mời cho a@vidu.vn. Email đang được gửi.')).toBeVisible();
-  await expect(banner).toHaveCount(0);
-  expect(invitePosts(calls)).toHaveLength(3);
-});
-
-test('danh sách: tên, email, quyền, cách vào, lúc nhận theo giờ Việt Nam, trạng thái; dòng thu hồi không có "Sửa quyền"', async ({
-  page,
-}) => {
-  await openApi(page, { members: [BINH, CUONG], invitations: [PENDING] });
-  await page.goto(membersTab);
-  await expect(memberRows(page)).toHaveCount(2);
-  const first = memberRows(page).nth(0);
-  await expect(first.locator('[data-slot="event-member-name"]')).toHaveText('Trần Thị Bình');
-  await expect(first.locator('[data-slot="event-member-contact"]')).toHaveText('binh@vidu.vn');
-  await expect(first.locator('[data-slot="member-permissions-list"]')).toHaveText('Quản lý Sự kiện');
-  await expect(first.locator('[data-slot="event-member-joined"]')).toHaveText('Lời mời email · Nhận lúc 10:04 01/12/2026');
-  await expect(first.getByText('Đang hoạt động')).toBeVisible();
-  await expect(first.getByRole('button', { name: 'Sửa quyền Trần Thị Bình' })).toBeVisible();
-  await expect(first.getByRole('button', { name: 'Thu hồi Trần Thị Bình' })).toBeVisible();
-
-  const second = memberRows(page).nth(1);
-  await expect(second.locator('[data-slot="event-member-name"]')).toHaveText('0912345678');
-  await expect(second.locator('[data-slot="event-member-joined"]')).toContainText('Link soát vé');
-  await expect(second.getByText('Đã thu hồi')).toBeVisible();
-  await expect(second.getByRole('button', { name: /Sửa quyền/ })).toHaveCount(0);
-  await expect(second.getByRole('button', { name: 'Khôi phục 0912345678' })).toBeEnabled();
-  await expect(invitationRows(page)).toHaveCount(1);
-
-  // Story 10.5-b: dòng do chính thành viên tự rời hiện "Đã rời" (không phải "Đã thu hồi"), vẫn "Khôi phục" được.
-  await openApi(page, { members: [BINH, { ...CUONG, left: true }] });
-  await page.reload();
-  const leftRow = memberRows(page).nth(1);
-  await expect(leftRow.getByText('Đã rời', { exact: true })).toBeVisible();
-  await expect(leftRow.getByText('Đã thu hồi')).toHaveCount(0);
-  await expect(leftRow.getByRole('button', { name: 'Khôi phục 0912345678' })).toBeEnabled();
+  await expect(assignCard(page)).toHaveCount(0);
   await expect(page.locator('[data-slot="event-members-empty"]')).toHaveCount(0);
 });
 
-test('"Sửa quyền": hộp mở với tập quyền đang có; bỏ "Sửa Sự kiện" thì cảnh báo Google Sheets; lưu → PATCH, toast, hàng cập nhật', async ({
+test('danh sách tài khoản đang tải: skeleton ở chỗ form gán; tải xong → form gán', async ({ page }) => {
+  let release = () => {};
+  await openApi(page, { members: [CUONG], holdAccounts: new Promise<void>((resolve) => (release = resolve)) });
+  await page.goto(membersTab);
+  await expect(page.locator('[data-slot="event-member-row"]')).toHaveCount(1);
+  const skeleton = page.locator('[data-slot="member-assign-skeleton"]');
+  await expect(skeleton).toBeVisible();
+  await expect(skeleton).toHaveAttribute('aria-busy', 'true');
+  await expect(assignCard(page)).toHaveCount(0);
+  release();
+  await expect(assignCard(page)).toBeVisible();
+  await expect(skeleton).toHaveCount(0);
+});
+
+test('gán bộ "Soát vé": không hỏi mật khẩu, POST {username, permissions}, toast, hàng mới hiện tên hiển thị và tên đăng nhập; không gửi lặp', async ({
   page,
 }) => {
-  const { calls } = await openApi(page, { members: [BINH] });
+  let release = () => {};
+  const { calls, state } = await openApi(page, { holdAssign: new Promise<void>((resolve) => (release = resolve)) });
   await page.goto(membersTab);
-  await memberRows(page).first().getByRole('button', { name: 'Sửa quyền Trần Thị Bình' }).click();
+  await pickAccount(page, 'An Nguyễn');
+  await expect(accountPicker(page)).toHaveText(/An Nguyễn · clbcovua\.an/);
+  await bundle(assignCard(page), 'Soát vé').check();
+  await assignButton(page).click();
+  await expect(assignButton(page)).toHaveAttribute('aria-busy', 'true');
+  await assignButton(page).click({ force: true });
+  release();
+  await expect(page.getByText('Đã gán An Nguyễn vào Sự kiện.')).toBeVisible();
+  expect(assignPosts(calls).map((c) => c.body)).toEqual([{ username: 'clbcovua.an', permissions: SCANNER }]);
+  expect(state.reauthHeaders).toEqual([null]);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const row = memberRows(page).first();
+  await expect(row.locator('[data-slot="event-member-name"]')).toHaveText('An Nguyễn');
+  await expect(row.locator('[data-slot="event-member-username"]')).toHaveText('clbcovua.an');
+  await expect(row.locator('[data-slot="member-permissions-list"]')).toHaveText('Soát vé');
+  await expect(row.locator('[data-slot="event-member-joined"]')).toHaveText('Gán lúc 09:00 08/12/2026');
+  await expect(row.locator('[data-slot="event-member-status"]')).toHaveCount(0);
+  // Ô chọn trở về trống, mục vừa gán có chữ phụ.
+  await expect(accountPicker(page)).toHaveText(/Chọn tài khoản/);
+});
+
+test('gán bộ "Quản lý Sự kiện" và "Tùy chọn" ngoài Soát vé: gán ngay, không bước "Nhập mật khẩu để tiếp tục"', async ({
+  page,
+}) => {
+  const { calls, state, identityCalls } = await openApi(page);
+  await page.goto(membersTab);
+  await pickAccount(page, 'An Nguyễn');
+  await assignButton(page).click();
+  await expect(page.getByText('Đã gán An Nguyễn vào Sự kiện.')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Nhập mật khẩu để tiếp tục' })).toHaveCount(0);
+  expect(assignPosts(calls).map((c) => c.body)).toEqual([{ username: 'clbcovua.an', permissions: MANAGER }]);
+  expect(state.reauthHeaders).toEqual([null]);
+
+  // "Tùy chọn" có quyền ngoài Soát vé: cũng gán ngay.
+  await pickAccount(page, 'Chi Lê');
+  await bundle(assignCard(page), 'Tùy chọn').check();
+  const options = assignCard(page).getByRole('group', { name: 'Quyền tùy chọn' });
+  await expect(options.getByRole('checkbox')).toHaveCount(6);
+  await options.getByRole('checkbox', { name: 'Xem Đơn' }).check();
+  await assignButton(page).click();
+  await expect(page.getByText('Đã gán Chi Lê vào Sự kiện.')).toBeVisible();
+  expect(state.reauthHeaders).toEqual([null, null]);
+  expect(reauthCalls(identityCalls)).toHaveLength(0);
+  await expect(memberRows(page)).toHaveCount(2);
+});
+
+test('form gán: chưa chọn tài khoản → báo tại ô chọn; "Tùy chọn" chưa tích gì → báo tại nhóm quyền; không gọi api', async ({ page }) => {
+  const { calls } = await openApi(page);
+  await page.goto(membersTab);
+  await assignButton(page).click();
+  await expect(assignCard(page).getByText('Chọn một tài khoản.')).toBeVisible();
+  await expect(accountPicker(page)).toHaveAttribute('aria-invalid', 'true');
+  await expect(accountPicker(page)).toBeFocused();
+  await pickAccount(page, 'An Nguyễn');
+  await expect(assignCard(page).getByText('Chọn một tài khoản.')).toHaveCount(0);
+  await bundle(assignCard(page), 'Tùy chọn').check();
+  await assignButton(page).click();
+  await expect(assignCard(page).getByText('Chọn ít nhất một quyền.')).toBeVisible();
+  expect(assignPosts(calls)).toHaveLength(0);
+});
+
+test('mục đã gán hiện "Đã gán · {bộ quyền}" và mở "Sửa quyền" của dòng đó; mục đã thu hồi: "Đã thu hồi", nút "Khôi phục với quyền này" khôi phục với tập mới', async ({
+  page,
+}) => {
+  const revokedAn: Member = {
+    ...BINH,
+    id: memberId(3),
+    username: AN.username,
+    displayName: AN.displayName,
+    status: 'revoked',
+    permissions: MANAGER,
+  };
+  const { calls } = await openApi(page, { members: [{ ...BINH, permissions: SCANNER }, revokedAn] });
+  await page.goto(membersTab);
+  await accountPicker(page).click();
+  const binh = page.getByRole('option', { name: /Bình Trần/ });
+  await expect(binh).toContainText('Đã gán · Soát vé');
+  await expect(page.getByRole('option', { name: /An Nguyễn/ })).toContainText('Đã thu hồi');
+  await binh.click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByRole('heading', { name: 'Sửa quyền của Trần Thị Bình' })).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: 'Sửa quyền của Bình Trần' })).toBeVisible();
+  await expect(bundle(dialog, 'Soát vé')).toBeChecked();
+  await dialog.getByRole('button', { name: 'Hủy' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(assignPosts(calls)).toHaveLength(0);
+
+  await pickAccount(page, 'An Nguyễn');
+  await bundle(assignCard(page), 'Soát vé').check();
+  await assignCard(page).getByRole('button', { name: 'Khôi phục với quyền này' }).click();
+  await expect(page.getByText('Đã khôi phục An Nguyễn với quyền mới.')).toBeVisible();
+  expect(assignPosts(calls).map((c) => c.body)).toEqual([{ username: 'clbcovua.an', permissions: SCANNER }]);
+  const anRow = memberRows(page).filter({ hasText: 'clbcovua.an' });
+  await expect(anRow.locator('[data-slot="event-member-status"]')).toHaveCount(0);
+  await expect(anRow.locator('[data-slot="member-permissions-list"]')).toHaveText('Soát vé');
+});
+
+test('tài khoản đã khóa: badge "Đã khóa" trong ô chọn kèm câu nhắc mở khóa, vẫn gán được; dòng hiện "Tài khoản đã khóa"', async ({
+  page,
+}) => {
+  await openApi(page);
+  await page.goto(membersTab);
+  await accountPicker(page).click();
+  const chi = page.getByRole('option', { name: /Chi Lê/ });
+  await expect(chi).toContainText('Đã khóa');
+  await expect(page.getByRole('option', { name: /An Nguyễn/ })).not.toContainText('Đã khóa');
+  await chi.click();
+  const note = assignCard(page).locator('[data-slot="event-member-assign-locked"]');
+  await expect(note).toHaveText('Mở khóa ở trang Thành viên để người này đăng nhập được.');
+  await expect(accountPicker(page)).toHaveAttribute('aria-describedby', new RegExp(`${await note.getAttribute('id')}`));
+  await bundle(assignCard(page), 'Soát vé').check();
+  await assignButton(page).click();
+  await expect(page.getByText('Đã gán Chi Lê vào Sự kiện.')).toBeVisible();
+  await expect(memberRows(page).first().locator('[data-slot="event-member-status"]')).toHaveText('Tài khoản đã khóa');
+});
+
+test('Combobox dùng được bằng bàn phím: Enter mở, gõ tìm theo tên đăng nhập, ↓ và Enter chọn, Esc đóng và trả focus', async ({
+  page,
+}) => {
+  await openApi(page, { accounts: [AN, BINH_ACCOUNT, CHI, account(4)] });
+  await page.goto(membersTab);
+  await accountPicker(page).focus();
+  await page.keyboard.press('Enter');
+  await expect(accountPicker(page)).toHaveAttribute('aria-expanded', 'true');
+  const controlled = await accountPicker(page).getAttribute('aria-controls');
+  await expect(page.locator(`[id="${controlled}"]`).getByRole('listbox')).toHaveCount(1);
+  const search = page.getByRole('combobox', { name: 'Tìm theo tên hoặc tên đăng nhập' });
+  await expect(search).toBeFocused();
+  await expect(page.getByRole('option')).toHaveCount(4);
+  // Tìm theo tên đăng nhập.
+  await page.keyboard.type('tv4');
+  await expect(page.getByRole('option')).toHaveCount(1);
+  await expect(page.getByRole('option')).toContainText('Thành viên 4');
+  // Tìm theo tên hiển thị.
+  await search.fill('');
+  await page.keyboard.type('Bình');
+  await expect(page.getByRole('option')).toHaveCount(1);
+  await search.fill('');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(accountPicker(page)).toHaveAttribute('aria-expanded', 'false');
+  await expect(accountPicker(page)).toHaveText(/Bình Trần · clbcovua\.binh/);
+  await expect(accountPicker(page)).toBeFocused();
+
+  await page.keyboard.press('Enter');
+  await expect(search).toBeFocused();
+  await page.keyboard.type('khong-co-ai');
+  await expect(page.getByText('Không có tài khoản khớp.')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(accountPicker(page)).toHaveAttribute('aria-expanded', 'false');
+  await expect(accountPicker(page)).toBeFocused();
+});
+
+test('409 EVENT_MEMBER_ASSIGNED (vừa được gán ở nơi khác với tập khác) → tải lại, mở "Sửa quyền" của dòng đó; tài khoản vừa bị xóa (404) → báo tại ô chọn', async ({
+  page,
+}) => {
+  const { state } = await openApi(page);
+  await page.goto(membersTab);
+  // Trang đã tải danh sách trước khi dòng của An được gán ở nơi khác.
+  await expect(accountPicker(page)).toBeVisible();
+  state.members.push({ ...BINH, id: memberId(101), username: AN.username, displayName: AN.displayName, permissions: MANAGER });
+  await pickAccount(page, 'An Nguyễn');
+  await bundle(assignCard(page), 'Soát vé').check();
+  await assignButton(page).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading', { name: 'Sửa quyền của An Nguyễn' })).toBeVisible();
+  await expect(bundle(dialog, 'Quản lý Sự kiện')).toBeChecked();
+  await dialog.getByRole('button', { name: 'Hủy' }).click();
+  await expect(memberRows(page)).toHaveCount(1);
+
+  state.accounts = state.accounts.filter((a) => a.username !== CHI.username);
+  await pickAccount(page, 'Chi Lê');
+  await assignButton(page).click();
+  await expect(assignCard(page).getByText('Tài khoản này không còn trong BTC. Chọn tài khoản khác.')).toBeVisible();
+});
+
+test('lỗi 500 khi gán → banner lỗi kèm "Thử lại" gửi lại được', async ({ page }) => {
+  const { calls, state } = await openApi(page, { failAssign: true });
+  await page.goto(membersTab);
+  await pickAccount(page, 'An Nguyễn');
+  await bundle(assignCard(page), 'Soát vé').check();
+  await assignButton(page).click();
+  const banner = assignCard(page).locator('[data-slot="status-banner"]');
+  await expect(banner).toHaveAttribute('data-tone', 'danger');
+  await expect(banner).toContainText('Chưa gán được');
+  state.failAssign = false;
+  await banner.getByRole('button', { name: 'Thử lại' }).click();
+  await expect(page.getByText('Đã gán An Nguyễn vào Sự kiện.')).toBeVisible();
+  await expect(banner).toHaveCount(0);
+  expect(assignPosts(calls)).toHaveLength(2);
+});
+
+test('danh sách: tên hiển thị, tên đăng nhập, quyền, lúc gán, trạng thái; dòng cũ của Tài khoản Tickee; dòng thu hồi không có "Sửa quyền"', async ({
+  page,
+}) => {
+  await openApi(page, { members: [BINH, CUONG] });
+  await page.goto(membersTab);
+  await expect(memberRows(page)).toHaveCount(2);
+  const first = memberRows(page).nth(0);
+  await expect(first.locator('[data-slot="event-member-name"]')).toHaveText('Bình Trần');
+  await expect(first.locator('[data-slot="event-member-username"]')).toHaveText('clbcovua.binh');
+  await expect(first.locator('[data-slot="member-permissions-list"]')).toHaveText('Quản lý Sự kiện');
+  await expect(first.locator('[data-slot="event-member-joined"]')).toHaveText('Gán lúc 10:04 01/12/2026');
+  await expect(first.locator('[data-slot="event-member-status"]')).toHaveCount(0);
+  await expect(first.getByRole('button', { name: 'Sửa quyền Bình Trần' })).toBeVisible();
+  await expect(first.getByRole('button', { name: 'Thu hồi Bình Trần' })).toBeVisible();
+
+  const second = memberRows(page).nth(1);
+  await expect(second.locator('[data-slot="event-member-name"]')).toHaveText('0912345678');
+  await expect(second.locator('[data-slot="event-member-username"]')).toHaveCount(0);
+  await expect(second.locator('[data-slot="event-member-joined"]')).toContainText('Gán lúc');
+  await expect(second.locator('[data-slot="event-member-status"]')).toHaveText('Đã thu hồi');
+  await expect(second.getByRole('button', { name: /Sửa quyền/ })).toHaveCount(0);
+  await expect(second.getByRole('button', { name: 'Khôi phục 0912345678' })).toBeEnabled();
+  // Story 11.5: không còn nhãn "Đã rời" hay nguồn vào (lời mời email, link soát vé).
+  await expect(page.getByText('Đã rời', { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/Lời mời email|Link soát vé/)).toHaveCount(0);
+  await expect(page.locator('[data-slot="event-members-empty"]')).toHaveCount(0);
+});
+
+test('"Sửa quyền" sang tập ngoài Soát vé: lưu ngay, không hỏi mật khẩu, toast, hàng cập nhật; bỏ "Sửa Sự kiện" cảnh báo Google Sheets', async ({
+  page,
+}) => {
+  const { calls, state } = await openApi(page, { members: [BINH] });
+  await page.goto(membersTab);
+  await memberRows(page).first().getByRole('button', { name: 'Sửa quyền Bình Trần' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading', { name: 'Sửa quyền của Bình Trần' })).toBeVisible();
   await expect(bundle(dialog, 'Quản lý Sự kiện')).toBeChecked();
   await bundle(dialog, 'Tùy chọn').check();
   const options = dialog.getByRole('group', { name: 'Quyền tùy chọn' });
@@ -380,23 +564,22 @@ test('"Sửa quyền": hộp mở với tập quyền đang có; bỏ "Sửa S�
   await options.getByRole('checkbox', { name: 'Vòng đời Sự kiện' }).uncheck();
   await expect(dialog.locator('[data-slot="member-loses-edit"]')).toContainText('Google Sheets');
   await dialog.getByRole('button', { name: 'Lưu quyền' }).click();
-  await expect(page.getByText('Đã cập nhật quyền của Trần Thị Bình.')).toBeVisible();
+  await expect(page.getByText('Đã cập nhật quyền của Bình Trần.')).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  const patches = calls.filter((c) => c.method === 'PATCH');
-  expect(patches.map((c) => c.body)).toEqual([
-    { permissions: ['orders.view', 'review_queue.handle', 'checkers.manage', 'checkin.scan', 'checkin.lookup'] },
-  ]);
+  const expected = ['orders.view', 'review_queue.handle', 'checkers.manage', 'checkin.scan', 'checkin.lookup'];
+  expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([{ permissions: expected }]);
+  expect(state.reauthHeaders).toEqual([null]);
   const badges = memberRows(page).first().locator('[data-slot="member-permissions-list"]');
   await expect(badges).toContainText('Xem Đơn');
   await expect(badges).not.toContainText('Sửa Sự kiện');
 });
 
-test('"Sửa quyền": bỏ hết quyền → báo trong hộp, không gọi api; không đổi gì → chỉ đóng; thành viên vừa bị thu hồi (409) → toast và tải lại', async ({
+test('"Sửa quyền" sang đúng bộ "Soát vé"; bỏ hết quyền → báo trong hộp; không đổi gì → chỉ đóng; thành viên vừa bị thu hồi (409) → toast và tải lại', async ({
   page,
 }) => {
   const { calls, state } = await openApi(page, { members: [BINH] });
   await page.goto(membersTab);
-  const edit = memberRows(page).first().getByRole('button', { name: 'Sửa quyền Trần Thị Bình' });
+  const edit = memberRows(page).first().getByRole('button', { name: 'Sửa quyền Bình Trần' });
   await edit.click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Lưu quyền' }).click();
@@ -410,35 +593,52 @@ test('"Sửa quyền": bỏ hết quyền → báo trong hộp, không gọi api
   await expect(dialog.getByText('Chọn ít nhất một quyền.')).toBeVisible();
   expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(0);
 
+  await bundle(dialog, 'Soát vé').check();
+  await dialog.getByRole('button', { name: 'Lưu quyền' }).click();
+  await expect(page.getByText('Đã cập nhật quyền của Bình Trần.')).toBeVisible();
+  expect(state.reauthHeaders).toEqual([null]);
+  await expect(memberRows(page).first().locator('[data-slot="member-permissions-list"]')).toHaveText('Soát vé');
+
   // Người khác vừa thu hồi thành viên này.
   state.members[0]!.status = 'revoked';
-  await bundle(dialog, 'Soát vé').check();
+  await edit.click();
+  await bundle(dialog, 'Tùy chọn').check();
+  await dialog.getByRole('group', { name: 'Quyền tùy chọn' }).getByRole('checkbox', { name: 'Soát vé' }).uncheck();
+  await dialog.getByRole('group', { name: 'Quyền tùy chọn' }).getByRole('checkbox', { name: 'Xem Đơn' }).check();
   await dialog.getByRole('button', { name: 'Lưu quyền' }).click();
   await expect(page.getByText(/Thành viên này đã bị thu hồi\. Khôi phục trước khi sửa quyền/)).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(memberRows(page).first().getByText('Đã thu hồi')).toBeVisible();
+  await expect(memberRows(page).first().locator('[data-slot="event-member-status"]')).toHaveText('Đã thu hồi');
 });
 
-test('"Thu hồi" hỏi trước, nêu hậu quả kể cả Google Sheets → hàng thành "Đã thu hồi" có "Khôi phục"; "Khôi phục" đưa về "Đang hoạt động" với quyền cũ', async ({
+test('"Thu hồi" hỏi "Thu hồi {tên} khỏi {Sự kiện}?" với "Giữ lại" và "Thu hồi" → hàng "Đã thu hồi" có "Khôi phục"; "Khôi phục" đưa về như cũ (không badge)', async ({
   page,
 }) => {
   const { calls } = await openApi(page, { members: [BINH] });
   await page.goto(membersTab);
   const row = memberRows(page).first();
-  await row.getByRole('button', { name: 'Thu hồi Trần Thị Bình' }).click();
+  await row.getByRole('button', { name: 'Thu hồi Bình Trần' }).click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByRole('heading', { name: 'Thu hồi quyền của Trần Thị Bình?' })).toBeVisible();
-  await expect(dialog).toContainText('Kết nối Google Sheets người này đã tạo cho Sự kiện sẽ dừng đồng bộ');
+  await expect(dialog.getByRole('heading', { name: `Thu hồi Bình Trần khỏi ${EVENT_NAME}?` })).toBeVisible();
+  await expect(dialog).toContainText(
+    'Người này mất quyền ngay ở thao tác kế tiếp. Khôi phục được sau, khi Sự kiện chưa quá thời hạn.',
+  );
+  // "Giữ lại" chỉ đóng.
+  await dialog.getByRole('button', { name: 'Giữ lại' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+
+  await row.getByRole('button', { name: 'Thu hồi Bình Trần' }).click();
   await dialog.getByRole('button', { name: 'Thu hồi', exact: true }).click();
-  await expect(page.getByText('Đã thu hồi quyền của Trần Thị Bình.')).toBeVisible();
-  await expect(row.getByText('Đã thu hồi')).toBeVisible();
+  await expect(page.getByText('Đã thu hồi Bình Trần khỏi Sự kiện.')).toBeVisible();
+  await expect(row.locator('[data-slot="event-member-status"]')).toHaveText('Đã thu hồi');
   await expect(row.getByRole('button', { name: /Sửa quyền/ })).toHaveCount(0);
 
-  await row.getByRole('button', { name: 'Khôi phục Trần Thị Bình' }).click();
-  await expect(dialog.getByRole('heading', { name: 'Khôi phục quyền cho Trần Thị Bình?' })).toBeVisible();
+  await row.getByRole('button', { name: 'Khôi phục Bình Trần' }).click();
+  await expect(dialog.getByRole('heading', { name: 'Khôi phục quyền cho Bình Trần?' })).toBeVisible();
   await dialog.getByRole('button', { name: 'Khôi phục', exact: true }).click();
-  await expect(page.getByText('Đã khôi phục quyền cho Trần Thị Bình.')).toBeVisible();
-  await expect(row.getByText('Đang hoạt động')).toBeVisible();
+  await expect(page.getByText('Đã khôi phục quyền cho Bình Trần.')).toBeVisible();
+  await expect(row.locator('[data-slot="event-member-status"]')).toHaveCount(0);
   await expect(row.locator('[data-slot="member-permissions-list"]')).toHaveText('Quản lý Sự kiện');
   expect(calls.filter((c) => c.method === 'POST').map((c) => c.path)).toEqual([
     `${membersPath}/${BINH.id}/revoke`,
@@ -451,7 +651,7 @@ test('thu hồi lỗi 500 → báo trong hộp, bấm lại được; thành vi�
 }) => {
   const { state } = await openApi(page, { members: [BINH], failAction: true });
   await page.goto(membersTab);
-  await memberRows(page).first().getByRole('button', { name: 'Thu hồi Trần Thị Bình' }).click();
+  await memberRows(page).first().getByRole('button', { name: 'Thu hồi Bình Trần' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Thu hồi', exact: true }).click();
   await expect(dialog.getByText('Chưa thu hồi được')).toBeVisible();
@@ -464,206 +664,137 @@ test('thu hồi lỗi 500 → báo trong hộp, bấm lại được; thành vi�
   await expect(page.locator('[data-slot="event-members-empty"]')).toBeVisible();
 });
 
-test('Sự kiện đã hủy: "Khôi phục" dòng chỉ có quyền Soát vé tắt kèm lý do; dòng có quyền khác vẫn khôi phục được', async ({
+test('Sự kiện đã hủy: "Khôi phục" dòng có quyền Soát vé tắt kèm lý do; dòng chỉ có quyền khác vẫn khôi phục được', async ({
   page,
 }) => {
-  const revokedManager: Member = { ...BINH, status: 'revoked' };
-  await openApi(page, { status: 'cancelled', members: [revokedManager, CUONG] });
+  const revokedViewer: Member = { ...BINH, permissions: ['orders.view'], status: 'revoked' };
+  await openApi(page, { status: 'cancelled', members: [revokedViewer, CUONG] });
   await page.goto(membersTab);
   await expect(memberRows(page).nth(1).getByRole('button', { name: 'Khôi phục 0912345678' })).toBeDisabled();
-  await expect(memberRows(page).nth(1)).toContainText('Sự kiện đã hủy');
-  await memberRows(page).nth(0).getByRole('button', { name: 'Khôi phục Trần Thị Bình' }).click();
+  await expect(memberRows(page).nth(1)).toContainText('Sự kiện đã quá thời hạn cấp quyền này.');
+  await memberRows(page).nth(0).getByRole('button', { name: 'Khôi phục Bình Trần' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Khôi phục', exact: true }).click();
-  await expect(page.getByText('Đã khôi phục quyền cho Trần Thị Bình.')).toBeVisible();
+  await expect(page.getByText('Đã khôi phục quyền cho Bình Trần.')).toBeVisible();
 });
 
-test('"Thu hồi lời mời": hỏi trước → lời mời biến khỏi danh sách; lời mời vừa được nhận (404) → toast và tải lại', async ({
-  page,
-}) => {
-  const other: Invitation = { ...PENDING, id: invitationId(91), email: 'khac@vidu.vn' };
-  const { state } = await openApi(page, { invitations: [PENDING, other] });
-  await page.goto(membersTab);
-  await expect(invitationRows(page)).toHaveCount(2);
-  await invitationRows(page).nth(0).getByRole('button', { name: 'Thu hồi lời mời cho@vidu.vn' }).click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('Link trong email đã gửi tới cho@vidu.vn sẽ không dùng được nữa.');
-  await dialog.getByRole('button', { name: 'Thu hồi lời mời', exact: true }).click();
-  await expect(page.getByText('Đã thu hồi lời mời gửi tới cho@vidu.vn.')).toBeVisible();
-  await expect(invitationRows(page)).toHaveCount(1);
-
-  // Lời mời còn lại vừa được nhận ở nơi khác: thành thành viên.
-  state.invitations = [];
-  state.members = [{ ...BINH, email: 'khac@vidu.vn', name: null }];
-  await invitationRows(page).first().getByRole('button', { name: 'Thu hồi lời mời khac@vidu.vn' }).click();
-  await dialog.getByRole('button', { name: 'Thu hồi lời mời', exact: true }).click();
-  await expect(page.getByText('Lời mời này đã được nhận hoặc không còn. Đã tải lại danh sách.')).toBeVisible();
-  await expect(invitationRows(page)).toHaveCount(0);
-  await expect(memberRows(page)).toHaveCount(1);
-});
-
-// Story 10.5-c: trạng thái gửi email của lời mời đang chờ và "Gửi lại".
-test('lời mời vừa tạo: "Đang gửi email…", không có "Gửi lại"; email gửi xong thì hàng tự về như cũ (không cần tải lại trang)', async ({
-  page,
-}) => {
-  const { state } = await openApi(page);
-  await page.goto(membersTab);
-  await emailField(page).fill('moi@vidu.vn');
-  await sendButton(page).click();
-  const row = invitationRows(page).filter({ hasText: 'moi@vidu.vn' });
-  await expect(emailStatus(row)).toHaveText('Đang gửi email…');
-  await expect(emailStatus(row)).toHaveAttribute('data-state', 'sending');
-  await expect(row.getByRole('button', { name: /^Gửi lại/ })).toHaveCount(0);
-  await expect(row.getByRole('button', { name: /^Thu hồi lời mời/ })).toBeVisible();
-
-  // Worker gửi xong: lần tự tải lại kế tiếp thấy `emailSentAt`, dòng trạng thái biến mất.
-  state.invitations = state.invitations.map((i) => ({ ...i, emailSentAt: new Date().toISOString() }));
-  await expect(emailStatus(row)).toHaveCount(0, { timeout: 15_000 });
-  await expect(row.getByRole('button', { name: /^Gửi lại/ })).toHaveCount(0);
-});
-
-test('lời mời vừa tạo mà email mãi chưa gửi được: sau 2 phút hàng tự chuyển từ "Đang gửi email…" sang "Chưa gửi được email." kèm "Gửi lại" (không cần tải lại trang)', async ({
-  page,
-}) => {
-  // Đồng hồ của trang do test điều khiển, bắt đầu ở giờ thật (API giả đặt `createdAt` theo giờ thật).
-  await page.clock.install({ time: new Date() });
-  await openApi(page);
-  await page.goto(membersTab);
-  await emailField(page).fill('cho-lau@vidu.vn');
-  await sendButton(page).click();
-  const row = invitationRows(page).filter({ hasText: 'cho-lau@vidu.vn' });
-  await expect(emailStatus(row)).toHaveText('Đang gửi email…');
-
-  // Còn trong 2 phút: vẫn đang gửi.
-  await page.clock.fastForward(90_000);
-  await expect(emailStatus(row)).toHaveText('Đang gửi email…');
-  await expect(row.getByRole('button', { name: /^Gửi lại/ })).toHaveCount(0);
-
-  // Quá 2 phút kể từ lúc tạo.
-  await page.clock.fastForward(40_000);
-  await expect(emailStatus(row)).toHaveText('Chưa gửi được email.');
-  await expect(row.getByRole('button', { name: 'Gửi lại email mời cho-lau@vidu.vn' })).toBeVisible();
-});
-
-test('lời mời chưa gửi được email: "Chưa gửi được email." kèm "Gửi lại" → POST resend, toast, hàng thành "Đang gửi email…"; lời mời đã gửi không có "Gửi lại"', async ({
-  page,
-}) => {
-  const { calls } = await openApi(page, { invitations: [UNSENT, PENDING] });
-  await page.goto(membersTab);
-  const unsent = invitationRows(page).filter({ hasText: UNSENT.email });
-  const sent = invitationRows(page).filter({ hasText: PENDING.email });
-  await expect(emailStatus(unsent)).toHaveText('Chưa gửi được email.');
-  await expect(emailStatus(unsent)).toHaveAttribute('data-state', 'failed');
-  // Lời mời đã gửi: như trước, không dòng trạng thái, không "Gửi lại".
-  await expect(emailStatus(sent)).toHaveCount(0);
-  await expect(sent.getByRole('button', { name: /^Gửi lại/ })).toHaveCount(0);
-
-  await expect(emailStatus(unsent)).toHaveAttribute('aria-live', 'polite');
-  await unsent.getByRole('button', { name: `Gửi lại email mời ${UNSENT.email}` }).click();
-  await expect(page.getByText('Đang gửi lại email mời.')).toBeVisible();
-  await expect(emailStatus(unsent)).toHaveText('Đang gửi email…');
-  await expect(unsent.getByRole('button', { name: /^Gửi lại/ })).toHaveCount(0);
-  expect(resendPosts(calls).map((c) => c.path)).toEqual([`${invitationsPath}/${UNSENT.id}/resend`]);
-  // Không tạo lời mời mới: vẫn hai hàng, không có POST mời nào.
-  await expect(invitationRows(page)).toHaveCount(2);
-  expect(invitePosts(calls)).toHaveLength(0);
-});
-
-test('"Gửi lại": email vừa được gửi ở nơi khác (409) → toast, tải lại, hết "Gửi lại"; lời mời không còn (404) → toast và tải lại; lỗi 500 → báo lỗi, bấm lại được', async ({
-  page,
-}) => {
-  const other: Invitation = { ...UNSENT, id: invitationId(93), email: 'khac@vidu.vn' };
-  const third: Invitation = { ...UNSENT, id: invitationId(94), email: 'ba@vidu.vn' };
-  const { calls, state } = await openApi(page, { invitations: [UNSENT, other, third] });
-  await page.goto(membersTab);
-  const row = (email: string) => invitationRows(page).filter({ hasText: email });
-  // Trang đã tải danh sách (ba lời mời chưa gửi được email) trước khi dữ liệu ở server đổi.
-  await expect(invitationRows(page).getByRole('button', { name: /^Gửi lại/ })).toHaveCount(3);
-
-  // Job cũ vừa gửi xong: api từ chối, trang tải lại và thấy email đã gửi.
-  state.invitations = state.invitations.map((i) => (i.id === UNSENT.id ? { ...i, emailSentAt: '2026-12-06T11:00:00+07:00' } : i));
-  await row(UNSENT.email).getByRole('button', { name: /^Gửi lại/ }).click();
-  await expect(page.getByText('Email mời đã được gửi. Đã tải lại.')).toBeVisible();
-  await expect(emailStatus(row(UNSENT.email))).toHaveCount(0);
-  await expect(row(UNSENT.email).getByRole('button', { name: /^Gửi lại/ })).toHaveCount(0);
-
-  // Lời mời vừa được thu hồi ở nơi khác.
-  state.invitations = state.invitations.filter((i) => i.id !== other.id);
-  await row(other.email).getByRole('button', { name: /^Gửi lại/ }).click();
-  await expect(page.getByText('Lời mời này đã được nhận hoặc không còn. Đã tải lại.')).toBeVisible();
-  await expect(row(other.email)).toHaveCount(0);
-
-  // Lỗi máy chủ: báo lỗi, hàng giữ nguyên, bấm lại được.
-  state.resendReply = apiError(500, 'INTERNAL_ERROR');
-  await row(third.email).getByRole('button', { name: /^Gửi lại/ }).click();
-  await expect(page.getByText('Chưa gửi lại được email mời')).toBeVisible();
-  await expect(emailStatus(row(third.email))).toHaveText('Chưa gửi được email.');
-  state.resendReply = undefined;
-  await row(third.email).getByRole('button', { name: /^Gửi lại/ }).click();
-  await expect(page.getByText('Đang gửi lại email mời.')).toBeVisible();
-  expect(resendPosts(calls)).toHaveLength(4);
-});
-
-test('đang gửi lại một lời mời: nút "Gửi lại" của hàng khác tắt cho tới khi lệnh xong', async ({ page }) => {
-  let release = () => {};
-  const held = new Promise<void>((resolve) => (release = resolve));
-  const other: Invitation = { ...UNSENT, id: invitationId(95), email: 'hang-khac@vidu.vn' };
-  const { calls } = await openApi(page, { invitations: [UNSENT, other] });
-  // Giữ lệnh gửi lại của hàng đầu chưa trả lời.
-  await page.route(`**/v1${invitationsPath}/${UNSENT.id}/resend`, async (route) => {
-    await held;
-    await route.fallback();
-  });
-  await page.goto(membersTab);
-  const row = (email: string) => invitationRows(page).filter({ hasText: email });
-  await row(UNSENT.email).getByRole('button', { name: /^Gửi lại/ }).click();
-  await expect(row(UNSENT.email).getByRole('button', { name: /^Gửi lại/ })).toHaveAttribute('aria-busy', 'true');
-  await expect(row(other.email).getByRole('button', { name: /^Gửi lại/ })).toBeDisabled();
-  release();
-  await expect(page.getByText('Đang gửi lại email mời.')).toBeVisible();
-  await expect(row(other.email).getByRole('button', { name: /^Gửi lại/ })).toBeEnabled();
-  expect(resendPosts(calls)).toHaveLength(1);
-});
-
-test('danh sách tải lỗi → banner kèm "Thử lại"; form mời vẫn dùng được', async ({ page }) => {
+test('danh sách tải lỗi → banner kèm "Thử lại" → danh sách và form gán', async ({ page }) => {
   const { state } = await openApi(page, { members: [BINH], failList: true });
   await page.goto(membersTab);
   const banner = page.locator('[data-slot="status-banner"]').filter({ hasText: 'Chưa tải được danh sách thành viên' });
   await expect(banner).toBeVisible();
-  await expect(sendButton(page)).toBeEnabled();
   state.failList = false;
   await banner.getByRole('button', { name: 'Thử lại' }).click();
   await expect(memberRows(page)).toHaveCount(1);
+  await expect(assignButton(page)).toBeEnabled();
 });
 
-test('320px: form mời với "Tùy chọn", hàng thành viên và lời mời email dài không làm cuộn ngang; nút nằm trọn trong màn', async ({
+test('320px: form gán với "Tùy chọn", ô chọn đang mở, hàng thành viên tên dài không làm cuộn ngang; nút nằm trọn trong màn', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 667 });
+  const longName = 'Nguyễn Thị Phương Thảo Hoàng Lê Minh Châu Ban Tổ Chức';
+  const longUser = 'clbcovua.nguyenthiphuongthaohoangleminhchau2026';
   const long: Member = {
     ...BINH,
-    name: 'Nguyễn Thị Phương Thảo Hoàng Lê Minh Châu',
-    email: 'nguyen.thi.phuong.thao.hoang.le.minh.chau.2026@congty-to-chuc-su-kien-rat-dai.vn',
+    username: longUser,
+    displayName: longName,
+    accountStatus: 'disabled',
     permissions: ['event.edit', 'orders.view', 'review_queue.handle', 'checkers.manage', 'checkin.scan', 'checkin.lookup'],
   };
-  // Lời mời chưa gửi được email (Story 10.5-c): hàng có thêm dòng trạng thái và nút "Gửi lại".
-  await openApi(page, { members: [long, CUONG], invitations: [{ ...UNSENT, email: long.email!, permissions: long.permissions }] });
+  await openApi(page, {
+    members: [long, CUONG],
+    accounts: [AN, account(9, { username: longUser, displayName: longName, status: 'disabled' })],
+  });
   await page.goto(membersTab);
-  await bundle(inviteCard(page), 'Tùy chọn').check();
+  await bundle(assignCard(page), 'Tùy chọn').check();
   await expect(memberRows(page)).toHaveCount(2);
   expect(await overflow(page)).toBeLessThanOrEqual(0);
   for (const button of [
     memberRows(page).first().getByRole('button', { name: /^Thu hồi/ }),
     memberRows(page).first().getByRole('button', { name: /^Sửa quyền/ }),
-    invitationRows(page).first().getByRole('button', { name: /^Thu hồi lời mời/ }),
-    invitationRows(page).first().getByRole('button', { name: /^Gửi lại/ }),
+    assignButton(page),
   ]) {
     const box = (await button.boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(320);
     expect(box.height).toBeGreaterThanOrEqual(24);
   }
+  await accountPicker(page).click();
+  const option = page.getByRole('option', { name: new RegExp(longName) });
+  await expect(option).toBeVisible();
+  const box = (await option.boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(320);
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+  await page.keyboard.press('Escape');
   // Hộp "Sửa quyền" cũng không tràn.
   await memberRows(page).first().getByRole('button', { name: /^Sửa quyền/ }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   expect(await overflow(page)).toBeLessThanOrEqual(0);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Hết quyền theo Sự kiện (Story 11.4)
+// ---------------------------------------------------------------------------------------------------------------
+
+test('Story 11.4, trong ân hạn: dòng còn quyền có "Còn quyền tới {ngày}", dòng chỉ Soát vé có badge "Hết quyền"; form gán tắt "Soát vé", "Quản lý CTV" kèm lý do', async ({
+  page,
+}) => {
+  const scanner: Member = { ...BINH, id: memberId(3), username: AN.username, displayName: AN.displayName, permissions: SCANNER };
+  const { calls } = await openApi(page, { endedManuallyAt: ENDED_YESTERDAY, members: [BINH, scanner] });
+  await page.goto(membersTab);
+  const grace = new Date(Date.parse(ENDED_YESTERDAY) + 30 * DAY_MS);
+  const day = new Date(grace.getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10).split('-').reverse().join('/');
+  await expect(memberRows(page).nth(0).locator('[data-slot="event-member-access-until"]')).toHaveText(`Còn quyền tới ${day}`);
+  await expect(memberRows(page).nth(0).locator('[data-slot="event-member-status"]')).toHaveCount(0);
+  await expect(memberRows(page).nth(1).locator('[data-slot="event-member-status"]')).toHaveText('Hết quyền');
+  await expect(memberRows(page).nth(1).locator('[data-slot="event-member-access-until"]')).toHaveCount(0);
+
+  // Form gán mở ở "Tùy chọn"; bộ có quyền Soát vé và hai ô Soát vé, Quản lý CTV tắt kèm lý do.
+  const reason = 'Sự kiện đã kết thúc — không cấp thêm quyền soát vé.';
+  await expect(assignCard(page).getByText(reason)).toBeVisible();
+  await expect(bundle(assignCard(page), 'Tùy chọn')).toBeChecked();
+  await expect(bundle(assignCard(page), 'Soát vé')).toBeDisabled();
+  await expect(bundle(assignCard(page), 'Soát vé')).toHaveAccessibleDescription(reason);
+  await expect(bundle(assignCard(page), 'Quản lý Sự kiện')).toBeDisabled();
+  const options = assignCard(page).getByRole('group', { name: 'Quyền tùy chọn' });
+  await expect(options.getByRole('checkbox', { name: 'Soát vé' })).toBeDisabled();
+  await expect(options.getByRole('checkbox', { name: 'Quản lý CTV' })).toBeDisabled();
+  await expect(options.getByRole('checkbox', { name: 'Xem Đơn' })).toBeEnabled();
+
+  // Quyền còn hạn vẫn gán được.
+  await pickAccount(page, 'Chi Lê');
+  await options.getByRole('checkbox', { name: 'Xem Đơn' }).check();
+  await assignButton(page).click();
+  await expect(page.getByText('Đã gán Chi Lê vào Sự kiện.')).toBeVisible();
+  expect(assignPosts(calls).at(-1)?.body).toEqual({ username: 'clbcovua.chi', permissions: ['orders.view'] });
+});
+
+test('Story 11.4, quá ân hạn: form gán ẩn, thay bằng "Đã quá thời hạn cấp quyền cho Sự kiện này."; "Khôi phục" tắt kèm lý do', async ({
+  page,
+}) => {
+  const revokedViewer: Member = { ...BINH, permissions: ['orders.view'], status: 'revoked' };
+  await openApi(page, { endedManuallyAt: ENDED_LONG_AGO, members: [revokedViewer] });
+  await page.goto(membersTab);
+  await expect(page.locator('[data-slot="member-assign-closed"]')).toHaveText('Đã quá thời hạn cấp quyền cho Sự kiện này.');
+  await expect(assignCard(page)).toHaveCount(0);
+  const restore = memberRows(page).first().getByRole('button', { name: 'Khôi phục Bình Trần' });
+  await expect(restore).toBeDisabled();
+  await expect(restore).toHaveAccessibleDescription('Sự kiện đã quá thời hạn cấp quyền này.');
+});
+
+test('Story 11.4: gán khi Sự kiện vừa kết thúc ở server → 409 EVENT_ACCESS_WINDOW_CLOSED → banner cảnh báo "Sự kiện đã quá thời hạn cấp quyền này."', async ({
+  page,
+}) => {
+  const { calls, state } = await openApi(page);
+  await page.goto(membersTab);
+  await pickAccount(page, 'An Nguyễn');
+  await bundle(assignCard(page), 'Soát vé').check();
+  state.endedManuallyAt = ENDED_YESTERDAY;
+  await assignButton(page).click();
+  const banner = assignCard(page).locator('[data-slot="status-banner"]');
+  await expect(banner).toContainText('Chưa gán được');
+  await expect(banner).toContainText('Sự kiện đã quá thời hạn cấp quyền này.');
+  await expect(banner).toHaveAttribute('data-tone', 'warning');
+  expect(assignPosts(calls)).toHaveLength(1);
+  expect(state.members).toEqual([]);
 });

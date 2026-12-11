@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
+  AccountKind,
   ErrorCode,
   Role,
   type CreatedOrganization,
@@ -14,6 +15,7 @@ import { orgScope, type AccessContext } from '../../platform/access/index.js';
 import { audit } from '../../platform/audit/index.js';
 import { DATABASE, uniqueViolation, type Database, type DbExecutor, type Tx } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
+import { accountKindOf } from '../identity/index.js';
 import {
   consumeReauth,
   lockLoginPhone,
@@ -106,8 +108,7 @@ export async function ownerUserIdsOf(db: DbExecutor, scope: Pick<AccessContext, 
 
 /**
  * `userId` có là Owner của BTC `organizationId` không; `false` khi không (kể cả BTC không tồn tại). Cổng `AccessResolver`
- * (`PermissionGuard`) và luồng không qua guard (nhận link soát vé, Story 5.2: Owner quét không cần lời mời; người cấp
- * Google Sheets) cùng đọc ở đây; nhận `tx` để đọc trong transaction của bên gọi. `lock: 'share'` khóa dòng Owner `FOR
+ * (`PermissionGuard`) và luồng không qua guard (người cấp Google Sheets) cùng đọc ở đây; nhận `tx` để đọc trong transaction của bên gọi. `lock: 'share'` khóa dòng Owner `FOR
  * SHARE` cho tới hết `tx` (callback OAuth Google Sheets kiểm lại ngay trước khi ghi người cấp, Story 6.6).
  */
 export async function isOwnerOf(
@@ -163,6 +164,10 @@ export async function createOrganizationFor(
   userId: string,
   input: CreateOrganizationInput,
 ): Promise<CreatedOrganization> {
+  // Tài khoản Thành viên không bao giờ là Owner (Story 11.1, AD-19): route đã bị `MemberAccountGuard` chặn; chặn cả ở đây.
+  if ((await accountKindOf(tx, userId)) === AccountKind.MEMBER_ACCOUNT) {
+    throw new AppError(ErrorCode.FORBIDDEN_ROLE, 'Tài khoản do BTC cấp không tạo BTC được.');
+  }
   await assertPhoneFree(tx, { phone: input.contactPhone });
   const [org] = await tx
     .insert(organizations)

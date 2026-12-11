@@ -11,9 +11,13 @@ import { ApiError } from '@/lib/api/errors';
  * header `REAUTH_HEADER`.
  */
 
-/** Nhập mật khẩu hiện tại → lần xác nhận cho session hiện tại, dùng một lần, 5 phút. */
-export const requestReauth = (password: string) =>
-  apiRequest('/identity/reauth', { schema: ReauthGrant, init: { method: 'POST', body: JSON.stringify({ password }) } });
+/** Nhập mật khẩu hiện tại → lần xác nhận dùng một lần cho session hiện tại, 5 phút. */
+export async function requestReauth(password: string): Promise<ReauthGrant> {
+  return apiRequest('/identity/reauth', {
+    schema: ReauthGrant,
+    init: { method: 'POST', body: JSON.stringify({ password }) },
+  });
+}
 
 /** Thêm header `REAUTH_HEADER` vào `init` khi có lần xác nhận. */
 export function withReauthHeader(init: RequestInit, reauthToken?: string): RequestInit {

@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RequirePermission } from '../../src/platform/access/index.js';
 import { createHarness, newEmail, signIn, signUp, type Harness } from '../identity/harness.js';
 import { EventsTestController, OwnerOnlyTestController } from './test-controllers.js';
-import { addEventMember, MANAGER } from '../support/event-members.js';
+import { addEventMember, MANAGER, signUpMember } from '../support/event-members.js';
 import { createOrg } from './org-fixtures.js';
 
 /** Cấu hình sai: `@RequirePermission` trên route không có `:orgId`. */
@@ -21,7 +21,7 @@ class MissingOrgParamController {
 let h: Harness;
 let owner: Awaited<ReturnType<typeof signUp>>;
 /** Thành viên Sự kiện bộ `manager` của một Sự kiện trong BTC (thay vai Admin cũ, Story 10.1). */
-let member: Awaited<ReturnType<typeof signUp>>;
+let member: { cookie: string; userId: string };
 let eventId: string;
 let outsider: Awaited<ReturnType<typeof signUp>>;
 let orgId: string;
@@ -31,7 +31,6 @@ const errorOf = (body: unknown) => ErrorResponse.parse(body).error;
 beforeAll(async () => {
   h = await createHarness({}, { controllers: [OwnerOnlyTestController, EventsTestController, MissingOrgParamController] });
   owner = await signUp(h);
-  member = await signUp(h);
   outsider = await signUp(h);
   const res = await createOrg(h, owner, { name: 'BTC kiểm guard' });
   orgId = res.id;
@@ -47,7 +46,8 @@ beforeAll(async () => {
       })
       .expect(201)
   ).body.id as string;
-  // Lời mời Thành viên Sự kiện có ở Story 10.2: chèn trực tiếp.
+  // Story 11.1: chỉ Tài khoản Thành viên có quyền qua `event_members`; dòng chèn trực tiếp.
+  member = await signUpMember(h, orgId);
   await addEventMember(h, { eventId, userId: member.userId, permissions: MANAGER });
 });
 afterAll(async () => {
@@ -93,10 +93,13 @@ describe('PermissionGuard', () => {
       organizationId: orgId,
       isOwner: false,
       eventPermissions: { [eventId]: MANAGER },
+      // Story 11.4: mốc hết quyền theo Sự kiện (Map, ra JSON là `{}`).
+      eventAccessEndsAt: {},
     });
     const forbidden = await h.http.get(`/v1/orgs/${orgId}`).set('cookie', member.cookie);
     expect(forbidden.status).toBe(403);
-    expect(errorOf(forbidden.body)).toMatchObject({ code: 'FORBIDDEN_ROLE', details: { permission: 'org.read' } });
+    // Story 11.1: `MemberAccountGuard` chặn trước `PermissionGuard` (route ngoài danh sách), không kèm `details`.
+    expect(errorOf(forbidden.body).code).toBe('FORBIDDEN_ROLE');
     const org = await h.http.get(`/v1/orgs/${orgId}`).set('cookie', owner.cookie).expect(200);
     expect(org.body).toMatchObject({ id: orgId, role: 'owner' });
   });

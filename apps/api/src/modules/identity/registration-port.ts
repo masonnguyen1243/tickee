@@ -4,9 +4,10 @@ import type { Tx } from '../../platform/db/index.js';
 import { sealNewAccount, type CreateAccountInput } from './accounts.js';
 import { AppError } from '../../platform/http/index.js';
 import { IdentityService } from './identity.service.js';
+import { MemberAccountAdapter, MemberAccountPort } from './member-account-port.js';
 import { RegisterRateLimiter } from './register-rate-limit.js';
 
-/** Lần thất bại tính vào hạn mức thất bại của IP: mọi lỗi 4xx của nghiệp vụ (trùng số/email, lỗi lời mời…). */
+/** Lần thất bại tính vào hạn mức thất bại của IP: mọi lỗi 4xx của nghiệp vụ (trùng số/email…). */
 const countsAsFailure = (err: unknown): boolean => err instanceof AppError && err.status >= 400 && err.status < 500;
 
 /**
@@ -76,7 +77,7 @@ export class IdentityRegistrationAdapter extends IdentityRegistrationPort {
 }
 
 /**
- * Mở `IdentityRegistrationPort` cho toàn bộ ứng dụng (mẫu của `CheckinModule`, `TingeeModule`). Nhận chính `DynamicModule`
+ * Mở `IdentityRegistrationPort` (và `MemberAccountPort`) cho toàn bộ ứng dụng (mẫu của `CheckinModule`, `TingeeModule`). Nhận chính `DynamicModule`
  * của `IdentityModule.forRoot` để dùng đúng một thể hiện của nó (guard toàn cục, bộ đếm) thay vì dựng lại.
  */
 @Global()
@@ -90,8 +91,10 @@ export class IdentityRegistrationPortModule {
       // Nest không cho xuất lại provider của module đã import; dùng provider riêng trỏ tới hiện thực của `identity`.
       providers: [
         { provide: IdentityRegistrationPort, useFactory: (adapter: IdentityRegistrationAdapter) => adapter, inject: [IdentityRegistrationAdapter] },
+        // Cổng lệnh Tài khoản Thành viên (Story 11.2) cho `flows`.
+        { provide: MemberAccountPort, useFactory: (adapter: MemberAccountAdapter) => adapter, inject: [MemberAccountAdapter] },
       ],
-      exports: [IdentityRegistrationPort],
+      exports: [IdentityRegistrationPort, MemberAccountPort],
     };
   }
 }

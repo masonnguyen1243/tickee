@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { organizationDashboardPath } from '@tickee/contracts';
+import { isMemberAccountMe, organizationDashboardPath } from '@tickee/contracts';
 import Link from 'next/link';
 
 import { Button } from '@/components/ui/button';
@@ -16,7 +16,8 @@ const JOIN_LABEL = 'Bắt đầu bán vé';
  * CTA chính của landing (hero và cuối trang). Mặc định (SSR, khách, `me` chưa tải xong) → `/dang-ky` (tạo tài khoản và
  * BTC). Đã đăng nhập mà chưa có BTC hoặc không hỏi được memberships → `/btc` (trạng thái "chưa thuộc ban tổ chức nào";
  * màn đó tự lo đồng ý NĐ 13). Là Owner của một BTC → "Vào dashboard" BTC đầu tiên. Không là Owner mà có Sự kiện được giao
- * (Story 10.4) → "Vào Sự kiện được giao", tới trang đích `/btc`. Query trùng khóa và điều kiện với `AccountMenu` nên dùng chung cache.
+ * (Story 10.4) → "Vào Sự kiện được giao", tới trang đích `/btc`. Tài khoản Thành viên (Story 11.1) → "Vào trang làm việc",
+ * tới `/btc`. Query trùng khóa và điều kiện với `AccountMenu` nên dùng chung cache.
  * Lỗi tải không hiện gì, giữ đích theo trạng thái biết được.
  */
 export function LandingCta({ className }: { className?: string }) {
@@ -31,7 +32,11 @@ export function LandingCta({ className }: { className?: string }) {
   let href: string = REGISTER_PATH;
   let label = JOIN_LABEL;
   if (me.data) {
-    if (firstOrganization) {
+    if (isMemberAccountMe(me.data)) {
+      // Tài khoản Thành viên (Story 11.1): không đăng ký, không BTC riêng; trang đích `/btc` theo Sự kiện được giao.
+      href = ORGANIZATIONS_PATH;
+      label = 'Vào trang làm việc';
+    } else if (firstOrganization) {
       href = organizationDashboardPath(firstOrganization.organizationId);
       label = 'Vào dashboard';
     } else {

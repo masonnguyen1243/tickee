@@ -63,9 +63,10 @@ export const NOTIFICATION_CATALOG = {
   sheets_auth_revoked: {
     trigger:
       'Kết nối Google Sheets của một Sự kiện chuyển "Mất quyền" (`auth_revoked`): Google trả `invalid_grant`/401/403 ' +
-      'khi đẩy lần đầu hay flush, hoặc người cấp bị thu hồi hay mất quyền Sửa Sự kiện ở Sự kiện đó (Story 10.2); kết nối ' +
+      'khi đẩy lần đầu hay flush, hoặc người cấp không còn là Owner (chuyển quyền Owner, job một lần của Story 11.1); kết nối ' +
       'lại rồi mất quyền lần nữa là một lần mới.',
-    permission: Permission.EVENT_EDIT,
+    // Chỉ Owner (Story 11.1): kết nối Sheets do Owner cấp và quản lý (`sheets.manage`).
+    permission: Permission.SHEETS_MANAGE,
     channels: [NotificationChannel.EMAIL, NotificationChannel.BANNER],
     // (kết nối, lần mất quyền) = (`connectionId`, `auth_revoked_at`).
     dedupeKey: ['connectionId', 'auth_revoked_at'],

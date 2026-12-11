@@ -1,11 +1,7 @@
 import {
   BankLinkSession,
-  leaveEventApiPath,
-  MemberList,
   MembershipList,
   Organization,
-  OrganizationEventMembers,
-  organizationEventMembersApiPath,
   paymentServiceCheckApiPath,
   PaymentServiceCheckResult,
   PayoutAccountOverview,
@@ -20,8 +16,6 @@ import { withReauthHeader } from '@/lib/auth/reauth';
 /** Khóa TanStack Query: các BTC tài khoản đang đăng nhập là Owner và các Sự kiện tài khoản là Thành viên Sự kiện. */
 export const MEMBERSHIPS_QUERY_KEY = ['organizer', 'memberships'] as const;
 export const organizationQueryKey = (orgId: string) => ['organizer', 'organization', orgId] as const;
-/** Thành viên cấp BTC của một BTC (chỉ Owner). */
-export const membersQueryKey = (orgId: string) => ['organizer', 'members', orgId] as const;
 /** Trạng thái merchant và các tài khoản nhận tiền hiện hành của một BTC (chỉ Owner). */
 export const payoutAccountQueryKey = (orgId: string) => ['organizer', 'payout-account', orgId] as const;
 const json = (method: 'POST' | 'PUT', body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
@@ -30,25 +24,8 @@ const orgPath = (orgId: string) => `/orgs/${encodeURIComponent(orgId)}`;
 export const fetchMemberships = (signal?: AbortSignal) =>
   apiRequest('/me/memberships', { schema: MembershipList, init: { signal } });
 
-/**
- * "Rời Sự kiện" (Story 10.5-b; `204`): dòng của chính tài khoản ở Sự kiện thành `revoked`. Không vào lại được bằng lời mời
- * hay link soát vé; chỉ Owner "Khôi phục" được. Không còn là thành viên (hoặc là Owner của BTC) → `404 NOT_FOUND`.
- */
-export const leaveEvent = (eventId: string) =>
-  apiRequest(leaveEventApiPath(eventId), { schema: z.undefined(), init: { method: 'POST' } });
-
 export const fetchOrganization = (orgId: string, signal?: AbortSignal) =>
   apiRequest(orgPath(orgId), { schema: Organization, init: { signal } });
-
-export const fetchMembers = (orgId: string, signal?: AbortSignal) =>
-  apiRequest(`${orgPath(orgId)}/members`, { schema: MemberList, init: { signal } });
-
-/** Khóa TanStack Query: bảng "ai đang ở Sự kiện nào" của một BTC (chỉ Owner, Story 10.5-c). */
-export const organizationEventMembersQueryKey = (orgId: string) => ['organizer', 'organization-event-members', orgId] as const;
-
-/** `GET …/event-members`: mọi Sự kiện của BTC có thành viên, kèm từng thành viên (chỉ đọc). */
-export const fetchOrganizationEventMembers = (orgId: string, signal?: AbortSignal) =>
-  apiRequest(organizationEventMembersApiPath(orgId), { schema: OrganizationEventMembers, init: { signal } });
 
 export const fetchPayoutAccount = (orgId: string, signal?: AbortSignal) =>
   apiRequest(`${orgPath(orgId)}/payout-account`, { schema: PayoutAccountOverview, init: { signal } });

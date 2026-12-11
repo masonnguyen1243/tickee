@@ -20,7 +20,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { organizationInitial, roleLabel } from '@/lib/organizer/nav';
-import { assignedEventPath, viewerLabel, type OrganizationAccess } from '@/lib/organizer/viewer';
+import { useIsMemberAccount } from '@/lib/auth/use-me';
+import { assignedEventPath, sortAssignedEvents, viewerLabel, type OrganizationAccess } from '@/lib/organizer/viewer';
 import { cn } from '@/lib/utils';
 
 export type MembershipsState = { data: MembershipList | undefined; isError: boolean };
@@ -76,9 +77,100 @@ const assignedEventMeta = (event: EventMembership): string =>
  * đánh dấu BTC hiện tại; chọn một BTC → `/btc/{id}` (danh sách Sự kiện của BTC đó). Nhóm "Sự kiện được giao" (Story 10.4)
  * liệt kê từng Sự kiện tài khoản là Thành viên Sự kiện (`memberships.events`); chọn thì vào thẳng Sự kiện đó (tab đầu
  * tiên có quyền, hoặc Màn quét khi chỉ Soát vé), không vào dashboard của BTC sở hữu. BTC chỉ được tạo cùng lúc đăng ký
- * tài khoản nên không có mục tạo BTC.
+ * tài khoản nên không có mục tạo BTC. Tài khoản Thành viên (Story 11.1) không có switcher: `MemberAccountHeader`.
  */
-export function OrganizationSwitcher({ organization, memberships, variant, onNavigate }: OrganizationSwitcherProps) {
+export function OrganizationSwitcher(props: OrganizationSwitcherProps) {
+  const memberAccount = useIsMemberAccount();
+  return memberAccount ? <MemberAccountHeader {...props} /> : <TickeeOrganizationSwitcher {...props} />;
+}
+
+/** Một Sự kiện được giao trong menu (tên + dòng phụ). */
+function AssignedEventItem({ event, onNavigate, meta }: { event: EventMembership; onNavigate?: () => void; meta: string }) {
+  return (
+    <DropdownMenuItem asChild onSelect={onNavigate}>
+      <Link href={assignedEventPath(event)} data-slot="assigned-event-item" className="py-1.5">
+        <span
+          aria-hidden="true"
+          className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground"
+        >
+          <CalendarDays className="size-4" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate">{event.eventName}</span>
+          <span className="block truncate text-meta text-muted-foreground">{meta}</span>
+        </span>
+      </Link>
+    </DropdownMenuItem>
+  );
+}
+
+/**
+ * Đầu sidebar của Tài khoản Thành viên (Story 11.1, EXPERIENCE.md): không BTC switcher — tên BTC (không chevron, không
+ * bấm được) và bộ chọn "Sự kiện được giao" (đang diễn ra → sắp diễn ra → đã kết thúc); chọn thì vào thẳng Sự kiện đó.
+ */
+function MemberAccountHeader({ organization, memberships, variant, onNavigate }: OrganizationSwitcherProps) {
+  const assigned = sortAssignedEvents(memberships.data?.events ?? organization.events);
+  const onStage = variant === 'sidebar';
+  return (
+    <div data-slot="member-account-header" className="flex min-w-0 flex-col gap-2">
+      <div
+        data-slot="organization-name"
+        className={cn(
+          'flex min-w-0 items-center gap-2.5 rounded-md',
+          onStage ? 'justify-center p-0.5 lg:justify-start lg:p-2' : 'p-2',
+        )}
+      >
+        <OrganizationAvatar name={organization.name} />
+        <span
+          data-slot="organization-switcher-name"
+          className={cn('min-w-0 flex-1 truncate text-label font-bold', onStage && 'hidden lg:block')}
+        >
+          {organization.name}
+        </span>
+      </div>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            data-slot="assigned-event-picker"
+            aria-label="Sự kiện được giao"
+            className={cn(
+              'flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-md text-left text-label',
+              onStage
+                ? 'justify-center p-2 text-stage-foreground hover:bg-stage-line lg:justify-start lg:bg-stage-line'
+                : 'bg-muted p-2 text-foreground hover:bg-accent',
+            )}
+          >
+            <CalendarDays aria-hidden="true" className="size-5 shrink-0" />
+            <span className={cn('min-w-0 flex-1 truncate', onStage && 'hidden lg:block')}>Sự kiện được giao</span>
+            <ChevronsUpDown
+              aria-hidden="true"
+              className={cn('size-4 shrink-0', onStage ? 'hidden text-stage-muted lg:block' : 'text-muted-foreground')}
+            />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-72 max-w-[calc(100vw-2rem)]">
+          <DropdownMenuLabel>Sự kiện được giao</DropdownMenuLabel>
+          {assigned.length === 0 ? (
+            <DropdownMenuItem disabled className="text-meta text-muted-foreground">
+              {memberships.isError ? 'Chưa tải được danh sách Sự kiện.' : 'Chưa có Sự kiện nào.'}
+            </DropdownMenuItem>
+          ) : null}
+          {assigned.map((event) => (
+            <AssignedEventItem
+              key={event.eventId}
+              event={event}
+              onNavigate={onNavigate}
+              meta={EVENT_PERMISSION_BUNDLE_LABELS[eventPermissionBundleOf(event.permissions)]}
+            />
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+}
+
+function TickeeOrganizationSwitcher({ organization, memberships, variant, onNavigate }: OrganizationSwitcherProps) {
   const role = viewerLabel(organization.viewer);
   const owned = ownedItems(organization, memberships.data?.organizations);
   const assigned = memberships.data?.events ?? organization.events;
@@ -149,20 +241,7 @@ export function OrganizationSwitcher({ organization, memberships, variant, onNav
             {owned.length > 0 || memberships.data === undefined ? <DropdownMenuSeparator /> : null}
             <DropdownMenuLabel>Sự kiện được giao</DropdownMenuLabel>
             {assigned.map((event) => (
-              <DropdownMenuItem key={event.eventId} asChild onSelect={onNavigate}>
-                <Link href={assignedEventPath(event)} data-slot="assigned-event-item" className="py-1.5">
-                  <span
-                    aria-hidden="true"
-                    className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground"
-                  >
-                    <CalendarDays className="size-4" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate">{event.eventName}</span>
-                    <span className="block truncate text-meta text-muted-foreground">{assignedEventMeta(event)}</span>
-                  </span>
-                </Link>
-              </DropdownMenuItem>
+              <AssignedEventItem key={event.eventId} event={event} onNavigate={onNavigate} meta={assignedEventMeta(event)} />
             ))}
           </>
         ) : null}

@@ -25,7 +25,7 @@ function ReauthForm({ promptId }: { promptId: number }) {
   const [error, setError] = useState<string | null>(null);
 
   const confirm = useMutation({
-    mutationFn: requestReauth,
+    mutationFn: (value: string) => requestReauth(value),
     onSuccess: ({ reauthToken }) => settleReauthPrompt(promptId, reauthToken),
     onError: (err) => {
       // Chỉ xóa ô khi mật khẩu sai; khóa (REAUTH_LOCKED), lỗi mạng hay lỗi khác giữ nguyên.

@@ -19,16 +19,18 @@ import {
   addEventMember,
   revokeEventMember,
   SCANNER,
-  setEventMemberPermissions,
+  MANAGER,
   signUpEventMember,
+  signUpMember,
 } from '../support/event-members.js';
 
 /*
  * Story 6.4: kết nối Google Sheets — `GET`/`POST …/connect`/`DELETE …/google-sheets` (quyền `event.edit`) và callback OAuth
  * `GET /v1/integrations/google-sheets/callback` (luôn 302 về web). Postgres thật, Google fake (`test/google-fake`); mọi dòng
  * I/O Matrix phía api. Lần đẩy đầu của worker ở `sheet-initial-sync.test.ts`. Story 10.1: `editor` là Thành viên Sự kiện
- * chỉ có `event.edit`, được `newEvent` thêm vào từng Sự kiện của BTC chính; người cấp phải là Owner hoặc Thành viên
- * `active` có `event.edit` ở đúng Sự kiện.
+ * chỉ có `event.edit`, được `newEvent` thêm vào từng Sự kiện của BTC chính. Story 11.1: Google Sheets chỉ Owner (quyền cấp
+ * BTC `sheets.manage`): `editor` (Tài khoản Thành viên) bị chặn ở cả ba route (`403 FORBIDDEN_ROLE`); người cấp phải là
+ * Owner hiện tại.
  */
 
 const CLIENT_ID = 'test-sheets-client-id.apps.googleusercontent.com';
@@ -63,8 +65,8 @@ beforeAll(async () => {
     GOOGLE_SHEETS_API_URL: fake.url,
   });
   owner = await signUp(h);
-  editor = await signUp(h);
   orgId = (await createOrg(h, owner, { name: 'CLB Cờ Tướng' })).id;
+  editor = await signUpMember(h, orgId);
 });
 beforeEach(() => {
   fake.reset();
@@ -189,8 +191,8 @@ describe('bắt đầu kết nối', () => {
     const eventId = await newEvent();
     const otherEventId = await newEvent();
     await startConnect(eventId);
-    // Lượt bỏ dở của người khác, ở Sự kiện khác.
-    await startConnect(otherEventId, editor.cookie);
+    // Lượt bỏ dở ở Sự kiện khác (lượt của Owner; Story 11.1: chỉ Owner bắt đầu được).
+    await startConnect(otherEventId);
     await h.db.pool.query(
       `UPDATE sheet_oauth_states SET expires_at = now() - interval '1 second' WHERE event_id IN ($1, $2)`,
       [eventId, otherEventId],
@@ -205,7 +207,7 @@ describe('bắt đầu kết nối', () => {
     expect(rows[0]!.n).toBe(0);
   });
 
-  it('Sự kiện của BTC khác qua đường BTC mình → 403 NOT_A_MEMBER (Owner lẫn Thành viên); BTC không phải của mình → 403 NOT_A_MEMBER', async () => {
+  it('Sự kiện của BTC khác qua đường BTC mình → Owner 404 EVENT_NOT_FOUND (route cấp BTC từ Story 11.1), Thành viên 403 FORBIDDEN_ROLE; BTC không phải của mình → 403 NOT_A_MEMBER', async () => {
     const other = await signUp(h);
     const otherOrg = (await createOrg(h, other, { name: 'BTC khác' }))
       .id as string;
@@ -215,11 +217,12 @@ describe('bắt đầu kết nối', () => {
       ['post', connectPath(otherEvent)],
       ['delete', statusPath(otherEvent)],
     ] as const) {
-      for (const cookie of [owner.cookie, editor.cookie]) {
-        const res = await h.http[method](path).set('cookie', cookie);
-        expect(res.status, path).toBe(403);
-        expect(errorCode(res.body)).toBe('NOT_A_MEMBER');
-      }
+      const byOwner = await h.http[method](path).set('cookie', owner.cookie);
+      expect(byOwner.status, path).toBe(404);
+      expect(errorCode(byOwner.body)).toBe('EVENT_NOT_FOUND');
+      const byEditor = await h.http[method](path).set('cookie', editor.cookie);
+      expect(byEditor.status, path).toBe(403);
+      expect(errorCode(byEditor.body)).toBe('FORBIDDEN_ROLE');
     }
     const res = await h.http.get(statusPath(otherEvent, otherOrg)).set('cookie', owner.cookie);
     expect(res.status).toBe(403);
@@ -227,7 +230,7 @@ describe('bắt đầu kết nối', () => {
     expect(await statesOf(otherEvent)).toEqual([]);
   });
 
-  it('Thành viên của chính Sự kiện thiếu event.edit (CTV soát vé, hay mọi quyền dashboard khác) gọi ba route → 403 FORBIDDEN_ROLE; Thành viên có event.edit ở Sự kiện khác cùng BTC, người ngoài → 403 NOT_A_MEMBER', async () => {
+  it('Story 11.1: mọi Thành viên của Sự kiện (kể cả có event.edit, bộ manager, CTV soát vé) gọi ba route → 403 FORBIDDEN_ROLE; người ngoài → 403 NOT_A_MEMBER', async () => {
     const eventId = await newEvent();
     const otherEventId = await newEvent();
     const routes = [
@@ -242,19 +245,17 @@ describe('bắt đầu kết nối', () => {
       Permission.REVIEW_QUEUE_HANDLE,
       Permission.CHECKERS_MANAGE,
     ]);
-    for (const user of [checker, noEdit]) {
+    const manager = await signUpEventMember(h, eventId, MANAGER);
+    const elsewhere = await signUpEventMember(h, otherEventId, [Permission.EVENT_EDIT]);
+    for (const user of [editor, checker, noEdit, manager, elsewhere]) {
       for (const [method, path] of routes) {
         const res = await h.http[method](path).set('cookie', user.cookie);
         expect(res.status, `${method} ${path}`).toBe(403);
-        expect(ErrorResponse.parse(res.body).error).toMatchObject({
-          code: 'FORBIDDEN_ROLE',
-          details: { permission: 'event.edit' },
-        });
+        expect(errorCode(res.body)).toBe('FORBIDDEN_ROLE');
       }
     }
-    const elsewhere = await signUpEventMember(h, otherEventId, [Permission.EVENT_EDIT]);
     const outsider = await signUp(h);
-    for (const user of [elsewhere, outsider]) {
+    for (const user of [outsider]) {
       for (const [method, path] of routes) {
         const res = await h.http[method](path).set('cookie', user.cookie);
         expect(res.status, `${method} ${path}`).toBe(403);
@@ -304,7 +305,7 @@ describe('callback', () => {
     );
     expect(jobs).toEqual([{ data: { connectionId: connection!.id } }]);
 
-    const status = await h.http.get(statusPath(eventId)).set('cookie', editor.cookie).expect(200);
+    const status = await h.http.get(statusPath(eventId)).set('cookie', owner.cookie).expect(200);
     const body = EventSheetConnectionResponse.parse(status.body);
     expect(body.connection).toEqual({
       status: 'syncing',
@@ -332,19 +333,21 @@ describe('callback', () => {
   it('đã có kết nối: POST connect → 409 SHEETS_ALREADY_CONNECTED, không tạo lượt OAuth', async () => {
     const eventId = await newEvent();
     expect(await connectFlow(eventId)).toBe(settingsUrl(eventId, 'sheets-connected'));
-    const res = await h.http.post(connectPath(eventId)).set('cookie', editor.cookie).send();
+    const res = await h.http.post(connectPath(eventId)).set('cookie', owner.cookie).send();
     expect(res.status).toBe(409);
     expect(errorCode(res.body)).toBe('SHEETS_ALREADY_CONNECTED');
     expect(await statesOf(eventId)).toEqual([]);
   });
 
-  it('người cấp (Thành viên có event.edit, có tên) bị thu hồi khỏi Sự kiện → GET của Owner vẫn trả kết nối, connectedByName null', async () => {
+  it('kết nối cũ do Thành viên cấp (trước Story 11.1, ghi thẳng DB), người đó bị thu hồi → GET của Owner vẫn trả kết nối, connectedByName null', async () => {
     const eventId = await newEvent();
     const granter = await signUpEventMember(h, eventId, [Permission.EVENT_EDIT]);
-    await h.db.pool.query('UPDATE users SET name = $1 WHERE id = $2', ['Lê Văn Bình', granter.userId]);
-    expect(await connectFlow(eventId, granter.cookie)).toBe(settingsUrl(eventId, 'sheets-connected'));
-    expect((await connectionsOf(eventId))[0]!.granted_by_user_id).toBe(granter.userId);
-
+    await h.db.pool.query('UPDATE users SET display_name = $1, name = $1 WHERE id = $2', ['Lê Văn Bình', granter.userId]);
+    await h.db.pool.query(
+      `INSERT INTO sheet_connections (organization_id, event_id, granted_by_user_id, status, refresh_token)
+       VALUES ($1, $2, $3, 'syncing', $4)`,
+      [orgId, eventId, granter.userId, tokenBox.seal('1//cu')],
+    );
     const before = EventSheetConnectionResponse.parse(
       (await h.http.get(statusPath(eventId)).set('cookie', owner.cookie).expect(200)).body,
     );
@@ -357,15 +360,13 @@ describe('callback', () => {
     expect(body.connection).toMatchObject({ status: 'syncing', connectedByName: null });
   });
 
-  it('Thành viên có event.edit ở Sự kiện kết nối được; tên người cấp null khi người đó không có tên', async () => {
+  it('Story 11.1: Thành viên có event.edit ở Sự kiện không bắt đầu kết nối được (403 FORBIDDEN_ROLE), không tạo lượt OAuth', async () => {
     const eventId = await newEvent();
-    expect(await connectFlow(eventId, editor.cookie)).toBe(settingsUrl(eventId, 'sheets-connected'));
-    const [connection] = await connectionsOf(eventId);
-    expect(connection!.granted_by_user_id).toBe(editor.userId);
-    const body = EventSheetConnectionResponse.parse(
-      (await h.http.get(statusPath(eventId)).set('cookie', owner.cookie).expect(200)).body,
-    );
-    expect(body.connection?.connectedByName).toBeNull();
+    const res = await h.http.post(connectPath(eventId)).set('cookie', editor.cookie).send();
+    expect(res.status).toBe(403);
+    expect(errorCode(res.body)).toBe('FORBIDDEN_ROLE');
+    expect(await statesOf(eventId)).toEqual([]);
+    expect(await connectionsOf(eventId)).toEqual([]);
   });
 
   it('người dùng từ chối (error=access_denied): xóa state, không tạo gì, notice=sheets-denied', async () => {
@@ -464,22 +465,17 @@ describe('callback', () => {
     // Không có session.
     location = await fake.authorize((await startConnect(eventId)).toString());
     expect(await callback(location, null)).toBe(settingsUrl(eventId, 'sheets-failed'));
-    // Thành viên có `event.edit` bị thu hồi khỏi Sự kiện giữa lúc bấm và lúc quay về.
-    const leaving = await signUpEventMember(h, eventId, [Permission.EVENT_EDIT]);
-    location = await fake.authorize((await startConnect(eventId, leaving.cookie)).toString());
-    await revokeEventMember(h, { eventId, userId: leaving.userId, revokedBy: owner.userId });
-    expect(await callback(location, leaving.cookie)).toBe(settingsUrl(eventId, 'sheets-failed'));
-    // Thành viên vẫn `active` nhưng bị gỡ `event.edit` giữa lúc bấm và lúc quay về.
-    const demoted = await signUpEventMember(h, eventId, [Permission.EVENT_EDIT, Permission.ORDERS_VIEW]);
-    location = await fake.authorize((await startConnect(eventId, demoted.cookie)).toString());
-    await setEventMemberPermissions(h, { eventId, userId: demoted.userId, permissions: [Permission.ORDERS_VIEW] });
-    expect(await callback(location, demoted.cookie)).toBe(settingsUrl(eventId, 'sheets-failed'));
-    // Có `event.edit` ở Sự kiện khác cùng BTC không đủ: quyền xét ở đúng Sự kiện của lượt OAuth.
-    const moved = await signUpEventMember(h, eventId, [Permission.EVENT_EDIT]);
-    location = await fake.authorize((await startConnect(eventId, moved.cookie)).toString());
-    await revokeEventMember(h, { eventId, userId: moved.userId, revokedBy: owner.userId });
-    await addEventMember(h, { eventId: await newEvent(), userId: moved.userId, permissions: [Permission.EVENT_EDIT] });
-    expect(await callback(location, moved.cookie)).toBe(settingsUrl(eventId, 'sheets-failed'));
+    // Story 11.1: người tạo state không còn là Owner lúc quay về (vd. vừa chuyển quyền Owner): mô phỏng bằng cách gắn
+    // state cho một tài khoản Tickee khác Owner.
+    const exOwner = await signUp(h);
+    location = await fake.authorize((await startConnect(eventId)).toString());
+    await h.db.pool.query('UPDATE sheet_oauth_states SET user_id = $2 WHERE event_id = $1', [eventId, exOwner.userId]);
+    expect(await callback(location, exOwner.cookie)).toBe(settingsUrl(eventId, 'sheets-failed'));
+    // Tài khoản Thành viên quay về callback (state gắn cho họ): `MemberAccountGuard` chặn, bộ lọc của callback vẫn 302.
+    location = await fake.authorize((await startConnect(eventId)).toString());
+    await h.db.pool.query('UPDATE sheet_oauth_states SET user_id = $2 WHERE event_id = $1', [eventId, editor.userId]);
+    expect(await callback(location, editor.cookie)).toBe(rootUrl('sheets-failed'));
+    await h.db.pool.query('DELETE FROM sheet_oauth_states WHERE event_id = $1', [eventId]);
 
     expect(await connectionsOf(eventId)).toEqual([]);
     expect(await statesOf(eventId)).toEqual([]);
@@ -524,25 +520,24 @@ describe('callback', () => {
   it('hai callback song song cho cùng Sự kiện → đúng một kết nối; bên thua notice=sheets-already-connected', async () => {
     const eventId = await newEvent();
     const first = await fake.authorize((await startConnect(eventId)).toString());
-    const second = await fake.authorize((await startConnect(eventId, editor.cookie)).toString());
-    const [byOwner, byEditor] = await Promise.all([callback(first, owner.cookie), callback(second, editor.cookie)]);
-    expect([byOwner, byEditor].sort()).toEqual(
+    // Story 11.1: chỉ Owner kết nối được, nên hai lượt song song đều của Owner (hai tab).
+    const second = await fake.authorize((await startConnect(eventId)).toString());
+    const [byFirst, bySecond] = await Promise.all([callback(first, owner.cookie), callback(second, owner.cookie)]);
+    expect([byFirst, bySecond].sort()).toEqual(
       [settingsUrl(eventId, 'sheets-already-connected'), settingsUrl(eventId, 'sheets-connected')].sort(),
     );
     const connections = await connectionsOf(eventId);
     expect(connections).toHaveLength(1);
     expect(await auditOf('sheet_connection.created', eventId)).toHaveLength(1);
-    // Kết nối có sẵn không bị ghi đè: vẫn là của bên thắng.
-    const winner = byOwner === settingsUrl(eventId, 'sheets-connected') ? owner : editor;
-    expect(connections[0]!.granted_by_user_id).toBe(winner.userId);
+    expect(connections[0]!.granted_by_user_id).toBe(owner.userId);
   });
 
   it('Sự kiện vừa được kết nối ở tab khác trước khi quay về → sheets-already-connected, không đổi code', async () => {
     const eventId = await newEvent();
-    const late = await fake.authorize((await startConnect(eventId, editor.cookie)).toString());
+    const late = await fake.authorize((await startConnect(eventId)).toString());
     expect(await connectFlow(eventId)).toBe(settingsUrl(eventId, 'sheets-connected'));
     fake.reset();
-    expect(await callback(late, editor.cookie)).toBe(settingsUrl(eventId, 'sheets-already-connected'));
+    expect(await callback(late, owner.cookie)).toBe(settingsUrl(eventId, 'sheets-already-connected'));
     expect(tokenCalls()).toEqual([]);
     expect(await connectionsOf(eventId)).toHaveLength(1);
   });
@@ -554,10 +549,10 @@ describe('ngắt kết nối', () => {
     expect(await connectFlow(eventId)).toBe(settingsUrl(eventId, 'sheets-connected'));
     fake.reset();
 
-    await h.http.delete(statusPath(eventId)).set('cookie', editor.cookie).expect(204);
+    await h.http.delete(statusPath(eventId)).set('cookie', owner.cookie).expect(204);
     expect(await connectionsOf(eventId)).toEqual([]);
     expect(await auditOf('sheet_connection.deleted', eventId)).toEqual([
-      { actor_user_id: editor.userId, organization_id: orgId, target_type: 'event' },
+      { actor_user_id: owner.userId, organization_id: orgId, target_type: 'event' },
     ]);
     expect(fake.requests).toEqual([]);
     expect(EventSheetConnectionResponse.parse((await h.http.get(statusPath(eventId)).set('cookie', owner.cookie)).body)).toEqual({

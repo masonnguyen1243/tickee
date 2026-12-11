@@ -12,6 +12,7 @@ import { Database } from '../../src/platform/db/index.js';
 import { runMigrations } from '../../src/roles/migrate.js';
 import { databaseUrl, migrationDatabaseUrl, uniquePhone } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
+import { addEventMember } from '../support/event-members.js';
 import { createOrg, signUpOrgMember } from './org-fixtures.js';
 
 let h: Harness;
@@ -142,15 +143,21 @@ describe('createOrganizationFor (qua fixture createOrg) — tạo BTC', () => {
       { organization_id: y, role: 'owner' },
     ]);
 
+    // Story 11.1 (AD-19): Tài khoản Thành viên không bao giờ là Owner, kể cả qua đường tạo BTC không HTTP.
     const member = await signUpOrgMember(h, x, user);
-    const own = await createOrg(h, member, { name: 'BTC của tôi' });
+    await expect(createOrg(h, member, { name: 'BTC của tôi' })).rejects.toMatchObject({ code: 'FORBIDDEN_ROLE' });
+
+    // Tài khoản Tickee có dòng Thành viên Sự kiện cũ ở BTC X vẫn tạo được BTC của mình; dòng cũ không cho quyền gì
+    // (Quyết định 1 của Story 11.1).
+    const legacy = await signUp(h);
+    await addEventMember(h, { eventId: member.eventId, userId: legacy.userId });
+    const own = await createOrg(h, legacy, { name: 'BTC của tôi' });
     expect(own.role).toBe('owner');
-    // Vừa là Owner BTC của mình, vừa là Thành viên Sự kiện ở BTC X.
     const memberships = MembershipList.parse(
-      (await h.http.get('/v1/me/memberships').set('cookie', member.cookie).expect(200)).body,
+      (await h.http.get('/v1/me/memberships').set('cookie', legacy.cookie).expect(200)).body,
     );
     expect(memberships.organizations).toEqual([{ organizationId: own.id, name: 'BTC của tôi', role: 'owner' }]);
-    expect(memberships.events.map((e) => [e.eventId, e.organizationId])).toEqual([[member.eventId, x]]);
+    expect(memberships.events).toEqual([]);
   });
 });
 
@@ -242,13 +249,18 @@ describe('ràng buộc DB', () => {
     }
   });
 
-  it('mọi bảng có cột organization_id đều NOT NULL (trừ audit_events)', async () => {
+  it('mọi bảng có cột organization_id đều NOT NULL (trừ audit_events, và users: chỉ member_account có, CHECK users_member_account_organization_check — Story 11.1)', async () => {
     const { rows } = await h.db.pool.query<{ table_name: string; is_nullable: string }>(
       `SELECT table_name, is_nullable FROM information_schema.columns
        WHERE table_schema = 'public' AND column_name = 'organization_id' ORDER BY table_name`,
     );
     expect(rows.map((r) => r.table_name)).toContain('members');
-    expect(rows.filter((r) => r.table_name !== 'audit_events' && r.is_nullable !== 'NO')).toEqual([]);
+    const nullableOk = new Set(['audit_events', 'users']);
+    expect(rows.filter((r) => !nullableOk.has(r.table_name) && r.is_nullable !== 'NO')).toEqual([]);
+    const { rows: check } = await h.db.pool.query(
+      `SELECT 1 FROM pg_constraint WHERE conname = 'users_member_account_organization_check' AND convalidated`,
+    );
+    expect(check).toHaveLength(1);
   });
 
   it('tickee_app chỉ INSERT/SELECT audit_events, kể cả sau khi chạy lại migrate', async () => {

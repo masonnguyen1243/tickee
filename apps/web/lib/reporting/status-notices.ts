@@ -60,7 +60,7 @@ const PAYMENT_SERVICE_CONTENT = {
     },
     member: {
       title: 'Mọi Sự kiện có phí đang Tạm ngừng bán',
-      description: 'Tingee báo đã hết Token. Nhờ Owner mua thêm Token.',
+      description: 'Tingee báo đã hết Token. Nhờ BTC mua thêm Token.',
     },
   },
   PAYMENT_SERVICE_SUSPENDED_TINGEE_DISABLED: {
@@ -71,7 +71,7 @@ const PAYMENT_SERVICE_CONTENT = {
     },
     member: {
       title: 'Tingee đang tạm ngừng dịch vụ thanh toán của BTC',
-      description: `${PAID_EVENTS_PAUSED} Nhờ Owner liên hệ Tingee.`,
+      description: `${PAID_EVENTS_PAUSED} Nhờ BTC liên hệ Tingee.`,
     },
   },
   PAYMENT_SERVICE_SUSPENDED_CREDENTIAL_INVALID: {
@@ -82,7 +82,7 @@ const PAYMENT_SERVICE_CONTENT = {
     },
     member: {
       title: 'Key Tingee không còn dùng được',
-      description: `${PAID_EVENTS_PAUSED} Nhờ Owner cập nhật key Tingee.`,
+      description: `${PAID_EVENTS_PAUSED} Nhờ BTC cập nhật key Tingee.`,
     },
   },
   PAYMENT_SERVICE_SUSPENDED_GATEWAY_PERMISSION_MISSING: {
@@ -93,7 +93,7 @@ const PAYMENT_SERVICE_CONTENT = {
     },
     member: {
       title: 'Key Tingee chưa được cấp quyền Cổng thanh toán',
-      description: `${PAID_EVENTS_PAUSED} Nhờ Owner cấp quyền Cổng thanh toán cho key Tingee.`,
+      description: `${PAID_EVENTS_PAUSED} Nhờ BTC cấp quyền Cổng thanh toán cho key Tingee.`,
     },
   },
   PAYMENT_SERVICE_SUSPENDED_PAYOUT_ACCOUNT_NOT_ALLOWED: {
@@ -104,7 +104,7 @@ const PAYMENT_SERVICE_CONTENT = {
     },
     member: {
       title: 'Tài khoản nhận tiền chưa dùng được với Cổng thanh toán',
-      description: `${PAID_EVENTS_PAUSED} Nhờ Owner cho phép tài khoản trên Cổng thanh toán Tingee hoặc chọn tài khoản nhận tiền khác.`,
+      description: `${PAID_EVENTS_PAUSED} Nhờ BTC cho phép tài khoản trên Cổng thanh toán Tingee hoặc chọn tài khoản nhận tiền khác.`,
     },
   },
 } satisfies Partial<Record<StatusNoticeCode, StatusNoticeContentByRole>>;
@@ -113,8 +113,7 @@ const PAYMENT_SERVICE_CONTENT = {
 export const SHEETS_AUTH_REVOKED_TITLE = 'Mất quyền ghi Google Sheets';
 
 /**
- * Story 6.6: mỗi kết nối `auth_revoked` một banner (warning, đóng được; Owner và thành viên có quyền Sửa Sự kiện ở Sự
- * kiện đó, api lọc; nút chỉ hiện khi người xem có khối `sheets` của Sự kiện, `statusNoticeLinkFor`), mô tả nêu tên Sự kiện
+ * Story 6.6: mỗi kết nối `auth_revoked` một banner (warning, đóng được; chỉ Owner — `sheets.manage`, Story 11.1 — api lọc; nút chỉ hiện khi người xem có khối `sheets` của Sự kiện, `statusNoticeLinkFor`), mô tả nêu tên Sự kiện
  * (`data.eventName`) kèm câu giữ dòng bẩn, "Kết nối lại" tới tab Cài đặt của `data.eventId` kèm cờ tự bắt đầu OAuth
  * (E6-4: một lần bấm là sang trang ủy quyền Google).
  */
@@ -136,7 +135,7 @@ export const EVENT_LOCKED_TITLE = 'Sự kiện bị khóa — ngừng nhận Đ�
 /** Chữ "Liên hệ Tingee" của banner khóa: chưa có kênh liên hệ nên không phải link (PRD Câu hỏi mở #7). */
 export const CONTACT_TINGEE = 'Liên hệ Tingee.';
 /** Câu của banner BTC bị khóa cho Thành viên Sự kiện (Story 10.5): việc liên hệ Tingee là của Owner. */
-export const ASK_OWNER_CONTACT_TINGEE = 'Nhờ Owner liên hệ Tingee.';
+export const ASK_OWNER_CONTACT_TINGEE = 'Nhờ BTC liên hệ Tingee.';
 
 /** Chuỗi `data[key]` đã bỏ khoảng trắng hai đầu; thiếu hay không phải chuỗi → `''`. */
 const textOf = (data: StatusNotice['data'], key: string): string => {
@@ -184,7 +183,7 @@ export const STATUS_NOTICE_CONTENT: Readonly<
       description: 'Liên kết tài khoản nhận tiền để bán Vé có phí.',
       action: { label: 'Liên kết ngay', section: PAYOUT_ACCOUNT },
     },
-    member: { title: NOT_LINKED_TITLE, description: 'Nhờ Owner liên kết tài khoản nhận tiền.' },
+    member: { title: NOT_LINKED_TITLE, description: 'Nhờ BTC liên kết tài khoản nhận tiền.' },
   },
   // Story 4.5-b: chỉ Owner thấy (api lọc theo danh mục thông báo); warning, đóng được.
   token_below_threshold: {

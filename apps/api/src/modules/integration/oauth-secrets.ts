@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 
 /*
  * `state` và PKCE của lượt OAuth Google Sheets (Story 6.4). Mỗi mô-đun tự có hàm hash token của mình (như `reauth_grants`
- * của `identity`, `checkin/invite-token.ts`); không dùng chung qua `platform`.
+ * của `identity`); không dùng chung qua `platform`.
  */
 
 /** `state` và `code_verifier`: 32 byte ngẫu nhiên, base64url không đệm (43 ký tự, hợp lệ cho PKCE). */

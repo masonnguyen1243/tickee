@@ -1,6 +1,6 @@
 /*
- * Token của link mời đặt sau `#` (`/loi-moi-su-kien#token`, `/loi-moi-ctv#token`). Phần `#` không tới server web và không lọt
- * vào header `Referer`. Khi phải rời trang để đăng nhập/đồng ý, token được giữ trong `sessionStorage` của tab, mỗi loại
+ * Token của link mời đặt sau `#` (vd. link nhận quyền Owner `/nhan-quyen-owner#token`). Phần `#` không tới server web và
+ * không lọt vào header `Referer`. Khi phải rời trang để đăng nhập/đồng ý, token được giữ trong `sessionStorage` của tab, mỗi loại
  * link một khóa riêng (không đưa vào `returnTo`, vốn đi qua query của màn đăng nhập), rồi
  * đọc lại khi quay về trang của link.
  */

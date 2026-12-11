@@ -19,8 +19,9 @@ import { sheetConnections } from './schema.js';
  * Kết nối Google Sheets chuyển `auth_revoked` (Story 6.6, FR-32, AD-23, AD-34). Hai nguồn, chung một cách chuyển:
  * - lỗi Google ở lần đẩy đầu hay flush (`invalid_grant`, 401, 403 không vì quota): `revokeSheetConnection`;
  * - người cấp OAuth mất quyền ở Sự kiện (bị thu hồi, hoặc mất `event.edit` khi Owner sửa quyền):
- *   `revokeSheetConnectionOfGrantorForEvent`, mã `grantor_removed`, gọi từ `flows/event-members.flow.ts` (Story 10.2).
- *   `revokeSheetConnectionsOfGrantor` (mọi kết nối của một người trong BTC) chưa có nơi gọi; giữ cho Story 7.6.
+ *   `revokeSheetConnectionOfGrantorForEvent`, mã `grantor_removed`, gọi từ `flows/event-members.flow.ts` (Story 10.2);
+ * - người cấp không còn là Owner (Story 11.1: Sheets chỉ Owner kết nối): `revokeSheetConnectionsOfGrantor` khi chuyển
+ *   quyền Owner.
  * Trong `tx` của người gọi, CAS `status <> 'auth_revoked'`: đặt `status`, `last_error_code`, `auth_revoked_at = now()`,
  * enqueue job gốc email mất quyền (id cố định theo kết nối và mốc) và phát `org_status_changed` (banner hiện ngay qua
  * SSE). Kết nối đã `auth_revoked` thì không đổi gì: giữ mã và mốc đầu tiên, không email thứ hai. Dòng bẩn giữ nguyên,
@@ -69,8 +70,15 @@ const revokedColumns = {
   authRevokedAt: sheetConnections.authRevokedAt,
 };
 
-/** Chuyển `auth_revoked` mọi kết nối khớp `target` (chưa `auth_revoked`), rồi email và tín hiệu; trả id đã chuyển. */
-async function revokeWhere(tx: Tx, boss: PgBoss, target: SQL | undefined, code: SheetSyncErrorCode): Promise<string[]> {
+/**
+ * Chuyển `auth_revoked` mọi kết nối khớp `target` (chưa `auth_revoked`), rồi email và tín hiệu; trả id đã chuyển.
+ */
+async function revokeWhere(
+  tx: Tx,
+  boss: PgBoss,
+  target: SQL | undefined,
+  code: SheetSyncErrorCode,
+): Promise<string[]> {
   const rows = await tx
     .update(sheetConnections)
     .set({

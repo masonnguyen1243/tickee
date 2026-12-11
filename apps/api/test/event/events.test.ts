@@ -7,7 +7,7 @@ import { randomSlugSuffix } from '../../src/modules/event/event.service.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { uniquePhone } from '../helpers.js';
 import { createOrg } from '../organizer/org-fixtures.js';
-import { addEventMember, signUpEventMember } from '../support/event-members.js';
+import { addEventMember, signUpEventMember, signUpMember } from '../support/event-members.js';
 
 /*
  * Story 2.7: Owner tạo, Owner và Thành viên Sự kiện (Story 10.1: quyền theo từng Sự kiện) sửa, đọc Sự kiện nháp trên Postgres thật. Giờ nhận và trả ISO 8601 có offset +07:00;
@@ -46,9 +46,10 @@ beforeAll(async () => {
     },
   );
   owner = await signUp(h);
-  member = await signUp(h);
   ownerB = await signUp(h);
   orgId = (await createOrg(h, owner, { name: 'CLB Chạy Bộ' })).id;
+  // Story 11.1: chỉ Tài khoản Thành viên của BTC có quyền qua `event_members`.
+  member = await signUpMember(h, orgId);
   orgB = (await createOrg(h, ownerB, { name: 'BTC B' })).id;
 });
 afterAll(async () => {
@@ -124,10 +125,9 @@ describe('tạo Sự kiện nháp', () => {
     const existing = await created();
     const manager = await asManager(existing.id);
     const res = await create(draft({ name: 'Thành viên tự tạo' }), manager.cookie).expect(403);
-    expect(ErrorResponse.parse(res.body).error).toMatchObject({
-      code: 'FORBIDDEN_ROLE',
-      details: { permission: 'events.create' },
-    });
+    // Story 11.1: Tài khoản Thành viên bị `MemberAccountGuard` chặn trước `PermissionGuard` (route quyền cấp BTC không
+    // thuộc danh sách cho phép), nên lỗi không kèm `details.permission`.
+    expect(ErrorResponse.parse(res.body).error).toMatchObject({ code: 'FORBIDDEN_ROLE', details: null });
     const count = await h.db.orm.execute<{ n: number }>(
       sql`SELECT count(*)::int AS n FROM events WHERE organization_id = ${orgId} AND name = 'Thành viên tự tạo'`,
     );
@@ -233,21 +233,24 @@ describe('tạo Sự kiện nháp', () => {
 
 describe('sửa Sự kiện nháp', () => {
   it('đổi tên và giờ: 200, slug giữ nguyên, effectiveEndAt tính lại, audit chỉ ghi tên trường đổi', async () => {
-    const event = await created(draft({ venue: 'Hồ Gươm' }));
+    // Giờ ở tương lai: Thành viên không đổi giờ Sự kiện đã qua giờ kết thúc (Story 11.4, khóa giờ).
+    const event = await created(
+      draft({ venue: 'Hồ Gươm', startsAt: '2099-11-16T07:00:00+07:00', endsAt: '2099-11-16T17:00:00+07:00' }),
+    );
     const manager = await asManager(event.id);
     const res = await h.http
       .patch(`/v1/orgs/${orgId}/events/${event.id}`)
       .set('cookie', manager.cookie)
-      .send(draft({ name: 'Giải chạy đêm', startsAt: '2026-11-16T18:00:00+07:00', endsAt: '2026-11-16T20:00:00+07:00', venue: 'Hồ Gươm' }))
+      .send(draft({ name: 'Giải chạy đêm', startsAt: '2099-11-16T18:00:00+07:00', endsAt: '2099-11-16T20:00:00+07:00', venue: 'Hồ Gươm' }))
       .expect(200);
     const updated = EventDetail.parse(res.body);
     expect(updated).toMatchObject({
       id: event.id,
       slug: event.slug,
       name: 'Giải chạy đêm',
-      startsAt: '2026-11-16T18:00:00+07:00',
-      endsAt: '2026-11-16T20:00:00+07:00',
-      effectiveEndAt: '2026-11-17T02:00:00+07:00',
+      startsAt: '2099-11-16T18:00:00+07:00',
+      endsAt: '2099-11-16T20:00:00+07:00',
+      effectiveEndAt: '2099-11-17T02:00:00+07:00',
       venue: 'Hồ Gươm',
       status: 'draft',
     });
@@ -332,7 +335,7 @@ describe('sửa Sự kiện đã mở bán, ẩn, đã kết thúc hoặc đã h
 
   it('đã hủy → 409 EVENT_CANCELLED, không ghi, không audit', async () => {
     const event = await created();
-    await h.db.orm.execute(sql`UPDATE events SET status = 'cancelled' WHERE id = ${event.id}`);
+    await h.db.orm.execute(sql`UPDATE events SET status = 'cancelled', cancelled_at = now() WHERE id = ${event.id}`);
     const res = await patch(event.id, draft({ name: 'Tên mới' })).expect(409);
     expect(ErrorResponse.parse(res.body).error.code).toBe('EVENT_CANCELLED');
     const fetched = EventDetail.parse(
@@ -491,7 +494,7 @@ describe('API công khai theo slug', () => {
 
   it.each([
     ['hidden', sql`status = 'hidden'`, 'hidden'],
-    ['cancelled', sql`status = 'cancelled'`, 'cancelled'],
+    ['cancelled', sql`status = 'cancelled', cancelled_at = now()`, 'cancelled'],
     ['bị khóa', sql`status = 'published', locked_at = now(), locked_by = '00000000-0000-4000-8000-000000000001', lock_reason = 'vi phạm'`, 'published'],
   ])('Sự kiện %s vẫn trả 200 (Ẩn vẫn mở được bằng link), không lộ lý do khóa', async (_label, set, status) => {
     const event = await created();

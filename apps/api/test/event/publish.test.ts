@@ -5,7 +5,7 @@ import { signUpPlatformAdmin } from '../admin/platform-admin.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { uniquePhone } from '../helpers.js';
 import { createOrg } from '../organizer/org-fixtures.js';
-import { addEventMember, signUpEventMember } from '../support/event-members.js';
+import { addEventMember, signUpEventMember, signUpMember } from '../support/event-members.js';
 
 /*
  * Story 2.10: điều kiện mở bán (`GET …/publish-readiness`) và mở bán (`POST …/publish`) trên Postgres thật. Mỗi test
@@ -33,13 +33,14 @@ const PAID = ['PAYOUT_ACCOUNT_LINKED', 'PAID_PRICE_MINIMUM'];
 beforeAll(async () => {
   h = await createHarness();
   owner = await signUp(h);
-  member = await signUp(h);
   ownerB = await signUp(h);
   platformAdmin = await signUpPlatformAdmin(h);
 });
 beforeEach(async () => {
   orgId = (await createOrg(h, owner, { name: 'CLB Chạy Bộ' }))
     .id as string;
+  // Story 11.1: chỉ Tài khoản Thành viên của BTC có quyền qua `event_members`.
+  member = await signUpMember(h, orgId);
 });
 afterAll(async () => {
   await h.close();

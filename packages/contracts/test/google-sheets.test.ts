@@ -222,12 +222,13 @@ describe('Story 6.6: mất quyền và kết nối lại', () => {
     expect(rank(StatusNoticeCode.SHEETS_AUTH_REVOKED)).toBe(rank(StatusNoticeCode.PAYOUT_ACCOUNT_NOT_LINKED) + 1);
   });
 
-  it('danh mục thông báo: quyền Sửa Sự kiện (Story 10.5), email + banner, khóa (kết nối, lần mất quyền)', () => {
+  it('danh mục thông báo: quyền Quản lý Google Sheets (chỉ Owner, Story 11.1), email + banner, khóa (kết nối, lần mất quyền)', () => {
     expect(NotificationKind.SHEETS_AUTH_REVOKED).toBe('sheets_auth_revoked');
     expect(NOTIFICATION_CATALOG.sheets_auth_revoked).not.toHaveProperty('recipients');
-    expect(notificationEventPermission(NotificationKind.SHEETS_AUTH_REVOKED)).toBe('event.edit');
+    // `sheets.manage` là quyền cấp BTC: không có quyền cấp Sự kiện nào nhận loại thông báo này.
+    expect(notificationEventPermission(NotificationKind.SHEETS_AUTH_REVOKED)).toBeNull();
     expect(NOTIFICATION_CATALOG.sheets_auth_revoked).toMatchObject({
-      permission: 'event.edit',
+      permission: 'sheets.manage',
       channels: ['email', 'banner'],
       dedupeKey: ['connectionId', 'auth_revoked_at'],
       emailQueue: JobQueue.INTEGRATION_SHEETS_AUTH_REVOKED_EMAIL,

@@ -174,6 +174,8 @@ export interface TicketEventRef {
   venue: string | null;
   status: EventRow['status'];
   effectiveEndAt: Date;
+  /** Lúc hủy (Story 11.1); `null` khi chưa hủy. Cửa sổ quyền của người không phải Owner (Story 11.4). */
+  cancelledAt: Date | null;
   lockedAt: Date | null;
   ended: boolean;
 }
@@ -187,6 +189,7 @@ const ticketEventColumns = {
   venue: events.venue,
   status: events.status,
   effectiveEndAt: events.effectiveEndAt,
+  cancelledAt: events.cancelledAt,
   lockedAt: events.lockedAt,
   ended: endedNow,
 };

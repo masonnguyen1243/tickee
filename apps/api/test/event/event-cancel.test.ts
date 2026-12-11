@@ -4,7 +4,6 @@ import type { INestApplicationContext } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import {
   BuyerEmailKind,
-  CreatedCheckerInvite,
   ErrorResponse,
   EventCancelPreview,
   EventDetail,
@@ -69,7 +68,7 @@ import {
 } from '../ordering/order-fixtures.js';
 import { orderState, postIpn } from '../payment/ipn-fixtures.js';
 import { listen, openSse, sleep, type SseClient } from '../platform/sse-client.js';
-import { signUpEventMember } from '../support/event-members.js';
+import { addEventMember, SCANNER, signUpEventMember, signUpMember } from '../support/event-members.js';
 import {
   fakeAccount,
   fakeIpnPayload,
@@ -1018,8 +1017,8 @@ describe('chặn sửa sau khi hủy (409 EVENT_CANCELLED)', () => {
       questions: [{ label: 'Cỡ áo', kind: 'text', required: false }],
     });
     const base = eventsPath(org, sale.event.id);
-    const checkerA = await checkerOf(sale);
-    const checkerB = await checkerOf(sale);
+    const checkerA = await memberCheckerOf(sale);
+    const checkerB = await memberCheckerOf(sale);
     const idA = await checkerIdOf(sale, checkerA);
     const idB = await checkerIdOf(sale, checkerB);
     await h.http.post(`${base}/checkers/${idB}/revoke`).set('cookie', org.owner.cookie).expect(204);
@@ -1072,12 +1071,13 @@ describe('chặn sửa sau khi hủy (409 EVENT_CANCELLED)', () => {
       ],
       ['khôi phục CTV', () => h.http.post(`${base}/checkers/${idB}/restore`).set('cookie', owner)],
       ['khôi phục CTV lạ', () => h.http.post(`${base}/checkers/${randomUUID()}/restore`).set('cookie', owner)],
-      ['tạo link mời CTV', () => h.http.post(`${base}/checker-invite`).set('cookie', owner)],
     ];
     for (const [label, attempt] of attempts) {
       const res = await attempt();
       expect(res.status, `${label}: ${JSON.stringify(res.body)}`).toBe(409);
-      expect(ErrorResponse.parse(res.body).error.code, label).toBe('EVENT_CANCELLED');
+      // Story 11.4: khôi phục CTV theo luật cửa sổ quyền (quyền Soát vé đã hết khi Sự kiện đã hủy).
+      const code = label.startsWith('khôi phục CTV') ? 'EVENT_ACCESS_WINDOW_CLOSED' : 'EVENT_CANCELLED';
+      expect(ErrorResponse.parse(res.body).error.code, label).toBe(code);
     }
 
     // Không đổi gì.
@@ -1104,10 +1104,10 @@ describe('chặn sửa sau khi hủy (409 EVENT_CANCELLED)', () => {
     await h.http.post(`${base}/checkers/${idA}/revoke`).set('cookie', owner).expect(204);
   });
 
-  it('khôi phục CTV khi Sự kiện vừa hủy vừa đã quá giờ kết thúc → 409 EVENT_CANCELLED (xét trước EVENT_ALREADY_ENDED); dòng CTV và audit không đổi', async () => {
+  it('khôi phục CTV khi Sự kiện vừa hủy vừa đã quá giờ kết thúc → 409 EVENT_ACCESS_WINDOW_CLOSED (Story 11.4); dòng CTV và audit không đổi', async () => {
     const sale = await eventOnSale(org, [{ name: 'Vé mời', price: 0, capacity: 20 }]);
     const base = eventsPath(org, sale.event.id);
-    const checkerId = await checkerIdOf(sale, await checkerOf(sale));
+    const checkerId = await checkerIdOf(sale, await memberCheckerOf(sale));
     await h.http.post(`${base}/checkers/${checkerId}/revoke`).set('cookie', org.owner.cookie).expect(204);
     await cancelOk(sale.event.id);
     await h.db.pool.query("UPDATE events SET effective_end_at = now() - interval '1 minute' WHERE id = $1", [sale.event.id]);
@@ -1132,26 +1132,19 @@ describe('chặn sửa sau khi hủy (409 EVENT_CANCELLED)', () => {
 
     const res = await h.http.post(`${base}/checkers/${checkerId}/restore`).set('cookie', org.owner.cookie);
     expect(res.status, JSON.stringify(res.body)).toBe(409);
-    expect(ErrorResponse.parse(res.body).error.code).toBe('EVENT_CANCELLED');
+    expect(ErrorResponse.parse(res.body).error.code).toBe('EVENT_ACCESS_WINDOW_CLOSED');
     expect(await checkerRow()).toEqual(rowBefore);
     expect(await checkerAudits()).toEqual(auditsBefore);
   });
 });
 
-/** Token link mời mới của Sự kiện (Owner tạo link mới). */
-async function inviteToken(sale: SaleEvent): Promise<string> {
-  const res = await h.http
-    .post(`/v1/orgs/${org.orgId}/events/${sale.event.id}/checker-invite`)
-    .set('cookie', org.owner.cookie)
-    .expect(201);
-  return CreatedCheckerInvite.parse(res.body).token;
-}
-
-/** Tài khoản mới nhận lời mời CTV của Sự kiện. */
-async function checkerOf(sale: SaleEvent): Promise<User> {
-  const created = await signUp(h);
-  const token = await inviteToken(sale);
-  await h.http.post('/v1/checkin/invites/accept').set('cookie', created.cookie).send({ token }).expect(200);
+/**
+ * Story 11.1: CTV có quyền thật phải là Tài khoản Thành viên của BTC (dòng của tài khoản Tickee nhận qua link không cho
+ * quyền gì). Chèn thẳng dòng `event_members` bộ Soát vé  cho một Tài khoản Thành viên mới.
+ */
+async function memberCheckerOf(sale: SaleEvent): Promise<User> {
+  const created = await signUpMember(h, org.orgId);
+  await addEventMember(h, { eventId: sale.event.id, userId: created.userId, permissions: SCANNER });
   return created;
 }
 
@@ -1168,8 +1161,8 @@ describe('route CTV khi Sự kiện đã hủy (Quyết định 3)', () => {
     const sale = await eventOnSale(org, [{ name: 'Vé mời', price: 0, capacity: 20 }]);
     const free = await place(sale, 0, 1);
     const ticket = free.order.tickets[0]!;
-    const active = await checkerOf(sale);
-    const revoked = await checkerOf(sale);
+    const active = await memberCheckerOf(sale);
+    const revoked = await memberCheckerOf(sale);
     const base = eventsPath(org, sale.event.id);
     await h.http.post(`${base}/checkers/${await checkerIdOf(sale, revoked)}/revoke`).set('cookie', org.owner.cookie).expect(204);
     await cancelOk(sale.event.id);
@@ -1293,9 +1286,15 @@ describe('worker thật: job gốc ordering.event-cancelled', () => {
     expect(cancelEmailsTo(paid.buyer.email)[0]!.text).toContain(EVENT_CANCELLED_REFUND);
     expect(cancelEmailsTo(free.buyer.email)[0]!.text).not.toContain(EVENT_CANCELLED_REFUND);
     expect(cancelEmailsTo(pending.buyer.email)).toEqual([]);
+    // Email gửi trong handler, pg-boss đánh dấu `completed` sau khi handler trả về: chờ, không đọc một lần.
     for (const placed of [paid, free]) {
-      const [job] = await cancelEmailJobsOf(placed.orderId);
-      expect(job?.state, placed.code).toBe('completed');
+      await expect
+        .poll(async () => (await cancelEmailJobsOf(placed.orderId))[0]?.state, {
+          message: placed.code,
+          timeout: 15_000,
+          interval: 100,
+        })
+        .toBe('completed');
     }
     expect(await cancelEmailJobsOf(pending.orderId)).toEqual([]);
     for (const placed of [paid, free, pending]) {

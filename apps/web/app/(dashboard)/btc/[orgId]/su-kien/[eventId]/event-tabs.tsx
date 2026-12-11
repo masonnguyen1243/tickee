@@ -9,15 +9,23 @@ import {
 } from '@tickee/contracts';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import { useCurrentOrganization, useEventView } from '@/components/tickee/current-organization';
 import { PageHeading } from '@/components/tickee/page-heading';
 import { StatusBadge } from '@/components/tickee/status-badge';
+import { StatusBanner } from '@/components/tickee/status-banner';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { eventFreezeOf, lockReasonOf, readOnlyReasonOf } from '@/lib/event/lock';
 import { useEventSaleStatus } from '@/lib/event/sale-status';
+import {
+  graceBannerEndsAt,
+  graceBannerTitle,
+  isGraceBannerDismissed,
+  saveGraceBannerDismissed,
+} from '@/lib/organizer/event-access-window';
+import { assignedEventOf, type OrganizationAccess } from '@/lib/organizer/viewer';
 
 import { EventGate, type EventAccess } from '../event-gate';
 import { eventSaleBadge } from '../event-status';
@@ -131,6 +139,27 @@ function PurchaseFormTab({ orgId, event }: { orgId: string; event: EventDetail }
   );
 }
 
+/**
+ * Banner ân hạn của Thành viên (Story 11.4, EXPERIENCE.md "Trong ân hạn sau Sự kiện"): Sự kiện đã qua mốc kết thúc mà
+ * quyền khác Soát vé còn hạn → `status-banner` neutral "Sự kiện đã kết thúc. Bạn còn xem và xử lý được tới {ngày giờ}.",
+ * đóng được, nhớ theo Sự kiện trong `sessionStorage`. Owner không có membership nên không thấy.
+ */
+function GraceBanner({ organization, eventId }: { organization: OrganizationAccess; eventId: string }) {
+  const [dismissed, setDismissed] = useState(false);
+  const graceEndsAt = graceBannerEndsAt(assignedEventOf(organization, eventId) ?? null);
+  if (!graceEndsAt || dismissed || isGraceBannerDismissed(organization.id, eventId)) return null;
+  return (
+    <StatusBanner
+      tone="neutral"
+      title={graceBannerTitle(graceEndsAt)}
+      onDismiss={() => {
+        saveGraceBannerDismissed(organization.id, eventId);
+        setDismissed(true);
+      }}
+    />
+  );
+}
+
 /** Thanh tab của Sự kiện: chỉ các tab người xem có quyền (`view.tabs`), theo thứ tự của contracts. */
 function EventTabList({ view }: { view: EventView }) {
   const tabs = EVENT_TABS.filter((t) => view.tabs.includes(t.key));
@@ -185,6 +214,7 @@ export function EventTabs({ eventId }: { eventId: string }) {
       {(event, access) => (
         <div className="flex min-w-0 flex-col gap-section pt-2">
           <PageHeading eyebrow={organization.name} title={event.name} />
+          <GraceBanner organization={organization} eventId={event.id} />
           <Tabs value={tab} onValueChange={select} className="min-w-0">
             <EventTabList view={access.view} />
             {EVENT_TABS.filter((t) => access.view.tabs.includes(t.key)).map((t) => (

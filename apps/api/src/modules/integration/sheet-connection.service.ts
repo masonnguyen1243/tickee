@@ -22,7 +22,7 @@ import { BOSS } from '../../platform/jobs/index.js';
 import { dbErrorSummary, isDatabaseError } from '../../platform/logging/index.js';
 import { realtime } from '../../platform/realtime/index.js';
 import { assertEventOfOrganization } from '../event/index.js';
-import { eventMemberNamesOf, memberStatusOf } from '../event-access/index.js';
+import { eventMemberNamesOf } from '../event-access/index.js';
 import { isOwnerOf, memberNamesOf } from '../organizer/index.js';
 import { GoogleApiError, type GoogleSheetsClient } from './google-client.js';
 import { GOOGLE_SHEETS_CLIENT, SHEETS_SECRET_BOX } from './integration.config.js';
@@ -49,7 +49,7 @@ export interface SheetsCallbackTarget {
 
 /**
  * Lý do callback không tạo kết nối (chỉ cho log; không bao giờ có `code`, `state` hay token): `state` sai dạng, lạ hoặc đã
- * dùng, hết hạn, khác người dùng (kể cả không có session), mất quyền `event.edit` ở Sự kiện (lúc nhận callback, hay lúc kiểm lại
+ * dùng, hết hạn, khác người dùng (kể cả không có session), không còn là Owner của BTC (Story 11.1; lúc nhận callback, hay lúc kiểm lại
  * trong transaction ghi kết nối — Story 6.6: bị xóa khỏi BTC giữa chừng), Google báo lỗi (người dùng từ chối…),
  * thiếu `code`, không giải mã được `code_verifier`, đổi token lỗi (kèm mã), thiếu refresh token, thiếu scope, dò Sheet cũ
  * khi kết nối lại lỗi tạm thời (kèm mã, Story 6.6), kết nối đã mất quyền lần mới trong lúc kết nối lại, lỗi khác.
@@ -109,11 +109,11 @@ const notConnected = () => new AppError(ErrorCode.SHEETS_NOT_CONNECTED, 'Sự ki
 
 /**
  * Kết quả transaction kết nối lại (Story 6.6): xong, kết nối đã bị xóa, đã khác `auth_revoked`, mất quyền lần mới, hay
- * người kết nối lại không còn `event.edit` ở Sự kiện.
+ * người kết nối lại không còn là Owner (Story 11.1).
  */
 type ReconnectOutcome = 'reconnected' | 'gone' | 'changed' | 'revoked_again' | 'forbidden';
 
-/** Kết quả transaction tạo kết nối: đã tạo, Sự kiện đã có kết nối (thua race), hay người cấp không còn `event.edit`. */
+/** Kết quả transaction tạo kết nối: đã tạo, Sự kiện đã có kết nối (thua race), hay người cấp không còn là Owner. */
 type CreateOutcome = 'created' | 'conflict' | 'forbidden';
 
 /** Kết quả dò Sheet cũ bằng token mới (Story 6.6): dùng lại được, phải tạo Sheet mới, hay lỗi tạm thời (kèm mã). */
@@ -122,7 +122,7 @@ type SheetProbe = 'reachable' | 'unreachable' | { failure: SheetSyncErrorCode };
 /**
  * Kết nối Google Sheets của Sự kiện (Story 6.4, FR-32, AD-23): trạng thái, bắt đầu OAuth, callback OAuth và ngắt kết nối;
  * "Kết nối lại" một kết nối `auth_revoked` đi chung hai route OAuth (Story 6.6). Route BTC đã qua `PermissionGuard`
- * (`event.edit`); Sự kiện được kiểm thuộc BTC trước mọi thao tác. Không gọi Google trong transaction DB. Refresh token,
+ * (Owner, `sheets.manage`); Sự kiện được kiểm thuộc BTC trước mọi thao tác. Không gọi Google trong transaction DB. Refresh token,
  * `code`, `state`, `code_verifier` không bao giờ được log hay trả về web.
  */
 @Injectable()
@@ -140,7 +140,8 @@ export class SheetConnectionService {
 
   /**
    * Kết nối của Sự kiện (`connection: null` khi chưa kết nối). Tên người cấp chỉ khi người đó còn trong BTC và có tên.
-   * Guard đã kiểm Sự kiện (lạ, sai dạng, của BTC khác → `403 NOT_A_MEMBER`); biến mất giữa chừng → `404 EVENT_NOT_FOUND`.
+   * Quyền `sheets.manage` cấp BTC (Story 11.1): guard chỉ kiểm Owner; Sự kiện lạ, sai dạng, của BTC khác hay biến mất
+   * giữa chừng → `404 EVENT_NOT_FOUND`.
    */
   async status(ctx: AccessContext, eventId: string): Promise<EventSheetConnectionResponse> {
     await assertEventOfOrganization(this.db.orm, ctx, eventId);
@@ -222,7 +223,7 @@ export class SheetConnectionService {
 
   /**
    * Callback OAuth (`GET /v1/integrations/google-sheets/callback`). Xóa dòng `state` bằng `DELETE … RETURNING` (dùng một
-   * lần) rồi kiểm: còn hạn, người dùng của session trùng người tạo `state`, người đó vẫn là Owner hoặc có `event.edit` ở Sự kiện. Google
+   * lần) rồi kiểm: còn hạn, người dùng của session trùng người tạo `state`, người đó vẫn là Owner. Google
    * báo lỗi (`access_denied`) → `sheets-denied` (kết nối có sẵn giữ nguyên). Sự kiện đã có kết nối khác `auth_revoked` →
    * `sheets-already-connected` (không đổi `code`). Đổi `code` lấy token ngoài transaction; không có refresh token (hoặc
    * thiếu scope `drive.file`) → thất bại. Rồi:
@@ -308,7 +309,7 @@ export class SheetConnectionService {
 
   /**
    * Đường tạo kết nối của Story 6.4: kết nối mới → `sheets-connected`; thua race → `sheets-already-connected`; người cấp
-   * vừa mất `event.edit` ở Sự kiện → `sheets-failed`, không ghi gì.
+   * vừa không còn là Owner → `sheets-failed`, không ghi gì.
    */
   private async connectNew(
     target: SheetsCallbackTarget,
@@ -326,11 +327,10 @@ export class SheetConnectionService {
   }
 
   /**
-   * `userId` được làm người cấp Google Sheets của Sự kiện `target`: là Owner của BTC, hoặc Thành viên Sự kiện `active` có
-   * `event.edit` ở đúng Sự kiện đó (Story 10.1; đọc qua `organizer` và `event-access`, callback OAuth không qua guard).
-   * `lock: 'share'` (trong `tx` ghi kết nối, Story 6.6): quyền đã kiểm lúc nhận callback, nhưng đổi `code` và dò Sheet mất
-   * vài giây; khóa dòng quyền `FOR SHARE` để người bị thu hồi trong lúc đó không thành người cấp. Kết nối đã có của
-   * người bị thu hồi hay mất `event.edit` chuyển `auth_revoked` trong lệnh đó (`flows/event-members.flow.ts`, Story 10.2).
+   * `userId` được làm người cấp Google Sheets của Sự kiện `target`: chỉ Owner của BTC (`sheets.manage`, Story 11.1; đọc qua
+   * `organizer`, callback OAuth không qua guard). `lock: 'share'` (trong `tx` ghi kết nối, Story 6.6): quyền đã kiểm lúc
+   * nhận callback, nhưng đổi `code` và dò Sheet mất vài giây; khóa dòng Owner `FOR SHARE` để người vừa chuyển quyền Owner
+   * trong lúc đó không thành người cấp.
    */
   private async canGrant(
     db: DbExecutor,
@@ -338,9 +338,7 @@ export class SheetConnectionService {
     target: SheetsCallbackTarget,
     options: { lock?: 'share' } = {},
   ): Promise<boolean> {
-    if (await isOwnerOf(db, userId, target.organizationId, options)) return true;
-    const member = await memberStatusOf(db, target, target.eventId, userId, options);
-    return member?.status === 'active' && member.permissions.includes(Permission.EVENT_EDIT);
+    return isOwnerOf(db, userId, target.organizationId, options);
   }
 
   /**
@@ -349,7 +347,7 @@ export class SheetConnectionService {
    *    (`spreadsheetInfo`, tìm tab theo `sheet_tab_id`). Mở được, có tab → dùng lại; 404, 401, 403 hay mất tab → Sheet mới
    *    (grant mới không có quyền với file đó: `drive.file`); lỗi tạm thời (429, 5xx, timeout, mạng, quota, cấu hình) →
    *    `sheets-failed`, kết nối giữ nguyên. Lần đẩy đầu chưa xong → không dò, Sheet mới;
-   * 2. một transaction: kiểm lại quyền của người kết nối lại (khóa dòng quyền; không còn `event.edit` →
+   * 2. một transaction: kiểm lại quyền của người kết nối lại (khóa dòng quyền; không còn là Owner →
    *    `sheets-failed`, kết nối giữ nguyên), rồi CAS `status = 'auth_revoked'` ở đúng lần mất quyền đã đọc: thay refresh
    *    token (đã mã hóa),
    *    `granted_by_user_id` = người kết nối lại, xóa `auth_revoked_at` và `last_error_code`, rồi
@@ -490,7 +488,7 @@ export class SheetConnectionService {
 
   /**
    * Tạo kết nối `syncing` + audit + enqueue trong một transaction, sau khi kiểm lại vai của người cấp (`canGrant`). Sự
-   * kiện đã có kết nối (thua race) → `conflict`; người cấp không còn `event.edit` → `forbidden`; không ghi gì.
+   * kiện đã có kết nối (thua race) → `conflict`; người cấp không còn là Owner → `forbidden`; không ghi gì.
    */
   private async createConnection(
     target: SheetsCallbackTarget,

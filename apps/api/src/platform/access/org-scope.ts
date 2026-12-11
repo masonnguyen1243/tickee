@@ -1,5 +1,5 @@
 import { createParamDecorator, type ExecutionContext } from '@nestjs/common';
-import type { EventPermission, Permission } from '@tickee/contracts';
+import { permissionEndsAt, type EventPermission, type Permission } from '@tickee/contracts';
 import { eq, sql, type Column, type SQL } from 'drizzle-orm';
 import type { OrganizationEventPermissions } from './access-resolver.js';
 
@@ -15,6 +15,11 @@ export interface AccessContext {
   organizationId: string;
   isOwner: boolean;
   eventPermissions: OrganizationEventPermissions;
+  /**
+   * Story 11.4 (người không phải Owner): `accessEndsAt` của từng Sự kiện trong `eventPermissions`, để stream SSE tính
+   * `validUntil` (`streamValidUntil`). Owner: không có.
+   */
+  eventAccessEndsAt?: ReadonlyMap<string, Date>;
 }
 
 /**
@@ -29,6 +34,11 @@ export interface EventAccessContext {
   eventId: string;
   isOwner: boolean;
   permissions: readonly EventPermission[];
+  /**
+   * Mốc hết quyền của người không phải Owner ở Sự kiện (AD-14): min(`effective_end_at`, `cancelled_at`); `null` với Owner.
+   * Stream SSE dùng làm `validUntil` cho quyền hết ở mốc này (Soát vé).
+   */
+  accessEndsAt: Date | null;
 }
 
 /** Request sau `PermissionGuard` ở route `@RequirePermission`. */
@@ -122,6 +132,32 @@ export function can(ctx: AccessContext | EventAccessContext, permission: Permiss
     if ((held as readonly Permission[]).includes(permission)) return true;
   }
   return false;
+}
+
+/**
+ * `validUntil` của stream SSE (AD-17, Story 11.4): mốc hết sớm nhất của các quyền `permissions` mà bộ lọc của stream dùng
+ * và người gọi đang có, trên mọi Sự kiện của ctx (`checkin.*` ở `accessEndsAt`, quyền khác ở `accessEndsAt +
+ * MEMBER_GRACE_DAYS`). Owner, hay không có mốc nào → `null`. Kết nối lại qua guard nên mốc tính lại.
+ */
+export function streamValidUntil(
+  ctx: AccessContext | EventAccessContext,
+  permissions: readonly EventPermission[],
+): Date | null {
+  if (ctx.isOwner) return null;
+  const windows: [readonly EventPermission[], Date | null | undefined][] =
+    'permissions' in ctx
+      ? [[ctx.permissions, ctx.accessEndsAt]]
+      : [...ctx.eventPermissions].map(([eventId, held]) => [held, ctx.eventAccessEndsAt?.get(eventId)]);
+  let earliest: Date | null = null;
+  for (const [held, accessEndsAt] of windows) {
+    if (!accessEndsAt) continue;
+    for (const permission of permissions) {
+      if (!held.includes(permission)) continue;
+      const end = permissionEndsAt(permission, { effectiveEndAt: accessEndsAt, cancelledAt: null });
+      if (!earliest || end.getTime() < earliest.getTime()) earliest = end;
+    }
+  }
+  return earliest;
 }
 
 /** Lấy `AccessContext` trong handler của route `@RequirePermission` (mọi route có quyền đều có). */

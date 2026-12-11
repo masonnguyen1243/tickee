@@ -277,7 +277,7 @@ describe('dùng lại dòng người mua (isBuyerRow)', () => {
         .expect(201)
     ).body.id as string;
     await notBuyer(async (userId) => {
-      await addEventMember(h, { eventId, userId, permissions: SCANNER, invitedVia: 'link' });
+      await addEventMember(h, { eventId, userId, permissions: SCANNER });
     });
     await notBuyer(async (userId) => {
       await addEventMember(h, { eventId, userId, permissions: MANAGER });

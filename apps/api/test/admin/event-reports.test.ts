@@ -77,7 +77,7 @@ async function newEvent(state: EventState = 'published'): Promise<TestEvent> {
   const event = { id: res.body.id as string, slug: res.body.slug as string };
   if (state === 'draft') return event;
   const status = state === 'hidden' || state === 'cancelled' ? state : 'published';
-  await h.db.orm.execute(sql`UPDATE events SET status = ${status} WHERE id = ${event.id}`);
+  await h.db.orm.execute(sql`UPDATE events SET status = ${status}, cancelled_at = CASE WHEN ${status} = 'cancelled' THEN now() END WHERE id = ${event.id}`);
   if (state === 'locked') {
     await h.db.orm.execute(
       sql`UPDATE events SET locked_at = now(), locked_by = ${randomUUID()}, lock_reason = 'Kiểm báo cáo' WHERE id = ${event.id}`,

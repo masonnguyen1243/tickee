@@ -1,7 +1,6 @@
 /*
  * Token của lời mời nhận quyền Owner (`/nhan-quyen-owner#token`, Story 10.5-a), giữ trong `sessionStorage` của tab khi
- * phải rời trang để đăng nhập/đồng ý rồi đọc lại khi quay về. Khóa riêng, không dùng chung với lời mời Sự kiện hay link
- * soát vé. Cách giữ: xem `lib/auth/hash-token.ts`.
+ * phải rời trang để đăng nhập/đồng ý rồi đọc lại khi quay về. Khóa riêng. Cách giữ: xem `lib/auth/hash-token.ts`.
  */
 
 import { hashTokenStore } from '@/lib/auth/hash-token';

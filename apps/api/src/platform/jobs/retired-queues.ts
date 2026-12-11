@@ -16,6 +16,11 @@ export const RETIRED_QUEUES: readonly string[] = [
   // Email lời mời vào BTC của mô hình vai cũ (Story 2.4), gỡ ở Story 10.1.
   'organizer.send-admin-invitation',
   'organizer.send-admin-invitation.dead-letter',
+  // Email lời mời vào Sự kiện (Story 10.2), gỡ ở Story 11.5.
+  'event-access.send-invitation',
+  'event-access.send-invitation.dead-letter',
+  // Job một lần thu hồi kết nối Google Sheets do người không phải Owner cấp (Story 11.1), gỡ ở Story 11.5.
+  'integration.revoke-non-owner-sheet-grants',
 ];
 
 /**

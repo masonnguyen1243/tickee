@@ -43,7 +43,7 @@ pnpm db:seed
   động: turbo dừng và in lỗi kết nối.
 - api: `tsc --watch` cùng `node --watch` với `APP_ROLE=api`, đọc `.env` ở gốc repo. Log in qua `pino-pretty` (cấu hình ở `apps/api/.pino-prettyrc`), chỉ ở chế độ dev; production vẫn log JSON.
 - worker: `node --watch` với `APP_ROLE=worker` trên cùng `dist/` (tự chạy lại khi api build lại), đọc `.env` ở gốc repo
-  (cần `REVALIDATE_SECRET`, có sẵn trong `.env.example`). Gửi email từ job (lời mời vào Sự kiện…) và revalidate trang Sự kiện
+  (cần `REVALIDATE_SECRET`, có sẵn trong `.env.example`). Gửi email từ job (email Vé, lời mời nhận quyền Owner…) và revalidate trang Sự kiện
   công khai.
 - Tingee fake (`dev:tingee`): Tingee giả ở cổng 4010 (`.env.example` đã trỏ `TINGEE_BASE_URL` vào đây), có hai merchant
   demo (`apps/api/test/tingee-fake/demo-merchants.ts`) và trang thanh toán giả gửi IPN tới api (xem "Thanh toán Đơn có
@@ -353,7 +353,6 @@ docker compose exec postgres psql -U postgres -d tickee -c "DELETE FROM sign_in_
 | Tạo Đơn: 10 lần mỗi tài khoản và 600 lần mỗi IP trong 10 phút (`ORDER_RATE_LIMITED`) | `order_create_attempts` | `DELETE FROM order_create_attempts` |
 | Tra check-in: 60 lần mỗi tài khoản và 600 lần mỗi IP trong 10 phút | `checkin_lookup_attempts` | `DELETE FROM checkin_lookup_attempts` |
 | Presign ảnh Sự kiện: 50 lần mỗi BTC và 100 lần mỗi tài khoản trong 24 giờ (`EVENT_IMAGE_RATE_LIMITED`) | `event_image_presigns` | `DELETE FROM event_image_presigns` |
-| Lời mời vào Sự kiện: 20 lời mời mỗi Sự kiện trong 24 giờ, kể cả lời mời đã thu hồi; "Gửi lại" email không tính (`EVENT_INVITATION_LIMIT_REACHED`) | `event_invitations` | `UPDATE event_invitations SET created_at = created_at - interval '1 day'` (giữ lời mời, chỉ đẩy giờ tạo ra khỏi cửa sổ) |
 | Lời mời chuyển quyền Owner: 5 lời mời mỗi BTC trong 24 giờ, kể cả lời mời đã hủy; "Gửi lại" email không tính (`OWNERSHIP_TRANSFER_LIMIT_REACHED`) | `ownership_transfers` | `UPDATE ownership_transfers SET created_at = created_at - interval '1 day'` |
 | Mỗi Người mua chỉ có một Đơn chờ thanh toán cho mỗi Sự kiện (`PENDING_ORDER_EXISTS`) | `orders` | Không có bộ đếm: bấm "Hết hạn" hoặc "Hủy" trên trang thanh toán giả của Tingee fake, hoặc chờ Đơn hết hạn |
 
@@ -469,6 +468,25 @@ Không có worker hoặc web thiếu biến (route trả 503) thì job retry 3 l
    local đều nằm ở đây). Tài khoản không có email, hoặc người dùng không tự lấy lại được mật khẩu: đặt mật khẩu tạm bằng CLI
    `pnpm --filter @tickee/api account:reset-password <số điện thoại> --by <email người chạy>` (in mật khẩu tạm, hủy mọi phiên).
 4. Tài khoản mới phải qua màn đồng ý NĐ 13 (`/dong-y`) khi đăng nhập lần đầu mà chưa đồng ý; đăng ký qua form đã đồng ý sẵn.
+
+CLI `account:reset-password` tìm theo số điện thoại, nên không dùng cho Tài khoản Thành viên (không có số điện thoại hay
+email): Owner đặt lại mật khẩu cho họ trên web, xem mục dưới.
+
+### Tài khoản Thành viên (CTV, người soát vé)
+
+Không còn lời mời qua email hay link mời (Story 11.5): mọi người không phải Owner có quyền ở Sự kiện là một Tài khoản
+Thành viên do Owner cấp.
+
+1. Owner mở trang "Thành viên" của BTC (`/btc/{orgId}/thanh-vien`) → "Tạo tài khoản": phần tên, tên hiển thị, mật khẩu
+   (hoặc "Tạo mật khẩu"); không tick xác nhận, không hỏi lại mật khẩu Owner (11/12/2026: Mason bỏ cả hai). Tên đăng nhập là
+   `<tiền tố của BTC>.<phần tên>`; mật khẩu chỉ hiện một lần, Owner gửi riêng cho từng người.
+2. Gán vào Sự kiện: tab "Thành viên" của Sự kiện (chọn bộ quyền), hoặc tab "Check-in" › "Gán soát vé" (bộ Soát vé).
+3. Người đó đăng nhập ở `/dang-nhap` bằng tên đăng nhập và mật khẩu; chỉ được giao một Sự kiện với quyền Soát vé thì vào
+   thẳng Màn quét, nhiều Sự kiện thì thấy "Sự kiện được giao".
+4. Gỡ tạm khóa đăng nhập (nhập sai mật khẩu quá giới hạn, `SIGN_IN_LOCKED`): Owner chọn "Gỡ tạm khóa" ở menu của tài
+   khoản trên trang "Thành viên". Ở local cũng có thể xóa `sign_in_attempts` (bảng "Giới hạn" ở trên).
+5. Quên mật khẩu: Tài khoản Thành viên không có đường tự đặt lại (`/quen-mat-khau` chỉ cho tài khoản có email). Chỉ Owner
+   đặt lại bằng "Đặt lại mật khẩu" ở menu của tài khoản; mọi phiên của tài khoản đó bị hủy.
 
 Muốn thử lại ngay khi chạm giới hạn ở local: xóa dòng trong bảng đếm, xem bảng "Giới hạn" ở trên.
 
@@ -649,6 +667,26 @@ mẫu trong `.env.example` thì sửa cả file này: `apps/api/test/config.test
 Mỗi môi trường sinh secret và khóa riêng bằng `openssl rand -base64 32` (khóa viết dạng `v1:<kết quả>`; sinh
 `TINGEE_CREDENTIAL_KEYS`, `TICKET_QR_KEYS` và `GOOGLE_SHEETS_TOKEN_KEYS` riêng).
 
+### Điều kiện triển khai Epic 11
+
+- **api lên trước web.** Web mới dựa vào `Me.kind` (`owner_account` | `buyer_record` | `member_account`) của api mới.
+  Trong khoảng giữa hai lần deploy, web cũ trên api mới: danh sách thành viên và CTV không còn `invitedVia`, `left`, và
+  các route lời mời trả 404, nên tab "Thành viên"/"Check-in" của web cũ có thể báo lỗi tới khi web mới lên.
+- **Dừng mọi bản api và worker cũ trước khi chạy migration `0063`** (`0063_invitation_model_v2.sql`): migration xóa
+  `event_invitations`, `checker_invites`, cột `event_members.invited_via`/`invited_by` và trigger tương thích
+  `events_cancelled_at_fill`; bản api hay worker cũ còn ghi các bảng/cột này, hoặc chuyển Sự kiện sang `cancelled` mà không đặt
+  `cancelled_at`, sẽ lỗi. Không triển khai cuốn chiếu qua `0063`.
+- `0063` xóa mọi dòng `event_members` của người không phải Tài khoản Thành viên (người nhận lời mời cũ mất quyền ở Sự
+  kiện) và sửa dòng người mua bị gắn sai `owner_account` khi triển khai cuốn chiếu `0060`. Staging không có dữ liệu cần
+  giữ (M11, 10/12/2026).
+- **`0063` không có rollback:** bảng, cột và dòng bị xóa không lấy lại được. Môi trường có dữ liệu cần giữ thì sao lưu
+  DB trước khi chạy.
+- `0063` thu hồi (`auth_revoked`, `grantor_removed`) mọi kết nối Google Sheets do người không phải Owner hiện tại của BTC
+  cấp (AD-23), thay job một lần `integration.revoke-non-owner-sheet-grants` đã gỡ. SQL không xóa trắng được refresh token
+  (CHECK đòi bản đã niêm phong `v<k>:…`): token cũ còn trong DB nhưng không dùng nữa; không gửi email mất quyền.
+- Queue `event-access.send-invitation` và `integration.revoke-non-owner-sheet-grants` đã vào `retired-queues`: worker mới
+  xóa queue cùng job còn tồn khi khởi động.
+
 ### Web chạy thật
 
 `next build` và `next start` luôn đặt `NODE_ENV=production`, kể cả trong e2e, nên web không dựa vào biến này. Web nhận
@@ -817,10 +855,10 @@ Biến môi trường được kiểm bằng Zod theo vai khi khởi động; th
 | `ADMIN_ALLOWED_CIDRS`    | api         | bắt buộc khi `NODE_ENV=production` (cả staging; thiếu hoặc sai thì api không khởi động); dải IP được gọi `/v1/admin/*`: CIDR IPv4/IPv6 cách nhau bằng dấu phẩy (`203.0.113.0/24,2001:db8::/32`; IP trần = `/32`/`/128`; không nhận `/0` hay dải IPv6 chồng lên `::ffff:0:0/96`). Có biến thì api log `info` số dải lúc khởi động; development/test để trống = không giới hạn, api log `warn`. Không bao giờ thêm dải nội bộ của LB/VPC (xem "Quản trị Tingee") |
 | `BETTER_AUTH_SECRET`     | api         | ≥ 32 ký tự; ký session/cookie và khóa gốc HMAC các bộ đếm đăng nhập, đăng ký, mã đặt lại mật khẩu |
 | `API_PUBLIC_URL`         | api         | origin công khai của api; Better Auth ở `/v1/auth`, URL IPN của BTC ở `/v1/payments/tingee/ipn/{ipnKey}`. Tingee fake (local) cũng đọc để biết URL IPN của BTC demo |
-| `WEB_ORIGIN`             | api, worker, web | api: origin duy nhất được CORS kèm cookie; worker: gốc link trong email (lời mời vào Sự kiện `<WEB_ORIGIN>/loi-moi-su-kien#…`) và nơi gọi `<WEB_ORIGIN>/api/revalidate`; web: server-only, `metadataBase` cho `og:image` của `/e/{slug}`, bắt buộc và phải `https` khi web chạy thật (xem "Web chạy thật") |
+| `WEB_ORIGIN`             | api, worker, web | api: origin duy nhất được CORS kèm cookie; worker: gốc link trong email (lời mời nhận quyền Owner `<WEB_ORIGIN>/nhan-quyen-owner#…`) và nơi gọi `<WEB_ORIGIN>/api/revalidate`; web: server-only, `metadataBase` cho `og:image` của `/e/{slug}`, bắt buộc và phải `https` khi web chạy thật (xem "Web chạy thật") |
 | `REVALIDATE_SECRET`      | worker, web | worker: bắt buộc, ≥ 32 ký tự; gửi `Authorization: Bearer …` tới `<WEB_ORIGIN>/api/revalidate`. web: server-only, cùng giá trị; thiếu thì route trả 503 (trang chỉ tự làm mới sau 30 giây). Web chạy thật thì bắt buộc, ≥ 32 ký tự, khác giá trị mẫu: sai thì server không khởi động và route trả 503. Sinh bằng `openssl rand -base64 32` |
 | `AUTH_COOKIE_DOMAIN`     | api         | tùy chọn; tên miền cha cho cookie session (vd. `tickee.vn`). Đặt thì phải là miền cha của host `API_PUBLIC_URL` và `WEB_ORIGIN` (mọi môi trường); bắt buộc ở production khi hai host khác nhau |
-| `SMTP_URL`, `EMAIL_FROM` | api, worker | api gửi email mã đặt lại mật khẩu; worker gửi email từ job (lời mời vào Sự kiện, lời mời nhận quyền Owner…); local là Mailpit `smtp://localhost:1025` |
+| `SMTP_URL`, `EMAIL_FROM` | api, worker | api gửi email mã đặt lại mật khẩu; worker gửi email từ job (email Vé, lời mời nhận quyền Owner…); local là Mailpit `smtp://localhost:1025` |
 | `GOOGLE_SHEETS_CLIENT_ID`, `GOOGLE_SHEETS_CLIENT_SECRET` | api, worker | bắt buộc (Story 6.4); OAuth client Google của Google Sheets (scope `drive.file`), redirect URI `<API_PUBLIC_URL>/v1/integrations/google-sheets/callback`. Secret: không log, không commit (xem "Google Sheets") |
 | `GOOGLE_SHEETS_TOKEN_KEYS` | api, worker | bắt buộc (Story 6.4); khóa AES-256-GCM mã hóa refresh token Google (và `code_verifier` PKCE đang chờ), cùng dạng `TINGEE_CREDENTIAL_KEYS` nhưng là khóa khác (dùng chung với `TINGEE_CREDENTIAL_KEYS` hay `TICKET_QR_KEYS` thì api/worker dừng, ở mọi môi trường). **Không bao giờ đổi giá trị của phiên bản đã dùng**: muốn đổi thì thêm `v<k+1>`. Sinh khóa: `openssl rand -base64 32` |
 | `GOOGLE_OAUTH_AUTHORIZE_URL`, `GOOGLE_OAUTH_TOKEN_URL`, `GOOGLE_SHEETS_API_URL` | api, worker | mặc định endpoint thật của Google (`https://accounts.google.com/o/oauth2/v2/auth`, `https://oauth2.googleapis.com/token`, `https://sheets.googleapis.com`); chỉ đặt khi trỏ vào Google fake (test, stack e2e). `NODE_ENV=production` bắt `https` |

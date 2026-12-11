@@ -19,6 +19,8 @@ export const OrgPermission = {
   ORG_READ: 'org.read',
   EVENTS_CREATE: 'events.create',
   MEMBERS_MANAGE: 'members.manage',
+  /** Kết nối, kết nối lại, ngắt Google Sheets của một Sự kiện (Story 11.1, thay `event.edit`; FR-32, AD-23). */
+  SHEETS_MANAGE: 'sheets.manage',
   PAYOUT_ACCOUNT_MANAGE: 'payout_account.manage',
   TOKEN_VIEW: 'token.view',
   TOKEN_PURCHASE: 'token.purchase',
@@ -34,7 +36,7 @@ export type OrgPermission = (typeof OrgPermission)[keyof typeof OrgPermission];
  * `checkin.scan` và `checkin.lookup` luôn được cấp cùng nhau.
  */
 export const EventPermission = {
-  /** Sửa thông tin, Hạng vé, form mua, giới hạn Vé/Đơn, Google Sheets. */
+  /** Sửa thông tin, Hạng vé, form mua, giới hạn Vé/Đơn (Google Sheets là `sheets.manage`, chỉ Owner). */
   EVENT_EDIT: 'event.edit',
   /** Mở bán, Ẩn, Hiện lại, Kết thúc, Hủy. */
   EVENT_LIFECYCLE: 'event.lifecycle',

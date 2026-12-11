@@ -6,7 +6,6 @@ import {
   ErrorCode,
   organizationDashboardPath,
   Permission,
-  type MembershipList,
 } from "@tickee/contracts";
 import { ShieldX } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
@@ -16,14 +15,15 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api/errors";
 import { hasErrorCode } from "@/lib/auth/api";
-import { LOGIN_PATH, ORGANIZATIONS_PATH, withReturnTo } from "@/lib/auth/return-to";
+import { ORGANIZATIONS_PATH } from "@/lib/auth/return-to";
+import { loginPathAfter401 } from "@/lib/auth/session-ended";
 import {
   fetchMemberships,
   fetchOrganization,
   MEMBERSHIPS_QUERY_KEY,
   organizationQueryKey,
 } from "@/lib/organizer/api";
-import { unmarkEventLeft, wasEventLeft } from "@/lib/organizer/left-events";
+import { membershipExpired } from "@/lib/organizer/event-access-window";
 import { activeSection, canAccess } from "@/lib/organizer/nav";
 import {
   accessSignature,
@@ -203,6 +203,8 @@ type RevokedAccess = {
   orgId: string;
   access: OrganizationAccess;
   eventName: string | null;
+  /** Mất quyền vì hết ân hạn (Story 11.4), không phải bị thu hồi: `Dialog` đổi câu. */
+  expired: boolean;
 };
 
 /**
@@ -215,9 +217,11 @@ type RevokedAccess = {
  *   "Quyền của bạn ở Sự kiện này vừa thay đổi." (bị thu hồi ở Sự kiện khác cùng BTC, hay thu hồi rồi khôi phục, không
  *   khóa trang đang dùng);
  * - không tải lại được sau lỗi thu hồi → `Dialog` với câu chung (không nêu tên Sự kiện).
+ * Story 11.4: `403 EVENT_ACCESS_EXPIRED` cũng là lời nhắc tải lại. Sự kiện mất khỏi memberships vì hết hạn (mọi quyền
+ * của membership trước đó đã tới mốc hết của nó, `membershipExpired`; người chỉ Soát vé: ở mốc kết thúc) → `Dialog`
+ * "Quyền của bạn ở Sự kiện {tên} đã hết hạn."; còn quyền khác → chỉ tải lại điều hướng như khi quyền bị sửa.
  * Lỗi tới trong lúc đang tải lại không bị bỏ: tải lại thêm một lần sau khi lần đang chạy xong. Không làm gì khi `access`
- * không phải của thành viên (Owner có luồng riêng). Sự kiện mất đi vì chính người xem vừa "Rời Sự kiện" (Story 10.5-b,
- * `wasEventLeft`) không bật `Dialog`: lệnh rời tự báo toast và về trang đích.
+ * không phải của thành viên (Owner có luồng riêng).
  */
 function useEventAccessChanges(
   orgId: string,
@@ -238,6 +242,8 @@ function useEventAccessChanges(
     let reloading = false;
     /** Lỗi tới trong lúc đang tải lại: tải lại thêm một lần; `true` khi có lỗi loại thu hồi. */
     let pending: boolean | null = null;
+    /** Đã nhận `403 EVENT_ACCESS_EXPIRED` từ lần tải lại trước (Story 11.4): Sự kiện mất đi là do hết hạn. */
+    let expiredSeen = false;
 
     /** Tải lại memberships rồi kết luận; trả `true` khi đã mở `Dialog` (không cần tải lại nữa). */
     const reload = async (wasRevoked: boolean): Promise<boolean> => {
@@ -254,24 +260,28 @@ function useEventAccessChanges(
       } catch {
         // Không tải lại được: giữ quyền đang có; lỗi loại thu hồi thì vẫn báo, không đoán tên Sự kiện.
         if (!wasRevoked || !active) return false;
-        setRevoked({ orgId, access: before, eventName: null });
+        setRevoked({ orgId, access: before, eventName: null, expired: false });
         return true;
       }
       if (!active) return true;
       const onPage = eventIdOfPath(orgId, pathnameRef.current);
       const open = onPage ? assignedEventOf(before, onPage) : undefined;
       if (after === null) {
-        // Mọi Sự kiện vừa mất đều do tự rời: không phải bị thu hồi.
-        if (before.events.length > 0 && before.events.every((event) => wasEventLeft(event.eventId))) return true;
         const only = before.events.length === 1 ? before.events[0] : undefined;
-        setRevoked({ orgId, access: before, eventName: (open ?? only)?.eventName ?? null });
+        const lost = open ?? only;
+        setRevoked({
+          orgId,
+          access: before,
+          eventName: lost?.eventName ?? null,
+          expired: expiredSeen || membershipExpired(lost),
+        });
         return true;
       }
       if (open && !assignedEventOf(after, open.eventId)) {
-        if (wasEventLeft(open.eventId)) return true;
-        setRevoked({ orgId, access: before, eventName: open.eventName });
+        setRevoked({ orgId, access: before, eventName: open.eventName, expired: expiredSeen || membershipExpired(open) });
         return true;
       }
+      expiredSeen = false;
       if (accessSignature(after) !== accessSignature(before)) {
         toast.info(PERMISSIONS_CHANGED, { id: PERMISSIONS_CHANGED_TOAST_ID });
       }
@@ -288,10 +298,16 @@ function useEventAccessChanges(
       reloading = false;
     };
     const handle = (error: unknown) => {
+      if (hasErrorCode(error, ErrorCode.EVENT_ACCESS_EXPIRED)) expiredSeen = true;
       const wasRevoked =
         hasErrorCode(error, ErrorCode.EVENT_ACCESS_REVOKED) ||
         hasErrorCode(error, ErrorCode.NOT_A_MEMBER);
-      if (!wasRevoked && !hasErrorCode(error, ErrorCode.FORBIDDEN_ROLE)) return;
+      if (
+        !wasRevoked &&
+        !hasErrorCode(error, ErrorCode.FORBIDDEN_ROLE) &&
+        !hasErrorCode(error, ErrorCode.EVENT_ACCESS_EXPIRED)
+      )
+        return;
       if (reloading) {
         pending = (pending ?? false) || wasRevoked;
         return;
@@ -314,50 +330,6 @@ function useEventAccessChanges(
   }, [member, orgId, queryClient]);
 
   return revoked?.orgId === orgId ? revoked : null;
-}
-
-/**
- * Người xem vừa tự "Rời Sự kiện" (Story 10.5-b) và khung này sắp bị thay bằng trang đích `/btc`: Sự kiện đang mở trên
- * trang, hoặc mọi Sự kiện họ từng được giao ở BTC này trong lần mount này, vừa được đánh dấu tự rời (`wasEventLeft`) và
- * không còn trong memberships. Khi đó khung chỉ hiện trạng thái đang tải: không gọi `GET /v1/orgs/:orgId` (api sẽ trả
- * `403`), không nháy "Không tìm thấy Sự kiện" trước khi chuyển trang. Chỉ xét Sự kiện đã thấy được giao trong lần mount
- * này, nên mở lại URL của Sự kiện đã rời về sau vẫn ra màn không có quyền như thường. Memberships lại có một Sự kiện đã
- * đánh dấu (Owner vừa "Khôi phục") thì gỡ dấu. Khung còn ở trạng thái này quá `DEPARTING_FALLBACK_MS` thì tải thẳng `/btc`.
- */
-const DEPARTING_FALLBACK_MS = 5_000;
-
-function useDepartingAfterLeave(
-  orgId: string,
-  memberships: MembershipList | undefined,
-  memberAccess: OrganizationAccess | null,
-  pathname: string,
-): boolean {
-  const [seen, setSeen] = useState<{ orgId: string; eventIds: readonly string[] }>({ orgId, eventIds: [] });
-  const assigned = memberAccess?.events.map((event) => event.eventId.toLowerCase()) ?? [];
-  const known = seen.orgId === orgId ? seen.eventIds : [];
-  const merged = [...new Set([...known, ...assigned])];
-  // Chỉnh state lúc render (không cần effect): danh sách chỉ lớn dần trong một BTC.
-  if (seen.orgId !== orgId || merged.length !== known.length) setSeen({ orgId, eventIds: merged });
-
-  useEffect(() => {
-    for (const event of memberships?.events ?? []) unmarkEventLeft(event.eventId);
-  }, [memberships]);
-
-  const stillAssigned = (eventId: string) => assigned.includes(eventId);
-  const leftNow = (eventId: string) => wasEventLeft(eventId) && !stillAssigned(eventId);
-  const open = eventIdOfPath(orgId, pathname)?.toLowerCase() ?? null;
-  const departing =
-    (open !== null && merged.includes(open) && leftNow(open)) ||
-    (memberAccess === null && merged.length > 0 && merged.every(leftNow));
-
-  // Lệnh rời tự chuyển về `/btc`. Nếu sau vài giây khung vẫn còn (chuyển trang không tới nơi), tải thẳng trang đích thay
-  // vì để người dùng kẹt ở trạng thái đang tải.
-  useEffect(() => {
-    if (!departing) return;
-    const timer = window.setTimeout(() => window.location.assign(ORGANIZATIONS_PATH), DEPARTING_FALLBACK_MS);
-    return () => window.clearTimeout(timer);
-  }, [departing]);
-  return departing;
 }
 
 /**
@@ -393,8 +365,7 @@ function useReviewBadgeCount(
  * 401 → đăng nhập kèm `returnTo` là trang hiện tại; `NOT_A_MEMBER` khi mở BTC → `empty-state` (trang của một Sự kiện:
  * "Không tìm thấy Sự kiện", như Sự kiện không tồn tại), không render điều hướng. Owner: mất BTC sau khi BTC đã tải
  * (BTC vừa có Owner mới, `useRemovedMidSession`) → `Dialog` không đóng được, "Đồng ý" chuyển sang BTC đầu tiên còn lại, không còn BTC nào thì sang
- * `/btc`. Thành viên: mất một quyền hoặc bị thu hồi giữa phiên → `useEventAccessChanges`; tự "Rời Sự kiện" ở menu tài
- * khoản (Story 10.5-b) → `useDepartingAfterLeave` giữ khung đang tải tới khi về trang đích, không `Dialog` thu hồi.
+ * `/btc`. Thành viên: mất một quyền hoặc bị thu hồi giữa phiên → `useEventAccessChanges`.
  */
 export function DashboardShell({
   orgId,
@@ -416,13 +387,12 @@ export function DashboardShell({
   );
   const memberAccess = listed?.viewer === "member" ? listed : null;
   const revokedAccess = useEventAccessChanges(orgId, memberAccess, pathname);
-  const departing = useDepartingAfterLeave(orgId, memberships.data, memberAccess, pathname);
   const org = useQuery({
     queryKey: organizationQueryKey(orgId),
     queryFn: ({ signal }) => fetchOrganization(orgId, signal),
     // Memberships đã có kết quả (kể cả lỗi) và tài khoản không ở chế độ thành viên của BTC này (vừa bị thu hồi cũng không
     // gọi: api chỉ còn trả 403).
-    enabled: !memberships.isPending && memberAccess === null && revokedAccess === null && !departing,
+    enabled: !memberships.isPending && memberAccess === null && revokedAccess === null,
   });
   const ownerAccess = useMemo<OrganizationAccess | null>(
     () =>
@@ -512,12 +482,7 @@ export function DashboardShell({
     queryClient.removeQueries({ queryKey: organizationQueryKey(orgId) });
     queryClient.removeQueries({ queryKey: MEMBERSHIPS_QUERY_KEY });
     // Giữ cả query và hash như `Providers`.
-    router.replace(
-      withReturnTo(
-        LOGIN_PATH,
-        `${pathname}${window.location.search}${window.location.hash}`,
-      ),
-    );
+    router.replace(loginPathAfter401(`${pathname}${window.location.search}${window.location.hash}`));
   }, [unauthenticated, pathname, router, queryClient, orgId]);
 
   // 401 chuyển sang đăng nhập ở effect trên; CONSENT_REQUIRED do `Providers` chuyển sang màn đồng ý.
@@ -531,8 +496,7 @@ export function DashboardShell({
     (memberships.isPending ||
       org.isPending ||
       (staleMemberships && memberships.isFetching));
-  // Vừa tự rời Sự kiện đang mở (hoặc Sự kiện cuối cùng ở BTC này): giữ khung đang tải tới khi sang trang đích `/btc`.
-  if (resolving || redirecting || departing) {
+  if (resolving || redirecting) {
     return (
       <div className="flex min-h-dvh">
         {/* Giữ chỗ sidebar để nội dung không nhảy khi điều hướng hiện ra. */}
@@ -646,6 +610,7 @@ export function DashboardShell({
         <EventAccessRevokedDialog
           open={revokedAccess !== null}
           eventName={revokedAccess?.eventName ?? null}
+          expired={revokedAccess?.expired ?? false}
           leaving={leaving}
           onConfirm={leaveRevokedEvent}
         />

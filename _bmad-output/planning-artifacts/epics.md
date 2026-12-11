@@ -23,6 +23,8 @@ Tài liệu này chia toàn bộ epic và story của Tickee MVP v1. Nguồn là
 
 ### Functional Requirements
 
+> **Sửa đổi 09/12/2026:** FR-1, FR-2, FR-4, FR-26 và FR-32 đã đổi trong PRD (Tài khoản Thành viên do BTC tạo, đăng nhập bằng mật khẩu, chỉ Owner kết nối Google Sheets). Danh sách dưới đây giữ bản cũ làm lịch sử; Epic 11 theo PRD hiện hành.
+
 **4.1 Tài khoản và phân quyền**
 
 - FR-1: Người dùng đăng ký/đăng nhập Tài khoản Tickee bằng Google hoặc OTP qua email (BTC đăng ký bằng email). OTP dùng một lần, hiệu lực 5 phút, tối đa 5 lần nhập sai. Không có đăng nhập bằng mật khẩu hay SĐT. Mọi tài khoản tự bật/tắt được 2FA (TOTP); thao tác nhạy cảm luôn xác nhận lại bằng TOTP hoặc OTP email. Cùng một email luôn ra cùng một Tài khoản Tickee.
@@ -350,10 +352,15 @@ Chốt nhà cung cấp hạ tầng, email và giám sát theo pháp chế (NĐ 5
 **FRs covered:** không có FR mới (NFR-3, NFR-4, NFR-5, NFR-10)
 
 ### Epic 10: Phân quyền theo Sự kiện
-Owner mời người vào từng Sự kiện với tập quyền tự chọn; người được mời chỉ thấy và thao tác đúng Sự kiện đó. Vai Admin toàn BTC bị bỏ; CTV thành Thành viên Sự kiện chỉ có quyền Soát vé. Làm sau Story 7.5, trước Story 7.6. *(Thêm 06/12/2026, thay một phần Story 2.4, 2.14, 5.1, 5.2, 5.6.)*
+Owner mời người vào từng Sự kiện với tập quyền tự chọn; người được mời chỉ thấy và thao tác đúng Sự kiện đó. Vai Admin toàn BTC bị bỏ; CTV thành Thành viên Sự kiện chỉ có quyền Soát vé. Làm sau Story 7.5, trước Story 7.6. *(Thêm 06/12/2026, thay một phần Story 2.4, 2.14, 5.1, 5.2, 5.6.)* (Đường vào bằng lời mời thay bởi Epic 11, 09/12/2026.)
 **FRs covered:** FR-2, FR-4, FR-26 (sửa đổi 06/12/2026); NFR-7
 **UX-DR chính:** UX-DR34, UX-DR39, UX-DR40 (sửa theo mô hình mới; EXPERIENCE.md cập nhật 06/12/2026: bảng IA theo quyền, `event-members`, các trạng thái lời mời và thiếu quyền)
 **UX-DR chính:** không có
+
+### Epic 11: Tài khoản Thành viên do BTC tạo *(bắt buộc trước khi lên production)*
+Owner tự tạo tài khoản cho người làm cùng, gán vào từng Sự kiện với tập quyền, khóa, xóa và đặt lại mật khẩu. Quyền tự hết khi Sự kiện kết thúc. Bỏ lời mời qua email và link soát vé chung. *(Thêm 09/12/2026, thay một phần Story 10.2, 10.3, 10.5.)*
+**FRs covered:** FR-1, FR-2, FR-4, FR-26, FR-32 (sửa đổi 09/12/2026); NFR-7
+**UX-DR chính:** UX-DR34, UX-DR39, UX-DR40 (sửa theo EXPERIENCE.md cập nhật 09/12/2026: hai loại tài khoản, `member-accounts`, `member-account-form`, trạng thái ân hạn)
 
 ## Epic 1: Nền móng & Tài khoản Tickee
 
@@ -2387,6 +2394,8 @@ So that người tôi nhờ lo một Sự kiện không đọc hay sửa đượ
 
 ### Story 10.2: Owner mời và quản lý Thành viên Sự kiện
 
+> **Thay bởi Epic 11 (09/12/2026):** lời mời qua email và link soát vé chung không còn; Thành viên Sự kiện là Tài khoản Thành viên do Owner tạo. AC dưới đây giữ làm lịch sử.
+
 As a Owner,
 I want mời một người vào đúng một Sự kiện bằng email và chọn họ được làm gì,
 So that tôi giao việc mà không giao cả BTC.
@@ -2435,6 +2444,8 @@ So that tôi giao việc mà không giao cả BTC.
 **And** mọi endpoint mới qua bộ test cách ly của Story 10.1 (AD-13)
 
 ### Story 10.3: Soát vé trên mô hình mới
+
+> **Thay bởi Epic 11 (09/12/2026):** lời mời qua email và link soát vé chung không còn; Thành viên Sự kiện là Tài khoản Thành viên do Owner tạo. AC dưới đây giữ làm lịch sử.
 
 As a Thành viên Sự kiện có quyền Quản lý CTV,
 I want tạo link soát vé và thu hồi người soát vé của Sự kiện tôi phụ trách,
@@ -2514,6 +2525,8 @@ So that tôi không lạc vào mục không phải của mình.
 
 ### Story 10.5: Chuyển quyền Owner, thông báo và dọn mô hình cũ
 
+> **Epic 11 (09/12/2026):** chuyển quyền Owner giữ nguyên. "Rời Sự kiện" và phần lời mời đang chờ bị Epic 11 bỏ (Story 11.5).
+
 As a Owner,
 I want chuyển quyền Owner được dù không còn Admin, và thông báo về một Sự kiện đến đúng người lo Sự kiện đó,
 So that BTC luôn có người chịu trách nhiệm và không ai nhận tin của Sự kiện không phải của mình.
@@ -2548,3 +2561,239 @@ So that BTC luôn có người chịu trách nhiệm và không ai nhận tin c�
 **And** không còn chuỗi `admin` chỉ vai BTC trong contracts, API và web (route và cờ của Quản trị Tingee không tính); có kiểm tự động trong CI
 
 **And** Story 2.14 cũ ("chuyển cho một Admin") bị thay hoàn toàn bởi story này
+
+## Epic 11: Tài khoản Thành viên do BTC tạo *(bắt buộc trước khi lên production)*
+
+Owner tự tạo tài khoản cho người làm cùng, gán từng tài khoản vào từng Sự kiện với một tập quyền, rồi khóa, xóa hoặc đặt lại mật khẩu khi cần. Quyền tự hết khi Sự kiện kết thúc. Lời mời qua email và link soát vé chung bị bỏ. *(Thêm 09/12/2026 theo `sprint-change-proposal-2026-12-09-tai-khoan-thanh-vien-do-btc-tao.md`. Thay một phần Story 10.2, 10.3, 10.5.)*
+
+**Nguồn:** PRD FR-1, FR-2, FR-4, FR-26, FR-32 (sửa đổi 09/12/2026); AD-13, AD-14, AD-17, AD-19, AD-23, AD-24, AD-26, AD-30, AD-31 (spine cập nhật 09/12/2026); EXPERIENCE.md cập nhật 09/12/2026. Khi AC dưới đây lệch spine, spine thắng.
+
+**Thứ tự:** 11.1 trước. Sau đó làm 11.2 rồi 11.3. 11.4 làm song song được với 11.2 và 11.3. 11.5 làm cuối. Đề xuất gốc có bốn story; PM tách story "Owner quản lý Tài khoản Thành viên" thành 11.2 (vòng đời tài khoản) và 11.3 (gán vào Sự kiện) cho vừa một lượt build.
+
+**Thuật ngữ:** "Khóa" là Owner vô hiệu hóa tài khoản (`disabled_at`). "Tạm khóa đăng nhập" là sau nhiều lần sai mật khẩu (`sign_in_locks`). "Bị khóa" chỉ dùng cho Sự kiện hoặc BTC do Quản trị Tingee khóa (`locked_at`). Ba từ này không dùng lẫn trong code, API hay copy.
+
+### Story 11.1: Nền Tài khoản Thành viên
+
+As a Owner,
+I want người làm cùng tôi đăng nhập bằng tài khoản do BTC cấp, và tài khoản đó chỉ chạm được những gì tôi giao,
+So that tôi kiểm soát được ai vào dashboard mà họ không cần tự tạo Tài khoản Tickee.
+
+**Acceptance Criteria:**
+
+**Given** migration phiên bản 1 (AD-30)
+**When** chạy trên DB đang có dữ liệu Epic 10
+**Then** có cột `users.kind` (`owner_account` | `member_account` | `buyer_record`, mặc định `owner_account`, backfill theo `members`), `username`, `display_name`, `disabled_at`, `deleted_at`, `creation_idempotency_key`, `consent_basis`; CHECK `(kind = 'member_account') = (organization_id IS NOT NULL)`; `users.username` unique, tính cả dòng đã xóa (AD-19)
+**And** có bảng `member_username_prefixes(organization_id PK, prefix unique)` của `identity`, không có FK sang `organizations` (dependency-cruiser vẫn thấy `identity` không phụ thuộc mô-đun nào)
+**And** có `events.cancelled_at` (CHECK: có khi và chỉ khi `status = 'cancelled'`), backfill từ audit hủy, không có thì lấy `updated_at`; `flows.cancelEvent` đặt `cancelled_at` cùng lúc chuyển `cancelled` (AD-14, AD-28)
+**And** có cột `event_members.assigned_by`
+**And** migration tương thích ngược: bản api cũ vẫn chạy trên schema mới (AD-36)
+
+**Given** `packages/contracts`
+**When** khai báo
+**Then** có regex `USERNAME` (`<tiền tố>.<tên>`, chỉ `[a-z0-9_-]`; tiền tố 3–16 ký tự, bắt đầu bằng chữ cái; tên 2–32 ký tự), `MEMBER_ACCOUNTS_PER_ORG` (200), `MEMBER_GRACE_DAYS` (30), quyền cấp BTC `sheets.manage`, danh sách mẫu route Tài khoản Thành viên được gọi, và các mã lỗi `EVENT_ACCESS_EXPIRED`, `EVENT_ACCESS_WINDOW_CLOSED`, `ACCOUNT_DISABLED`, `MEMBER_ACCOUNT_NOT_FOUND`, `USERNAME_TAKEN`, `USERNAME_PREFIX_TAKEN`, `USERNAME_PREFIX_LOCKED`, `MEMBER_ACCOUNT_LIMIT` (AD-26, AD-30)
+**And** `Me` (`GET /v1/identity/me`) có `kind`; với `member_account` có thêm `username`, `displayName`, `organizationId`
+
+**Given** `POST /v1/identity/sign-in { identifier, password }`
+**When** `parseSignInIdentifier` chạy
+**Then** trim và chuyển chữ thường, rồi phân loại theo thứ tự: có `@` → email; khớp `ContactPhone` → SĐT; khớp `USERNAME` → username; còn lại → lỗi chung (AD-19)
+**And** nhánh email từ chối miền email nội bộ trước khi tra user
+**And** `member_account` chỉ đăng nhập được qua nhánh username; tài khoản loại khác qua nhánh username, hay `member_account` qua nhánh khác, nhận lỗi chung
+**And** tài khoản đã khóa hoặc đã xóa bị chặn trước khi so mật khẩu; mọi thất bại đếm như nhau và trả cùng một lỗi chung
+**And** bộ đếm dùng khóa `username:<tên>` và `user:<id>` (5 lượt mỗi khóa, cửa sổ 15 phút); ngưỡng theo IP của nhánh username là 100, nhánh email/SĐT giữ 30; tạm khóa đăng nhập không đụng session đang mở
+
+**Given** guard toàn cục
+**When** một request tới
+**Then** thứ tự là `SessionGuard` → `MemberAccountGuard` → `ConsentGuard` → `PlatformAdminGuard` → `PermissionGuard` (AD-26)
+**And** `MemberAccountGuard` (`identity`) chỉ đọc `users` và mẫu route: session của tài khoản có `disabled_at` → `403 ACCOUNT_DISABLED` và session đó bị xóa; `member_account` gọi mẫu route ngoài danh sách cho phép, hoặc `:orgId` khác `users.organization_id` → `403 FORBIDDEN_ROLE`
+**And** `ConsentGuard` cho `member_account` có `consent_basis = 'owner_attested'` qua
+**And** `member_account` mở link chuyển quyền Owner hay gọi `acceptOwnershipTransfer` thì luôn bị từ chối, nhờ kiểm loại tài khoản ở flow, không chỉ dựa vào email (AD-26)
+
+**Given** `event-access`
+**When** cần biết một người còn quyền gì ở một Sự kiện
+**Then** chỉ dùng **một** hàm `effectivePermissions(row, event, account, now)`. Ở story này hàm gộp `status`, `disabled_at`, `deleted_at` (đọc qua read model của `identity`) và bỏ qua dòng `event_members` của người không phải `member_account`; 11.4 thêm `accessEndsAt` và ân hạn (AD-30)
+**And** guard, `GET /v1/me/memberships`, người nhận thông báo, bộ lọc SSE và danh sách thành viên đều gọi hàm này; không chỗ nào tự lọc theo `status`
+**And** `memberAccountScope(ctx)` đọc và ghi Tài khoản Thành viên với `organization_id = ctx.organizationId AND kind = 'member_account'`; id của BTC khác, của `owner_account` hay của tài khoản đã xóa → `404 MEMBER_ACCOUNT_NOT_FOUND` (AD-13)
+**And** `identity.lockMemberAccount(tx, userId, organizationId, mode)` khóa dòng `users` (`FOR SHARE` hoặc `FOR UPDATE`) và ném `MEMBER_ACCOUNT_NOT_FOUND` theo cùng luật
+
+**Given** realtime (AD-17)
+**When** một stream SSE được mở
+**Then** đăng ký ở hub mang `userId`, `sessionId`, `organizationId`, `validUntil` (mốc hết sớm nhất của các quyền mà bộ lọc cần, theo `effectivePermissions`); hub đóng stream ở `validUntil`
+**And** có topic nội bộ `access_changed {userId, organizationId, eventId?}`, không đẩy ra client; hub nhận thì đóng mọi stream của `userId` đó (khớp `eventId` nếu có); story này phát nó trong `acceptOwnershipTransfer`, 11.2 và 11.3 phát ở các lệnh của mình
+**And** mọi stream có trần đời 15 phút cộng ngẫu nhiên tối đa 60 giây; client mở lại qua guard như khi mất kết nối
+
+**Given** Google Sheets (FR-32, AD-23)
+**When** gọi route kết nối, kết nối lại hay ngắt Sheets của một Sự kiện
+**Then** route cần `sheets.manage` (chỉ Owner) thay cho `event.edit`; nhóm Google Sheets ở tab Cài đặt chỉ Owner thấy; email và banner mất quyền Sheets chỉ gửi Owner
+**And** một job chạy một lần chuyển `auth_revoked` (`grantor_removed`) mọi kết nối do người không phải Owner cấp, không xóa thẳng; refresh token bị xóa trắng trong cùng UPDATE
+
+**Given** web, màn đăng nhập
+**When** mở
+**Then** có một ô "SĐT, email hoặc tên đăng nhập" (`type="text"`, `autocomplete="username"`, `autocapitalize="none"`, `autocorrect="off"`, `spellcheck="false"`) và ô mật khẩu (`autocomplete="current-password"`); sai thì hiện một lỗi chung
+**And** khi tạm khóa đăng nhập: "Bạn đã đăng nhập sai quá nhiều lần. Thử lại sau {n} phút." Nếu ô định danh có dạng tên đăng nhập, thêm "Tài khoản do BTC cấp: BTC có thể gỡ tạm khóa cho bạn.", trừ khi là khóa theo IP `[ASSUMPTION: API báo được đây là khóa theo IP hay theo tài khoản; không báo được thì bỏ câu thứ hai]`
+**And** màn "Quên mật khẩu" nhận SĐT hoặc email; gõ dạng tên đăng nhập → lỗi tại ô "Tài khoản do BTC cấp không tự đặt lại mật khẩu được. Liên hệ BTC."
+
+**Given** web, Tài khoản Thành viên vừa đăng nhập
+**When** `GET /v1/me/memberships` trả `events`
+**Then** không có Sự kiện nào → `empty-state` "Bạn chưa được giao Sự kiện nào. Liên hệ BTC đã cấp tài khoản cho bạn." + "Đăng xuất"; một Sự kiện → vào thẳng tab đầu tiên có quyền, chỉ có Soát vé thì vào thẳng Màn quét; nhiều Sự kiện → màn "Sự kiện được giao" theo EXPERIENCE.md (đang diễn ra, rồi sắp diễn ra, rồi đã kết thúc) (UX-DR34)
+**And** không có BTC switcher; đầu sidebar là tên BTC (không chevron) cùng bộ chọn "Sự kiện được giao"; `bottom-tab-bar` chỉ có các mục có quyền, chỉ một mục thì ẩn thanh
+**And** menu tài khoản gồm tên hiển thị, tên đăng nhập, nút chuyển giao diện và "Đăng xuất"; không có đổi mật khẩu, xóa tài khoản hay "Rời Sự kiện"; Màn quét có header với tên Sự kiện và menu này
+**And** gặp `ACCOUNT_DISABLED` thì về màn đăng nhập với "Tài khoản đã bị khóa. Liên hệ BTC."
+**And** Tài khoản Thành viên đang đăng nhập mở Landing thì CTA đổi thành "Vào trang làm việc" và không có form đăng ký
+**And** copy cho Tài khoản Thành viên gọi người cấp quyền là "BTC", không là "Owner"
+
+**And** bộ test cách ly thêm lượt: Tài khoản Thành viên gọi mọi route có decorator quyền nằm ngoài danh sách cho phép (phải `403`), và gọi route của BTC khác (phải `403`) (AD-13, NFR-7)
+**And** test dựng Tài khoản Thành viên bằng fixture của `identity` (route tạo có ở 11.2); Story 10.x chạy như cũ cho Owner
+
+### Story 11.2: Owner quản lý Tài khoản Thành viên
+
+As a Owner,
+I want tạo, khóa, mở khóa, đặt lại mật khẩu và xóa tài khoản cho người làm cùng,
+So that tôi cấp và lấy lại quyền vào Tickee mà không phải chờ ai nhận email.
+
+**Acceptance Criteria:**
+
+**Given** tôi là Owner ở trang "Thành viên" cấp BTC
+**When** trang mở
+**Then** `flows.listMemberAccounts` (`members.manage`) trả mọi Tài khoản Thành viên chưa xóa của BTC: tên hiển thị, tên đăng nhập, trạng thái (đang dùng, "Đã khóa", "Tạm khóa đăng nhập"), các Sự kiện đang gán (chỉ dòng còn quyền theo `effectivePermissions`), lần đăng nhập gần nhất
+**And** đầu bảng có "Tạo tài khoản", dòng "Tiền tố tên đăng nhập: {tiền tố} (không đổi được)" khi đã có tiền tố, ô tìm theo tên hiển thị hoặc tên đăng nhập, bộ lọc trạng thái, bộ đếm "Đã dùng {n} trên 200 tài khoản" (từ 180 chuyển màu warning, kèm chữ)
+**And** chưa có tài khoản nào → `empty-state` kèm "Tạo tài khoản"
+
+**Given** tôi bấm "Tạo tài khoản"
+**When** gửi `POST /v1/orgs/:orgId/member-accounts { name, prefix?, displayName, password, ownerAttested: true }` kèm `Idempotency-Key`
+**Then** `flows.createMemberAccount`, dưới khóa dòng BTC, tạo `users` `kind = member_account` với `organization_id`, `consent_basis = 'owner_attested'`, mật khẩu theo schema `Password`; audit `member_account.created` (không ghi tên đăng nhập hay tên hiển thị) (AD-30)
+**And** BTC chưa có tiền tố: `prefix` bắt buộc và được ghi vào `member_username_prefixes` trong cùng transaction; đã có mà gửi khác → `409 USERNAME_PREFIX_LOCKED`; tiền tố thuộc BTC khác, kể cả khi vỡ unique lúc commit → `409 USERNAME_PREFIX_TAKEN`; tên đã có, kể cả của tài khoản đã xóa → `409 USERNAME_TAKEN`
+**And** đã có 200 tài khoản chưa xóa → `409 MEMBER_ACCOUNT_LIMIT`; thiếu `ownerAttested` → `400`; tạo quá nhanh → `429`, ngưỡng theo Owner trong contracts, đếm trong Postgres (AD-31)
+**And** gửi lại cùng `Idempotency-Key` trả tài khoản đã tạo, không tạo tài khoản thứ hai và không trả mật khẩu
+**And** có test đồng thời bằng barrier: hai lệnh tạo cùng lúc ở tài khoản thứ 200 chỉ một lệnh thành công; hai BTC giành cùng một tiền tố chỉ một BTC thành công
+
+**Given** xác nhận lại theo nhóm (AD-26)
+**When** tôi tạo, đặt lại mật khẩu hoặc mở khóa một Tài khoản Thành viên mà chưa có grant
+**Then** API trả `REAUTH_REQUIRED`; tôi nhập mật khẩu; `identity` cấp grant nhóm tài khoản thành viên, phủ mọi thao tác của nhóm này trong 300 giây; sai 5 lần liên tiếp khóa 900 giây
+**And** khóa, xóa, gỡ tạm khóa đăng nhập không cần xác nhận lại
+**And** sau mỗi thao tác của nhóm, enqueue `organizer.notify-member-account-changed` bằng chính `tx`; Owner nhận một email tóm tắt cho mọi thao tác trong cửa sổ 5 phút (AD-12)
+
+**Given** form tạo tài khoản ở web
+**When** tôi điền
+**Then** form theo `member-account-form` của EXPERIENCE.md: chữ hướng dẫn luật tiền tố, tên và mật khẩu luôn hiện; từ lần tạo thứ hai tiền tố là phần cố định; chữ hoa và chữ có dấu được chuẩn hóa khi rời ô; có bản xem trước tên đăng nhập; "Tạo mật khẩu" sinh mật khẩu không có ký tự dễ nhầm; ô mật khẩu `autocomplete="new-password"`; checkbox bắt buộc "Tôi đã báo người dùng tài khoản rằng BTC lưu tên của họ."
+**And** xác nhận lại và kết quả là các bước trong cùng `Dialog`, không mở `Dialog` thứ hai
+**And** bước kết quả lấy mật khẩu từ form trên máy, không từ response, nên lần thử lại sau lỗi mạng vẫn hiện đúng; có nút sao chép tên đăng nhập, mật khẩu, và cả hai kèm URL đăng nhập; nhắc "Mật khẩu chỉ hiện một lần. Gửi riêng cho từng người, không gửi vào nhóm chung."
+**And** mỗi mã lỗi của lệnh tạo có trạng thái riêng theo EXPERIENCE.md; form giữ dữ liệu đã nhập
+
+**Given** một Tài khoản Thành viên của BTC
+**When** tôi "Khóa" và xác nhận ở `AlertDialog`
+**Then** `identity` đặt `disabled_at` dưới `FOR UPDATE` của dòng `users`; dòng `event_members` giữ nguyên; phát `access_changed` trong cùng `tx`; request kế tiếp của người đó nhận `403 ACCOUNT_DISABLED`; audit `member_account.disabled`
+**When** tôi "Mở khóa"
+**Then** xóa `disabled_at` và mọi session còn sót trong cùng transaction; quyền còn hạn dùng lại ngay; audit `member_account.enabled`
+**When** tôi "Đặt lại mật khẩu"
+**Then** ghi mật khẩu mới và xóa mọi session của tài khoản trong cùng transaction; phát `access_changed`; bước kết quả dùng cùng mẫu sao chép; audit `member_account.password_reset`; web của người đó về màn đăng nhập với "Phiên đăng nhập đã kết thúc. Đăng nhập lại hoặc liên hệ BTC."
+**When** tài khoản đang tạm khóa đăng nhập và tôi bấm "Gỡ tạm khóa"
+**Then** xóa mọi `sign_in_locks`/`sign_in_attempts` khóa `username:<tên>` và `user:<id>`, không đụng khóa theo IP; toast "Đã gỡ tạm khóa. {tên} đăng nhập lại được ngay."; audit `member_account.sign_in_unlocked`
+**When** tôi "Xóa" và xác nhận ở `AlertDialog` (nêu số Sự kiện đang gán, "Không hoàn tác được.")
+**Then** `flows.deleteMemberAccount` đặt `deleted_at`, xóa mọi session, thu hồi mọi dòng `event_members` của tài khoản qua `flows.revokeEventMember`, phát `access_changed`, trong một transaction; dòng `users` giữ lại để lịch sử check-in vẫn có tên; audit `member_account.deleted`
+
+**And** mọi lệnh ở trên tuân thứ tự khóa `organizations` → `member_username_prefixes` → `users` → `event_members` và kiểm lại Owner bằng `organizer.assertOwner(tx, …)` trong `tx` (AD-30)
+**And** người không phải Owner gọi bất kỳ route nào của story này → `403`; Tài khoản Thành viên không tới được route nào (AD-26)
+**And** bộ test cách ly thêm lượt: Owner BTC A gọi mọi route `member-accounts` với id tài khoản của BTC B hoặc của một `owner_account` (phải `404 MEMBER_ACCOUNT_NOT_FOUND`) (AD-13)
+**And** bộ test cách ly có lượt mở stream SSE của Tài khoản Thành viên rồi khóa, xóa, đặt lại mật khẩu: stream phải đóng (AD-17)
+
+### Story 11.3: Gán Tài khoản Thành viên vào Sự kiện
+
+As a Owner,
+I want gán một Tài khoản Thành viên vào từng Sự kiện với đúng tập quyền cần,
+So that mỗi người chỉ làm được việc của họ ở Sự kiện họ phụ trách.
+
+**Acceptance Criteria:**
+
+**Given** tôi là Owner ở tab "Thành viên" của một Sự kiện
+**When** tôi chọn một tài khoản trong `Combobox` (mọi Tài khoản Thành viên chưa xóa của BTC, tìm theo tên hiển thị hoặc tên đăng nhập), chọn bộ quyền "Quản lý Sự kiện", "Soát vé" hoặc "Tùy chọn" rồi bấm "Gán"
+**Then** `POST /v1/orgs/:orgId/events/:eventId/members { username, permissions }` (`members.manage`) tra tài khoản trong `memberAccountScope` và ghi dòng `event_members` `active` với `assigned_by`; audit `event_member.assigned` (FR-2, AD-30)
+**And** tài khoản có dòng `revoked` ở Sự kiện → khôi phục với tập quyền mới, audit `event_member.restored`; tài khoản đã `active` với cùng tập quyền → trả trạng thái hiện tại, không ghi gì; đã `active` với tập khác → `409` (web mở "Sửa quyền" của dòng đó) `[ASSUMPTION: mã lỗi cụ thể chốt lúc làm story]`
+**And** tập quyền rỗng, có quyền không thuộc nhóm cấp Sự kiện, hoặc chỉ một trong hai quyền `checkin.*` → `422`; tên đăng nhập lạ, khác BTC hay đã xóa → `404 MEMBER_ACCOUNT_NOT_FOUND`
+**And** tập quyền có quyền ngoài `scanner` → cần xác nhận lại theo nhóm như Story 11.2; tập đúng bằng `scanner` thì không cần
+**And** tài khoản đang bị khóa vẫn gán được; ô chọn hiện badge "Đã khóa" kèm "Mở khóa ở trang Thành viên để người này đăng nhập được."
+
+**Given** danh sách thành viên của tab
+**When** Owner mở
+**Then** mỗi dòng có tên hiển thị, tên đăng nhập, tập quyền, trạng thái (không badge, "Đã thu hồi", "Hết quyền", "Tài khoản đã khóa"); "Sửa quyền" dùng cùng nhóm radio + checkbox như form gán; "Thu hồi" mở `Dialog` theo copy ở EXPERIENCE.md; "Khôi phục" cho dòng đã thu hồi
+**And** `PATCH …/members/:memberId` thay tập quyền (cần xác nhận lại nếu tập mới có quyền ngoài `scanner`), có hiệu lực ở request kế tiếp; audit `event_member.permissions_changed`
+**And** thu hồi qua `flows.revokeEventMember` (audit `event_member.revoked`), khôi phục giữ tập quyền trước khi thu hồi; gửi lại khi đã ở trạng thái đích trả `204`, không ghi gì (AD-31)
+**And** không ai tự sửa quyền của chính mình
+
+**Given** tôi có `checkers.manage` ở Sự kiện nhưng không là Owner, ở tab Check-in
+**When** tôi gán người soát vé
+**Then** ô chọn chỉ có Tài khoản Thành viên chưa có dòng nào ở Sự kiện này, mỗi mục chỉ có tên hiển thị và tên đăng nhập; gán ghi đúng bộ `scanner` (FR-26, AD-26)
+**And** tôi thu hồi và khôi phục được dòng có tập quyền đúng bằng `scanner`; dòng có tập khác → `409`, và không hiện trong danh sách của tôi
+**And** chưa có tài khoản nào → "Nhờ BTC tạo tài khoản."; mọi tài khoản đã có trong Sự kiện → "Mọi tài khoản của BTC đã có trong Sự kiện này."
+**And** Owner ở tab Check-in thấy cùng ô chọn, kèm link "Tạo Tài khoản Thành viên" khi chưa có tài khoản nào
+
+**And** mọi lệnh gán, sửa quyền, thu hồi, khôi phục chạy trong `flows`: kiểm lại quyền người thực hiện (`organizer.assertOwner` hoặc `event-access.assertPermission`, `FOR SHARE`), khóa tài khoản đích bằng `identity.lockMemberAccount(…, FOR SHARE)`, rồi mới ghi; phát `access_changed` (khớp `eventId`) trong cùng `tx` (AD-30, AD-17)
+**And** có test đồng thời bằng barrier: xóa tài khoản và gán tài khoản đó chạy cùng lúc thì không còn dòng `event_members` `active` nào của tài khoản đã xóa
+**And** web của người bị thu hồi hoặc sửa quyền giữa phiên hiện trạng thái theo EXPERIENCE.md; không còn Sự kiện nào thì về `empty-state` "Bạn chưa được giao Sự kiện nào…"
+**And** bộ test cách ly thêm lượt: Owner BTC A gán `username` của BTC B → `404`; Thành viên của Sự kiện A gọi các route này với Sự kiện B → `403` (AD-13)
+
+### Story 11.4: Hết quyền theo Sự kiện
+
+As a Owner,
+I want quyền của người làm cùng tự hết khi Sự kiện xong,
+So that tôi không phải nhớ đi thu hồi từng người sau mỗi giải.
+
+**Acceptance Criteria:**
+
+**Given** `effectivePermissions` (AD-26, AD-30)
+**When** tính quyền của người không phải Owner
+**Then** `accessEndsAt` = min(`effective_end_at`, `cancelled_at`); `checkin.*` hết từ `accessEndsAt` (`403 EVENT_ENDED` hoặc `403 CHECKIN_EVENT_CANCELLED` như cũ); quyền cấp Sự kiện khác hết từ `accessEndsAt` + `MEMBER_GRACE_DAYS` → `403 EVENT_ACCESS_EXPIRED`
+**And** tập quyền hết được từng phần: context chỉ chứa quyền còn hạn; route cần quyền đã hết trả mã hết hạn của quyền đó
+**And** tính tại request (AD-14): sửa giờ kết thúc làm mốc dời theo; Owner bấm "Kết thúc" sớm thì mốc là lúc bấm
+
+**Given** Sự kiện đã quá `effective_end_at`
+**When** một Thành viên có `event.edit` sửa giờ bắt đầu hoặc kết thúc
+**Then** `403`; chỉ Owner sửa giờ được, để Thành viên trong ân hạn không tự kéo dài quyền
+**When** gán, khôi phục hay thêm một quyền đã hết hạn
+**Then** `409 EVENT_ACCESS_WINDOW_CLOSED` kèm `details.permission`
+
+**Given** `GET /v1/me/memberships`, người nhận thông báo, bộ lọc SSE, danh sách thành viên
+**When** quyền của một người hết
+**Then** Sự kiện không còn quyền nào biến khỏi `events` của người đó; thông báo về Sự kiện chỉ tới người còn quyền danh mục khai báo (`NOTIFICATION_CATALOG.<kind>.permission`); email chỉ gửi Owner, Tài khoản Thành viên chỉ nhận thông báo trên dashboard (FR-4)
+**And** stream SSE đóng ở `validUntil`; bộ test cách ly có lượt mở stream rồi cho quá hạn bằng đồng hồ giả: stream phải đóng (AD-17)
+
+**Given** web, Thành viên ở một Sự kiện đã kết thúc còn ân hạn
+**When** mở bất kỳ trang nào của Sự kiện
+**Then** mục và tab cần quyền đã hết bị ẩn ("Quét vé", ô gán ở `checkin-progress`); `status-banner` neutral, đóng được: "Sự kiện đã kết thúc. Bạn còn xem và xử lý được tới {ngày giờ}."
+**And** ô giờ ở Sửa Sự kiện chỉ đọc, kèm "Sự kiện đã kết thúc. Chỉ BTC đổi được giờ."
+**And** gặp `EVENT_ACCESS_EXPIRED` giữa phiên thì hiện "Quyền của bạn ở Sự kiện {tên} đã hết hạn."; còn quyền khác thì chỉ tải lại điều hướng
+**And** Màn quét khi Sự kiện bị hủy giữa ca: "Bạn không còn quyền soát vé cho Sự kiện này." kèm "Sự kiện đã hủy."
+
+**Given** Owner ở tab Thành viên hoặc tab Check-in của Sự kiện đã kết thúc
+**When** xem danh sách và form gán
+**Then** mỗi dòng có chữ phụ "Còn quyền tới {ngày}", hoặc badge "Hết quyền" khi mọi quyền đã hết
+**And** sau mốc kết thúc, ô chọn và "Gán soát vé" ở `checkin-progress` ẩn, thay bằng "Sự kiện đã kết thúc — không gán thêm người soát vé."; radio "Soát vé" và checkbox Soát vé, Quản lý CTV ở tab Thành viên tắt kèm lý do; sau ân hạn cả form gán ẩn: "Đã quá thời hạn cấp quyền cho Sự kiện này."
+
+**And** test dùng đồng hồ giả cho các mốc: trước `accessEndsAt`, giữa ân hạn, sau ân hạn, Sự kiện bị hủy, Sự kiện bị dời giờ kết thúc
+
+### Story 11.5: Dọn mô hình lời mời
+
+As a đội phát triển,
+I want gỡ hết đường vào bằng lời mời của Epic 10,
+So that chỉ còn một cách để một người có quyền ở Sự kiện.
+
+**Acceptance Criteria:**
+
+**Given** 11.1–11.4 đã lên
+**When** gỡ mã
+**Then** không còn `register-invited`, trang xem trước và nhận lời mời Sự kiện, trang nhận link soát vé, endpoint tạo và tạo lại link soát vé, endpoint mời Thành viên Sự kiện, `flows.acceptEventInvitation`, `flows.acceptCheckerInvite`, queue và email `event-access.send-invitation`, "Rời Sự kiện" và route của nó (AD-25, AD-30)
+**And** tên audit cũ (`event_member.invited`, `event_member.joined`, `event_member.left`) giữ trong union `AuditAction` vì `audit_events` chỉ cho INSERT, nhưng mã không còn ghi chúng (AD-18)
+**And** test của các đường đã gỡ bị xóa hoặc viết lại theo Tài khoản Thành viên; không test cách ly hay e2e nào bị bỏ mà không có test thay
+
+**Given** migration phiên bản 2 (AD-30)
+**When** bản api cũ đã thoát hết
+**Then** xóa mọi dòng `event_members` của người không phải `member_account`, bỏ bảng `event_invitations`, `checker_invites` và cột `invited_via`, `invited_by`
+**And** chỉ chạy sau khi Mason xác nhận staging không có dữ liệu cần giữ `[ASSUMPTION: M11]`
+
+**Given** chuyển quyền Owner (Story 10.5)
+**When** người nhận đang là Owner của một BTC khác
+**Then** vẫn nhận được: một `owner_account` có thể là Owner nhiều BTC; BTC switcher hiện mọi BTC họ là Owner (AD-26)
+**And** Owner cũ không còn BTC nào thì dashboard hiện `empty-state` "Bạn không còn là Owner của BTC nào." `[ASSUMPTION: chưa có đường tạo BTC thứ hai; chờ PM]`
+**And** người nhận là `member_account` luôn bị từ chối, như Story 11.1
+
+**And** CI có kiểm tự động: không còn chuỗi `checker_invites`, `event_invitations`, `invited_via` hay route lời mời trong contracts, API và web
+**And** runbook cập nhật: cách Owner cấp tài khoản cho CTV, cách gỡ tạm khóa đăng nhập, và không có đường tự đặt lại mật khẩu cho Tài khoản Thành viên

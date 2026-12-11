@@ -18,6 +18,7 @@ import {
   SCANNER,
   setEventMemberPermissions,
   signUpEventMember,
+  signUpMember,
 } from '../support/event-members.js';
 
 /*
@@ -31,20 +32,20 @@ import {
 let h: Harness;
 let owner: Awaited<ReturnType<typeof signUp>>;
 /** Thành viên Sự kiện (bộ `manager`) của một Sự kiện nháp trong BTC hiện tại: có quyền dashboard, không phải Owner. */
-let member: Awaited<ReturnType<typeof signUp>>;
+let member: Awaited<ReturnType<typeof signUpEventMember>>;
 let platformAdmin: Awaited<ReturnType<typeof signUpPlatformAdmin>>;
 let orgId: string;
 
 beforeAll(async () => {
   h = await createHarness();
   owner = await signUp(h);
-  member = await signUp(h);
   platformAdmin = await signUpPlatformAdmin(h);
 });
 beforeEach(async () => {
   orgId = (await createOrg(h, owner, { name: 'CLB Cờ Vua' }))
     .id as string;
-  await addEventMember(h, { eventId: await createDraftEvent(h, orgId, owner), userId: member.userId });
+  // Story 11.1: Thành viên Sự kiện là Tài khoản Thành viên của BTC (mỗi test một BTC mới).
+  member = await signUpEventMember(h, await createDraftEvent(h, orgId, owner));
 });
 afterAll(async () => {
   await h.close();
@@ -189,7 +190,7 @@ describe('GET /v1/orgs/:orgId/notices', () => {
       return id;
     };
     const onSale = await event('Còn bán', "status = 'published'");
-    await event('Đã hủy', "status = 'cancelled'");
+    await event('Đã hủy', "status = 'cancelled', cancelled_at = now()");
     await event(
       'Đã kết thúc',
       "status = 'published', starts_at = now() - interval '3 hours', ends_at = now() - interval '1 hour', effective_end_at = now() - interval '1 hour'",
@@ -198,7 +199,7 @@ describe('GET /v1/orgs/:orgId/notices', () => {
     expect(locked.map((n) => n.data.eventId)).toEqual([onSale]);
   });
 
-  it('Story 10.1, 10.5: Owner thấy mọi notice; Thành viên thấy EVENT_LOCKED của Sự kiện mình với một quyền dashboard bất kỳ, SHEETS_AUTH_REVOKED chỉ khi có event.edit ở đúng Sự kiện đó, ba nhóm cấp BTC đang chặn việc; không Token dưới ngưỡng, không notice của Sự kiện B', async () => {
+  it('Story 10.1, 10.5: Owner thấy mọi notice; Thành viên thấy EVENT_LOCKED của Sự kiện mình với một quyền dashboard bất kỳ, SHEETS_AUTH_REVOKED chỉ Owner (Story 11.1), ba nhóm cấp BTC đang chặn việc; không Token dưới ngưỡng, không notice của Sự kiện B', async () => {
     const event = async (name: string) => {
       const res = await h.http
         .post(`/v1/orgs/${orgId}/events`)
@@ -255,8 +256,9 @@ describe('GET /v1/orgs/:orgId/notices', () => {
     expect(permissionsOf('PAYOUT_ACCOUNT_NOT_LINKED')).toEqual(['payout_account.manage']);
     expect(permissionsOf('token_below_threshold')).toEqual(['token.view']);
     expect(permissionsOf('EVENT_LOCKED')).toEqual([...DASHBOARD_EVENT_PERMISSIONS]);
-    expect(permissionsOf('SHEETS_AUTH_REVOKED')).toEqual(['event.edit']);
-    expect(NOTIFICATION_CATALOG.sheets_auth_revoked.permission).toBe('event.edit');
+    // Story 11.1: Google Sheets chỉ Owner (`sheets.manage`, quyền cấp BTC).
+    expect(permissionsOf('SHEETS_AUTH_REVOKED')).toEqual(['sheets.manage']);
+    expect(NOTIFICATION_CATALOG.sheets_auth_revoked.permission).toBe('sheets.manage');
 
     // Ba nhóm cấp BTC đang chặn việc: mọi thành viên có quyền dashboard thấy; Token dưới ngưỡng thì không.
     const ORG_BLOCKING = ['ORGANIZATION_LOCKED:-', 'PAYMENT_SERVICE_SUSPENDED_TINGEE_DISABLED:-', 'PAYOUT_ACCOUNT_NOT_LINKED:-'];
@@ -272,22 +274,21 @@ describe('GET /v1/orgs/:orgId/notices', () => {
     expect(JSON.stringify(forViewer)).not.toContain('Sự kiện B');
     expect(forViewer.map((n) => n.code)).not.toContain('token_below_threshold');
 
-    // `event.edit` ở A: thêm banner Sheets của A (kèm "Kết nối lại" ở web).
+    // `event.edit` ở A: vẫn KHÔNG có banner Sheets (Story 11.1: chỉ Owner).
     const editor = await signUpEventMember(h, a, [Permission.EVENT_EDIT]);
-    expect(pairs(await allNoticesOf(editor.cookie))).toEqual(
-      [...ORG_BLOCKING, `EVENT_LOCKED:${a}`, `${sheets}:${a}`].sort(),
-    );
+    expect(pairs(await allNoticesOf(editor.cookie))).toEqual([...ORG_BLOCKING, `EVENT_LOCKED:${a}`].sort());
+    expect(pairs(await allNoticesOf(editor.cookie)).join()).not.toContain(sheets);
 
-    // Thành viên của cả hai Sự kiện: `event.edit` ở A, `orders.view` ở B → banner Sheets chỉ của A (quyền xét ở đúng Sự
-    // kiện, không gộp theo BTC), EVENT_LOCKED của cả hai.
+    // Thành viên của cả hai Sự kiện: `event.edit` ở A, `orders.view` ở B → EVENT_LOCKED của cả hai; bộ `manager` ở B vẫn
+    // không có banner Sheets.
     const both = await signUpEventMember(h, a, [Permission.EVENT_EDIT]);
     await addEventMember(h, { eventId: b, userId: both.userId, permissions: [Permission.ORDERS_VIEW] });
     expect(pairs(await allNoticesOf(both.cookie))).toEqual(
-      [...ORG_BLOCKING, `EVENT_LOCKED:${a}`, `EVENT_LOCKED:${b}`, `${sheets}:${a}`].sort(),
+      [...ORG_BLOCKING, `EVENT_LOCKED:${a}`, `EVENT_LOCKED:${b}`].sort(),
     );
     await setEventMemberPermissions(h, { eventId: b, userId: both.userId, permissions: MANAGER });
     expect(pairs(await allNoticesOf(both.cookie))).toEqual(
-      [...ORG_BLOCKING, `EVENT_LOCKED:${a}`, `EVENT_LOCKED:${b}`, `${sheets}:${a}`, `${sheets}:${b}`].sort(),
+      [...ORG_BLOCKING, `EVENT_LOCKED:${a}`, `EVENT_LOCKED:${b}`].sort(),
     );
 
     // Có quyền dashboard ở A nhưng chỉ Soát vé ở B: quyền Soát vé không mở notice của B.
@@ -328,7 +329,7 @@ describe('GET /v1/orgs/:orgId/notices', () => {
     expect(ErrorResponse.parse(forbidden.body).error.code).toBe('FORBIDDEN_ROLE');
 
     const outsider = await signUp(h);
-    const revoked = await signUp(h);
+    const revoked = await signUpMember(h, orgId);
     await addEventMember(h, { eventId, userId: revoked.userId, status: 'revoked', revokedBy: owner.userId });
     for (const stranger of [outsider, revoked]) {
       const res = await h.http.get(`/v1/orgs/${orgId}/notices`).set('cookie', stranger.cookie);

@@ -9,26 +9,29 @@ import {
   type ScanRequest,
   type ScanResult,
 } from '@tickee/contracts';
-import { Camera, CameraOff, ShieldX, type LucideIcon } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { ManualLookup } from '@/components/tickee/manual-lookup';
 import { ScanResultOverlay } from '@/components/tickee/scan-result-overlay';
-import { ManualLookupButton, ScannerViewport } from '@/components/tickee/scanner-viewport';
+import { ScannerViewport } from '@/components/tickee/scanner-viewport';
 import { StatusBanner } from '@/components/tickee/status-banner';
 import { Button } from '@/components/ui/button';
 import { isNetworkError } from '@/lib/api/errors';
 import { messageOf } from '@/lib/api/message-of';
 import { hasErrorCode } from '@/lib/auth/api';
-import { LOGIN_PATH, withReturnTo } from '@/lib/auth/return-to';
+import { loginPathAfter401 } from '@/lib/auth/session-ended';
 import { checkinEventQueryKey, checkinLookupQueryPrefix, fetchCheckinEvent, submitScan } from '@/lib/checkin/api';
 import { createScanSound, type ScanSound } from '@/lib/checkin/scan-sound';
-import { isNoAccessError, noAccessView } from '@/lib/checkin/checker-view';
+import { isNoAccessError } from '@/lib/checkin/checker-view';
 import { checkinProgressPollInterval } from '@/lib/checkin/progress-view';
 import { scanView, type ScanView } from '@/lib/checkin/scan-view';
 import { useQrScanner, type QrScanner } from '@/lib/checkin/use-qr-scanner';
 import { useLiveResource } from '@/lib/realtime/use-live-resource';
+
+import { CameraDenied, CameraUnavailable, EnableCamera } from './camera-step';
+import { CheckinAccountMenu, CheckinEventTitle } from './checkin-header';
+import { NoAccessScreen } from './no-access-screen';
 
 /** Gửi kết quả quét lỗi có phản hồi (5xx, lỗi khác): không hiện đỏ, quét lại bằng `scanId` mới. */
 export const SCAN_SEND_FAILED = 'Chưa gửi được kết quả quét. Quét lại mã.';
@@ -63,35 +66,7 @@ const handledByGateOrProviders = (error: unknown): boolean =>
 const isScreenHandledError = (error: unknown): boolean => noAccess(error) || handledByGateOrProviders(error);
 
 /** Trang hiện tại làm `returnTo` của màn đăng nhập. */
-const loginHere = () => withReturnTo(LOGIN_PATH, `${window.location.pathname}${window.location.search}`);
-
-/** Khung một cột cho các màn không phải camera (tải, lỗi, hết quyền): tiêu đề, dòng mô tả nếu có. */
-function Screen({
-  icon: Icon,
-  title,
-  description,
-  children,
-}: {
-  icon: LucideIcon;
-  title: string;
-  description?: string | null;
-  children?: ReactNode;
-}) {
-  return (
-    <div className="flex flex-col gap-2 px-gutter-mobile pt-4">
-      <Icon aria-hidden="true" strokeWidth={1.5} className="size-icon-button text-muted-foreground" />
-      <h1 className="text-headline wrap-break-word">{title}</h1>
-      {description ? <p className="text-body text-muted-foreground">{description}</p> : null}
-      {children}
-    </div>
-  );
-}
-
-/** Màn hết quyền (UX-DR33): câu theo mã lỗi, thêm "Sự kiện đã kết thúc." khi `EVENT_ENDED`. */
-function NoAccessScreen({ error }: { error: unknown }) {
-  const view = noAccessView(error);
-  return <Screen icon={ShieldX} title={view.title} description={view.description} />;
-}
+const loginHere = () => loginPathAfter401(`${window.location.pathname}${window.location.search}`);
 
 function Loading() {
   return (
@@ -100,139 +75,6 @@ function Loading() {
       <div aria-hidden="true" className="h-9 w-2/3 animate-pulse rounded-md bg-muted" />
       <div aria-hidden="true" className="h-24 animate-pulse rounded-lg bg-muted" />
     </div>
-  );
-}
-
-/**
- * Màn trước camera: tên Sự kiện ở đỉnh, nội dung giữa, các nút ở vùng ngón cái. Cao trọn màn để nút đáy luôn nằm ở đáy.
- */
-function CameraStep({ eventName, children, actions }: { eventName: string; children: ReactNode; actions: ReactNode }) {
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <header className="px-gutter-mobile pt-2 pb-3">
-        <h1 className="text-label wrap-break-word">{eventName}</h1>
-      </header>
-      <div className="flex flex-1 flex-col justify-center gap-2 px-gutter-mobile py-section">{children}</div>
-      <div className="flex flex-col gap-stack px-gutter-mobile pt-3.5 pb-4">{actions}</div>
-    </div>
-  );
-}
-
-function StepIcon({ icon: Icon }: { icon: LucideIcon }) {
-  return <Icon aria-hidden="true" strokeWidth={1.5} className="size-icon-button text-muted-foreground" />;
-}
-
-/**
- * Màn "Bật camera", hiện ở mọi lần vào: chạm nút này vừa xin camera vừa mở khóa âm thanh (Safari iOS chỉ cho phát âm
- * thanh sau một cử chỉ của người dùng).
- */
-function EnableCamera({
-  eventName,
-  onEnable,
-  onManualLookup,
-}: {
-  eventName: string;
-  onEnable: () => void;
-  onManualLookup: () => void;
-}) {
-  return (
-    <CameraStep
-      eventName={eventName}
-      actions={
-        <>
-          <Button type="button" variant="primary-on-light" className="w-full" onClick={onEnable}>
-            <Camera aria-hidden="true" />
-            Bật camera
-          </Button>
-          <ManualLookupButton onClick={onManualLookup} />
-        </>
-      }
-    >
-      <StepIcon icon={Camera} />
-      <h2 className="text-title">Bật camera để quét Mã QR vé</h2>
-      <p className="text-body text-muted-foreground">
-        Trình duyệt sẽ hỏi quyền dùng camera. Chọn &quot;Cho phép&quot; để bắt đầu quét.
-      </p>
-    </CameraStep>
-  );
-}
-
-/** Bị từ chối quyền camera: hướng dẫn bật lại cho Safari iOS và Chrome Android, "Thử lại", "Tra tay". */
-function CameraDenied({
-  eventName,
-  onRetry,
-  onManualLookup,
-}: {
-  eventName: string;
-  onRetry: () => void;
-  onManualLookup: () => void;
-}) {
-  return (
-    <CameraStep
-      eventName={eventName}
-      actions={
-        <>
-          <Button type="button" variant="primary-on-light" className="w-full" onClick={onRetry}>
-            Thử lại
-          </Button>
-          <ManualLookupButton onClick={onManualLookup} />
-        </>
-      }
-    >
-      <StepIcon icon={CameraOff} />
-      <h2 className="text-title">Chưa được dùng camera</h2>
-      <p className="text-body text-muted-foreground">Bật lại quyền camera cho trang này rồi chạm &quot;Thử lại&quot;.</p>
-      <div data-slot="camera-help" className="flex flex-col gap-stack pt-2">
-        <section className="rounded-lg bg-card p-card-padding shadow-card">
-          <h3 className="text-label">Safari trên iPhone</h3>
-          <p className="text-meta text-muted-foreground">
-            Chạm biểu tượng &quot;aA&quot; trên thanh địa chỉ › Cài đặt trang web › Camera › Cho phép. Nếu không thấy,
-            mở Cài đặt › Ứng dụng › Safari › Camera › Cho phép.
-          </p>
-        </section>
-        <section className="rounded-lg bg-card p-card-padding shadow-card">
-          <h3 className="text-label">Chrome trên Android</h3>
-          <p className="text-meta text-muted-foreground">
-            Chạm biểu tượng cài đặt trang cạnh thanh địa chỉ › Quyền › Camera › Cho phép, rồi tải lại trang.
-          </p>
-        </section>
-      </div>
-    </CameraStep>
-  );
-}
-
-/**
- * Không mở được camera: không có camera hay `mediaDevices`, camera đang bị ứng dụng khác dùng, hoặc lỗi khác ngoài từ chối
- * quyền. "Thử lại" xin camera lại mà không phải tải lại trang.
- */
-function CameraUnavailable({
-  eventName,
-  onRetry,
-  onManualLookup,
-}: {
-  eventName: string;
-  onRetry: () => void;
-  onManualLookup: () => void;
-}) {
-  return (
-    <CameraStep
-      eventName={eventName}
-      actions={
-        <>
-          <Button type="button" variant="primary-on-light" className="w-full" onClick={onRetry}>
-            Thử lại
-          </Button>
-          <ManualLookupButton onClick={onManualLookup} />
-        </>
-      }
-    >
-      <StepIcon icon={CameraOff} />
-      <h2 className="text-title">Không mở được camera</h2>
-      <p className="text-body text-muted-foreground">
-        Camera đang được ứng dụng khác dùng, máy không có camera, hoặc trình duyệt không cho dùng camera. Đóng ứng dụng đang
-        dùng camera rồi chạm &quot;Thử lại&quot;, hoặc mở Màn quét bằng Safari hay Chrome trên điện thoại.
-      </p>
-    </CameraStep>
   );
 }
 
@@ -280,6 +122,8 @@ function ScanFlow({ event, scanner, sound, sendFailed, offline, sending, onManua
           offline={offline}
           sending={sending}
           onManualLookup={onManualLookup}
+          title={<CheckinEventTitle eventName={event.eventName} />}
+          menu={<CheckinAccountMenu />}
         />
       );
   }

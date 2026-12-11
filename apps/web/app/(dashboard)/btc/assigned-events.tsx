@@ -7,7 +7,7 @@ import { useId } from 'react';
 
 import { StatusBadge } from '@/components/tickee/status-badge';
 import { permissionSummary } from '@/lib/organizer/event-members-view';
-import { assignedEventPath } from '@/lib/organizer/viewer';
+import { assignedEventPath, sortAssignedEvents } from '@/lib/organizer/viewer';
 
 import { assignedEventBadge } from './[orgId]/su-kien/event-status';
 
@@ -48,7 +48,7 @@ function AssignedEventCard({ event }: { event: EventMembership }) {
   );
 }
 
-/** Nhóm Sự kiện được giao theo BTC sở hữu, giữ thứ tự của memberships (BTC theo Sự kiện đầu tiên của nó). */
+/** Nhóm Sự kiện được giao theo BTC sở hữu, giữ thứ tự đã sắp (BTC theo Sự kiện đầu tiên của nó). */
 function byOrganization(events: readonly EventMembership[]): { id: string; name: string; events: EventMembership[] }[] {
   const groups = new Map<string, { id: string; name: string; events: EventMembership[] }>();
   for (const event of events) {
@@ -61,10 +61,18 @@ function byOrganization(events: readonly EventMembership[]): { id: string; name:
 
 /**
  * Danh sách "Sự kiện được giao" (UX-DR34), nhóm theo tên BTC: trang đích `/btc` của người không là Owner (nhiều BTC), và
- * trang `/btc/{orgId}` của Thành viên Sự kiện (`grouped` `false`: một BTC, không lặp tên BTC).
+ * trang `/btc/{orgId}` của Thành viên Sự kiện và trang đích của Tài khoản Thành viên (`grouped` `false`: một BTC, không lặp
+ * tên BTC). Thứ tự: đang diễn ra → sắp diễn ra → đã kết thúc (`sortAssignedEvents`, Story 11.1).
  */
-export function AssignedEventList({ events, grouped = true }: { events: readonly EventMembership[]; grouped?: boolean }) {
+export function AssignedEventList({
+  events: unsorted,
+  grouped = true,
+}: {
+  events: readonly EventMembership[];
+  grouped?: boolean;
+}) {
   const ids = useId();
+  const events = sortAssignedEvents(unsorted);
   if (!grouped) {
     return (
       <ul className="flex flex-col gap-stack" data-slot="assigned-events">

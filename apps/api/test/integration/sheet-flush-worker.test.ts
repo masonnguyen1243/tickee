@@ -194,6 +194,12 @@ async function atSlotStart(afterMs = 100): Promise<void> {
   await sleep(windowMs - (Date.now() % windowMs) + afterMs);
 }
 
+describe('job một lần của Story 11.1 đã gỡ (Story 11.5)', () => {
+  it('worker khởi động không còn queue integration.revoke-non-owner-sheet-grants (đã vào retired-queues)', async () => {
+    expect(await workerBoss.getQueue('integration.revoke-non-owner-sheet-grants')).toBeNull();
+  });
+});
+
 describe('worker thật: flush theo debounce', () => {
   it('cấu hình queue: flush policy singleton, retry như lần đẩy đầu, có dead-letter; sheet_row_changed có dead-letter', async () => {
     expect(await workerBoss.getQueue(JobQueue.INTEGRATION_SHEET_FLUSH)).toMatchObject({

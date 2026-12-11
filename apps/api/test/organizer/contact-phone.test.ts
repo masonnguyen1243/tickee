@@ -34,10 +34,14 @@ const setState = (orgId: string, state: 'ready' | 'conflict') =>
       ? sql`UPDATE organizations SET tingee_merchant_state = 'ready', tingee_merchant_id = ${9_000_000_000 + randomInt(0, 1_000_000_000)} WHERE id = ${orgId}`
       : sql`UPDATE organizations SET tingee_merchant_state = 'conflict' WHERE id = ${orgId}`,
   );
-/** Luôn kèm xác nhận lại (Owner đổi số đăng nhập cần; Thành viên Sự kiện bị chặn quyền trước đó nên header vô hại). */
-const put = async (cookie: string, orgId: string, body: unknown) => {
-  const token = await reauthToken(h, { cookie });
-  return h.http.put(`/v1/orgs/${orgId}/contact-phone`).set('cookie', cookie).set(REAUTH_HEADER, token).send(body as object);
+/**
+ * Kèm xác nhận lại (Owner đổi số đăng nhập cần). Tài khoản Thành viên không xác nhận lại được (Story 11.1,
+ * `MemberAccountGuard`): `reauth = false` gửi không kèm header; route chặn quyền trước đó.
+ */
+const put = async (cookie: string, orgId: string, body: unknown, reauth = true) => {
+  const token = reauth ? await reauthToken(h, { cookie }) : null;
+  const req = h.http.put(`/v1/orgs/${orgId}/contact-phone`).set('cookie', cookie);
+  return (token ? req.set(REAUTH_HEADER, token) : req).send(body as object);
 };
 const auditCount = async (orgId: string) =>
   (
@@ -50,7 +54,7 @@ describe('PUT /v1/orgs/:orgId/contact-phone', () => {
   it('Thành viên Sự kiện (manager) → 403 FORBIDDEN_ROLE, số không đổi', async () => {
     const o = await newOrg();
     const member = await signUpOrgMember(h, o.orgId, o.owner);
-    const res = await put(member.cookie, o.orgId, { contactPhone: uniquePhone() });
+    const res = await put(member.cookie, o.orgId, { contactPhone: uniquePhone() }, false);
     expect(res.status).toBe(403);
     expect(errorOf(res.body).code).toBe('FORBIDDEN_ROLE');
     const got = await h.http.get(`/v1/orgs/${o.orgId}`).set('cookie', o.owner.cookie).expect(200);

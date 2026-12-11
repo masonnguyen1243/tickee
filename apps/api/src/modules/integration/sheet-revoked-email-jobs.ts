@@ -1,8 +1,6 @@
 import { Inject, Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import {
   eventSettingsPath,
-  notificationEventPermission,
-  NotificationKind,
   SHEET_SYNC_ERROR_LABEL,
   SheetConnectionStatus,
   sheetSyncErrorCodeSchema,
@@ -12,7 +10,6 @@ import type { PgBoss } from 'pg-boss';
 import { DATABASE, type Database } from '../../platform/db/index.js';
 import { EMAIL_TRANSPORT, type EmailTransport } from '../../platform/email/index.js';
 import { BOSS, errorName, fanOut, JOB_COMPLETED, registerQueueWorker } from '../../platform/jobs/index.js';
-import { activeMemberUserIdsWithPermission } from '../event-access/index.js';
 import { ticketEventById } from '../event/index.js';
 import { userContacts } from '../identity/index.js';
 import { ownerUserIdsOf } from '../organizer/index.js';
@@ -23,8 +20,7 @@ import { SHEETS_AUTH_REVOKED_EMAIL_QUEUE } from './sheet-revocation.js';
 /*
  * Email mất quyền Google Sheets (Story 6.6, FR-32, AD-34), vai worker. Lệnh chuyển kết nối sang `auth_revoked` enqueue
  * một job gốc `{ connectionId, authRevokedAt }` (id cố định theo kết nối và mốc). Job gốc chốt người nhận lúc xử lý theo
- * danh mục thông báo (Story 10.5: Owner của BTC và Thành viên Sự kiện `active` có quyền Sửa Sự kiện ở đúng Sự kiện của kết
- * nối) và tạo mỗi người một job con (`recipientUserId`, id suy từ id job
+ * danh mục thông báo (Story 11.1: `sheets.manage`, chỉ Owner của BTC) và tạo mỗi người một job con (`recipientUserId`, id suy từ id job
  * gốc); job con gửi đúng một email. SMTP lỗi với một địa chỉ thì chỉ job con của người đó retry. Cả hai bỏ qua khi kết nối
  * không còn ("Ngắt kết nối"), hoặc không còn `auth_revoked` với đúng mốc của payload (đã "Kết nối lại" trước khi job
  * chạy; mất quyền lần mới có job riêng). Payload, job và log chỉ có id: không token, không email.
@@ -44,18 +40,12 @@ export interface SheetsRevokedNotifier extends SheetsRevokedEmailSettings {
 }
 
 /**
- * Người nhận theo danh mục thông báo (Story 10.5), tính lúc gọi (không chụp lúc enqueue): Owner của BTC, và khi danh mục
- * khai báo quyền cấp Sự kiện (`sheets_auth_revoked`: `event.edit`) thì thêm Thành viên Sự kiện `active` có quyền đó ở đúng
- * Sự kiện của kết nối, theo lúc vào; mỗi tài khoản một lần. Danh mục đổi sang quyền cấp BTC thì chỉ còn Owner.
+ * Người nhận email, tính lúc gọi (không chụp lúc enqueue): chỉ Owner của BTC (Story 11.4, FR-4: email chỉ gửi Owner; Tài
+ * khoản Thành viên có quyền của danh mục chỉ thấy banner trên dashboard, lọc theo quyền còn hạn ở `reporting.notices`).
+ * Danh mục khai `sheets.manage` (cấp BTC, Story 11.1).
  */
 async function recipientsOf(db: Database, connection: RevokedConnection): Promise<string[]> {
-  const permission = notificationEventPermission(NotificationKind.SHEETS_AUTH_REVOKED);
-  const owners = await ownerUserIdsOf(db.orm, connection);
-  const members =
-    permission === null
-      ? []
-      : await activeMemberUserIdsWithPermission(db.orm, connection, connection.eventId, permission);
-  return [...new Set([...owners, ...members])];
+  return [...new Set(await ownerUserIdsOf(db.orm, connection))];
 }
 
 /** Câu lý do khi `last_error_code` trống hay lạ. */
@@ -85,7 +75,7 @@ async function revokedConnectionOf(
 }
 
 /**
- * Job gốc: người nhận theo danh mục lúc xử lý (Owner của BTC và thành viên `active` có quyền Sửa Sự kiện ở Sự kiện của
+ * Job gốc: người nhận theo danh mục lúc xử lý (chỉ Owner của BTC, `sheets.manage`, Story 11.1; trước gồm thành viên `active` có quyền Sửa Sự kiện ở Sự kiện của
  * kết nối, khử trùng). Kết nối không còn hay
  * không còn mất quyền ở mốc này → `skipped`.
  */
@@ -101,7 +91,7 @@ export async function sheetsAuthRevokedRecipients(
 /**
  * Job con: gửi email mất quyền cho đúng một người: tên Sự kiện, lý do theo `last_error_code`, câu giữ dòng bẩn và link
  * tab Cài đặt. Người nhận tính lại ở đây (lúc gửi): kết nối không còn mất quyền ở mốc này, Sự kiện không còn, người nhận
- * không còn là Owner hay thành viên `active` có quyền Sửa Sự kiện ở Sự kiện đó (vừa bị thu hồi, vừa rời, vừa mất quyền),
+ * không còn là Owner (vừa chuyển quyền Owner),
  * hoặc không còn tài khoản hay email → `skipped`. Gửi lỗi → ném lỗi chỉ mang tên lớp (message SMTP có thể chứa địa chỉ email) để
  * pg-boss retry riêng job con này.
  */

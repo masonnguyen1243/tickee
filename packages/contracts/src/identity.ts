@@ -6,7 +6,7 @@ import {
   OrganizationName,
   isInternalEmailAddress,
 } from './organizer/organization.js';
-import { eventPermissionsSchema } from './organizer/roles.js';
+import { AccountKind, MemberDisplayName, USERNAME, UsernameName, UsernamePrefix } from './member-accounts.js';
 
 /** Thông số mã email (đặt lại mật khẩu) dùng chung web và api (AD-19). */
 export const OTP_LENGTH = 6;
@@ -49,7 +49,10 @@ export const Password = z
   .regex(/\p{Lu}/u, PASSWORD_RULE_MESSAGE)
   .regex(/[^\p{L}\p{N}\s]/u, PASSWORD_RULE_MESSAGE);
 
-/** `POST /v1/identity/sign-in` — `identifier` là số điện thoại hoặc email. Mật khẩu không bị cắt hay chuẩn hóa. */
+/**
+ * `POST /v1/identity/sign-in` — `identifier` là số điện thoại, email hoặc tên đăng nhập. Mật khẩu không bị cắt hay chuẩn
+ * hóa.
+ */
 export const SignInRequest = z.object({
   identifier: z.string().min(1).max(254),
   password: z.string().min(1).max(PASSWORD_MAX),
@@ -59,19 +62,26 @@ export type SignInRequest = z.input<typeof SignInRequest>;
 export const SignInResponse = z.object({ consentRequired: z.boolean() });
 export type SignInResponse = z.infer<typeof SignInResponse>;
 
+/** Dạng của một `identifier` đăng nhập đã phân loại. */
+export type SignInIdentifier =
+  | { kind: 'email'; value: string }
+  | { kind: 'phone'; value: string }
+  | { kind: 'username'; value: string };
+
 /**
- * Phân loại `identifier`: có `@` thì là email (chuẩn hóa như `EmailAddress`), không thì là số điện thoại (chuẩn hóa
- * như `ContactPhone`). Không hợp lệ → `null`.
+ * Phân loại `identifier` (AD-19): bỏ khoảng trắng hai đầu, chữ thường, rồi theo thứ tự — có `@` → email (chuẩn hóa như
+ * `EmailAddress`, miền nội bộ bị loại); khớp `ContactPhone` → số điện thoại; khớp `USERNAME` → tên đăng nhập; còn lại →
+ * `null`. `member_account` chỉ đăng nhập qua nhánh `username`, tài khoản loại khác chỉ qua hai nhánh kia.
  */
-export function parseSignInIdentifier(
-  raw: string,
-): { kind: 'email'; value: string } | { kind: 'phone'; value: string } | null {
-  if (raw.includes('@')) {
-    const email = EmailAddress.safeParse(raw);
+export function parseSignInIdentifier(raw: string): SignInIdentifier | null {
+  const value = raw.trim().toLowerCase();
+  if (value.includes('@')) {
+    const email = EmailAddress.safeParse(value);
     return email.success ? { kind: 'email', value: email.data } : null;
   }
-  const phone = ContactPhone.safeParse(raw);
-  return phone.success ? { kind: 'phone', value: phone.data } : null;
+  const phone = ContactPhone.safeParse(value);
+  if (phone.success) return { kind: 'phone', value: phone.data };
+  return USERNAME.test(value) ? { kind: 'username', value } : null;
 }
 
 /**
@@ -97,95 +107,53 @@ export type RegisterRequest = z.input<typeof RegisterRequest>;
 export const RegisterResponse = z.object({ organizationId: z.uuid() });
 export type RegisterResponse = z.infer<typeof RegisterResponse>;
 
-/** Tên người được mời: bỏ khoảng trắng hai đầu, 1–100 ký tự. */
-export const INVITED_NAME_MAX = 100;
-const InvitedName = z.string().trim().min(1).max(INVITED_NAME_MAX);
-
-const InvitedEmail = z
-  .union([z.string().regex(/^\s*$/).transform(() => null), ContactEmail])
-  .nullish()
-  .transform((v) => v ?? null);
-
-const InviteToken = z.string().min(1).max(256);
-
-/**
- * `POST /v1/identity/register-invited`: người mở link mời tạo tài khoản ngay trên trang lời mời, không tạo BTC. Hai
- * dạng, phân biệt bằng trường token (phải có đúng một trong hai):
- * - `checkerInviteToken`: link soát vé chung; `email` tùy chọn.
- * - `eventInvitationToken`: lời mời Sự kiện qua email (Story 10.2); KHÔNG gửi `email` (tài khoản tạo với email của lời
- *   mời). Email đó đã có tài khoản → `409 EMAIL_IN_USE`.
- * Một object phẳng (không phải union) để lỗi của từng ô giữ đúng `path` của ô đó.
- */
-export const RegisterInvitedRequest = z
-  .strictObject({
-    checkerInviteToken: InviteToken.optional(),
-    eventInvitationToken: InviteToken.optional(),
-    name: InvitedName,
-    phone: ContactPhone,
-    email: InvitedEmail,
-    password: Password,
-    consent: z.literal(true),
-  })
-  .superRefine((value, ctx) => {
-    if ((value.checkerInviteToken === undefined) === (value.eventInvitationToken === undefined)) {
-      ctx.addIssue({
-        code: 'custom',
-        path: [value.checkerInviteToken === undefined ? 'checkerInviteToken' : 'eventInvitationToken'],
-        message: 'Cần đúng một trong hai: checkerInviteToken hoặc eventInvitationToken.',
-      });
-    }
-    if (value.eventInvitationToken !== undefined && value.email !== null) {
-      ctx.addIssue({ code: 'custom', path: ['email'], message: 'Lời mời Sự kiện dùng email của lời mời.' });
-    }
-  });
-export type RegisterInvitedRequest = z.input<typeof RegisterInvitedRequest>;
-
-/**
- * Kết quả `register-invited` (201): Sự kiện vừa vào. `eventInvitation` có khi đăng ký bằng `eventInvitationToken`
- * (hình dạng `AcceptedEventInvitation`: tên Sự kiện, BTC, tập quyền).
- */
-export const RegisterInvitedResponse = z.object({
-  eventId: z.uuid(),
-  eventInvitation: z
-    .object({
-      eventId: z.uuid(),
-      eventName: z.string(),
-      organizationId: z.uuid(),
-      organizationName: z.string(),
-      permissions: eventPermissionsSchema,
-    })
-    .optional(),
-});
-export type RegisterInvitedResponse = z.infer<typeof RegisterInvitedResponse>;
-
 /** `details` của lỗi `REGISTER_RATE_LIMITED`. */
 export const RegisterRateLimitedDetails = z.object({ retryAfterSeconds: z.number().int().positive() });
 export type RegisterRateLimitedDetails = z.infer<typeof RegisterRateLimitedDetails>;
 
 /**
- * `details` của lỗi `EMAIL_IN_USE` CHỈ khi đăng ký theo lời mời gắn email (người gọi đã chứng minh sở hữu token của
- * lời mời nên gợi ý không lộ thêm gì; đăng ký bằng `eventInvitationToken`, Story 10.2): `sign_in` = email có tài khoản đăng nhập được, hãy đăng nhập; `reset_password` =
- * tài khoản cũ chưa có mật khẩu, hãy dùng "Quên mật khẩu". `POST /v1/identity/register` công khai không bao giờ kèm.
+ * Phạm vi của một lần tạm khóa đăng nhập: `account` — theo tài khoản (`identifier` hoặc user đã tra ra; Owner gỡ được cho
+ * Tài khoản Thành viên); `ip` — theo mạng, không ai gỡ được.
  */
-export const EmailInUseDetails = z.strictObject({ resolution: z.enum(['sign_in', 'reset_password']) });
-export type EmailInUseDetails = z.infer<typeof EmailInUseDetails>;
+export const SignInLockScope = { ACCOUNT: 'account', IP: 'ip' } as const;
+export type SignInLockScope = (typeof SignInLockScope)[keyof typeof SignInLockScope];
 
 /** `details` của lỗi `SIGN_IN_LOCKED`. */
-export const SignInLockedDetails = z.object({ retryAfterSeconds: z.number().int().positive() });
+export const SignInLockedDetails = z.object({
+  retryAfterSeconds: z.number().int().positive(),
+  scope: z.enum(SignInLockScope),
+});
 export type SignInLockedDetails = z.infer<typeof SignInLockedDetails>;
 
-/** `GET /v1/identity/me`, cũng là kết quả của `POST /v1/identity/consent`. */
-export const Me = z.object({
+const MeBase = {
   id: z.uuid(),
-  /** `null` với tài khoản đăng ký không có email. */
+  /** `null` với tài khoản đăng ký không có email, và luôn `null` với Tài khoản Thành viên. */
   email: z.email().nullable(),
-  /** Số điện thoại đăng nhập (10 số, bắt đầu `0`); `null` với tài khoản cũ chưa có số. */
+  /** Số điện thoại đăng nhập (10 số, bắt đầu `0`); `null` với tài khoản cũ chưa có số và với Tài khoản Thành viên. */
   phone: z.string().nullable(),
   name: z.string(),
   /** Thời điểm đồng ý NĐ 13 (ISO 8601); `null` = chưa đồng ý. */
   consentedAt: z.iso.datetime().nullable(),
-});
+};
+
+/**
+ * `GET /v1/identity/me`, cũng là kết quả của `POST /v1/identity/consent`. `kind` (AD-19): Tài khoản Thành viên
+ * (`member_account`) có thêm tên đăng nhập, tên hiển thị và BTC sở hữu; `email` và `phone` luôn `null`.
+ */
+export const Me = z.discriminatedUnion('kind', [
+  z.object({ ...MeBase, kind: z.enum([AccountKind.OWNER_ACCOUNT, AccountKind.BUYER_RECORD]) }),
+  z.object({
+    ...MeBase,
+    kind: z.literal(AccountKind.MEMBER_ACCOUNT),
+    username: z.string(),
+    displayName: z.string(),
+    organizationId: z.uuid(),
+  }),
+]);
 export type Me = z.infer<typeof Me>;
+/** `Me` của Tài khoản Thành viên. */
+export type MemberAccountMe = Extract<Me, { kind: typeof AccountKind.MEMBER_ACCOUNT }>;
+export const isMemberAccountMe = (me: Me): me is MemberAccountMe => me.kind === AccountKind.MEMBER_ACCOUNT;
 
 /** `details` của lỗi `OTP_RATE_LIMITED`. */
 export const OtpRateLimitedDetails = z.object({ retryAfterSeconds: z.number().int().positive() });
@@ -266,7 +234,9 @@ export type ReauthRequiredDetails = z.infer<typeof ReauthRequiredDetails>;
  * `POST /v1/identity/reauth`: mật khẩu hiện tại của tài khoản. Không áp quy tắc `Password` (mật khẩu cũ có thể không đạt
  * quy tắc mới); chỉ chặn chuỗi rỗng và quá dài.
  */
-export const ReauthRequest = z.object({ password: z.string().min(1).max(PASSWORD_MAX) });
+export const ReauthRequest = z.object({
+  password: z.string().min(1).max(PASSWORD_MAX),
+});
 export type ReauthRequest = z.input<typeof ReauthRequest>;
 
 /**
@@ -311,3 +281,24 @@ export const ChangePasswordRequest = z.object({
   newPassword: Password,
 });
 export type ChangePasswordRequest = z.input<typeof ChangePasswordRequest>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Owner quản lý Tài khoản Thành viên (Story 11.2). Ở đây (không ở `member-accounts.ts`) vì cần `Password`.
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * `POST /v1/orgs/:orgId/member-accounts` (kèm `Idempotency-Key`, không cần xác nhận lại): tên đăng nhập
+ * `<tiền tố>.<name>`. `prefix` bắt buộc khi BTC chưa có tiền tố; đã có thì bỏ trống hoặc gửi đúng tiền tố đó. Server tự
+ * ghi `consent_basis = 'owner_attested'` (tài khoản do Owner tạo); trường lạ trong body (vd. ô tích NĐ 13 cũ) bị bỏ qua.
+ */
+export const CreateMemberAccountRequest = z.object({
+  name: UsernameName,
+  prefix: UsernamePrefix.optional(),
+  displayName: MemberDisplayName,
+  password: Password,
+});
+export type CreateMemberAccountRequest = z.input<typeof CreateMemberAccountRequest>;
+
+/** `POST /v1/orgs/:orgId/member-accounts/:accountId/reset-password` (không cần xác nhận lại). */
+export const ResetMemberAccountPasswordRequest = z.object({ password: Password });
+export type ResetMemberAccountPasswordRequest = z.input<typeof ResetMemberAccountPasswordRequest>;

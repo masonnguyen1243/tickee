@@ -24,13 +24,37 @@ export const unauthenticated = (): Reply => apiError(401, 'UNAUTHENTICATED');
 export const PHONE = '0901234567';
 export const PASSWORD = 'Matkhau@123';
 
-/** `GET /identity/me`; `account` ghi đè email/số/tên (vd. tài khoản không email: `{ email: null }`). */
+/** `GET /identity/me`; `account` ghi đè email/số/tên/loại (vd. tài khoản không email: `{ email: null }`). */
 export const me = (
   consentedAt: string | null,
-  account: Partial<{ email: string | null; phone: string | null; name: string }> = {},
+  account: Partial<{ email: string | null; phone: string | null; name: string; kind: 'owner_account' | 'buyer_record' }> = {},
 ): Reply => ({
   status: 200,
-  body: { id: USER_ID, email: EMAIL, phone: PHONE, name: 'CLB Cờ Vua Quận 3', consentedAt, ...account },
+  body: { id: USER_ID, kind: 'owner_account', email: EMAIL, phone: PHONE, name: 'CLB Cờ Vua Quận 3', consentedAt, ...account },
+});
+
+/** Tên đăng nhập và tên hiển thị của Tài khoản Thành viên giả (Story 11.1). */
+export const MEMBER_USERNAME = 'clbcovua.lan';
+export const MEMBER_DISPLAY_NAME = 'Lan Soát vé';
+export const MEMBER_ORG_ID = '019a3b2c-5678-7abc-8def-0123456789ab' // = `ORG_ID` của organizer-mock;
+
+/** `GET /identity/me` của Tài khoản Thành viên (Story 11.1): không email, không SĐT, đã đồng ý (Owner xác nhận). */
+export const memberMe = (
+  account: Partial<{ username: string; displayName: string; organizationId: string }> = {},
+): Reply => ({
+  status: 200,
+  body: {
+    id: USER_ID,
+    kind: 'member_account',
+    email: null,
+    phone: null,
+    name: MEMBER_DISPLAY_NAME,
+    consentedAt: '2026-12-09T01:02:03.000Z',
+    username: MEMBER_USERNAME,
+    displayName: MEMBER_DISPLAY_NAME,
+    organizationId: MEMBER_ORG_ID,
+    ...account,
+  },
 });
 
 export type MockIdentityOptions = {
@@ -74,10 +98,9 @@ export async function mockIdentityApi(
   return calls;
 }
 
-
 /** Điền ô và gửi form ở `/dang-nhap` (API giả cần có `'POST /identity/sign-in'`). */
 export async function signInThroughForm(page: Page, identifier = PHONE, password = PASSWORD): Promise<void> {
-  await page.getByLabel('Số điện thoại hoặc email').fill(identifier);
+  await page.getByLabel('SĐT, email hoặc tên đăng nhập').fill(identifier);
   await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
 }

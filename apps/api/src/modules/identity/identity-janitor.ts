@@ -18,6 +18,7 @@ import {
   signInLocks,
   verifications,
 } from './schema.js';
+import { purgeMemberAccountCreations } from './member-account-commands.js';
 
 /** Lịch dọn rác: mỗi 10 phút (cron, UTC). */
 export const PURGE_EXPIRED_CRON = '*/10 * * * *';
@@ -56,6 +57,7 @@ export async function purgeExpired(db: Database): Promise<void> {
     .where(lt(reauthAttempts.createdAt, sql`now() - make_interval(secs => ${REAUTH_LOCK_SECONDS})`));
   await db.orm.delete(reauthCodes).where(lt(reauthCodes.expiresAt, sql`now() - interval '24 hours'`));
   await db.orm.delete(reauthGrants).where(lt(reauthGrants.expiresAt, sql`now()`));
+  await purgeMemberAccountCreations(db.orm);
 }
 
 /**

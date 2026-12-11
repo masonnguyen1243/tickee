@@ -130,3 +130,27 @@ export type AcceptedOwnershipTransfer = z.infer<typeof AcceptedOwnershipTransfer
 /** `details` của lỗi `OWNERSHIP_TRANSFER_EMAIL_MISMATCH`: email được mời, đã che. */
 export const OwnershipTransferEmailMismatchDetails = z.object({ maskedEmail: z.string() });
 export type OwnershipTransferEmailMismatchDetails = z.infer<typeof OwnershipTransferEmailMismatchDetails>;
+
+/**
+ * Sau chừng này giây kể từ lúc tạo mà email của một lời mời chuyển quyền Owner vẫn chưa gửi được thì web
+ * coi là "Chưa gửi được email." và hiện "Gửi lại" (Story 10.5-c). Job thường gửi trong vài giây.
+ */
+export const INVITATION_EMAIL_GRACE_SECONDS = 120;
+
+/** Trạng thái gửi email của một lời mời đang chờ: đã gửi, đang gửi (mới tạo), hoặc chưa gửi được. */
+export const InvitationEmailState = { SENT: 'sent', SENDING: 'sending', FAILED: 'failed' } as const;
+export type InvitationEmailState = (typeof InvitationEmailState)[keyof typeof InvitationEmailState];
+
+/**
+ * Trạng thái gửi email của một lời mời đang chờ tại `now`: có `emailSentAt` → `sent`; chưa có và lời mời tạo chưa quá
+ * `INVITATION_EMAIL_GRACE_SECONDS` → `sending`; còn lại → `failed` (chỉ lúc này mới "Gửi lại" được trên web; api chỉ xét
+ * `emailSentAt`).
+ */
+export function invitationEmailStateOf(
+  invitation: { createdAt: string; emailSentAt: string | null },
+  now: Date,
+): InvitationEmailState {
+  if (invitation.emailSentAt !== null) return InvitationEmailState.SENT;
+  const ageMs = now.getTime() - new Date(invitation.createdAt).getTime();
+  return ageMs > INVITATION_EMAIL_GRACE_SECONDS * 1000 ? InvitationEmailState.FAILED : InvitationEmailState.SENDING;
+}

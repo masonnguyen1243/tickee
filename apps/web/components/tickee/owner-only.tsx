@@ -41,7 +41,7 @@ export function OwnerOnly({ section, page, children }: OwnerOnlyProps) {
         icon={Lock}
         title={ownerOnly ? 'Chỉ Owner xem được mục này.' : 'Bạn chưa được cấp quyền cho mục này.'}
         description={
-          ownerOnly ? 'Liên hệ Owner của BTC nếu bạn cần thay đổi mục này.' : 'Liên hệ Owner của Sự kiện.'
+          ownerOnly ? 'Liên hệ BTC nếu bạn cần thay đổi mục này.' : 'Liên hệ BTC của Sự kiện.'
         }
         className="rounded-lg bg-card px-card-padding shadow-card"
         action={

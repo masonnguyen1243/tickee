@@ -61,7 +61,8 @@ describe('account:reset-password', () => {
 
     const { code, out } = await runCli(['reset-password', phone, '--by', operator.email]);
     expect(code, out).toBe(0);
-    expect(out).toContain('Đã xóa 2 khóa đăng nhập của tài khoản.');
+    // Khóa của số điện thoại, email và khóa theo tài khoản `user:<id>` (Story 11.1).
+    expect(out).toContain('Đã xóa 3 khóa đăng nhập của tài khoản.');
     expect(out).toContain('BETTER_AUTH_SECRET của CLI khác máy chủ');
     const password = out.match(/Mật khẩu tạm: (\S+)/)![1]!;
     expect((await attempt(phone, password)).status).toBe(200);

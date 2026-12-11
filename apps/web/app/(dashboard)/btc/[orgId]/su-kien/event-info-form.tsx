@@ -119,6 +119,11 @@ type EventInfoFieldsProps = {
   onChange: (field: EventInfoField, value: string) => void;
   /** Chỉ đọc (Sự kiện đã hủy): mọi ô `readOnly`. */
   readOnly?: boolean;
+  /**
+   * Chỉ hai ô giờ chỉ đọc, kèm chữ hướng dẫn (`aria-describedby`): Thành viên sửa Sự kiện đã kết thúc (Story 11.4, api trả
+   * `403` khi đổi giờ). Form vẫn gửi giá trị giờ gốc.
+   */
+  timeLockedHint?: string | null;
   /** Ô ảnh bìa (`EventImagePicker`), đặt ngay sau ô "Tên Sự kiện". */
   image?: ReactNode;
   /** Nội dung thêm dưới tiêu đề (vd. lý do chỉ đọc). */
@@ -135,6 +140,7 @@ export function EventInfoFields({
   errors,
   onChange,
   readOnly = false,
+  timeLockedHint = null,
   image,
   notice,
   footer,
@@ -161,8 +167,15 @@ export function EventInfoFields({
   };
 
   const name = field('name');
-  const startsAt = field('startsAt');
-  const endsAt = field('endsAt');
+  const timeHintId = `${ids}-time-locked`;
+  const timeField = (key: 'startsAt' | 'endsAt') => {
+    const f = field(key);
+    return timeLockedHint
+      ? { ...f, props: { ...f.props, readOnly: true, 'aria-describedby': `${timeHintId} ${f.errorId}` } }
+      : f;
+  };
+  const startsAt = timeField('startsAt');
+  const endsAt = timeField('endsAt');
   const venue = field('venue');
   const description = field('description');
   const refundPolicy = field('refundPolicy');
@@ -182,6 +195,11 @@ export function EventInfoFields({
       <fieldset className="flex min-w-0 flex-col gap-stack">
         <legend className="text-label">Thời gian</legend>
         <p className="text-meta text-muted-foreground">Giờ Việt Nam (GMT+7).</p>
+        {timeLockedHint ? (
+          <p id={timeHintId} data-slot="event-time-locked" className="text-meta text-muted-foreground">
+            {timeLockedHint}
+          </p>
+        ) : null}
         <div className="grid min-w-0 gap-stack sm:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-stack">
             <Label htmlFor={startsAt.id}>Bắt đầu</Label>

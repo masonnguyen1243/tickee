@@ -4,7 +4,7 @@ import type { CheckinLookupTicket, CheckinTicketTypeProgress } from '@tickee/con
 import { apiError, corsHeaders, WEB_ORIGIN, type Call, type Reply } from './identity-mock';
 
 /*
- * API CTV giả bằng `page.route`: `/v1/checkin/**` (nhận lời mời `POST /checkin/invites/{preview,accept}` và Sự kiện của
+ * API CTV giả bằng `page.route`: `/v1/checkin/**` (Sự kiện của
  * Màn quét `GET /checkin/events/:eventId`, Story 5.2; quét `POST /checkin/events/:eventId/scans`, Story 5.3; tra tay
  * `POST /checkin/events/:eventId/lookups` và check-in tay `POST /checkin/events/:eventId/tickets/:ticketId/check-in`,
  * Story 5.5 — handler đọc header `Idempotency-Key` bằng `request.headers()`; hết quyền `403 EVENT_ACCESS_REVOKED` / `403
@@ -41,10 +41,8 @@ export const checkinError = (status: number, code: string, message: string): Rep
 
 /** Câu của api cho `403 NOT_A_MEMBER` ở route CTV. */
 export const NOT_A_MEMBER_MESSAGE = 'Bạn không có quyền ở Sự kiện này.';
-/** Câu của api cho `403 EVENT_ACCESS_REVOKED` (guard, và nhận link soát vé khi đã bị thu hồi). */
+/** Câu của api cho `403 EVENT_ACCESS_REVOKED` (guard). */
 export const EVENT_ACCESS_REVOKED_MESSAGE = 'Bạn không còn quyền ở Sự kiện này.';
-/** Câu của api cho `404 CHECKER_INVITE_INVALID`. */
-export const CHECKER_INVITE_INVALID_MESSAGE = 'Link mời đã hết hạn. Liên hệ BTC để nhận link mới.';
 
 /** Câu của api cho `403 EVENT_ENDED` (CTV khi Sự kiện đã kết thúc, Story 5.6). */
 export const EVENT_ENDED_MESSAGE = 'Bạn không còn quyền soát vé cho Sự kiện này.';
@@ -63,13 +61,6 @@ export const eventAccessRevoked = (): Reply =>
 export const eventEnded = (): Reply => checkinError(403, 'EVENT_ENDED', EVENT_ENDED_MESSAGE);
 export const checkinEventCancelled = (): Reply =>
   checkinError(403, 'CHECKIN_EVENT_CANCELLED', CHECKIN_EVENT_CANCELLED_MESSAGE);
-export const inviteInvalid = (): Reply => checkinError(404, 'CHECKER_INVITE_INVALID', CHECKER_INVITE_INVALID_MESSAGE);
-
-/** `CheckerInvitePreview`. */
-export const invitePreview = (eventName: string, organizationName: string, scanEventId: string | null = null): Reply => ({
-  status: 200,
-  body: { eventName, organizationName, scanEventId },
-});
 
 /** Số check-in của một Hạng vé (`CheckinTicketTypeProgress`, Story 5.7). */
 export type TicketTypeProgress = CheckinTicketTypeProgress;

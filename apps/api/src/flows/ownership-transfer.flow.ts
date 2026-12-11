@@ -1,4 +1,5 @@
 import {
+  AccountKind,
   ErrorCode,
   maskEmail,
   organizationNameConfirmed,
@@ -9,12 +10,8 @@ import {
   type OwnershipTransferResponse,
 } from '@tickee/contracts';
 import type { PgBoss } from 'pg-boss';
-import {
-  deleteMembersOfUser,
-  lockMembersOfUser,
-  revokePendingEventInvitationsOf,
-} from '../modules/event-access/index.js';
-import { consumeReauth, userContacts, type ReauthProof } from '../modules/identity/index.js';
+import { deleteMembersOfUser, lockMembersOfUser } from '../modules/event-access/index.js';
+import { accountKindOf, consumeReauth, userContacts, type ReauthProof } from '../modules/identity/index.js';
 import { revokeSheetConnectionsOfGrantor } from '../modules/integration/index.js';
 import {
   assertOwnershipTransferQuota,
@@ -38,6 +35,7 @@ import type { AccessContext } from '../platform/access/index.js';
 import { audit } from '../platform/audit/index.js';
 import type { Database, DbExecutor, Tx } from '../platform/db/index.js';
 import { AppError } from '../platform/http/index.js';
+import { realtime } from '../platform/realtime/index.js';
 
 /*
  * Chuyển quyền Owner theo email người nhận (Story 10.5-a, FR-4, AD-26). Ở flows vì ghép `organizer` (lời mời, dòng Owner,
@@ -192,6 +190,7 @@ export async function previewOwnershipTransfer(
 
 /**
  * Nhận quyền Owner bằng tài khoản đang đăng nhập, một transaction, theo thứ tự:
+ * 0. Tài khoản Thành viên (`kind = member_account`) → `403 FORBIDDEN_ROLE` (Story 11.1);
  * 1. tra lời mời theo token (không khóa) để biết BTC; không có → `404 OWNERSHIP_TRANSFER_INVALID`;
  * 2. khóa dòng Owner và các dòng `event_members` của người nhận, rồi dòng BTC `FOR UPDATE` (hai lần nhận song song, mời
  *    lại và hủy xếp hàng ở đây);
@@ -201,11 +200,12 @@ export async function previewOwnershipTransfer(
  * 5. tài khoản không có đúng email của lời mời (email khác, hoặc không có email) → `409
  *    OWNERSHIP_TRANSFER_EMAIL_MISMATCH` kèm email đã che;
  * 6. xóa dòng Owner cũ, chèn dòng Owner mới (`organizer.replaceOwner`); Owner cũ không nhận dòng nào;
- * 7. xóa mọi dòng `event_members` của Owner mới trong BTC (mọi trạng thái); thu hồi lời mời Sự kiện đang chờ gửi tới
- *    email của Owner mới ở BTC (audit `event_invitation.revoked`, actor là Owner mới);
+ * 7. xóa mọi dòng `event_members` của Owner mới trong BTC (mọi trạng thái; sau migration 0063 Tài khoản Tickee không
+ *    còn dòng nào, bước này giữ cho chắc). Người nhận đang là Owner BTC khác vẫn nhận được (Story 11.5);
  * 8. kết nối Google Sheets do Owner cũ cấp ở BTC chuyển `auth_revoked` (`grantor_removed`);
  * 9. đánh dấu lời mời đã nhận, thu hồi mọi lời mời chuyển quyền còn lại của BTC;
- * 10. audit `member.ownership_transferred`, enqueue email báo Owner cũ và Owner mới bằng chính `tx`.
+ * 10. audit `member.ownership_transferred`, `access_changed` cho Owner cũ và Owner mới, enqueue email báo hai người bằng
+ *     chính `tx`.
  * Người gọi đã `SheetRevocationQueues.ready()` và `OwnershipTransferredQueues.ready()` trước transaction.
  */
 export async function acceptOwnershipTransfer(
@@ -214,6 +214,10 @@ export async function acceptOwnershipTransfer(
   token: string,
 ): Promise<AcceptedOwnershipTransfer> {
   return deps.db.transaction(async (tx) => {
+    // Tài khoản Thành viên không bao giờ là Owner (Story 11.1, AD-19): guard đã chặn route; flow chặn lần nữa theo `kind`.
+    if ((await accountKindOf(tx, userId)) === AccountKind.MEMBER_ACCOUNT) {
+      throw new AppError(ErrorCode.FORBIDDEN_ROLE, 'Tài khoản do BTC cấp không nhận quyền Owner được.');
+    }
     const found = await ownershipTransferByToken(tx, token);
     if (!found) throw transferInvalid();
     const scope = { organizationId: found.organizationId };
@@ -242,8 +246,6 @@ export async function acceptOwnershipTransfer(
 
     if (!(await replaceOwner(tx, scope, previousOwnerUserId, userId))) throw LINK_ERRORS.cancelled();
     await deleteMembersOfUser(tx, scope, userId);
-    // Lời mời Sự kiện đang chờ gửi tới email của Owner mới ở BTC này không còn nghĩa (Owner có mọi quyền): thu hồi.
-    await revokePendingEventInvitationsOf(tx, { ...scope, userId }, null, transfer.email);
     await revokeSheetConnectionsOfGrantor(tx, deps.boss, scope.organizationId, previousOwnerUserId);
     if (!(await markOwnershipTransferAccepted(tx, transfer.id, userId))) throw LINK_ERRORS.used();
     await revokePendingOwnershipTransfers(tx, scope, null);
@@ -255,6 +257,9 @@ export async function acceptOwnershipTransfer(
       target: { type: 'user', id: userId },
       changedFields: ['role'],
     });
+    // Quyền của cả hai người ở BTC vừa đổi: stream SSE của họ đóng khi `tx` commit (Story 11.1, AD-17).
+    await realtime.accessChanged(tx, { userId: previousOwnerUserId, organizationId: scope.organizationId });
+    await realtime.accessChanged(tx, { userId, organizationId: scope.organizationId });
     await enqueueOwnershipTransferred(deps.boss, tx, {
       organizationId: scope.organizationId,
       previousOwnerUserId,

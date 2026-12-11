@@ -39,6 +39,8 @@ const assigned = (
   startsAt: '2026-12-20T12:00:00.000Z',
   organizationId,
   organizationName: organizationId === ORG ? 'CLB Cờ Vua' : 'Giải Chạy Bộ',
+  accessEndsAt: null,
+  graceEndsAt: null,
   permissions: [...permissions],
 });
 

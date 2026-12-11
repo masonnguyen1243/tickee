@@ -16,6 +16,7 @@ import { useId, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 
 import { ConfirmDialog } from '@/components/tickee/confirm-dialog';
+import { useCurrentOrganization } from '@/components/tickee/current-organization';
 import { EventImagePicker } from '@/components/tickee/event-image-picker';
 import { StatusBanner } from '@/components/tickee/status-banner';
 import { Button } from '@/components/ui/button';
@@ -33,6 +34,7 @@ import {
 } from '@/lib/event/api';
 import { EventFreeze, eventFreezeOf, freezeReason, isLockError, lockReasonOf } from '@/lib/event/lock';
 import { useEventImage } from '@/lib/event/use-event-image';
+import { isTimeLocked, TIME_LOCKED_HINT } from '@/lib/organizer/event-access-window';
 
 import {
   EventInfoFields,
@@ -114,6 +116,8 @@ function InfoForm({ orgId, event }: { orgId: string; event: EventDetail }) {
   const cancelled = freeze === EventFreeze.CANCELLED;
   const lockReason = lockReasonOf(freeze);
   const readOnly = freeze !== null;
+  // Story 11.4: Thành viên không đổi giờ Sự kiện đã kết thúc (api `403 FORBIDDEN_ROLE`); form vẫn gửi giờ gốc.
+  const timeLocked = isTimeLocked(event, useCurrentOrganization().viewer === 'owner');
   const image = useEventImage({
     orgId,
     initialKey: event.imageKey,
@@ -200,6 +204,7 @@ function InfoForm({ orgId, event }: { orgId: string; event: EventDetail }) {
           errors={errors}
           onChange={update}
           readOnly={readOnly}
+          timeLockedHint={timeLocked ? TIME_LOCKED_HINT : null}
           image={
             <EventImagePicker
               {...image.controls}

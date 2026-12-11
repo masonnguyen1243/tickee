@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { ErrorCode } from '../src/errors.js';
 import { JobQueue } from '../src/jobs.js';
+import * as organizer from '../src/organizer.js';
 import { PII_COLUMNS, PII_KEYS } from '../src/pii.js';
 import {
+  AssignEventMemberRequest,
+  EventMemberAssignedDetails,
   CreateOrganizationRequest,
   SetContactPhoneRequest,
   maskEmail,
@@ -23,36 +26,21 @@ import {
   Permission,
   Role,
   roleHasPermission,
-  AcceptedEventInvitation,
-  eventInvitationResendApiPath,
   INVITATION_EMAIL_GRACE_SECONDS,
   InvitationEmailState,
   invitationEmailStateOf,
-  OrganizationEventMembers,
-  organizationEventMembersApiPath,
   ownershipTransferResendApiPath,
-  EVENT_INVITATION_DAILY_LIMIT,
-  EVENT_INVITATION_PATH,
-  EVENT_INVITATION_TTL_DAYS,
   EVENT_PERMISSION_BUNDLE_LABELS,
   EVENT_PERMISSION_OPTIONS,
-  EventInvitationPreview,
-  EventInvitationTokenRequest,
   EventMemberList,
-  eventInvitationRevokeApiPath,
-  leaveEventApiPath,
-  eventInvitationUrl,
-  eventInvitationsApiPath,
   eventMemberActionApiPath,
   eventMemberApiPath,
   eventMembersApiPath,
   eventPermissionBundleOf,
   eventPermissionLabels,
-  InviteEventMemberRequest,
   normalizeEventPermissions,
   UpdateEventMemberRequest,
 } from '../src/organizer.js';
-import { SendEventInvitationPayload } from '../src/jobs.js';
 
 describe('hai nhóm quyền (FR-4, AD-26, Story 10.1)', () => {
   it('vai cấp BTC chỉ còn Owner; Owner có mọi quyền của cả hai nhóm', () => {
@@ -73,6 +61,7 @@ describe('hai nhóm quyền (FR-4, AD-26, Story 10.1)', () => {
         'token.purchase',
         'token_alert.manage',
         'org_reports.view',
+        'sheets.manage',
       ].sort(),
     );
     expect(Object.values(EventPermission).sort()).toEqual(
@@ -89,7 +78,7 @@ describe('hai nhóm quyền (FR-4, AD-26, Story 10.1)', () => {
     expect(Object.values(Permission).sort()).toEqual(
       [...Object.values(OrgPermission), ...Object.values(EventPermission)].sort(),
     );
-    expect(new Set(Object.values(Permission)).size).toBe(15);
+    expect(new Set(Object.values(Permission)).size).toBe(16);
     for (const permission of Object.values(EventPermission)) expect(isEventPermission(permission), permission).toBe(true);
     for (const permission of Object.values(OrgPermission)) expect(isEventPermission(permission), permission).toBe(false);
     // Quyền cũ gộp cả tạo, sửa và vòng đời Sự kiện không còn.
@@ -139,6 +128,8 @@ describe('hai nhóm quyền (FR-4, AD-26, Story 10.1)', () => {
       organizationId: id,
       organizationName: 'CLB',
       permissions: ['orders.view'],
+      accessEndsAt: '2026-12-20T22:00:00+07:00',
+      graceEndsAt: '2027-01-19T22:00:00+07:00',
     };
     expect(
       MembershipList.parse({ organizations: [{ organizationId: id, name: 'CLB', role: 'owner' }], events: [event] }),
@@ -157,6 +148,13 @@ describe('hai nhóm quyền (FR-4, AD-26, Story 10.1)', () => {
     }
     expect(EventMembership.safeParse({ ...event, status: 'ended' }).success).toBe(false);
     expect(EventMembership.safeParse({ ...event, permissions: ['org.read'] }).success).toBe(false);
+    // Story 11.4: hai mốc hết quyền bắt buộc, `null` với Owner.
+    expect(EventMembership.safeParse({ ...event, accessEndsAt: null, graceEndsAt: null }).success).toBe(true);
+    // Vắng mốc (api cũ trong lúc deploy) → mặc định `null`.
+    for (const field of ['accessEndsAt', 'graceEndsAt'] as const) {
+      const { [field]: _omitted, ...rest } = event;
+      expect(EventMembership.parse(rest)[field], field).toBeNull();
+    }
   });
 });
 
@@ -310,87 +308,86 @@ describe('thành viên cấp BTC (Story 2.4; lời mời Admin đã gỡ ở Sto
   });
 });
 
-describe('Thành viên Sự kiện: lời mời và quản lý (Story 10.2)', () => {
+describe('Thành viên Sự kiện: quản lý (Story 10.2, Story 11.3; lời mời gỡ ở Story 11.5)', () => {
   const ID = '019a3b2c-5678-7abc-8def-0123456789ab';
 
-  it('hằng số, link và đường API', () => {
-    expect(EVENT_INVITATION_PATH).toBe('/loi-moi-su-kien');
-    expect(EVENT_INVITATION_TTL_DAYS).toBe(7);
-    expect(EVENT_INVITATION_DAILY_LIMIT).toBe(20);
-    expect(eventInvitationUrl('https://tickee.vn/', 'abc')).toBe('https://tickee.vn/loi-moi-su-kien#abc');
+  it('đường API', () => {
     expect(eventMembersApiPath('o', 'e')).toBe('/orgs/o/events/e/members');
     expect(eventMemberApiPath('o', 'e', 'm')).toBe('/orgs/o/events/e/members/m');
     expect(eventMemberActionApiPath('o', 'e', 'm', 'revoke')).toBe('/orgs/o/events/e/members/m/revoke');
     expect(eventMemberActionApiPath('o', 'e', 'm', 'restore')).toBe('/orgs/o/events/e/members/m/restore');
-    expect(eventInvitationsApiPath('o', 'e')).toBe('/orgs/o/events/e/invitations');
-    expect(eventInvitationRevokeApiPath('o', 'e', 'i')).toBe('/orgs/o/events/e/invitations/i/revoke');
-    // "Rời Sự kiện" (Story 10.5): dưới `/me`, không dưới `/orgs/:orgId/events/:eventId`.
-    expect(leaveEventApiPath('e 1')).toBe('/me/events/e%201/leave');
   });
 
-  it('InviteEventMemberRequest và UpdateEventMemberRequest: email chuẩn hóa, tập quyền qua eventPermissionsSchema', () => {
-    expect(InviteEventMemberRequest.parse({ email: ' A@Vidu.vn ', permissions: ['orders.view'] })).toEqual({
-      email: 'a@vidu.vn',
-      permissions: ['orders.view'],
-    });
+  it('UpdateEventMemberRequest: tập quyền qua eventPermissionsSchema', () => {
     for (const permissions of [[], ['org.read'], ['checkin.scan'], ['orders.view', 'orders.view']]) {
-      expect(InviteEventMemberRequest.safeParse({ email: 'a@vidu.vn', permissions }).success, JSON.stringify(permissions)).toBe(false);
       expect(UpdateEventMemberRequest.safeParse({ permissions }).success, JSON.stringify(permissions)).toBe(false);
     }
-    expect(InviteEventMemberRequest.safeParse({ email: 'khong-phai-email', permissions: ['orders.view'] }).success).toBe(false);
     expect(UpdateEventMemberRequest.parse({ permissions: [...EVENT_PERMISSION_PRESETS.scanner] }).permissions).toHaveLength(2);
-    expect(EventInvitationTokenRequest.safeParse({ token: '' }).success).toBe(false);
-    expect(EventInvitationTokenRequest.safeParse({ token: 'x'.repeat(257) }).success).toBe(false);
   });
 
-  it('EventMemberList, EventInvitationPreview, AcceptedEventInvitation', () => {
-    const list = {
-      members: [
-        {
-          id: ID,
-          name: null,
-          email: null,
-          phone: '0912345678',
-          permissions: ['checkin.scan', 'checkin.lookup'],
-          invitedVia: 'link',
-          joinedAt: '2026-12-06T10:00:00+07:00',
-          status: 'revoked',
-          left: true,
-        },
-      ],
-      invitations: [
-        {
-          id: ID,
-          email: 'a@vidu.vn',
-          permissions: ['orders.view'],
-          expiresAt: '2026-12-13T10:00:00+07:00',
-          createdAt: '2026-12-06T10:00:00+07:00',
-          emailSentAt: null,
-        },
-      ],
+  it('EventMemberList: chỉ có members; dòng không còn invitedVia, left', () => {
+    const member = {
+      id: ID,
+      name: 'Bình',
+      email: null,
+      phone: null,
+      username: 'clbabc.binh',
+      displayName: 'Bình',
+      accountStatus: 'disabled',
+      permissions: ['checkin.scan', 'checkin.lookup'],
+      joinedAt: '2026-12-06T10:00:00+07:00',
+      status: 'revoked',
+      accessEndsAt: '2026-12-06T22:00:00+07:00',
+      expired: true,
     };
+    const list = { members: [member] };
     expect(EventMemberList.parse(list)).toEqual(list);
-    // Story 10.5-c: lời mời đang chờ mang lúc mời và trạng thái gửi email; thiếu thì web không biết email đã gửi chưa.
-    const [invitation] = list.invitations;
-    const { emailSentAt: _sent, ...withoutSent } = invitation!;
-    const { createdAt: _created, ...withoutCreated } = invitation!;
-    expect(EventMemberList.safeParse({ ...list, invitations: [withoutSent] }).success).toBe(false);
-    expect(EventMemberList.safeParse({ ...list, invitations: [withoutCreated] }).success).toBe(false);
-    expect(
-      EventMemberList.parse({ ...list, invitations: [{ ...invitation, emailSentAt: '2026-12-06T10:00:05+07:00' }] })
-        .invitations[0]!.emailSentAt,
-    ).toBe('2026-12-06T10:00:05+07:00');
-    expect(EventMemberList.safeParse({ ...list, members: [{ ...list.members[0], permissions: [] }] }).success).toBe(false);
-    // `left` (tự rời, Story 10.5-b) bắt buộc: thiếu thì web không phân biệt được với bị thu hồi.
-    const { left: _left, ...withoutLeft } = list.members[0]!;
-    expect(EventMemberList.safeParse({ ...list, members: [withoutLeft] }).success).toBe(false);
-    const preview = { eventName: 'Sự kiện', organizationName: 'BTC', permissions: ['orders.view'], maskedEmail: 'a***@vidu.vn' };
-    expect(EventInvitationPreview.parse({ ...preview, emailMatches: null }).emailMatches).toBeNull();
-    expect(EventInvitationPreview.safeParse(preview).success).toBe(false);
-    expect(
-      AcceptedEventInvitation.parse({ eventId: ID, eventName: 'Sự kiện', organizationId: ID, organizationName: 'BTC', permissions: ['orders.view'] })
-        .permissions,
-    ).toEqual(['orders.view']);
+    const parsed = EventMemberList.parse({ members: [{ ...member, invitedVia: 'email', left: true }], invitations: [] });
+    expect(parsed).not.toHaveProperty('invitations');
+    expect(parsed.members[0]).not.toHaveProperty('invitedVia');
+    expect(parsed.members[0]).not.toHaveProperty('left');
+    expect(EventMemberList.safeParse({ members: [{ ...member, permissions: [] }] }).success).toBe(false);
+    expect(EventMemberList.safeParse({}).success).toBe(false);
+  });
+
+  it('schema, đường dẫn và mã lỗi của lời mời Sự kiện, link soát vé, "Rời Sự kiện" đã gỡ', () => {
+    for (const name of [
+      'EVENT_INVITATION_PATH',
+      'EVENT_INVITATION_TTL_DAYS',
+      'EVENT_INVITATION_DAILY_LIMIT',
+      'eventInvitationUrl',
+      'eventInvitationsApiPath',
+      'eventInvitationRevokeApiPath',
+      'eventInvitationResendApiPath',
+      'leaveEventApiPath',
+      'InviteEventMemberRequest',
+      'EventInvitation',
+      'EventInvitationPreview',
+      'EventInvitationTokenRequest',
+      'AcceptedEventInvitation',
+      'EventMemberInvitedVia',
+      'organizationEventMembersApiPath',
+      'OrganizationEventMembers',
+      'EventMembersOfEvent',
+    ]) {
+      expect(organizer, name).not.toHaveProperty(name);
+    }
+    for (const code of [
+      'EVENT_INVITATION_OWNER',
+      'EVENT_INVITATION_LIMIT_REACHED',
+      'EVENT_INVITATION_INVALID',
+      'EVENT_INVITATION_EMAIL_MISMATCH',
+      'CHECKER_INVITE_INVALID',
+    ]) {
+      expect(Object.values(ErrorCode)).not.toContain(code);
+    }
+    expect(ErrorCode.EVENT_MEMBER_REVOKED).toBe('EVENT_MEMBER_REVOKED');
+    expect(ErrorCode.EVENT_ACCESS_REVOKED).toBe('EVENT_ACCESS_REVOKED');
+    expect(Object.values(ErrorCode)).not.toContain('VALIDATION_ERROR');
+    for (const queue of Object.values(JobQueue)) {
+      expect(queue).not.toMatch(/send-invitation$|send-invitation\.dead-letter$|revoke-non-owner-sheet-grants/);
+    }
+    expect(JobQueue).not.toHaveProperty('EVENT_ACCESS_SEND_INVITATION');
   });
 
   it('sáu mục quyền có nhãn và mô tả, phủ đúng mọi quyền cấp Sự kiện; Soát vé là một mục gồm hai quyền', () => {
@@ -423,55 +420,14 @@ describe('Thành viên Sự kiện: lời mời và quản lý (Story 10.2)', ()
       'checkin.lookup',
     ]);
   });
-
-  it('mã lỗi và queue mới; payload job không có email hay token', () => {
-    for (const code of [
-      'EVENT_INVITATION_OWNER',
-      'EVENT_MEMBER_REVOKED',
-      'EVENT_INVITATION_LIMIT_REACHED',
-      'EVENT_INVITATION_INVALID',
-      'EVENT_INVITATION_EMAIL_MISMATCH',
-    ]) {
-      expect(Object.values(ErrorCode)).toContain(code);
-    }
-    expect(Object.values(ErrorCode)).not.toContain('VALIDATION_ERROR');
-    expect(JobQueue.EVENT_ACCESS_SEND_INVITATION).toBe('event-access.send-invitation');
-    expect(JobQueue.EVENT_ACCESS_SEND_INVITATION_DEAD_LETTER).toBe('event-access.send-invitation.dead-letter');
-    expect(Object.keys(SendEventInvitationPayload.shape).sort()).toEqual(['invitationId', 'organizationName']);
-  });
 });
 
-describe('Story 10.5-c: bảng "ai đang ở Sự kiện nào" và trạng thái gửi email của lời mời', () => {
+describe('Story 10.5-c: trạng thái gửi email của lời mời chuyển quyền Owner', () => {
   const ID = '019a3b2c-5678-7abc-8def-0123456789ab';
 
-  it('đường API của bảng và của hai route "Gửi lại"', () => {
-    expect(organizationEventMembersApiPath(ID)).toBe(`/orgs/${ID}/event-members`);
-    expect(eventInvitationResendApiPath(ID, ID, ID)).toBe(`/orgs/${ID}/events/${ID}/invitations/${ID}/resend`);
+  it('đường API "Gửi lại" của chuyển quyền Owner', () => {
     expect(ownershipTransferResendApiPath(ID, ID)).toBe(`/orgs/${ID}/ownership-transfer/${ID}/resend`);
     expect(ErrorCode.INVITATION_EMAIL_ALREADY_SENT).toBe('INVITATION_EMAIL_ALREADY_SENT');
-  });
-
-  it('OrganizationEventMembers: mỗi Sự kiện kèm tên, trạng thái, ended và thành viên (cùng hình dạng EventMember)', () => {
-    const member = {
-      id: ID,
-      name: 'Bình',
-      email: 'b@vidu.vn',
-      phone: null,
-      permissions: ['orders.view'],
-      invitedVia: 'email',
-      joinedAt: '2026-12-06T10:00:00+07:00',
-      status: 'active',
-      left: false,
-    };
-    const board = { events: [{ eventId: ID, eventName: 'Sự kiện', status: 'published', ended: false, members: [member] }] };
-    expect(OrganizationEventMembers.parse(board)).toEqual(board);
-    expect(OrganizationEventMembers.parse({ events: [] })).toEqual({ events: [] });
-    expect(OrganizationEventMembers.safeParse({}).success).toBe(false);
-    const [event] = board.events;
-    expect(OrganizationEventMembers.safeParse({ events: [{ ...event, status: 'ended' }] }).success).toBe(false);
-    expect(OrganizationEventMembers.safeParse({ events: [{ ...event, members: [{ ...member, permissions: [] }] }] }).success).toBe(false);
-    const { ended: _ended, ...withoutEnded } = event!;
-    expect(OrganizationEventMembers.safeParse({ events: [withoutEnded] }).success).toBe(false);
   });
 
   it('invitationEmailStateOf: đã gửi; chưa gửi trong 2 phút đầu là đang gửi; quá 2 phút là chưa gửi được', () => {
@@ -486,5 +442,21 @@ describe('Story 10.5-c: bảng "ai đang ở Sự kiện nào" và trạng thái
     expect(invitationEmailStateOf({ createdAt, emailSentAt: null }, at(121))).toBe(InvitationEmailState.FAILED);
     // Đồng hồ máy khách chậm hơn máy chủ: không coi là thất bại.
     expect(invitationEmailStateOf({ createdAt, emailSentAt: null }, at(-60))).toBe(InvitationEmailState.SENDING);
+  });
+});
+
+describe('gán Tài khoản Thành viên vào Sự kiện (Story 11.3)', () => {
+  it('AssignEventMemberRequest: chuẩn hóa tên đăng nhập; tập quyền theo eventPermissionsSchema', () => {
+    expect(AssignEventMemberRequest.parse({ username: ' CLBabc.Lan', permissions: ['orders.view'] })).toEqual({
+      username: 'clbabc.lan',
+      permissions: ['orders.view'],
+    });
+    for (const permissions of [[], ['token.view'], ['checkin.scan'], ['orders.view', 'orders.view']]) {
+      expect(AssignEventMemberRequest.safeParse({ username: 'clbabc.lan', permissions }).success).toBe(false);
+    }
+    expect(AssignEventMemberRequest.safeParse({ username: 'lan', permissions: ['orders.view'] }).success).toBe(false);
+    expect(EventMemberAssignedDetails.parse({ memberId: '019a3b2c-0d00-7abc-8def-000000000001' }).memberId).toBe(
+      '019a3b2c-0d00-7abc-8def-000000000001',
+    );
   });
 });

@@ -76,6 +76,9 @@ async function seed(): Promise<Seeded> {
     SELECT ${userId}, id, ${`cu-${tag}`}, now() - interval '1 second' FROM sessions WHERE token = ${`moi-${tag}`}`);
   await db.orm.execute(sql`INSERT INTO reauth_grants (user_id, session_id, token_hash, expires_at)
     SELECT ${userId}, id, ${`moi-${tag}`}, now() + interval '4 minutes' FROM sessions WHERE token = ${`moi-${tag}`}`);
+  // Lần tạo Tài khoản Thành viên (Story 11.2): ra khỏi cửa sổ 60 phút của bộ đếm theo Owner thì xóa.
+  await db.orm.execute(sql`INSERT INTO member_account_creations (owner_user_id, created_at) VALUES
+    (${userId}, now() - interval '3601 seconds'), (${userId}, now() - interval '59 minutes')`);
   return { tag, userId };
 }
 
@@ -106,6 +109,11 @@ async function remaining({ tag, userId }: Seeded): Promise<Record<string, string
     ),
     reauthAttempts: (await db.orm.execute(sql`SELECT 1 FROM reauth_attempts WHERE user_id = ${userId}`)).rows.map(() => 'moi'),
     reauthGrants: await pick(sql`SELECT token_hash AS k FROM reauth_grants WHERE user_id = ${userId}`),
+    memberAccountCreations: (
+      await db.orm.execute<{ old: boolean }>(
+        sql`SELECT created_at < now() - interval '1 hour' AS old FROM member_account_creations WHERE owner_user_id = ${userId}`,
+      )
+    ).rows.map((r) => (r.old ? 'cu' : 'moi')),
   };
 }
 
@@ -120,6 +128,7 @@ const ONLY_FRESH = {
   passwordResetCodes: ['moi'],
   reauthAttempts: ['moi'],
   reauthGrants: ['moi'],
+  memberAccountCreations: ['moi'],
 };
 
 describe('purgeExpired', () => {
