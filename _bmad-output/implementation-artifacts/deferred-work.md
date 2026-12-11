@@ -1801,14 +1801,17 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   story: 11.5
   summary: Trong lúc triển khai cuốn chiếu migration 0060, bản api cũ (`findOrCreateUserByEmail` không đặt `kind`) chèn dòng người mua với mặc định `owner_account`; `users_kind_guard` cấm đổi ngược nên dòng đó sai loại mãi. Migration phiên bản 2 (11.5) chạy lại backfill `buyer_record` theo quy tắc `isBuyerRow` (tắt trigger trong lệnh đó) sau khi bản cũ đã rút hết. Giá của việc hoãn: chưa golive nên chưa có dòng nào; nếu lên production trước 11.5 thì người mua mới tạo trong lúc cuốn chiếu bị xếp nhầm Tài khoản Tickee.
   evidence: `apps/api/drizzle/0060_member_accounts.sql:16,51-61`. Lớp blind-hunter và edge-case-hunter của review 11.1.
+  - Đã xử lý (11/12/2026, 11.5): mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-11-5-don-mo-hinh-loi-moi.md`. Bằng chứng: `apps/api/drizzle/0063_invitation_model_v2.sql:22-30` (sửa người mua theo `isBuyerRow`, tắt `users_kind_guard`), `apps/api/test/event-access/invitation-model-v2-migration.test.ts`.
 - source_spec: `_bmad-output/implementation-artifacts/spec-11-1-nen-tai-khoan-thanh-vien.md`
   story: 11.5
   summary: Chưa rõ: `Me` giờ là discriminated union bắt buộc `kind`; nếu web mới lên trước api thì `fetchMe` không parse được, mọi trang hỏng. Nếu đúng: medium. Cần chốt thứ tự triển khai (api trước web) trong điều kiện deploy của A4, hoặc cho `kind` mặc định `owner_account` khi thiếu.
   evidence: `packages/contracts/src/identity.ts` (`Me`). Để chốt: tìm thứ tự deploy api/web trong runbook hoặc CI; chưa thấy ghi ở đâu. Lớp blind-hunter của review 11.1.
+  - Đã xử lý (11/12/2026, 11.5): mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-11-5-don-mo-hinh-loi-moi.md`. Bằng chứng: `README.md:672` ("api lên trước web", mục "Điều kiện triển khai Epic 11").
 - source_spec: `_bmad-output/implementation-artifacts/spec-11-1-nen-tai-khoan-thanh-vien.md`
   story: 11.5
   summary: Job một lần `integration.revoke-non-owner-sheet-grants` (`SheetOwnerOnlyWorker`) được xếp lại mỗi lần worker khởi động, không có hạn gỡ. Gỡ worker và queue khi dọn ở 11.5. Giá của việc hoãn: thêm một lượt quét `sheet_connections` mỗi lần khởi động; chạy lại không đổi gì.
   evidence: `apps/api/src/modules/integration/sheet-owner-only-jobs.ts:41-56`. Lớp blind-hunter của review 11.1.
+  - Đã xử lý (11/12/2026, 11.5): mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-11-5-don-mo-hinh-loi-moi.md`. Bằng chứng: `apps/api/src/platform/jobs/retired-queues.ts:23`; `sheet-owner-only-jobs.ts` đã xóa, việc thu hồi chuyển vào `0063`.
 - source_spec: `_bmad-output/implementation-artifacts/spec-11-1-nen-tai-khoan-thanh-vien.md`
   story: 11.2
   summary: Nhánh tài khoản đã xóa của `MemberAccountGuard` (xóa session, `401 UNAUTHENTICATED`) chưa có test; viết cùng route xóa Tài khoản Thành viên của 11.2. Giá của việc hoãn: thấp, chưa đường nào đặt `deleted_at` ngoài test.
@@ -1836,6 +1839,7 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   summary: Route `GET /v1/orgs/:orgId/event-members` và `fetchOrganizationEventMembers` (bảng "Thành viên theo Sự kiện" của 10.5-c) không còn nơi gọi sau khi 11.2 thay trang Thành viên; gỡ cùng dọn mô hình lời mời. Giá của việc hoãn: một route chỉ Owner đọc được còn sống.
   evidence: `apps/api/src/flows/organization-members.controller.ts:17`, `apps/web/lib/organizer/api.ts`. Spec 11.2 › Never; lớp edge-case-hunter của review 11.2.
   story: 11.5
+  - Đã xử lý (11/12/2026, 11.5): mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-11-5-don-mo-hinh-loi-moi.md`. Bằng chứng: `apps/api/test/organizer/isolation.test.ts:145` (route đã gỡ); `organization-members.controller.ts` đã xóa.
 - source_spec: `_bmad-output/implementation-artifacts/spec-11-3-gan-tai-khoan-thanh-vien-vao-su-kien.md`
   story: 11.4
   summary: Tab Check-in vẫn bật "Gán soát vé" khi Sự kiện đã kết thúc hoặc đã hủy; mọi lần bấm nhận `409`. Làm cùng phần ẩn picker sau mốc kết thúc ("Sự kiện đã kết thúc — không gán thêm người soát vé.") của 11.4. Giá của việc hoãn: tới 11.4, người dùng bấm rồi mới thấy lỗi.
@@ -1858,3 +1862,7 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   story: E2-8
   summary: Test đỏ rồi xanh ở lượt làm Story 11.4 (10/12/2026), ở file story không sửa: api `payment-service.test.ts` › "job dò…" quá 30 s khi chạy cùng e2e; Playwright `publish.spec.ts:267` (`ios-webkit`). Giá của việc hoãn: lượt kiểm sau có thể đỏ giả.
   evidence: Báo cáo subagent implement 11.4 (chạy lại riêng xanh: 51/51 và 92/92 hai lần); lượt kiểm đầy đủ của step-04 xanh hết (api 2760/2760, e2e 1952/1952).
+- source_spec: `_bmad-output/implementation-artifacts/spec-11-5-don-mo-hinh-loi-moi.md`
+  summary: Test chập chờn ở lượt làm Story 11.5 (11/12/2026), xanh khi chạy lại: `e2e/checkin-scan.spec.ts` (`android-chromium`) đỏ 4 ca khi chạy cùng lúc với bộ api, chạy riêng xanh 74/74; `e2e-fullstack/paid-order.spec.ts` đỏ một lần vì hết giờ chờ SSE, lượt sau xanh 8/8; `apps/api/test` › `review-queue` đỏ một lần do mã đơn ngẫu nhiên trùng.
+  evidence: Báo cáo subagent implement 11.5; lượt kiểm đầy đủ sau review xanh (e2e 1852/1852, fullstack 8/8). Ngoài ra `test/dev-check/run.test.ts` đỏ vì DB `tickee_test` trên máy còn hash của bản `0063` trước khi vá (chỉ ở máy local, CI dựng DB mới); đã sửa hash, chạy lại xanh.
+  story: E2-8
