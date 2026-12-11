@@ -71,7 +71,7 @@ test('Trang cần đăng nhập → đăng ký qua form → vào BTC; tải lạ
   // Đăng nhập lại: sai mật khẩu báo một câu chung; đúng thì về trang đích.
   await page.goto(`/dang-nhap?returnTo=${encodeURIComponent(PROTECTED)}`);
   await signInThroughForm(page, phone, 'SaiMatkhau@1');
-  await expect(page.getByText('Số điện thoại, email hoặc mật khẩu chưa đúng.')).toBeVisible();
+  await expect(page.getByText('SĐT, email, tên đăng nhập hoặc mật khẩu chưa đúng.')).toBeVisible();
   await signInThroughForm(page, phone, TEST_PASSWORD);
   await page.waitForURL(dashboard);
   await expect(heading).toHaveText(organizationName);

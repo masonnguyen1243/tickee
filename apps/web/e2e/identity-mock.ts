@@ -24,10 +24,10 @@ export const unauthenticated = (): Reply => apiError(401, 'UNAUTHENTICATED');
 export const PHONE = '0901234567';
 export const PASSWORD = 'Matkhau@123';
 
-/** `GET /identity/me`; `account` ghi đè email/số/tên (vd. tài khoản không email: `{ email: null }`). */
+/** `GET /identity/me`; `account` ghi đè email/số/tên/loại (vd. tài khoản không email: `{ email: null }`). */
 export const me = (
   consentedAt: string | null,
-  account: Partial<{ email: string | null; phone: string | null; name: string }> = {},
+  account: Partial<{ email: string | null; phone: string | null; name: string; kind: 'owner_account' | 'buyer_record' }> = {},
 ): Reply => ({
   status: 200,
   body: { id: USER_ID, kind: 'owner_account', email: EMAIL, phone: PHONE, name: 'CLB Cờ Vua Quận 3', consentedAt, ...account },

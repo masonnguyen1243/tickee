@@ -50,16 +50,12 @@ export const ErrorCode = {
    */
   FORBIDDEN_ROLE: 'FORBIDDEN_ROLE',
   /**
-   * Người gọi có dòng Thành viên Sự kiện đã bị thu hồi (`revoked`) ở Sự kiện trong đường dẫn (Story 10.1, AD-26). Không
-   * tự vào lại bằng lời mời hay link nào; chỉ "Khôi phục" đưa dòng về `active`. `POST /v1/checkin/invites/accept` cũng
-   * trả mã này khi người đã bị thu hồi nhận lại link soát vé, link cũ hay link mới (Story 10.3).
+   * Người gọi có dòng Thành viên Sự kiện đã bị thu hồi (`revoked`) ở Sự kiện trong đường dẫn (Story 10.1, AD-26). Chỉ
+   * "Khôi phục" (hoặc Owner gán lại) đưa dòng về `active`.
    */
   EVENT_ACCESS_REVOKED: 'EVENT_ACCESS_REVOKED',
-  /** Mời email của chính Owner BTC vào Sự kiện (Story 10.2): Owner đã có mọi quyền. Không ghi gì. */
-  EVENT_INVITATION_OWNER: 'EVENT_INVITATION_OWNER',
   /**
-   * Thao tác cần thành viên `active` mà người đó đang bị thu hồi ở Sự kiện (Story 10.2): mời email của họ, hoặc sửa
-   * quyền dòng `revoked`. Không ghi gì; Owner dùng "Khôi phục".
+   * Thao tác cần thành viên `active` mà người đó đang bị thu hồi ở Sự kiện (Story 10.2): sửa quyền dòng `revoked`. Không ghi gì; Owner dùng "Khôi phục".
    */
   EVENT_MEMBER_REVOKED: 'EVENT_MEMBER_REVOKED',
   /**
@@ -73,20 +69,8 @@ export const ErrorCode = {
    * 11.3): người có `checkers.manage` chỉ quản lý dòng `scanner`; Owner quản lý dòng khác ở tab Thành viên. Không ghi gì.
    */
   EVENT_MEMBER_NOT_SCANNER: 'EVENT_MEMBER_NOT_SCANNER',
-  /** Một Sự kiện đã gửi `EVENT_INVITATION_DAILY_LIMIT` lời mời trong 24 giờ (Story 10.2). Không ghi gì. */
-  EVENT_INVITATION_LIMIT_REACHED: 'EVENT_INVITATION_LIMIT_REACHED',
   /**
-   * Link lời mời Sự kiện không dùng được (Story 10.2): token sai hoặc sai dạng, lời mời hết hạn, đã nhận, đã thu hồi,
-   * hoặc Sự kiện không còn. Một mã và một câu cho mọi trường hợp; không lộ tên Sự kiện, tên BTC hay email.
-   */
-  EVENT_INVITATION_INVALID: 'EVENT_INVITATION_INVALID',
-  /**
-   * Nhận lời mời Sự kiện bằng tài khoản có email khác email được mời, hoặc tài khoản không có email (Story 10.2).
-   * `details.maskedEmail` (`EventInvitationEmailMismatchDetails`). Không ghi gì.
-   */
-  EVENT_INVITATION_EMAIL_MISMATCH: 'EVENT_INVITATION_EMAIL_MISMATCH',
-  /**
-   * "Gửi lại" email của một lời mời đang chờ (vào Sự kiện hoặc chuyển quyền Owner, Story 10.5-c) mà email đã gửi rồi:
+   * "Gửi lại" email của một lời mời chuyển quyền Owner đang chờ (Story 10.5-c) mà email đã gửi rồi:
    * gửi lại sẽ sinh token mới và làm link trong email trước hết dùng. Không xếp job nào.
    */
   INVITATION_EMAIL_ALREADY_SENT: 'INVITATION_EMAIL_ALREADY_SENT',
@@ -333,12 +317,6 @@ export const ErrorCode = {
    * cấp URL, không đếm. `details`: `EventImageRateLimitedDetails` (`retryAfterSeconds` theo giới hạn chặn lâu nhất).
    */
   EVENT_IMAGE_RATE_LIMITED: 'EVENT_IMAGE_RATE_LIMITED',
-  /**
-   * Link mời CTV không dùng được (Story 5.2): token sai hoặc sai dạng, link đã hết hạn hoặc bị thu hồi ("Tạo link mới"),
-   * Sự kiện đã hủy hoặc đã kết thúc. Một mã và một câu cho mọi trường hợp; không lộ tên Sự kiện, tên BTC hay id. Không
-   * ghi gì.
-   */
-  CHECKER_INVITE_INVALID: 'CHECKER_INVITE_INVALID',
   /**
    * CTV `active` gọi route `/v1/checkin/events/:eventId/…` khi Sự kiện đã kết thúc (Story 5.6, AD-14): đã bấm "Kết thúc",
    * hoặc đồng hồ DB đã tới `effective_end_at`. Quyền Soát vé của người không phải Owner tự hết ở mốc này; tính lại ở mỗi

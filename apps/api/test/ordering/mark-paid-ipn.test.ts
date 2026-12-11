@@ -97,7 +97,7 @@ const reconciled = (orderId: string, amount: number, paidAt: Date | null = null)
 
 const setEvent = (eventId: string, set: string) => h.db.pool.query(`UPDATE events SET ${set} WHERE id = $1`, [eventId]);
 const ENDED = "effective_end_at = now() - interval '1 minute'";
-const CANCELLED = "status = 'cancelled'";
+const CANCELLED = "status = 'cancelled', cancelled_at = now()";
 const LOCKED = "locked_at = now(), locked_by = '00000000-0000-4000-8000-000000000001', lock_reason = 'test'";
 
 /** Payload các job email Người mua của Đơn (Story 3.8). */

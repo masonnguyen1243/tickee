@@ -11,18 +11,13 @@ import type { StatusTone } from '@/components/tickee/tone';
 import { ApiError } from '@/lib/api/errors';
 import { messageOf } from '@/lib/api/message-of';
 import { ACCESS_WINDOW_CLOSED_MESSAGE } from '@/lib/organizer/event-access-window';
-import {
-  ACCOUNT_DISABLED_BADGE,
-  EVENT_MEMBER_EXPIRED_BADGE,
-  EVENT_MEMBER_LEFT_BADGE,
-} from '@/lib/organizer/event-members-view';
+import { ACCOUNT_DISABLED_BADGE, EVENT_MEMBER_EXPIRED_BADGE } from '@/lib/organizer/event-members-view';
 
 /*
  * CTV của Sự kiện (Story 5.6, FR-26, UX-DR33, UX-DR39): câu chữ và hàm thuần cho khối "CTV soát vé" của tab Check-in
  * (hàng, nút, hộp xác nhận, toast) và cho màn hết quyền của Màn quét. Story 7.1: Sự kiện đã hủy tắt "Khôi phục" và làm
- * Màn quét của CTV thành màn hết quyền. CTV tự "Rời Sự kiện" (`CheckerListItem.left`) hiện "Đã rời" và chỉ Owner khôi
- * phục được. Kiểm bằng Vitest môi trường node; giờ luôn theo
- * giờ Việt Nam (không theo múi giờ máy).
+ * Màn quét của CTV thành màn hết quyền. "Rời Sự kiện" đã gỡ ở Story 11.5: mọi dòng thu hồi do người quản lý bấm. Kiểm
+ * bằng Vitest môi trường node; giờ luôn theo giờ Việt Nam (không theo múi giờ máy).
  */
 
 type Badge = { label: string; tone: StatusTone };
@@ -41,16 +36,11 @@ export const DELETED_ACCOUNT = 'Tài khoản đã xóa';
 export const RESTORE_DISABLED_ENDED = 'Sự kiện đã kết thúc';
 /** Lý do tắt "Khôi phục" khi Sự kiện đã hủy (Story 7.1); thắng "đã kết thúc" (đã hủy và đã quá giờ kết thúc). */
 export const RESTORE_DISABLED_CANCELLED = 'Sự kiện đã hủy';
-/** Lý do tắt "Khôi phục" với người không phải Owner khi CTV tự "Rời Sự kiện" (api: `403 FORBIDDEN_ROLE`). */
-export const RESTORE_DISABLED_LEFT = 'Người này đã tự rời. Chỉ Owner khôi phục được.';
 
 export const CHECKER_STATUS_BADGE: Readonly<Record<CheckerStatus, Badge>> = {
   [CheckerStatus.ACTIVE]: { label: 'Đang hoạt động', tone: 'success' },
   [CheckerStatus.REVOKED]: { label: 'Đã thu hồi', tone: 'neutral' },
 };
-
-/** Nhãn của dòng `revoked` do chính CTV tự "Rời Sự kiện" (`left`): cùng nhãn với tab Thành viên. */
-export const CHECKER_LEFT_BADGE: Badge = EVENT_MEMBER_LEFT_BADGE;
 
 /** Nhãn nút của mỗi thao tác. */
 export const CHECKER_ACTION_LABEL: Readonly<Record<CheckerAction, string>> = {
@@ -82,7 +72,7 @@ export type CheckerRowView = {
    * tên) hoặc tài khoản không còn.
    */
   contact: string | null;
-  /** "Gán lúc HH:mm dd/MM/yyyy" (Tài khoản Thành viên) hoặc "Nhận lúc …" (giờ Việt Nam). */
+  /** "Gán lúc HH:mm dd/MM/yyyy" (giờ Việt Nam). */
   accepted: string;
   /**
    * Trạng thái dòng; dòng `active` đã hết quyền (Sự kiện đã kết thúc, Story 11.4) → "Hết quyền", dòng `active` của Tài
@@ -92,8 +82,7 @@ export type CheckerRowView = {
   action: CheckerAction;
   actionLabel: string;
   /**
-   * Lý do tắt nút; `null` = bấm được. Chỉ "Khôi phục" bị tắt (Sự kiện đã hủy hoặc đã kết thúc, hoặc CTV tự rời mà người
-   * xem không phải Owner); "Thu hồi" luôn bấm được.
+   * Lý do tắt nút; `null` = bấm được. Chỉ "Khôi phục" bị tắt (Sự kiện đã hủy hoặc đã kết thúc); "Thu hồi" luôn bấm được.
    */
   disabledReason: string | null;
 };
@@ -106,44 +95,31 @@ export type CheckerEventState = {
   ended: boolean;
 };
 
-/**
- * Lý do tắt "Khôi phục": đã hủy thắng đã kết thúc (api kiểm `EVENT_CANCELLED` trước `EVENT_ALREADY_ENDED`), rồi tới CTV
- * tự rời mà người xem không phải Owner (`ownerBlocked`).
- */
-const restoreDisabledReason = ({ cancelled, ended }: CheckerEventState, ownerBlocked: boolean): string | null => {
+/** Lý do tắt "Khôi phục": đã hủy thắng đã kết thúc. */
+const restoreDisabledReason = ({ cancelled, ended }: CheckerEventState): string | null => {
   if (cancelled) return RESTORE_DISABLED_CANCELLED;
   if (ended) return RESTORE_DISABLED_ENDED;
-  if (ownerBlocked) return RESTORE_DISABLED_LEFT;
   return null;
 };
 
-/**
- * Hàng của một CTV trong Sự kiện đang hiện (`event`: đã hủy, đã kết thúc). `viewerIsOwner`: người xem là Owner của BTC;
- * dòng tự rời (`left`) chỉ Owner khôi phục được.
- */
-export function checkerRowView(
-  checker: CheckerListItem,
-  event: CheckerEventState,
-  viewerIsOwner: boolean,
-): CheckerRowView {
+/** Hàng của một CTV trong Sự kiện đang hiện (`event`: đã hủy, đã kết thúc). */
+export function checkerRowView(checker: CheckerListItem, event: CheckerEventState): CheckerRowView {
   const action = checkerActionOf(checker.status);
-  const left = checker.status === CheckerStatus.REVOKED && checker.left;
   const member = checker.username !== null;
   return {
     label: checker.displayName ?? checker.name ?? checker.email ?? checker.phone ?? DELETED_ACCOUNT,
     username: checker.username,
     contact: !member && checker.name !== null ? (checker.email ?? checker.phone) : null,
-    accepted: `${member ? 'Gán lúc' : 'Nhận lúc'} ${formatVnDateTime(checker.acceptedAt)}`,
-    badge: left
-      ? CHECKER_LEFT_BADGE
-      : checker.status === CheckerStatus.ACTIVE && checker.expired
+    accepted: `Gán lúc ${formatVnDateTime(checker.acceptedAt)}`,
+    badge:
+      checker.status === CheckerStatus.ACTIVE && checker.expired
         ? EVENT_MEMBER_EXPIRED_BADGE
         : checker.status === CheckerStatus.ACTIVE && checker.accountStatus === EventMemberAccountStatus.DISABLED
           ? ACCOUNT_DISABLED_BADGE
           : CHECKER_STATUS_BADGE[checker.status],
     action,
     actionLabel: CHECKER_ACTION_LABEL[action],
-    disabledReason: action === CheckerAction.RESTORE ? restoreDisabledReason(event, left && !viewerIsOwner) : null,
+    disabledReason: action === CheckerAction.RESTORE ? restoreDisabledReason(event) : null,
   };
 }
 
@@ -221,8 +197,7 @@ export function restoreStaleMessage(error: unknown): string | null {
 }
 
 /**
- * `403 FORBIDDEN_ROLE` khi "Khôi phục": CTV vừa tự "Rời Sự kiện" mà danh sách trên trang còn cũ (chỉ Owner khôi phục
- * được), hoặc người xem vừa mất quyền. Nơi gọi đóng hộp xác nhận, toast câu của api và tải lại danh sách.
+ * `403 FORBIDDEN_ROLE` khi "Khôi phục": người xem vừa mất quyền quản lý CTV. Nơi gọi đóng hộp xác nhận, toast câu của api và tải lại danh sách.
  */
 export const isRestoreForbidden = (action: CheckerAction, error: unknown): boolean =>
   action === CheckerAction.RESTORE && error instanceof ApiError && error.code === ErrorCode.FORBIDDEN_ROLE;

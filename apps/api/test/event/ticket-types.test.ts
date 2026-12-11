@@ -446,7 +446,7 @@ describe('Sự kiện không còn nháp và trần suất miễn phí (E2-3)', (
     const event = await newEvent(owner.cookie, org);
     const types: TicketTypeDetail[] = [];
     for (const body of bodies) types.push(await added(event.id, body));
-    if (status !== 'draft') await h.db.orm.execute(sql`UPDATE events SET status = ${status} WHERE id = ${event.id}`);
+    if (status !== 'draft') await h.db.orm.execute(sql`UPDATE events SET status = ${status}, cancelled_at = CASE WHEN ${status} = 'cancelled' THEN now() END WHERE id = ${event.id}`);
     return { event, types };
   }
 

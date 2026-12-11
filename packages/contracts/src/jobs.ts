@@ -34,14 +34,6 @@ export const JobQueue = {
   /** Dead-letter của `ORGANIZER_NOTIFY_MEMBER_ACCOUNT_CHANGED`. */
   ORGANIZER_NOTIFY_MEMBER_ACCOUNT_CHANGED_DEAD_LETTER: 'organizer.notify-member-account-changed.dead-letter',
   /**
-   * Email mời một người vào một Sự kiện (`event-access`, Story 10.2). Payload `SendEventInvitationPayload`: id lời mời và
-   * tên BTC lúc mời (`event-access` không đọc được `organizer`); không email, không token. Worker sinh token lúc gửi, ghi
-   * hash vào lời mời rồi gửi email. Enqueue cùng `tx` của lệnh mời.
-   */
-  EVENT_ACCESS_SEND_INVITATION: 'event-access.send-invitation',
-  /** Dead-letter của `EVENT_ACCESS_SEND_INVITATION`: job hết lượt retry được chép sang đây. */
-  EVENT_ACCESS_SEND_INVITATION_DEAD_LETTER: 'event-access.send-invitation.dead-letter',
-  /**
    * Email mời nhận quyền Owner của một BTC (`organizer`, Story 10.5-a). Payload `SendOwnershipTransferInvitationPayload`:
    * chỉ id lời mời; không email, không token. Worker sinh token lúc gửi, ghi hash vào lời mời rồi gửi email. Enqueue cùng
    * `tx` của lệnh mời.
@@ -220,13 +212,6 @@ export const JobQueue = {
   INTEGRATION_SHEETS_AUTH_REVOKED_EMAIL: 'integration.sheets-auth-revoked-email',
   /** Dead-letter của `INTEGRATION_SHEETS_AUTH_REVOKED_EMAIL`: job hết lượt retry được chép sang đây. */
   INTEGRATION_SHEETS_AUTH_REVOKED_EMAIL_DEAD_LETTER: 'integration.sheets-auth-revoked-email.dead-letter',
-  /**
-   * Job chạy một lần (Story 11.1, AD-23, AD-30): Google Sheets chỉ Owner kết nối (`sheets.manage`), nên mọi kết nối chưa
-   * `auth_revoked` do người không phải Owner hiện tại của BTC cấp chuyển `auth_revoked` (`grantor_removed`), refresh token
-   * bị xóa trắng trong cùng UPDATE (không xóa dòng). Worker enqueue lúc khởi động với `singletonKey` cố định; chạy lại vô
-   * hại. Payload rỗng.
-   */
-  INTEGRATION_REVOKE_NON_OWNER_SHEET_GRANTS: 'integration.revoke-non-owner-sheet-grants',
 } as const;
 export type JobQueue = (typeof JobQueue)[keyof typeof JobQueue];
 
@@ -307,16 +292,6 @@ export const SheetsAuthRevokedEmailPayload = z.object({
   recipientUserId: z.uuid().optional(),
 });
 export type SheetsAuthRevokedEmailPayload = z.infer<typeof SheetsAuthRevokedEmailPayload>;
-
-/**
- * Payload của job `event-access.send-invitation` (Story 10.2): id lời mời và tên BTC lúc mời. Không email, không token:
- * email người nhận đọc từ dòng lời mời lúc gửi, token sinh trong worker.
- */
-export const SendEventInvitationPayload = z.object({
-  invitationId: z.uuid(),
-  organizationName: z.string().min(1),
-});
-export type SendEventInvitationPayload = z.infer<typeof SendEventInvitationPayload>;
 
 /**
  * Payload của job `organizer.send-ownership-transfer-invitation` (Story 10.5-a): chỉ id lời mời. Không email, không

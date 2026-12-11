@@ -20,7 +20,7 @@ import { CheckinOverviewProgress, CheckinProgress } from './checkin-progress';
  */
 
 /**
- * Thẻ "Màn quét" (Story 5.2): Owner mở Màn quét của Sự kiện đang xem mà không cần lời mời; Thành viên Sự kiện có quyền
+ * Thẻ "Màn quét" (Story 5.2): Owner mở Màn quét của Sự kiện đang xem; Thành viên Sự kiện có quyền
  * Soát vé cũng thấy thẻ này (Story 10.4). Link luôn có ở mọi trạng thái Sự kiện; Màn quét tự báo khi Sự kiện không còn
  * quét được (Story 5.3/5.6). Nút phụ: hành động chính của tab là gán người soát vé.
  */

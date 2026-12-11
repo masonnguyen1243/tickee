@@ -34,7 +34,7 @@ import { addEventMember, MANAGER, revokeEventMember, SCANNER, signUpMember } fro
  * `event_orders_changed` của đúng Sự kiện (Vé mới phát làm tăng mẫu số N), stream của CTV không bao giờ nhận (AD-17).
  * `manager` là Thành viên Sự kiện bộ `manager` của mọi Sự kiện `tieredEvent()` tạo cho BTC chính (Story 10.1). Trạng
  * thái Vé, CTV, tên Hạng vé và mốc kết thúc đặt bằng SQL. Story 11.1: `manager` và CTV là Tài khoản Thành viên (dòng
- * CTV chèn thẳng, `invited_via = 'link'`); stream đóng khi bị thu hồi qua route và ở mốc hết quyền của người không phải Owner.
+ * CTV chèn thẳng); stream đóng khi bị thu hồi qua route và ở mốc hết quyền của người không phải Owner.
  */
 
 const TIERS = ['Vé thường', 'Vé VIP', 'Vé mời'] as const;
@@ -84,12 +84,12 @@ async function tieredEvent(owner: Org = org): Promise<SaleEvent> {
 }
 
 /**
- * CTV mới của Sự kiện: Tài khoản Thành viên có dòng bộ Soát vé `invited_via = 'link'` (Story 11.1, Quyết định 1: dòng
- * của tài khoản Tickee nhận link không cho quyền; luồng nhận link kiểm ở `checker-accept.test.ts`).
+ * CTV mới của Sự kiện: Tài khoản Thành viên có dòng bộ Soát vé (Story 11.1, Quyết định 1: dòng
+ * của tài khoản Tickee không cho quyền; luồng gán qua route kiểm ở `event-member-assignment.test.ts`).
  */
 async function checkerOf(sale: SaleEvent, owner: Org = org): Promise<User> {
   const created = await signUpMember(h, owner.orgId);
-  await addEventMember(h, { eventId: sale.event.id, userId: created.userId, permissions: SCANNER, invitedVia: 'link' });
+  await addEventMember(h, { eventId: sale.event.id, userId: created.userId, permissions: SCANNER });
   return created;
 }
 

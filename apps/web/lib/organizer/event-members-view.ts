@@ -8,7 +8,6 @@ import {
   EventMemberAccountStatus,
   EventMemberAction,
   EventMemberAssignedDetails,
-  EventMemberInvitedVia,
   EventMemberStatus,
   EventPermissionBundle,
   eventPermissionLabels,
@@ -154,14 +153,6 @@ export const needsGroupReauth = (permissions: readonly EventPermission[]): boole
 export const EVENT_MEMBER_REVOKED_BADGE: Badge = { label: 'Đã thu hồi', tone: 'neutral' };
 /** Dòng `active` của Tài khoản Thành viên Owner đã khóa: dòng giữ nguyên nhưng không cho quyền. */
 export const ACCOUNT_DISABLED_BADGE: Badge = { label: 'Tài khoản đã khóa', tone: 'neutral' };
-/** Dòng `revoked` do chính thành viên tự "Rời Sự kiện" (`EventMember.left`, Story 10.5-b): Owner phân biệt với dòng mình thu hồi. */
-export const EVENT_MEMBER_LEFT_BADGE: Badge = { label: 'Đã rời', tone: 'neutral' };
-
-export const INVITED_VIA_LABEL: Readonly<Record<EventMemberInvitedVia, string>> = {
-  [EventMemberInvitedVia.EMAIL]: 'Lời mời email',
-  [EventMemberInvitedVia.LINK]: 'Link soát vé',
-  [EventMemberInvitedVia.ASSIGNED]: 'Được gán',
-};
 
 /** Badge neutral của dòng đã hết mọi quyền (Story 11.4). */
 export const EVENT_MEMBER_EXPIRED_BADGE: Badge = { label: ACCESS_EXPIRED_LABEL, tone: 'neutral' };
@@ -184,9 +175,9 @@ export type MemberRowView = {
   /** Email (không có thì số điện thoại) của Tài khoản Tickee cũ khi dòng chính là tên; `null` còn lại. */
   contact: string | null;
   permissions: string[];
-  /** "Gán lúc HH:mm dd/MM/yyyy" hoặc "Lời mời email · Nhận lúc …". */
+  /** "Gán lúc HH:mm dd/MM/yyyy" (giờ Việt Nam). */
   joined: string;
-  /** Trạng thái: không badge (đang có quyền), "Đã thu hồi", "Đã rời", "Hết quyền", "Tài khoản đã khóa". */
+  /** Trạng thái: không badge (đang có quyền), "Đã thu hồi", "Hết quyền", "Tài khoản đã khóa". */
   badge: Badge | null;
   /** "Còn quyền tới {ngày}" khi Sự kiện đã kết thúc và dòng còn quyền; `null` còn lại. */
   accessUntil: string | null;
@@ -209,7 +200,7 @@ export function memberRowView(member: EventMember, event: MemberEventState): Mem
   const disabledReason = !active && expired ? ACCESS_WINDOW_CLOSED_MESSAGE : null;
   const at = formatVnDateTime(member.joinedAt);
   let badge: Badge | null = null;
-  if (!active) badge = member.left ? EVENT_MEMBER_LEFT_BADGE : EVENT_MEMBER_REVOKED_BADGE;
+  if (!active) badge = EVENT_MEMBER_REVOKED_BADGE;
   else if (member.expired) badge = EVENT_MEMBER_EXPIRED_BADGE;
   else if (member.accountStatus === EventMemberAccountStatus.DISABLED) badge = ACCOUNT_DISABLED_BADGE;
   const legacyLabel = member.name ?? member.email ?? member.phone ?? DELETED_ACCOUNT;
@@ -218,10 +209,7 @@ export function memberRowView(member: EventMember, event: MemberEventState): Mem
     username: member.username,
     contact: member.username === null && member.name !== null ? (member.email ?? member.phone) : null,
     permissions: permissionSummary(member.permissions),
-    joined:
-      member.invitedVia === EventMemberInvitedVia.ASSIGNED
-        ? `Gán lúc ${at}`
-        : `${INVITED_VIA_LABEL[member.invitedVia]} · Nhận lúc ${at}`,
+    joined: `Gán lúc ${at}`,
     badge,
     accessUntil: active && !member.expired && event.phase !== 'open' ? accessUntilLabel(member.accessEndsAt) : null,
     canEdit: active,

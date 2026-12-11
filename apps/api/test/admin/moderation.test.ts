@@ -7,7 +7,7 @@ import {
   adminEventUnlockApiPath,
   adminOrganizationLockApiPath,
   adminOrganizationUnlockApiPath,
-  CreatedCheckerInvite,
+  CheckerListItem,
   ErrorResponse,
   EventAvailability,
   EventDetail,
@@ -53,6 +53,7 @@ import { discoverRoutes, ORG_ROUTE } from '../organizer/routes.js';
 import { orderState, postIpn, reviewItemsOf } from '../payment/ipn-fixtures.js';
 import { sleep } from '../platform/sse-client.js';
 import { signUpEventMember } from '../support/event-members.js';
+import { createMemberAccount } from '../support/member-accounts.js';
 import {
   fakeAccount,
   fakeIpnPayload,
@@ -555,7 +556,7 @@ describe('khóa và mở khóa Sự kiện', () => {
     await h.http.get(`${base}/refunds/export`).set('cookie', owner).expect(200);
   });
 
-  it('BTC vẫn làm việc với Sự kiện bị khóa: danh sách và xuất Đơn, quét check-in, tra tay, mời và thu hồi CTV, danh sách hoàn tiền', async () => {
+  it('BTC vẫn làm việc với Sự kiện bị khóa: danh sách và xuất Đơn, quét check-in, tra tay, gán và thu hồi CTV, danh sách hoàn tiền', async () => {
     const sale = await saleEvent();
     const free = await place(sale, 1);
     await moderateOk('event', 'lock', sale.event.id);
@@ -766,7 +767,7 @@ describe('khóa và mở khóa BTC', () => {
     expect(notices.map((n) => n.code)).not.toContain('ORGANIZATION_LOCKED');
   });
 
-  it('BTC bị khóa vẫn làm việc: danh sách và xuất Đơn, quét check-in, tra tay, mời và thu hồi CTV, danh sách hoàn tiền, hàng Cần xử lý', async () => {
+  it('BTC bị khóa vẫn làm việc: danh sách và xuất Đơn, quét check-in, tra tay, gán và thu hồi CTV, danh sách hoàn tiền, hàng Cần xử lý', async () => {
     const owner = await newOrg('CLB vẫn làm việc');
     const sale = await saleEvent(owner);
     const free = await place(sale, 1);
@@ -997,7 +998,7 @@ function writeAttempts(owner: Org, sale: SaleEvent): [string, () => Promise<Resp
 }
 
 /**
- * BTC bị khóa (hay Sự kiện bị khóa) vẫn: xem và xuất Đơn, quét check-in, tra tay, mời và thu hồi CTV, xem danh sách hoàn
+ * BTC bị khóa (hay Sự kiện bị khóa) vẫn: xem và xuất Đơn, quét check-in, tra tay, gán và thu hồi CTV, xem danh sách hoàn
  * tiền (sau khi Sự kiện bị hủy trước đó thì không — ở đây kiểm route trả như khi chưa khóa: `409 EVENT_NOT_CANCELLED`).
  */
 async function expectBtcStillWorks(owner: Org, sale: SaleEvent, free: Placed): Promise<void> {
@@ -1024,14 +1025,10 @@ async function expectBtcStillWorks(owner: Org, sale: SaleEvent, free: Placed): P
     .send({ query: '0912345678' });
   expect(lookup.status, JSON.stringify(lookup.body)).toBe(200);
 
-  const invite = CreatedCheckerInvite.parse(
-    (await h.http.post(`${base}/checker-invite`).set('cookie', cookie).expect(201)).body,
+  // Story 11.5: gán CTV là gán Tài khoản Thành viên (link mời CTV đã gỡ).
+  const checker = await createMemberAccount(h, owner.orgId);
+  const assigned = CheckerListItem.parse(
+    (await h.http.post(`${base}/checkers`).set('cookie', cookie).send({ username: checker.username }).expect(201)).body,
   );
-  const checker = await signUp(h);
-  await h.http.post('/v1/checkin/invites/accept').set('cookie', checker.cookie).send({ token: invite.token }).expect(200);
-  const { rows } = await h.db.pool.query<{ id: string }>('SELECT id FROM event_members WHERE event_id = $1 AND user_id = $2', [
-    sale.event.id,
-    checker.userId,
-  ]);
-  await h.http.post(`${base}/checkers/${rows[0]!.id}/revoke`).set('cookie', cookie).expect(204);
+  await h.http.post(`${base}/checkers/${assigned.id}/revoke`).set('cookie', cookie).expect(204);
 }

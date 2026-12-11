@@ -67,7 +67,7 @@ describe('log của request BTC', () => {
         })
         .expect(201)
     ).body.id as string;
-    await addEventMember(h, { eventId, userId: ctv.userId, permissions: SCANNER, invitedVia: 'link' });
+    await addEventMember(h, { eventId, userId: ctv.userId, permissions: SCANNER });
 
     const allowed = `req-ctv-${randomUUID()}`;
     await h.http.get(`/v1/checkin/events/${eventId}`).set('cookie', ctv.cookie).set('x-request-id', allowed).expect(200);

@@ -10,11 +10,7 @@ import {
   type OwnershipTransferResponse,
 } from '@tickee/contracts';
 import type { PgBoss } from 'pg-boss';
-import {
-  deleteMembersOfUser,
-  lockMembersOfUser,
-  revokePendingEventInvitationsOf,
-} from '../modules/event-access/index.js';
+import { deleteMembersOfUser, lockMembersOfUser } from '../modules/event-access/index.js';
 import { accountKindOf, consumeReauth, userContacts, type ReauthProof } from '../modules/identity/index.js';
 import { revokeSheetConnectionsOfGrantor } from '../modules/integration/index.js';
 import {
@@ -204,8 +200,8 @@ export async function previewOwnershipTransfer(
  * 5. tài khoản không có đúng email của lời mời (email khác, hoặc không có email) → `409
  *    OWNERSHIP_TRANSFER_EMAIL_MISMATCH` kèm email đã che;
  * 6. xóa dòng Owner cũ, chèn dòng Owner mới (`organizer.replaceOwner`); Owner cũ không nhận dòng nào;
- * 7. xóa mọi dòng `event_members` của Owner mới trong BTC (mọi trạng thái); thu hồi lời mời Sự kiện đang chờ gửi tới
- *    email của Owner mới ở BTC (audit `event_invitation.revoked`, actor là Owner mới);
+ * 7. xóa mọi dòng `event_members` của Owner mới trong BTC (mọi trạng thái; sau migration 0063 Tài khoản Tickee không
+ *    còn dòng nào, bước này giữ cho chắc). Người nhận đang là Owner BTC khác vẫn nhận được (Story 11.5);
  * 8. kết nối Google Sheets do Owner cũ cấp ở BTC chuyển `auth_revoked` (`grantor_removed`);
  * 9. đánh dấu lời mời đã nhận, thu hồi mọi lời mời chuyển quyền còn lại của BTC;
  * 10. audit `member.ownership_transferred`, `access_changed` cho Owner cũ và Owner mới, enqueue email báo hai người bằng
@@ -250,8 +246,6 @@ export async function acceptOwnershipTransfer(
 
     if (!(await replaceOwner(tx, scope, previousOwnerUserId, userId))) throw LINK_ERRORS.cancelled();
     await deleteMembersOfUser(tx, scope, userId);
-    // Lời mời Sự kiện đang chờ gửi tới email của Owner mới ở BTC này không còn nghĩa (Owner có mọi quyền): thu hồi.
-    await revokePendingEventInvitationsOf(tx, { ...scope, userId }, null, transfer.email);
     await revokeSheetConnectionsOfGrantor(tx, deps.boss, scope.organizationId, previousOwnerUserId);
     if (!(await markOwnershipTransferAccepted(tx, transfer.id, userId))) throw LINK_ERRORS.used();
     await revokePendingOwnershipTransfers(tx, scope, null);

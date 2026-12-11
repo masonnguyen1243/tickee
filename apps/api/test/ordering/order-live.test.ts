@@ -358,7 +358,7 @@ describe('BuyerOrderView.buyerStatus', () => {
     expect(paid).toMatchObject({ buyerStatus: 'paid', organizer: { contactPhone: CONTACT.phone } });
     expect(paid.tickets).toHaveLength(1);
 
-    await h.db.pool.query("UPDATE events SET status = 'cancelled' WHERE id = $1", [placed.eventId]);
+    await h.db.pool.query("UPDATE events SET status = 'cancelled', cancelled_at = now() WHERE id = $1", [placed.eventId]);
     expect(await view(placed)).toMatchObject({ buyerStatus: 'event_cancelled', tickets: [] });
 
     const other = await place(1);

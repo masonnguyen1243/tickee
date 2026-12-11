@@ -39,7 +39,7 @@ export const EVENT_TAB_PERMISSIONS: Readonly<Record<EventTabKey, EventViewRequir
  * - `payout` (chọn tài khoản nhận tiền): chỉ Owner;
  * - `review-handle` (nút xử lý mục Cần xử lý, lối sang trang "Cần xử lý"): Xử lý "Cần xử lý";
  * - `checkin-progress` (khối tiến độ ở tab Check-in): Xem Đơn hoặc Soát vé;
- * - `checker-manage` (link mời và danh sách CTV): Quản lý CTV;
+ * - `checker-manage` (gán và danh sách CTV): Quản lý CTV;
  * - `scan` (Màn quét): Soát vé.
  */
 export const EVENT_BLOCK_PERMISSIONS = {

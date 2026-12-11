@@ -4,9 +4,10 @@ import { signUpMemberAccount, type MemberAccount } from './member-accounts.js';
 
 /*
  * Thành viên Sự kiện cho test (Story 10.1): chèn thẳng dòng `event_members` bằng SQL (kết nối role `tickee_app`, như mã
- * thật), nhanh hơn đi qua lời mời email. Từ Story 11.1 chỉ dòng của Tài khoản Thành viên (`signUpMember`,
- * `signUpEventMember`) cho quyền; dòng của tài khoản Tickee như không có. Mọi test cần "người không phải Owner" dùng helper này thay cho dòng `members`
- * vai `admin` cũ. Luồng mời và nhận thật (Story 10.2) có helper ở `event-invitations.ts`.
+ * thật), nhanh hơn đi qua route gán. Từ Story 11.1 chỉ dòng của Tài khoản Thành viên (`signUpMember`,
+ * `signUpEventMember`) cho quyền; dòng của tài khoản Tickee như không có (migration 0063 xóa các dòng như vậy, test chèn
+ * để kiểm phòng thủ). Mọi test cần "người không phải Owner" dùng helper này. Luồng gán thật (Story 11.3) ở route
+ * `POST …/members` và `POST …/checkers`.
  */
 
 /** Bộ quyền dựng sẵn, dạng mảng mới (truyền thẳng vào `permissions`). */
@@ -21,7 +22,6 @@ export interface AddEventMemberInput {
   /** Mặc định `active`. `revoked` cần `revokedBy` (mặc định chính `userId`). */
   status?: 'active' | 'revoked';
   revokedBy?: string;
-  invitedVia?: 'email' | 'link';
 }
 
 /**
@@ -32,11 +32,11 @@ export async function addEventMember(h: Harness, input: AddEventMemberInput): Pr
   const status = input.status ?? 'active';
   const revokedBy = status === 'revoked' ? (input.revokedBy ?? input.userId) : null;
   const { rows } = await h.db.pool.query<{ id: string }>(
-    `INSERT INTO event_members (organization_id, event_id, user_id, permissions, status, invited_via, revoked_by, revoked_at)
-     SELECT e.organization_id, e.id, $2, $3::text[], $4, $5, $6, CASE WHEN $4 = 'revoked' THEN now() END
+    `INSERT INTO event_members (organization_id, event_id, user_id, permissions, status, revoked_by, revoked_at)
+     SELECT e.organization_id, e.id, $2, $3::text[], $4, $5, CASE WHEN $4 = 'revoked' THEN now() END
      FROM events e WHERE e.id = $1
      RETURNING id`,
-    [input.eventId, input.userId, [...(input.permissions ?? MANAGER)], status, input.invitedVia ?? 'email', revokedBy],
+    [input.eventId, input.userId, [...(input.permissions ?? MANAGER)], status, revokedBy],
   );
   if (!rows[0]) throw new Error('addEventMember: Sự kiện không tồn tại');
   return rows[0].id;

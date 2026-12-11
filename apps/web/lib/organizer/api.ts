@@ -1,6 +1,5 @@
 import {
   BankLinkSession,
-  leaveEventApiPath,
   MembershipList,
   Organization,
   paymentServiceCheckApiPath,
@@ -24,13 +23,6 @@ const orgPath = (orgId: string) => `/orgs/${encodeURIComponent(orgId)}`;
 
 export const fetchMemberships = (signal?: AbortSignal) =>
   apiRequest('/me/memberships', { schema: MembershipList, init: { signal } });
-
-/**
- * "Rời Sự kiện" (Story 10.5-b; `204`): dòng của chính tài khoản ở Sự kiện thành `revoked`. Không vào lại được bằng lời mời
- * hay link soát vé; chỉ Owner "Khôi phục" được. Không còn là thành viên (hoặc là Owner của BTC) → `404 NOT_FOUND`.
- */
-export const leaveEvent = (eventId: string) =>
-  apiRequest(leaveEventApiPath(eventId), { schema: z.undefined(), init: { method: 'POST' } });
 
 export const fetchOrganization = (orgId: string, signal?: AbortSignal) =>
   apiRequest(orgPath(orgId), { schema: Organization, init: { signal } });

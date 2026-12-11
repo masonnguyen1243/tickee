@@ -12,8 +12,9 @@ import { createHarness, newEmail, signUp, type Harness } from './harness.js';
  * Story 11.1 (AD-30): migration phiên bản 1 `0060_member_accounts.sql`. DB test đã ở sau migration; phần backfill được
  * chạy lại (đúng các lệnh `UPDATE` đọc từ file) trong MỘT transaction của role `tickee_migrator` sau khi dựng lại trạng
  * thái trước 0060 cho vài dòng mẫu (tắt tạm trigger và CHECK trong chính transaction đó), kiểm, rồi ROLLBACK. Kèm các bất
- * biến sau migration: trigger `users_kind_guard`, CHECK `kind`/`organization_id`, và trigger tương thích ngược
- * `events_cancelled_at_fill` (bản api cũ hủy Sự kiện không đặt `cancelled_at`).
+ * biến sau migration: trigger `users_kind_guard`, CHECK `kind`/`organization_id`. Trigger tương thích ngược
+ * `events_cancelled_at_fill` đã gỡ ở 0063 (Story 11.5, `test/event-access/invitation-model-v2-migration.test.ts`); cột
+ * `event_members.invited_via` cũng vậy, nên dòng mẫu không ghi cột đó.
  */
 
 const MIGRATION = fileURLToPath(new URL('../../drizzle/0060_member_accounts.sql', import.meta.url));
@@ -66,7 +67,6 @@ describe('migration 0060: backfill', () => {
       await client.query('BEGIN');
       // Trạng thái trước 0060 cho các dòng mẫu.
       await client.query('ALTER TABLE users DISABLE TRIGGER users_kind_guard');
-      await client.query('ALTER TABLE events DISABLE TRIGGER events_cancelled_at_fill');
       await client.query('ALTER TABLE events DROP CONSTRAINT events_cancelled_at_check');
       const insertUser = async (name: string, consented: boolean): Promise<string> =>
         (
@@ -85,8 +85,8 @@ describe('migration 0060: backfill', () => {
       // Dòng người mua đã được mời vào Sự kiện: không còn là dòng người mua.
       const invitedBuyer = await insertUser('', false);
       await client.query(
-        `INSERT INTO event_members (organization_id, event_id, user_id, permissions, status, invited_via)
-         VALUES ($1, $2, $3, '{orders.view}', 'active', 'email')`,
+        `INSERT INTO event_members (organization_id, event_id, user_id, permissions, status)
+         VALUES ($1, $2, $3, '{orders.view}', 'active')`,
         [orgId, withAudit, invitedBuyer],
       );
       await client.query(`UPDATE users SET kind = 'owner_account', consent_basis = NULL WHERE id = ANY($1)`, [
@@ -162,16 +162,5 @@ describe('migration 0060: bất biến', () => {
     await expect(
       h.db.pool.query(`INSERT INTO users (email, kind, organization_id) VALUES ($1, 'owner_account', $2)`, [newEmail(), orgId]),
     ).rejects.toMatchObject({ code: '23514' });
-  });
-
-  it('tương thích ngược: lệnh hủy kiểu bản cũ (không đặt cancelled_at) vẫn chạy, trigger đặt cancelled_at', async () => {
-    const owner = await signUp(h);
-    const orgId = (await createOrg(h, owner)).id;
-    const eventId = await createDraftEvent(h, orgId, owner);
-    await h.db.pool.query(`UPDATE events SET status = 'cancelled' WHERE id = $1`, [eventId]);
-    const { rows } = await h.db.pool.query<{ cancelled_at: Date | null }>('SELECT cancelled_at FROM events WHERE id = $1', [
-      eventId,
-    ]);
-    expect(rows[0]!.cancelled_at).not.toBeNull();
   });
 });

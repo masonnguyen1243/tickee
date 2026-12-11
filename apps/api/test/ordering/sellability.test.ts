@@ -175,7 +175,7 @@ describe('GET /v1/events/:slug/availability', () => {
 
   it.each([
     ['hidden', sql`status = 'hidden'`],
-    ['cancelled', sql`status = 'cancelled'`],
+    ['cancelled', sql`status = 'cancelled', cancelled_at = now()`],
     ['locked', sql`locked_at = now(), locked_by = '00000000-0000-4000-8000-000000000001', lock_reason = 'test'`],
     ['ended', sql`effective_end_at = now() - interval '1 second'`],
   ])('%s → eventReason tương ứng, mọi Hạng vé unavailable; GET /:slug vẫn 200', async (reason, set) => {
@@ -190,7 +190,7 @@ describe('GET /v1/events/:slug/availability', () => {
 
   it('nhiều lý do cùng lúc: cancelled > locked > ended > hidden > paused', async () => {
     const cases: [string, ReturnType<typeof sql>][] = [
-      ['cancelled', sql`status = 'cancelled', locked_at = now(), locked_by = '00000000-0000-4000-8000-000000000001', lock_reason = 'test', effective_end_at = now() - interval '1 second'`],
+      ['cancelled', sql`status = 'cancelled', cancelled_at = now(), locked_at = now(), locked_by = '00000000-0000-4000-8000-000000000001', lock_reason = 'test', effective_end_at = now() - interval '1 second'`],
       ['locked', sql`status = 'hidden', locked_at = now(), locked_by = '00000000-0000-4000-8000-000000000001', lock_reason = 'test', refund_policy = NULL`],
       ['locked', sql`locked_at = now(), locked_by = '00000000-0000-4000-8000-000000000001', lock_reason = 'test', effective_end_at = now() - interval '1 second'`],
       ['ended', sql`status = 'hidden', effective_end_at = now() - interval '1 second'`],

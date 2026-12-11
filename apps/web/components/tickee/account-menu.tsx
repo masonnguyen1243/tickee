@@ -2,7 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { isMemberAccountMe, organizationDashboardPath, type MemberAccountMe } from '@tickee/contracts';
-import { CalendarDays, CircleUserRound, DoorOpen, KeyRound, LayoutDashboard, LogOut, SunMoon } from 'lucide-react';
+import { CalendarDays, CircleUserRound, KeyRound, LayoutDashboard, LogOut, SunMoon } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
@@ -30,15 +30,13 @@ import { fetchMemberships, MEMBERSHIPS_QUERY_KEY } from '@/lib/organizer/api';
 import { landsOnAssignedEvents } from '@/lib/organizer/viewer';
 
 import { ChangePasswordDialog } from './change-password-dialog';
-import { LeaveEventDialog, preselectedLeaveEvent } from './leave-event-dialog';
 
 /**
  * Menu tài khoản ở header. Chưa đăng nhập: link "Đăng nhập" (kèm `returnTo` là trang hiện tại).
  * Đã đăng nhập: tên gọi của tài khoản trên nút (email, không có thì số điện thoại), trong menu có tên, số điện thoại và email nếu có, lối vào dashboard ("Dashboard BTC" mở BTC
  * đầu tiên; chưa là Owner của BTC nào thì không có mục này; không là Owner mà có Sự kiện được giao thì có "Sự kiện được
- * giao" mở trang đích `/btc`, Story 10.4), "Rời Sự kiện" khi tài khoản là Thành viên Sự kiện ở ít nhất một Sự kiện (Story
- * 10.5-b: một Sự kiện thì rời Sự kiện đó, nhiều Sự kiện thì chọn trong `Dialog`; Owner không có dòng thành viên ở BTC của
- * mình nên không có mục này cho BTC đó), "Đổi mật khẩu" và "Đăng xuất" (hủy session ở server, xóa cache, về trang chủ).
+ * giao" mở trang đích `/btc`, Story 10.4), "Đổi mật khẩu" và "Đăng xuất" (hủy session ở server, xóa cache, về trang
+ * chủ). "Rời Sự kiện" đã gỡ ở Story 11.5: chỉ Owner thu hồi.
  * Tài khoản Thành viên (Story 11.1): nút mang tên hiển thị; menu chỉ có tên hiển thị, tên đăng nhập, "Chuyển giao diện"
  * và "Đăng xuất" (không đổi mật khẩu, không rời Sự kiện, không lối vào BTC).
  * Đặt trong `<Suspense>` vì dùng `useSearchParams`.
@@ -48,7 +46,6 @@ export function AccountMenu() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
-  const [leaveEventOpen, setLeaveEventOpen] = useState(false);
   const me = useQuery({ queryKey: ME_QUERY_KEY, queryFn: ({ signal }) => fetchMe(signal) });
   // Chỉ hỏi khi đã đồng ý NĐ 13 (chưa đồng ý thì api trả CONSENT_REQUIRED và chuyển trang).
   const memberships = useQuery({
@@ -58,7 +55,6 @@ export function AccountMenu() {
   });
   const firstOrganization = memberships.data?.organizations[0];
   const hasAssignedEvents = memberships.data !== undefined && landsOnAssignedEvents(memberships.data);
-  const assignedEvents = memberships.data?.events ?? [];
   const name = me.data?.name.trim() ?? '';
 
   const logout = useSignOut(() => {
@@ -130,12 +126,6 @@ export function AccountMenu() {
               </Link>
             </DropdownMenuItem>
           ) : null}
-          {assignedEvents.length > 0 ? (
-            <DropdownMenuItem onSelect={() => setLeaveEventOpen(true)}>
-              <DoorOpen aria-hidden="true" />
-              Rời Sự kiện
-            </DropdownMenuItem>
-          ) : null}
           <DropdownMenuItem onSelect={() => setChangePasswordOpen(true)}>
             <KeyRound aria-hidden="true" />
             Đổi mật khẩu
@@ -153,12 +143,6 @@ export function AccountMenu() {
         </DropdownMenuContent>
       </DropdownMenu>
       <ChangePasswordDialog open={changePasswordOpen} onOpenChange={setChangePasswordOpen} />
-      <LeaveEventDialog
-        open={leaveEventOpen}
-        onOpenChange={setLeaveEventOpen}
-        events={assignedEvents}
-        initialEventId={preselectedLeaveEvent(assignedEvents, pathname)}
-      />
     </>
   );
 }

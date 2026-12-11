@@ -233,7 +233,7 @@ describe('PUT payout-account của Sự kiện', () => {
   });
 
   it('Sự kiện đã hủy, Sự kiện bị khóa hay BTC bị khóa vẫn đổi được (có chủ đích)', async () => {
-    await h.db.orm.execute(sql`UPDATE events SET status = 'cancelled' WHERE id = ${eventId}`);
+    await h.db.orm.execute(sql`UPDATE events SET status = 'cancelled', cancelled_at = now() WHERE id = ${eventId}`);
     expect((await put({ payoutAccountId: accountA })).status).toBe(200);
     await h.db.orm.execute(
       sql`UPDATE events SET status = 'published', cancelled_at = NULL, locked_at = now(), locked_by = '00000000-0000-4000-8000-000000000001', lock_reason = 'vi phạm' WHERE id = ${eventId}`,

@@ -199,8 +199,8 @@ describe('access_changed', () => {
     // Stream mở trên một Sự kiện khác còn quyền (stream cấp BTC), rồi thu hồi và khôi phục ở Sự kiện này.
     const other = await createDraftEvent(h, orgId, owner);
     await h.db.pool.query(
-      `INSERT INTO event_members (organization_id, event_id, user_id, permissions, status, invited_via)
-       VALUES ($1, $2, $3, $4::text[], 'active', 'email')`,
+      `INSERT INTO event_members (organization_id, event_id, user_id, permissions, status)
+       VALUES ($1, $2, $3, $4::text[], 'active')`,
       [orgId, other, member.userId, MANAGER],
     );
     await h.http.post(`${base}/revoke`).set('cookie', owner.cookie).expect(204);

@@ -3,7 +3,6 @@ import {
   PASSWORD_MAX,
   PASSWORD_MIN,
   type AccountKind,
-  type EmailInUseDetails,
   type SignInIdentifier,
 } from '@tickee/contracts';
 import { hashPassword as defaultHashPassword } from 'better-auth/crypto';
@@ -27,11 +26,6 @@ export interface CreateAccountInput {
   password: string;
   /** Đã đồng ý NĐ 13 ngay lúc đăng ký. */
   consented: boolean;
-  /**
-   * Email trùng thì kèm `details.resolution` (đăng nhập hay quên mật khẩu). CHỈ bật khi người gọi đã chứng minh sở hữu
-   * email (token của lời mời gửi tới email đó); đăng ký công khai không bao giờ bật, để không lộ email đã có tài khoản hay chưa.
-   */
-  explainEmailInUse?: boolean;
 }
 
 /**
@@ -86,22 +80,8 @@ const lockEmail = (tx: Tx, email: string): Promise<void> => advisoryLock(tx, `ac
 
 const phoneInUse = (): AppError =>
   new AppError(ErrorCode.PHONE_IN_USE, 'Số điện thoại này đã được dùng cho một tài khoản.');
-const emailInUse = (details?: EmailInUseDetails): AppError =>
-  new AppError(ErrorCode.EMAIL_IN_USE, 'Email này đã được dùng cho một tài khoản.', details ? { details } : undefined);
-
-/**
- * `EMAIL_IN_USE` cho dòng `holderId` đang giữ email: kèm gợi ý khi `explain` (xem `CreateAccountInput.explainEmailInUse`).
- * Có dòng `accounts` `credential` → đăng nhập được (`sign_in`); không → tài khoản cũ chưa có mật khẩu (`reset_password`).
- */
-async function emailInUseFor(tx: Tx, holderId: string | null, explain: boolean | undefined): Promise<AppError> {
-  if (!explain || !holderId) return emailInUse();
-  const [credential] = await tx
-    .select({ id: accounts.id })
-    .from(accounts)
-    .where(and(eq(accounts.userId, holderId), eq(accounts.providerId, CREDENTIAL_PROVIDER)))
-    .limit(1);
-  return emailInUse({ resolution: credential ? 'sign_in' : 'reset_password' });
-}
+/** Email đã có tài khoản: không kèm gợi ý, để không lộ email đã có tài khoản đăng nhập được hay chưa. */
+const emailInUse = (): AppError => new AppError(ErrorCode.EMAIL_IN_USE, 'Email này đã được dùng cho một tài khoản.');
 
 /**
  * Tạo tài khoản đăng nhập được (`users` + `accounts` `credential`) trong transaction của người gọi, bằng hàm băm của
@@ -133,7 +113,7 @@ export async function createAccount(tx: Tx, auth: Auth, input: CreateAccountInpu
       .where(eq(users.email, input.email))
       .for('update');
     if (existing) {
-      if (!(await isBuyerRow(tx, existing.id))) throw await emailInUseFor(tx, existing.id, input.explainEmailInUse);
+      if (!(await isBuyerRow(tx, existing.id))) throw emailInUse();
       reuseId = existing.id;
     }
   }
@@ -191,9 +171,8 @@ async function insertUser(
     .onConflictDoNothing({ target: users.email })
     .returning({ id: users.id });
   if (!created) {
-    // Xung đột hiếm (đã kiểm dưới khóa): tìm lại dòng đang giữ email để gợi ý đúng khi được phép.
-    const [holder] = await tx.select({ id: users.id }).from(users).where(eq(users.email, email));
-    throw await emailInUseFor(tx, holder?.id ?? null, input.explainEmailInUse);
+    // Xung đột hiếm (đã kiểm dưới khóa).
+    throw emailInUse();
   }
   return created.id;
 }
@@ -228,28 +207,6 @@ export async function setLoginPhone(
     throw err;
   }
   return true;
-}
-
-/**
- * Gắn `email` THẬT vào tài khoản đang mang địa chỉ nội bộ (tài khoản đăng ký chỉ bằng số điện thoại nhận một lời mời gửi qua
- * email: token của lời mời chứng minh quyền sở hữu email). Tài khoản đã có email thật → lỗi lập trình (người gọi phải kiểm).
- * Email đã thuộc dòng `users` KHÁC → `EMAIL_IN_USE`, kể cả dòng người mua: không bao giờ gộp hai dòng (sẽ kéo Đơn và Vé
- * của dòng kia sang tài khoản này), nên người dùng phải đăng nhập bằng tài khoản có email đó. Gọi trong transaction.
- */
-export async function attachEmail(tx: Tx, userId: string, email: string): Promise<void> {
-  if (isInternalEmail(email)) throw new AppError(ErrorCode.VALIDATION_FAILED, 'Email không hợp lệ.');
-  await lockEmail(tx, email);
-  const [self] = await tx.select({ email: users.email }).from(users).where(eq(users.id, userId)).for('update');
-  if (!self) throw new Error('Không có tài khoản để gắn email');
-  if (!isInternalEmail(self.email)) throw new Error('Tài khoản đã có email, không gắn thêm');
-  const [holder] = await tx.select({ id: users.id }).from(users).where(eq(users.email, email));
-  if (holder) throw emailInUse();
-  try {
-    await tx.update(users).set({ email, updatedAt: sql`now()` }).where(eq(users.id, userId));
-  } catch (err) {
-    if (uniqueViolation(err) === 'users_email_unique') throw emailInUse();
-    throw err;
-  }
 }
 
 /**

@@ -16,14 +16,13 @@ import {
   eventMemberUserIdsOf,
   memberAccessWindowOf,
   memberStatusOf,
-  revokePendingEventInvitationsOfUser,
   scannersOf,
   selfMemberChangeForbidden,
   setScannerStatus,
   type AccessWindowEvent,
   type ScannerRow,
 } from '../modules/event-access/index.js';
-import { checkinEventOf, lockEventForCheckerInvite } from '../modules/event/index.js';
+import { checkinEventOf, lockEventForMemberChange } from '../modules/event/index.js';
 import {
   lockMemberAccountByUsername,
   memberAccountProfilesOf,
@@ -53,7 +52,7 @@ import { lockRowAccount } from './event-members.flow.js';
  * đó cùng lúc khóa theo cùng thứ tự, nên hai bên không đợi chéo. Có ghi thì phát `access_changed`.
  */
 
-/** `CheckerListItem` của một dòng: tên đã trim (rỗng → `null`), hồ sơ Tài khoản Thành viên (Tài khoản Tickee cũ → `null`). */
+/** `CheckerListItem` của một dòng: tên đã trim (rỗng → `null`), hồ sơ Tài khoản Thành viên (không có → `null`). */
 function toChecker(
   row: ScannerRow,
   contact: UserContact | undefined,
@@ -73,8 +72,6 @@ function toChecker(
     acceptedAt: toEventIso(row.acceptedAt),
     status: row.status,
     revokedAt: row.revokedAt ? toEventIso(row.revokedAt) : null,
-    // Tự "Rời Sự kiện" (Story 10.5-b), cùng nghĩa `EventMember.left`: dòng `revoked` mà người thu hồi là chính họ.
-    left: row.status === 'revoked' && row.revokedBy === row.userId,
     accessEndsAt: toEventIso(window.accessEndsAt),
     expired: window.expired,
   };
@@ -161,7 +158,7 @@ export async function assignChecker(
     const owner = await stillOwner(tx, ctx);
     const account = await lockMemberAccountByUsername(tx, username, ctx.organizationId, 'share');
     if (account.id === ctx.userId) throw selfMemberChangeForbidden();
-    const event = await lockEventForCheckerInvite(tx, ctx, found.id);
+    const event = await lockEventForMemberChange(tx, ctx, found.id);
     if (!owner) await assertStillCheckerManager(tx, ctx, event.id);
     const { member } = await assignMember(tx, ctx, event, account.id, EVENT_PERMISSION_PRESETS.scanner, {
       onlyIfAbsent: true,
@@ -174,7 +171,6 @@ export async function assignChecker(
         status: member.status,
         acceptedAt: member.joinedAt,
         revokedAt: null,
-        revokedBy: member.revokedBy,
       },
     ]);
     if (!checker) throw new Error('assignChecker: tài khoản vừa khóa không còn hồ sơ');
@@ -184,10 +180,10 @@ export async function assignChecker(
 
 /**
  * "Thu hồi" (`revoke`) hoặc "Khôi phục" (`restore`) người Soát vé `checkerId`, theo thứ tự khóa ở đầu file, rồi
- * `event-access.setScannerStatus` (luật trạng thái Sự kiện, dòng khác bộ Soát vé → `409 EVENT_MEMBER_NOT_SCANNER`, tự rời,
- * trạng thái đích). Đọc dòng trước khi khóa để biết tài khoản chủ dòng: sai dạng, lạ, của Sự kiện khác → `404 NOT_FOUND`;
- * của chính người gọi → `403 FORBIDDEN_ROLE`. Thu hồi vừa đổi dòng: mọi lời mời email đang chờ gửi tới email người đó ở
- * Sự kiện bị thu hồi trong cùng transaction (lời mời cũ không dùng được sau "Khôi phục"). Có ghi thì phát `access_changed`.
+ * `event-access.setScannerStatus` (luật trạng thái Sự kiện, dòng khác bộ Soát vé → `409 EVENT_MEMBER_NOT_SCANNER`,
+ * trạng thái đích; thu hồi luôn audit `event_member.revoked`). Đọc dòng trước khi khóa để biết tài khoản chủ dòng: sai
+ * dạng, lạ, của Sự kiện khác → `404 NOT_FOUND`; của chính người gọi → `403 FORBIDDEN_ROLE`. Có ghi thì phát
+ * `access_changed`.
  */
 export async function setCheckerStatus(
   db: Database,
@@ -203,16 +199,15 @@ export async function setCheckerStatus(
     if (!row) {
       // Không có dòng: `setScannerStatus` vẫn xét trạng thái Sự kiện trước (khôi phục ở Sự kiện đã hủy/kết thúc → `409`), rồi
       // `404 NOT_FOUND`.
-      await setScannerStatus(tx, ctx, await lockEventForCheckerInvite(tx, ctx, found.id), checkerId, action, owner);
+      await setScannerStatus(tx, ctx, await lockEventForMemberChange(tx, ctx, found.id), checkerId, action);
       throw checkerNotFound();
     }
     if (row.userId === ctx.userId) throw selfMemberChangeForbidden();
     await lockRowAccount(tx, ctx, row.userId);
-    const event = await lockEventForCheckerInvite(tx, ctx, found.id);
+    const event = await lockEventForMemberChange(tx, ctx, found.id);
     if (!owner) await assertStillCheckerManager(tx, ctx, event.id);
-    const change = await setScannerStatus(tx, ctx, event, row.id, action, owner);
+    const change = await setScannerStatus(tx, ctx, event, row.id, action);
     if (!change.changed) return;
-    if (action === CheckerAction.REVOKE) await revokePendingEventInvitationsOfUser(tx, ctx, event.id, change.userId);
     // Stream SSE của người đó đóng khi `tx` commit (Story 11.1, AD-17): mở lại qua guard với quyền mới.
     await realtime.accessChanged(tx, { userId: change.userId, organizationId: ctx.organizationId, eventId: event.id });
   });

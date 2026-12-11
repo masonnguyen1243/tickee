@@ -108,8 +108,7 @@ export async function ownerUserIdsOf(db: DbExecutor, scope: Pick<AccessContext, 
 
 /**
  * `userId` có là Owner của BTC `organizationId` không; `false` khi không (kể cả BTC không tồn tại). Cổng `AccessResolver`
- * (`PermissionGuard`) và luồng không qua guard (nhận link soát vé, Story 5.2: Owner quét không cần lời mời; người cấp
- * Google Sheets) cùng đọc ở đây; nhận `tx` để đọc trong transaction của bên gọi. `lock: 'share'` khóa dòng Owner `FOR
+ * (`PermissionGuard`) và luồng không qua guard (người cấp Google Sheets) cùng đọc ở đây; nhận `tx` để đọc trong transaction của bên gọi. `lock: 'share'` khóa dòng Owner `FOR
  * SHARE` cho tới hết `tx` (callback OAuth Google Sheets kiểm lại ngay trước khi ghi người cấp, Story 6.6).
  */
 export async function isOwnerOf(

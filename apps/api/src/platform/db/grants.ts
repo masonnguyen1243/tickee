@@ -89,33 +89,16 @@ export const UPDATE_PROTECTED_COLUMNS: Readonly<Record<string, readonly string[]
     'request_id',
     'received_at',
   ],
-  // Link mời CTV (Story 5.1): chỉ `revoked_at` ghi được ("Tạo link mới" thu hồi link cũ); token hash, Sự kiện và hạn cố
-  // định từ lúc tạo.
-  'public.checker_invites': ['id', 'organization_id', 'event_id', 'token_hash', 'expires_at', 'created_at'],
   // Thành viên Sự kiện (Story 10.1): chỉ `permissions`, `status`, `revoked_by`, `revoked_at` ghi được (sửa quyền, thu
-  // hồi, khôi phục); BTC, Sự kiện, tài khoản, cách vào, người mời và lúc vào cố định từ lúc vào.
+  // hồi, khôi phục); BTC, Sự kiện, tài khoản và lúc vào cố định từ lúc vào.
   // `assigned_by` (Story 11.3): người gán ghi lúc chèn; khôi phục bằng lệnh gán không đổi người gán đầu.
   'public.event_members': [
     'id',
     'organization_id',
     'event_id',
     'user_id',
-    'invited_via',
-    'invited_by',
     'created_at',
     'assigned_by',
-  ],
-  // Lời mời Sự kiện qua email (Story 10.2): chỉ `token_hash`, `email_sent_at` (worker gửi email), `accepted_at`,
-  // `accepted_by` (nhận) và `revoked_at` (thu hồi, mời lại) ghi được; Sự kiện, email, tập quyền, hạn và người mời cố định.
-  'public.event_invitations': [
-    'id',
-    'organization_id',
-    'event_id',
-    'email',
-    'permissions',
-    'expires_at',
-    'invited_by',
-    'created_at',
   ],
   // Lời mời chuyển quyền Owner (Story 10.5-a): chỉ `token_hash`, `email_sent_at` (worker gửi email), `accepted_at`,
   // `accepted_by` (nhận) và `revoked_at` (hủy, mời lại) ghi được; BTC, email, hạn và người mời cố định.

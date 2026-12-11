@@ -46,8 +46,6 @@ type Checker = {
   acceptedAt: string;
   status: 'active' | 'revoked';
   revokedAt: string | null;
-  /** Dòng `revoked` do chính CTV tự "Rời Sự kiện". */
-  left: boolean;
 };
 type State = {
   status: Status;
@@ -136,7 +134,6 @@ const BINH: Checker = {
   acceptedAt: '2026-11-22T10:04:00+07:00',
   status: 'active',
   revokedAt: null,
-  left: false,
 };
 /** CTV đăng nhập OTP (không tên), đã bị thu hồi. */
 const CUONG: Checker = {
@@ -150,21 +147,6 @@ const CUONG: Checker = {
   acceptedAt: '2026-11-22T11:30:00+07:00',
   status: 'revoked',
   revokedAt: '2026-11-23T08:00:00+07:00',
-  left: false,
-};
-/** CTV đã tự "Rời Sự kiện". */
-const LAN: Checker = {
-  id: checkerId(4),
-  name: 'Phạm Thị Lan',
-  email: 'lan@vidu.vn',
-  phone: null,
-  username: null,
-  displayName: null,
-  accountStatus: null,
-  acceptedAt: '2026-11-23T10:00:00+07:00',
-  status: 'revoked',
-  revokedAt: '2026-11-23T12:00:00+07:00',
-  left: true,
 };
 /** Tài khoản không còn. */
 const GHOST: Checker = {
@@ -178,14 +160,9 @@ const GHOST: Checker = {
   acceptedAt: '2026-11-23T09:15:00+07:00',
   status: 'active',
   revokedAt: null,
-  left: false,
 };
 
-/**
- * Luật thu hồi / khôi phục trên `state.checkers`, như server với người gọi là Owner (người xem của spec này): không có
- * luật "dòng `left` chỉ Owner khôi phục được" (`403 FORBIDDEN_ROLE` với người không phải Owner; ca đó ở
- * `event-member-dashboard.spec.ts`).
- */
+/** Luật thu hồi / khôi phục trên `state.checkers`, như server với người gọi là Owner (người xem của spec này). */
 function checkerAction(state: State, id: string, action: 'revoke' | 'restore'): Reply {
   if (state.failAction) return apiError(500, 'INTERNAL_ERROR');
   const checker = state.checkers.find((c) => c.id === id);
@@ -200,7 +177,6 @@ function checkerAction(state: State, id: string, action: 'revoke' | 'restore'): 
   if (action === 'restore' && checker.status === 'revoked') {
     checker.status = 'active';
     checker.revokedAt = null;
-    checker.left = false;
   }
   return { status: 204 };
 }
@@ -256,7 +232,6 @@ async function openApi(page: Page, initial: Partial<State> = {}): Promise<{ call
         acceptedAt: '2026-11-24T09:00:00+07:00',
         status: 'active',
         revokedAt: null,
-        left: false,
       };
       state.checkers.push(checker);
       return { status: 201, body: checker };
@@ -524,36 +499,52 @@ const REVOKE_CONSEQUENCES =
 const RESTORE_TITLE = 'Khôi phục quyền soát vé cho cuong.le@vidu.vn?';
 const RESTORE_CONSEQUENCES = 'cuong.le@vidu.vn quét và tra tay lại được cho Sự kiện này tới khi Sự kiện kết thúc.';
 
-test('danh sách CTV: theo lúc nhận; tên + email, "Nhận lúc" giờ Việt Nam, trạng thái, "Thu hồi"/"Khôi phục"; không tên → email; tài khoản không còn → "Tài khoản đã xóa"', async ({
+test('danh sách CTV: theo lúc gán; tên hiển thị + tên đăng nhập, "Gán lúc" giờ Việt Nam, trạng thái, "Thu hồi"/"Khôi phục"; tài khoản không còn → "Tài khoản đã xóa"', async ({
   page,
 }) => {
-  await openApi(page, { checkers: [BINH, CUONG, GHOST] });
+  const member = (n: number, username: string, displayName: string, at: string, status: Checker['status']): Checker => ({
+    id: checkerId(n),
+    name: null,
+    email: null,
+    phone: null,
+    username,
+    displayName,
+    accountStatus: 'active',
+    acceptedAt: at,
+    status,
+    revokedAt: status === 'revoked' ? '2026-11-23T08:00:00+07:00' : null,
+  });
+  const an = member(7, 'clbcovua.an', 'An Nguyễn', '2026-11-22T10:04:00+07:00', 'active');
+  const dung = member(8, 'clbcovua.dung', 'Dũng Phạm', '2026-11-22T11:30:00+07:00', 'revoked');
+  await openApi(page, { checkers: [an, dung, GHOST] });
   await page.goto(checkinTab);
   await expect(checkerList(page).getByRole('heading', { name: 'CTV soát vé' })).toBeVisible();
   await expect(checkerRows(page)).toHaveCount(3);
   await expect(checkerRows(page).locator('[data-slot="checker-name"]')).toHaveText([
-    'Trần Thị Bình',
-    'cuong.le@vidu.vn',
+    'An Nguyễn',
+    'Dũng Phạm',
     'Tài khoản đã xóa',
   ]);
 
-  const binh = checkerRows(page).nth(0);
-  await expect(binh.locator('[data-slot="checker-contact"]')).toHaveText('binh@vidu.vn');
-  await expect(binh.locator('[data-slot="checker-accepted"]')).toHaveText('Nhận lúc 10:04 22/11/2026');
-  await expect(binh.locator('[data-slot="status-badge"]')).toHaveText('Đang hoạt động');
-  await expect(binh.locator('[data-slot="status-badge"]')).toHaveAttribute('data-tone', 'success');
-  await expect(binh.getByRole('button', { name: 'Thu hồi' })).toHaveClass(/bg-destructive/);
+  const first = checkerRows(page).nth(0);
+  await expect(first.locator('[data-slot="checker-username"]')).toHaveText('clbcovua.an');
+  await expect(first.locator('[data-slot="checker-contact"]')).toHaveCount(0);
+  await expect(first.locator('[data-slot="checker-accepted"]')).toHaveText('Gán lúc 10:04 22/11/2026');
+  await expect(first.locator('[data-slot="status-badge"]')).toHaveText('Đang hoạt động');
+  await expect(first.locator('[data-slot="status-badge"]')).toHaveAttribute('data-tone', 'success');
+  await expect(first.getByRole('button', { name: 'Thu hồi' })).toHaveClass(/bg-destructive/);
 
-  const cuong = checkerRows(page).nth(1);
-  await expect(cuong.locator('[data-slot="checker-contact"]')).toHaveCount(0);
-  await expect(cuong.locator('[data-slot="checker-accepted"]')).toHaveText('Nhận lúc 11:30 22/11/2026');
-  await expect(cuong.locator('[data-slot="status-badge"]')).toHaveText('Đã thu hồi');
-  await expect(cuong.locator('[data-slot="status-badge"]')).toHaveAttribute('data-tone', 'neutral');
-  await expect(cuong.getByRole('button', { name: 'Khôi phục' })).toBeEnabled();
-  await expect(cuong.getByRole('button', { name: 'Khôi phục' })).toHaveClass(/bg-card/);
+  const second = checkerRows(page).nth(1);
+  await expect(second.locator('[data-slot="checker-username"]')).toHaveText('clbcovua.dung');
+  await expect(second.locator('[data-slot="checker-accepted"]')).toHaveText('Gán lúc 11:30 22/11/2026');
+  await expect(second.locator('[data-slot="status-badge"]')).toHaveText('Đã thu hồi');
+  await expect(second.locator('[data-slot="status-badge"]')).toHaveAttribute('data-tone', 'neutral');
+  await expect(second.getByRole('button', { name: 'Khôi phục' })).toBeEnabled();
+  await expect(second.getByRole('button', { name: 'Khôi phục' })).toHaveClass(/bg-card/);
 
   const ghost = checkerRows(page).nth(2);
   await expect(ghost.locator('[data-slot="checker-contact"]')).toHaveCount(0);
+  await expect(ghost.locator('[data-slot="checker-accepted"]')).toHaveText('Gán lúc 09:15 23/11/2026');
   await expect(ghost.getByRole('button', { name: 'Thu hồi' })).toBeEnabled();
 });
 
@@ -655,32 +646,12 @@ test('"Khôi phục": Dialog xác nhận thường (primary-on-light); xác nh�
   await expect(row.getByRole('button', { name: 'Thu hồi' })).toBeVisible();
 });
 
-test('CTV tự rời, người xem là Owner: nhãn "Đã rời" (CTV do người khác thu hồi vẫn "Đã thu hồi"); "Khôi phục" bấm được → hàng "Đang hoạt động"', async ({
-  page,
-}) => {
-  const { calls } = await openApi(page, { checkers: [CUONG, LAN] });
+test('Story 11.5: không còn nhãn "Đã rời"; mọi dòng đã thu hồi hiện "Đã thu hồi"', async ({ page }) => {
+  await openApi(page, { checkers: [BINH, CUONG] });
   await page.goto(checkinTab);
   await expect(rowOf(page, 'cuong.le@vidu.vn').locator('[data-slot="status-badge"]')).toHaveText('Đã thu hồi');
-  const row = rowOf(page, 'Phạm Thị Lan');
-  await expect(row.locator('[data-slot="status-badge"]')).toHaveText('Đã rời');
-  const restore = row.getByRole('button', { name: 'Khôi phục' });
-  await expect(restore).toBeEnabled();
-  await expect(row.getByText('Người này đã tự rời. Chỉ Owner khôi phục được.')).toHaveCount(0);
-  await restore.click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Khôi phục', exact: true }).click();
-  await expect(page.getByText('Đã khôi phục quyền soát vé cho Phạm Thị Lan.')).toBeVisible();
-  expect(actionsTo(calls, LAN.id, 'restore')).toHaveLength(1);
-  await expect(row.locator('[data-slot="status-badge"]')).toHaveText('Đang hoạt động');
-  await expect(row.getByRole('button', { name: 'Thu hồi' })).toBeVisible();
-});
-
-test('CTV tự rời, Sự kiện đã kết thúc: Owner cũng không khôi phục được, lý do "Sự kiện đã kết thúc"', async ({ page }) => {
-  await openApi(page, { endedManuallyAt: '2026-11-20T08:30:00+07:00', checkers: [LAN] });
-  await page.goto(checkinTab);
-  const row = rowOf(page, 'Phạm Thị Lan');
-  await expect(row.locator('[data-slot="status-badge"]')).toHaveText('Đã rời');
-  await expect(row.getByRole('button', { name: 'Khôi phục' })).toBeDisabled();
-  await expect(row.getByRole('button', { name: 'Khôi phục' })).toHaveAccessibleDescription('Sự kiện đã kết thúc');
+  await expect(page.getByText('Đã rời', { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/tự rời/)).toHaveCount(0);
 });
 
 test('Sự kiện đã kết thúc: "Khôi phục" tắt kèm lý do "Sự kiện đã kết thúc" (không gọi api); "Thu hồi" vẫn bấm được', async ({

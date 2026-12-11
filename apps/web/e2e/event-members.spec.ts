@@ -44,10 +44,8 @@ type Member = {
   displayName: string | null;
   accountStatus: 'active' | 'disabled' | null;
   permissions: string[];
-  invitedVia: 'email' | 'link' | 'assigned';
   joinedAt: string;
   status: 'active' | 'revoked';
-  left: boolean;
 };
 type Account = {
   id: string;
@@ -100,12 +98,10 @@ const BINH: Member = {
   displayName: BINH_ACCOUNT.displayName,
   accountStatus: 'active',
   permissions: MANAGER,
-  invitedVia: 'assigned',
   joinedAt: '2026-12-01T10:04:00+07:00',
   status: 'active',
-  left: false,
 };
-/** Dòng cũ của Tài khoản Tickee (vào bằng link soát vé trước Story 11.3). */
+/** Dòng của Tài khoản Tickee (dữ liệu lệch; migration 0063 đã xóa những dòng như vậy, giữ để kiểm cách hiện). */
 const CUONG: Member = {
   id: memberId(2),
   name: null,
@@ -115,10 +111,8 @@ const CUONG: Member = {
   displayName: null,
   accountStatus: null,
   permissions: SCANNER,
-  invitedVia: 'link',
   joinedAt: '2026-12-02T11:30:00+07:00',
   status: 'revoked',
-  left: false,
 };
 
 const eventOf = (state: State) => ({
@@ -195,7 +189,7 @@ async function openApi(page: Page, initial: Partial<Omit<State, 'grants' | 'reau
     [`GET ${membersPath}`]: () =>
       state.failList
         ? apiError(500, 'INTERNAL_ERROR')
-        : { status: 200, body: { members: state.members.map((m) => withWindow(state, m)), invitations: [] } },
+        : { status: 200, body: { members: state.members.map((m) => withWindow(state, m)) } },
     [`POST ${membersPath}`]: async (request) => {
       if (state.holdAssign) await state.holdAssign;
       if (state.failAssign) return apiError(500, 'INTERNAL_ERROR');
@@ -215,7 +209,6 @@ async function openApi(page: Page, initial: Partial<Omit<State, 'grants' | 'reau
       }
       if (existing) {
         existing.status = 'active';
-        existing.left = false;
         existing.permissions = body.permissions;
         return { status: 200, body: existing };
       }
@@ -229,10 +222,8 @@ async function openApi(page: Page, initial: Partial<Omit<State, 'grants' | 'reau
         displayName: target.displayName,
         accountStatus: target.status === 'disabled' ? 'disabled' : 'active',
         permissions: body.permissions,
-        invitedVia: 'assigned',
         joinedAt: '2026-12-08T09:00:00+07:00',
         status: 'active',
-        left: false,
       };
       state.members.push(member);
       return { status: 201, body: member };
@@ -258,7 +249,6 @@ async function openApi(page: Page, initial: Partial<Omit<State, 'grants' | 'reau
         const closed = action === 'restore' ? expiredIn(state, member.permissions)[0] : undefined;
         if (closed) return apiError(409, 'EVENT_ACCESS_WINDOW_CLOSED', { permission: closed });
         member.status = action === 'revoke' ? 'revoked' : 'active';
-        member.left = false;
         return { status: 204 };
       };
     }
@@ -581,17 +571,13 @@ test('danh sách: tên hiển thị, tên đăng nhập, quyền, lúc gán, tr�
   const second = memberRows(page).nth(1);
   await expect(second.locator('[data-slot="event-member-name"]')).toHaveText('0912345678');
   await expect(second.locator('[data-slot="event-member-username"]')).toHaveCount(0);
-  await expect(second.locator('[data-slot="event-member-joined"]')).toContainText('Link soát vé');
+  await expect(second.locator('[data-slot="event-member-joined"]')).toContainText('Gán lúc');
   await expect(second.locator('[data-slot="event-member-status"]')).toHaveText('Đã thu hồi');
   await expect(second.getByRole('button', { name: /Sửa quyền/ })).toHaveCount(0);
   await expect(second.getByRole('button', { name: 'Khôi phục 0912345678' })).toBeEnabled();
-
-  // Story 10.5-b: dòng do chính thành viên tự rời hiện "Đã rời", vẫn "Khôi phục" được.
-  await openApi(page, { members: [BINH, { ...CUONG, left: true }] });
-  await page.reload();
-  const leftRow = memberRows(page).nth(1);
-  await expect(leftRow.getByText('Đã rời', { exact: true })).toBeVisible();
-  await expect(leftRow.getByText('Đã thu hồi')).toHaveCount(0);
+  // Story 11.5: không còn nhãn "Đã rời" hay nguồn vào (lời mời email, link soát vé).
+  await expect(page.getByText('Đã rời', { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/Lời mời email|Link soát vé/)).toHaveCount(0);
   await expect(page.locator('[data-slot="event-members-empty"]')).toHaveCount(0);
 });
 

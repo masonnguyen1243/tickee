@@ -387,7 +387,7 @@ describe('không mở lại quyền đã hết (409 EVENT_ACCESS_WINDOW_CLOSED)'
 });
 
 describe('danh sách: accessEndsAt và expired', () => {
-  it('tab Thành viên, tab Check-in, bảng theo Sự kiện, trang Tài khoản Thành viên dùng cùng cửa sổ', async () => {
+  it('tab Thành viên, tab Check-in, trang Tài khoản Thành viên dùng cùng cửa sổ (bảng theo Sự kiện gỡ ở Story 11.5)', async () => {
     const eventId = await endedEvent(1);
     const scanner = await member(eventId, SCANNER);
     const viewer = await member(eventId, [Permission.ORDERS_VIEW]);
@@ -406,14 +406,8 @@ describe('danh sách: accessEndsAt và expired', () => {
     );
     expect(checkers).toEqual([expect.objectContaining({ id: scanner.memberId, expired: true })]);
 
-    const board = (await get(`/v1/orgs/${orgId}/event-members`, owner).expect(200)).body as {
-      events: { eventId: string; members: { id: string; expired: boolean }[] }[];
-    };
-    const group = board.events.find((e) => e.eventId === eventId)!;
-    expect(group.members.map((m) => [m.id, m.expired])).toEqual([
-      [scanner.memberId, true],
-      [viewer.memberId, false],
-    ]);
+    // Bảng gộp `GET /v1/orgs/:orgId/event-members` đã gỡ ở Story 11.5: trang Tài khoản Thành viên thay.
+    await get(`/v1/orgs/${orgId}/event-members`, owner).expect(404);
 
     const accounts = (await get(`/v1/orgs/${orgId}/member-accounts`, owner).expect(200)).body as {
       accounts: { id: string; events: { id: string; expired: boolean }[] }[];

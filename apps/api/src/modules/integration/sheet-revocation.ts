@@ -7,11 +7,10 @@ import {
   SheetsAuthRevokedEmailPayload,
   SheetSyncErrorCode,
 } from '@tickee/contracts';
-import { and, asc, eq, ne, notInArray, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, ne, sql, type SQL } from 'drizzle-orm';
 import type { PgBoss } from 'pg-boss';
 import { orgScope, type AccessContext } from '../../platform/access/index.js';
-import type { Database, DbExecutor, Tx } from '../../platform/db/index.js';
-import { ownerUserIdsOf } from '../organizer/index.js';
+import type { DbExecutor, Tx } from '../../platform/db/index.js';
 import { BOSS, defineQueue, derivedJobId, QueueProducer } from '../../platform/jobs/index.js';
 import { realtime } from '../../platform/realtime/index.js';
 import { sheetConnections } from './schema.js';
@@ -22,7 +21,7 @@ import { sheetConnections } from './schema.js';
  * - người cấp OAuth mất quyền ở Sự kiện (bị thu hồi, hoặc mất `event.edit` khi Owner sửa quyền):
  *   `revokeSheetConnectionOfGrantorForEvent`, mã `grantor_removed`, gọi từ `flows/event-members.flow.ts` (Story 10.2);
  * - người cấp không còn là Owner (Story 11.1: Sheets chỉ Owner kết nối): `revokeSheetConnectionsOfGrantor` khi chuyển
- *   quyền Owner, và job một lần `revokeNonOwnerSheetGrants`.
+ *   quyền Owner.
  * Trong `tx` của người gọi, CAS `status <> 'auth_revoked'`: đặt `status`, `last_error_code`, `auth_revoked_at = now()`,
  * enqueue job gốc email mất quyền (id cố định theo kết nối và mốc) và phát `org_status_changed` (banner hiện ngay qua
  * SSE). Kết nối đã `auth_revoked` thì không đổi gì: giữ mã và mốc đầu tiên, không email thứ hai. Dòng bẩn giữ nguyên,
@@ -73,14 +72,12 @@ const revokedColumns = {
 
 /**
  * Chuyển `auth_revoked` mọi kết nối khớp `target` (chưa `auth_revoked`), rồi email và tín hiệu; trả id đã chuyển.
- * `blankRefreshToken`: ciphertext của chuỗi rỗng ghi đè refresh token trong cùng UPDATE (job một lần của Story 11.1).
  */
 async function revokeWhere(
   tx: Tx,
   boss: PgBoss,
   target: SQL | undefined,
   code: SheetSyncErrorCode,
-  blankRefreshToken?: string,
 ): Promise<string[]> {
   const rows = await tx
     .update(sheetConnections)
@@ -89,7 +86,6 @@ async function revokeWhere(
       lastErrorCode: code,
       authRevokedAt: sql`now()`,
       updatedAt: sql`now()`,
-      ...(blankRefreshToken === undefined ? {} : { refreshToken: blankRefreshToken }),
     })
     .where(and(target, ne(sheetConnections.status, SheetConnectionStatus.AUTH_REVOKED)))
     .returning(revokedColumns);
@@ -207,41 +203,4 @@ export async function revokedSheetConnectionsOf(
         ]
       : [],
   );
-}
-
-/**
- * Job một lần `integration.revoke-non-owner-sheet-grants` (Story 11.1, AD-23, AD-30): Google Sheets chỉ Owner kết nối
- * (`sheets.manage`). Mỗi BTC có kết nối chưa `auth_revoked`, trong một transaction: đọc Owner hiện tại (`organizer`), rồi
- * mọi kết nối chưa `auth_revoked` do người KHÁC cấp chuyển `auth_revoked` (`grantor_removed`) — không xóa dòng — với
- * refresh token bị ghi đè bằng `blankRefreshToken` (ciphertext của chuỗi rỗng: "xóa trắng" mà vẫn qua CHECK dạng
- * ciphertext) trong cùng UPDATE; email (chỉ Owner) và tín hiệu như mọi lần mất quyền. Chạy lại vô hại (kết nối đã
- * `auth_revoked` không đổi). Trả id các kết nối vừa chuyển.
- */
-export async function revokeNonOwnerSheetGrants(
-  db: Database,
-  boss: PgBoss,
-  blankRefreshToken: string,
-): Promise<string[]> {
-  const organizations = await db.orm
-    .selectDistinct({ organizationId: sheetConnections.organizationId })
-    .from(sheetConnections)
-    .where(ne(sheetConnections.status, SheetConnectionStatus.AUTH_REVOKED));
-  const revoked: string[] = [];
-  for (const { organizationId } of organizations) {
-    const ids = await db.transaction(async (tx) => {
-      const owners = await ownerUserIdsOf(tx, { organizationId });
-      return revokeWhere(
-        tx,
-        boss,
-        and(
-          orgScope({ organizationId })(sheetConnections),
-          owners.length > 0 ? notInArray(sheetConnections.grantedByUserId, owners) : undefined,
-        ),
-        SheetSyncErrorCode.GRANTOR_REMOVED,
-        blankRefreshToken,
-      );
-    });
-    revoked.push(...ids);
-  }
-  return revoked;
 }

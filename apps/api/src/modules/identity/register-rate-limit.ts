@@ -8,7 +8,7 @@ import { IDENTITY_CONFIG, type IdentityConfig } from './identity.config.js';
 import { registerAttempts } from './schema.js';
 
 /**
- * Giới hạn đăng ký (spec 6.7): 5 lần thành công trong một giờ mỗi IP, và 30 lần THẤT BẠI (trùng số/email, lỗi lời mời)
+ * Giới hạn đăng ký (spec 6.7): 5 lần thành công trong một giờ mỗi IP, và 30 lần THẤT BẠI (trùng số/email)
  * trong một giờ mỗi IP: nếu không, lần thất bại được hoàn lại hạn mức nên có thể dò `PHONE_IN_USE`/`EMAIL_IN_USE` vô hạn.
  */
 export const REGISTER_LIMITS = { perIp: 5, failedPerIp: 30, windowSeconds: 60 * 60 } as const;
@@ -73,7 +73,7 @@ export class RegisterRateLimiter {
     });
   }
 
-  /** Ghi một lần đăng ký bị từ chối (409, lỗi lời mời) của `ip` vào hạn mức thất bại. Không bao giờ ném. */
+  /** Ghi một lần đăng ký bị từ chối (409) của `ip` vào hạn mức thất bại. Không bao giờ ném. */
   async recordFailure(ip: string): Promise<void> {
     await this.db.orm
       .insert(registerAttempts)

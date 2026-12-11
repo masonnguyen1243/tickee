@@ -432,7 +432,7 @@ test('Thành viên Sự kiện mở Cài đặt BTC: empty-state "Chỉ Owner", 
 
 const newOwnerDialog = (page: Page) => page.getByRole('dialog', { name: `${ORG_NAME} đã có Owner mới.` });
 
-test('Owner cũ đang ở Cài đặt: request kế tiếp nhận NOT_A_MEMBER → Dialog "{BTC} đã có Owner mới. Bạn không còn quyền ở BTC này.", không đóng được; "Đồng ý" → /btc', async ({
+test('Owner cũ đang ở Cài đặt: request kế tiếp nhận NOT_A_MEMBER → Dialog "{BTC} đã có Owner mới. Bạn không còn quyền ở BTC này.", không đóng được; "Đồng ý" → /btc: empty-state "Bạn không còn là Owner của BTC nào." + "Đăng xuất" (Story 11.5)', async ({
   page,
 }) => {
   let transferred = false;
@@ -459,6 +459,10 @@ test('Owner cũ đang ở Cài đặt: request kế tiếp nhận NOT_A_MEMBER �
   await newOwnerDialog(page).getByRole('button', { name: 'Đồng ý' }).click();
   await page.waitForURL((url) => url.pathname === '/btc');
   await expect(newOwnerDialog(page)).toHaveCount(0);
+  // BTC duy nhất đã chuyển, `me.kind` vẫn `owner_account`: empty-state của Owner cũ.
+  const empty = page.locator('[data-slot="empty-state"]');
+  await expect(empty.getByText('Bạn không còn là Owner của BTC nào.')).toBeVisible();
+  await expect(empty.getByRole('button', { name: 'Đăng xuất' })).toBeVisible();
 });
 
 test('Owner cũ đang ở trang một Sự kiện: request của Sự kiện nhận NOT_A_MEMBER → tải lại memberships, BTC không còn → cùng Dialog; "Đồng ý" → BTC còn lại', async ({

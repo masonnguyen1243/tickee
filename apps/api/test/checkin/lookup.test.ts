@@ -92,14 +92,14 @@ const resetLookupLimit = () => h.db.orm.execute(sql`DELETE FROM checkin_lookup_a
 const freeEvent = (owner: Org = org) => eventOnSale(owner, [{ name: TIER, price: 0, capacity: 100 }]);
 
 /**
- * CTV mới của Sự kiện: Tài khoản Thành viên có dòng bộ Soát vé `invited_via = 'link'` (Story 11.1, Quyết định 1: dòng
- * của tài khoản Tickee nhận link không cho quyền; luồng nhận link kiểm ở `checker-accept.test.ts`).
+ * CTV mới của Sự kiện: Tài khoản Thành viên có dòng bộ Soát vé (Story 11.1, Quyết định 1: dòng
+ * của tài khoản Tickee không cho quyền; luồng gán qua route kiểm ở `event-member-assignment.test.ts`).
  */
 async function checkerOf(sale: SaleEvent, owner: Org = org): Promise<User> {
   const created = await signUpMember(h, owner.orgId);
   // Ca `checkedBy` theo vai cần người không tên như tài khoản Tickee mới đăng ký (fixture đặt `name` = tên hiển thị).
   await h.db.orm.execute(sql`UPDATE users SET name = '' WHERE id = ${created.userId}`);
-  await addEventMember(h, { eventId: sale.event.id, userId: created.userId, permissions: SCANNER, invitedVia: 'link' });
+  await addEventMember(h, { eventId: sale.event.id, userId: created.userId, permissions: SCANNER });
   return created;
 }
 

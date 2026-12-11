@@ -148,7 +148,7 @@ async function missingWith(
   const run = h.db.transaction(async (tx) => {
     await tx.execute(sql`DELETE FROM tickets`);
     await tx.execute(sql`UPDATE events SET effective_end_at = now() - interval '1 second' WHERE id = ${endedSale.eventId}`);
-    await tx.execute(sql`UPDATE events SET status = 'cancelled' WHERE id = ${cancelledSale.eventId}`);
+    await tx.execute(sql`UPDATE events SET status = 'cancelled', cancelled_at = now() WHERE id = ${cancelledSale.eventId}`);
     const rows = specs.flatMap((spec) => Array.from({ length: spec.count ?? 1 }, () => ticketRow(spec)));
     if (rows.length > 0) await tx.insert(tickets).values(rows);
     await setup?.(tx);

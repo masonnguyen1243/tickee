@@ -74,11 +74,10 @@ async function rowOf(eventId: string, userId: string) {
     id: string;
     status: string;
     permissions: string[];
-    invited_via: string;
     assigned_by: string | null;
     revoked_by: string | null;
   }>(
-    'SELECT id, status, permissions, invited_via, assigned_by, revoked_by FROM event_members WHERE event_id = $1 AND user_id = $2',
+    'SELECT id, status, permissions, assigned_by, revoked_by FROM event_members WHERE event_id = $1 AND user_id = $2',
     [eventId, userId],
   );
   return rows[0];
@@ -105,7 +104,7 @@ async function withCookie(member: MemberAccount): Promise<MemberAccount & { cook
 }
 
 describe('POST …/members (Owner gán)', () => {
-  it('gán mới bộ manager kèm grant → 201, dòng active, invited_via assigned, assigned_by Owner, audit event_member.assigned; quyền có ở request kế tiếp', async () => {
+  it('gán mới bộ manager kèm grant → 201, dòng active, assigned_by Owner, audit event_member.assigned; quyền có ở request kế tiếp', async () => {
     const eventId = await newEvent();
     const member = await withCookie(await account());
     const res = await assign(eventId, ` ${member.username.toUpperCase()} `, MANAGER);
@@ -118,12 +117,12 @@ describe('POST …/members (Owner gán)', () => {
       accountStatus: 'active',
       email: null,
       permissions: MANAGER,
-      invitedVia: 'assigned',
       status: 'active',
-      left: false,
     });
+    expect(body).not.toHaveProperty('invitedVia');
+    expect(body).not.toHaveProperty('left');
     const row = await rowOf(eventId, member.userId);
-    expect(row).toMatchObject({ id: body.id, status: 'active', invited_via: 'assigned', assigned_by: owner.userId });
+    expect(row).toMatchObject({ id: body.id, status: 'active', assigned_by: owner.userId });
     expect(await auditsOf(body.id)).toEqual([
       { action: 'event_member.assigned', actor_user_id: owner.userId, changed_fields: ['permissions'] },
     ]);
@@ -247,7 +246,7 @@ describe('POST …/members (Owner gán)', () => {
 });
 
 describe('GET …/members, PATCH, thu hồi, khôi phục', () => {
-  it('danh sách có tên đăng nhập, tên hiển thị, trạng thái tài khoản; dòng của tài khoản đã xóa không có; dòng Tài khoản Tickee cũ có username null', async () => {
+  it('danh sách có tên đăng nhập, tên hiển thị, trạng thái tài khoản; dòng của tài khoản đã xóa không có; dòng của Tài khoản Tickee (chỉ còn khi chèn thẳng) có username null', async () => {
     const eventId = await newEvent();
     const active = await account();
     const disabled = await account({ disabled: true });
@@ -257,13 +256,13 @@ describe('GET …/members, PATCH, thu hồi, khôi phục', () => {
     await assign(eventId, disabled.username, MANAGER).expect(201);
     const removedRow = EventMember.parse((await assign(eventId, removed.username, SCANNER).expect(201)).body);
     await h.http.delete(`/v1/orgs/${orgId}/member-accounts/${removed.userId}`).set('cookie', owner.cookie).expect(204);
-    await addEventMember(h, { eventId, userId: tickee.userId, permissions: SCANNER, invitedVia: 'link' });
+    await addEventMember(h, { eventId, userId: tickee.userId, permissions: SCANNER });
 
     const list = EventMemberList.parse((await h.http.get(`${base(eventId)}/members`).set('cookie', owner.cookie).expect(200)).body);
-    expect(list.members.map((m) => [m.username, m.displayName, m.accountStatus, m.invitedVia])).toEqual([
-      [active.username, active.displayName, 'active', 'assigned'],
-      [disabled.username, disabled.displayName, 'disabled', 'assigned'],
-      [null, null, null, 'link'],
+    expect(list.members.map((m) => [m.username, m.displayName, m.accountStatus])).toEqual([
+      [active.username, active.displayName, 'active'],
+      [disabled.username, disabled.displayName, 'disabled'],
+      [null, null, null],
     ]);
     expect(list.members.map((m) => m.id)).not.toContain(removedRow.id);
   });
@@ -342,7 +341,6 @@ describe('tab Check-in: người có checkers.manage gán người soát vé', (
       eventId,
       userId: lead.userId,
       permissions: [Permission.CHECKERS_MANAGE],
-      invitedVia: 'link',
     });
   });
 
@@ -391,7 +389,6 @@ describe('tab Check-in: người có checkers.manage gán người soát vé', (
     expect(item).toMatchObject({ username: ctv.username, displayName: ctv.displayName, status: 'active', email: null });
     expect(await rowOf(eventId, ctv.userId)).toMatchObject({
       permissions: SCANNER,
-      invited_via: 'assigned',
       assigned_by: lead.userId,
     });
     expect(await auditsOf(item.id)).toEqual([

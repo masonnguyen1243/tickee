@@ -180,7 +180,7 @@ beforeAll(async () => {
   eventB = await createEvent(orgX, owner, true);
   eventC = await createEvent(orgY, ownerY, true);
   await addEventMember(h, { eventId: eventA, userId: manager.userId, permissions: MANAGER });
-  await addEventMember(h, { eventId: eventA, userId: scanner.userId, permissions: SCANNER, invitedVia: 'link' });
+  await addEventMember(h, { eventId: eventA, userId: scanner.userId, permissions: SCANNER });
   await addEventMember(h, { eventId: eventA, userId: viewer.userId, permissions: [Permission.ORDERS_VIEW] });
   await addEventMember(h, { eventId: eventA, userId: revoked.userId, status: 'revoked', revokedBy: owner.userId });
 });
@@ -469,7 +469,7 @@ describe('GET /v1/me/memberships', () => {
     const second = await createEvent(orgX, owner, true);
     const third = await createEvent(orgX, owner);
     await addEventMember(h, { eventId: eventA, userId: user.userId, permissions: MANAGER });
-    await addEventMember(h, { eventId: second, userId: user.userId, permissions: SCANNER, invitedVia: 'link' });
+    await addEventMember(h, { eventId: second, userId: user.userId, permissions: SCANNER });
     await addEventMember(h, { eventId: third, userId: user.userId, status: 'revoked', revokedBy: owner.userId });
 
     // Story 10.4: mỗi Sự kiện kèm trạng thái, `ended` (đồng hồ DB) và giờ bắt đầu.
@@ -495,7 +495,7 @@ describe('GET /v1/me/memberships', () => {
   it('Story 11.1 (Quyết định 1): Owner một BTC có dòng event_members ở BTC khác (tài khoản Tickee) → dòng đó không cho gì', async () => {
     const user = await signUp(h);
     const own = await createOrg(h, user, { name: 'BTC của tôi' });
-    await addEventMember(h, { eventId: eventC, userId: user.userId, permissions: SCANNER, invitedVia: 'link' });
+    await addEventMember(h, { eventId: eventC, userId: user.userId, permissions: SCANNER });
     expect(MembershipList.parse((await get('/v1/me/memberships', user).expect(200)).body)).toEqual({
       organizations: [{ organizationId: own.id, name: 'BTC của tôi', role: 'owner' }],
       events: [],

@@ -175,7 +175,7 @@ describe('GET /v1/orgs/:orgId/event-sale-status', () => {
 
   it.each([
     ['hidden', 'events', sql`status = 'hidden'`],
-    ['cancelled', 'events', sql`status = 'cancelled'`],
+    ['cancelled', 'events', sql`status = 'cancelled', cancelled_at = now()`],
     ['locked', 'events', LOCK],
     // Story 7.4: BTC bị khóa (ba cột của `organizations`) → mọi Sự kiện của BTC `locked`.
     ['locked', 'organizations', LOCK],

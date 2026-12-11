@@ -13,7 +13,7 @@ import type { StatusTarget } from './member-dialogs';
  * Một hàng của danh sách thành viên (Story 10.2, 11.3, mẫu `event-members`): tên hiển thị, tên đăng nhập (đơn cách), quyền
  * (`status-badge` neutral), trạng thái (không badge khi đang có quyền · "Đã thu hồi" · "Hết quyền" · "Tài khoản đã khóa"),
  * lúc gán, "Còn quyền tới {ngày}" khi Sự kiện đã kết thúc (Story 11.4), rồi
- * "Sửa quyền" và "Thu hồi" hoặc "Khôi phục". Dòng của Tài khoản Tickee cũ (lời mời email, link) hiện tên và liên hệ.
+ * "Sửa quyền" và "Thu hồi" hoặc "Khôi phục". Dòng không phải Tài khoản Thành viên (dữ liệu lệch) hiện tên và liên hệ.
  */
 
 export function PermissionBadges({ labels }: { labels: string[] }) {

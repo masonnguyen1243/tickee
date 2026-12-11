@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Controller, Get, Module } from '@nestjs/common';
-import { CheckinEvent, CreatedCheckerInvite, ErrorResponse, EventDetail, Permission } from '@tickee/contracts';
+import { CheckinEvent, ErrorResponse, EventDetail, Permission } from '@tickee/contracts';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CheckinModule } from '../../src/modules/checkin/index.js';
@@ -18,7 +18,7 @@ import { addEventMember, MANAGER, revokeEventMember, SCANNER, signUpMember } fro
 
 /*
  * Story 5.2-a: nhánh Sự kiện của `PermissionGuard` (route CTV `/v1/checkin/events/:eventId/…`, AD-26) và
- * `GET /v1/checkin/events/:eventId`. BTC A có hai Sự kiện (A1, A2), BTC B có B1; CTV nhận lời mời của A1 (dòng
+ * `GET /v1/checkin/events/:eventId`. BTC A có hai Sự kiện (A1, A2), BTC B có B1; CTV là Tài khoản Thành viên được gán ở A1 (dòng
  * `event_members` bộ Soát vé); `manager` là Thành viên Sự kiện bộ `manager` của A1 và A2 (Story 10.1, chèn bằng
  * `addEventMember`). Thu hồi đặt bằng SQL.
  */
@@ -136,8 +136,8 @@ beforeAll(async () => {
   eventA2 = await createEvent(orgA, owner.cookie, true);
   for (const event of [eventA1, eventA2]) await addEventMember(h, { eventId: event.id, userId: manager.userId });
   eventB1 = await createEvent(orgB, ownerB.cookie, true);
-  // CTV: dòng bộ Soát vé như nhận link (Tài khoản Thành viên không gọi route nhận link; luồng đó ở checker-accept.test.ts).
-  await addEventMember(h, { eventId: eventA1.id, userId: ctv.userId, permissions: SCANNER, invitedVia: 'link' });
+  // CTV: dòng bộ Soát vé chèn thẳng (luồng gán qua route ở event-member-assignment.test.ts).
+  await addEventMember(h, { eventId: eventA1.id, userId: ctv.userId, permissions: SCANNER });
 });
 afterAll(async () => {
   await h.close();
@@ -206,7 +206,7 @@ describe('cách ly route CTV → 403 NOT_A_MEMBER, không lộ dữ liệu', () 
       `/v1/orgs/${orgA}`,
       `/v1/orgs/${orgA}/events`,
       `/v1/orgs/${orgA}/events/${eventA1.id}`,
-      `/v1/orgs/${orgA}/events/${eventA1.id}/checker-invite`,
+      `/v1/orgs/${orgA}/events/${eventA1.id}/checkers`,
       `/v1/orgs/${orgA}/test-events`,
     ]) {
       const res = await get(path, ctv.cookie);
@@ -214,7 +214,7 @@ describe('cách ly route CTV → 403 NOT_A_MEMBER, không lộ dữ liệu', () 
       expect(errorOf(res.body).code, path).toBe('FORBIDDEN_ROLE');
       expect(res.text, path).not.toContain(draft.name);
     }
-    for (const path of [`/v1/orgs/${orgA}/events/${eventA2.id}`, `/v1/orgs/${orgA}/events/${eventA2.id}/checker-invite`]) {
+    for (const path of [`/v1/orgs/${orgA}/events/${eventA2.id}`, `/v1/orgs/${orgA}/events/${eventA2.id}/checkers`]) {
       const res = await get(path, ctv.cookie);
       expect(res.status, path).toBe(403);
       expect(errorOf(res.body).code, path).toBe('NOT_A_MEMBER');
@@ -326,7 +326,6 @@ describe('quyền và EventAccessContext', () => {
       permissions: SCANNER,
       status: 'revoked',
       revokedBy: owner.userId,
-      invitedVia: 'link',
     });
     const res = await get(checkinPath(eventA2.id, '/test-lookup'), owner.cookie).expect(200);
     expect(res.body).toMatchObject({ isOwner: true, permissions: MANAGER });

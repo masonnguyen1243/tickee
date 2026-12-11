@@ -346,7 +346,7 @@ describe('POST /v1/events/:slug/orders — Hạng vé hoặc Sự kiện không 
   it.each([
     ['ẩn', sql`status = 'hidden'`, 'hidden'],
     ['bị khóa', sql`locked_at = now(), locked_by = '00000000-0000-4000-8000-000000000001', lock_reason = 'test'`, 'locked'],
-    ['đã hủy', sql`status = 'cancelled'`, 'cancelled'],
+    ['đã hủy', sql`status = 'cancelled', cancelled_at = now()`, 'cancelled'],
     ['đã kết thúc', sql`effective_end_at = now() - interval '1 second'`, 'ended'],
   ])('Sự kiện %s → 409 NOT_ON_SALE {reason} (không có ticketTypeId), không giữ chỗ', async (_label, set, reason) => {
     const buyer = await signUp(h);

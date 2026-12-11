@@ -7,7 +7,7 @@ import { IdentityService } from './identity.service.js';
 import { MemberAccountAdapter, MemberAccountPort } from './member-account-port.js';
 import { RegisterRateLimiter } from './register-rate-limit.js';
 
-/** Lần thất bại tính vào hạn mức thất bại của IP: mọi lỗi 4xx của nghiệp vụ (trùng số/email, lỗi lời mời…). */
+/** Lần thất bại tính vào hạn mức thất bại của IP: mọi lỗi 4xx của nghiệp vụ (trùng số/email…). */
 const countsAsFailure = (err: unknown): boolean => err instanceof AppError && err.status >= 400 && err.status < 500;
 
 /**

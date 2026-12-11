@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AcceptedCheckerInvite,
-  CHECKER_INVITE_ACCEPT_API_PATH,
   CHECKIN_LOOKUP_QUERY_MAX,
   CHECKIN_LOOKUP_RATE_LIMITS,
   CheckinLookupRateLimitedDetails,
@@ -11,30 +9,21 @@ import {
   checkinManualCheckinApiPath,
   lookupQueryKey,
   parseLookupQuery,
-  CHECKER_INVITE_PATH,
-  CHECKER_INVITE_PREVIEW_API_PATH,
-  CHECKER_INVITE_TOKEN_PATTERN,
-  CHECKER_INVITE_TTL_DAYS,
   AssignableAccountList,
   AssignCheckerRequest,
   assignableCheckersApiPath,
   CheckerAction,
   checkerActionApiPath,
-  checkerInviteApiPath,
   CheckerList,
   CheckerListItem,
   checkersApiPath,
   CheckerStatus,
-  CheckerInvitePreview,
-  CheckerInviteTokenRequest,
-  checkerInviteUrl,
   CheckinEvent,
   checkinEventApiPath,
   checkinEventLiveApiPath,
   CheckinTicketTypeProgress,
   checkinScanApiPath,
   checkinScanPath,
-  CreatedCheckerInvite,
   SCAN_CODE_MAX,
   ScanCheckedBy,
   ScanInvalidReason,
@@ -46,66 +35,8 @@ import { EVENT_PERMISSION_PRESETS, isEventPermission } from '../src/organizer.js
 
 const ORG = '019a3b2c-5678-7abc-8def-0123456789ab';
 const EVENT = '019a3b2c-0712-7abc-8def-0123456789ab';
-const TOKEN = 'Zx9_aB3-kLm0Qr7Tu1Vw2y';
-const invite = {
-  id: '019a3b2c-0b00-7abc-8def-000000000001',
-  createdAt: '2026-11-22T10:04:00+07:00',
-  expiresAt: '2026-11-29T10:04:00+07:00',
-  active: true,
-};
-
-describe('link mời CTV (Story 5.1, AD-30)', () => {
-  it('đường màn nhận lời mời và hạn 7 ngày', () => {
-    expect(CHECKER_INVITE_PATH).toBe('/loi-moi-ctv');
-    expect(CHECKER_INVITE_TTL_DAYS).toBe(7);
-  });
-
-  it('URL: token sau `#` của /loi-moi-ctv, bỏ `/` thừa của origin; không có query', () => {
-    expect(checkerInviteUrl('https://tickee.vn', TOKEN)).toBe(`https://tickee.vn/loi-moi-ctv#${TOKEN}`);
-    expect(checkerInviteUrl('https://tickee.vn//', TOKEN)).toBe(`https://tickee.vn/loi-moi-ctv#${TOKEN}`);
-    expect(new URL(checkerInviteUrl('https://tickee.vn', TOKEN)).search).toBe('');
-  });
-
-  it('đường API tương đối với /v1, mã hóa từng đoạn id', () => {
-    expect(checkerInviteApiPath(ORG, EVENT)).toBe(`/orgs/${ORG}/events/${EVENT}/checker-invite`);
-    expect(checkerInviteApiPath('a/b', 'c?d')).toBe('/orgs/a%2Fb/events/c%3Fd/checker-invite');
-  });
-
-  it('token: đúng 22 ký tự base64url không đệm; CreatedCheckerInvite từ chối token sai dạng', () => {
-    expect(CHECKER_INVITE_TOKEN_PATTERN.test(TOKEN)).toBe(true);
-    expect(CreatedCheckerInvite.safeParse({ invite, token: TOKEN }).success).toBe(true);
-    for (const bad of ['', TOKEN.slice(1), `${TOKEN}A`, `${TOKEN.slice(1)}=`, `${TOKEN.slice(1)}+`, `${TOKEN.slice(1)}/`]) {
-      expect(CHECKER_INVITE_TOKEN_PATTERN.test(bad), bad).toBe(false);
-      expect(CreatedCheckerInvite.safeParse({ invite, token: bad }).success, bad).toBe(false);
-    }
-  });
-});
-
-describe('nhận lời mời CTV và quyền CTV (Story 5.2)', () => {
-  it('body token: chuỗi 1–256 ký tự; không kiểm dạng token (sai dạng xử lý như token sai ở api)', () => {
-    for (const token of [TOKEN, 'a', 'khong-phai-token', 'x'.repeat(256)]) {
-      expect(CheckerInviteTokenRequest.safeParse({ token }).success, token).toBe(true);
-    }
-    for (const body of [{}, { token: '' }, { token: 'x'.repeat(257) }, { token: 42 }, null]) {
-      expect(CheckerInviteTokenRequest.safeParse(body).success, JSON.stringify(body)).toBe(false);
-    }
-  });
-
-  it('preview: scanEventId là uuid hoặc null', () => {
-    const base = { eventName: 'Giải chạy', organizationName: 'CLB Chạy Bộ' };
-    expect(CheckerInvitePreview.parse({ ...base, scanEventId: null })).toEqual({ ...base, scanEventId: null });
-    expect(CheckerInvitePreview.parse({ ...base, scanEventId: EVENT }).scanEventId).toBe(EVENT);
-    expect(CheckerInvitePreview.safeParse({ ...base, scanEventId: 'abc' }).success).toBe(false);
-    expect(CheckerInvitePreview.safeParse(base).success).toBe(false);
-  });
-
-  it('accept và Sự kiện của Màn quét', () => {
-    for (const canScan of [true, false]) {
-      expect(AcceptedCheckerInvite.parse({ eventId: EVENT, canScan })).toEqual({ eventId: EVENT, canScan });
-    }
-    // Story 10.3: `canScan` bắt buộc (web không đoán được có vào Màn quét hay không).
-    expect(AcceptedCheckerInvite.safeParse({ eventId: EVENT }).success).toBe(false);
-    expect(AcceptedCheckerInvite.safeParse({ eventId: 'abc', canScan: true }).success).toBe(false);
+describe('Màn quét và quyền soát vé (Story 5.2, Story 11.5)', () => {
+  it('Sự kiện của Màn quét', () => {
     const event = { eventId: EVENT, eventName: 'Giải chạy', checkedInCount: 0, validTicketCount: 0, ticketTypes: [] };
     expect(CheckinEvent.parse(event)).toEqual(event);
   });
@@ -115,21 +46,19 @@ describe('nhận lời mời CTV và quyền CTV (Story 5.2)', () => {
     expect(checkinScanPath('a/b?c#d')).toBe('/events/a%2Fb%3Fc%23d');
   });
 
-  it('đường API tương đối với /v1: token không bao giờ trong đường dẫn; id Sự kiện được mã hóa', () => {
-    expect(CHECKER_INVITE_PREVIEW_API_PATH).toBe('/checkin/invites/preview');
-    expect(CHECKER_INVITE_ACCEPT_API_PATH).toBe('/checkin/invites/accept');
+  it('đường API tương đối với /v1; id Sự kiện được mã hóa', () => {
     expect(checkinEventApiPath(EVENT)).toBe(`/checkin/events/${EVENT}`);
     expect(checkinEventApiPath('a/b?c')).toBe('/checkin/events/a%2Fb%3Fc');
   });
 
-  it('mã lỗi mới', () => {
-    expect(ErrorCode.CHECKER_INVITE_INVALID).toBe('CHECKER_INVITE_INVALID');
+  it('mã lỗi: link mời CTV đã gỡ (Story 11.5), người bị thu hồi nhận EVENT_ACCESS_REVOKED', () => {
+    expect(Object.values(ErrorCode)).not.toContain('CHECKER_INVITE_INVALID');
     // Story 10.3: mã cũ của người bị thu hồi đã bỏ, thay bằng `EVENT_ACCESS_REVOKED`.
     expect(Object.values(ErrorCode)).not.toContain('CHECKER_REVOKED');
     expect(ErrorCode.EVENT_ACCESS_REVOKED).toBe('EVENT_ACCESS_REVOKED');
   });
 
-  it('link soát vé cấp bộ scanner: chỉ checkin.scan và checkin.lookup, đều là quyền cấp Sự kiện', () => {
+  it('bộ scanner: chỉ checkin.scan và checkin.lookup, đều là quyền cấp Sự kiện', () => {
     expect([...EVENT_PERMISSION_PRESETS.scanner].sort()).toEqual(['checkin.lookup', 'checkin.scan']);
     expect(EVENT_PERMISSION_PRESETS.scanner.every(isEventPermission)).toBe(true);
   });
@@ -336,7 +265,6 @@ describe('CTV của Sự kiện: danh sách, thu hồi, khôi phục (Story 5.6)
     acceptedAt: '2026-11-22T10:04:00+07:00',
     status: 'active',
     revokedAt: null,
-    left: false,
     accessEndsAt: '2026-11-22T22:00:00+07:00',
     expired: false,
   };
@@ -361,8 +289,8 @@ describe('CTV của Sự kiện: danh sách, thu hồi, khôi phục (Story 5.6)
     expect(CheckerListItem.parse(row)).toEqual(row);
     const revoked = { ...row, status: 'revoked', revokedAt: '2026-11-23T08:00:00+07:00' };
     expect(CheckerListItem.parse(revoked)).toEqual(revoked);
-    // Tự "Rời Sự kiện": `left` bắt buộc, kiểu boolean.
-    expect(CheckerListItem.parse({ ...revoked, left: true }).left).toBe(true);
+    // Story 11.5: "Rời Sự kiện" đã gỡ, hàng không còn `left`.
+    expect(CheckerListItem.parse({ ...revoked, left: true })).not.toHaveProperty('left');
     expect(CheckerListItem.parse({ ...row, accountStatus: 'disabled' }).accountStatus).toBe('disabled');
     expect(CheckerListItem.parse({ ...row, name: null }).name).toBeNull();
     expect(CheckerListItem.parse({ ...row, name: null, email: null, phone: null })).toMatchObject({ name: null, email: null, phone: null });
@@ -372,8 +300,6 @@ describe('CTV của Sự kiện: danh sách, thu hồi, khôi phục (Story 5.6)
       { ...row, status: 'pending' },
       { ...row, acceptedAt: '2026-11-22T10:04:00' },
       { ...row, revokedAt: undefined },
-      { ...row, left: undefined },
-      { ...row, left: 'true' },
       { ...row, accountStatus: 'deleted' },
       { ...row, accountStatus: undefined },
     ]) {

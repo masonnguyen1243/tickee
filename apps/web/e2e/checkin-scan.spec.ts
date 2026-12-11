@@ -37,7 +37,7 @@ import { recordWakeLock } from './wake-lock-mock';
  * Màn quét `/events/:eventId` (Story 5.3) với API giả và camera giả (`canvas.captureStream()` vẽ Mã QR do `qrcode` sinh,
  * giải mã thật bằng jsQR): "Bật camera" ở mọi lần vào, bị từ chối / không có camera, quét xanh (số đã check-in tải lại),
  * quét lặp, đỏ (đã check-in, Vé không hợp lệ) có âm thanh, mất quyền giữa chừng, 5xx, rời màn (tab ẩn, rời trang), hai
- * mã liên tiếp, 320px. Tải Sự kiện (401, 403, lỗi) ở `checker-invite-accept.spec.ts`.
+ * mã liên tiếp, 320px. Tải Sự kiện (401, 403, lỗi) ở `checkin-event-load.spec.ts`.
  *
  * Story 5.4 (mất mạng, UX-DR31): "Đang gửi…" sau 1 giây, hạn 3 giây rồi `offline-banner` + camera tạm dừng + gửi lại
  * cùng `scanId` mỗi 1 giây, lỗi mạng ngay, trình duyệt báo offline khi rảnh, 320px khi offline.

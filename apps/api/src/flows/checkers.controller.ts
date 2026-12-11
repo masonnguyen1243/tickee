@@ -51,8 +51,7 @@ export class CheckersListController {
   }
 
   /**
-   * "Thu hồi": người đó không quét hay tra tay được nữa từ request kế tiếp. Lời mời email đang chờ gửi tới email của người
-   * đó ở Sự kiện bị thu hồi trong cùng transaction (audit `event_invitation.revoked`).
+   * "Thu hồi": người đó không quét hay tra tay được nữa từ request kế tiếp (audit `event_member.revoked`).
    */
   @Post(':checkerId/revoke')
   @HttpCode(204)
@@ -67,8 +66,8 @@ export class CheckersListController {
   }
 
   /**
-   * "Khôi phục": người đó quét và tra tay lại được. Sự kiện đã kết thúc → `409 EVENT_ALREADY_ENDED`. Dòng do chính người
-   * đó tự "Rời Sự kiện": chỉ Owner khôi phục được, người khác có `checkers.manage` → `403 FORBIDDEN_ROLE`.
+   * "Khôi phục": người đó quét và tra tay lại được. Quyền Soát vé đã hết (Sự kiện đã kết thúc hay hủy) → `409
+   * EVENT_ACCESS_WINDOW_CLOSED`.
    */
   @Post(':checkerId/restore')
   @HttpCode(204)

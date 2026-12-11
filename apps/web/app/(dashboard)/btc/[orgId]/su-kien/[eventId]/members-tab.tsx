@@ -24,8 +24,7 @@ import { MemberRow } from './member-row';
 /*
  * Tab "Thành viên" của Sự kiện (Story 10.2, 11.3, chỉ Owner, mẫu `event-members`): form gán Tài khoản Thành viên
  * (`member-assign-form.tsx`), danh sách thành viên ("Sửa quyền", "Thu hồi" / "Khôi phục"; `member-row.tsx`) và các
- * `Dialog` (`member-dialogs.tsx`). Lời mời email và danh sách lời mời đang chờ đã bỏ khỏi web (Story 11.3; route gỡ ở
- * Story 11.5). Mọi thao tác xong thì tải lại danh sách (không tải lại trang).
+ * `Dialog` (`member-dialogs.tsx`). Mọi thao tác xong thì tải lại danh sách (không tải lại trang).
  */
 
 const cardClass = 'flex min-w-0 flex-col gap-stack rounded-lg bg-card p-card-padding shadow-card';

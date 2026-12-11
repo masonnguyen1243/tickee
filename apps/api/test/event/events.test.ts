@@ -335,7 +335,7 @@ describe('sửa Sự kiện đã mở bán, ẩn, đã kết thúc hoặc đã h
 
   it('đã hủy → 409 EVENT_CANCELLED, không ghi, không audit', async () => {
     const event = await created();
-    await h.db.orm.execute(sql`UPDATE events SET status = 'cancelled' WHERE id = ${event.id}`);
+    await h.db.orm.execute(sql`UPDATE events SET status = 'cancelled', cancelled_at = now() WHERE id = ${event.id}`);
     const res = await patch(event.id, draft({ name: 'Tên mới' })).expect(409);
     expect(ErrorResponse.parse(res.body).error.code).toBe('EVENT_CANCELLED');
     const fetched = EventDetail.parse(
@@ -494,7 +494,7 @@ describe('API công khai theo slug', () => {
 
   it.each([
     ['hidden', sql`status = 'hidden'`, 'hidden'],
-    ['cancelled', sql`status = 'cancelled'`, 'cancelled'],
+    ['cancelled', sql`status = 'cancelled', cancelled_at = now()`, 'cancelled'],
     ['bị khóa', sql`status = 'published', locked_at = now(), locked_by = '00000000-0000-4000-8000-000000000001', lock_reason = 'vi phạm'`, 'published'],
   ])('Sự kiện %s vẫn trả 200 (Ẩn vẫn mở được bằng link), không lộ lý do khóa', async (_label, set, status) => {
     const event = await created();

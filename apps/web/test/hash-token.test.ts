@@ -2,11 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { hashTokenStore, tokenFromHash } from '@/lib/auth/hash-token';
 import {
-  CHECKER_INVITE_TOKEN_STORAGE_KEY,
-  forgetCheckerInviteToken,
-  recallCheckerInviteToken,
-  rememberCheckerInviteToken,
-} from '@/lib/checkin/invite-token';
+  forgetOwnershipTransferToken,
+  OWNERSHIP_TRANSFER_TOKEN_STORAGE_KEY,
+  recallOwnershipTransferToken,
+  rememberOwnershipTransferToken,
+} from '@/lib/organizer/ownership-transfer-token';
 
 /** `sessionStorage` giả trong bộ nhớ (môi trường node không có `window`). */
 function fakeSessionStorage(): Map<string, string> {
@@ -58,15 +58,15 @@ describe('bộ lưu token theo `#` của link mời', () => {
     expect(() => store.forget()).not.toThrow();
   });
 
-  it('link mời CTV giữ token dưới khóa riêng của nó', () => {
+  it('lời mời nhận quyền Owner giữ token dưới khóa riêng của nó (link mời CTV và lời mời Sự kiện gỡ ở Story 11.5)', () => {
     const items = fakeSessionStorage();
-    expect(CHECKER_INVITE_TOKEN_STORAGE_KEY).toBe('tickee:loi-moi-ctv:token');
-    rememberCheckerInviteToken('ctv-token');
-    expect(items.get('tickee:loi-moi-ctv:token')).toBe('ctv-token');
-    expect(recallCheckerInviteToken()).toBe('ctv-token');
+    expect(OWNERSHIP_TRANSFER_TOKEN_STORAGE_KEY).toBe('tickee:nhan-quyen-owner:token');
+    rememberOwnershipTransferToken('owner-token');
+    expect(items.get('tickee:nhan-quyen-owner:token')).toBe('owner-token');
+    expect(recallOwnershipTransferToken()).toBe('owner-token');
 
-    forgetCheckerInviteToken();
-    expect(recallCheckerInviteToken()).toBeNull();
+    forgetOwnershipTransferToken();
+    expect(recallOwnershipTransferToken()).toBeNull();
     expect(items.size).toBe(0);
   });
 });

@@ -1,7 +1,4 @@
 import {
-  AcceptedCheckerInvite,
-  CHECKER_INVITE_ACCEPT_API_PATH,
-  CHECKER_INVITE_PREVIEW_API_PATH,
   assignableCheckersApiPath,
   AssignableAccountList,
   CheckerAction,
@@ -9,7 +6,6 @@ import {
   CheckerList,
   CheckerListItem,
   checkersApiPath,
-  CheckerInvitePreview,
   CheckinEvent,
   checkinEventApiPath,
   CheckinLookupResult,
@@ -20,7 +16,6 @@ import {
   lookupQueryKey,
   ScanResult,
   type AssignCheckerRequest,
-  type CheckerInviteTokenRequest,
   type CheckinLookupRequest,
   type LookupQuery,
   type ScanRequest,
@@ -81,40 +76,11 @@ export const restoreChecker = (orgId: string, eventId: string, checkerId: string
   });
 
 // ---------------------------------------------------------------------------------------------------------------
-// Nhận lời mời CTV và Màn quét (Story 5.2)
+// Màn quét (Story 5.2)
 // ---------------------------------------------------------------------------------------------------------------
-
-/**
- * Khóa TanStack Query: xem trước link mời CTV `token` (chỉ trong bộ nhớ của tab). Đăng nhập xong cache bị làm mới,
- * nên quay về `/loi-moi-ctv` thì xem trước tải lại với phiên mới (có `scanEventId` khi đã có quyền quét).
- */
-export const checkerInvitePreviewQueryKey = (token: string) => ['checkin', 'invite-preview', token] as const;
 
 /** Khóa TanStack Query: Sự kiện của Màn quét. */
 export const checkinEventQueryKey = (eventId: string) => ['checkin', 'event', eventId] as const;
-
-/** Token chỉ đi trong body `POST`, không bao giờ trong đường dẫn hay query. */
-const tokenBody = (token: string, signal?: AbortSignal): RequestInit => ({
-  method: 'POST',
-  body: JSON.stringify({ token } satisfies CheckerInviteTokenRequest),
-  signal,
-});
-
-/**
- * `POST /v1/checkin/invites/preview` (không bắt buộc đăng nhập): tên Sự kiện, tên BTC, và `scanEventId` khi phiên hiện
- * tại đã quét được Sự kiện. Link hỏng → `404 CHECKER_INVITE_INVALID`.
- */
-export const previewCheckerInvite = (token: string, signal?: AbortSignal) =>
-  apiRequest(CHECKER_INVITE_PREVIEW_API_PATH, { schema: CheckerInvitePreview, init: tokenBody(token, signal) });
-
-/**
- * `POST /v1/checkin/invites/accept` (cần đăng nhập): `{ eventId, canScan }`. `canScan`: người nhận là Owner hoặc có
- * quyền Soát vé ở Sự kiện (chỉ xét quyền: vẫn `true` khi Sự kiện đã kết thúc hay đã hủy, Màn quét tự báo hết quyền);
- * `false` khi đã là Thành viên Sự kiện mà không có quyền Soát vé (không vào Màn quét). Link hỏng → `404
- * CHECKER_INVITE_INVALID`; đã bị thu hồi → `403 EVENT_ACCESS_REVOKED`.
- */
-export const acceptCheckerInvite = (token: string) =>
-  apiRequest(CHECKER_INVITE_ACCEPT_API_PATH, { schema: AcceptedCheckerInvite, init: tokenBody(token) });
 
 /**
  * `GET /v1/checkin/events/:eventId` (`checkin.scan`): Sự kiện của Màn quét. Không có quyền → `403 NOT_A_MEMBER`; CTV bị

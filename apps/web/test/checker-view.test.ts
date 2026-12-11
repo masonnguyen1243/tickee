@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/lib/api/errors';
 import { GENERIC_ERROR } from '@/lib/api/message-of';
 import {
-  CHECKER_LEFT_BADGE,
   CHECKER_STATUS_BADGE,
   checkerDialogView,
   checkerName,
@@ -30,7 +29,6 @@ import {
   RESTORE_CANCELLED_MESSAGE,
   RESTORE_DISABLED_CANCELLED,
   RESTORE_DISABLED_ENDED,
-  RESTORE_DISABLED_LEFT,
   RESTORE_ENDED_MESSAGE,
   restoreStaleMessage,
   type CheckerEventState,
@@ -52,7 +50,6 @@ const checker = (overrides: Partial<CheckerListItem> = {}): CheckerListItem => (
   acceptedAt: '2026-11-22T10:04:00+07:00',
   status: 'active',
   revokedAt: null,
-  left: false,
   accessEndsAt: '2026-11-30T22:00:00+07:00',
   expired: false,
   ...overrides,
@@ -66,12 +63,12 @@ const ENDED: CheckerEventState = { cancelled: false, ended: true };
 const CANCELLED: CheckerEventState = { cancelled: true, ended: false };
 
 describe('checkerRowView', () => {
-  it('CTV active có tên: tên, email ở dòng phụ, "Nhận lúc" giờ Việt Nam, "Đang hoạt động" success, "Thu hồi" bấm được', () => {
-    expect(checkerRowView(checker(), OPEN, true)).toEqual({
+  it('CTV active có tên: tên, email ở dòng phụ, "Gán lúc" giờ Việt Nam, "Đang hoạt động" success, "Thu hồi" bấm được', () => {
+    expect(checkerRowView(checker(), OPEN)).toEqual({
       label: 'Trần Thị Bình',
       username: null,
       contact: 'binh@vidu.vn',
-      accepted: 'Nhận lúc 10:04 22/11/2026',
+      accepted: 'Gán lúc 10:04 22/11/2026',
       badge: { label: 'Đang hoạt động', tone: 'success' },
       action: 'revoke',
       actionLabel: 'Thu hồi',
@@ -83,7 +80,6 @@ describe('checkerRowView', () => {
     const view = checkerRowView(
       checker({ name: null, email: null, phone: null, username: 'an.nguyen', displayName: 'An Nguyễn' }),
       OPEN,
-      false,
     );
     expect(view).toMatchObject({
       label: 'An Nguyễn',
@@ -96,11 +92,11 @@ describe('checkerRowView', () => {
 
   it('Tài khoản Thành viên đang khóa: dòng active → "Tài khoản đã khóa" neutral; dòng revoked vẫn "Đã thu hồi"', () => {
     const locked = checker({ username: 'an.nguyen', displayName: 'An Nguyễn', accountStatus: 'disabled' });
-    expect(checkerRowView(locked, OPEN, false).badge).toEqual({ label: 'Tài khoản đã khóa', tone: 'neutral' });
-    expect(checkerRowView({ ...locked, status: 'revoked', revokedAt: '2026-11-23T08:00:00+07:00' }, OPEN, false).badge).toEqual(
+    expect(checkerRowView(locked, OPEN).badge).toEqual({ label: 'Tài khoản đã khóa', tone: 'neutral' });
+    expect(checkerRowView({ ...locked, status: 'revoked', revokedAt: '2026-11-23T08:00:00+07:00' }, OPEN).badge).toEqual(
       CHECKER_STATUS_BADGE.revoked,
     );
-    expect(checkerRowView({ ...locked, accountStatus: 'active' }, OPEN, false).badge).toEqual(CHECKER_STATUS_BADGE.active);
+    expect(checkerRowView({ ...locked, accountStatus: 'active' }, OPEN).badge).toEqual(CHECKER_STATUS_BADGE.active);
   });
 
   it('ô gán người soát vé: BTC chưa có tài khoản (Owner / người quản lý CTV), đã gán hết, còn để chọn', () => {
@@ -123,28 +119,28 @@ describe('checkerRowView', () => {
   });
 
   it('giờ nhận theo giờ Việt Nam dù api trả offset khác', () => {
-    expect(checkerRowView(checker({ acceptedAt: '2026-11-22T03:04:00Z' }), OPEN, true).accepted).toBe(
-      'Nhận lúc 10:04 22/11/2026',
+    expect(checkerRowView(checker({ acceptedAt: '2026-11-22T03:04:00Z' }), OPEN).accepted).toBe(
+      'Gán lúc 10:04 22/11/2026',
     );
   });
 
   it('không có tên (tài khoản OTP): dòng chính là email, không lặp email ở dòng phụ', () => {
-    const view = checkerRowView(checker({ name: null }), OPEN, true);
+    const view = checkerRowView(checker({ name: null }), OPEN);
     expect(view.label).toBe('binh@vidu.vn');
     expect(view.contact).toBeNull();
   });
 
   it('không có email: tên ở dòng chính, số điện thoại ở dòng phụ; không tên không email: số điện thoại ở dòng chính', () => {
-    const named = checkerRowView(checker({ email: null }), OPEN, true);
+    const named = checkerRowView(checker({ email: null }), OPEN);
     expect(named.label).toBe('Trần Thị Bình');
     expect(named.contact).toBe('0901234567');
-    const bare = checkerRowView(checker({ name: null, email: null }), OPEN, true);
+    const bare = checkerRowView(checker({ name: null, email: null }), OPEN);
     expect(bare.label).toBe('0901234567');
     expect(bare.contact).toBeNull();
   });
 
   it('tài khoản không còn: "Tài khoản đã xóa", không email', () => {
-    const view = checkerRowView(checker({ name: null, email: null, phone: null }), OPEN, true);
+    const view = checkerRowView(checker({ name: null, email: null, phone: null }), OPEN);
     expect(view.label).toBe(DELETED_ACCOUNT);
     expect(DELETED_ACCOUNT).toBe('Tài khoản đã xóa');
     expect(view.contact).toBeNull();
@@ -152,19 +148,19 @@ describe('checkerRowView', () => {
 
   it('CTV đã thu hồi: "Đã thu hồi" neutral, "Khôi phục"; Sự kiện đã kết thúc → tắt kèm lý do', () => {
     const revoked = checker({ status: 'revoked', revokedAt: '2026-11-23T08:00:00+07:00' });
-    expect(checkerRowView(revoked, OPEN, true)).toMatchObject({
+    expect(checkerRowView(revoked, OPEN)).toMatchObject({
       badge: { label: 'Đã thu hồi', tone: 'neutral' },
       action: 'restore',
       actionLabel: 'Khôi phục',
       disabledReason: null,
     });
-    expect(checkerRowView(revoked, ENDED, true).disabledReason).toBe(RESTORE_DISABLED_ENDED);
+    expect(checkerRowView(revoked, ENDED).disabledReason).toBe(RESTORE_DISABLED_ENDED);
     expect(RESTORE_DISABLED_ENDED).toBe('Sự kiện đã kết thúc');
   });
 
   it('Story 11.4: dòng đang hoạt động đã hết quyền → badge neutral "Hết quyền"', () => {
-    expect(checkerRowView(checker({ expired: true }), ENDED, true).badge).toEqual({ label: 'Hết quyền', tone: 'neutral' });
-    expect(checkerRowView(checker({ status: 'revoked', expired: true }), ENDED, true).badge.label).toBe('Đã thu hồi');
+    expect(checkerRowView(checker({ expired: true }), ENDED).badge).toEqual({ label: 'Hết quyền', tone: 'neutral' });
+    expect(checkerRowView(checker({ status: 'revoked', expired: true }), ENDED).badge.label).toBe('Đã thu hồi');
     expect(CHECKER_ASSIGN_ENDED).toBe('Sự kiện đã kết thúc — không gán thêm người soát vé.');
   });
 
@@ -176,50 +172,25 @@ describe('checkerRowView', () => {
   });
 
   it('Sự kiện đã kết thúc: "Thu hồi" vẫn bấm được', () => {
-    expect(checkerRowView(checker(), ENDED, true)).toMatchObject({ action: 'revoke', disabledReason: null });
+    expect(checkerRowView(checker(), ENDED)).toMatchObject({ action: 'revoke', disabledReason: null });
   });
 
   it('Sự kiện đã hủy (Story 7.1): "Khôi phục" tắt với lý do "Sự kiện đã hủy", thắng "đã kết thúc"; "Thu hồi" vẫn bấm được', () => {
     const revoked = checker({ status: 'revoked', revokedAt: '2026-11-23T08:00:00+07:00' });
-    expect(checkerRowView(revoked, CANCELLED, true)).toMatchObject({ action: 'restore', disabledReason: 'Sự kiện đã hủy' });
+    expect(checkerRowView(revoked, CANCELLED)).toMatchObject({ action: 'restore', disabledReason: 'Sự kiện đã hủy' });
     expect(RESTORE_DISABLED_CANCELLED).toBe('Sự kiện đã hủy');
-    expect(checkerRowView(revoked, { cancelled: true, ended: true }, true).disabledReason).toBe(RESTORE_DISABLED_CANCELLED);
-    expect(checkerRowView(checker(), CANCELLED, true)).toMatchObject({ action: 'revoke', disabledReason: null });
+    expect(checkerRowView(revoked, { cancelled: true, ended: true }).disabledReason).toBe(RESTORE_DISABLED_CANCELLED);
+    expect(checkerRowView(checker(), CANCELLED)).toMatchObject({ action: 'revoke', disabledReason: null });
   });
 
-  it('CTV tự rời (left): "Đã rời" neutral; người không phải Owner → "Khôi phục" tắt kèm lý do; Owner bấm được', () => {
-    const left = checker({ status: 'revoked', revokedAt: '2026-11-23T08:00:00+07:00', left: true });
-    expect(checkerRowView(left, OPEN, false)).toMatchObject({
-      badge: { label: 'Đã rời', tone: 'neutral' },
-      action: 'restore',
-      actionLabel: 'Khôi phục',
-      disabledReason: 'Người này đã tự rời. Chỉ Owner khôi phục được.',
-    });
-    expect(RESTORE_DISABLED_LEFT).toBe('Người này đã tự rời. Chỉ Owner khôi phục được.');
-    expect(CHECKER_LEFT_BADGE).toEqual({ label: 'Đã rời', tone: 'neutral' });
-    expect(checkerRowView(left, OPEN, true)).toMatchObject({
-      badge: { label: 'Đã rời', tone: 'neutral' },
-      action: 'restore',
-      disabledReason: null,
-    });
-  });
-
-  it('CTV tự rời, Sự kiện đã hủy hoặc đã kết thúc: lý do của Sự kiện thắng, với cả Owner', () => {
-    const left = checker({ status: 'revoked', revokedAt: '2026-11-23T08:00:00+07:00', left: true });
-    for (const owner of [true, false]) {
-      expect(checkerRowView(left, ENDED, owner).disabledReason).toBe(RESTORE_DISABLED_ENDED);
-      expect(checkerRowView(left, CANCELLED, owner).disabledReason).toBe(RESTORE_DISABLED_CANCELLED);
-      expect(checkerRowView(left, ENDED, owner).badge.label).toBe('Đã rời');
-    }
-  });
-
-  it('dòng do người khác thu hồi (left false): người không phải Owner vẫn khôi phục được', () => {
+  it('Story 11.5: không còn "Đã rời"; dòng thu hồi nào cũng khôi phục được (không phân biệt người xem); không còn trường left', () => {
     const revoked = checker({ status: 'revoked', revokedAt: '2026-11-23T08:00:00+07:00' });
-    expect(checkerRowView(revoked, OPEN, false)).toMatchObject({
+    expect(revoked).not.toHaveProperty('left');
+    expect(checkerRowView(revoked, OPEN)).toMatchObject({
       badge: { label: 'Đã thu hồi', tone: 'neutral' },
       disabledReason: null,
     });
-    expect(checkerRowView(checker(), OPEN, false)).toMatchObject({ action: 'revoke', disabledReason: null });
+    expect(checkerRowView(checker(), OPEN)).toMatchObject({ action: 'revoke', disabledReason: null });
   });
 
   it('isRestoreForbidden: chỉ 403 FORBIDDEN_ROLE của "Khôi phục"', () => {

@@ -123,12 +123,12 @@ async function member(owner: Org = org): Promise<User> {
 }
 
 /**
- * CTV mới của Sự kiện: Tài khoản Thành viên có dòng bộ Soát vé `invited_via = 'link'` (Story 11.1, Quyết định 1: dòng
- * của tài khoản Tickee nhận link không cho quyền quét; luồng nhận link kiểm ở `checker-accept.test.ts`).
+ * CTV mới của Sự kiện: Tài khoản Thành viên có dòng bộ Soát vé (Story 11.1, Quyết định 1: dòng
+ * của tài khoản Tickee không cho quyền quét; luồng gán qua route kiểm ở `event-member-assignment.test.ts`).
  */
 async function checkerOf(sale: SaleEvent, owner: Org = org): Promise<User> {
   const created = await member(owner);
-  await addEventMember(h, { eventId: sale.event.id, userId: created.userId, permissions: SCANNER, invitedVia: 'link' });
+  await addEventMember(h, { eventId: sale.event.id, userId: created.userId, permissions: SCANNER });
   return created;
 }
 
@@ -552,11 +552,11 @@ describe('POST /v1/checkin/events/:eventId/scans', () => {
         sql`UPDATE events SET ended_manually_at = now() + interval '5 seconds', effective_end_at = now() + interval '5 seconds'
             WHERE id = ${eventId}`,
       ),
-    cancelled: (eventId: string) => h.db.orm.execute(sql`UPDATE events SET status = 'cancelled' WHERE id = ${eventId}`),
+    cancelled: (eventId: string) => h.db.orm.execute(sql`UPDATE events SET status = 'cancelled', cancelled_at = now() WHERE id = ${eventId}`),
     /** Vừa hủy vừa quá `effective_end_at`: hủy thắng. */
     cancelled_and_ended: (eventId: string) =>
       h.db.orm.execute(
-        sql`UPDATE events SET status = 'cancelled', effective_end_at = now() - interval '1 second' WHERE id = ${eventId}`,
+        sql`UPDATE events SET status = 'cancelled', cancelled_at = now(), effective_end_at = now() - interval '1 second' WHERE id = ${eventId}`,
       ),
   } satisfies Record<string, (eventId: string) => Promise<unknown>>;
 

@@ -598,7 +598,7 @@ describe('GET …/review-items/:itemId/match-candidates: Đơn ứng viên của
     ];
     const orders = [];
     for (const sale of sales) orders.push(await expired(org, sale, 'Người mua'));
-    await h.db.pool.query("UPDATE events SET status = 'cancelled' WHERE id = $1", [sales[1]!.event.id]);
+    await h.db.pool.query("UPDATE events SET status = 'cancelled', cancelled_at = now() WHERE id = $1", [sales[1]!.event.id]);
     await setEnded(sales[2]!.event.id);
     await h.db.pool.query("UPDATE events SET locked_at = now(), locked_by = '00000000-0000-4000-8000-000000000001', lock_reason = 'test' WHERE id = $1", [sales[3]!.event.id]);
     const list = await candidatesOf(org, await unmatched(org, PRICE));

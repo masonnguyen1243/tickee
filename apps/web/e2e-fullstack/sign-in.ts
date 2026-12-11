@@ -40,7 +40,7 @@ export async function registerThroughForm(
 
 /** Ở màn `/dang-nhap`: nhập số điện thoại (hoặc email) và mật khẩu rồi bấm "Đăng nhập". */
 export async function signInThroughForm(page: Page, identifier: string, password = TEST_PASSWORD): Promise<void> {
-  await page.getByLabel('Số điện thoại hoặc email').fill(identifier);
+  await page.getByLabel('SĐT, email hoặc tên đăng nhập').fill(identifier);
   await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
 }

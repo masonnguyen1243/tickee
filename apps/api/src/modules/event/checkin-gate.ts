@@ -5,16 +5,16 @@ import { notFound, UUID } from './event.service.js';
 import { events } from './schema.js';
 
 /*
- * Phần Sự kiện mà `checkin` cần cho link mời CTV (Story 5.1, AD-30) và CTV (Story 5.2), và cổng check-in của
- * `ticketing.checkIn` (Story 5.3, `assertCheckinOpen`). `checkin` không đọc bảng `events`
- * (chỉ `schema.ts` của nó được import `event/schema.ts` để khai FK), nên đọc và khóa Sự kiện đi qua đây. Route BTC đi qua
- * `orgScope(ctx)`: id lạ, sai dạng hoặc của BTC khác → `404 EVENT_NOT_FOUND`, kiểm trước mọi thứ khác. Luồng CTV và nhận
- * lời mời không có `AccessContext` (người gọi không thuộc BTC): đọc theo id, không có thì `null` để bên gọi chọn lỗi.
+ * Phần Sự kiện mà `checkin`, `event-access` và các lệnh ghi về người của Sự kiện cần (CTV, Thành viên Sự kiện), và cổng
+ * check-in của `ticketing.checkIn` (Story 5.3, `assertCheckinOpen`). `checkin` không đọc bảng `events` (chỉ `schema.ts`
+ * của nó được import `event/schema.ts` để khai FK), nên đọc và khóa Sự kiện đi qua đây. Route BTC đi qua `orgScope(ctx)`:
+ * id lạ, sai dạng hoặc của BTC khác → `404 EVENT_NOT_FOUND`, kiểm trước mọi thứ khác. Màn quét và cổng quyền không có
+ * `AccessContext` của BTC: đọc theo id, không có thì `null` để bên gọi chọn lỗi.
  */
 
 /**
- * Sự kiện của link mời CTV: trạng thái, `effective_end_at` (mốc hết hạn trần của link) và `endedManually` (BTC đã bấm
- * "Kết thúc": đã kết thúc dù mốc ghi bằng đồng hồ máy chủ ứng dụng có thể còn "tương lai" với đồng hồ DB).
+ * Sự kiện cho các lệnh về người của Sự kiện: trạng thái, `effective_end_at` (mốc hết Soát vé) và `endedManually` (BTC
+ * đã bấm "Kết thúc": đã kết thúc dù mốc ghi bằng đồng hồ máy chủ ứng dụng có thể còn "tương lai" với đồng hồ DB).
  */
 export interface CheckinEventRef {
   id: string;
@@ -47,12 +47,12 @@ const columns = {
 };
 
 /**
- * Khóa dòng Sự kiện của BTC (`FOR UPDATE`): khóa chung cho mọi lệnh ghi về người của một Sự kiện, trong `tx` của "Tạo link
- * mới" (Story 5.1), "Thu hồi"/"Khôi phục" CTV (Story 5.6), mời, sửa quyền, thu hồi, khôi phục Thành viên Sự kiện (Story
- * 10.2) và "Rời Sự kiện" (Story 10.5-b; không có `AccessContext`, chỉ cần BTC sở hữu Sự kiện): hai lần ghi đồng thời xếp hàng trên dòng này, và chạy tuần tự với mọi lệnh ghi khác của BTC lên Sự kiện (Ẩn, Kết
- * thúc, sửa giờ…).
+ * Khóa dòng Sự kiện của BTC (`FOR UPDATE`): khóa chung cho mọi lệnh ghi về người của một Sự kiện, trong `tx` của gán,
+ * "Thu hồi"/"Khôi phục" CTV (Story 5.6, 11.3), sửa quyền, thu hồi, khôi phục Thành viên Sự kiện (Story 10.2, 11.3) và xóa
+ * Tài khoản Thành viên (Story 11.2): hai lần ghi đồng thời xếp hàng trên dòng này, và chạy tuần tự với mọi lệnh ghi khác
+ * của BTC lên Sự kiện (Ẩn, Kết thúc, sửa giờ…).
  */
-export async function lockEventForCheckerInvite(
+export async function lockEventForMemberChange(
   tx: Tx,
   ctx: Pick<AccessContext, 'organizationId'>,
   eventId: string,
@@ -68,7 +68,7 @@ export async function lockEventForCheckerInvite(
 }
 
 /**
- * Đọc (không khóa) Sự kiện của BTC cho `GET` link mời CTV (Story 5.1), danh sách CTV (Story 5.6) và danh sách thành viên
+ * Đọc (không khóa) Sự kiện của BTC cho danh sách CTV (Story 5.6) và danh sách thành viên
  * (Story 11.4: `ended`, `now` cho cửa sổ quyền của từng dòng).
  */
 export async function checkinEventOf(
@@ -87,8 +87,8 @@ export async function checkinEventOf(
 
 /**
  * `CheckinEventRef` kèm BTC sở hữu, tên Sự kiện và `ended` (cùng luật `checkinEnded`, tính lúc đọc): cho cổng quyền CTV
- * (`PermissionGuard`; CTV hết quyền khi Sự kiện đã kết thúc, Story 5.6, AD-14), Màn quét và nhận lời mời CTV (Story 5.2),
- * nơi chỉ có id Sự kiện.
+ * (`PermissionGuard`; CTV hết quyền khi Sự kiện đã kết thúc, Story 5.6, AD-14) và Màn quét (Story 5.2), nơi chỉ có id
+ * Sự kiện.
  */
 export type CheckinEventDetail = LockedCheckinEventRef & {
   organizationId: string;
@@ -110,17 +110,6 @@ export async function checkinEventById(db: DbExecutor, eventId: string): Promise
   return row ?? null;
 }
 
-/**
- * Khóa dòng Sự kiện theo id `FOR SHARE` trong `tx` của nhận lời mời CTV (`flows.acceptCheckerInvite`), không cần ctx: các
- * lần nhận song song không chờ nhau, còn mọi lệnh ghi của BTC lên Sự kiện (Hủy, Kết thúc, sửa giờ; khóa `FOR UPDATE`) chờ
- * lần nhận đang chạy xong, nên luật hiệu lực của link đọc trên trạng thái đã commit. Id sai dạng hoặc không tồn tại → `null`.
- */
-export async function lockCheckinEventByIdForShare(tx: Tx, eventId: string): Promise<CheckinEventDetail | null> {
-  if (!UUID.test(eventId)) return null;
-  const [row] = await tx.select(detailColumns).from(events).where(eq(events.id, eventId)).for('share');
-  return row ?? null;
-}
-
 /** Lý do Sự kiện không còn nhận check-in (Story 5.3): đã hủy, hoặc đã kết thúc. */
 export type CheckinClosedReason = 'CANCELLED' | 'EVENT_ENDED';
 
@@ -128,7 +117,7 @@ export type CheckinClosedReason = 'CANCELLED' | 'EVENT_ENDED';
  * Cổng check-in của `ticketing.checkIn` (Story 5.3, AD-15), trong `tx` của bên gọi: khóa dòng Sự kiện `FOR SHARE` (các
  * lần quét song song không chờ nhau; Hủy, "Kết thúc", sửa giờ khóa `FOR UPDATE` nên chờ lần quét đang chạy xong) rồi trả
  * lý do đóng thay vì ném lỗi HTTP: đã hủy → `CANCELLED`; đã kết thúc (đã bấm "Kết thúc", hoặc đồng hồ DB `now()` đã tới
- * `effective_end_at`, cùng luật `ended` của `lockEventForCheckerInvite`) → `EVENT_ENDED`; còn mở → `null`. Bên gọi đã
+ * `effective_end_at`, cùng luật `ended` của `lockEventForMemberChange`) → `EVENT_ENDED`; còn mở → `null`. Bên gọi đã
  * qua guard quyền (Sự kiện có thật), nên id sai dạng hay không tồn tại là lỗi cấu hình (ném `Error`, 500).
  */
 export async function assertCheckinOpen(tx: Tx, eventId: string): Promise<CheckinClosedReason | null> {

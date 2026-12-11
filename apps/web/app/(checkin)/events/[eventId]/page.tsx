@@ -8,7 +8,7 @@ type CheckinEventPageProps = { params: Promise<{ eventId: string }> };
 
 /**
  * Màn quét của một Sự kiện `/events/{eventId}` (route group `(checkin)`, Story 5.3): camera, kết quả quét xanh/đỏ và số
- * đã check-in. Đích của nhận lời mời CTV, nút "Mở Màn quét" ở tab Check-in và tab "Quét vé" của dashboard.
+ * đã check-in. Đích của trang đích `/btc` khi chỉ Soát vé, nút "Mở Màn quét" ở tab Check-in và tab "Quét vé" của dashboard.
  */
 export default async function CheckinEventPage({ params }: CheckinEventPageProps) {
   const { eventId } = await params;

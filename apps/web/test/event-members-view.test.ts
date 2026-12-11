@@ -50,10 +50,8 @@ const member = (overrides: Partial<EventMember> = {}): EventMember => ({
   displayName: null,
   accountStatus: null,
   permissions: MANAGER,
-  invitedVia: 'email',
   joinedAt: '2026-12-06T10:04:00+07:00',
   status: 'active',
-  left: false,
   accessEndsAt: '2027-01-05T22:00:00+07:00',
   expired: false,
   ...overrides,
@@ -122,7 +120,6 @@ describe('memberRowView', () => {
       username: 'binh.tran',
       displayName: 'Bình Trần',
       accountStatus: 'active',
-      invitedVia: 'assigned',
       ...overrides,
     });
 
@@ -151,33 +148,29 @@ describe('memberRowView', () => {
     expect(memberRowView(assigned({ accountStatus: 'disabled', status: 'revoked' }), OPEN).badge?.label).toBe('Đã thu hồi');
   });
 
-  it('Tài khoản Tickee cũ: tên + email dòng phụ; không tên → email; không email → số điện thoại; không còn → "Tài khoản đã xóa"', () => {
+  it('dòng không phải Tài khoản Thành viên (chỉ còn khi dữ liệu lệch): tên + email dòng phụ; không tên → email; không email → số điện thoại; không còn → "Tài khoản đã xóa"; luôn "Gán lúc"', () => {
     expect(memberRowView(member(), OPEN)).toMatchObject({
       label: 'Trần Thị Bình',
       username: null,
       contact: 'binh@vidu.vn',
-      joined: 'Lời mời email · Nhận lúc 10:04 06/12/2026',
+      joined: 'Gán lúc 10:04 06/12/2026',
       badge: null,
     });
     expect(memberRowView(member({ name: null }), OPEN)).toMatchObject({ label: 'binh@vidu.vn', contact: null });
-    expect(memberRowView(member({ name: null, email: null, invitedVia: 'link' }), OPEN)).toMatchObject({
-      label: '0901234567',
-      joined: 'Link soát vé · Nhận lúc 10:04 06/12/2026',
-    });
+    expect(memberRowView(member({ name: null, email: null }), OPEN)).toMatchObject({ label: '0901234567' });
     expect(memberRowView(member({ name: null, email: null, phone: null }), OPEN).label).toBe('Tài khoản đã xóa');
     expect(memberName(member({ name: null, email: null, phone: null }))).toBe('thành viên này');
   });
 
   it('revoked: không "Sửa quyền", "Khôi phục"; tắt khi dòng có quyền đã hết (Story 11.4)', () => {
     const revoked = member({ status: 'revoked' });
-    expect(memberRowView(member({ status: 'revoked', left: true }), OPEN)).toMatchObject({
-      badge: { label: 'Đã rời', tone: 'neutral' },
+    expect(memberRowView(revoked, OPEN)).toMatchObject({
+      badge: { label: 'Đã thu hồi', tone: 'neutral' },
       canEdit: false,
       action: 'restore',
       actionLabel: 'Khôi phục',
       disabledReason: null,
     });
-    expect(memberRowView(member({ status: 'active', left: true }), OPEN).badge).toBeNull();
     // Bộ "Quản lý Sự kiện" có quyền Soát vé, đã hết ở mốc kết thúc: khôi phục bị từ chối như api.
     expect(memberRowView(revoked, ENDED)).toMatchObject({
       badge: { label: 'Đã thu hồi', tone: 'neutral' },

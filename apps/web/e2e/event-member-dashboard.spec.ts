@@ -586,7 +586,6 @@ test('Check-in, Quản lý CTV: ô chọn chỉ có tên hiển thị và tên �
       acceptedAt: '2026-11-24T09:00:00+07:00',
       status: 'active',
       revokedAt: null,
-      left: false,
     };
     rows.push(row);
     accounts = [];
@@ -610,10 +609,10 @@ test('Check-in, Quản lý CTV: ô chọn chỉ có tên hiển thị và tên �
   expect(failures).toEqual([]);
 });
 
-test('Check-in, Quản lý CTV (không phải Owner): CTV tự rời hiện "Đã rời", "Khôi phục" tắt kèm lý do (không gọi api); CTV do người khác thu hồi vẫn khôi phục được; danh sách cũ → 403 FORBIDDEN_ROLE: đóng Dialog, toast câu của api, tải lại danh sách', async ({
+test('Check-in, Quản lý CTV (không phải Owner): dòng đã thu hồi nào cũng "Khôi phục" được (Story 11.5: không còn "Đã rời"); api từ chối 403 FORBIDDEN_ROLE → đóng Dialog, toast câu của api, tải lại danh sách', async ({
   page,
 }) => {
-  const checker = (n: number, name: string, left: boolean) => ({
+  const checker = (n: number, name: string) => ({
     id: `019a3b2c-0c00-7abc-8def-${String(n).padStart(12, '0')}`,
     name,
     email: null,
@@ -624,48 +623,41 @@ test('Check-in, Quản lý CTV (không phải Owner): CTV tự rời hiện "Đ�
     acceptedAt: '2026-11-22T10:04:00+07:00',
     status: 'revoked',
     revokedAt: '2026-11-23T08:00:00+07:00',
-    left,
   });
-  const lan = checker(1, 'Phạm Thị Lan', true);
-  const cuong = checker(2, 'Lê Văn Cường', false);
-  // `hoa` rời sau khi trang tải danh sách: trang còn thấy "Đã thu hồi", api từ chối khôi phục.
-  const hoa = checker(3, 'Đỗ Thị Hoa', false);
-  const amy = { ...checker(4, 'Vũ Thị An', false), status: 'active', revokedAt: null };
-  const SELF_LEFT = 'Người này đã tự rời Sự kiện. Chỉ Owner khôi phục được.';
+  const cuong = checker(2, 'Lê Văn Cường');
+  const hoa = checker(3, 'Đỗ Thị Hoa');
+  const amy = { ...checker(4, 'Vũ Thị An'), status: 'active', revokedAt: null };
+  const DENIED = 'Bạn không có quyền này ở Sự kiện.';
   const state = world([eventMembership(EVENT_ID, ['checkers.manage'], { eventName: EVENT_NAME })]);
   const checkers = `/orgs/${ORG_ID}/events/${EVENT_ID}/checkers`;
-  state.extra[`GET ${checkers}`] = () => ({ status: 200, body: { checkers: [lan, cuong, hoa, amy] } });
-  state.extra[`POST ${checkers}/${hoa.id}/restore`] = () => {
-    hoa.left = true;
-    return { status: 403, body: { error: { code: 'FORBIDDEN_ROLE', message: SELF_LEFT, details: null } } };
-  };
+  state.extra[`GET ${checkers}`] = () => ({ status: 200, body: { checkers: [cuong, hoa, amy] } });
+  state.extra[`POST ${checkers}/${hoa.id}/restore`] = () => ({
+    status: 403,
+    body: { error: { code: 'FORBIDDEN_ROLE', message: DENIED, details: null } },
+  });
   const { calls } = await openApi(page, state);
   await page.goto(eventUrl('check-in'));
   const rowOf = (name: string) => page.locator('[data-slot="checker-row"]').filter({ hasText: name });
   const membershipCalls = () => callsTo(calls, /^GET \/me\/memberships$/).length;
+  const listCalls = () => callsTo(calls, new RegExp(`^GET ${checkers}$`)).length;
 
-  await expect(rowOf(lan.name).locator('[data-slot="status-badge"]')).toHaveText('Đã rời');
-  const blocked = rowOf(lan.name).getByRole('button', { name: 'Khôi phục' });
-  await expect(blocked).toBeDisabled();
-  await expect(blocked).toHaveAccessibleDescription('Người này đã tự rời. Chỉ Owner khôi phục được.');
-  await expect(rowOf(lan.name).getByText('Người này đã tự rời. Chỉ Owner khôi phục được.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Đã rời', { exact: true })).toHaveCount(0);
+  for (const name of [cuong.name, hoa.name]) {
+    await expect(rowOf(name).locator('[data-slot="status-badge"]')).toHaveText('Đã thu hồi');
+    await expect(rowOf(name).getByRole('button', { name: 'Khôi phục' })).toBeEnabled();
+  }
 
-  await expect(rowOf(cuong.name).locator('[data-slot="status-badge"]')).toHaveText('Đã thu hồi');
-  await expect(rowOf(cuong.name).getByRole('button', { name: 'Khôi phục' })).toBeEnabled();
-
-  await expect(rowOf(hoa.name).locator('[data-slot="status-badge"]')).toHaveText('Đã thu hồi');
   await rowOf(hoa.name).getByRole('button', { name: 'Khôi phục' }).click();
   const membershipsBefore = membershipCalls();
+  const listBefore = listCalls();
   await page.getByRole('dialog').getByRole('button', { name: 'Khôi phục', exact: true }).click();
-  await expect(page.getByText(SELF_LEFT, { exact: true })).toBeVisible();
+  await expect(page.getByText(DENIED, { exact: true })).toBeVisible();
   // 403 FORBIDDEN_ROLE làm khung tải lại memberships: chờ lần tải đó xong rồi mới kết luận không có `Dialog` mất quyền.
   await expect.poll(membershipCalls).toBeGreaterThan(membershipsBefore);
+  await expect.poll(listCalls).toBeGreaterThan(listBefore);
   await page.waitForLoadState('networkidle');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(rowOf(hoa.name).locator('[data-slot="status-badge"]')).toHaveText('Đã rời');
-  await expect(rowOf(hoa.name).getByRole('button', { name: 'Khôi phục' })).toBeDisabled();
-  expect(callsTo(calls, new RegExp(`^POST ${checkers}/${lan.id}/restore$`))).toEqual([]);
-  // Quyền của người xem không đổi: không có `Dialog` mất quyền. Mở hộp "Thu hồi" sau đó: không có banner lỗi 403 cũ.
+  // Mở hộp "Thu hồi" sau đó: không có banner lỗi 403 cũ.
   await expect(page.locator('[data-slot="checker-list"]')).toBeVisible();
   await rowOf(amy.name).getByRole('button', { name: 'Thu hồi' }).click();
   const revokeDialog = page.getByRole('dialog');

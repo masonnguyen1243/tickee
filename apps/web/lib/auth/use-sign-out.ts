@@ -2,8 +2,6 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
-import { clearLeftEvents } from '@/lib/organizer/left-events';
-
 import { signOut } from './api';
 import { clearGroupGrants } from './reauth';
 
@@ -19,8 +17,6 @@ export function useSignOut(onSignedOut: () => void, options: { onError?: (error:
     onSuccess: () => {
       queryClient.clear();
       clearGroupGrants();
-      // Dấu "vừa tự rời Sự kiện" là của tài khoản vừa đăng xuất (Story 10.5-b).
-      clearLeftEvents();
       onSignedOut();
     },
     onError: options.onError,

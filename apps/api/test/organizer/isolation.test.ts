@@ -55,10 +55,6 @@ const EVENT_MEMBER_ROUTES = [
   ['GET', '/members'],
   // Story 11.3: gán Tài khoản Thành viên.
   ['POST', '/members'],
-  ['POST', '/invitations'],
-  ['POST', '/invitations/:invitationId/revoke'],
-  // Story 10.5-c: "Gửi lại" email của một lời mời đang chờ.
-  ['POST', '/invitations/:invitationId/resend'],
   ['PATCH', '/members/:memberId'],
   ['POST', '/members/:memberId/revoke'],
   ['POST', '/members/:memberId/restore'],
@@ -143,12 +139,26 @@ describe('cách ly BTC', () => {
       expect(routes.find((r) => r.method === method && r.path === path)?.permission, added).toBe(Permission.MEMBERS_MANAGE);
     }
     expect(routes.filter((r) => r.path.startsWith('/v1/org-invitations')).map((r) => `${r.method} ${r.path}`)).toEqual([]);
-    // Story 10.5-c: ba route mới, đều `members.manage` (chỉ Owner): bảng "ai đang ở Sự kiện nào" và hai route "Gửi lại".
-    for (const added of [
+    // Story 11.5: mô hình lời mời đã gỡ (bảng "ai đang ở Sự kiện nào", lời mời Sự kiện, link soát vé, "Rời Sự kiện").
+    const allRoutes = routes.map((r) => `${r.method} ${r.path}`);
+    for (const removed of [
       'GET /v1/orgs/:orgId/event-members',
+      'POST /v1/orgs/:orgId/events/:eventId/invitations',
+      'POST /v1/orgs/:orgId/events/:eventId/invitations/:invitationId/revoke',
       'POST /v1/orgs/:orgId/events/:eventId/invitations/:invitationId/resend',
-      'POST /v1/orgs/:orgId/ownership-transfer/:transferId/resend',
+      'GET /v1/orgs/:orgId/events/:eventId/checker-invite',
+      'POST /v1/orgs/:orgId/events/:eventId/checker-invite',
+      'POST /v1/event-invitations/preview',
+      'POST /v1/event-invitations/accept',
+      'POST /v1/checkin/invites/preview',
+      'POST /v1/checkin/invites/accept',
+      'POST /v1/identity/register-invited',
+      'POST /v1/me/events/:eventId/leave',
     ]) {
+      expect(allRoutes, removed).not.toContain(removed);
+    }
+    // Story 10.5-c: "Gửi lại" lời mời chuyển quyền Owner (`members.manage`, chỉ Owner).
+    for (const added of ['POST /v1/orgs/:orgId/ownership-transfer/:transferId/resend']) {
       expect(guarded).toContain(added);
       const [method, path] = added.split(' ') as [string, string];
       const route = routes.find((r) => r.method === method && r.path === path)!;
@@ -240,9 +250,6 @@ describe('cách ly BTC', () => {
     expect(guarded).toContain('GET /v1/orgs/:orgId/token');
     // Story 4.5-b: ngưỡng cảnh báo Token (chỉ Owner, `token_alert.manage`).
     expect(guarded).toContain('PUT /v1/orgs/:orgId/token/alert-threshold');
-    // Story 5.1: link soát vé của `event-access` (Owner và Thành viên Sự kiện có `checkers.manage`).
-    expect(guarded).toContain('GET /v1/orgs/:orgId/events/:eventId/checker-invite');
-    expect(guarded).toContain('POST /v1/orgs/:orgId/events/:eventId/checker-invite');
     // Story 5.6: danh sách CTV (flows), thu hồi và khôi phục CTV (`event-access`; Owner và Thành viên Sự kiện có
     // `checkers.manage`).
     expect(guarded).toContain('GET /v1/orgs/:orgId/events/:eventId/checkers');
@@ -316,8 +323,6 @@ describe('cách ly BTC', () => {
     expect(permissionOf('/v1/orgs/:orgId/event-images', 'POST')).toBe(Permission.EVENT_EDIT);
     expect(permissionOf('/v1/orgs/:orgId/token')).toBe(Permission.TOKEN_VIEW);
     expect(permissionOf('/v1/orgs/:orgId/token/alert-threshold', 'PUT')).toBe(Permission.TOKEN_ALERT_MANAGE);
-    expect(permissionOf('/v1/orgs/:orgId/events/:eventId/checker-invite')).toBe(Permission.CHECKERS_MANAGE);
-    expect(permissionOf('/v1/orgs/:orgId/events/:eventId/checker-invite', 'POST')).toBe(Permission.CHECKERS_MANAGE);
     expect(permissionOf('/v1/orgs/:orgId/events/:eventId/checkers')).toBe(Permission.CHECKERS_MANAGE);
     expect(permissionOf('/v1/orgs/:orgId/events/:eventId/checkers', 'POST')).toBe(Permission.CHECKERS_MANAGE);
     expect(permissionOf('/v1/orgs/:orgId/events/:eventId/checkers/assignable')).toBe(Permission.CHECKERS_MANAGE);
@@ -354,15 +359,6 @@ describe('cách ly BTC', () => {
     });
   });
 
-  it('kho route: xem trước và nhận lời mời Sự kiện (Story 10.2) nằm ngoài nhánh BTC, không quyền BTC; xem trước không bắt buộc đăng nhập, nhận cần đăng nhập', async () => {
-    for (const action of ['preview', 'accept']) {
-      const route = routes.find((r) => r.method === 'POST' && r.path === `/v1/event-invitations/${action}`);
-      expect(route, action).toMatchObject({ permission: undefined, platformAdmin: false, handler: `EventInvitationController.${action}` });
-    }
-    await h.http.post('/v1/event-invitations/accept').send({ token: 'A'.repeat(22) }).expect(401);
-    await h.http.post('/v1/event-invitations/preview').send({ token: 'A'.repeat(22) }).expect(404);
-  });
-
   it('kho route: xem trước và nhận quyền Owner (Story 10.5-a) nằm ngoài nhánh BTC, không quyền BTC; xem trước không bắt buộc đăng nhập, nhận cần đăng nhập', async () => {
     for (const action of ['preview', 'accept']) {
       const route = routes.find((r) => r.method === 'POST' && r.path === `/v1/ownership-transfers/${action}`);
@@ -376,25 +372,15 @@ describe('cách ly BTC', () => {
     await h.http.post('/v1/ownership-transfers/preview').send({ token: 'A'.repeat(22) }).expect(404);
   });
 
-  it('kho route: "Rời Sự kiện" (Story 10.5-b) nằm dưới /v1/me như memberships, ngoài nhánh BTC: không quyền BTC, không @Public, cần đăng nhập; không route nào khác dưới /v1/me', async () => {
+  it('kho route: dưới /v1/me chỉ còn memberships ("Rời Sự kiện" gỡ ở Story 11.5): không quyền BTC, không @Public, cần đăng nhập', async () => {
     expect(routes.filter((r) => r.path.startsWith('/v1/me/')).map((r) => `${r.method} ${r.path}`).sort()).toEqual([
       'GET /v1/me/memberships',
-      'POST /v1/me/events/:eventId/leave',
     ]);
-    const route = routes.find((r) => r.method === 'POST' && r.path === '/v1/me/events/:eventId/leave');
-    expect(route).toMatchObject({
-      permission: undefined,
-      isPublic: false,
-      platformAdmin: false,
-      handler: 'MembershipsController.leave',
-    });
-    await h.http.post(`/v1/me/events/${eventA}/leave`).expect(401);
-    // Owner BTC A (không có dòng thành viên) và tài khoản ngoài BTC: cùng `404 NOT_FOUND`, không lộ Sự kiện có thật.
-    for (const cookie of [ownerA.cookie, (await signUp(h)).cookie]) {
-      const res = await h.http.post(`/v1/me/events/${eventA}/leave`).set('cookie', cookie);
-      expect(res.status).toBe(404);
-      expect(ErrorResponse.parse(res.body).error.code).toBe('NOT_FOUND');
-    }
+    const route = routes.find((r) => r.method === 'GET' && r.path === '/v1/me/memberships');
+    expect(route).toMatchObject({ permission: undefined, isPublic: false, platformAdmin: false });
+    await h.http.get('/v1/me/memberships').expect(401);
+    const res = await h.http.post(`/v1/me/events/${eventA}/leave`).set('cookie', ownerA.cookie);
+    expect(res.status).toBe(404);
   });
 
   it('kho route: không route nào vừa @Public() vừa @RequirePermission; route có quyền chỉ dưới /v1/orgs/:orgId hoặc /v1/checkin/events/:eventId', () => {
@@ -545,7 +531,6 @@ describe('cách ly BTC', () => {
       permissions: SCANNER,
       status: 'revoked',
       revokedBy: ownerA.userId,
-      invitedVia: 'link',
     });
     for (const route of checkinRoutes) {
       for (const eventId of [eventB, randomUUID(), 'khong-phai-uuid']) {
@@ -624,13 +609,14 @@ describe('cách ly BTC', () => {
 
   it('route Sự kiện trên BTC A với Sự kiện ngẫu nhiên: quyền cấp Sự kiện → 403 NOT_A_MEMBER (guard, trước body); quyền cấp BTC → body {} 400', async () => {
     const eventRoutes = routes.filter((r) => r.permission && r.path.startsWith('/v1/orgs/:orgId/events'));
-    // Story 5.1: thêm `GET`/`POST …/checker-invite` (25). Story 5.6: danh sách, thu hồi, khôi phục CTV (28). Story 6.1:
+    // Story 5.1: thêm `GET`/`POST …/checker-invite` (25, gỡ ở Story 11.5). Story 5.6: danh sách, thu hồi, khôi phục CTV (28). Story 6.1:
     // danh sách và chi tiết Đơn (30). Story 6.3: xuất CSV danh sách Đơn (31). Story 6.4: trạng thái, kết nối và ngắt
     // kết nối Google Sheets (34). Story 7.1: hủy Sự kiện và xem trước (36). Story 7.2: danh sách hoàn tiền, CSV và "Đã
     // hoàn tay" phần 1 (39). Tài khoản nhận tiền của Sự kiện: `PUT …/payout-account` (40). Story 10.2: danh sách thành
     // viên, mời, thu hồi lời mời, sửa quyền, thu hồi, khôi phục (46). Story 10.5-c: gửi lại email lời mời (47). Story 11.3:
-    // gán Tài khoản Thành viên ở tab Thành viên, ô chọn và gán người soát vé ở tab Check-in (50).
-    expect(eventRoutes).toHaveLength(50);
+    // gán Tài khoản Thành viên ở tab Thành viên, ô chọn và gán người soát vé ở tab Check-in (50). Story 11.5: gỡ link soát vé
+    // (2) và lời mời Sự kiện (mời, thu hồi, gửi lại: 3) → 45.
+    expect(eventRoutes).toHaveLength(45);
     const memberRoutes = new Set<string>(EVENT_MEMBER_ROUTES.map(([method, path]) => `${method} /v1/orgs/:orgId/events/:eventId${path}`));
     for (const route of eventRoutes) {
       const res = await call(route, orgA, ownerA.cookie);
@@ -646,10 +632,7 @@ describe('cách ly BTC', () => {
         // Story 10.2: route quyền cấp BTC có `:eventId`; guard không tra Sự kiện. Route có body kiểm body trước ({} →
         // 400); route không body trả `404 EVENT_NOT_FOUND` từ flow (Sự kiện lạ với Owner).
         expect(branch, label(route)).toBe('organization');
-        const hasBody =
-          route.method === 'PATCH' ||
-          route.path.endsWith('/invitations') ||
-          (route.method === 'POST' && route.path.endsWith('/members'));
+        const hasBody = route.method === 'PATCH' || (route.method === 'POST' && route.path.endsWith('/members'));
         expect(res.status, label(route)).toBe(hasBody ? 400 : 404);
         expect(ErrorResponse.parse(res.body).error.code, label(route)).toBe(hasBody ? 'VALIDATION_FAILED' : 'EVENT_NOT_FOUND');
       } else if (route.path.startsWith('/v1/orgs/:orgId/events/:eventId/google-sheets')) {
@@ -799,7 +782,6 @@ describe('cách ly theo Sự kiện (Story 10.1)', () => {
         'POST /v1/orgs/:orgId/ownership-transfer',
         'POST /v1/orgs/:orgId/ownership-transfer/cancel',
         'POST /v1/orgs/:orgId/ownership-transfer/:transferId/resend',
-        'GET /v1/orgs/:orgId/event-members',
         ...EVENT_MEMBER_ROUTES.map(([method, path]) => `${method} /v1/orgs/:orgId/events/:eventId${path}`),
         'GET /v1/orgs/:orgId/token',
         'GET /v1/orgs/:orgId/dashboard',

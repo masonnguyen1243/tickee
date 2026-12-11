@@ -55,7 +55,7 @@ beforeAll(async () => {
   const eventId = eventA;
   await addEventMember(h, { eventId, userId: manager.userId, permissions: MANAGER });
   await addEventMember(h, { eventId, userId: viewer.userId, permissions: [Permission.ORDERS_VIEW] });
-  await addEventMember(h, { eventId, userId: scanner.userId, permissions: SCANNER, invitedVia: 'link' });
+  await addEventMember(h, { eventId, userId: scanner.userId, permissions: SCANNER });
   await addEventMember(h, { eventId: eventB, userId: handlerB.userId, permissions: [Permission.REVIEW_QUEUE_HANDLE] });
 });
 afterEach(() => {

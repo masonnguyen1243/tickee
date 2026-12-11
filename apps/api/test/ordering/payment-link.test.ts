@@ -723,7 +723,7 @@ describe('chốt link theo sellability (E3-2)', () => {
     ['Ẩn (POST …/hide)', 'hidden', null, 'expired'],
     ['Sự kiện bị khóa', 'locked', LOCK, 'expired'],
     ['BTC bị khóa', 'locked', ORG_LOCKED, 'expired'],
-    ['Sự kiện hủy', 'cancelled', sql`status = 'cancelled'`, 'event_cancelled'],
+    ['Sự kiện hủy', 'cancelled', sql`status = 'cancelled', cancelled_at = now()`, 'event_cancelled'],
   ])('"Thử lại" sau %s → 200 expired, sales_paused, nhả chỗ; không gọi Tingee', async (_name, saleReason, set, buyerStatus) => {
     const placed = await placeWithoutLink();
     if (set === ORG_LOCKED) await h.db.orm.execute(sql`UPDATE organizations SET ${LOCK} WHERE id = ${org.orgId}`);

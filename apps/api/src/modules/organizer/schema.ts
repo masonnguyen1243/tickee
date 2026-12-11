@@ -164,7 +164,7 @@ export const members = pgTable(
  * `token_hash` (SHA-256 của token 128 bit) do worker ghi lúc gửi email, nên còn `null` tới khi job chạy; token thô chỉ nằm
  * trong email. Mỗi BTC có tối đa một lời mời đang chờ (chưa nhận, chưa thu hồi); lời mời quá hạn vẫn tính là đang chờ
  * tới khi bị thu hồi hoặc mời lại. Chỉ `token_hash`, `email_sent_at`, `accepted_at`, `accepted_by`, `revoked_at` được
- * UPDATE (`UPDATE_PROTECTED_COLUMNS`). `invited_by`, `accepted_by` không có FK (như `event_invitations`).
+ * UPDATE (`UPDATE_PROTECTED_COLUMNS`). Người mời và người nhận không có FK (như `event_members.user_id`).
  */
 export const ownershipTransfers = pgTable(
   'ownership_transfers',

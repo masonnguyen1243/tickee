@@ -47,12 +47,12 @@ describe('dependency-cruiser (AD-10, AD-25)', () => {
 
   /*
    * dependency-cruiser chỉ nhìn được file, không nhìn được tên được import từ `identity/index.ts`. Các hàm ghi tài khoản
-   * (`attachEmail`, `setLoginPhone`, `lockLoginPhone`) vẫn xuất ở đó vì đường gọi là hàm tự do trong transaction của người
+   * (`setLoginPhone`, `lockLoginPhone`) vẫn xuất ở đó vì đường gọi là hàm tự do trong transaction của người
    * gọi; test này khóa người gọi: chỉ `identity` và `organizer` (xem chú thích ở `identity/index.ts`).
    */
   it('hàm ghi tài khoản của identity chỉ được gọi từ identity và organizer', () => {
     const srcRoot = join(apiRoot, 'src');
-    const guarded = /\b(attachEmail|setLoginPhone|lockLoginPhone|revokeOtherSessions)\b/;
+    const guarded = /\b(setLoginPhone|lockLoginPhone|revokeOtherSessions)\b/;
     const allowed = /^modules\/(identity|organizer)\//;
     const offenders: string[] = [];
     const walk = (dir: string): void => {

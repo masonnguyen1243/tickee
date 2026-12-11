@@ -159,91 +159,10 @@ describe('RegisterRequest', () => {
   });
 });
 
-describe('RegisterInvitedRequest (Task 4)', () => {
-  const base = { name: '  An  ', phone: '0912 345 678', password: 'Matkhau@123', consent: true as const };
-
-  it('link soát vé: tên được trim, số được chuẩn hóa; dạng lời mời Admin (invitationToken) đã gỡ', () => {
-    const parsed = identity.RegisterInvitedRequest.parse({ ...base, checkerInviteToken: 'tok' });
-    expect(parsed).toEqual({
-      checkerInviteToken: 'tok',
-      name: 'An',
-      phone: '0912345678',
-      email: null,
-      password: 'Matkhau@123',
-      consent: true,
-    });
-    expect(identity.RegisterInvitedRequest.safeParse({ ...base, invitationToken: 'tok' }).success).toBe(false);
-    expect(identity.RegisterInvitedResponse.safeParse({ organizationId: '019a3b2c-5678-7abc-8def-0123456789ab' }).success).toBe(false);
-  });
-
-  it('CTV: email tùy chọn, trống thành null, nội bộ bị từ chối', () => {
-    const a = identity.RegisterInvitedRequest.parse({ ...base, checkerInviteToken: 'tok' });
-    expect(a).toMatchObject({ checkerInviteToken: 'tok', email: null });
-    expect(identity.RegisterInvitedRequest.parse({ ...base, checkerInviteToken: 'tok', email: ' A@Vidu.vn ' })).toMatchObject({
-      email: 'a@vidu.vn',
-    });
-    expect(identity.RegisterInvitedRequest.safeParse({ ...base, checkerInviteToken: 'tok', email: `u@${INTERNAL_EMAIL_DOMAIN}` }).success).toBe(false);
-  });
-
-  it('thiếu token, cả hai token, thiếu consent, tên rỗng, mật khẩu yếu đều bị từ chối', () => {
-    for (const body of [
-      base,
-      { ...base, invitationToken: 't', checkerInviteToken: 't' },
-      { ...base, checkerInviteToken: 't', consent: undefined },
-      { ...base, checkerInviteToken: 't', name: '   ' },
-      { ...base, checkerInviteToken: 't', name: 'x'.repeat(101) },
-      { ...base, checkerInviteToken: 't', password: 'yeu' },
-      { ...base, checkerInviteToken: '' },
-    ]) {
-      expect(identity.RegisterInvitedRequest.safeParse(body).success, JSON.stringify(body)).toBe(false);
-    }
-  });
-});
-
-describe('RegisterInvitedRequest: lời mời Sự kiện (Story 10.2)', () => {
-  const base = { name: 'An', phone: '0912345678', password: 'Matkhau@123', consent: true as const };
-
-  it('eventInvitationToken: không gửi email; kết quả kèm eventInvitation', () => {
-    expect(identity.RegisterInvitedRequest.parse({ ...base, eventInvitationToken: 'tok' })).toEqual({
-      eventInvitationToken: 'tok',
-      name: 'An',
-      phone: '0912345678',
-      email: null,
-      password: 'Matkhau@123',
-      consent: true,
-    });
-    const eventId = '019a3b2c-5678-7abc-8def-0123456789ab';
-    const eventInvitation = {
-      eventId,
-      eventName: 'Sự kiện',
-      organizationId: eventId,
-      organizationName: 'BTC',
-      permissions: ['orders.view'],
-    };
-    expect(identity.RegisterInvitedResponse.parse({ eventId, eventInvitation })).toEqual({ eventId, eventInvitation });
-    expect(identity.RegisterInvitedResponse.parse({ eventId })).toEqual({ eventId });
-  });
-
-  it('kèm email, kèm cả hai token, token rỗng đều bị từ chối, lỗi nằm đúng ô', () => {
-    const pathsOf = (body: unknown) => {
-      const parsed = identity.RegisterInvitedRequest.safeParse(body);
-      return parsed.success ? null : parsed.error.issues.map((issue) => issue.path.join('.'));
-    };
-    expect(pathsOf({ ...base, eventInvitationToken: 't', email: 'a@vidu.vn' })).toEqual(['email']);
-    expect(pathsOf({ ...base, eventInvitationToken: 't', checkerInviteToken: 't' })).toEqual(['eventInvitationToken']);
-    expect(pathsOf(base)).toEqual(['checkerInviteToken']);
-    expect(pathsOf({ ...base, eventInvitationToken: '' })).toEqual(['eventInvitationToken']);
-    // Lỗi của từng ô vẫn theo ô (không gộp thành invalid_union).
-    expect(pathsOf({ ...base, eventInvitationToken: 't', password: 'yeu' })).toEqual(expect.arrayContaining(['password']));
-  });
-});
-
-describe('EmailInUseDetails', () => {
-  it('chỉ nhận hai cách giải quyết', () => {
-    expect(identity.EmailInUseDetails.parse({ resolution: 'sign_in' })).toEqual({ resolution: 'sign_in' });
-    expect(identity.EmailInUseDetails.parse({ resolution: 'reset_password' })).toEqual({ resolution: 'reset_password' });
-    for (const bad of [{}, { resolution: 'x' }, { resolution: 'sign_in', email: 'a@b.vn' }, null]) {
-      expect(identity.EmailInUseDetails.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+describe('đăng ký theo lời mời đã gỡ (Story 11.5)', () => {
+  it('không còn schema của register-invited', () => {
+    for (const name of ['RegisterInvitedRequest', 'RegisterInvitedResponse', 'EmailInUseDetails', 'INVITED_NAME_MAX']) {
+      expect(identity, name).not.toHaveProperty(name);
     }
   });
 });

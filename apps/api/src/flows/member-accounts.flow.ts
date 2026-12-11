@@ -13,7 +13,7 @@ import {
   eventMembersOfOrganization,
   memberAccessWindowOf,
 } from '../modules/event-access/index.js';
-import { eventAccessWindowsOf, lockEventForCheckerInvite, ticketEventsByIds } from '../modules/event/index.js';
+import { eventAccessWindowsOf, lockEventForMemberChange, ticketEventsByIds } from '../modules/event/index.js';
 import {
   assertReauthGroup,
   createMemberAccountRow,
@@ -276,7 +276,7 @@ export async function deleteMemberAccountById(deps: MemberAccountsDeps, ctx: Acc
       ...new Set(rows.filter((row) => row.userId === account.id && row.status === 'active').map((row) => row.eventId)),
     ].sort();
     for (const eventId of eventIds) {
-      const event = await lockEventForCheckerInvite(tx, ctx, eventId);
+      const event = await lockEventForMemberChange(tx, ctx, eventId);
       await revokeEventMember(tx, deps.boss, ctx, event.id, account.id, ctx.userId);
     }
     await markMemberAccountDeleted(tx, account);

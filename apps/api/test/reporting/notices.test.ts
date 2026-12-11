@@ -190,7 +190,7 @@ describe('GET /v1/orgs/:orgId/notices', () => {
       return id;
     };
     const onSale = await event('Còn bán', "status = 'published'");
-    await event('Đã hủy', "status = 'cancelled'");
+    await event('Đã hủy', "status = 'cancelled', cancelled_at = now()");
     await event(
       'Đã kết thúc',
       "status = 'published', starts_at = now() - interval '3 hours', ends_at = now() - interval '1 hour', effective_end_at = now() - interval '1 hour'",

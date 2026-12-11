@@ -140,7 +140,7 @@ describe('POST …/hide và …/unhide', () => {
 
   it.each(['draft', 'hidden', 'cancelled'] as const)('Ẩn khi %s → 409 EVENT_STATUS_CONFLICT, không ghi', async (status) => {
     const event = await newEvent();
-    await h.db.orm.execute(sql`UPDATE events SET status = ${status} WHERE id = ${event.id}`);
+    await h.db.orm.execute(sql`UPDATE events SET status = ${status}, cancelled_at = CASE WHEN ${status} = 'cancelled' THEN now() END WHERE id = ${event.id}`);
     const res = await act('hide', event.id).expect(409);
     expect(errorOf(res.body)).toMatchObject({ code: 'EVENT_STATUS_CONFLICT', details: { status } });
     expect((await row(event.id)).status).toBe(status);
@@ -150,7 +150,7 @@ describe('POST …/hide và …/unhide', () => {
 
   it.each(['draft', 'published', 'cancelled'] as const)('Hiện lại khi %s → 409 EVENT_STATUS_CONFLICT', async (status) => {
     const event = await newEvent();
-    await h.db.orm.execute(sql`UPDATE events SET status = ${status} WHERE id = ${event.id}`);
+    await h.db.orm.execute(sql`UPDATE events SET status = ${status}, cancelled_at = CASE WHEN ${status} = 'cancelled' THEN now() END WHERE id = ${event.id}`);
     const res = await act('unhide', event.id).expect(409);
     expect(errorOf(res.body)).toMatchObject({ code: 'EVENT_STATUS_CONFLICT', details: { status } });
     expect((await row(event.id)).status).toBe(status);
@@ -271,7 +271,7 @@ describe('POST …/end', () => {
   it.each(['draft', 'cancelled'] as const)('%s → 409 EVENT_STATUS_CONFLICT, không ghi', async (status) => {
     const event = await newEvent();
     await h.db.orm.execute(
-      sql`UPDATE events SET status = ${status}, starts_at = now() - interval '1 hour' WHERE id = ${event.id}`,
+      sql`UPDATE events SET status = ${status}, cancelled_at = CASE WHEN ${status} = 'cancelled' THEN now() END, starts_at = now() - interval '1 hour' WHERE id = ${event.id}`,
     );
     const res = await act('end', event.id).expect(409);
     expect(errorOf(res.body)).toMatchObject({ code: 'EVENT_STATUS_CONFLICT', details: { status } });

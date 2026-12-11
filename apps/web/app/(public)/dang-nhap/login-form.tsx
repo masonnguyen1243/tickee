@@ -61,7 +61,7 @@ export function LoginForm({
     mutationFn: signIn,
     onSuccess: async ({ consentRequired }) => {
       // Có thể vừa đổi tài khoản trong cùng tab (không đăng xuất): bỏ mọi dữ liệu của phiên trước (BTC của tài khoản cũ,
-      // xem trước lời mời…), tải lại các query đang hiện (`me`, danh sách BTC ở header) rồi mới điều hướng. Không dùng
+      // Sự kiện được giao…), tải lại các query đang hiện (`me`, danh sách BTC ở header) rồi mới điều hướng. Không dùng
       // `clear()` như đăng xuất: header không unmount khi `returnTo` cùng layout nên sẽ không tải lại `me`.
       await queryClient.resetQueries();
       if (consentRequired) {

@@ -4,7 +4,6 @@ import type { INestApplicationContext } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import {
   BuyerEmailKind,
-  CreatedCheckerInvite,
   ErrorResponse,
   EventCancelPreview,
   EventDetail,
@@ -1018,8 +1017,8 @@ describe('chặn sửa sau khi hủy (409 EVENT_CANCELLED)', () => {
       questions: [{ label: 'Cỡ áo', kind: 'text', required: false }],
     });
     const base = eventsPath(org, sale.event.id);
-    const checkerA = await checkerOf(sale);
-    const checkerB = await checkerOf(sale);
+    const checkerA = await memberCheckerOf(sale);
+    const checkerB = await memberCheckerOf(sale);
     const idA = await checkerIdOf(sale, checkerA);
     const idB = await checkerIdOf(sale, checkerB);
     await h.http.post(`${base}/checkers/${idB}/revoke`).set('cookie', org.owner.cookie).expect(204);
@@ -1072,7 +1071,6 @@ describe('chặn sửa sau khi hủy (409 EVENT_CANCELLED)', () => {
       ],
       ['khôi phục CTV', () => h.http.post(`${base}/checkers/${idB}/restore`).set('cookie', owner)],
       ['khôi phục CTV lạ', () => h.http.post(`${base}/checkers/${randomUUID()}/restore`).set('cookie', owner)],
-      ['tạo link mời CTV', () => h.http.post(`${base}/checker-invite`).set('cookie', owner)],
     ];
     for (const [label, attempt] of attempts) {
       const res = await attempt();
@@ -1109,7 +1107,7 @@ describe('chặn sửa sau khi hủy (409 EVENT_CANCELLED)', () => {
   it('khôi phục CTV khi Sự kiện vừa hủy vừa đã quá giờ kết thúc → 409 EVENT_ACCESS_WINDOW_CLOSED (Story 11.4); dòng CTV và audit không đổi', async () => {
     const sale = await eventOnSale(org, [{ name: 'Vé mời', price: 0, capacity: 20 }]);
     const base = eventsPath(org, sale.event.id);
-    const checkerId = await checkerIdOf(sale, await checkerOf(sale));
+    const checkerId = await checkerIdOf(sale, await memberCheckerOf(sale));
     await h.http.post(`${base}/checkers/${checkerId}/revoke`).set('cookie', org.owner.cookie).expect(204);
     await cancelOk(sale.event.id);
     await h.db.pool.query("UPDATE events SET effective_end_at = now() - interval '1 minute' WHERE id = $1", [sale.event.id]);
@@ -1140,30 +1138,13 @@ describe('chặn sửa sau khi hủy (409 EVENT_CANCELLED)', () => {
   });
 });
 
-/** Token link mời mới của Sự kiện (Owner tạo link mới). */
-async function inviteToken(sale: SaleEvent): Promise<string> {
-  const res = await h.http
-    .post(`/v1/orgs/${org.orgId}/events/${sale.event.id}/checker-invite`)
-    .set('cookie', org.owner.cookie)
-    .expect(201);
-  return CreatedCheckerInvite.parse(res.body).token;
-}
-
-/** Tài khoản mới nhận lời mời CTV của Sự kiện. */
-async function checkerOf(sale: SaleEvent): Promise<User> {
-  const created = await signUp(h);
-  const token = await inviteToken(sale);
-  await h.http.post('/v1/checkin/invites/accept').set('cookie', created.cookie).send({ token }).expect(200);
-  return created;
-}
-
 /**
  * Story 11.1: CTV có quyền thật phải là Tài khoản Thành viên của BTC (dòng của tài khoản Tickee nhận qua link không cho
- * quyền gì). Chèn thẳng dòng `event_members` bộ Soát vé (`invited_via = 'link'`) cho một Tài khoản Thành viên mới.
+ * quyền gì). Chèn thẳng dòng `event_members` bộ Soát vé  cho một Tài khoản Thành viên mới.
  */
 async function memberCheckerOf(sale: SaleEvent): Promise<User> {
   const created = await signUpMember(h, org.orgId);
-  await addEventMember(h, { eventId: sale.event.id, userId: created.userId, permissions: SCANNER, invitedVia: 'link' });
+  await addEventMember(h, { eventId: sale.event.id, userId: created.userId, permissions: SCANNER });
   return created;
 }
 
