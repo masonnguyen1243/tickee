@@ -1849,6 +1849,7 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   story: epic-11-retro
   summary: Spine AD-30 chưa thêm `events` vào thứ tự khóa toàn cục (`organizations` → `member_username_prefixes` → `users` → `events` → `event_members`) mà 11.3 đã áp trong code. Giá của việc hoãn: spine lệch code tới lần đối chiếu sau retro.
   evidence: `_bmad-output/planning-artifacts/architecture/architecture-tickee-2026-10-28/ARCHITECTURE-SPINE.md` AD-30; Design Notes của spec 11.3. Lớp blind-hunter của review 11.3.
+  - Story nhận (11/12/2026, epic-11-retro): `epic-11-retro-e11-4-dong-bo-dac-ta` (E11-4, đồng bộ spine AD-30). Retro: `_bmad-output/implementation-artifacts/epic-11-retro-2026-12-11.md`.
 - source_spec: `_bmad-output/implementation-artifacts/spec-11-3-gan-tai-khoan-thanh-vien-vao-su-kien.md`
   story: 11.4
   summary: 7 test của `packages/contracts` đỏ sẵn trước Story 11.3 (`event-access-view.test.ts` ×3, `google-sheets.test.ts`, `identity.test.ts` ×2, `organizer.test.ts`); `## Verification` của các spec Epic 11 không chạy gói này. Sửa ở 11.4, story kế tiếp đụng quyền Sự kiện, và thêm `pnpm --filter @tickee/contracts test` vào Verification. Giá của việc hoãn: thay đổi contracts không có lưới test.

@@ -29,7 +29,7 @@
 # - Build (bmad-build) reviews inside its own run, then _bmad/custom/bmad-build.toml sets the story 'done' on the story branch (same PR)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 10-28-2026 14:52
-last_updated: 12-11-2026 10:35
+last_updated: 12-11-2026 11:30
 project: tickee
 project_key: NOKEY
 tracking_system: file-system
@@ -142,13 +142,13 @@ development_status:
   # Thứ tự làm: 11.1 -> 11.2 -> 11.3; 11.4 song song với 11.2, 11.3 sau 11.1; 11.5 cuối.
   # AC đã viết trong planning-artifacts/epics.md (09/12/2026). PM tách story 11.2 của đề xuất thành 11.2 + 11.3.
   # Migration phiên bản 2 ở 11.5 chờ Mason xác nhận M11.
-  epic-11: in-progress
+  epic-11: done
   11-1-nền-tài-khoản-thành-viên: done
   11-2-owner-quản-lý-tài-khoản-thành-viên: done
   11-3-gán-tài-khoản-thành-viên-vào-sự-kiện: done
   11-4-hết-quyền-theo-sự-kiện: done
   11-5-dọn-mô-hình-lời-mời: done
-  epic-11-retrospective: optional
+  epic-11-retrospective: done
 action_items:
   - epic: 4
     action: "Chốt với Tingee: API tra trạng thái theo orderId (Story 4.1); API đọc
@@ -616,9 +616,9 @@ action_items:
     owner: "Mason"
     status: open
     ref: "_bmad-output/implementation-artifacts/epic-5-retro-2026-11-26.md"
-    note: "09/12/2026: phần \"server đóng stream sau khoảng 15 phút\" làm ở Story 11.1
-      (spec-11-1-nen-tai-khoan-thanh-vien.md): hub đóng stream sau 15 phút + ngẫu
-      nhiên ≤ 60 giây, ở validUntil và khi quyền đổi (access_changed). Còn: E3-4,
+    note: "09/12/2026: phần \"server đóng stream sau khoảng 15 phút\" làm ở Story
+      11.1 (spec-11-1-nen-tai-khoan-thanh-vien.md): hub đóng stream sau 15 phút +
+      ngẫu nhiên ≤ 60 giây, ở validUntil và khi quyền đổi (access_changed). Còn: E3-4,
       jitter khi resync."
   - id: "epic-5-retro-e5-3-kiem-thiet-bi-that"
     epic: 5
@@ -799,7 +799,7 @@ action_items:
     action: "E10-2: test trên stack thật khẳng định luồng SSE (cấp BTC và Tổng quan
       Sự kiện) được mở lại khi quyền của thành viên đổi giữa phiên (đếm request /live)"
     owner: "Mason"
-    status: open
+    status: in-progress
     ref: "_bmad-output/implementation-artifacts/spec-10-4-dashboard-cho-nguoi-duoc-moi.md"
     note: "Hoãn từ Story 10.4, Mason không chọn làm ở 10.5-c (08/12/2026)."
   - id: "epic-10-e10-3-tai-khoan-chi-co-sdt"
@@ -836,14 +836,15 @@ action_items:
     owner: "Mason quyết R9, Dev làm"
     status: open
     ref: "_bmad-output/implementation-artifacts/epic-10-retro-2026-12-08.md"
-    note: "09/12/2026: R8, R9 hết đối tượng (Epic 11 bỏ lời mời Sự kiện); còn R4, R11."
+    note: "09/12/2026: R8, R9 hết đối tượng (Epic 11 bỏ lời mời Sự kiện); còn R4,
+      R11."
   - id: "epic-10-retro-a4-dieu-kien-deploy"
     epic: 10
     action: "Ghi điều kiện deploy Epic 10 vào runbook: migration 0056-0059 và mã 10.5-c
       lên trong một lần, không cuốn chiếu từ bản còn ghi checkers; môi trường đã chạy
       bản 10.2-10.5-b thì chờ queue mời rỗng hoặc bấm Gửi lại sau deploy (R3, R7)"
     owner: "Mason"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-10-retro-2026-12-08.md"
     note: "09/12/2026: viết lại theo migration của Story 11.5 (bỏ event_invitations,
       checker_invites). 11/12/2026: điều kiện triển khai Epic 11 viết ở README.md
@@ -874,7 +875,7 @@ action_items:
       kê mọi đường ghi vào bảng đó và nêu bất biến chung; reviewer nhận danh sách
       này"
     owner: "Mason"
-    status: open
+    status: in-progress
     ref: "_bmad-output/implementation-artifacts/epic-10-retro-2026-12-08.md"
   - id: "epic-10-retro-a8-ghi-lech-va-giu-test"
     epic: 10
@@ -882,5 +883,64 @@ action_items:
       story xóa bảng nguồn của migration dữ liệu phải giữ test dữ liệu; khi viết spec
       soát action item cũ có điều kiện kích hoạt trùng file sắp sửa"
     owner: "Mason"
-    status: open
+    status: in-progress
     ref: "_bmad-output/implementation-artifacts/epic-10-retro-2026-12-08.md"
+  - id: "epic-11-retro-e11-1-dong-stream-khi-huy-ket-thuc"
+    epic: 11
+    action: "E11-1: Hủy, Kết thúc hay sửa giờ kết thúc Sự kiện phát access_changed
+      theo Sự kiện để stream SSE của người không phải Owner đóng hoặc tính lại validUntil;
+      thêm test api ba đường (F1, V1). Làm trước production."
+    owner: "Dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-11-retro-2026-12-11.md"
+  - id: "epic-11-retro-e11-2-luat-checkers-manage-web-api"
+    epic: 11
+    action: "E11-2: Thống nhất luật checkers.manage sau mốc kết thúc giữa web (event-access-window.ts)
+      và api (permissionEndsAt), dùng chung một hàm contracts, có test chéo (F2, V2).
+      Mason chốt luật. Làm trước production."
+    owner: "Dev + Mason"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-11-retro-2026-12-11.md"
+  - id: "epic-11-retro-e11-3-ten-lich-su-tai-khoan-khoa-xoa"
+    epic: 11
+    action: "E11-3: eventMemberNamesOf trả tên của mọi tài khoản thuộc BTC, kể cả
+      bị khóa hay đã xóa, không lọc theo quyền hiệu lực; thêm test (F3). Làm trước
+      production."
+    owner: "Dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-11-retro-2026-12-11.md"
+  - id: "epic-11-retro-e11-4-dong-bo-dac-ta"
+    epic: 11
+    action: "E11-4: Đồng bộ spine, epics.md, EXPERIENCE.md với code: AD-30 thêm events
+      vào thứ tự khóa, AD-23 (auth_revoked, token không xóa trắng), AD-25 tên hàm,
+      :411/:424-425, 422→400, bỏ các ASSUMPTION đã có lời đáp; chốt phạm vi email
+      tóm tắt AD-26. Gộp được với epic-10-retro-a5."
+    owner: "Mason/PM"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-11-retro-2026-12-11.md"
+  - id: "epic-11-retro-e11-5-no-cau-truc"
+    epic: 11
+    action: "E11-5: Nợ cấu trúc: tách event-access/event-members.ts (luật cửa sổ quyền,
+      phần soát vé), gom assertStillOwner và chuỗi bước gán vào module (bỏ import
+      flow sang flow), một hook xác nhận lại ở web, một hàm bỏ dấu, dời luật cửa sổ
+      khỏi contracts/member-accounts.ts, gom helper test khóa. Gộp được với epic-10-retro-a6."
+    owner: "Dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-11-retro-2026-12-11.md"
+  - id: "epic-11-retro-e11-6-loi-nho"
+    epic: 11
+    action: "E11-6: Lỗi nhỏ: idempotency tạo tài khoản so cả nội dung request (F4);
+      chốt Đặt lại mật khẩu có gỡ tạm khóa không (F5); làm mới cache tab Check-in
+      và Thành viên Sự kiện (F6); thứ tự khóa chuyển quyền Owner (F7); bỏ lệnh gọi
+      thu hồi Google Sheets thừa (F8); test xóa tài khoản đã bị khóa (V3)."
+    owner: "Dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-11-retro-2026-12-11.md"
+  - id: "epic-11-retro-e11-7-quy-trinh"
+    epic: 11
+    action: "E11-7: Quy trình bmad-build: (a) khi cả epic deploy một lần, story gỡ
+      đường cũ phải kiểm việc chỉ chạy ở bản trung gian; (b) luật cài ở cả web và
+      api dùng chung một hàm contracts và có test chéo."
+    owner: "Mason"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-11-retro-2026-12-11.md"
