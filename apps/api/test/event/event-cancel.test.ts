@@ -1286,9 +1286,15 @@ describe('worker thật: job gốc ordering.event-cancelled', () => {
     expect(cancelEmailsTo(paid.buyer.email)[0]!.text).toContain(EVENT_CANCELLED_REFUND);
     expect(cancelEmailsTo(free.buyer.email)[0]!.text).not.toContain(EVENT_CANCELLED_REFUND);
     expect(cancelEmailsTo(pending.buyer.email)).toEqual([]);
+    // Email gửi trong handler, pg-boss đánh dấu `completed` sau khi handler trả về: chờ, không đọc một lần.
     for (const placed of [paid, free]) {
-      const [job] = await cancelEmailJobsOf(placed.orderId);
-      expect(job?.state, placed.code).toBe('completed');
+      await expect
+        .poll(async () => (await cancelEmailJobsOf(placed.orderId))[0]?.state, {
+          message: placed.code,
+          timeout: 15_000,
+          interval: 100,
+        })
+        .toBe('completed');
     }
     expect(await cancelEmailJobsOf(pending.orderId)).toEqual([]);
     for (const placed of [paid, free, pending]) {

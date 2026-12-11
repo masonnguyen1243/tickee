@@ -1867,3 +1867,7 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   summary: Test chập chờn ở lượt làm Story 11.5 (11/12/2026), xanh khi chạy lại: `e2e/checkin-scan.spec.ts` (`android-chromium`) đỏ 4 ca khi chạy cùng lúc với bộ api, chạy riêng xanh 74/74; `e2e-fullstack/paid-order.spec.ts` đỏ một lần vì hết giờ chờ SSE, lượt sau xanh 8/8; `apps/api/test` › `review-queue` đỏ một lần do mã đơn ngẫu nhiên trùng.
   evidence: Báo cáo subagent implement 11.5; lượt kiểm đầy đủ sau review xanh (e2e 1852/1852, fullstack 8/8). Ngoài ra `test/dev-check/run.test.ts` đỏ vì DB `tickee_test` trên máy còn hash của bản `0063` trước khi vá (chỉ ở máy local, CI dựng DB mới); đã sửa hash, chạy lại xanh.
   story: E2-8
+- source_spec: `_bmad-output/implementation-artifacts/spec-bo-xac-nhan-lai-va-o-tich-tai-khoan-thanh-vien.md`
+  summary: Vitest api `apps/api/test/event/event-cancel.test.ts:1266` "worker thật: job gốc ordering.event-cancelled › hủy qua HTTP → job gốc completed → email hủy tới đúng Người mua…" (project api, CI) đỏ: job email hủy còn `active` thay vì `completed` (`:1291`). Test đọc trạng thái một lần ngay sau khi thấy email, trong khi pg-boss chỉ đánh dấu `completed` sau khi handler trả về.
+  evidence: CI run 48732135475 (PR #138, 11/12/2026) đỏ 1/2614; local chạy cả file xanh 23/23. Commit chạm file test lần cuối 5ee54f7. Đã sửa ở lượt này: đổi đọc một lần thành `expect.poll` 15 s; chạy lại file xanh 23/23.
+  story: E2-8
