@@ -6,7 +6,6 @@ import {
   MemberAccountList,
   MemberAccountStatus,
   MemberAccountSummary,
-  ReauthScope,
   USERNAME_NAME_PATTERN,
   USERNAME_PREFIX_PATTERN,
   UsernamePrefixLockedDetails,
@@ -20,15 +19,11 @@ import { apiRequest } from '@/lib/api/client';
 import { ApiError, isNetworkError } from '@/lib/api/errors';
 import { messageOf } from '@/lib/api/message-of';
 import { retryAfterSeconds, waitText } from '@/lib/auth/form-errors';
-import { withReauthHeader } from '@/lib/auth/reauth';
 
 /*
  * Tài khoản Thành viên do Owner quản lý (Story 11.2): lớp api của 7 route `/v1/orgs/:orgId/member-accounts`, khóa
  * TanStack Query, và các hàm hiển thị (chuẩn hóa tên đăng nhập, trạng thái, bộ đếm, lọc, ánh xạ lỗi của lệnh tạo).
  */
-
-/** Phạm vi grant nhóm của mọi thao tác "mở thêm quyền truy cập" (tạo, đặt lại mật khẩu, mở khóa). */
-export const MEMBER_ACCOUNTS_REAUTH_SCOPE = ReauthScope.MEMBER_ACCOUNTS;
 
 const basePath = (orgId: string) => `/orgs/${orgId}/member-accounts`;
 const accountPath = (orgId: string, accountId: string) => `${basePath(orgId)}/${accountId}`;
@@ -41,41 +36,25 @@ export const fetchMemberAccounts = (orgId: string, signal?: AbortSignal) =>
   apiRequest(basePath(orgId), { schema: MemberAccountList, init: { signal } });
 
 /**
- * `POST …/member-accounts` (`201`, gửi lại cùng `Idempotency-Key` → `200` cùng tài khoản). Cần grant nhóm
- * (`reauthToken`): gọi qua `withReauth` hoặc bước xác nhận lại trong `Dialog`. Response không có mật khẩu.
+ * `POST …/member-accounts` (`201`, gửi lại cùng `Idempotency-Key` → `200` cùng tài khoản; không cần xác nhận lại).
+ * Response không có mật khẩu.
  */
-export const createMemberAccount = (
-  orgId: string,
-  body: CreateMemberAccountRequest,
-  idempotencyKey: string,
-  reauthToken?: string,
-) =>
+export const createMemberAccount = (orgId: string, body: CreateMemberAccountRequest, idempotencyKey: string) =>
   apiRequest(basePath(orgId), {
     schema: MemberAccountSummary,
-    init: withReauthHeader(
-      { method: 'POST', body: JSON.stringify(body), headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey } },
-      reauthToken,
-    ),
+    init: { method: 'POST', body: JSON.stringify(body), headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey } },
   });
 
-/** `POST …/:accountId/reset-password` (`204`, grant nhóm). */
-export const resetMemberAccountPassword = (
-  orgId: string,
-  accountId: string,
-  body: ResetMemberAccountPasswordRequest,
-  reauthToken?: string,
-) =>
+/** `POST …/:accountId/reset-password` (`204`, không cần xác nhận lại). */
+export const resetMemberAccountPassword = (orgId: string, accountId: string, body: ResetMemberAccountPasswordRequest) =>
   apiRequest(`${accountPath(orgId, accountId)}/reset-password`, {
     schema: z.undefined(),
-    init: withReauthHeader({ method: 'POST', body: JSON.stringify(body) }, reauthToken),
+    init: { method: 'POST', body: JSON.stringify(body) },
   });
 
-/** `POST …/:accountId/enable` (`204`, grant nhóm). */
-export const enableMemberAccount = (orgId: string, accountId: string, reauthToken?: string) =>
-  apiRequest(`${accountPath(orgId, accountId)}/enable`, {
-    schema: z.undefined(),
-    init: withReauthHeader({ method: 'POST' }, reauthToken),
-  });
+/** `POST …/:accountId/enable` (`204`, không cần xác nhận lại). */
+export const enableMemberAccount = (orgId: string, accountId: string) =>
+  apiRequest(`${accountPath(orgId, accountId)}/enable`, { schema: z.undefined(), init: { method: 'POST' } });
 
 /** `POST …/:accountId/disable` (`204`, không cần xác nhận lại). */
 export const disableMemberAccount = (orgId: string, accountId: string) =>
@@ -186,7 +165,7 @@ export const MEMBER_ACCOUNTS_NEAR_LIMIT = 'Sắp đạt giới hạn';
 export const MEMBER_ACCOUNT_LIMIT_MESSAGE = 'BTC đã có 200 tài khoản. Xóa tài khoản không dùng để tạo thêm.';
 export const NO_MEMBER_ACCOUNTS = 'Chưa có tài khoản nào.';
 export const MEMBER_ACCOUNT_NOTICE_LINE =
-  'Tickee gửi email báo cho bạn mỗi khi có tài khoản được tạo, đặt lại mật khẩu hoặc mở khóa.';
+  'Tickee gửi email báo cho bạn mỗi khi có tài khoản được tạo, đặt lại mật khẩu, mở khóa, hoặc được gán hay sửa quyền ngoài Soát vé.';
 
 /** Dòng phụ trong ô tên: "Đăng nhập gần nhất {ngày giờ}" hoặc "Chưa đăng nhập". */
 export const lastSignedInLine = (lastSignedInAt: string | null): string =>

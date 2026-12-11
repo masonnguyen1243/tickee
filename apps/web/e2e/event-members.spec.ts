@@ -1,16 +1,16 @@
 import type { Page, Request } from '@playwright/test';
 
 import { expect, test } from './fixtures';
-import { apiError, me, mockIdentityApi, PASSWORD, type Call, type Handler, type Reply } from './identity-mock';
+import { apiError, me, mockIdentityApi, type Call, type Handler, type Reply } from './identity-mock';
 import { memberships, mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
 
 /*
  * Tab "Thành viên" của Sự kiện (Story 10.2, 11.3, chỉ Owner). API giả có trạng thái, luật như server: `GET …/members` trả
  * thành viên theo lúc vào; `GET /orgs/:id/member-accounts` trả Tài khoản Thành viên của BTC; `POST …/members` gán
- * `{username, permissions}` (tập có quyền ngoài Soát vé cần grant nhóm `member_accounts` ở `X-Reauth-Token`, thiếu → 403
- * REAUTH_REQUIRED; tài khoản lạ → 404 MEMBER_ACCOUNT_NOT_FOUND; dòng `active` khác tập → 409 EVENT_MEMBER_ASSIGNED kèm
- * `details.memberId`; dòng `revoked` → khôi phục với tập mới, 200; mới → 201); `PATCH …/members/:id` đổi tập quyền (cùng
- * luật xác nhận lại; dòng `revoked` → 409 EVENT_MEMBER_REVOKED); `POST …/members/:id/{revoke,restore}` trả 204 (lạ →
+ * `{username, permissions}` (không cần xác nhận lại, 11/12/2026: header `X-Reauth-Token` chỉ được ghi lại để kiểm web không
+ * gửi; tài khoản lạ → 404 MEMBER_ACCOUNT_NOT_FOUND; dòng `active` khác tập → 409 EVENT_MEMBER_ASSIGNED kèm
+ * `details.memberId`; dòng `revoked` → khôi phục với tập mới, 200; mới → 201); `PATCH …/members/:id` đổi tập quyền (dòng
+ * `revoked` → 409 EVENT_MEMBER_REVOKED); `POST …/members/:id/{revoke,restore}` trả 204 (lạ →
  * 404 NOT_FOUND). Story 11.4: Sự kiện đã kết thúc (hoặc đã hủy) → quyền Soát vé đã hết; quá 30 ngày ân hạn → mọi quyền
  * đã hết; gán / khôi phục cấp quyền đã hết → 409 EVENT_ACCESS_WINDOW_CLOSED; danh sách kèm `accessEndsAt`, `expired`. Ca
  * nhìn từ api thật ở test tích hợp api.
@@ -67,9 +67,7 @@ type State = {
   holdAssign?: Promise<void>;
   /** `GET /orgs/:id/member-accounts` chờ tới khi promise xong. */
   holdAccounts?: Promise<void>;
-  /** Grant nhóm đã cấp qua `POST /identity/reauth` (scope `member_accounts`). */
-  grants: Set<string>;
-  /** `X-Reauth-Token` của từng lệnh ghi lên `…/members`, theo thứ tự. */
+  /** `X-Reauth-Token` của từng lệnh ghi lên `…/members`, theo thứ tự (luôn `null`: web không còn gửi). */
   reauthHeaders: (string | null)[];
 };
 
@@ -152,10 +150,8 @@ const withWindow = (state: State, member: Member) => {
   };
 };
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((p) => b.includes(p));
-/** Tập đúng bằng bộ Soát vé không cần xác nhận lại (AD-26). */
-const needsReauth = (permissions: string[]) => !sameSet(permissions, SCANNER);
 
-async function openApi(page: Page, initial: Partial<Omit<State, 'grants' | 'reauthHeaders'>> = {}) {
+async function openApi(page: Page, initial: Partial<Omit<State, 'reauthHeaders'>> = {}) {
   const state: State = {
     status: 'published',
     endedManuallyAt: null,
@@ -163,17 +159,10 @@ async function openApi(page: Page, initial: Partial<Omit<State, 'grants' | 'reau
     accounts: [AN, BINH_ACCOUNT, CHI],
     ...initial,
     members: (initial.members ?? []).map((m) => ({ ...m })),
-    grants: new Set(),
     reauthHeaders: [],
   };
-  const reauthOf = (request: Request) => {
-    const token = request.headers()['x-reauth-token'] ?? null;
-    state.reauthHeaders.push(token);
-    return token;
-  };
-  const granted = (request: Request) => {
-    const token = reauthOf(request);
-    return token !== null && state.grants.has(token);
+  const recordReauth = (request: Request) => {
+    state.reauthHeaders.push(request.headers()['x-reauth-token'] ?? null);
   };
   const handlers: Record<string, Handler> = {
     [`GET /orgs/${ORG_ID}`]: () => organization(),
@@ -194,8 +183,7 @@ async function openApi(page: Page, initial: Partial<Omit<State, 'grants' | 'reau
       if (state.holdAssign) await state.holdAssign;
       if (state.failAssign) return apiError(500, 'INTERNAL_ERROR');
       const body = request.postDataJSON() as { username: string; permissions: string[] };
-      const ok = granted(request);
-      if (needsReauth(body.permissions) && !ok) return apiError(403, 'REAUTH_REQUIRED', { method: 'password' });
+      recordReauth(request);
       const target = state.accounts.find((a) => a.username === body.username);
       if (!target) return apiError(404, 'MEMBER_ACCOUNT_NOT_FOUND');
       const closed = expiredIn(state, body.permissions)[0];
@@ -233,8 +221,7 @@ async function openApi(page: Page, initial: Partial<Omit<State, 'grants' | 'reau
     handlers[`PATCH ${membersPath}/${id}`] = (request): Reply => {
       if (state.failAction) return apiError(500, 'INTERNAL_ERROR');
       const permissions = (request.postDataJSON() as { permissions: string[] }).permissions;
-      const ok = granted(request);
-      if (needsReauth(permissions) && !ok) return apiError(403, 'REAUTH_REQUIRED', { method: 'password' });
+      recordReauth(request);
       const member = state.members.find((m) => m.id === id);
       if (!member) return apiError(404, 'NOT_FOUND');
       if (member.status === 'revoked') return apiError(409, 'EVENT_MEMBER_REVOKED');
@@ -256,17 +243,8 @@ async function openApi(page: Page, initial: Partial<Omit<State, 'grants' | 'reau
   // Route theo từng thành viên có lúc mở trang và mọi id api giả có thể cấp sau (kể cả sau đó bị gỡ: → 404).
   for (const { id } of state.members) memberRoutes(id);
   for (let n = 101; n <= 105; n += 1) memberRoutes(memberId(n));
-  let issued = 0;
   const identityCalls = await mockIdentityApi(page, {
     'GET /identity/me': () => me(CONSENTED),
-    'POST /identity/reauth': (request) => {
-      const body = request.postDataJSON() as { password: string; scope?: string };
-      if (body.password !== PASSWORD) return apiError(401, 'INVALID_CREDENTIALS');
-      issued += 1;
-      const reauthToken = `grant-${issued}`;
-      if (body.scope === 'member_accounts') state.grants.add(reauthToken);
-      return { status: 200, body: { reauthToken, expiresAt: new Date(Date.now() + 300_000).toISOString() } };
-    },
   });
   const calls = await mockOrganizerApi(page, handlers);
   return { calls, state, identityCalls };
@@ -286,14 +264,6 @@ const overflow = (page: Page) =>
 async function pickAccount(page: Page, name: string) {
   await accountPicker(page).click();
   await page.getByRole('option', { name: new RegExp(name) }).click();
-}
-
-/** Bước "Nhập mật khẩu để tiếp tục" của `Dialog` đang mở. */
-async function confirmReauth(page: Page) {
-  const step = page.getByRole('dialog');
-  await expect(step.getByRole('heading', { name: 'Nhập mật khẩu để tiếp tục' })).toBeVisible();
-  await step.getByLabel('Mật khẩu của bạn').fill(PASSWORD);
-  await step.getByRole('button', { name: 'Xác nhận' }).click();
 }
 
 test('tab "Thành viên" đứng ngay sau "Check-in"; chưa gán ai → empty-state; form gán mặc định bộ "Quản lý Sự kiện"; không còn form mời email', async ({
@@ -378,24 +348,20 @@ test('gán bộ "Soát vé": không hỏi mật khẩu, POST {username, permissi
   await expect(accountPicker(page)).toHaveText(/Chọn tài khoản/);
 });
 
-test('gán bộ "Quản lý Sự kiện": bước "Nhập mật khẩu để tiếp tục" trong Dialog, xác nhận xong gán luôn với grant nhóm; lần gán kế tiếp không hỏi lại', async ({
+test('gán bộ "Quản lý Sự kiện" và "Tùy chọn" ngoài Soát vé: gán ngay, không bước "Nhập mật khẩu để tiếp tục"', async ({
   page,
 }) => {
   const { calls, state, identityCalls } = await openApi(page);
   await page.goto(membersTab);
   await pickAccount(page, 'An Nguyễn');
   await assignButton(page).click();
-  await confirmReauth(page);
   await expect(page.getByText('Đã gán An Nguyễn vào Sự kiện.')).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  expect(assignPosts(calls).map((c) => c.body)).toEqual([
-    { username: 'clbcovua.an', permissions: MANAGER },
-    { username: 'clbcovua.an', permissions: MANAGER },
-  ]);
-  expect(state.reauthHeaders).toEqual([null, 'grant-1']);
-  expect(reauthCalls(identityCalls).map((c) => (c.body as { scope?: string }).scope)).toEqual(['member_accounts']);
+  await expect(page.getByRole('heading', { name: 'Nhập mật khẩu để tiếp tục' })).toHaveCount(0);
+  expect(assignPosts(calls).map((c) => c.body)).toEqual([{ username: 'clbcovua.an', permissions: MANAGER }]);
+  expect(state.reauthHeaders).toEqual([null]);
 
-  // "Tùy chọn" có quyền ngoài Soát vé: dùng lại grant còn hạn, không hỏi.
+  // "Tùy chọn" có quyền ngoài Soát vé: cũng gán ngay.
   await pickAccount(page, 'Chi Lê');
   await bundle(assignCard(page), 'Tùy chọn').check();
   const options = assignCard(page).getByRole('group', { name: 'Quyền tùy chọn' });
@@ -403,8 +369,8 @@ test('gán bộ "Quản lý Sự kiện": bước "Nhập mật khẩu để ti�
   await options.getByRole('checkbox', { name: 'Xem Đơn' }).check();
   await assignButton(page).click();
   await expect(page.getByText('Đã gán Chi Lê vào Sự kiện.')).toBeVisible();
-  expect(state.reauthHeaders).toEqual([null, 'grant-1', 'grant-1']);
-  expect(reauthCalls(identityCalls)).toHaveLength(1);
+  expect(state.reauthHeaders).toEqual([null, null]);
+  expect(reauthCalls(identityCalls)).toHaveLength(0);
   await expect(memberRows(page)).toHaveCount(2);
 });
 
@@ -581,7 +547,7 @@ test('danh sách: tên hiển thị, tên đăng nhập, quyền, lúc gán, tr�
   await expect(page.locator('[data-slot="event-members-empty"]')).toHaveCount(0);
 });
 
-test('"Sửa quyền" sang tập ngoài Soát vé: bước "Nhập mật khẩu để tiếp tục" trong cùng Dialog, xác nhận → PATCH kèm grant, toast, hàng cập nhật; bỏ "Sửa Sự kiện" cảnh báo Google Sheets', async ({
+test('"Sửa quyền" sang tập ngoài Soát vé: lưu ngay, không hỏi mật khẩu, toast, hàng cập nhật; bỏ "Sửa Sự kiện" cảnh báo Google Sheets', async ({
   page,
 }) => {
   const { calls, state } = await openApi(page, { members: [BINH] });
@@ -598,20 +564,17 @@ test('"Sửa quyền" sang tập ngoài Soát vé: bước "Nhập mật khẩu 
   await options.getByRole('checkbox', { name: 'Vòng đời Sự kiện' }).uncheck();
   await expect(dialog.locator('[data-slot="member-loses-edit"]')).toContainText('Google Sheets');
   await dialog.getByRole('button', { name: 'Lưu quyền' }).click();
-  // Cùng một Dialog chuyển sang bước xác nhận lại.
-  await expect(page.getByRole('dialog')).toHaveCount(1);
-  await confirmReauth(page);
   await expect(page.getByText('Đã cập nhật quyền của Bình Trần.')).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const expected = ['orders.view', 'review_queue.handle', 'checkers.manage', 'checkin.scan', 'checkin.lookup'];
-  expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([{ permissions: expected }, { permissions: expected }]);
-  expect(state.reauthHeaders).toEqual([null, 'grant-1']);
+  expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([{ permissions: expected }]);
+  expect(state.reauthHeaders).toEqual([null]);
   const badges = memberRows(page).first().locator('[data-slot="member-permissions-list"]');
   await expect(badges).toContainText('Xem Đơn');
   await expect(badges).not.toContainText('Sửa Sự kiện');
 });
 
-test('"Sửa quyền" sang đúng bộ "Soát vé": không hỏi mật khẩu; bỏ hết quyền → báo trong hộp; không đổi gì → chỉ đóng; thành viên vừa bị thu hồi (409) → toast và tải lại', async ({
+test('"Sửa quyền" sang đúng bộ "Soát vé"; bỏ hết quyền → báo trong hộp; không đổi gì → chỉ đóng; thành viên vừa bị thu hồi (409) → toast và tải lại', async ({
   page,
 }) => {
   const { calls, state } = await openApi(page, { members: [BINH] });
@@ -643,8 +606,6 @@ test('"Sửa quyền" sang đúng bộ "Soát vé": không hỏi mật khẩu; b
   await dialog.getByRole('group', { name: 'Quyền tùy chọn' }).getByRole('checkbox', { name: 'Soát vé' }).uncheck();
   await dialog.getByRole('group', { name: 'Quyền tùy chọn' }).getByRole('checkbox', { name: 'Xem Đơn' }).check();
   await dialog.getByRole('button', { name: 'Lưu quyền' }).click();
-  // Tập ngoài Soát vé mà chưa có grant: xác nhận lại trước, rồi api báo dòng đã bị thu hồi.
-  await confirmReauth(page);
   await expect(page.getByText(/Thành viên này đã bị thu hồi\. Khôi phục trước khi sửa quyền/)).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(memberRows(page).first().locator('[data-slot="event-member-status"]')).toHaveText('Đã thu hồi');
@@ -804,7 +765,6 @@ test('Story 11.4, trong ân hạn: dòng còn quyền có "Còn quyền tới {n
   await pickAccount(page, 'Chi Lê');
   await options.getByRole('checkbox', { name: 'Xem Đơn' }).check();
   await assignButton(page).click();
-  await confirmReauth(page);
   await expect(page.getByText('Đã gán Chi Lê vào Sự kiện.')).toBeVisible();
   expect(assignPosts(calls).at(-1)?.body).toEqual({ username: 'clbcovua.chi', permissions: ['orders.view'] });
 });

@@ -23,7 +23,8 @@ import { memberAccountNoticeItems } from './schema.js';
 
 /*
  * Email tóm tắt thao tác nhóm Tài khoản Thành viên cho Owner (Story 11.2, AD-12). `flows/member-accounts.flow.ts` enqueue
- * job gốc bằng chính `tx` của thao tác (tạo, đặt lại mật khẩu, mở khóa), gom theo BTC: `singletonKey` = id BTC, khe
+ * job gốc bằng chính `tx` của thao tác (tạo, đặt lại mật khẩu, mở khóa; `flows/event-members.flow.ts`: gán hay sửa quyền
+ * khi tập quyền sau lệnh có quyền ngoài bộ Soát vé, 11/12/2026), gom theo BTC: `singletonKey` = id BTC, khe
  * `MEMBER_ACCOUNT_NOTICE_WINDOW_SECONDS` giây (pg-boss chia khe theo epoch). Thao tác đầu của khe xếp một job chạy sau
  * `MEMBER_ACCOUNT_NOTICE_WINDOW_SECONDS` giây (tức sau khi khe hết); thao tác sau trong cùng khe không xếp thêm (khe đã có
  * job, kể cả đã chạy xong) và không bị sót, vì job của khe luôn chạy sau mọi thao tác của khe. Không dùng
@@ -38,6 +39,8 @@ const NOTICE_ACTIONS = {
   'member_account.created': 'created',
   'member_account.password_reset': 'password_reset',
   'member_account.enabled': 'enabled',
+  'member_account.event_assigned': 'event_assigned',
+  'member_account.event_permissions_changed': 'event_permissions_changed',
 } as const satisfies Partial<Record<AuditAction, MemberAccountNoticeEntry['action']>>;
 type NoticeAction = keyof typeof NOTICE_ACTIONS;
 const NOTICE_ACTION_NAMES = Object.keys(NOTICE_ACTIONS) as NoticeAction[];
@@ -189,7 +192,7 @@ export async function sendMemberAccountNoticeEmail(
 @Injectable()
 export class MemberAccountNoticeQueues extends QueueProducer {
   constructor(@Inject(BOSS) boss: PgBoss) {
-    super(boss, MEMBER_ACCOUNT_NOTICE_QUEUE, 'khi tạo, đặt lại mật khẩu hay mở khóa Tài khoản Thành viên');
+    super(boss, MEMBER_ACCOUNT_NOTICE_QUEUE, 'khi tạo, đặt lại mật khẩu, mở khóa Tài khoản Thành viên hay gán quyền ngoài Soát vé');
   }
 }
 

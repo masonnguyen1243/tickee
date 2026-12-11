@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { AuthService } from '@thallesp/nestjs-better-auth';
-import { INTERNAL_EMAIL_DOMAIN, ReauthGrant, ReauthScope } from '@tickee/contracts';
+import { INTERNAL_EMAIL_DOMAIN } from '@tickee/contracts';
 import type { Auth } from '../../src/modules/identity/auth.js';
 import { TEST_PASSWORD, uniqueIp, sessionCookie, type Harness } from '../identity/harness.js';
 
@@ -107,12 +107,3 @@ export async function signUpMemberAccount(
   return { ...account, cookie: await signInMemberAccount(h, account.username) };
 }
 
-/** Grant nhóm `member_accounts` (Story 11.2) cho session `user.cookie`: tạo, mở khóa, đặt lại mật khẩu, gán quyền ngoài Soát vé. */
-export async function groupReauthToken(h: Harness, user: { cookie: string }): Promise<string> {
-  const res = await h.http
-    .post('/v1/identity/reauth')
-    .set('cookie', user.cookie)
-    .send({ password: TEST_PASSWORD, scope: ReauthScope.MEMBER_ACCOUNTS });
-  if (res.status !== 200) throw new Error(`Xác nhận lại theo nhóm thất bại: ${res.status} ${res.text}`);
-  return ReauthGrant.parse(res.body).reauthToken;
-}

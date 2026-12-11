@@ -449,6 +449,13 @@
       "when": 1796952948594,
       "tag": "0063_invitation_model_v2",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1796973610223,
+      "tag": "0064_reauth_drop_group_scope",
+      "breakpoints": true
     }
   ]
 }

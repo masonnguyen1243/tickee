@@ -1,16 +1,15 @@
-import { Body, Controller, Get, Header, Headers, HttpCode, Inject, Param, Patch, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Inject, Param, Patch, Post, Res } from '@nestjs/common';
 import {
   AssignEventMemberRequest,
   Permission,
-  REAUTH_HEADER,
   UpdateEventMemberRequest,
   type EventMember,
   type EventMemberList,
 } from '@tickee/contracts';
 import type { Response } from 'express';
 import type { PgBoss } from 'pg-boss';
-import { reauthProof, type SessionRequest } from '../modules/identity/index.js';
 import { SheetRevocationQueues } from '../modules/integration/index.js';
+import { MemberAccountNoticeQueues } from '../modules/organizer/index.js';
 import { Access, RequirePermission, type AccessContext } from '../platform/access/index.js';
 import { DATABASE, type Database } from '../platform/db/index.js';
 import { parseRequest } from '../platform/http/index.js';
@@ -26,14 +25,13 @@ import {
 
 /**
  * Tab Thành viên của một Sự kiện (Story 10.2, 11.3, FR-4, AD-26): Owner gán Tài khoản Thành viên, xem danh sách, sửa
- * quyền, thu hồi, khôi phục (lời mời email đã gỡ ở Story 11.5). Gán hoặc sửa thành tập có quyền
- * ngoài bộ Soát vé cần grant nhóm `member_accounts` ở header `REAUTH_HEADER` (kiểm sau quyền, thiếu → `403
- * REAUTH_REQUIRED`). Mọi route đòi `members.manage` (quyền cấp BTC: chỉ Owner; Thành viên Sự kiện bộ `manager`
+ * quyền, thu hồi, khôi phục (lời mời email đã gỡ ở Story 11.5). Không route nào cần xác nhận lại
+ * (11/12/2026: Mason bỏ). Mọi route đòi `members.manage` (quyền cấp BTC: chỉ Owner; Thành viên Sự kiện bộ `manager`
  * nhận `403 FORBIDDEN_ROLE`, kể cả với chính mình). Guard nhánh BTC không tra Sự kiện, nên Sự kiện lạ, sai dạng hay của
  * BTC khác trả `404 EVENT_NOT_FOUND` từ flow (như `…/payout-account`). Response của handler mang `cache-control: no-store`; lỗi của guard toàn cục (`401`, `CONSENT_REQUIRED`, `403
  * FORBIDDEN_ROLE`, `NOT_A_MEMBER`) trả trước khi `@Header` áp nên không mang header này. Không nhận
  * `Idempotency-Key`: lặp lại ở trạng thái đích trả `204`, không ghi gì. Lệnh có thể enqueue email (mất quyền Google
- * Sheets) chờ queue sẵn sàng trước transaction.
+ * Sheets; email tóm tắt cho Owner khi gán hay sửa thành tập có quyền ngoài Soát vé) chờ queue sẵn sàng trước transaction.
  */
 @Controller('orgs/:orgId/events/:eventId')
 export class EventMembersController {
@@ -43,6 +41,7 @@ export class EventMembersController {
     @Inject(DATABASE) private readonly db: Database,
     @Inject(BOSS) boss: PgBoss,
     @Inject(SheetRevocationQueues) private readonly sheetQueues: SheetRevocationQueues,
+    @Inject(MemberAccountNoticeQueues) private readonly noticeQueues: MemberAccountNoticeQueues,
   ) {
     this.deps = { db, boss };
   }
@@ -65,19 +64,17 @@ export class EventMembersController {
     @Access() ctx: AccessContext,
     @Param('eventId') eventId: string,
     @Body() body: unknown,
-    @Headers(REAUTH_HEADER) reauthToken: string | undefined,
-    @Req() req: SessionRequest,
     @Res({ passthrough: true }) res: Response,
   ): Promise<EventMember> {
     const input = parseRequest(AssignEventMemberRequest, body);
-    const { member, created } = await assignEventMember(this.db, ctx, eventId, input, reauthProof(req, reauthToken));
+    await this.noticeQueues.ready();
+    const { member, created } = await assignEventMember(this.deps, ctx, eventId, input);
     res.status(created ? 201 : 200);
     return member;
   }
 
   /**
-   * "Sửa quyền": thay cả tập quyền; có hiệu lực ở request kế tiếp của người đó. Tập mới có quyền ngoài bộ Soát vé cần grant
-   * nhóm. Dòng của chính người gọi → `403 FORBIDDEN_ROLE`.
+   * "Sửa quyền": thay cả tập quyền; có hiệu lực ở request kế tiếp của người đó. Dòng của chính người gọi → `403 FORBIDDEN_ROLE`.
    */
   @Patch('members/:memberId')
   @HttpCode(204)
@@ -88,12 +85,11 @@ export class EventMembersController {
     @Param('eventId') eventId: string,
     @Param('memberId') memberId: string,
     @Body() body: unknown,
-    @Headers(REAUTH_HEADER) reauthToken: string | undefined,
-    @Req() req: SessionRequest,
   ): Promise<void> {
     const { permissions } = parseRequest(UpdateEventMemberRequest, body);
     await this.sheetQueues.ready();
-    await changeEventMemberPermissions(this.deps, ctx, eventId, memberId, permissions, reauthProof(req, reauthToken));
+    await this.noticeQueues.ready();
+    await changeEventMemberPermissions(this.deps, ctx, eventId, memberId, permissions);
   }
 
   /** "Thu hồi": request kế tiếp của người đó ở Sự kiện nhận `403 EVENT_ACCESS_REVOKED`. Luôn được. */

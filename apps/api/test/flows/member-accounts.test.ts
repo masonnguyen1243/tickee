@@ -6,8 +6,6 @@ import {
   MEMBER_ACCOUNTS_PER_ORG,
   MemberAccountList,
   MemberAccountSummary,
-  ReauthGrant,
-  REAUTH_HEADER,
 } from '@tickee/contracts';
 import type pg from 'pg';
 import type { PgBoss } from 'pg-boss';
@@ -29,8 +27,6 @@ import { apiConfig } from '../helpers.js';
 import {
   createHarness,
   FakeEmailTransport,
-  reauthToken,
-  sessionCookie,
   signUp,
   TEST_PASSWORD,
   uniqueIp,
@@ -42,7 +38,7 @@ import { createMemberAccount, signInMemberAccount, signUpMemberAccount } from '.
 
 /*
  * Story 11.2 (AD-12, AD-13, AD-17, AD-26, AD-30, AD-31): Owner quản lý Tài khoản Thành viên qua
- * `/v1/orgs/:orgId/member-accounts`: từng dòng của I/O Matrix, grant nhóm, đồng thời (giữ khóa từ test rồi chờ các
+ * `/v1/orgs/:orgId/member-accounts`: từng dòng của I/O Matrix, không cần xác nhận lại (11/12/2026), đồng thời (giữ khóa từ test rồi chờ các
  * request xếp hàng qua `pg_stat_activity`), email tóm tắt gom theo đợt, đăng nhập sau khi khóa/xóa/đặt lại mật khẩu.
  */
 
@@ -67,34 +63,20 @@ const base = (org: string) => `/v1/orgs/${org}/member-accounts`;
 const errorOf = (body: unknown) => ErrorResponse.parse(body).error;
 const uniquePrefix = () => `p${randomUUID().replaceAll('-', '').slice(0, 10)}`;
 
-/** Grant nhóm `member_accounts` cho session `user.cookie`. */
-async function groupGrant(user: { cookie: string }): Promise<string> {
-  const res = await h.http
-    .post('/v1/identity/reauth')
-    .set('cookie', user.cookie)
-    .send({ password: TEST_PASSWORD, scope: 'member_accounts' });
-  expect(res.status, res.text).toBe(200);
-  return ReauthGrant.parse(res.body).reauthToken;
-}
-
 interface CreateOptions {
   org?: string;
   cookie?: string;
-  token?: string | null;
   key?: string;
   body?: Record<string, unknown>;
 }
 
-/** `POST …/member-accounts` (mặc định Owner chính, BTC chính, grant nhóm mới, khóa chống trùng mới). */
+/** `POST …/member-accounts` (mặc định Owner chính, BTC chính, khóa chống trùng mới; không header xác nhận lại). */
 async function create(name: string, options: CreateOptions = {}) {
-  const cookie = options.cookie ?? owner.cookie;
-  const token = options.token === undefined ? await groupGrant({ cookie }) : options.token;
-  const req = h.http
+  return h.http
     .post(base(options.org ?? orgId))
-    .set('cookie', cookie)
-    .set(IDEMPOTENCY_KEY_HEADER, options.key ?? randomUUID());
-  if (token) req.set(REAUTH_HEADER, token);
-  return req.send({ name, displayName: `Người ${name}`, password: TEST_PASSWORD, ownerAttested: true, ...options.body });
+    .set('cookie', options.cookie ?? owner.cookie)
+    .set(IDEMPOTENCY_KEY_HEADER, options.key ?? randomUUID())
+    .send({ name, displayName: `Người ${name}`, password: TEST_PASSWORD, ...options.body });
 }
 
 /** BTC mới của `owner` với tiền tố đã chốt (qua lệnh tạo đầu tiên). */
@@ -215,11 +197,9 @@ describe('tạo Tài khoản Thành viên', () => {
     expect(errorOf(reuse.body).code).toBe('USERNAME_TAKEN');
   });
 
-  it('thiếu hay sai `ownerAttested`, mật khẩu yếu, tên sai dạng, thiếu Idempotency-Key → 400, không tạo', async () => {
+  it('mật khẩu yếu, tên sai dạng, thiếu Idempotency-Key → 400, không tạo', async () => {
     const before = (await list()).count;
     for (const body of [
-      { ownerAttested: false },
-      { ownerAttested: undefined },
       { password: 'yeu' },
       { name: 'có dấu' },
     ]) {
@@ -227,12 +207,10 @@ describe('tạo Tài khoản Thành viên', () => {
       expect(res.status, JSON.stringify(body)).toBe(400);
       expect(errorOf(res.body).code).toBe('VALIDATION_FAILED');
     }
-    const grant = await groupGrant(owner);
     const noKey = await h.http
       .post(base(orgId))
       .set('cookie', owner.cookie)
-      .set(REAUTH_HEADER, grant)
-      .send({ name: 'kiem', displayName: 'K', password: TEST_PASSWORD, ownerAttested: true });
+      .send({ name: 'kiem', displayName: 'K', password: TEST_PASSWORD });
     expect(noKey.status).toBe(400);
     expect((await list()).count).toBe(before);
   });
@@ -306,77 +284,29 @@ describe('tạo Tài khoản Thành viên', () => {
   });
 });
 
-describe('xác nhận lại theo nhóm (AD-26)', () => {
-  it('thiếu grant → 403 REAUTH_REQUIRED ở tạo, đặt lại mật khẩu, mở khóa; không ghi gì', async () => {
+describe('không cần xác nhận lại (11/12/2026)', () => {
+  it('tạo, mở khóa, đặt lại mật khẩu không có header xác nhận lại → thành công; tài khoản mới ghi consent_basis owner_attested', async () => {
+    const created = await create('khongxn');
+    expect(created.status, created.text).toBe(201);
+    const { rows: consent } = await h.db.pool.query(
+      'SELECT consent_basis, consented_at IS NOT NULL AS consented FROM users WHERE id = $1',
+      [MemberAccountSummary.parse(created.body).id],
+    );
+    expect(consent).toEqual([{ consent_basis: 'owner_attested', consented: true }]);
     const account = await createMemberAccount(h, orgId, { disabled: true });
-    const missing = await create('khong', { token: null });
-    expect(missing.status).toBe(403);
-    expect(errorOf(missing.body).code).toBe('REAUTH_REQUIRED');
-    for (const [path, body] of [
-      ['enable', {}],
-      ['reset-password', { password: NEW_PASSWORD }],
-    ] as const) {
-      const res = await h.http.post(`${base(orgId)}/${account.userId}/${path}`).set('cookie', owner.cookie).send(body);
-      expect(res.status, path).toBe(403);
-      expect(errorOf(res.body).code, path).toBe('REAUTH_REQUIRED');
-    }
-    const { rows } = await h.db.pool.query('SELECT disabled_at IS NOT NULL AS disabled FROM users WHERE id = $1', [
-      account.userId,
-    ]);
-    expect(rows[0].disabled).toBe(true);
-  });
-
-  it('một grant nhóm dùng nhiều lần trong 300 giây, cùng session; không bao giờ đặt used_at', async () => {
-    const token = await groupGrant(owner);
-    const a = await createMemberAccount(h, orgId, { disabled: true });
-    expect((await create('nhom1', { token })).status).toBe(201);
-    expect((await create('nhom2', { token })).status).toBe(201);
-    await h.http.post(`${base(orgId)}/${a.userId}/enable`).set('cookie', owner.cookie).set(REAUTH_HEADER, token).expect(204);
+    await h.http.post(`${base(orgId)}/${account.userId}/enable`).set('cookie', owner.cookie).expect(204);
     await h.http
-      .post(`${base(orgId)}/${a.userId}/reset-password`)
+      .post(`${base(orgId)}/${account.userId}/reset-password`)
       .set('cookie', owner.cookie)
-      .set(REAUTH_HEADER, token)
       .send({ password: NEW_PASSWORD })
       .expect(204);
-    const { rows } = await h.db.pool.query(
-      `SELECT scope, used_at FROM reauth_grants WHERE user_id = $1 AND scope IS NOT NULL ORDER BY created_at DESC LIMIT 1`,
-      [owner.userId],
-    );
-    expect(rows).toEqual([{ scope: 'member_accounts', used_at: null }]);
+    const { rows } = await h.db.pool.query('SELECT disabled_at FROM users WHERE id = $1', [account.userId]);
+    expect(rows).toEqual([{ disabled_at: null }]);
   });
 
-  it('grant nhóm ở session khác, đã hết hạn, hay grant dùng một lần → 403 REAUTH_REQUIRED', async () => {
-    const token = await groupGrant(owner);
-    // Session khác của cùng Owner.
-    const signIn = await h.http
-      .post('/v1/identity/sign-in')
-      .set('x-forwarded-for', uniqueIp())
-      .send({ identifier: owner.email, password: TEST_PASSWORD })
-      .expect(200);
-    const otherCookie = sessionCookie(signIn.headers['set-cookie']);
-    const elsewhere = await create('khac', { cookie: otherCookie, token });
-    expect(errorOf(elsewhere.body).code).toBe('REAUTH_REQUIRED');
-
-    const single = await reauthToken(h, owner);
-    const once = await create('motlan', { token: single });
-    expect(once.status).toBe(403);
-    expect(errorOf(once.body).code).toBe('REAUTH_REQUIRED');
-
-    const expired = await groupGrant(owner);
-    await h.db.pool.query(`UPDATE reauth_grants SET expires_at = now() - interval '1 second' WHERE user_id = $1 AND scope IS NOT NULL`, [
-      owner.userId,
-    ]);
-    expect(errorOf((await create('hethan', { token: expired })).body).code).toBe('REAUTH_REQUIRED');
-  });
-
-  it('grant nhóm gửi cho thao tác ngoài nhóm (hủy liên kết tài khoản nhận tiền, mời chuyển quyền Owner) → REAUTH_REQUIRED', async () => {
-    const token = await groupGrant(owner);
-    const payout = await h.http
-      .delete(`/v1/orgs/${orgId}/payout-account/${randomUUID()}`)
-      .set('cookie', owner.cookie)
-      .set(REAUTH_HEADER, token);
-    expect(payout.status).toBe(403);
-    expect(errorOf(payout.body).code).toBe('REAUTH_REQUIRED');
+  it('body tạo có khóa lạ (client cũ lúc deploy) → bỏ qua, vẫn 201', async () => {
+    const res = await create('khoala', { body: { legacyField: true } });
+    expect(res.status, res.text).toBe(201);
   });
 
   it('khóa, xóa, gỡ tạm khóa không cần xác nhận lại', async () => {
@@ -384,6 +314,19 @@ describe('xác nhận lại theo nhóm (AD-26)', () => {
     await h.http.post(`${base(orgId)}/${a.userId}/disable`).set('cookie', owner.cookie).expect(204);
     await h.http.post(`${base(orgId)}/${a.userId}/unlock-sign-in`).set('cookie', owner.cookie).expect(204);
     await h.http.delete(`${base(orgId)}/${a.userId}`).set('cookie', owner.cookie).expect(204);
+  });
+
+  it('thao tác nhạy cảm khác vẫn cần xác nhận lại dùng một lần: hủy liên kết tài khoản nhận tiền, mời chuyển quyền Owner thiếu header → 403 REAUTH_REQUIRED', async () => {
+    const payout = await h.http.delete(`/v1/orgs/${orgId}/payout-account/${randomUUID()}`).set('cookie', owner.cookie);
+    expect(payout.status).toBe(403);
+    expect(errorOf(payout.body).code).toBe('REAUTH_REQUIRED');
+    const { rows } = await h.db.pool.query<{ name: string }>('SELECT name FROM organizations WHERE id = $1', [orgId]);
+    const transfer = await h.http
+      .post(`/v1/orgs/${orgId}/ownership-transfer`)
+      .set('cookie', owner.cookie)
+      .send({ email: `nhan-${randomUUID()}@example.com`, organizationName: rows[0]!.name });
+    expect(transfer.status).toBe(403);
+    expect(errorOf(transfer.body).code).toBe('REAUTH_REQUIRED');
   });
 });
 
@@ -413,25 +356,22 @@ describe('vòng đời', () => {
   it('mở khóa: xóa disabled_at và mọi session còn sót; đăng nhập lại được; đang mở → 204 không audit', async () => {
     const a = await signUpMemberAccount(h, orgId);
     await h.http.post(`${base(orgId)}/${a.userId}/disable`).set('cookie', owner.cookie).expect(204);
-    const token = await groupGrant(owner);
-    await h.http.post(`${base(orgId)}/${a.userId}/enable`).set('cookie', owner.cookie).set(REAUTH_HEADER, token).expect(204);
+    await h.http.post(`${base(orgId)}/${a.userId}/enable`).set('cookie', owner.cookie).expect(204);
     const { rows } = await h.db.pool.query(
       `SELECT u.disabled_at, (SELECT count(*)::int FROM sessions s WHERE s.user_id = u.id) AS sessions FROM users u WHERE u.id = $1`,
       [a.userId],
     );
     expect(rows).toEqual([{ disabled_at: null, sessions: 0 }]);
     expect((await signInWith(a.username, TEST_PASSWORD)).status).toBe(200);
-    await h.http.post(`${base(orgId)}/${a.userId}/enable`).set('cookie', owner.cookie).set(REAUTH_HEADER, token).expect(204);
+    await h.http.post(`${base(orgId)}/${a.userId}/enable`).set('cookie', owner.cookie).expect(204);
     expect((await auditOf(a.userId)).map((r) => r.action)).toEqual(['member_account.disabled', 'member_account.enabled']);
   });
 
   it('đặt lại mật khẩu: mật khẩu cũ bị từ chối, mới đăng nhập được, session cũ → 401; không có mật khẩu trong audit', async () => {
     const a = await signUpMemberAccount(h, orgId);
-    const grant = await groupGrant(owner);
     await h.http
       .post(`${base(orgId)}/${a.userId}/reset-password`)
       .set('cookie', owner.cookie)
-      .set(REAUTH_HEADER, grant)
       .send({ password: NEW_PASSWORD })
       .expect(204);
     expect((await h.http.get('/v1/identity/me').set('cookie', a.cookie)).status).toBe(401);
@@ -441,7 +381,6 @@ describe('vòng đời', () => {
     const weak = await h.http
       .post(`${base(orgId)}/${a.userId}/reset-password`)
       .set('cookie', owner.cookie)
-      .set(REAUTH_HEADER, grant)
       .send({ password: 'yeu' });
     expect(weak.status).toBe(400);
   });
@@ -574,13 +513,12 @@ describe('đồng thời', () => {
        FROM generate_series(1, $3::int) g`,
       [org, p, MEMBER_ACCOUNTS_PER_ORG - 2],
     );
-    const t1 = await groupGrant(owner);
     const responses = await whileHolding(
       async (client) => {
         await client.query('SELECT id FROM organizations WHERE id = $1 FOR UPDATE', [org]);
       },
       2,
-      () => [create('dua1', { org, token: t1 }), create('dua2', { org, token: t1 })],
+      () => [create('dua1', { org }), create('dua2', { org })],
     );
     expect(responses.map((r) => r.status).sort()).toEqual([201, 409]);
     expect(errorOf(responses.find((r) => r.status === 409)!.body).code).toBe('MEMBER_ACCOUNT_LIMIT');
@@ -590,7 +528,6 @@ describe('đồng thời', () => {
   it('hai BTC giành cùng một tiền tố (vỡ unique lúc commit) → đúng một 201, một 409 USERNAME_PREFIX_TAKEN', async () => {
     const orgs = [(await createOrg(h, owner)).id, (await createOrg(h, owner)).id];
     const prefix = uniquePrefix();
-    const token = await groupGrant(owner);
     const responses = await whileHolding(
       async (client) => {
         // Giữ một dòng tiền tố chưa commit: cả hai lệnh tạo chờ ở unique index rồi đua khi test rollback.
@@ -600,7 +537,7 @@ describe('đồng thời', () => {
         ]);
       },
       2,
-      () => orgs.map((org) => create('tranh', { org, token, body: { prefix } })),
+      () => orgs.map((org) => create('tranh', { org, body: { prefix } })),
     );
     expect(responses.map((r) => r.status).sort()).toEqual([201, 409]);
     expect(errorOf(responses.find((r) => r.status === 409)!.body).code).toBe('USERNAME_PREFIX_TAKEN');
@@ -621,18 +558,16 @@ describe('email tóm tắt cho Owner (AD-12)', () => {
   it('tạo, đặt lại mật khẩu, mở khóa trong 5 phút → một đợt, một email mỗi Owner, không mật khẩu; thao tác sau đó → đợt kế; không thao tác mới → không gửi', async () => {
     const boss = await signUp(h);
     const org = (await createOrg(h, boss, { name: 'CLB <Gom>' })).id;
-    const token = await groupGrant(boss);
-    const createdRes = await create('gom', { org, cookie: boss.cookie, token, body: { prefix: uniquePrefix() } });
+    const createdRes = await create('gom', { org, cookie: boss.cookie, body: { prefix: uniquePrefix() } });
     expect(createdRes.status).toBe(201);
     const created = MemberAccountSummary.parse(createdRes.body);
     await h.http
       .post(`${base(org)}/${created.id}/reset-password`)
       .set('cookie', boss.cookie)
-      .set(REAUTH_HEADER, token)
       .send({ password: NEW_PASSWORD })
       .expect(204);
     await h.http.post(`${base(org)}/${created.id}/disable`).set('cookie', boss.cookie).expect(204);
-    await h.http.post(`${base(org)}/${created.id}/enable`).set('cookie', boss.cookie).set(REAUTH_HEADER, token).expect(204);
+    await h.http.post(`${base(org)}/${created.id}/enable`).set('cookie', boss.cookie).expect(204);
     // Một job mỗi khe 5 phút (thao tác sau trong khe không xếp thêm); ba thao tác liền nhau rơi vào tối đa hai khe nếu
     // chạm mốc khe. Job chạy sau ít nhất 5 phút kể từ thao tác xếp nó.
     const jobs = await jobsOf(org);
@@ -671,7 +606,7 @@ describe('email tóm tắt cho Owner (AD-12)', () => {
     ).toBe('skipped');
 
     await h.http.post(`${base(org)}/${created.id}/disable`).set('cookie', boss.cookie).expect(204);
-    await h.http.post(`${base(org)}/${created.id}/enable`).set('cookie', boss.cookie).set(REAUTH_HEADER, token).expect(204);
+    await h.http.post(`${base(org)}/${created.id}/enable`).set('cookie', boss.cookie).expect(204);
     const batch2 = randomUUID();
     expect(await claimMemberAccountNoticeBatch(h.db, org, batch2)).toBe(1);
     await sendMemberAccountNoticeEmail(notifier, { organizationId: org, batchId: batch2, recipientUserId: boss.userId });
@@ -688,6 +623,48 @@ describe('email tóm tắt cho Owner (AD-12)', () => {
     await h.http.post(`${base(org)}/${a.userId}/unlock-sign-in`).set('cookie', boss.cookie).expect(204);
     await h.http.delete(`${base(org)}/${a.userId}`).set('cookie', boss.cookie).expect(204);
     expect(await jobsOf(org)).toBe(0);
+    expect(await claimMemberAccountNoticeBatch(h.db, org, randomUUID())).toBe(0);
+  });
+
+  it('gán bộ Quản lý, sửa quyền thêm orders.view → có trong email tóm tắt; gán và sửa trong bộ Soát vé, thu hồi, khôi phục → không (11/12/2026)', async () => {
+    const boss = await signUp(h);
+    const org = (await createOrg(h, boss)).id;
+    const eventId = await createDraftEvent(h, org, boss);
+    const members = `/v1/orgs/${org}/events/${eventId}/members`;
+    const scanner = await createMemberAccount(h, org);
+    const assignedScanner = await h.http
+      .post(members)
+      .set('cookie', boss.cookie)
+      .send({ username: scanner.username, permissions: SCANNER })
+      .expect(201);
+    const scannerRow = assignedScanner.body.id as string;
+    await h.http.post(`${members}/${scannerRow}/revoke`).set('cookie', boss.cookie).expect(204);
+    await h.http.post(`${members}/${scannerRow}/restore`).set('cookie', boss.cookie).expect(204);
+    expect(await jobsOf(org)).toBe(0);
+    expect(await claimMemberAccountNoticeBatch(h.db, org, randomUUID())).toBe(0);
+
+    const manager = await createMemberAccount(h, org);
+    await h.http.post(members).set('cookie', boss.cookie).send({ username: manager.username, permissions: MANAGER }).expect(201);
+    await h.http
+      .patch(`${members}/${scannerRow}`)
+      .set('cookie', boss.cookie)
+      .send({ permissions: [...SCANNER, 'orders.view'] })
+      .expect(204);
+    expect(await jobsOf(org)).toBeGreaterThanOrEqual(1);
+
+    const email = new FakeEmailTransport();
+    const batch = randomUUID();
+    expect(await claimMemberAccountNoticeBatch(h.db, org, batch)).toBe(2);
+    expect(await sendMemberAccountNoticeEmail({ db: h.db, email }, { organizationId: org, batchId: batch, recipientUserId: boss.userId })).toBe(
+      'sent',
+    );
+    const text = email.sent[0]!.text;
+    expect(text).toContain(`Gán vào Sự kiện (quyền ngoài Soát vé): ${manager.username}`);
+    expect(text).toContain(`Sửa quyền ở Sự kiện (quyền ngoài Soát vé): ${scanner.username}`);
+    expect(text).not.toContain(`Gán vào Sự kiện (quyền ngoài Soát vé): ${scanner.username}`);
+
+    // Sửa về bộ Soát vé: không báo.
+    await h.http.patch(`${members}/${scannerRow}`).set('cookie', boss.cookie).send({ permissions: SCANNER }).expect(204);
     expect(await claimMemberAccountNoticeBatch(h.db, org, randomUUID())).toBe(0);
   });
 });
@@ -744,7 +721,6 @@ describe('quyền', () => {
           ctx,
           { name: 'cuowner', displayName: 'Cũ', password: TEST_PASSWORD },
           randomUUID(),
-          { sessionId: randomUUID(), token: 'x' },
         ),
       () => disableMemberAccountById(deps, ctx, target.userId),
       () => deleteMemberAccountById(deps, ctx, target.userId),

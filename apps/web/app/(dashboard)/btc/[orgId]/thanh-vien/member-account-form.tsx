@@ -11,19 +11,16 @@ import { PasswordRules } from '@/components/tickee/password-rules';
 import { StatusBanner } from '@/components/tickee/status-banner';
 import { TextField } from '@/components/tickee/text-field';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { generatePassword } from '@/lib/auth/generate-password';
 import { newPasswordError } from '@/lib/auth/password-rules';
-import { forgetGroupGrant, groupReauthToken, isReauthRequired } from '@/lib/auth/reauth';
 import { newFunnelId } from '@/lib/event/funnel';
 import {
   createFailure,
   createMemberAccount,
   MEMBER_ACCOUNT_LIMIT_MESSAGE,
-  MEMBER_ACCOUNTS_REAUTH_SCOPE,
   NAME_HINT,
   nameError,
   normalizeUsernamePart,
@@ -35,14 +32,11 @@ import {
 } from '@/lib/organizer/member-accounts';
 
 import { CredentialResult } from './credential-result';
-import { ReauthStep } from '@/components/tickee/reauth-step';
 
 export const CREATE_DIALOG_TITLE = 'Tạo tài khoản';
-export const ATTEST_LABEL = 'Tôi đã báo người dùng tài khoản rằng BTC lưu tên của họ.';
-export const ATTEST_REQUIRED = 'Cần xác nhận trước khi tạo tài khoản.';
 
-type Step = 'form' | 'reauth' | 'result';
-type FieldErrors = Partial<Record<'prefix' | 'name' | 'displayName' | 'password' | 'attested', string>>;
+type Step = 'form' | 'result';
+type FieldErrors = Partial<Record<'prefix' | 'name' | 'displayName' | 'password', string>>;
 
 type MemberAccountFormProps = {
   open: boolean;
@@ -59,8 +53,8 @@ type MemberAccountFormProps = {
 };
 
 /**
- * `Dialog` "Tạo tài khoản" (`member-account-form`, Story 11.2): form → (xác nhận lại) → kết quả, các bước trong cùng một
- * `Dialog`. Mật khẩu ở bước kết quả lấy từ form trên máy, không từ response. Mỗi lần mở dựng lại form từ đầu.
+ * `Dialog` "Tạo tài khoản" (`member-account-form`, Story 11.2): form → kết quả, hai bước trong cùng một `Dialog` (không
+ * xác nhận lại, 11/12/2026). Mật khẩu ở bước kết quả lấy từ form trên máy, không từ response. Mỗi lần mở dựng lại form từ đầu.
  */
 export function MemberAccountForm(props: MemberAccountFormProps) {
   const { open, onOpenChange, onCloseAutoFocus } = props;
@@ -97,7 +91,6 @@ function CreateFlow({
   const [name, setName] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
-  const [attested, setAttested] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [failure, setFailure] = useState<CreateFailure | null>(null);
   const [created, setCreated] = useState<{ username: string; password: string } | null>(null);
@@ -105,8 +98,8 @@ function CreateFlow({
   const [warned, setWarned] = useState(false);
   // Một `Idempotency-Key` cho một nội dung gửi: thử lại (cùng nội dung) không tạo tài khoản thứ hai; sửa nội dung thì khóa mới.
   const keyRef = useRef<{ fingerprint: string; key: string } | null>(null);
-  // Nội dung đã kiểm hợp lệ của lần bấm "Tạo" gần nhất: "Thử lại" và xác nhận lại gửi đúng nội dung này (cùng khóa, cùng
-  // mật khẩu cho bước kết quả), không dựng lại từ ô đang sửa.
+  // Nội dung đã kiểm hợp lệ của lần bấm "Tạo" gần nhất: "Thử lại" gửi đúng nội dung này (cùng khóa, cùng mật khẩu cho
+  // bước kết quả), không dựng lại từ ô đang sửa.
   const lastRequest = useRef<CreateMemberAccountRequest | null>(null);
 
   const effectivePrefix = lockedPrefix ?? prefix;
@@ -121,23 +114,17 @@ function CreateFlow({
   };
 
   const create = useMutation({
-    mutationFn: async ({ request, token }: { request: CreateMemberAccountRequest; token?: string }) => {
+    mutationFn: async (request: CreateMemberAccountRequest) => {
       const fingerprint = JSON.stringify(request);
       if (keyRef.current?.fingerprint !== fingerprint) keyRef.current = { fingerprint, key: newFunnelId() };
-      return createMemberAccount(orgId, request, keyRef.current.key, token);
+      return createMemberAccount(orgId, request, keyRef.current.key);
     },
-    onSuccess: (account, { request }) => {
+    onSuccess: (account, request) => {
       setCreated({ username: account.username, password: request.password });
       setStep('result');
       onChanged();
     },
     onError: (error) => {
-      if (isReauthRequired(error)) {
-        forgetGroupGrant(MEMBER_ACCOUNTS_REAUTH_SCOPE);
-        setStep('reauth');
-        return;
-      }
-      setStep('form');
       const next = createFailure(error);
       setFailure(next);
       if (next.kind === 'name') setErrors((e) => ({ ...e, name: next.message }));
@@ -149,11 +136,11 @@ function CreateFlow({
     },
   });
 
-  const send = (token = groupReauthToken(MEMBER_ACCOUNTS_REAUTH_SCOPE)) => {
+  const send = () => {
     const request = lastRequest.current;
     if (!request) return;
     setFailure(null);
-    create.mutate({ request, token });
+    create.mutate(request);
   };
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -171,11 +158,10 @@ function CreateFlow({
     if (displayName.trim() === '') next.displayName = 'Nhập tên hiển thị.';
     const passwordProblem = newPasswordError(password);
     if (passwordProblem) next.password = passwordProblem;
-    if (!attested) next.attested = ATTEST_REQUIRED;
     setErrors(next);
     setFailure(null);
     if (Object.keys(next).length > 0) {
-      const first = (['prefix', 'name', 'displayName', 'password', 'attested'] as const).find((field) => next[field]);
+      const first = (['prefix', 'name', 'displayName', 'password'] as const).find((field) => next[field]);
       if (first) document.getElementById(`${ids}-${first}`)?.focus();
       return;
     }
@@ -183,7 +169,6 @@ function CreateFlow({
       name: normalizedName,
       displayName: displayName.trim(),
       password,
-      ownerAttested: true,
       ...(lockedPrefix ? {} : { prefix: normalizedPrefix }),
     };
     send();
@@ -202,10 +187,6 @@ function CreateFlow({
     );
   }
 
-  if (step === 'reauth') {
-    return <ReauthStep pending={create.isPending} onBack={() => setStep('form')} onConfirmed={(token) => send(token)} />;
-  }
-
   const blurPart = (field: 'prefix' | 'name') => {
     const raw = field === 'prefix' ? prefix : name;
     const normalized = normalizeUsernamePart(raw);
@@ -218,7 +199,6 @@ function CreateFlow({
 
   const prefixId = `${ids}-prefix`;
   const nameId = `${ids}-name`;
-  const attestedId = `${ids}-attested`;
   const limitId = `${ids}-limit`;
   const banner =
     failure && (failure.kind === 'form' || failure.kind === 'network' || failure.kind === 'limit') ? failure : null;
@@ -311,23 +291,6 @@ function CreateFlow({
           error={errors.password}
           readOnly={create.isPending}
         />
-        <div className="flex flex-col gap-1">
-          <Label htmlFor={attestedId} className="items-start font-normal">
-            <Checkbox
-              id={attestedId}
-              checked={attested}
-              onCheckedChange={(checked) => {
-                setAttested(checked === true);
-                if (errors.attested) setErrors((e) => ({ ...e, attested: undefined }));
-              }}
-              aria-invalid={errors.attested ? true : undefined}
-              aria-describedby={`${attestedId}-error`}
-              className="mt-0.5"
-            />
-            <span className="text-body">{ATTEST_LABEL}</span>
-          </Label>
-          <FieldError id={`${attestedId}-error`} message={errors.attested} />
-        </div>
         {banner ? (
           <StatusBanner
             tone="danger"

@@ -6,14 +6,12 @@ import { useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 
 import { ConfirmDialog } from '@/components/tickee/confirm-dialog';
-import { ReauthStep } from '@/components/tickee/reauth-step';
 import { StatusBanner } from '@/components/tickee/status-banner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { handledElsewhere } from '@/lib/api/handled-elsewhere';
 import { messageOf } from '@/lib/api/message-of';
 import { hasErrorCode } from '@/lib/auth/api';
-import { forgetGroupGrant, groupReauthToken, isReauthRequired } from '@/lib/auth/reauth';
 import { useGoToLogin } from '@/lib/auth/use-go-to-login';
 import { eventQueryKey, eventsQueryKey } from '@/lib/event/api';
 import type { EventAccessPhase } from '@/lib/organizer/event-access-window';
@@ -25,7 +23,6 @@ import {
   memberDialogView,
   memberName,
   memberStaleMessage,
-  needsGroupReauth,
   PERMISSIONS_REQUIRED,
   permissionLockOf,
   permissionsOf,
@@ -34,14 +31,13 @@ import {
   validationFieldOf,
   type PermissionSelection,
 } from '@/lib/organizer/event-members-view';
-import { MEMBER_ACCOUNTS_REAUTH_SCOPE, memberAccountsQueryKey } from '@/lib/organizer/member-accounts';
+import { memberAccountsQueryKey } from '@/lib/organizer/member-accounts';
 
 import { MemberPermissionsField } from './member-permissions-field';
 
 /*
  * Các `Dialog` của tab "Thành viên" (Story 10.2, 11.3): "Thu hồi" / "Khôi phục" (copy theo EXPERIENCE.md) và "Sửa quyền"
- * (cùng nhóm radio + checkbox như form gán; tập mới có quyền ngoài Soát vé cần xác nhận lại theo nhóm, là một bước trong
- * cùng `Dialog`).
+ * (cùng nhóm radio + checkbox như form gán; không cần xác nhận lại, 11/12/2026).
  */
 
 export type StatusTarget = { member: EventMember; action: EventMemberAction };
@@ -131,8 +127,8 @@ export function MemberStatusDialog({
 }
 
 /**
- * Hộp "Sửa quyền": cùng nhóm chọn quyền với form gán. Không đổi gì thì chỉ đóng. Tập mới có quyền ngoài Soát vé: gửi kèm
- * grant nhóm đang nhớ; api trả `REAUTH_REQUIRED` thì hộp chuyển sang bước "Nhập mật khẩu để tiếp tục" rồi gửi lại.
+ * Hộp "Sửa quyền": cùng nhóm chọn quyền với form gán. Không đổi gì thì chỉ đóng. Lưu gửi thẳng, không xác nhận lại
+ * (11/12/2026), kể cả tập có quyền ngoài Soát vé.
  */
 export function EditPermissionsDialog({
   orgId,
@@ -188,26 +184,18 @@ function EditPermissionsFlow({
 }) {
   const refresh = useRefreshMembers(orgId, eventId);
   const handleStale = useStaleHandler(orgId, eventId);
-  const [step, setStep] = useState<'form' | 'reauth'>('form');
   const [selection, setSelection] = useState<PermissionSelection>(() => selectionOf(member.permissions));
   const [permissionsError, setPermissionsError] = useState<string | null>(null);
   const name = memberName(member);
 
   const mutation = useMutation({
-    mutationFn: ({ permissions, token }: { permissions: EventPermission[]; token?: string }) =>
-      updateEventMember(orgId, eventId, member.id, { permissions }, token),
+    mutationFn: (permissions: EventPermission[]) => updateEventMember(orgId, eventId, member.id, { permissions }),
     onSuccess: () => {
       onClose();
       toast.success(`Đã cập nhật quyền của ${name}.`);
       refresh();
     },
     onError: (error) => {
-      if (isReauthRequired(error)) {
-        forgetGroupGrant(MEMBER_ACCOUNTS_REAUTH_SCOPE);
-        setStep('reauth');
-        return;
-      }
-      setStep('form');
       if (handleStale(error, onClose)) return;
       // Chỉ lỗi api chỉ đúng vào `permissions` mới hiện tại nhóm quyền; lỗi kiểm dữ liệu khác báo chung trong hộp.
       if (validationFieldOf(error) === 'permissions') setPermissionsError(PERMISSIONS_REQUIRED);
@@ -215,10 +203,6 @@ function EditPermissionsFlow({
   });
 
   const permissions = permissionsOf(selection);
-  const send = (token?: string) => {
-    const reauth = needsGroupReauth(permissions) ? (token ?? groupReauthToken(MEMBER_ACCOUNTS_REAUTH_SCOPE)) : undefined;
-    mutation.mutate({ permissions, token: reauth });
-  };
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (mutation.isPending) return;
@@ -231,17 +215,12 @@ function EditPermissionsFlow({
       onClose();
       return;
     }
-    send();
+    mutation.mutate(permissions);
   };
-
-  if (step === 'reauth') {
-    return <ReauthStep onConfirmed={(token) => send(token)} onBack={() => setStep('form')} pending={mutation.isPending} />;
-  }
 
   const error = mutation.error;
   const failure =
     error &&
-    !isReauthRequired(error) &&
     !handledElsewhere(error) &&
     !memberStaleMessage(error) &&
     validationFieldOf(error) !== 'permissions'

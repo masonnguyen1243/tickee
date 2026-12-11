@@ -1,4 +1,4 @@
-import { ErrorCode, REAUTH_HEADER, ReauthGrant, type ReauthScope } from '@tickee/contracts';
+import { ErrorCode, REAUTH_HEADER, ReauthGrant } from '@tickee/contracts';
 
 import { apiRequest } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/errors';
@@ -11,53 +11,12 @@ import { ApiError } from '@/lib/api/errors';
  * header `REAUTH_HEADER`.
  */
 
-/**
- * Nhập mật khẩu hiện tại → lần xác nhận cho session hiện tại, 5 phút. Không `scope`: dùng một lần. `scope`
- * (`member_accounts`, Story 11.2): grant nhóm dùng lại được cho mọi thao tác của nhóm tới `expiresAt`; được nhớ trong bộ
- * nhớ trang (`groupReauthToken`) để thao tác nhóm kế tiếp không hỏi lại.
- */
-export async function requestReauth(password: string, scope?: ReauthScope): Promise<ReauthGrant> {
-  const grant = await apiRequest('/identity/reauth', {
+/** Nhập mật khẩu hiện tại → lần xác nhận dùng một lần cho session hiện tại, 5 phút. */
+export async function requestReauth(password: string): Promise<ReauthGrant> {
+  return apiRequest('/identity/reauth', {
     schema: ReauthGrant,
-    init: { method: 'POST', body: JSON.stringify(scope ? { password, scope } : { password }) },
+    init: { method: 'POST', body: JSON.stringify({ password }) },
   });
-  if (scope) rememberGroupGrant(scope, grant);
-  return grant;
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// Grant nhóm (Story 11.2, AD-26): chỉ trong bộ nhớ trang, không lưu ở đâu khác; tải lại trang thì hỏi lại.
-// ---------------------------------------------------------------------------------------------------------------
-
-/** Trừ hao lệch giờ và thời gian request: coi grant hết sớm chừng này ms. */
-const GROUP_GRANT_MARGIN_MS = 5_000;
-
-const groupGrants = new Map<ReauthScope, { token: string; expiresAt: number }>();
-
-/** Nhớ grant nhóm `scope` tới `expiresAt`. */
-export function rememberGroupGrant(scope: ReauthScope, grant: ReauthGrant): void {
-  groupGrants.set(scope, { token: grant.reauthToken, expiresAt: Date.parse(grant.expiresAt) });
-}
-
-/** Token của grant nhóm `scope` còn hạn, hoặc `undefined`. */
-export function groupReauthToken(scope: ReauthScope, now: number = Date.now()): string | undefined {
-  const grant = groupGrants.get(scope);
-  if (!grant) return undefined;
-  if (grant.expiresAt - GROUP_GRANT_MARGIN_MS <= now) {
-    groupGrants.delete(scope);
-    return undefined;
-  }
-  return grant.token;
-}
-
-/** Bỏ mọi grant nhóm: phiên kết thúc (đăng xuất, `401`, `ACCOUNT_DISABLED`) — không để grant sang phiên sau. */
-export function clearGroupGrants(): void {
-  groupGrants.clear();
-}
-
-/** Bỏ grant nhóm `scope` (api vừa trả `REAUTH_REQUIRED` cho nó: hết hạn sớm, session đổi). */
-export function forgetGroupGrant(scope: ReauthScope): void {
-  groupGrants.delete(scope);
 }
 
 /** Thêm header `REAUTH_HEADER` vào `init` khi có lần xác nhận. */
@@ -72,8 +31,8 @@ export function withReauthHeader(init: RequestInit, reauthToken?: string): Reque
 export const isReauthRequired = (error: unknown): error is ApiError =>
   error instanceof ApiError && error.code === ErrorCode.REAUTH_REQUIRED;
 
-/** Yêu cầu xác nhận lại đang chờ dialog; `scope`: xin grant nhóm thay vì grant dùng một lần. */
-export type ReauthPrompt = { readonly id: number; readonly scope?: ReauthScope };
+/** Yêu cầu xác nhận lại đang chờ dialog. */
+export type ReauthPrompt = { readonly id: number };
 
 type PendingPrompt = ReauthPrompt & { readonly resolve: (token: string | null) => void };
 
@@ -98,10 +57,10 @@ export function currentReauthPrompt(): ReauthPrompt | null {
 }
 
 /** Mở dialog và chờ: token khi xác nhận xong, `null` khi người dùng đóng. Chỉ một dialog mỗi lúc: yêu cầu mới thay cũ. */
-function openReauthPrompt(scope?: ReauthScope): Promise<string | null> {
+function openReauthPrompt(): Promise<string | null> {
   const previous = pending;
   return new Promise((resolve) => {
-    pending = { id: nextId++, resolve, ...(scope ? { scope } : {}) };
+    pending = { id: nextId++, resolve };
     emit();
     previous?.resolve(null);
   });
@@ -119,11 +78,6 @@ export function settleReauthPrompt(id: number, token: string | null): void {
 export type WithReauthOptions = {
   /** Gọi ngay trước khi mở dialog xác nhận (vd. đóng `Dialog` của chính thao tác để chỉ một dialog hiện). */
   onPrompt?: () => void;
-  /**
-   * Thao tác thuộc nhóm có grant nhóm (`member_accounts`): grant còn hạn trong bộ nhớ trang thì gọi luôn với nó; dialog
-   * xin grant nhóm (dùng lại cho thao tác nhóm kế tiếp).
-   */
-  scope?: ReauthScope;
 };
 
 /**
@@ -136,17 +90,14 @@ export async function withReauth<T>(
   call: (reauthToken?: string) => Promise<T>,
   options: WithReauthOptions = {},
 ): Promise<T> {
-  const { scope } = options;
   try {
-    const cached = scope ? groupReauthToken(scope) : undefined;
-    return await (cached ? call(cached) : call());
+    return await call();
   } catch (error) {
     if (!isReauthRequired(error)) throw error;
-    if (scope) forgetGroupGrant(scope);
     options.onPrompt?.();
     let required: ApiError = error;
     for (;;) {
-      const token = await openReauthPrompt(scope);
+      const token = await openReauthPrompt();
       if (token === null) throw required;
       try {
         return await call(token);

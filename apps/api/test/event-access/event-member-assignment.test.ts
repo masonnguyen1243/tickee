@@ -7,25 +7,19 @@ import {
   EventMemberList,
   MembershipList,
   Permission,
-  REAUTH_HEADER,
 } from '@tickee/contracts';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RealtimeHub } from '../../src/platform/realtime/index.js';
-import { createHarness, reauthToken, signUp, type Harness } from '../identity/harness.js';
+import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { createDraftEvent, createOrg } from '../organizer/org-fixtures.js';
 import { listen, openSse, sleep, type SseClient } from '../platform/sse-client.js';
 import { addEventMember, MANAGER, SCANNER } from '../support/event-members.js';
-import {
-  createMemberAccount,
-  groupReauthToken,
-  signInMemberAccount,
-  type MemberAccount,
-} from '../support/member-accounts.js';
+import { createMemberAccount, signInMemberAccount, type MemberAccount } from '../support/member-accounts.js';
 
 /*
  * Story 11.3 (AD-13, AD-17, AD-26, AD-30, AD-31): gán Tài khoản Thành viên vào Sự kiện. Từng dòng của I/O Matrix trên
- * `POST …/members` (Owner), `PATCH …/members/:memberId` (grant nhóm khi tập có quyền ngoài Soát vé), `GET/POST
+ * `POST …/members` (Owner), `PATCH …/members/:memberId` (không cần xác nhận lại, 11/12/2026), `GET/POST
  * …/checkers[/assignable]` (người có `checkers.manage`), thứ tự khóa `users` → `events` (giữ khóa từ test rồi chờ các
  * request xếp hàng qua `pg_stat_activity`), và stream SSE của người bị gán, sửa quyền, thu hồi đóng (`access_changed`).
  */
@@ -36,14 +30,12 @@ let h: Harness;
 let owner: User;
 let orgId: string;
 let otherOrgId: string;
-let grant: string;
 
 beforeAll(async () => {
   h = await createHarness({ TRUST_PROXY_HOPS: 1 });
   owner = await signUp(h);
   orgId = (await createOrg(h, owner, { name: 'BTC gán thành viên' })).id;
   otherOrgId = (await createOrg(h, await signUp(h), { name: 'BTC khác' })).id;
-  grant = await groupReauthToken(h, owner);
 });
 afterAll(async () => {
   await h.close();
@@ -53,18 +45,12 @@ const errorOf = (body: unknown) => ErrorResponse.parse(body).error;
 const newEvent = () => createDraftEvent(h, orgId, owner);
 const base = (eventId: string) => `/v1/orgs/${orgId}/events/${eventId}`;
 
-/** `POST …/members` của Owner (mặc định kèm grant nhóm còn hạn). */
-function assign(eventId: string, username: string, permissions: unknown, token: string | null = grant) {
-  const req = h.http.post(`${base(eventId)}/members`).set('cookie', owner.cookie);
-  if (token) req.set(REAUTH_HEADER, token);
-  return req.send({ username, permissions });
-}
+/** `POST …/members` của Owner (không header xác nhận lại). */
+const assign = (eventId: string, username: string, permissions: unknown) =>
+  h.http.post(`${base(eventId)}/members`).set('cookie', owner.cookie).send({ username, permissions });
 
-function patch(eventId: string, memberId: string, permissions: unknown, token: string | null = grant) {
-  const req = h.http.patch(`${base(eventId)}/members/${memberId}`).set('cookie', owner.cookie);
-  if (token) req.set(REAUTH_HEADER, token);
-  return req.send({ permissions });
-}
+const patch = (eventId: string, memberId: string, permissions: unknown) =>
+  h.http.patch(`${base(eventId)}/members/${memberId}`).set('cookie', owner.cookie).send({ permissions });
 
 const act = (eventId: string, memberId: string, action: 'revoke' | 'restore', cookie = owner.cookie) =>
   h.http.post(`${base(eventId)}/members/${memberId}/${action}`).set('cookie', cookie);
@@ -104,7 +90,7 @@ async function withCookie(member: MemberAccount): Promise<MemberAccount & { cook
 }
 
 describe('POST …/members (Owner gán)', () => {
-  it('gán mới bộ manager kèm grant → 201, dòng active, assigned_by Owner, audit event_member.assigned; quyền có ở request kế tiếp', async () => {
+  it('gán mới bộ manager không cần xác nhận lại → 201, dòng active, assigned_by Owner, audit event_member.assigned; quyền có ở request kế tiếp', async () => {
     const eventId = await newEvent();
     const member = await withCookie(await account());
     const res = await assign(eventId, ` ${member.username.toUpperCase()} `, MANAGER);
@@ -134,22 +120,18 @@ describe('POST …/members (Owner gán)', () => {
     expect(memberships.events.map((event) => event.eventId)).toEqual([eventId]);
   });
 
-  it('bộ Soát vé không cần grant → 201; tập có quyền ngoài Soát vé thiếu grant nhóm (kể cả grant dùng một lần) → 403 REAUTH_REQUIRED, không ghi gì', async () => {
+  it('bộ Soát vé và tập có quyền ngoài Soát vé đều gán được không cần xác nhận lại → 201', async () => {
     const eventId = await newEvent();
     const scanner = await account();
-    expect((await assign(eventId, scanner.username, [...SCANNER].reverse(), null)).status).toBe(201);
+    expect((await assign(eventId, scanner.username, [...SCANNER].reverse())).status).toBe(201);
     expect((await rowOf(eventId, scanner.userId))?.permissions).toEqual(SCANNER);
 
-    const other = await account();
-    const single = await reauthToken(h, owner);
-    for (const token of [null, 'khong-dung', single]) {
-      for (const permissions of [MANAGER, [Permission.ORDERS_VIEW], [Permission.CHECKERS_MANAGE, ...SCANNER]]) {
-        const res = await assign(eventId, other.username, permissions, token);
-        expect(res.status, `${token} ${permissions.join()}`).toBe(403);
-        expect(errorOf(res.body).code).toBe('REAUTH_REQUIRED');
-      }
+    for (const permissions of [MANAGER, [Permission.ORDERS_VIEW], [Permission.CHECKERS_MANAGE, ...SCANNER]]) {
+      const other = await account();
+      const res = await assign(eventId, other.username, permissions);
+      expect(res.status, `${permissions.join()} ${res.text}`).toBe(201);
+      expect(await rowOf(eventId, other.userId)).toMatchObject({ status: 'active' });
     }
-    expect(await rowOf(eventId, other.userId)).toBeUndefined();
   });
 
   it('dòng revoked → 200 khôi phục với tập mới (audit event_member.restored), giữ người gán đầu; cùng tập đang active → 200 không ghi; tập khác → 409 EVENT_MEMBER_ASSIGNED kèm details.memberId', async () => {
@@ -267,20 +249,15 @@ describe('GET …/members, PATCH, thu hồi, khôi phục', () => {
     expect(list.members.map((m) => m.id)).not.toContain(removedRow.id);
   });
 
-  it('PATCH sang tập có quyền ngoài Soát vé thiếu grant → 403 REAUTH_REQUIRED; có grant → 204 (audit permissions_changed, hiệu lực ở request kế tiếp); sang bộ Soát vé không cần grant', async () => {
+  it('PATCH thêm quyền ngoài Soát vé không cần xác nhận lại → 204 (audit permissions_changed, hiệu lực ở request kế tiếp); về bộ Soát vé → 204', async () => {
     const eventId = await newEvent();
     const member = await withCookie(await account());
     const row = EventMember.parse((await assign(eventId, member.username, SCANNER).expect(201)).body);
     await h.http.get(`${base(eventId)}/orders`).set('cookie', member.cookie).expect(403);
 
-    const denied = await patch(eventId, row.id, [Permission.ORDERS_VIEW], null);
-    expect(denied.status).toBe(403);
-    expect(errorOf(denied.body).code).toBe('REAUTH_REQUIRED');
-    expect((await rowOf(eventId, member.userId))?.permissions).toEqual(SCANNER);
-
     await patch(eventId, row.id, [Permission.ORDERS_VIEW]).expect(204);
     await h.http.get(`${base(eventId)}/orders`).set('cookie', member.cookie).expect(200);
-    await patch(eventId, row.id, SCANNER, null).expect(204);
+    await patch(eventId, row.id, SCANNER).expect(204);
     expect((await rowOf(eventId, member.userId))?.permissions).toEqual(SCANNER);
     expect((await auditsOf(row.id)).map((a) => a.action)).toEqual([
       'event_member.assigned',
@@ -289,27 +266,23 @@ describe('GET …/members, PATCH, thu hồi, khôi phục', () => {
     ]);
   });
 
-  it('PATCH: cùng tập (kể cả tập ngoài Soát vé) → 204 không cần grant, không ghi; dòng revoked → 409 EVENT_MEMBER_REVOKED trước cả grant', async () => {
+  it('PATCH: cùng tập (kể cả tập ngoài Soát vé) → 204 không ghi; dòng revoked → 409 EVENT_MEMBER_REVOKED', async () => {
     const eventId = await newEvent();
     const member = await account();
     const row = EventMember.parse((await assign(eventId, member.username, MANAGER).expect(201)).body);
-    await patch(eventId, row.id, [...MANAGER].reverse(), null).expect(204);
+    await patch(eventId, row.id, [...MANAGER].reverse()).expect(204);
     expect((await auditsOf(row.id)).map((a) => a.action)).toEqual(['event_member.assigned']);
 
     await act(eventId, row.id, 'revoke').expect(204);
-    for (const [permissions, token] of [
-      [MANAGER, null],
-      [[Permission.ORDERS_VIEW], null],
-      [[Permission.ORDERS_VIEW], grant],
-    ] as const) {
-      const res = await patch(eventId, row.id, permissions, token);
-      expect(res.status, `${permissions.join()} ${token}`).toBe(409);
+    for (const permissions of [MANAGER, [Permission.ORDERS_VIEW]]) {
+      const res = await patch(eventId, row.id, permissions);
+      expect(res.status, permissions.join()).toBe(409);
       expect(errorOf(res.body).code).toBe('EVENT_MEMBER_REVOKED');
     }
     expect(await rowOf(eventId, member.userId)).toMatchObject({ status: 'revoked', permissions: MANAGER });
   });
 
-  it('thu hồi, khôi phục lặp → 204 không ghi thêm; tài khoản của dòng đã xóa → sửa quyền, khôi phục 404 MEMBER_ACCOUNT_NOT_FOUND; thu hồi không cần grant', async () => {
+  it('thu hồi, khôi phục lặp → 204 không ghi thêm; tài khoản của dòng đã xóa → sửa quyền, khôi phục 404 MEMBER_ACCOUNT_NOT_FOUND', async () => {
     const eventId = await newEvent();
     const member = await account();
     const row = EventMember.parse((await assign(eventId, member.username, MANAGER).expect(201)).body);

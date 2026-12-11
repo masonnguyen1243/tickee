@@ -5,7 +5,7 @@ import { escapeHtml, type EmailMessage } from '../../platform/email/index.js';
 export interface MemberAccountNoticeEntry {
   /** Tên đăng nhập của tài khoản (không bao giờ có mật khẩu). */
   username: string;
-  action: 'created' | 'password_reset' | 'enabled';
+  action: 'created' | 'password_reset' | 'enabled' | 'event_assigned' | 'event_permissions_changed';
   at: Date;
   /** Tên người làm; `null` khi không còn tài khoản hay tên rỗng. */
   actorName: string | null;
@@ -15,13 +15,15 @@ const ACTION_LABEL: Record<MemberAccountNoticeEntry['action'], string> = {
   created: 'Tạo tài khoản',
   password_reset: 'Đặt lại mật khẩu',
   enabled: 'Mở khóa',
+  event_assigned: 'Gán vào Sự kiện (quyền ngoài Soát vé)',
+  event_permissions_changed: 'Sửa quyền ở Sự kiện (quyền ngoài Soát vé)',
 };
 
 const WARNING =
   'Nếu bạn không thực hiện các thao tác này, hãy khóa tài khoản liên quan ở trang Thành viên và đổi mật khẩu của bạn.';
 
 /**
- * Email tóm tắt thao tác nhóm Tài khoản Thành viên (tạo, đặt lại mật khẩu, mở khóa) của một BTC, gửi Owner (Story 11.2,
+ * Email tóm tắt thao tác nhóm Tài khoản Thành viên (tạo, đặt lại mật khẩu, mở khóa; gán hay sửa quyền ngoài bộ Soát vé) của một BTC, gửi Owner (Story 11.2,
  * AD-12): mỗi dòng một thao tác (tên đăng nhập, thao tác, giờ Việt Nam, người làm). Không bao giờ có mật khẩu. Tên BTC,
  * tên đăng nhập và tên người làm được escape trong HTML.
  */

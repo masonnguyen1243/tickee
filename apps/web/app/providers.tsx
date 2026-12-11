@@ -14,7 +14,6 @@ import {
   sessionEndedLoginPath,
   withReturnTo,
 } from '@/lib/auth/return-to';
-import { clearGroupGrants } from '@/lib/auth/reauth';
 import { markMemberSessionEnded } from '@/lib/auth/session-ended';
 import { shouldRetryQuery } from '@/lib/api/retry';
 
@@ -29,8 +28,6 @@ function makeQueryClient(
     if (hasErrorCode(error, ErrorCode.ACCOUNT_DISABLED)) onAccountDisabled();
     // `401` khi `Me` đang cache là Tài khoản Thành viên (Story 11.2): BTC vừa đặt lại mật khẩu hoặc xóa tài khoản.
     if (hasErrorCode(error, ErrorCode.UNAUTHENTICATED)) {
-      // Session đã mất: grant nhóm (gắn session) không còn dùng được, không để sang phiên sau.
-      clearGroupGrants();
       const me = client.getQueryData<Me>(ME_QUERY_KEY);
       if (me && isMemberAccountMe(me)) onMemberSessionEnded();
     }
@@ -74,7 +71,6 @@ export function Providers({ children }: { children: ReactNode }) {
       },
       () => {
         clientRef.current?.clear();
-        clearGroupGrants();
         if (window.location.pathname === LOGIN_PATH) return;
         routerRef.current.replace(ACCOUNT_DISABLED_LOGIN_PATH);
       },
@@ -82,7 +78,6 @@ export function Providers({ children }: { children: ReactNode }) {
         // Đánh dấu trước khi bỏ cache: các nơi khác đang xử lý cùng `401` đọc dấu này (`loginPathAfter401`).
         markMemberSessionEnded();
         clientRef.current?.clear();
-        clearGroupGrants();
         if (window.location.pathname === LOGIN_PATH) return;
         routerRef.current.replace(sessionEndedLoginPath(currentLocation()));
       },

@@ -5,13 +5,11 @@ import {
   JobQueue,
   MembershipList,
   Permission,
-  REAUTH_HEADER,
 } from '@tickee/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness, signUp, signUpPhoneOnly, type Harness } from '../identity/harness.js';
 import { createOrg } from '../organizer/org-fixtures.js';
 import { addEventMember, MANAGER, SCANNER, signUpEventMember } from '../support/event-members.js';
-import { groupReauthToken } from '../support/member-accounts.js';
 
 /*
  * Story 10.2: tab Thành viên của Owner. Danh sách, "Sửa quyền", "Thu hồi", "Khôi phục", và hệ quả với kết nối Google
@@ -40,13 +38,10 @@ const createEvent = async (): Promise<string> =>
 
 const base = (event = eventId) => `/v1/orgs/${orgId}/events/${event}`;
 const errorOf = (body: unknown) => ErrorResponse.parse(body).error;
-/** Grant nhóm của Owner, lấy một lần (còn hạn 5 phút, đủ cho cả file): Story 11.3, sửa quyền ngoài Soát vé cần grant. */
-let grant: string;
 const patch = (memberId: string, permissions: unknown, event = eventId) =>
   h.http
     .patch(`${base(event)}/members/${memberId}`)
     .set('cookie', owner.cookie)
-    .set(REAUTH_HEADER, grant)
     .send({ permissions });
 const act = (memberId: string, action: 'revoke' | 'restore', event = eventId) =>
   h.http.post(`${base(event)}/members/${memberId}/${action}`).set('cookie', owner.cookie);
@@ -102,7 +97,6 @@ beforeAll(async () => {
   h = await createHarness();
   owner = await signUp(h);
   orgId = (await createOrg(h, owner, { name: 'BTC tab Thành viên' })).id;
-  grant = await groupReauthToken(h, owner);
   eventId = await createEvent();
   siblingId = await createEvent();
 });

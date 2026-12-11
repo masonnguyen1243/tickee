@@ -138,13 +138,6 @@ export function permissionSummary(permissions: readonly EventPermission[]): stri
 export const scannerOnly = (permissions: readonly EventPermission[]): boolean =>
   permissions.every((p) => CHECKIN_EVENT_PERMISSIONS.includes(p));
 
-/**
- * Gán hoặc sửa thành tập này cần xác nhận lại theo nhóm (AD-26): tập có quyền ngoài bộ Soát vé. Tập đúng bằng bộ Soát vé
- * thì không hỏi. Web không đoán thay api: chỉ dùng để quyết định gửi kèm grant nhóm đang nhớ.
- */
-export const needsGroupReauth = (permissions: readonly EventPermission[]): boolean =>
-  !samePermissions(permissions, EVENT_PERMISSION_PRESETS.scanner);
-
 // ---------------------------------------------------------------------------------------------------------------
 // Hàng thành viên
 // ---------------------------------------------------------------------------------------------------------------
@@ -396,7 +389,7 @@ export const ASSIGN_ACCOUNT_GONE = 'Tài khoản này không còn trong BTC. Ch�
 export const ASSIGN_FAILED_TITLE = 'Chưa gán được';
 
 /**
- * Lỗi api của lệnh gán (ngoài `REAUTH_REQUIRED` và `409 EVENT_MEMBER_ASSIGNED` nơi gọi xử lý riêng): tài khoản không
+ * Lỗi api của lệnh gán (ngoài `409 EVENT_MEMBER_ASSIGNED` nơi gọi xử lý riêng): tài khoản không
  * còn hay tên sai → tại ô chọn; tập quyền sai → tại nhóm quyền; `409 EVENT_ACCESS_WINDOW_CLOSED` (Story 11.4) → banner cảnh
  * báo "Sự kiện đã quá thời hạn cấp quyền này."; còn lại banner lỗi.
  */

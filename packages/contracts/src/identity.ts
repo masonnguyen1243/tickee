@@ -236,12 +236,6 @@ export type ReauthRequiredDetails = z.infer<typeof ReauthRequiredDetails>;
  */
 export const ReauthRequest = z.object({
   password: z.string().min(1).max(PASSWORD_MAX),
-  /**
-   * Thiếu: lần xác nhận dùng một lần như cũ. `member_accounts`: grant nhóm Tài khoản Thành viên (Story 11.2, AD-26) dùng
-   * được nhiều lần trong `REAUTH_TTL_SECONDS` giây, cùng session, chỉ cho tạo, đặt lại mật khẩu và mở khóa Tài khoản
-   * Thành viên; thao tác nhạy cảm khác không nhận grant này.
-   */
-  scope: z.enum(['member_accounts']).optional(),
 });
 export type ReauthRequest = z.input<typeof ReauthRequest>;
 
@@ -254,10 +248,6 @@ export const ReauthGrant = z.object({
   expiresAt: z.iso.datetime(),
 });
 export type ReauthGrant = z.infer<typeof ReauthGrant>;
-
-/** Phạm vi của grant nhóm (`ReauthRequest.scope`). */
-export const ReauthScope = { MEMBER_ACCOUNTS: 'member_accounts' } as const;
-export type ReauthScope = (typeof ReauthScope)[keyof typeof ReauthScope];
 
 /** Xác nhận lại sai quá 5 lần liên tiếp: khóa xác nhận lại và đổi mật khẩu của tài khoản chừng này giây. */
 export const REAUTH_LOCK_SECONDS = 15 * 60;
@@ -297,19 +287,18 @@ export type ChangePasswordRequest = z.input<typeof ChangePasswordRequest>;
 // ---------------------------------------------------------------------------------------------------------------
 
 /**
- * `POST /v1/orgs/:orgId/member-accounts` (kèm `Idempotency-Key`, grant nhóm `member_accounts`): tên đăng nhập
- * `<tiền tố>.<name>`. `prefix` bắt buộc khi BTC chưa có tiền tố; đã có thì bỏ trống hoặc gửi đúng tiền tố đó.
- * `ownerAttested`: Owner xác nhận đã báo người dùng tài khoản rằng BTC lưu tên của họ (NĐ 13).
+ * `POST /v1/orgs/:orgId/member-accounts` (kèm `Idempotency-Key`, không cần xác nhận lại): tên đăng nhập
+ * `<tiền tố>.<name>`. `prefix` bắt buộc khi BTC chưa có tiền tố; đã có thì bỏ trống hoặc gửi đúng tiền tố đó. Server tự
+ * ghi `consent_basis = 'owner_attested'` (tài khoản do Owner tạo); trường lạ trong body (vd. ô tích NĐ 13 cũ) bị bỏ qua.
  */
 export const CreateMemberAccountRequest = z.object({
   name: UsernameName,
   prefix: UsernamePrefix.optional(),
   displayName: MemberDisplayName,
   password: Password,
-  ownerAttested: z.literal(true),
 });
 export type CreateMemberAccountRequest = z.input<typeof CreateMemberAccountRequest>;
 
-/** `POST /v1/orgs/:orgId/member-accounts/:accountId/reset-password` (grant nhóm `member_accounts`). */
+/** `POST /v1/orgs/:orgId/member-accounts/:accountId/reset-password` (không cần xác nhận lại). */
 export const ResetMemberAccountPasswordRequest = z.object({ password: Password });
 export type ResetMemberAccountPasswordRequest = z.input<typeof ResetMemberAccountPasswordRequest>;

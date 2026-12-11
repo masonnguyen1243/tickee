@@ -35,7 +35,6 @@ import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { handledElsewhere } from '@/lib/api/handled-elsewhere';
 import { messageOf } from '@/lib/api/message-of';
-import { isReauthRequired, withReauth } from '@/lib/auth/reauth';
 import {
   deleteMemberAccount,
   disableMemberAccount,
@@ -49,7 +48,6 @@ import {
   MEMBER_ACCOUNT_LIMIT_MESSAGE,
   MEMBER_ACCOUNT_NOTICE_LINE,
   MEMBER_ACCOUNTS_NEAR_LIMIT,
-  MEMBER_ACCOUNTS_REAUTH_SCOPE,
   memberAccountBadge,
   memberAccountCounter,
   memberAccountsQueryKey,
@@ -290,14 +288,13 @@ export function MemberAccounts() {
   };
 
   const reportError = (error: unknown) => {
-    if (handledElsewhere(error) || isReauthRequired(error)) return;
+    if (handledElsewhere(error)) return;
     if (isMemberAccountGone(error)) return onGone();
     toast.error(messageOf(error));
   };
 
   const enable = useMutation({
-    mutationFn: (account: MemberAccountSummary) =>
-      withReauth((token) => enableMemberAccount(orgId, account.id, token), { scope: MEMBER_ACCOUNTS_REAUTH_SCOPE }),
+    mutationFn: (account: MemberAccountSummary) => enableMemberAccount(orgId, account.id),
     onSuccess: (_data, account) => {
       toast.success(
         `Đã mở khóa ${account.displayName}. Người này đăng nhập lại được bằng mật khẩu hiện tại; quyền còn hạn dùng lại ngay.`,

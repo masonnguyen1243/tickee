@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation } from '@tanstack/react-query';
-import { ErrorCode, type ReauthScope } from '@tickee/contracts';
+import { ErrorCode } from '@tickee/contracts';
 import { useId, useState, useSyncExternalStore, type FormEvent } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -18,14 +18,14 @@ import {
 import { PasswordField } from './password-field';
 
 /** Form của một yêu cầu xác nhận (dựng lại mỗi yêu cầu): một ô mật khẩu. Báo lỗi tại ô; chỉ khi mật khẩu sai mới xóa ô để nhập lại. */
-function ReauthForm({ promptId, scope }: { promptId: number; scope?: ReauthScope }) {
+function ReauthForm({ promptId }: { promptId: number }) {
   const ids = useId();
   const passwordId = `${ids}-password`;
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const confirm = useMutation({
-    mutationFn: (value: string) => requestReauth(value, scope),
+    mutationFn: (value: string) => requestReauth(value),
     onSuccess: ({ reauthToken }) => settleReauthPrompt(promptId, reauthToken),
     onError: (err) => {
       // Chỉ xóa ô khi mật khẩu sai; khóa (REAUTH_LOCKED), lỗi mạng hay lỗi khác giữ nguyên.
@@ -93,7 +93,7 @@ export function ReauthDialog() {
           <DialogDescription>Đây là thao tác quan trọng. Nhập mật khẩu của bạn để xác nhận lại.</DialogDescription>
         </DialogHeader>
         {/* Dựng lại form mỗi yêu cầu để không giữ mật khẩu/lỗi của lần trước. */}
-        {prompt ? <ReauthForm key={prompt.id} promptId={prompt.id} scope={prompt.scope} /> : null}
+        {prompt ? <ReauthForm key={prompt.id} promptId={prompt.id} /> : null}
       </DialogContent>
     </Dialog>
   );

@@ -62,7 +62,6 @@ export { IdentityModule } from './identity.module.js';
 export type { IdentityConfig } from './identity.config.js';
 export {
   assertReauth,
-  assertReauthGroup,
   consumeReauth,
   reauthProof,
   type ReauthProof,

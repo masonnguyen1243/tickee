@@ -478,7 +478,7 @@ Không còn lời mời qua email hay link mời (Story 11.5): mọi người kh
 Thành viên do Owner cấp.
 
 1. Owner mở trang "Thành viên" của BTC (`/btc/{orgId}/thanh-vien`) → "Tạo tài khoản": phần tên, tên hiển thị, mật khẩu
-   (hoặc "Tạo mật khẩu"), tick xác nhận. Lần đầu trong 5 phút hỏi lại mật khẩu Owner. Tên đăng nhập là
+   (hoặc "Tạo mật khẩu"); không tick xác nhận, không hỏi lại mật khẩu Owner (11/12/2026: Mason bỏ cả hai). Tên đăng nhập là
    `<tiền tố của BTC>.<phần tên>`; mật khẩu chỉ hiện một lần, Owner gửi riêng cho từng người.
 2. Gán vào Sự kiện: tab "Thành viên" của Sự kiện (chọn bộ quyền), hoặc tab "Check-in" › "Gán soát vé" (bộ Soát vé).
 3. Người đó đăng nhập ở `/dang-nhap` bằng tên đăng nhập và mật khẩu; chỉ được giao một Sự kiện với quyền Soát vé thì vào

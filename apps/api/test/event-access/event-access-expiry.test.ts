@@ -5,7 +5,6 @@ import {
   EventMemberList,
   MembershipList,
   Permission,
-  REAUTH_HEADER,
   toEventIso,
 } from '@tickee/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -21,7 +20,7 @@ import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import { createDraftEvent, createOrg } from '../organizer/org-fixtures.js';
 import { listen, openSse, sleep, type SseClient } from '../platform/sse-client.js';
 import { addEventMember, MANAGER, SCANNER } from '../support/event-members.js';
-import { createMemberAccount, groupReauthToken, signInMemberAccount } from '../support/member-accounts.js';
+import { createMemberAccount, signInMemberAccount } from '../support/member-accounts.js';
 
 /*
  * Story 11.4 (AD-14, AD-17, AD-26, AD-30): quyền của người không phải Owner hết theo cửa sổ của Sự kiện. `accessEndsAt` =
@@ -62,7 +61,6 @@ let h: Harness;
 let http: Awaited<ReturnType<typeof listen>>;
 let owner: Awaited<ReturnType<typeof signUp>>;
 let orgId: string;
-let grant: string;
 const streams: SseClient[] = [];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -75,7 +73,6 @@ beforeAll(async () => {
   http = await listen(h.app);
   owner = await signUp(h);
   orgId = (await createOrg(h, owner, { name: 'BTC hết quyền' })).id;
-  grant = await groupReauthToken(h, owner);
 });
 afterAll(async () => {
   for (const s of streams) s.close();
@@ -324,7 +321,6 @@ describe('không mở lại quyền đã hết (409 EVENT_ACCESS_WINDOW_CLOSED)'
     h.http
       .post(`${base(eventId)}/members`)
       .set('cookie', owner.cookie)
-      .set(REAUTH_HEADER, grant)
       .send({ username, permissions });
 
   it('gán bộ Soát vé sau mốc kết thúc (route Owner và route CTV) → 409 checkin.scan; gán orders.view trong ân hạn được; sau ân hạn → 409', async () => {
@@ -371,18 +367,15 @@ describe('không mở lại quyền đã hết (409 EVENT_ACCESS_WINDOW_CLOSED)'
     expect(rows.map((r) => r.status)).toEqual(['revoked', 'revoked']);
   });
 
-  it('PATCH thêm quyền đã hết → 409 (không cần grant); bỏ bớt quyền luôn được', async () => {
+  it('PATCH thêm quyền đã hết → 409; bỏ bớt quyền luôn được', async () => {
     const eventId = await endedEvent(1);
     const viewer = await member(eventId, [Permission.ORDERS_VIEW, Permission.EVENT_EDIT]);
-    const patch = (permissions: unknown, token: string | null) => {
-      const req = h.http.patch(`${base(eventId)}/members/${viewer.memberId}`).set('cookie', owner.cookie);
-      if (token) req.set(REAUTH_HEADER, token);
-      return req.send({ permissions });
-    };
-    const added = await patch([Permission.ORDERS_VIEW, Permission.EVENT_EDIT, ...SCANNER], null);
+    const patch = (permissions: unknown) =>
+      h.http.patch(`${base(eventId)}/members/${viewer.memberId}`).set('cookie', owner.cookie).send({ permissions });
+    const added = await patch([Permission.ORDERS_VIEW, Permission.EVENT_EDIT, ...SCANNER]);
     expect(added.status).toBe(409);
     expect(errorOf(added.body)).toMatchObject({ code: 'EVENT_ACCESS_WINDOW_CLOSED', details: { permission: 'checkin.scan' } });
-    await patch([Permission.ORDERS_VIEW], grant).expect(204);
+    await patch([Permission.ORDERS_VIEW]).expect(204);
   });
 });
 

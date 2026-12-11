@@ -2,7 +2,6 @@ import {
   ErrorCode,
   MEMBER_ACCOUNTS_PER_ORG,
   MemberAccountStatus,
-  ReauthScope,
   type CreateMemberAccountRequest,
   type MemberAccountList,
   type MemberAccountSummary,
@@ -15,7 +14,6 @@ import {
 } from '../modules/event-access/index.js';
 import { eventAccessWindowsOf, lockEventForMemberChange, ticketEventsByIds } from '../modules/event/index.js';
 import {
-  assertReauthGroup,
   createMemberAccountRow,
   disableMemberAccount,
   enableMemberAccount,
@@ -27,7 +25,6 @@ import {
   type LockedMemberAccount,
   type MemberAccountPort,
   type MemberAccountRow,
-  type ReauthProof,
 } from '../modules/identity/index.js';
 import { enqueueMemberAccountNotice, isOwnerOf, lockOrganizationRow } from '../modules/organizer/index.js';
 import type { AccessContext } from '../platform/access/index.js';
@@ -39,7 +36,7 @@ import { revokeEventMember } from './event-members.flow.js';
 
 /*
  * Owner quản lý Tài khoản Thành viên của BTC (Story 11.2, AD-13, AD-17, AD-26, AD-30): danh sách, tạo, khóa, mở khóa,
- * đặt lại mật khẩu, gỡ tạm khóa đăng nhập, xóa. Ở flows vì ghép `identity` (dòng `users`, grant nhóm, cổng băm mật khẩu),
+ * đặt lại mật khẩu, gỡ tạm khóa đăng nhập, xóa. Ở flows vì ghép `identity` (dòng `users`, cổng băm mật khẩu),
  * `organizer` (kiểm lại Owner, khóa dòng BTC, email tóm tắt), `event-access` + `event` (Sự kiện đang gán; xóa thu hồi mọi
  * dòng `event_members` qua `revokeEventMember`). Mọi route đòi `members.manage` (chỉ Owner); trong `tx`, trước khi ghi,
  * kiểm lại người gọi còn là Owner (`isOwnerOf … FOR SHARE`, sai → `403 FORBIDDEN_ROLE`).
@@ -47,8 +44,8 @@ import { revokeEventMember } from './event-members.flow.js';
  * Khóa theo thứ tự toàn cục `organizations` → `member_username_prefixes` → `users` → `events` → `event_members`. Lệnh trên một tài
  * khoản khóa dòng `users` bằng `lockMemberAccount(…, 'update')` (id của BTC khác, của `owner_account` hay đã xóa → `404
  * MEMBER_ACCOUNT_NOT_FOUND`). Lệnh đã ở trạng thái đích (khóa tài khoản đã khóa, mở khóa tài khoản đang mở, gỡ khi không
- * tạm khóa) không ghi gì, không audit. Tạo, đặt lại mật khẩu và mở khóa cần grant nhóm `member_accounts` và enqueue email
- * tóm tắt cho Owner bằng chính `tx`.
+ * tạm khóa) không ghi gì, không audit. Không lệnh nào cần xác nhận lại (11/12/2026: Mason bỏ). Tạo, đặt lại mật khẩu và
+ * mở khóa enqueue email tóm tắt cho Owner bằng chính `tx`.
  */
 
 export interface MemberAccountsDeps {
@@ -143,23 +140,21 @@ export interface CreateMemberAccountResult {
 }
 
 /**
- * `POST /v1/orgs/:orgId/member-accounts` (`Idempotency-Key`, grant nhóm). Băm mật khẩu ngoài transaction; trong `tx`:
- * khóa dòng BTC `FOR UPDATE` (các lệnh tạo của BTC chạy tuần tự) → kiểm lại Owner → grant nhóm → `identity.createMemberAccountRow`
+ * `POST /v1/orgs/:orgId/member-accounts` (`Idempotency-Key`, không cần xác nhận lại). Băm mật khẩu ngoài transaction; trong `tx`:
+ * khóa dòng BTC `FOR UPDATE` (các lệnh tạo của BTC chạy tuần tự) → kiểm lại Owner → `identity.createMemberAccountRow`
  * (khóa chống trùng, giới hạn theo Owner, tiền tố, trần 200, tên) → audit `member_account.created` (không tên) → enqueue
  * email tóm tắt. Cùng khóa đã tạo → trả tài khoản đó, không ghi gì, không email. Người gọi đã `MemberAccountNoticeQueues.ready()`.
  */
 export async function createMemberAccount(
   deps: MemberAccountsDeps,
   ctx: AccessContext,
-  input: Omit<CreateMemberAccountRequest, 'ownerAttested'>,
+  input: CreateMemberAccountRequest,
   idempotencyKey: string,
-  reauth: ReauthProof,
 ): Promise<CreateMemberAccountResult> {
   const passwordHash = await deps.accounts.hashPassword(input.password);
   const created = await deps.db.transaction(async (tx) => {
     await lockOrganizationRow(tx, ctx);
     await assertStillOwner(tx, ctx);
-    await assertReauthGroup(tx, { userId: ctx.userId, scope: ReauthScope.MEMBER_ACCOUNTS, ...reauth });
     const row = await createMemberAccountRow(tx, {
       organizationId: ctx.organizationId,
       ownerUserId: ctx.userId,
@@ -182,17 +177,15 @@ export async function createMemberAccount(
   return { created: created.created, account: listed };
 }
 
-/** Một lệnh trên một tài khoản: kiểm lại Owner, (grant nhóm), khóa dòng `users` `FOR UPDATE`, rồi `work`. */
+/** Một lệnh trên một tài khoản: kiểm lại Owner, khóa dòng `users` `FOR UPDATE`, rồi `work`. */
 async function onAccount<T>(
   deps: MemberAccountsDeps,
   ctx: AccessContext,
   accountId: string,
-  reauth: ReauthProof | null,
   work: (tx: Tx, account: LockedMemberAccount) => Promise<T>,
 ): Promise<T> {
   return deps.db.transaction(async (tx) => {
     await assertStillOwner(tx, ctx);
-    if (reauth) await assertReauthGroup(tx, { userId: ctx.userId, scope: ReauthScope.MEMBER_ACCOUNTS, ...reauth });
     const account = await lockMemberAccount(tx, accountId, ctx.organizationId, 'update');
     return work(tx, account);
   });
@@ -203,7 +196,7 @@ async function onAccount<T>(
  * kế tiếp gặp `MemberAccountGuard`: `403 ACCOUNT_DISABLED`), phát `access_changed` (đóng stream SSE), audit. Đã khóa → không gì.
  */
 export async function disableMemberAccountById(deps: MemberAccountsDeps, ctx: AccessContext, accountId: string): Promise<void> {
-  await onAccount(deps, ctx, accountId, null, async (tx, account) => {
+  await onAccount(deps, ctx, accountId, async (tx, account) => {
     if (!(await disableMemberAccount(tx, account))) return;
     await realtime.accessChanged(tx, { userId: account.id, organizationId: ctx.organizationId });
     await record(tx, ctx, 'member_account.disabled', account.id, ['disabled_at']);
@@ -211,16 +204,15 @@ export async function disableMemberAccountById(deps: MemberAccountsDeps, ctx: Ac
 }
 
 /**
- * `POST …/:accountId/enable` ("Mở khóa", grant nhóm): xóa `disabled_at` và mọi session còn sót, audit, email tóm tắt.
- * Đang mở → không gì (grant vẫn phải hợp lệ). Người gọi đã `MemberAccountNoticeQueues.ready()`.
+ * `POST …/:accountId/enable` ("Mở khóa", không cần xác nhận lại): xóa `disabled_at` và mọi session còn sót, audit,
+ * email tóm tắt. Đang mở → không gì. Người gọi đã `MemberAccountNoticeQueues.ready()`.
  */
 export async function enableMemberAccountById(
   deps: MemberAccountsDeps,
   ctx: AccessContext,
   accountId: string,
-  reauth: ReauthProof,
 ): Promise<void> {
-  await onAccount(deps, ctx, accountId, reauth, async (tx, account) => {
+  await onAccount(deps, ctx, accountId, async (tx, account) => {
     if (!(await enableMemberAccount(tx, account))) return;
     await record(tx, ctx, 'member_account.enabled', account.id, ['disabled_at']);
     await enqueueMemberAccountNotice(deps.boss, tx, ctx.organizationId);
@@ -228,7 +220,7 @@ export async function enableMemberAccountById(
 }
 
 /**
- * `POST …/:accountId/reset-password` (grant nhóm): băm ngoài transaction, rồi ghi mật khẩu mới, xóa mọi session, phát
+ * `POST …/:accountId/reset-password` (không cần xác nhận lại): băm ngoài transaction, rồi ghi mật khẩu mới, xóa mọi session, phát
  * `access_changed`, audit, email tóm tắt. Người gọi đã `MemberAccountNoticeQueues.ready()`.
  */
 export async function resetMemberAccountPasswordById(
@@ -236,10 +228,9 @@ export async function resetMemberAccountPasswordById(
   ctx: AccessContext,
   accountId: string,
   password: string,
-  reauth: ReauthProof,
 ): Promise<void> {
   const passwordHash = await deps.accounts.hashPassword(password);
-  await onAccount(deps, ctx, accountId, reauth, async (tx, account) => {
+  await onAccount(deps, ctx, accountId, async (tx, account) => {
     await resetMemberAccountPassword(tx, account, passwordHash);
     await realtime.accessChanged(tx, { userId: account.id, organizationId: ctx.organizationId });
     await record(tx, ctx, 'member_account.password_reset', account.id, ['password']);
@@ -256,7 +247,7 @@ export async function unlockMemberAccountSignInById(
   ctx: AccessContext,
   accountId: string,
 ): Promise<void> {
-  await onAccount(deps, ctx, accountId, null, async (tx, account) => {
+  await onAccount(deps, ctx, accountId, async (tx, account) => {
     if (!(await deps.accounts.unlockSignIn(tx, account))) return;
     await record(tx, ctx, 'member_account.sign_in_unlocked', account.id);
   });
@@ -269,7 +260,7 @@ export async function unlockMemberAccountSignInById(
  * audit. Dòng `users` giữ lại cho tên trong lịch sử check-in. Người gọi đã `SheetRevocationQueues.ready()`.
  */
 export async function deleteMemberAccountById(deps: MemberAccountsDeps, ctx: AccessContext, accountId: string): Promise<void> {
-  await onAccount(deps, ctx, accountId, null, async (tx, account) => {
+  await onAccount(deps, ctx, accountId, async (tx, account) => {
     const rows = await eventMembersOfOrganization(tx, ctx);
     // Chỉ Sự kiện có dòng `active` (dòng đã thu hồi không cần khóa Sự kiện hay ghi gì).
     const eventIds = [

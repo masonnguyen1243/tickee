@@ -1,12 +1,12 @@
 import type { Page, Route } from '@playwright/test';
 
 import { expect, test } from './fixtures';
-import { apiError, me, memberMe, mockIdentityApi, PASSWORD, WEB_ORIGIN, type Reply } from './identity-mock';
+import { apiError, me, memberMe, mockIdentityApi, WEB_ORIGIN, type Reply } from './identity-mock';
 import { eventMembership, memberships, mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
 
 /*
  * Trang Thành viên cấp BTC (`member-accounts`, Story 11.2) với API giả: danh sách Tài khoản Thành viên, tạo
- * (`member-account-form`: xác nhận lại và kết quả là bước trong cùng `Dialog`, grant nhóm không hỏi lại trong 5 phút,
+ * (`member-account-form`: form rồi kết quả trong cùng `Dialog`, không ô tích, không xác nhận lại (11/12/2026),
  * `Idempotency-Key` giữ nguyên khi thử lại), Khóa / Mở khóa / Đặt lại mật khẩu / Gỡ tạm khóa / Xóa; Thành viên Sự kiện
  * thấy "Chỉ Owner"; Tài khoản Thành viên bị đặt lại mật khẩu về đăng nhập với câu phiên kết thúc.
  */
@@ -47,10 +47,8 @@ type Server = {
   accounts: Account[];
   /** Tổng số tài khoản chưa xóa (mặc định = số dòng). */
   count?: number;
-  /** Thay kết quả của `POST …/member-accounts` (sau khi đã qua xác nhận lại). */
+  /** Thay kết quả của `POST …/member-accounts`. */
   create?: (body: Record<string, unknown>, key: string | null) => Reply | 'abort' | undefined;
-  /** Đòi xác nhận lại cho thao tác nhóm (mặc định có). */
-  reauth?: boolean;
 };
 
 const cors = {
@@ -78,25 +76,14 @@ async function fakeClipboard(page: Page, blocked = false) {
 const copied = (page: Page) => page.evaluate(() => (window as unknown as { __copied: string[] }).__copied);
 
 async function openMembers(page: Page, server: Server, { path = MEMBERS_PATH }: { path?: string } = {}) {
-  const grants = new Set<string>();
-  let issued = 0;
   const calls: Call[] = [];
   const identityCalls = await mockIdentityApi(page, {
     'GET /identity/me': () => me(CONSENTED),
-    'POST /identity/reauth': (request) => {
-      const body = request.postDataJSON() as { password: string; scope?: string };
-      if (body.password !== PASSWORD) return apiError(401, 'INVALID_CREDENTIALS');
-      issued += 1;
-      const reauthToken = `grant-${issued}`;
-      if (body.scope === 'member_accounts') grants.add(reauthToken);
-      return { status: 200, body: { reauthToken, expiresAt: new Date(Date.now() + 300_000).toISOString() } };
-    },
   });
   await mockOrganizerApi(page, {
     [`GET /orgs/${ORG_ID}`]: () => organization(),
     'GET /me/memberships': () => memberships([{ organizationId: ORG_ID, name: ORG_NAME, role: 'owner' }]),
   });
-  const reauthOk = (token: string | null) => server.reauth === false || (token !== null && grants.has(token));
   const reply = (route: Route, r: Reply) =>
     route.fulfill({
       status: r.status,
@@ -119,7 +106,6 @@ async function openMembers(page: Page, server: Server, { path = MEMBERS_PATH }: 
         idempotencyKey: headers['idempotency-key'] ?? null,
       };
       calls.push(call);
-      const required = () => reply(route, apiError(403, 'REAUTH_REQUIRED', { method: 'password' }));
       if (call.method === 'GET' && path === API) {
         return reply(route, {
           status: 200,
@@ -129,7 +115,6 @@ async function openMembers(page: Page, server: Server, { path = MEMBERS_PATH }: 
       if (call.method === 'POST' && path === API) {
         const key = call.idempotencyKey;
         if (key && created.has(key)) return reply(route, { status: 200, body: created.get(key) });
-        if (!reauthOk(call.reauth)) return required();
         const body = call.body as Record<string, unknown>;
         const custom = server.create?.(body, key);
         const prefix = server.prefix ?? (body.prefix as string);
@@ -162,10 +147,7 @@ async function openMembers(page: Page, server: Server, { path = MEMBERS_PATH }: 
       } else if (action === 'disable') {
         update({ status: 'disabled' });
       } else if (action === 'enable') {
-        if (!reauthOk(call.reauth)) return required();
         update({ status: 'active' });
-      } else if (action === 'reset-password') {
-        if (!reauthOk(call.reauth)) return required();
       } else if (action === 'unlock-sign-in') {
         update({ status: 'active' });
       }
@@ -186,23 +168,13 @@ const openMenu = async (page: Page, username: string) => {
   await card(page, username).getByRole('button', { name: `Thao tác cho ${username}` }).click();
 };
 
-/** Điền form tạo (phần tên, tên hiển thị, mật khẩu, tick xác nhận) rồi bấm "Tạo". */
+/** Điền form tạo (phần tên, tên hiển thị, mật khẩu) rồi bấm "Tạo". */
 async function fillCreateForm(page: Page, { name = 'lan', displayName = 'Nguyễn Lan', password = NEW_PASSWORD } = {}) {
   const form = dialog(page);
   await form.getByLabel('Phần tên').fill(name);
   await form.getByLabel('Tên hiển thị').fill(displayName);
   await form.getByLabel('Mật khẩu', { exact: true }).fill(password);
-  await form.getByRole('checkbox', { name: 'Tôi đã báo người dùng tài khoản rằng BTC lưu tên của họ.' }).check();
   await form.getByRole('button', { name: 'Tạo', exact: true }).click();
-}
-
-async function confirmReauthInDialog(page: Page, password = PASSWORD, { first = true } = {}) {
-  const step = dialog(page);
-  const heading = step.getByRole('heading', { name: 'Nhập mật khẩu để tiếp tục' });
-  if (first) await expect(heading).toBeFocused();
-  else await expect(heading).toBeVisible();
-  await step.getByLabel('Mật khẩu của bạn').fill(password);
-  await step.getByRole('button', { name: 'Xác nhận' }).click();
 }
 
 test('chưa có tài khoản: empty-state "Chưa có tài khoản nào." + "Tạo tài khoản", bộ đếm, dòng email; 320px không cuộn ngang', async ({
@@ -217,7 +189,7 @@ test('chưa có tài khoản: empty-state "Chưa có tài khoản nào." + "Tạ
   await expect(page.locator('[data-slot="member-accounts-counter"]')).toHaveText('Đã dùng 0 trên 200 tài khoản');
   await expect(page.locator('[data-slot="member-accounts-prefix"]')).toHaveCount(0);
   await expect(page.locator('[data-slot="member-accounts-notice"]')).toHaveText(
-    'Tickee gửi email báo cho bạn mỗi khi có tài khoản được tạo, đặt lại mật khẩu hoặc mở khóa.',
+    'Tickee gửi email báo cho bạn mỗi khi có tài khoản được tạo, đặt lại mật khẩu, mở khóa, hoặc được gán hay sửa quyền ngoài Soát vé.',
   );
   expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
   expect(calls.some((c) => c.path === `/orgs/${ORG_ID}/event-members`)).toBe(false);
@@ -297,7 +269,7 @@ test('đủ 200 tài khoản: "Tạo tài khoản" tắt kèm "BTC đã có 200 
   );
 });
 
-test('tạo lần đầu: tiền tố gợi ý, chuẩn hóa khi rời ô, xem trước, checkbox bắt buộc, xác nhận lại trong cùng Dialog, kết quả lấy mật khẩu từ form; lần sau không hỏi lại và tiền tố cố định', async ({
+test('tạo lần đầu: tiền tố gợi ý, chuẩn hóa khi rời ô, xem trước, không ô tích, không hỏi mật khẩu, kết quả lấy mật khẩu từ form; lần sau tiền tố cố định', async ({
   page,
 }) => {
   await fakeClipboard(page);
@@ -328,35 +300,21 @@ test('tạo lần đầu: tiền tố gợi ý, chuẩn hóa khi rời ô, xem t
   expect(generated).not.toMatch(/[l1IO0]/);
   await expect(form.locator('[data-slot="password-generated"]')).toHaveText('Đã tạo mật khẩu mới.');
 
-  // Chưa tick → lỗi gắn checkbox, không gửi.
+  // Không còn ô tích NĐ 13 (11/12/2026); "Tạo" đi thẳng tới bước kết quả, không bước "Nhập mật khẩu để tiếp tục".
+  await expect(form.getByRole('checkbox')).toHaveCount(0);
   await form.getByRole('button', { name: 'Tạo', exact: true }).click();
-  await expect(form.getByText('Cần xác nhận trước khi tạo tài khoản.')).toBeVisible();
-  expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
-
-  await form.getByRole('checkbox').check();
-  await form.getByRole('button', { name: 'Tạo', exact: true }).click();
-  // REAUTH_REQUIRED → bước trong cùng Dialog (không Dialog thứ hai).
-  await expect(page.getByRole('dialog')).toHaveCount(1);
-  await confirmReauthInDialog(page, 'sai-mat-khau');
-  await expect(form.getByText('Mật khẩu chưa đúng.')).toBeVisible();
-  await confirmReauthInDialog(page, PASSWORD, { first: false });
 
   const title = form.getByRole('heading', { name: 'Đã tạo clbabc.lan' });
   await expect(title).toBeFocused();
   await expect(form.locator('[data-slot="result-username"]')).toHaveText('clbabc.lan');
   await expect(form.locator('[data-slot="result-password"]')).toHaveText(generated);
   await expect(form).toContainText('Mật khẩu chỉ hiện một lần. Gửi riêng cho từng người, không gửi vào nhóm chung.');
+  await expect(page.getByRole('heading', { name: 'Nhập mật khẩu để tiếp tục' })).toHaveCount(0);
   const posts = calls.filter((c) => c.method === 'POST' && c.path === API);
-  expect(posts).toHaveLength(2);
+  expect(posts).toHaveLength(1);
   expect(posts[0]!.reauth).toBeNull();
-  expect(posts[1]!.reauth).toBe('grant-1');
   expect(posts[0]!.idempotencyKey).toBeTruthy();
-  expect(posts[1]!.idempotencyKey).toBe(posts[0]!.idempotencyKey);
-  expect(posts[1]!.body).toEqual({ name: 'lan', displayName: 'Nguyễn Lan', password: generated, ownerAttested: true, prefix: 'clbabc' });
-  expect(identityCalls.filter((c) => c.path === '/identity/reauth').map((c) => (c.body as { scope?: string }).scope)).toEqual([
-    'member_accounts',
-    'member_accounts',
-  ]);
+  expect(posts[0]!.body).toEqual({ name: 'lan', displayName: 'Nguyễn Lan', password: generated, prefix: 'clbabc' });
 
   await form.getByRole('button', { name: 'Sao chép mật khẩu' }).click();
   await expect(form.getByRole('button', { name: 'Đã sao chép' })).toBeVisible();
@@ -369,22 +327,22 @@ test('tạo lần đầu: tiền tố gợi ý, chuẩn hóa khi rời ô, xem t
     'Tiền tố tên đăng nhập: clbabc (không đổi được)',
   );
 
-  // Lần thứ hai trong 5 phút: tiền tố là phần cố định, không hỏi mật khẩu lại.
+  // Lần thứ hai: tiền tố là phần cố định.
   await page.getByRole('button', { name: 'Tạo tài khoản' }).click();
   await expect(dialog(page).getByLabel('Tiền tố tên đăng nhập')).toHaveCount(0);
   await expect(dialog(page).locator('[data-slot="fixed-prefix"]')).toHaveText('clbabc.');
   await fillCreateForm(page, { name: 'binh', displayName: 'Trần Bình' });
   await expect(dialog(page).getByRole('heading', { name: 'Đã tạo clbabc.binh' })).toBeVisible();
   const second = calls.filter((c) => c.method === 'POST' && c.path === API).at(-1)!;
-  expect(second.reauth).toBe('grant-1');
-  expect(second.body).toEqual({ name: 'binh', displayName: 'Trần Bình', password: NEW_PASSWORD, ownerAttested: true });
+  expect(second.reauth).toBeNull();
+  expect(second.body).toEqual({ name: 'binh', displayName: 'Trần Bình', password: NEW_PASSWORD });
   expect(second.idempotencyKey).not.toBe(posts[0]!.idempotencyKey);
-  expect(identityCalls.filter((c) => c.path === '/identity/reauth')).toHaveLength(2);
+  expect(identityCalls.filter((c) => c.path === '/identity/reauth')).toHaveLength(0);
 });
 
 test('mỗi mã lỗi của lệnh tạo có trạng thái riêng, form giữ dữ liệu', async ({ page }) => {
   let next: Reply | undefined;
-  await openMembers(page, { prefix: null, accounts: [], reauth: false, create: () => next });
+  await openMembers(page, { prefix: null, accounts: [], create: () => next });
   await page.getByRole('button', { name: 'Tạo tài khoản' }).click();
   const form = dialog(page);
   await form.getByLabel('Tiền tố tên đăng nhập').fill('clbabc');
@@ -423,7 +381,6 @@ test('lỗi mạng sau khi server đã tạo: "Thử lại" gửi cùng Idempote
   const { calls } = await openMembers(page, {
     prefix: 'clbabc',
     accounts: [account(1)],
-    reauth: false,
     create: () => (abort ? ((abort = false), 'abort') : undefined),
   });
   await page.getByRole('button', { name: 'Tạo tài khoản' }).click();
@@ -444,7 +401,7 @@ test('đóng bước kết quả khi chưa sao chép: lần đầu cảnh báo t
   page,
 }) => {
   await fakeClipboard(page, true);
-  await openMembers(page, { prefix: 'clbabc', accounts: [], reauth: false });
+  await openMembers(page, { prefix: 'clbabc', accounts: [] });
   await page.getByRole('button', { name: 'Tạo tài khoản' }).click();
   await fillCreateForm(page);
   const form = dialog(page);
@@ -465,7 +422,7 @@ test('đóng bước kết quả khi chưa sao chép: lần đầu cảnh báo t
   await expect(dialog(page)).toHaveCount(0);
 });
 
-test('Khóa qua AlertDialog (focus ở nút an toàn) rồi Mở khóa qua xác nhận lại toàn cục với grant nhóm', async ({ page }) => {
+test('Khóa qua AlertDialog (focus ở nút an toàn) rồi Mở khóa ngay, không hỏi mật khẩu', async ({ page }) => {
   const { calls, identityCalls } = await openMembers(page, {
     prefix: 'clbabc',
     accounts: [account(1, { username: 'clbabc.lan', displayName: 'Nguyễn Lan', events: [{ id: EVENT_A, name: 'Giải A' }] })],
@@ -486,18 +443,16 @@ test('Khóa qua AlertDialog (focus ở nút an toàn) rồi Mở khóa qua xác 
 
   await openMenu(page, 'clbabc.lan');
   await page.getByRole('menuitem', { name: 'Mở khóa' }).click();
-  const reauth = page.getByRole('dialog', { name: 'Xác nhận để tiếp tục' });
-  await reauth.getByLabel('Mật khẩu', { exact: true }).fill(PASSWORD);
-  await reauth.getByRole('button', { name: 'Xác nhận' }).click();
   await expect(
     page.getByText('Đã mở khóa Nguyễn Lan. Người này đăng nhập lại được bằng mật khẩu hiện tại; quyền còn hạn dùng lại ngay.'),
   ).toBeVisible();
   await expect(card(page, 'clbabc.lan').locator('[data-slot="status-badge"]')).toHaveCount(0);
-  expect((identityCalls.find((c) => c.path === '/identity/reauth')!.body as { scope?: string }).scope).toBe('member_accounts');
-  expect(calls.filter((c) => c.path.endsWith('/enable')).map((c) => c.reauth)).toEqual([null, 'grant-1']);
+  await expect(page.getByRole('dialog', { name: 'Xác nhận để tiếp tục' })).toHaveCount(0);
+  expect(identityCalls.filter((c) => c.path === '/identity/reauth')).toHaveLength(0);
+  expect(calls.filter((c) => c.path.endsWith('/enable')).map((c) => c.reauth)).toEqual([null]);
 });
 
-test('Đặt lại mật khẩu: Dialog, xác nhận lại trong cùng Dialog, kết quả kèm "Người này đã bị đăng xuất ở mọi thiết bị."', async ({
+test('Đặt lại mật khẩu: Dialog, không hỏi mật khẩu của Owner, kết quả kèm "Người này đã bị đăng xuất ở mọi thiết bị."', async ({
   page,
 }) => {
   const { calls } = await openMembers(page, {
@@ -512,13 +467,11 @@ test('Đặt lại mật khẩu: Dialog, xác nhận lại trong cùng Dialog, k
   await expect(form.getByText(/^Mật khẩu chưa đạt/)).toBeVisible();
   await form.getByLabel('Mật khẩu mới').fill(NEW_PASSWORD);
   await form.getByRole('button', { name: 'Đặt lại mật khẩu' }).click();
-  await confirmReauthInDialog(page);
   await expect(form.getByRole('heading', { name: 'Đã đặt lại mật khẩu cho clbabc.lan' })).toBeFocused();
   await expect(form.locator('[data-slot="result-password"]')).toHaveText(NEW_PASSWORD);
   await expect(form).toContainText('Người này đã bị đăng xuất ở mọi thiết bị.');
   expect(calls.filter((c) => c.path.endsWith('/reset-password')).map((c) => [c.reauth, c.body])).toEqual([
     [null, { password: NEW_PASSWORD }],
-    ['grant-1', { password: NEW_PASSWORD }],
   ]);
 });
 
@@ -581,7 +534,6 @@ test('tài khoản đã bị xóa ở nơi khác: thao tác dòng nhận 404 →
   const server: Server = {
     prefix: 'clbabc',
     accounts: [account(1, { username: 'clbabc.lan', displayName: 'Nguyễn Lan' }), account(2, { username: 'clbabc.binh' })],
-    reauth: false,
   };
   await openMembers(page, server);
   await expect(cards(page)).toHaveCount(2);

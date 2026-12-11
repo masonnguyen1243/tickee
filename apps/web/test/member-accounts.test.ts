@@ -5,11 +5,10 @@ import {
   USERNAME_NAME_PATTERN,
   type MemberAccountSummary,
 } from '@tickee/contracts';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { ApiError, serviceUnavailableError } from '@/lib/api/errors';
 import { AMBIGUOUS_CHARACTERS, GENERATED_PASSWORD_LENGTH, generatePassword } from '@/lib/auth/generate-password';
-import { clearGroupGrants, forgetGroupGrant, groupReauthToken, rememberGroupGrant, withReauth } from '@/lib/auth/reauth';
 import { LOGIN_PATH, SESSION_ENDED_LOGIN_PATH, sessionEndedLoginPath } from '@/lib/auth/return-to';
 import { loginPathAfter401, markMemberSessionEnded, memberSessionEnded } from '@/lib/auth/session-ended';
 import {
@@ -150,31 +149,6 @@ describe('lỗi của lệnh tạo', () => {
       kind: 'network',
       message: 'Chưa tạo được tài khoản. Kiểm tra kết nối rồi thử lại.',
     });
-  });
-});
-
-describe('grant nhóm trong bộ nhớ trang', () => {
-  afterEach(() => forgetGroupGrant('member_accounts'));
-
-  it('nhớ tới `expiresAt` (trừ hao vài giây) rồi bỏ', () => {
-    const now = Date.parse('2026-12-10T10:00:00.000Z');
-    rememberGroupGrant('member_accounts', { reauthToken: 'tok', expiresAt: '2026-12-10T10:05:00.000Z' });
-    expect(groupReauthToken('member_accounts', now)).toBe('tok');
-    expect(groupReauthToken('member_accounts', now + 296_000)).toBeUndefined();
-    expect(groupReauthToken('member_accounts', now)).toBeUndefined();
-  });
-
-  it('`clearGroupGrants` (phiên kết thúc) bỏ mọi grant nhóm', () => {
-    rememberGroupGrant('member_accounts', { reauthToken: 'tok', expiresAt: new Date(Date.now() + 300_000).toISOString() });
-    clearGroupGrants();
-    expect(groupReauthToken('member_accounts')).toBeUndefined();
-  });
-
-  it('`withReauth` với `scope` gọi luôn bằng grant còn hạn, không mở dialog', async () => {
-    rememberGroupGrant('member_accounts', { reauthToken: 'tok', expiresAt: new Date(Date.now() + 300_000).toISOString() });
-    const call = vi.fn(async (token?: string) => token);
-    await expect(withReauth(call, { scope: 'member_accounts' })).resolves.toBe('tok');
-    expect(call).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -61,7 +61,7 @@ test('Owner tạo Tài khoản Thành viên, gán Soát vé ở tab Check-in →
   const orgId = memberships.organizations[0]!.organizationId;
   const event = await openFreeEvent(page, orgId, suffix);
 
-  // Trang Thành viên: tạo tài khoản (lần đầu của BTC thì có ô tiền tố, giữ gợi ý), xác nhận lại bằng mật khẩu Owner.
+  // Trang Thành viên: tạo tài khoản (lần đầu của BTC thì có ô tiền tố, giữ gợi ý); không ô tích, không hỏi mật khẩu Owner.
   await page.goto(`/btc/${orgId}/thanh-vien`);
   await page.getByRole('button', { name: 'Tạo tài khoản' }).first().click();
   const form = page.getByRole('dialog');
@@ -70,16 +70,12 @@ test('Owner tạo Tài khoản Thành viên, gán Soát vé ở tab Check-in →
   await form.getByLabel('Phần tên').fill(name);
   await form.getByLabel('Tên hiển thị').fill(`CTV ${suffix}`);
   await form.getByLabel('Mật khẩu', { exact: true }).fill(MEMBER_PASSWORD);
-  await form.getByRole('checkbox', { name: 'Tôi đã báo người dùng tài khoản rằng BTC lưu tên của họ.' }).check();
+  await expect(form.getByRole('checkbox')).toHaveCount(0);
   await form.getByRole('button', { name: 'Tạo', exact: true }).click();
-  const reauthHeading = form.getByRole('heading', { name: 'Nhập mật khẩu để tiếp tục' });
   const created = form.locator('[data-slot="result-username"]');
-  await expect(reauthHeading.or(created)).toBeVisible();
-  if (await reauthHeading.isVisible()) {
-    await form.getByLabel('Mật khẩu của bạn').fill(ORGANIZER_PASSWORD);
-    await form.getByRole('button', { name: 'Xác nhận' }).click();
-  }
   await expect(created).toHaveText(new RegExp(`\\.${name}$`));
+  await expect(form.getByRole('heading', { name: 'Nhập mật khẩu để tiếp tục' })).toHaveCount(0);
+  await expect(form.locator('[data-slot="result-password"]')).toHaveText(MEMBER_PASSWORD);
   const username = (await created.textContent())!.trim();
   await form.getByRole('button', { name: 'Xong' }).click();
 

@@ -322,14 +322,20 @@ export type AuditAction =
    * - `password_reset`: "Đặt lại mật khẩu" (`changedFields: ['password']`);
    * - `sign_in_unlocked`: "Gỡ tạm khóa" đăng nhập (`changedFields: []`);
    * - `deleted`: "Xóa" (`changedFields: ['deleted_at']`), cùng transaction với `event_member.revoked` của từng Sự kiện.
-   * Ba hành động `created`, `password_reset`, `enabled` vào email tóm tắt cho Owner (`organizer`, AD-12).
+   * - `event_assigned` / `event_permissions_changed`: Owner gán tài khoản vào Sự kiện (kể cả khôi phục dòng đã thu hồi với
+   *   tập mới) hoặc "Sửa quyền", khi tập quyền sau lệnh có quyền ngoài bộ Soát vé (`changedFields: ['permissions']`; ghi
+   *   thêm, cạnh `event_member.*`, chỉ để vào email tóm tắt; 11/12/2026). Lệnh chỉ trong bộ Soát vé không ghi.
+   * Các hành động `created`, `password_reset`, `enabled`, `event_assigned`, `event_permissions_changed` vào email tóm tắt
+   * cho Owner (`organizer`, AD-12).
    */
   | 'member_account.created'
   | 'member_account.disabled'
   | 'member_account.enabled'
   | 'member_account.deleted'
   | 'member_account.password_reset'
-  | 'member_account.sign_in_unlocked';
+  | 'member_account.sign_in_unlocked'
+  | 'member_account.event_assigned'
+  | 'member_account.event_permissions_changed';
 
 export interface AuditEvent {
   /** `null` = hệ thống. */

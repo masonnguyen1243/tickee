@@ -1,10 +1,9 @@
-import { Body, Controller, Delete, Get, Header, Headers, HttpCode, Inject, Param, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Headers, HttpCode, Inject, Param, Post, Res } from '@nestjs/common';
 import {
   CreateMemberAccountRequest,
   ErrorCode,
   IDEMPOTENCY_KEY_HEADER,
   Permission,
-  REAUTH_HEADER,
   ResetMemberAccountPasswordRequest,
   type MemberAccountList,
   type MemberAccountSummary,
@@ -12,7 +11,7 @@ import {
 } from '@tickee/contracts';
 import type { Response } from 'express';
 import type { PgBoss } from 'pg-boss';
-import { MemberAccountPort, reauthProof, type SessionRequest } from '../modules/identity/index.js';
+import { MemberAccountPort } from '../modules/identity/index.js';
 import { SheetRevocationQueues } from '../modules/integration/index.js';
 import { MemberAccountNoticeQueues } from '../modules/organizer/index.js';
 import { Access, RequirePermission, type AccessContext } from '../platform/access/index.js';
@@ -33,8 +32,7 @@ import {
 /**
  * Trang Thành viên cấp BTC (Story 11.2, AD-26): Owner quản lý Tài khoản Thành viên dưới `/v1/orgs/:orgId/member-accounts`.
  * Mọi route đòi `members.manage` (chỉ Owner: Thành viên Sự kiện nhận `403 FORBIDDEN_ROLE`; Tài khoản Thành viên bị
- * `MemberAccountGuard` chặn `403`). Tạo, đặt lại mật khẩu, mở khóa cần grant nhóm `member_accounts` ở header
- * `REAUTH_HEADER` (kiểm sau quyền, thiếu → `403 REAUTH_REQUIRED`); khóa, xóa, gỡ tạm khóa không cần. Response của handler
+ * `MemberAccountGuard` chặn `403`). Không route nào cần xác nhận lại (11/12/2026: Mason bỏ). Response của handler
  * mang `cache-control: no-store`. Lệnh có thể enqueue (email tóm tắt, mất quyền Google Sheets) chờ queue sẵn sàng trước
  * transaction. Mật khẩu không bao giờ có trong response.
  */
@@ -70,21 +68,13 @@ export class MemberAccountsController {
     @Access() ctx: AccessContext,
     @Body() body: unknown,
     @Headers(IDEMPOTENCY_KEY_HEADER) rawKey: unknown,
-    @Headers(REAUTH_HEADER) reauthToken: string | undefined,
-    @Req() req: SessionRequest,
     @Res({ passthrough: true }) res: Response,
   ): Promise<MemberAccountSummary> {
     const key = idempotencyKeyOf(rawKey).toLowerCase();
     const input = parseRequest(CreateMemberAccountRequest, body);
     await this.noticeQueues.ready();
     try {
-      const { account, created } = await createMemberAccount(
-        this.deps,
-        ctx,
-        input,
-        key,
-        reauthProof(req, reauthToken),
-      );
+      const { account, created } = await createMemberAccount(this.deps, ctx, input, key);
       res.status(created ? 201 : 200);
       return account;
     } catch (err) {
@@ -104,7 +94,7 @@ export class MemberAccountsController {
     await disableMemberAccountById(this.deps, ctx, accountId);
   }
 
-  /** "Mở khóa" (grant nhóm). Đang mở → `204`, không ghi gì. */
+  /** "Mở khóa". Đang mở → `204`, không ghi gì. */
   @Post(':accountId/enable')
   @HttpCode(204)
   @RequirePermission(Permission.MEMBERS_MANAGE)
@@ -112,14 +102,12 @@ export class MemberAccountsController {
   async enable(
     @Access() ctx: AccessContext,
     @Param('accountId') accountId: string,
-    @Headers(REAUTH_HEADER) reauthToken: string | undefined,
-    @Req() req: SessionRequest,
   ): Promise<void> {
     await this.noticeQueues.ready();
-    await enableMemberAccountById(this.deps, ctx, accountId, reauthProof(req, reauthToken));
+    await enableMemberAccountById(this.deps, ctx, accountId);
   }
 
-  /** "Đặt lại mật khẩu" (grant nhóm): người đó bị đăng xuất ở mọi thiết bị. */
+  /** "Đặt lại mật khẩu": người đó bị đăng xuất ở mọi thiết bị. */
   @Post(':accountId/reset-password')
   @HttpCode(204)
   @RequirePermission(Permission.MEMBERS_MANAGE)
@@ -128,12 +116,10 @@ export class MemberAccountsController {
     @Access() ctx: AccessContext,
     @Param('accountId') accountId: string,
     @Body() body: unknown,
-    @Headers(REAUTH_HEADER) reauthToken: string | undefined,
-    @Req() req: SessionRequest,
   ): Promise<void> {
     const { password } = parseRequest(ResetMemberAccountPasswordRequest, body);
     await this.noticeQueues.ready();
-    await resetMemberAccountPasswordById(this.deps, ctx, accountId, password, reauthProof(req, reauthToken));
+    await resetMemberAccountPasswordById(this.deps, ctx, accountId, password);
   }
 
   /** "Gỡ tạm khóa" đăng nhập. Không tạm khóa → `204`, không ghi gì. */

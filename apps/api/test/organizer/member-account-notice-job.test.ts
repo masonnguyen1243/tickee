@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import type { INestApplicationContext } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { IDEMPOTENCY_KEY_HEADER, JobQueue, REAUTH_HEADER, ReauthGrant } from '@tickee/contracts';
+import { IDEMPOTENCY_KEY_HEADER, JobQueue } from '@tickee/contracts';
 import type { PgBoss } from 'pg-boss';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { EMAIL_TRANSPORT } from '../../src/platform/email/index.js';
@@ -41,18 +41,12 @@ describe('worker', () => {
   it('tạo qua api → job gốc, đúng một job con mỗi Owner, đúng một email, mọi job completed', async () => {
     const owner = await signUp(h);
     const org = await createOrg(h, owner, { name: `BTC email ${randomUUID().slice(0, 8)}` });
-    const grant = await h.http
-      .post('/v1/identity/reauth')
-      .set('cookie', owner.cookie)
-      .send({ password: TEST_PASSWORD, scope: 'member_accounts' });
-    expect(grant.status, grant.text).toBe(200);
     const prefix = `p${randomUUID().replaceAll('-', '').slice(0, 10)}`;
     const res = await h.http
       .post(`/v1/orgs/${org.id}/member-accounts`)
       .set('cookie', owner.cookie)
       .set(IDEMPOTENCY_KEY_HEADER, randomUUID())
-      .set(REAUTH_HEADER, ReauthGrant.parse(grant.body).reauthToken)
-      .send({ name: 'an', prefix, displayName: 'An', password: TEST_PASSWORD, ownerAttested: true });
+      .send({ name: 'an', prefix, displayName: 'An', password: TEST_PASSWORD });
     expect(res.status, res.text).toBe(201);
 
     // Job gốc hẹn sau 5 phút: kéo về hiện tại để worker nhận ngay.

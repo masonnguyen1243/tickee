@@ -460,11 +460,7 @@ describe('cách ly BTC', () => {
       'POST /v1/orgs/:orgId/payout-account/credential/replacement': 'VALIDATION_FAILED',
       // Story 10.5-a: mời chuyển quyền Owner (body `{}` → 400 trước khi xét lần xác nhận).
       'POST /v1/orgs/:orgId/ownership-transfer': 'VALIDATION_FAILED',
-      // Story 11.2: nhóm Tài khoản Thành viên (grant nhóm; grant dùng một lần không qua). Tạo thiếu Idempotency-Key và
-      // đặt lại mật khẩu body `{}` → 400 trước khi xét grant; mở khóa id ngẫu nhiên → REAUTH_REQUIRED (trước khi tra tài khoản).
-      'POST /v1/orgs/:orgId/member-accounts': 'VALIDATION_FAILED',
-      'POST /v1/orgs/:orgId/member-accounts/:accountId/enable': 'REAUTH_REQUIRED',
-      'POST /v1/orgs/:orgId/member-accounts/:accountId/reset-password': 'VALIDATION_FAILED',
+      // Tài khoản Thành viên không còn cần xác nhận lại (11/12/2026), nên không có ở đây.
     };
     const guarded = routes.filter((r) => r.permission && `${r.method} ${r.path}` in reauthRoutes);
     expect(guarded).toHaveLength(Object.keys(reauthRoutes).length);
@@ -901,11 +897,11 @@ describe('cách ly Tài khoản Thành viên (Story 11.2)', () => {
   /** Route `/v1/orgs/:orgId/member-accounts/:accountId…` (tự dò: route mới của story sau tự rơi vào đây). */
   const accountRoutes = () => orgRoutes().filter((r) => r.path.startsWith('/v1/orgs/:orgId/member-accounts/:accountId'));
 
-  /** Gọi route `:accountId` trên BTC A với id cho trước, kèm grant nhóm và body hợp lệ (để chỉ còn phép tra tài khoản). */
-  const callAccount = (route: DiscoveredRoute, accountId: string, token: string) => {
+  /** Gọi route `:accountId` trên BTC A với id cho trước, kèm body hợp lệ (để chỉ còn phép tra tài khoản). */
+  const callAccount = (route: DiscoveredRoute, accountId: string) => {
     const path = route.path.replace(':orgId', orgA).replace(':accountId', accountId);
     const method = route.method.toLowerCase() as 'post' | 'delete';
-    const req = h.http[method](path).set('cookie', ownerA.cookie).set(REAUTH_HEADER, token);
+    const req = h.http[method](path).set('cookie', ownerA.cookie);
     return method === 'delete' ? req : req.send(route.path.endsWith('/reset-password') ? { password: 'MatKhauMoi#2026' } : {});
   };
 
@@ -917,15 +913,9 @@ describe('cách ly Tài khoản Thành viên (Story 11.2)', () => {
     const ofB = await signUpMember(h, orgB);
     const deleted = await signUpMember(h, orgA);
     await h.db.pool.query('UPDATE users SET deleted_at = now() WHERE id = $1', [deleted.userId]);
-    const grant = await h.http
-      .post('/v1/identity/reauth')
-      .set('cookie', ownerA.cookie)
-      .send({ password: 'Matkhau@123', scope: 'member_accounts' })
-      .expect(200);
-    const token = grant.body.reauthToken as string;
     for (const route of routesOfAccount) {
       for (const id of [ofB.userId, ownerA.userId, deleted.userId, 'khong-phai-uuid']) {
-        const res = await callAccount(route, id, token);
+        const res = await callAccount(route, id);
         expect(res.status, `${label(route)} ${id}`).toBe(404);
         expect(ErrorResponse.parse(res.body).error.code, label(route)).toBe('MEMBER_ACCOUNT_NOT_FOUND');
       }
@@ -944,11 +934,6 @@ describe('cách ly Tài khoản Thành viên (Story 11.2)', () => {
     try {
       const eventId = (await h.http.post(`/v1/orgs/${orgA}/events`).set('cookie', ownerA.cookie).send(draft).expect(201)).body
         .id as string;
-      const grant = await h.http
-        .post('/v1/identity/reauth')
-        .set('cookie', ownerA.cookie)
-        .send({ password: 'Matkhau@123', scope: 'member_accounts' })
-        .expect(200);
       const actions: [string, (id: string) => Promise<unknown>][] = [
         ['khóa', (id) => h.http.post(`/v1/orgs/${orgA}/member-accounts/${id}/disable`).set('cookie', ownerA.cookie).expect(204)],
         [
@@ -957,7 +942,6 @@ describe('cách ly Tài khoản Thành viên (Story 11.2)', () => {
             h.http
               .post(`/v1/orgs/${orgA}/member-accounts/${id}/reset-password`)
               .set('cookie', ownerA.cookie)
-              .set(REAUTH_HEADER, grant.body.reauthToken as string)
               .send({ password: 'MatKhauMoi#2026' })
               .expect(204),
         ],
@@ -1022,23 +1006,12 @@ describe('cách ly theo thời gian: stream SSE đóng khi quá hạn (Story 11.
 });
 
 describe('cách ly gán Tài khoản Thành viên vào Sự kiện (Story 11.3)', () => {
-  const grantOf = async (cookie: string) =>
-    (
-      await h.http
-        .post('/v1/identity/reauth')
-        .set('cookie', cookie)
-        .send({ password: 'Matkhau@123', scope: 'member_accounts' })
-        .expect(200)
-    ).body.reauthToken as string;
-
   it('Owner BTC A gán `username` của BTC B (tab Thành viên, tab Check-in) → 404 MEMBER_ACCOUNT_NOT_FOUND, không ghi gì; ô chọn của A không có tài khoản của B', async () => {
     const ofB = await signUpMember(h, orgB);
-    const token = await grantOf(ownerA.cookie);
     for (const permissions of [SCANNER, MANAGER]) {
       const res = await h.http
         .post(`/v1/orgs/${orgA}/events/${eventA}/members`)
         .set('cookie', ownerA.cookie)
-        .set(REAUTH_HEADER, token)
         .send({ username: ofB.username, permissions });
       expect(res.status).toBe(404);
       expect(ErrorResponse.parse(res.body).error.code).toBe('MEMBER_ACCOUNT_NOT_FOUND');

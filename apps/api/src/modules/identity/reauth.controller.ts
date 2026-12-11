@@ -21,8 +21,8 @@ export class ReauthController {
     @Req() req: RequestWithSession,
     @Res({ passthrough: true }) res: Response,
   ): Promise<ReauthGrant> {
-    const { password, scope } = parseRequest(ReauthRequest, body);
-    const grant = await this.reauth.confirm(req.session!, password, scope ?? null);
+    const { password } = parseRequest(ReauthRequest, body);
+    const grant = await this.reauth.confirm(req.session!, password);
     // Response chứa token xác nhận lại: không cho cache.
     res.setHeader('cache-control', 'no-store');
     return grant;

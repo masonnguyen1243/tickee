@@ -59,8 +59,8 @@ export const users = pgTable(
     /** `Idempotency-Key` của lệnh tạo Tài khoản Thành viên (Story 11.2); unique theo `organization_id`. */
     creationIdempotencyKey: text('creation_idempotency_key'),
     /**
-     * Cơ sở của đồng ý NĐ 13: `self` (người dùng tự đồng ý) hoặc `owner_attested` (Owner xác nhận đã báo người dùng, lúc
-     * tạo Tài khoản Thành viên). `null` khi chưa đồng ý.
+     * Cơ sở của đồng ý NĐ 13: `self` (người dùng tự đồng ý) hoặc `owner_attested` (tài khoản do Owner tạo: Tài khoản
+     * Thành viên, server ghi lúc tạo; 11/12/2026 bỏ ô tích Owner xác nhận, giữ tên giá trị). `null` khi chưa đồng ý.
      */
     consentBasis: text('consent_basis', { enum: ['self', 'owner_attested'] }),
     /**
@@ -302,17 +302,10 @@ export const reauthGrants = pgTable(
     expiresAt: timestamptz('expires_at').notNull(),
     usedAt: timestamptz('used_at'),
     createdAt: createdAt(),
-    /**
-     * Phạm vi (Story 11.2, AD-26): `null` = grant dùng một lần như cũ (`consumeReauth`, `assertReauth`);
-     * `member_accounts` = grant nhóm Tài khoản Thành viên, không bao giờ đặt `used_at`, hết ở `expires_at`, chỉ
-     * `assertReauthGroup` nhận.
-     */
-    scope: text('scope', { enum: ['member_accounts'] }),
   },
   (t) => [
     index('reauth_grants_session_id_idx').on(t.sessionId),
     index('reauth_grants_user_id_idx').on(t.userId),
-    check('reauth_grants_scope_check', sql`${t.scope} IS NULL OR ${t.scope} IN ('member_accounts')`),
   ],
 );
 

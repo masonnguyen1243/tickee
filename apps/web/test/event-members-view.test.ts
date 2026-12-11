@@ -11,7 +11,6 @@ import {
   assignOptionsOf,
   assignStateOf,
   DEFAULT_SELECTION,
-  needsGroupReauth,
   validationFieldOf,
   isEventStale,
   isGone,
@@ -235,14 +234,6 @@ describe('form gán và hộp xác nhận', () => {
     expect(assignStateOf('an.nguyen', rows)).toEqual({ kind: 'assigned', member: rows[0] });
     expect(assignStateOf('binh.tran', rows)).toEqual({ kind: 'revoked', member: rows[1] });
     expect(assignStateOf('chi.le', rows)).toEqual({ kind: 'new' });
-  });
-
-  it('chỉ tập có quyền ngoài bộ Soát vé cần xác nhận lại', () => {
-    expect(needsGroupReauth(SCANNER)).toBe(false);
-    expect(needsGroupReauth(['checkin.lookup', 'checkin.scan'])).toBe(false);
-    expect(needsGroupReauth(MANAGER)).toBe(true);
-    expect(needsGroupReauth(['checkin.scan'])).toBe(true);
-    expect(needsGroupReauth(['orders.view'])).toBe(true);
   });
 
   it('toast theo trạng thái trước khi gán', () => {

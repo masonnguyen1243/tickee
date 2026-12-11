@@ -77,7 +77,10 @@ export function permissionEndsAt(permission: EventPermission, window: EventAcces
   return CHECKIN_EVENT_PERMISSIONS.includes(permission) ? accessEndsAt : graceEndsAt;
 }
 
-/** Cơ sở của đồng ý NĐ 13 (`users.consent_basis`): người dùng tự đồng ý, hoặc Owner xác nhận đã báo người dùng. */
+/**
+ * Cơ sở của đồng ý NĐ 13 (`users.consent_basis`): người dùng tự đồng ý, hoặc `owner_attested` = tài khoản do Owner tạo
+ * (Tài khoản Thành viên; server ghi lúc tạo, không có ô xác nhận — 11/12/2026; giữ tên giá trị cũ).
+ */
 export const ConsentBasis = { SELF: 'self', OWNER_ATTESTED: 'owner_attested' } as const;
 export type ConsentBasis = (typeof ConsentBasis)[keyof typeof ConsentBasis];
 

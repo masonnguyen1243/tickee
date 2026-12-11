@@ -154,7 +154,7 @@ BTC đăng ký Tài khoản Tickee bằng một form duy nhất: tên ban tổ c
 - Sai mật khẩu nhiều lần thì tạm khóa đăng nhập, theo cùng một luật cho mọi loại tài khoản.
 - Tài khoản Tickee có email tự đặt lại mật khẩu bằng mã gửi qua email (hiệu lực 5 phút, tối đa 5 lần nhập sai). Tài khoản Tickee không có email phải nhờ Quản trị Tingee đặt lại. `[ASSUMPTION: ở MVP đây là quy trình thủ công bằng công cụ nội bộ, không có màn hình trong /admin]` Tài khoản Thành viên chỉ được Owner đặt lại mật khẩu (FR-2).
 - Thao tác nhạy cảm luôn yêu cầu nhập lại mật khẩu ngay lúc thao tác: đổi SĐT liên hệ của BTC (cũng là SĐT đăng nhập của Owner), đổi key Tingee, đổi tài khoản nhận tiền mặc định, hủy liên kết tài khoản nhận tiền, chọn tài khoản nhận tiền cho một Sự kiện, chuyển quyền Owner.
-- Owner cũng nhập lại mật khẩu khi tạo Tài khoản Thành viên, đặt lại mật khẩu, mở khóa, hoặc cấp quyền ngoài Soát vé; một lần nhập dùng cho mọi thao tác loại này trong 5 phút, và Owner nhận email báo. *(09/12/2026: chống người cầm phiên Owner bị lộ tạo tài khoản làm cửa hậu.)*
+- Tạo Tài khoản Thành viên, đặt lại mật khẩu, mở khóa, gán hoặc sửa quyền (kể cả ngoài Soát vé) không hỏi lại mật khẩu Owner; Owner nhận email tóm tắt (gom trong 5 phút) mỗi khi có tài khoản được tạo, đặt lại mật khẩu, mở khóa, hoặc được gán hay sửa quyền ở Sự kiện mà tập quyền sau lệnh có quyền ngoài Soát vé. *(11/12/2026: Mason bỏ bước nhập lại mật khẩu ở 5 thao tác này, thay luật 09/12/2026; chấp nhận rủi ro người cầm phiên Owner bị lộ tạo được tài khoản, email tóm tắt là lớp báo động.)*
 - Nhập sai mật khẩu xác nhận 5 lần liên tiếp thì tạm khóa 15 phút.
 - Tài khoản Tickee và Tài khoản Thành viên không có xác thực hai lớp ở MVP. Quản trị Tingee theo FR-4.
 
@@ -165,7 +165,7 @@ Một Tài khoản Tickee đăng ký là Owner của một BTC (FR-1). Owner t�
 
 **Hệ quả:**
 - Khi tạo tài khoản, Owner đặt tên đăng nhập, tên hiển thị và mật khẩu, rồi tự gửi cho người dùng tài khoản.
-- Owner phải đánh dấu xác nhận đã báo cho người dùng tài khoản rằng BTC lưu tên của họ (§8) thì mới tạo được.
+- Không có ô tích xác nhận khi tạo; BTC tự báo cho người dùng tài khoản rằng BTC lưu tên của họ (§8). *(11/12/2026: Mason bỏ ô tích "Tôi đã báo người dùng tài khoản…".)*
 - Tên đăng nhập gồm tiền tố của BTC, dấu chấm và phần tên (vd. `clbabc.lan`), chỉ dùng chữ thường không dấu, số, `-` và `_`. Độ dài cụ thể do Architecture chốt.
 - Owner chọn tiền tố một lần, ở lần tạo tài khoản đầu tiên, và không đổi được.
 - Tên đăng nhập là duy nhất trên Tickee. Form tạo tài khoản báo khi tiền tố hoặc tên đã được dùng; đây là ngoại lệ có chủ đích với luật không lộ tồn tại ở FR-1, vì chỉ Owner thấy form này.
@@ -601,7 +601,7 @@ Các con số dưới đây là mục tiêu đề xuất. Đội kỹ thuật c�
 ## 8. Pháp lý và dữ liệu cá nhân
 
 - **NĐ 13/2023:** thu thập sự đồng ý xử lý dữ liệu cá nhân khi tạo Tài khoản Tickee. Checkout báo rõ dữ liệu được chia sẻ cho BTC (FR-3). Người dùng xóa được Tài khoản Tickee và rút lại đồng ý (FR-38). Thời gian lưu dữ liệu Người mua do pháp chế chốt.
-- **Tài khoản Thành viên:** chỉ lưu tên hiển thị do Owner đặt. Khi tạo, Owner xác nhận đã thông báo cho người dùng tài khoản rằng BTC lưu tên của họ. `[ASSUMPTION: Mason chốt 09/12/2026, chờ pháp chế xác nhận cách này đủ]`
+- **Tài khoản Thành viên:** chỉ lưu tên hiển thị do Owner đặt. Việc thông báo cho người dùng tài khoản rằng BTC lưu tên của họ do BTC tự lo; Tickee không đòi Owner xác nhận khi tạo. *(11/12/2026: Mason bỏ ô tích xác nhận.)* `[ASSUMPTION: chờ pháp chế xác nhận cách này đủ]`
 - **NĐ 117/2025, thương mại điện tử và thuế:** pháp chế xác định Tickee là SaaS hay sàn thương mại điện tử, xét theo pháp nhân Tingee. Đây là điều kiện trước khi mở công khai.
 - **Token:** pháp chế xác nhận mô hình Token không phải ví điện tử trước khi mở công khai.
 - **Tiếp thị:** không dùng công cụ cào dữ liệu.
@@ -731,13 +731,13 @@ Các mã trong cột BRD (FR-xx, BR-xx, R-xx) là mã của BRD, không phải m
 9. ~~**Phương thức 2FA cho Owner.**~~ — **Đã chốt (30/10/2026), sau đó gỡ (01/12/2026):** MVP không có 2FA cho Tài khoản Tickee; thao tác nhạy cảm xác nhận lại bằng mật khẩu (FR-1, §11.3).
 10. **Chuyển nhượng Vé:** chia sẻ link hoặc ảnh Vé có đủ không, hay cần đổi tên người giữ Vé?
 11. **Doanh thu Token với Đơn nhiều Vé:** Token tính theo giao dịch, nên một Đơn 10 Vé chỉ bị trừ một lần. Tingee có muốn tính theo số Vé không? Có cần sửa mục tiêu BO-05 của BRD không?
-12. **Đồng ý xử lý dữ liệu của Tài khoản Thành viên (09/12/2026):** Owner xác nhận đã thông báo cho người dùng tài khoản khi tạo; chỉ lưu tên hiển thị (§8). Pháp chế xác nhận cách này đủ theo NĐ 13/2023 chưa? Không đủ thì thêm bước người dùng tài khoản tự đồng ý ở lần đăng nhập đầu.
+12. **Đồng ý xử lý dữ liệu của Tài khoản Thành viên (09/12/2026, sửa 11/12/2026):** BTC tự thông báo cho người dùng tài khoản, Tickee không đòi Owner xác nhận khi tạo (11/12/2026: Mason bỏ ô tích); chỉ lưu tên hiển thị (§8). Pháp chế xác nhận cách này đủ theo NĐ 13/2023 chưa? Không đủ thì thêm bước người dùng tài khoản tự đồng ý ở lần đăng nhập đầu.
 
 ## 14. Danh mục giả định
 
 - §3: Danh sách trạng thái Đơn, Vé và Sự kiện do PM đề xuất.
 - FR-1: SSO Tingee để sau MVP.
-- §8, FR-2: Owner xác nhận khi tạo Tài khoản Thành viên là đủ cho NĐ 13/2023 (chờ pháp chế, Câu hỏi mở #12).
+- §8, FR-2: BTC tự thông báo cho người dùng Tài khoản Thành viên (không ô tích xác nhận, 11/12/2026) là đủ cho NĐ 13/2023 (chờ pháp chế, Câu hỏi mở #12).
 - FR-4: ân hạn 30 ngày cho quyền ngoài Soát vé (Mason chốt 09/12/2026).
 - FR-1: Owner không có email đặt lại mật khẩu qua quy trình thủ công của Quản trị Tingee.
 - FR-3, FR-38: Thu đồng ý NĐ 13 một lần khi tạo Tài khoản Tickee, kèm thông báo chia sẻ dữ liệu ở Checkout. Có xóa Tài khoản Tickee và rút lại đồng ý.

@@ -45,7 +45,7 @@ import { TicketTypesController } from './ticket-types.controller.js';
  * mất quyền Google Sheets mà lệnh thu hồi và sửa quyền enqueue vào. Chuyển quyền Owner (Story 10.5-a) ghép `organizer` (lời mời, dòng Owner), `identity` (xác nhận lại),
  * `event-access` (xóa dòng thành viên của Owner mới) và `integration` (kết nối Google Sheets của Owner cũ):
  * `OwnershipTransferInvitationQueues` tạo queue email mời, `OwnershipTransferredQueues` tạo queue email báo đã chuyển.
- * Quản lý Tài khoản Thành viên (Story 11.2) ghép `identity` (lệnh vòng đời qua `MemberAccountPort`, grant nhóm),
+ * Quản lý Tài khoản Thành viên (Story 11.2) ghép `identity` (lệnh vòng đời qua `MemberAccountPort`),
  * `organizer` (kiểm lại Owner, khóa BTC; `MemberAccountNoticeQueues` tạo queue email tóm tắt), `event-access` + `event`
  * (Sự kiện đang gán, thu hồi khi xóa) và `integration` (kết nối Google Sheets của người bị xóa).
  */

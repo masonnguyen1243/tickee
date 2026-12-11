@@ -8,17 +8,10 @@ import { StatusBanner } from '@/components/tickee/status-banner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { newPasswordError } from '@/lib/auth/password-rules';
-import { forgetGroupGrant, groupReauthToken, isReauthRequired } from '@/lib/auth/reauth';
-import {
-  isMemberAccountGone,
-  MEMBER_ACCOUNTS_REAUTH_SCOPE,
-  resetFailureMessage,
-  resetMemberAccountPassword,
-} from '@/lib/organizer/member-accounts';
+import { isMemberAccountGone, resetFailureMessage, resetMemberAccountPassword } from '@/lib/organizer/member-accounts';
 
 import { CredentialResult } from './credential-result';
 import { NewPasswordInput } from './member-account-form';
-import { ReauthStep } from '@/components/tickee/reauth-step';
 
 export const SIGNED_OUT_EVERYWHERE = 'Người này đã bị đăng xuất ở mọi thiết bị.';
 
@@ -34,8 +27,8 @@ type ResetPasswordDialogProps = {
 };
 
 /**
- * "Đặt lại mật khẩu" (Story 11.2): ô mật khẩu mới + "Tạo mật khẩu" (cùng luật như `member-account-form`); xác nhận lại
- * và kết quả là các bước trong cùng `Dialog`; bước kết quả dùng cùng mẫu sao chép, kèm "Người này đã bị đăng xuất ở mọi
+ * "Đặt lại mật khẩu" (Story 11.2): ô mật khẩu mới + "Tạo mật khẩu" (cùng luật như `member-account-form`); kết quả là
+ * bước kế trong cùng `Dialog` (không xác nhận lại, 11/12/2026); bước kết quả dùng cùng mẫu sao chép, kèm "Người này đã bị đăng xuất ở mọi
  * thiết bị."
  */
 export function ResetPasswordDialog({ orgId, account, onClose, onChanged, onGone, onCloseAutoFocus }: ResetPasswordDialogProps) {
@@ -80,7 +73,7 @@ function ResetFlow({
   closeGuard: RefObject<() => boolean>;
 }) {
   const ids = useId();
-  const [step, setStep] = useState<'form' | 'reauth' | 'result'>('form');
+  const [step, setStep] = useState<'form' | 'result'>('form');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -97,31 +90,24 @@ function ResetFlow({
   };
 
   const reset = useMutation({
-    mutationFn: ({ value, token }: { value: string; token?: string }) =>
-      resetMemberAccountPassword(orgId, account.id, { password: value }, token),
-    onSuccess: (_data, { value }) => {
+    mutationFn: (value: string) => resetMemberAccountPassword(orgId, account.id, { password: value }),
+    onSuccess: (_data, value) => {
       setDone(value);
       setStep('result');
       onChanged();
     },
     onError: (err) => {
-      if (isReauthRequired(err)) {
-        forgetGroupGrant(MEMBER_ACCOUNTS_REAUTH_SCOPE);
-        setStep('reauth');
-        return;
-      }
       if (isMemberAccountGone(err)) {
         onGone();
         return;
       }
-      setStep('form');
       setFailure(resetFailureMessage(err));
     },
   });
 
-  const send = (token = groupReauthToken(MEMBER_ACCOUNTS_REAUTH_SCOPE)) => {
+  const send = () => {
     setFailure(null);
-    reset.mutate({ value: password, token });
+    reset.mutate(password);
   };
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -148,10 +134,6 @@ function ResetFlow({
         onDone={onClose}
       />
     );
-  }
-
-  if (step === 'reauth') {
-    return <ReauthStep pending={reset.isPending} onBack={() => setStep('form')} onConfirmed={(token) => send(token)} />;
   }
 
   return (

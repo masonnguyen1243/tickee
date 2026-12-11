@@ -675,8 +675,7 @@ export interface PermissionChange {
  * `404 NOT_FOUND`. Tập quyền trùng tập đang có → không ghi gì, không audit. Phần thêm có quyền đã hết theo cửa sổ của Sự
  * kiện → `409 EVENT_ACCESS_WINDOW_CLOSED` (Story 11.4). Đổi thì audit
  * `event_member.permissions_changed` (`changedFields: ['permissions']`). Có hiệu lực ở request kế tiếp của người đó
- * (quyền đọc lại mỗi request). Bên gọi xử lý hệ quả mất `event.edit` (kết nối Google Sheets). `beforeWrite` chạy ngay
- * trước khi ghi (chỉ khi tập đổi).
+ * (quyền đọc lại mỗi request). Bên gọi xử lý hệ quả mất `event.edit` (kết nối Google Sheets).
  */
 export async function setEventMemberPermissions(
   tx: Tx,
@@ -684,7 +683,6 @@ export async function setEventMemberPermissions(
   event: LockedCheckinEventRef,
   memberId: string,
   permissions: readonly EventPermission[],
-  beforeWrite?: () => Promise<void>,
 ): Promise<PermissionChange> {
   const member = await lockEventMember(tx, ctx, event.id, memberId);
   if (member.status === 'revoked') throw eventMemberRevoked();
@@ -697,8 +695,6 @@ export async function setEventMemberPermissions(
     event,
     after.filter((permission) => !before.includes(permission)),
   );
-  // Kiểm của bên gọi chỉ khi thực sự ghi (Story 11.3: grant nhóm; cùng tập → `204`, dòng `revoked` → `409` trước).
-  if (beforeWrite) await beforeWrite();
   await tx.update(em).set({ permissions: after }).where(eq(em.id, member.id));
   await audit.record(tx, {
     actorUserId: ctx.userId,

@@ -87,8 +87,8 @@ export type EventMember = z.infer<typeof EventMember>;
 /**
  * `POST /v1/orgs/:orgId/events/:eventId/members` (`members.manage`, Story 11.3): gán Tài khoản Thành viên `username` của
  * BTC với tập `permissions`. Tra trong `memberAccountScope`: tên lạ, của BTC khác, của Tài khoản Tickee hay đã xóa →
- * `404 MEMBER_ACCOUNT_NOT_FOUND`; tài khoản đang khóa vẫn gán được. Tập có quyền ngoài bộ Soát vé cần grant nhóm
- * `member_accounts` ở header `REAUTH_HEADER` (thiếu → `403 REAUTH_REQUIRED`); tập đúng bằng bộ Soát vé thì không. Kết quả:
+ * `404 MEMBER_ACCOUNT_NOT_FOUND`; tài khoản đang khóa vẫn gán được. Không cần xác nhận lại, kể cả tập có quyền ngoài bộ
+ * Soát vé. Kết quả:
  * chưa có dòng → `201` dòng `active` mới (audit `event_member.assigned`); dòng `revoked` → `200` khôi phục với tập mới
  * (audit `event_member.restored`); dòng `active` cùng tập → `200` trạng thái hiện tại, không ghi gì; dòng `active` tập
  * khác → `409 EVENT_MEMBER_ASSIGNED` (`details.memberId`). Tập quyền sai → `400 VALIDATION_FAILED`. Tập có quyền đã hết
@@ -113,8 +113,8 @@ export const EventMemberList = z.object({
 export type EventMemberList = z.infer<typeof EventMemberList>;
 
 /**
- * `PATCH /v1/orgs/:orgId/events/:eventId/members/:memberId` (`members.manage`, `204`): thay cả tập quyền. Tập mới có quyền
- * ngoài bộ Soát vé cần grant nhóm `member_accounts` (Story 11.3; thiếu → `403 REAUTH_REQUIRED`). Trùng tập đang có →
+ * `PATCH /v1/orgs/:orgId/events/:eventId/members/:memberId` (`members.manage`, `204`): thay cả tập quyền, không cần xác
+ * nhận lại (kể cả thêm quyền ngoài bộ Soát vé). Trùng tập đang có →
  * `204`, không ghi gì. Thành viên đang `revoked` → `409 EVENT_MEMBER_REVOKED`; tập quyền sai → `400 VALIDATION_FAILED`;
  * `memberId` sai dạng, lạ, của Sự kiện khác → `404 NOT_FOUND`; dòng của chính người gọi → `403 FORBIDDEN_ROLE`; Tài khoản
  * Thành viên của dòng đã xóa → `404 MEMBER_ACCOUNT_NOT_FOUND`. Tập mới thêm một quyền đã hết theo cửa sổ của Sự kiện →
