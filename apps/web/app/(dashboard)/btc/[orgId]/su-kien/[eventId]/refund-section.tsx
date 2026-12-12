@@ -47,6 +47,7 @@ import {
   REFUND_OPEN_QUEUE_LINK,
   REFUND_RACE_CODES,
   REFUND_RACE_TOAST,
+  refundBannerDescription,
   refundBannerOf,
   refundDoneToast,
   refundLineKey,
@@ -57,7 +58,6 @@ import {
   REFUNDS_NEXT_PAGE,
   REFUNDS_PAGER_LABEL,
   refundsPageLabel,
-  refundsPendingDescription,
   REFUNDS_PREV_PAGE,
   reviewLineRefundDescription,
   saveRefundBannerDismissed,
@@ -145,7 +145,18 @@ function RefundsSkeleton() {
  * lỗi → banner lỗi kèm "Trang đầu"; trang đang xem bị hoàn hết → về trang đầu. Khu danh sách mất khi focus đang ở đó →
  * focus về vùng banner (luôn có). Người chỉ có quyền Xem Đơn thấy danh sách, không có "Đã hoàn tay" và "Mở Cần xử lý".
  */
-export function RefundSection({ orgId, eventId, connected }: { orgId: string; eventId: string; connected: boolean }) {
+export function RefundSection({
+  orgId,
+  eventId,
+  connected,
+  cancelledByPlatform = false,
+}: {
+  orgId: string;
+  eventId: string;
+  connected: boolean;
+  /** Quản trị Tingee đã hủy Sự kiện (Story 7.5): banner thêm "Tingee đã hủy Sự kiện này.". */
+  cancelledByPlatform?: boolean;
+}) {
   const ids = useId();
   const queryClient = useQueryClient();
   const goToLogin = useGoToLogin();
@@ -324,7 +335,7 @@ export function RefundSection({ orgId, eventId, connected }: { orgId: string; ev
           <StatusBanner
             tone={banner.tone}
             title={banner.title}
-            description={data.summary.orders > 0 ? refundsPendingDescription(data.summary.amount) : undefined}
+            description={refundBannerDescription(data.summary, cancelledByPlatform)}
             action={data.summary.orders > 0 ? <ExportRefundsButton orgId={orgId} eventId={eventId} /> : undefined}
             onDismiss={banner.dismissible ? dismiss : undefined}
           />

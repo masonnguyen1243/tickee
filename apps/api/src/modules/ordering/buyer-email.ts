@@ -268,6 +268,13 @@ export interface EventCancelledEmailInput {
   refundPending: boolean;
   /** BTC đã ghi nhận hoàn thật cho Đơn lúc gửi (Đơn `refunded`, hoặc mục đã "Đã hoàn tay"; "Bỏ qua" không tính). */
   refundRecorded: boolean;
+  /**
+   * Quản trị Tingee đã hủy Sự kiện (Story 7.5, `events.cancelled_by_platform`): biến thể Tingee. Vắng hoặc `false` → email
+   * của Sự kiện do BTC hủy, giữ nguyên từng chữ của Story 7.1.
+   */
+  cancelledByPlatform?: boolean;
+  /** Kênh hỗ trợ của Tingee (`TINGEE_SUPPORT_CONTACT`, đã `trim`); chỉ dùng ở biến thể Tingee. Vắng → "liên hệ Tingee.". */
+  tingeeSupportContact?: string;
 }
 
 /** Câu báo chính của email `event_cancelled`. */
@@ -281,9 +288,28 @@ export const EVENT_CANCELLED_REFUNDED = 'BTC đã ghi nhận hoàn tiền cho Đ
 /** Dòng của Đơn có tiền về, hết khoản phải hoàn mà chỉ vì "Bỏ qua" (Story 7.2, quyết định sau review). */
 export const EVENT_CANCELLED_REFUND_QUESTION = 'Có thắc mắc về khoản đã trả, liên hệ BTC.';
 
-/** Câu hoàn tiền của Đơn có tiền về: còn khoản phải hoàn → hứa hoàn; hết mà đã hoàn thật → đã ghi nhận; còn lại → hỏi BTC. */
-function refundNote(input: Pick<EventCancelledEmailInput, 'refundPending' | 'refundRecorded'>): string {
-  if (input.refundPending) return EVENT_CANCELLED_REFUND;
+/** Câu mở của email `event_cancelled` khi Quản trị Tingee hủy Sự kiện (Story 7.5). */
+export const EVENT_CANCELLED_BY_TINGEE_MESSAGE = 'Tingee đã hủy Sự kiện này.';
+
+/**
+ * Hướng dẫn đòi lại tiền ở biến thể Tingee (Story 7.5, thay "BTC sẽ liên hệ hoàn tiền." khi còn khoản phải hoàn): liên hệ
+ * BTC qua khối liên hệ cuối email, BTC không phản hồi thì liên hệ Tingee, kèm `TINGEE_SUPPORT_CONTACT` khi có.
+ */
+export function tingeeRefundGuidance(tingeeSupportContact?: string): string {
+  const tingee = tingeeSupportContact ? `liên hệ Tingee: ${tingeeSupportContact}.` : 'liên hệ Tingee.';
+  return `Để được hoàn tiền, liên hệ BTC theo thông tin bên dưới. BTC không phản hồi thì ${tingee}`;
+}
+
+/**
+ * Câu hoàn tiền của Đơn có tiền về: còn khoản phải hoàn → hứa hoàn (biến thể Tingee: hướng dẫn liên hệ BTC rồi Tingee);
+ * hết mà đã hoàn thật → đã ghi nhận; còn lại → hỏi BTC.
+ */
+function refundNote(
+  input: Pick<EventCancelledEmailInput, 'refundPending' | 'refundRecorded' | 'cancelledByPlatform' | 'tingeeSupportContact'>,
+): string {
+  if (input.refundPending) {
+    return input.cancelledByPlatform ? tingeeRefundGuidance(input.tingeeSupportContact) : EVENT_CANCELLED_REFUND;
+  }
   return input.refundRecorded ? EVENT_CANCELLED_REFUNDED : EVENT_CANCELLED_REFUND_QUESTION;
 }
 
@@ -296,9 +322,13 @@ function refundNote(input: Pick<EventCancelledEmailInput, 'refundPending' | 'ref
  * Có tiền về mà Đơn không còn dòng hoàn tiền lúc gửi (Story 7.2, email gửi muộn hay retry SMTP sau khi BTC đã xử lý):
  * đã hoàn thật → "BTC đã ghi nhận hoàn tiền cho Đơn này. Chưa nhận được tiền thì liên hệ BTC."; chỉ "Bỏ qua" → "Có thắc
  * mắc về khoản đã trả, liên hệ BTC.". Không có link Vé hay Mã QR vé.
+ * Biến thể Tingee (Story 7.5, `cancelledByPlatform`): tiêu đề và câu mở nói Tingee đã hủy ("Tingee đã hủy Sự kiện này."),
+ * còn khoản phải hoàn thì hướng dẫn liên hệ BTC rồi Tingee (`tingeeRefundGuidance`); các dòng khác và khối liên hệ BTC
+ * như trên.
  */
 export function buildEventCancelledEmail(input: EventCancelledEmailInput): Omit<EmailMessage, 'to'> {
-  const { eventName, orderCode, organizer, paidAmount, hadTickets, moneyReceived } = input;
+  const { eventName, orderCode, organizer, paidAmount, hadTickets, moneyReceived, cancelledByPlatform } = input;
+  const message = cancelledByPlatform ? EVENT_CANCELLED_BY_TINGEE_MESSAGE : EVENT_CANCELLED_MESSAGE;
   const details = [
     `Sự kiện: ${eventName}`,
     `Mã Đơn: ${orderCode}`,
@@ -310,9 +340,9 @@ export function buildEventCancelledEmail(input: EventCancelledEmailInput): Omit<
   ];
   const contact = organizerContactLines(organizer);
   return {
-    subject: `Sự kiện đã hủy · ${eventName}`,
-    text: [EVENT_CANCELLED_MESSAGE, '', ...details, '', ...notes, '', ...contact].join('\n'),
-    html: page(`      <p style="${P_STYLE}">${escapeHtml(EVENT_CANCELLED_MESSAGE)}</p>
+    subject: `${cancelledByPlatform ? 'Tingee đã hủy Sự kiện' : 'Sự kiện đã hủy'} · ${eventName}`,
+    text: [message, '', ...details, '', ...notes, '', ...contact].join('\n'),
+    html: page(`      <p style="${P_STYLE}">${escapeHtml(message)}</p>
       <p style="${P_STYLE}">${details.map(escapeHtml).join('<br>')}</p>
       <p style="${P_STYLE}">${notes.map(escapeHtml).join('<br>')}</p>
       <p style="${P_STYLE}">${contact.map(escapeHtml).join('<br>')}</p>`),

@@ -141,18 +141,21 @@ export function saleEventsOfOrganization(
     .orderBy(desc(events.createdAt), desc(events.id));
 }
 
-/** `PublicEventRef` kèm `ended`: đồng hồ DB đã quá `effective_end_at` lúc đọc (AD-14). */
-export type SaleEventRef = PublicEventRef & { ended: boolean };
+/**
+ * `PublicEventRef` kèm `ended`: đồng hồ DB đã quá `effective_end_at` lúc đọc (AD-14); và `cancelledByPlatform`: Quản trị
+ * Tingee đã hủy Sự kiện (Story 7.5), không phải BTC, cho câu trạng thái của Trang Đơn. `false` khi chưa hủy hoặc BTC hủy.
+ */
+export type SaleEventRef = PublicEventRef & { ended: boolean; cancelledByPlatform: boolean };
 
 /**
  * Tra Sự kiện đã mở bán (không còn nháp) theo id, cho `ordering.sellability` khi người gọi chỉ có id và cho Trang Đơn
- * (`ended` quyết định có trả Vé hay không, qua `eventOpenForTickets`). Id sai dạng, không tồn tại hoặc còn nháp → `404
- * EVENT_NOT_FOUND`.
+ * (`ended` quyết định có trả Vé hay không, qua `eventOpenForTickets`; `cancelledByPlatform` cho câu trạng thái). Id sai
+ * dạng, không tồn tại hoặc còn nháp → `404 EVENT_NOT_FOUND`.
  */
 export async function saleEventById(db: DbExecutor, eventId: string): Promise<SaleEventRef> {
   if (!UUID.test(eventId)) throw notFound();
   const [row] = await db
-    .select({ ...refColumns, ended: endedNow })
+    .select({ ...refColumns, ended: endedNow, cancelledByPlatform: events.cancelledByPlatform })
     .from(events)
     .where(and(eq(events.id, eventId), ne(events.status, 'draft')));
   if (!row) throw notFound();
@@ -163,7 +166,8 @@ export async function saleEventById(db: DbExecutor, eventId: string): Promise<Sa
  * Phần Sự kiện in trên Vé (Story 3.8): trang chia sẻ Vé (`ticketing`), email Vé và email đổi giờ/địa điểm (`ordering`,
  * Story 3.10). Tên, giờ bắt đầu, giờ kết thúc và địa điểm hiện tại, trạng thái, `effective_end_at`; `ended`: đồng hồ DB
  * đã quá `effective_end_at` (AD-14, so tại lúc đọc, không theo đồng hồ máy chủ ứng dụng). `lockedAt`: Sự kiện đang bị
- * khóa (Epic 7) — chi tiết mục Cần xử lý tắt "Duyệt tay phát Vé" (Story 4.4).
+ * khóa (Epic 7) — chi tiết mục Cần xử lý tắt "Duyệt tay phát Vé" (Story 4.4). Email hủy (Story 7.1, 7.5) đọc thêm ai đã
+ * hủy (`cancelledByPlatform`).
  */
 export interface TicketEventRef {
   id: string;
@@ -176,6 +180,11 @@ export interface TicketEventRef {
   effectiveEndAt: Date;
   /** Lúc hủy (Story 11.1); `null` khi chưa hủy. Cửa sổ quyền của người không phải Owner (Story 11.4). */
   cancelledAt: Date | null;
+  /**
+   * Quản trị Tingee hủy Sự kiện (Story 7.5), không phải BTC: email hủy (`ordering`, cả job gốc lẫn nhánh tiền về sau khi
+   * hủy của `markPaid`) nói Tingee đã hủy và hướng dẫn đòi lại tiền. `false` khi chưa hủy hoặc BTC hủy.
+   */
+  cancelledByPlatform: boolean;
   lockedAt: Date | null;
   ended: boolean;
 }
@@ -190,6 +199,7 @@ const ticketEventColumns = {
   status: events.status,
   effectiveEndAt: events.effectiveEndAt,
   cancelledAt: events.cancelledAt,
+  cancelledByPlatform: events.cancelledByPlatform,
   lockedAt: events.lockedAt,
   ended: endedNow,
 };

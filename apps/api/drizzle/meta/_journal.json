@@ -456,6 +456,13 @@
       "when": 1796973610223,
       "tag": "0064_reauth_drop_group_scope",
       "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1797071746609,
+      "tag": "0065_locked_event_cancel",
+      "breakpoints": true
     }
   ]
 }

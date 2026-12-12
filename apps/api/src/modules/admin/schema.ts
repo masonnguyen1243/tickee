@@ -68,12 +68,16 @@ export const eventReports = pgTable(
   ],
 );
 
-/** Đối tượng và hành động của một dòng nhật ký khóa (`ModerationTarget`, `ModerationAction` của contracts). */
+/**
+ * Đối tượng và hành động của một dòng nhật ký khóa (`ModerationTarget`, `ModerationAction` của contracts). `cancelled`
+ * (Story 7.5): Quản trị Tingee hủy Sự kiện đang bị khóa, chỉ với đối tượng `event`.
+ */
 export const MODERATION_TARGETS = ['event', 'organization'] as const;
-export const MODERATION_ACTIONS = ['locked', 'unlocked'] as const;
+export const MODERATION_ACTIONS = ['locked', 'unlocked', 'cancelled'] as const;
 
 /**
- * Nhật ký khóa/mở khóa Sự kiện và BTC của Quản trị Tingee (Story 7.4, FR-35): ai, lúc nào, lý do. Audit chỉ giữ id và tên
+ * Nhật ký khóa/mở khóa Sự kiện và BTC của Quản trị Tingee (Story 7.4, FR-35), và lần Quản trị Tingee hủy Sự kiện đang bị
+ * khóa (Story 7.5, `cancelled`): ai, lúc nào, lý do. Audit chỉ giữ id và tên
  * trường (AD-18) nên lý do nằm ở đây. Bảng chỉ-thêm (`APPEND_ONLY_TABLES`: `tickee_app` không UPDATE, DELETE hay
  * TRUNCATE được). `admin` sở hữu (chủ của mục Báo cáo); `flows` ghi qua `appendModerationLog` trong cùng transaction với
  * lệnh khóa. Không route BTC nào đọc bảng này.
@@ -98,7 +102,9 @@ export const moderationLog = pgTable(
   },
   (t) => [
     check('moderation_log_target_check', sql`${t.target} IN ('event', 'organization')`),
-    check('moderation_log_action_check', sql`${t.action} IN ('locked', 'unlocked')`),
+    check('moderation_log_action_check', sql`${t.action} IN ('locked', 'unlocked', 'cancelled')`),
+    // Story 7.5: hủy chỉ áp cho Sự kiện.
+    check('moderation_log_cancelled_target_check', sql`${t.action} <> 'cancelled' OR ${t.target} = 'event'`),
     check(
       'moderation_log_target_event_check',
       sql`(${t.target} = 'event' AND ${t.eventId} IS NOT NULL) OR (${t.target} = 'organization' AND ${t.eventId} IS NULL)`,

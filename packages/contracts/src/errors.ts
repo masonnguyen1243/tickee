@@ -307,6 +307,11 @@ export const ErrorCode = {
    */
   ORGANIZATION_LOCKED: 'ORGANIZATION_LOCKED',
   /**
+   * Quản trị Tingee hủy Sự kiện (Story 7.5, `POST /v1/admin/events/:eventId/cancel`) mà cả Sự kiện lẫn BTC của nó đều không
+   * bị khóa: phải khóa trước (Story 7.4). Kiểm sau Sự kiện đã hủy (`EVENT_STATUS_CONFLICT`). Không đổi gì.
+   */
+  EVENT_NOT_LOCKED: 'EVENT_NOT_LOCKED',
+  /**
    * "Ghép với Đơn" (Story 4.4-b): Đơn được chọn không ghép được — không có, thuộc BTC khác, không còn `expired`/`review`
    * (kể cả khi giao dịch khác vừa ghép vào Đơn đó), hoặc `total_amount` khác số tiền nhận. Một mã cho mọi trường hợp để
    * không dò được mã Đơn của BTC khác. Không đổi gì.

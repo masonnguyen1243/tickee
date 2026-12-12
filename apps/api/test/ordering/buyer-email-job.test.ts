@@ -20,9 +20,11 @@ import {
   type BuyerEmailSender,
 } from '../../src/modules/ordering/buyer-email-jobs.js';
 import {
+  buildEventCancelledEmail,
   buildOrderRejectedEmail,
   buildOrphanSoldOutEmail,
   buildTicketsEmail,
+  EVENT_CANCELLED_BY_TINGEE_MESSAGE,
   ORDER_REJECTED_MESSAGE,
   ticketQrCid,
   TICKETS_EMAIL_HOW_TO,
@@ -279,6 +281,57 @@ describe('mẫu email', () => {
       organizer: { name: 'CLB', contactPhone: null, contactEmail: null },
     });
     expect(noContact.text).not.toMatch(/SĐT|Email:/);
+  });
+
+  it('email event_cancelled biến thể Tingee (Story 7.5): tiêu đề, câu mở, hướng dẫn liên hệ BTC rồi Tingee (có/không kênh Tingee); cờ vắng hoặc false → email của BTC hủy', () => {
+    const base = {
+      eventName: 'Giải <Mùa thu>',
+      orderCode: 'TK8F3Q2AXM',
+      organizer: { name: 'CLB <X>', contactPhone: '0912345678', contactEmail: 'btc@vidu.vn' },
+      paidAmount: 300_000,
+      hadTickets: true,
+      moneyReceived: true,
+      refundPending: true,
+      refundRecorded: false,
+    };
+    const guidance = (tingee: string) =>
+      `Để được hoàn tiền, liên hệ BTC theo thông tin bên dưới. BTC không phản hồi thì ${tingee}`;
+
+    const tingee = buildEventCancelledEmail({ ...base, cancelledByPlatform: true, tingeeSupportContact: 'ho-tro@tingee.vn' });
+    expect(EVENT_CANCELLED_BY_TINGEE_MESSAGE).toBe('Tingee đã hủy Sự kiện này.');
+    expect(tingee.subject).toBe('Tingee đã hủy Sự kiện · Giải <Mùa thu>');
+    expect(tingee.text.split('\n')[0]).toBe('Tingee đã hủy Sự kiện này.');
+    for (const part of [
+      'Vé của Đơn này không còn hiệu lực.',
+      guidance('liên hệ Tingee: ho-tro@tingee.vn.'),
+      'Liên hệ BTC: CLB <X>',
+      'SĐT: 0912345678',
+      'Email: btc@vidu.vn',
+    ]) {
+      expect(tingee.text).toContain(part);
+    }
+    expect(tingee.text).not.toContain('BTC sẽ liên hệ hoàn tiền.');
+    expect(tingee.html).toContain('CLB &lt;X&gt;');
+    expect(tingee.html).not.toMatch(/<Mùa thu>|<X>/);
+
+    const noContact = buildEventCancelledEmail({ ...base, cancelledByPlatform: true });
+    expect(noContact.text).toContain(guidance('liên hệ Tingee.'));
+
+    // Hết khoản phải hoàn: câu đã ghi nhận/hỏi BTC như 7.2, chỉ câu mở và tiêu đề là của Tingee.
+    const refunded = buildEventCancelledEmail({ ...base, refundPending: false, refundRecorded: true, cancelledByPlatform: true });
+    expect(refunded.text).toContain('BTC đã ghi nhận hoàn tiền cho Đơn này. Chưa nhận được tiền thì liên hệ BTC.');
+    expect(refunded.text).not.toContain('liên hệ Tingee');
+
+    // Sự kiện do BTC hủy: email cũ, không nhắc Tingee (kể cả khi có kênh Tingee).
+    for (const btc of [
+      buildEventCancelledEmail(base),
+      buildEventCancelledEmail({ ...base, cancelledByPlatform: false, tingeeSupportContact: 'ho-tro@tingee.vn' }),
+    ]) {
+      expect(btc.subject).toBe('Sự kiện đã hủy · Giải <Mùa thu>');
+      expect(btc.text.split('\n')[0]).toBe('Sự kiện đã hủy.');
+      expect(btc.text).toContain('BTC sẽ liên hệ hoàn tiền.');
+      expect(`${btc.subject}${btc.text}${btc.html}`).not.toContain('Tingee');
+    }
   });
 
   it('email order_rejected (Story 4.4): câu báo hủy kèm liên hệ hoàn tiền, Sự kiện, mã Đơn, kênh liên hệ BTC, link Trang Đơn (escape trong HTML)', () => {

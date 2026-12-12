@@ -474,6 +474,29 @@ test.describe('Màn theo buyerStatus', () => {
     await expect(heading(page)).toHaveCount(0);
   });
 
+  test('event_cancelled do Tingee hủy (Story 7.5, cancelledByPlatform), có tiền về, còn khoản phải hoàn → "Tingee đã hủy Sự kiện này." + hướng dẫn liên hệ BTC rồi Tingee + khối liên hệ BTC ngay dưới', async ({
+    page,
+  }) => {
+    const api = await mockOrderApi(page);
+    api.state.order = order({
+      buyerStatus: 'event_cancelled',
+      payment: { ...order().payment, checkoutUrl: null },
+      moneyReceived: true,
+      refundPending: true,
+      cancelledByPlatform: true,
+    });
+    await page.goto(ORDER_PATH);
+    const text =
+      'Tingee đã hủy Sự kiện này. Để được hoàn tiền, liên hệ BTC theo thông tin bên dưới. BTC không phản hồi thì liên hệ Tingee.';
+    await expect(page.locator('[data-slot="status-badge"]')).toHaveText('Đã hủy');
+    await expect(banner(page)).toHaveText(text);
+    await expect(page.locator('[data-slot="order-status-announcement"]')).toHaveText(text);
+    await expect(page.getByText('BTC sẽ liên hệ hoàn tiền.')).toHaveCount(0);
+    await expect(page.locator('[data-slot="order-event-cancelled"] [data-slot="organizer-contact"]')).toHaveCount(1);
+    await expectContact(page);
+    await expect(qrImages(page)).toHaveCount(0);
+  });
+
   test('event_cancelled, BTC vừa "Đã hoàn tay" khoản cuối (Story 7.2): tín hiệu order_changed → không tải lại trang, câu đổi thành "BTC đã ghi nhận hoàn tiền…"', async ({
     page,
   }) => {

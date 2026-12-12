@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, isNotNull, isNull, ne, notInArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, ne, notInArray, sql } from 'drizzle-orm';
 import { orgScope, type AccessContext, type PlatformAdminReader } from '../../platform/access/index.js';
 import type { DbExecutor, Tx } from '../../platform/db/index.js';
 import { notFound, UUID } from './event.service.js';
@@ -75,6 +75,30 @@ export async function moderatedEventsOf(
     .from(events)
     .where(and(inArray(events.id, wanted), ne(events.status, 'draft')));
   return new Map(rows.map((row) => [row.id, moderatedOf(row)]));
+}
+
+/**
+ * Sự kiện còn bán, ẩn hoặc đã hủy (`published`/`hidden`/`cancelled`, kể cả đã quá `effective_end_at`; không nháp) của BTC
+ * `organizationId`, mới tạo trước (Story 7.5, Quyết định 7): bảng ở thẻ BTC bị khóa trên `/admin`. Sự kiện còn bán hoặc ẩn
+ * hủy được từng cái; Sự kiện đã hủy (do ai hủy cũng vậy) vẫn có để Quản trị Tingee mở lại trang có CSV hoàn tiền. Đọc
+ * chéo BTC nên chỉ nhận `tx` đã qua `platformAdminScope`. Id sai dạng → `[]`, không chạm DB.
+ */
+export async function moderatedEventsOfOrganization(
+  reader: PlatformAdminReader,
+  organizationId: string,
+): Promise<ModeratedEventRow[]> {
+  if (!UUID.test(organizationId)) return [];
+  const rows = await reader
+    .select(moderatedColumns)
+    .from(events)
+    .where(
+      and(
+        eq(events.organizationId, organizationId.toLowerCase()),
+        inArray(events.status, ['published', 'hidden', 'cancelled']),
+      ),
+    )
+    .orderBy(desc(events.createdAt), desc(events.id));
+  return rows.map(moderatedOf);
 }
 
 /** Một Sự kiện đang bị khóa của BTC (thông báo `EVENT_LOCKED`). */

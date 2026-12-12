@@ -28,7 +28,13 @@ export const eventLocked = () =>
 export const organizationIsLocked = () =>
   new AppError(ErrorCode.ORGANIZATION_LOCKED, 'BTC đang bị Tingee khóa, không tạo hay thay đổi được Sự kiện. Liên hệ Tingee.');
 
-/** BTC đang bị khóa → `409 ORGANIZATION_LOCKED` (tạo Sự kiện mới, và bước cuối của `assertEventUnlocked`). */
+/**
+ * Quản trị Tingee hủy Sự kiện mà cả Sự kiện lẫn BTC đều không bị khóa (Story 7.5): `409 EVENT_NOT_LOCKED`. Phải khóa trước.
+ */
+export const eventNotLocked = () =>
+  new AppError(ErrorCode.EVENT_NOT_LOCKED, 'Sự kiện và BTC đều không bị khóa. Khóa Sự kiện hoặc BTC trước rồi mới hủy được.');
+
+/** BTC đang bị khóa → `409 ORGANIZATION_LOCKED` (tạo Sự kiện mới). */
 export async function assertOrganizationUnlocked(
   db: DbExecutor,
   scope: Pick<AccessContext, 'organizationId'>,
@@ -36,13 +42,35 @@ export async function assertOrganizationUnlocked(
   if (await organizationLocked(db, scope)) throw organizationIsLocked();
 }
 
+/** Hai trục khóa của một Sự kiện (Story 7.4): khóa Sự kiện, khóa BTC của nó. */
+export interface EventLockState {
+  eventLocked: boolean;
+  organizationLocked: boolean;
+}
+
+/**
+ * Đọc hai trục khóa của Sự kiện: một chỗ cho cả hai chiều. Lệnh ghi của BTC (`assertEventUnlocked`) bị chặn khi có một
+ * trong hai; Quản trị Tingee hủy Sự kiện (Story 7.5, `cancelLockedEventRow`) đòi có ít nhất một. Khóa Sự kiện lấy từ dòng
+ * người gọi đã khóa; khóa BTC đọc không khóa dòng `organizations` (xem đầu file).
+ */
+export async function eventLockStateOf(
+  db: DbExecutor,
+  event: Pick<EventRow, 'lockedAt' | 'organizationId'>,
+): Promise<EventLockState> {
+  return {
+    eventLocked: event.lockedAt !== null,
+    organizationLocked: await organizationLocked(db, { organizationId: event.organizationId }),
+  };
+}
+
 /** Sự kiện bị khóa → `409 EVENT_LOCKED`; BTC của Sự kiện bị khóa → `409 ORGANIZATION_LOCKED`. */
 export async function assertEventUnlocked(
   db: DbExecutor,
   event: Pick<EventRow, 'lockedAt' | 'organizationId'>,
 ): Promise<void> {
-  if (event.lockedAt !== null) throw eventLocked();
-  await assertOrganizationUnlocked(db, { organizationId: event.organizationId });
+  const lock = await eventLockStateOf(db, event);
+  if (lock.eventLocked) throw eventLocked();
+  if (lock.organizationLocked) throw organizationIsLocked();
 }
 
 /**

@@ -26,12 +26,16 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { ADMIN_QUERY_KEY } from '@/lib/admin/api';
 import {
   ADMIN_EVENT_REPORTS_TAB_PATH,
+  CANCEL_EVENT_LABEL,
+  CANCEL_EVENT_TOAST,
+  canCancelLockedEvent,
   closeReportsToast,
   EVENT_REPORT_GROUP_STATUS_BADGE,
   EVENT_REPORT_STATUS_BADGE,
   EVENT_STATUS_LABEL,
   eventReportGroupQueryKey,
   fetchEventReportGroup,
+  isSettledLockedEventCancelError,
   isSettledModerationError,
   LOCKED_LABEL,
   MODERATION_ACTION_LABEL,
@@ -41,6 +45,7 @@ import {
   ModerationKind,
   NOTHING_TO_LOCK,
   postCloseEventReports,
+  postLockedEventCancel,
   postModeration,
   unlockButtonLabel,
   type ModerationRequest,
@@ -51,13 +56,15 @@ import { newFunnelId } from '@/lib/event/funnel';
 
 import { AdminLoading, isAdminGateError, useAdminGate } from '../../admin-gate';
 import { EVENT_REPORTS_EMPTY } from '../../event-reports';
-import { CloseReportsDialog, LockDialog, UnlockDialog } from './moderation-dialogs';
+import { CancelLockedEventDialog, CloseReportsDialog, LockDialog, UnlockDialog } from './moderation-dialogs';
+import { OrganizationEvents, RefundsCsvButton } from './organization-events';
 
 /** `Dialog` đang mở (mỗi lúc tối đa một, không chồng nhau). */
 type OpenDialog =
   | { kind: 'lock' }
   | { kind: 'unlock'; target: ModerationTarget }
-  | { kind: 'close' };
+  | { kind: 'close' }
+  | { kind: 'cancel' };
 
 const EYEBROW = 'Quản trị Tingee · Báo cáo';
 
@@ -192,12 +199,17 @@ function BackLink() {
  * bị khóa), "Mở khóa Sự kiện"/"Mở khóa BTC" (chỉ khi đối tượng đang bị khóa), "Đánh dấu đã xử lý" (chỉ khi còn báo cáo
  * mở). "Quay lại" về tab "Báo cáo" của `/admin`.
  *
+ * Story 7.5: "Hủy Sự kiện" (`button-destructive`) chỉ khi Sự kiện `published`/`hidden` và Sự kiện hoặc BTC đang bị khóa;
+ * `Dialog` tải số liệu xem trước, lý do bắt buộc. Thành công → toast, tải lại chi tiết, danh sách nhóm và Sự kiện của
+ * BTC. `409 EVENT_STATUS_CONFLICT`/`EVENT_NOT_LOCKED` coi là đã dứt khoát (đóng `Dialog`, toast, tải lại). BTC đang bị
+ * khóa → thẻ BTC có bảng Sự kiện đang bán, ẩn hoặc đã hủy; Sự kiện đã hủy → "Tải CSV hoàn tiền".
+ *
  * Cổng quyền như trang `/admin` (`useAdminGate`; `401` → đăng nhập rồi quay về trang này). Sự kiện nháp hay id sai
  * (`404 EVENT_NOT_FOUND`) → `empty-state` "Không tìm thấy Sự kiện này." + link về tab "Báo cáo".
  *
  * Mỗi lần mở `Dialog` sinh một `Idempotency-Key` mang trong biến của mutation: "Thử lại" sau lỗi mạng/5xx dùng lại
- * khóa đó; thành công hoặc lỗi đã chốt (`404`, `400`: toast + tải lại chi tiết
- * và danh sách) thì bỏ khóa. Lỗi chặn trang (mạng không được phép, mất cờ, hết phiên) → đóng `Dialog`, tải
+ * khóa đó; thành công hoặc lỗi đã chốt (`404`, `400`, và với lệnh hủy `409 EVENT_STATUS_CONFLICT`/`EVENT_NOT_LOCKED`:
+ * toast + tải lại chi tiết và danh sách) thì bỏ khóa. Lỗi chặn trang (mạng không được phép, mất cờ, hết phiên) → đóng `Dialog`, tải
  * lại để trang chuyển sang trạng thái chặn. Xong một thao tác thì focus về tiêu đề trang (nút vừa bấm có thể biến mất).
  */
 export function EventReportDetail({ eventId }: { eventId: string }) {
@@ -219,7 +231,7 @@ export function EventReportDetail({ eventId }: { eventId: string }) {
   /** `Dialog` vừa đóng vì có kết quả: focus về tiêu đề thay cho nút mở (nút đó có thể vừa biến mất). */
   const leaving = useRef(false);
 
-  /** Tải lại chi tiết và danh sách nhóm (cùng gốc khóa của khu admin). */
+  /** Tải lại chi tiết, danh sách nhóm và Sự kiện của BTC (cùng gốc khóa của khu admin). */
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ADMIN_QUERY_KEY });
 
   /** Có kết quả dứt khoát: bỏ khóa, đóng `Dialog`. */
@@ -230,7 +242,7 @@ export function EventReportDetail({ eventId }: { eventId: string }) {
     setDialog(null);
   };
 
-  const handleError = (error: unknown) => {
+  const handleError = (error: unknown, settled: (error: unknown) => boolean = isSettledModerationError) => {
     // Đồng ý NĐ 13: `Providers` chuyển sang màn đồng ý.
     if (hasErrorCode(error, ErrorCode.CONSENT_REQUIRED)) return;
     if (isAdminGateError(error)) {
@@ -238,7 +250,7 @@ export function EventReportDetail({ eventId }: { eventId: string }) {
       refresh();
       return;
     }
-    if (isSettledModerationError(error)) {
+    if (settled(error)) {
       settle();
       toast.error(messageOf(error));
       refresh();
@@ -266,7 +278,16 @@ export function EventReportDetail({ eventId }: { eventId: string }) {
     },
     onError: (error) => handleError(error),
   });
-  const pending = moderate.isPending || closeReports.isPending;
+  const cancelEvent = useMutation({
+    mutationFn: ({ key, reason }: { key: string; reason: string }) => postLockedEventCancel(eventId, reason, key),
+    onSuccess: () => {
+      settle();
+      toast.success(CANCEL_EVENT_TOAST);
+      refresh();
+    },
+    onError: (error) => handleError(error, isSettledLockedEventCancelError),
+  });
+  const pending = moderate.isPending || closeReports.isPending || cancelEvent.isPending;
 
   const openDialog = (next: OpenDialog) => {
     if (pending) return;
@@ -275,6 +296,7 @@ export function EventReportDetail({ eventId }: { eventId: string }) {
     leaving.current = false;
     moderate.reset();
     closeReports.reset();
+    cancelEvent.reset();
     setFailure(null);
     setDialogSeq((n) => n + 1);
     setDialog(next);
@@ -352,6 +374,7 @@ export function EventReportDetail({ eventId }: { eventId: string }) {
   const { event, organization, status, openCount, reports, log } = detail.data;
   const statusBadge = EVENT_REPORT_GROUP_STATUS_BADGE[status];
   const nothingToLock = event.lock !== null && organization.lock !== null;
+  const cancellable = canCancelLockedEvent(event, organization);
   const publicPath = eventPagePath(event.slug);
   const dialogProps = { pending, failure, onClose: closeDialog, onCloseAutoFocus: returnFocus };
 
@@ -399,6 +422,17 @@ export function EventReportDetail({ eventId }: { eventId: string }) {
               </p>
             ) : null}
           </div>
+          {cancellable ? (
+            <Button
+              type="button"
+              variant="destructive"
+              data-slot="cancel-locked-event"
+              loading={cancelEvent.isPending}
+              onClick={() => openDialog({ kind: 'cancel' })}
+            >
+              {CANCEL_EVENT_LABEL}
+            </Button>
+          ) : null}
         </div>
       </section>
 
@@ -433,6 +467,7 @@ export function EventReportDetail({ eventId }: { eventId: string }) {
               </Button>
             </div>
           ) : null}
+          {event.status === 'cancelled' ? <RefundsCsvButton eventId={event.id} /> : null}
         </Card>
         <Card title="BTC" slot="moderated-organization">
           <dl className="flex flex-col gap-stack">
@@ -452,6 +487,7 @@ export function EventReportDetail({ eventId }: { eventId: string }) {
               </Button>
             </div>
           ) : null}
+          {organization.lock ? <OrganizationEvents organizationId={organization.id} /> : null}
         </Card>
       </div>
 
@@ -489,6 +525,17 @@ export function EventReportDetail({ eventId }: { eventId: string }) {
             id: dialog.target === ModerationTarget.EVENT ? event.id : organization.id,
             reason,
           });
+        }}
+        {...dialogProps}
+      />
+      <CancelLockedEventDialog
+        key={`cancel-${dialogSeq}`}
+        open={dialog?.kind === 'cancel'}
+        eventId={event.id}
+        onConfirm={(reason) => {
+          if (pending) return;
+          setFailure(null);
+          cancelEvent.mutate({ key: keyOf(), reason });
         }}
         {...dialogProps}
       />

@@ -39,7 +39,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 type Status = 'published' | 'cancelled';
 
-const eventOf = (status: Status) => ({
+const eventOf = (status: Status, cancelledByPlatform = false) => ({
   id: EVENT_ID,
   organizationId: ORG_ID,
   slug: SLUG,
@@ -59,6 +59,7 @@ const eventOf = (status: Status) => ({
   maxTicketsPerOrder: 10,
   createdAt: '2026-11-03T03:00:00+07:00',
   updatedAt: '2026-11-03T03:00:00+07:00',
+  cancelledByPlatform,
 });
 
 const refundOrder = (code: string, buyerName: string, lines: unknown[], patch: Record<string, unknown> = {}) => ({
@@ -99,6 +100,8 @@ const listOf = (orders: unknown[], refundedOrders = 0) => ({
 
 type State = {
   status: Status;
+  /** Quản trị Tingee đã hủy Sự kiện (Story 7.5). */
+  cancelledByPlatform?: boolean;
   list: unknown;
   refundReply?: () => Reply;
   reviewReply?: () => Reply;
@@ -119,7 +122,7 @@ async function openApi(page: Page, initial: Partial<State> = {}, handlers: Recor
   const calls = await mockOrganizerApi(page, {
     [`GET /orgs/${ORG_ID}`]: () => organization(),
     'GET /me/memberships': () => memberships([{ organizationId: ORG_ID, name: 'CLB Cầu lông', role: 'owner' }]),
-    [`GET ${eventPath}`]: () => ({ status: 200, body: eventOf(state.status) }),
+    [`GET ${eventPath}`]: () => ({ status: 200, body: eventOf(state.status, state.cancelledByPlatform) }),
     [`GET ${eventPath}/overview`]: () => ({ status: 200, body: emptyOverview() }),
     [`GET ${refundsPath}`]: () => ({ status: 200, body: state.list }),
     ...Object.fromEntries(
@@ -314,6 +317,28 @@ test.describe('Tổng quan Sự kiện đã hủy: banner và danh sách hoàn t
     state.list = emptyRefundList();
     await page.reload();
     await expect(bannerTitle(page)).toHaveText('Không còn khoản tiền nào cần hoàn.');
+  });
+
+  test('Tingee hủy (Story 7.5): banner danger và neutral thêm "Tingee đã hủy Sự kiện này."; BTC hủy thì không', async ({
+    page,
+  }) => {
+    const { state } = await openApi(page, { cancelledByPlatform: true, list: listOf([A]) });
+    await page.goto(base);
+    await expect(bannerTitle(page)).toHaveText('Sự kiện đã hủy · 1 Đơn cần hoàn tiền');
+    await expect(banner(page)).toHaveAttribute('data-tone', 'danger');
+    await expect(banner(page)).toContainText('Tingee đã hủy Sự kiện này. Tổng 300.000');
+
+    state.list = listOf([], 1);
+    await page.reload();
+    await expect(bannerTitle(page)).toHaveText('Đã hoàn tay mọi Đơn.');
+    await expect(banner(page)).toHaveAttribute('data-tone', 'neutral');
+    await expect(banner(page)).toContainText('Tingee đã hủy Sự kiện này.');
+
+    state.cancelledByPlatform = false;
+    state.list = listOf([A]);
+    await page.reload();
+    await expect(bannerTitle(page)).toHaveText('Sự kiện đã hủy · 1 Đơn cần hoàn tiền');
+    await expect(banner(page)).not.toContainText('Tingee');
   });
 
   test('Sự kiện chưa hủy: không gọi danh sách hoàn tiền, không banner', async ({ page }) => {

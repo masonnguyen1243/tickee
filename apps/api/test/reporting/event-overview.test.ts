@@ -390,9 +390,9 @@ describe('Story 6.2: doanh thu theo tiền đã nhận, Vé theo Hạng vé, che
     expect((await overviewOf(sale.event.id)).checkin).toEqual({ checkedInCount: 0, validTicketCount: 6 });
 
     for (const ticket of tickets.slice(0, 3)) await scanOk(sale.event.id, ticket);
-    // Vé đã check-in rồi bị vô hiệu: ra khỏi cả hai số.
+    // Vé đã check-in rồi bị hủy: ra khỏi cả hai số.
     await h.db.orm.execute(sql`
-      UPDATE tickets SET status = 'cancelled', cancel_reason = ${TICKET_CANCEL_REASON.VOIDED}
+      UPDATE tickets SET status = 'cancelled', cancel_reason = ${TICKET_CANCEL_REASON.EVENT_CANCELLED}
        WHERE id = ${tickets[0]!.id}`);
     const overview = await overviewOf(sale.event.id);
     expect(overview.checkin).toEqual({ checkedInCount: 2, validTicketCount: 5 });

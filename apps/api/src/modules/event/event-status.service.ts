@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ErrorCode, type EventDetail, type EventStatus, type EventStatusConflictDetails } from '@tickee/contracts';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import type { PgBoss } from 'pg-boss';
 import { orgScope, type AccessContext } from '../../platform/access/index.js';
 import { audit, type AuditAction } from '../../platform/audit/index.js';
@@ -11,7 +11,7 @@ import { OBJECT_STORAGE, type ObjectStorage } from '../../platform/storage/index
 import { detailOf, notFound, payoutAccountOfEvent, UUID } from './event.service.js';
 import { enqueuePublicPageRevalidation, PublicPageQueues } from './public-page-jobs.js';
 import { events } from './schema.js';
-import { assertEventUnlocked } from './write-guard.js';
+import { assertEventUnlocked, eventLockStateOf, eventNotLocked } from './write-guard.js';
 
 /*
  * Ẩn, Hiện lại và Kết thúc sớm Sự kiện (Story 2.12, AD-14). Cả ba chung một khung: khóa dòng `events` → kiểm trạng
@@ -101,6 +101,39 @@ export async function cancelEventRow(tx: Tx, ctx: AccessContext, eventId: string
     .set({ status: 'cancelled', cancelledAt: sql`now()` })
     .where(and(scoped, inArray(events.status, [...CANCELLABLE])))
     .returning();
+  if (!cancelled) throw statusConflict(current.status);
+  return cancelled;
+}
+
+/**
+ * Bước Sự kiện của "Quản trị Tingee hủy Sự kiện đang bị khóa" (Story 7.5, FR-35, AD-27), trong `tx` của
+ * `flows.cancelLockedEvent`: khóa dòng `events` `FOR UPDATE` theo id, không theo BTC (Quản trị Tingee thấy mọi BTC). Thứ
+ * tự kiểm:
+ * 1. id sai dạng, không có, hoặc Sự kiện nháp → `404 EVENT_NOT_FOUND`;
+ * 2. đã hủy (do BTC hay Quản trị Tingee, kể cả gọi lặp) → `409 EVENT_STATUS_CONFLICT` kèm `details.status`;
+ * 3. cả Sự kiện lẫn BTC đều không bị khóa → `409 EVENT_NOT_LOCKED` (`eventLockStateOf`, chung với `assertEventUnlocked`).
+ * Rồi compare-and-set `status IN ('published','hidden')` → `cancelled`, cùng `cancelled_at` và cờ `cancelled_by_platform`
+ * trong một `UPDATE`. Không xét `effective_end_at` (như `cancelEventRow`); cột khóa giữ nguyên. Không audit, không
+ * revalidate: flow làm sau khi hủy Đơn và Vé. Trả dòng đã hủy.
+ */
+export async function cancelLockedEventRow(tx: Tx, eventId: string): Promise<EventRow> {
+  if (!UUID.test(eventId)) throw notFound();
+  const id = eventId.toLowerCase();
+  const [current] = await tx
+    .select()
+    .from(events)
+    .where(and(eq(events.id, id), ne(events.status, 'draft')))
+    .for('update');
+  if (!current) throw notFound();
+  if (current.status === 'cancelled') throw statusConflict(current.status);
+  const lock = await eventLockStateOf(tx, current);
+  if (!lock.eventLocked && !lock.organizationLocked) throw eventNotLocked();
+  const [cancelled] = await tx
+    .update(events)
+    .set({ status: 'cancelled', cancelledAt: sql`now()`, cancelledByPlatform: true })
+    .where(and(eq(events.id, current.id), inArray(events.status, [...CANCELLABLE])))
+    .returning();
+  // Dòng đã khóa và không còn nháp hay `cancelled`, nên CAS chỉ thua khi có trạng thái mới chưa biết.
   if (!cancelled) throw statusConflict(current.status);
   return cancelled;
 }

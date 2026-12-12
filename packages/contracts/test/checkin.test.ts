@@ -125,7 +125,6 @@ describe('quét Mã QR vé (Story 5.3-a)', () => {
       'CANCELLED',
       'EVENT_ENDED',
       'OTHER_EVENT',
-      'VOIDED',
     ]);
     for (const bad of [
       { outcome: 'ok', holderName: 'A', seq: 0, count: 2, ticketTypeName: 'B' },
@@ -134,6 +133,8 @@ describe('quét Mã QR vé (Story 5.3-a)', () => {
       { outcome: 'already', checkedInAt: '2026-11-23T19:05:00+07:00' },
       { outcome: 'invalid', reason: 'EXPIRED' },
       { outcome: 'invalid', reason: 'CHECKER_REVOKED' },
+      // Story 7.5: không còn "vô hiệu Vé"; Vé của Sự kiện bị Tingee hủy ra CANCELLED.
+      { outcome: 'invalid', reason: 'VOIDED' },
       { outcome: 'invalid' },
       { outcome: 'green' },
     ]) {

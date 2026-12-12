@@ -8,10 +8,11 @@ export const TICKET_STATUSES = ['valid', 'cancelled'] as const;
 export type TicketStatus = (typeof TICKET_STATUSES)[number];
 
 /**
- * Lý do hủy Vé (`cancel_reason`, chỉ khi `status = 'cancelled'`): Sự kiện bị hủy (Story 7.1) hoặc Vé bị vô hiệu (Story
- * 7.5; quét ra `VOIDED`). Cột là text, DB không CHECK giá trị: nơi ghi và nơi đọc đều dùng hằng này.
+ * Lý do hủy Vé (`cancel_reason`, chỉ khi `status = 'cancelled'`): Sự kiện bị hủy, do BTC (Story 7.1) hay Quản trị Tingee
+ * (Story 7.5); quét ra `CANCELLED`. Không có "vô hiệu Vé" riêng (Story 7.5 bỏ `voided`). Cột là text, DB không CHECK giá
+ * trị: nơi ghi và nơi đọc đều dùng hằng này.
  */
-export const TICKET_CANCEL_REASON = { EVENT_CANCELLED: 'event_cancelled', VOIDED: 'voided' } as const;
+export const TICKET_CANCEL_REASON = { EVENT_CANCELLED: 'event_cancelled' } as const;
 export type TicketCancelReason = (typeof TICKET_CANCEL_REASON)[keyof typeof TICKET_CANCEL_REASON];
 
 /**

@@ -134,8 +134,10 @@ export type AuditAction =
   /** Owner/Thành viên Sự kiện có quyền bấm "Kết thúc" (Story 2.12): `ended_manually_at` = `effective_end_at` = lúc bấm; status giữ nguyên. */
   | 'event.ended'
   /**
-   * Owner/Thành viên Sự kiện có quyền hủy Sự kiện (Story 7.1, `flows.cancelEvent`): `published`/`hidden` → `cancelled`, cùng transaction với hủy
-   * Đơn và Vé. Người và lúc hủy chỉ lưu ở dòng này (không có cột `cancelled_by`/`cancelled_at`).
+   * Hủy Sự kiện: `published`/`hidden` → `cancelled`, cùng transaction với hủy Đơn và Vé (`changedFields: ['status']`). Actor
+   * là Owner/Thành viên Sự kiện có quyền (Story 7.1, `flows.cancelEvent`) hoặc Quản trị Tingee hủy Sự kiện đang bị khóa
+   * (Story 7.5, `flows.cancelLockedEvent`; `organizationId` là BTC của Sự kiện, lý do ở nhật ký khóa). Người hủy chỉ lưu
+   * ở dòng này (không có cột `cancelled_by`); lúc hủy ở `events.cancelled_at`, cờ Tingee hủy ở `cancelled_by_platform`.
    */
   | 'event.cancelled'
   /**

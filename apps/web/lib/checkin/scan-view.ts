@@ -37,7 +37,6 @@ export const SCAN_AUTO_CLOSE_MS = 1500;
 export const SCAN_INVALID_REASON_TEXT: Readonly<Record<ScanInvalidReason, string>> = {
   [ScanInvalidReason.BAD_SIGNATURE]: 'Mã QR vé không đúng',
   [ScanInvalidReason.CANCELLED]: 'Vé đã hủy',
-  [ScanInvalidReason.VOIDED]: 'Vé bị vô hiệu',
   [ScanInvalidReason.OTHER_EVENT]: 'Vé của Sự kiện khác',
   [ScanInvalidReason.EVENT_ENDED]: 'Sự kiện đã kết thúc',
 };

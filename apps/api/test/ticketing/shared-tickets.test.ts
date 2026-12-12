@@ -179,7 +179,7 @@ describe('GET /v1/shared-tickets/:token', () => {
     await expectNotFound('AAAAAAAAAAAAAAAAAAAAAA', 'đúng dạng, không khớp');
 
     const cancelledTicket = (await freeTickets(1)).order.tickets[0]!;
-    await h.db.pool.query("UPDATE tickets SET status = 'cancelled', cancel_reason = 'voided' WHERE id = $1", [
+    await h.db.pool.query("UPDATE tickets SET status = 'cancelled', cancel_reason = 'event_cancelled' WHERE id = $1", [
       cancelledTicket.id,
     ]);
     await expectNotFound(cancelledTicket.shareToken, 'Vé hủy');

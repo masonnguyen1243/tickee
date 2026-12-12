@@ -92,6 +92,22 @@ export function refundBannerOf(summary: EventRefundSummary): RefundBanner {
 export const refundsPendingDescription = (amount: number): string =>
   `Tổng ${formatVnd(amount)}. Chuyển trả ngoài Tickee rồi bấm "Đã hoàn tay" ở từng khoản.`;
 
+/** Câu thêm ở banner khi Quản trị Tingee đã hủy Sự kiện (Story 7.5, `EventDetail.cancelledByPlatform`). */
+export const CANCELLED_BY_TINGEE = 'Tingee đã hủy Sự kiện này.';
+
+/**
+ * Dòng phụ của banner hoàn tiền: `n > 0` → tổng tiền và cách đánh dấu (`refundsPendingDescription`); `n = 0` → không có.
+ * Sự kiện do Quản trị Tingee hủy (Story 7.5) thì đứng đầu thêm "Tingee đã hủy Sự kiện này.", ở cả banner danger lẫn
+ * neutral.
+ */
+export function refundBannerDescription(summary: EventRefundSummary, cancelledByPlatform: boolean): string | undefined {
+  const parts = [
+    ...(cancelledByPlatform ? [CANCELLED_BY_TINGEE] : []),
+    ...(summary.orders > 0 ? [refundsPendingDescription(summary.amount)] : []),
+  ];
+  return parts.length > 0 ? parts.join(' ') : undefined;
+}
+
 const DISMISSED_PREFIX = 'tickee:hoan-tien-da-dong:';
 
 /** Khóa `sessionStorage` của banner neutral đã đóng: theo BTC + Sự kiện. */

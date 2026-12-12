@@ -4,25 +4,41 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ADMIN_QUERY_KEY, EVENT_REPORTS_QUERY_KEY } from '@/lib/admin/api';
 import {
   ADMIN_EVENT_REPORTS_TAB_PATH,
+  adminEventCancelPreviewQueryKey,
+  adminOrganizationEventsQueryKey,
+  CANCEL_EVENT_LABEL,
+  CANCEL_EVENT_TOAST,
+  canCancelLockedEvent,
+  cancelLockedEventConsequences,
   closeReportsConsequence,
   closeReportsToast,
   EVENT_REPORT_FILTER_LABEL,
   EVENT_REPORT_FILTERS,
   EVENT_REPORT_GROUP_STATUS_BADGE,
   EVENT_REPORT_STATUS_BADGE,
+  DOWNLOAD_REFUNDS_CSV_LABEL,
+  downloadAdminEventRefundsCsv,
   eventReportGroupQueryKey,
   eventReportGroupsQueryKey,
+  fetchAdminEventCancelPreview,
+  fetchAdminOrganizationEvents,
   fetchEventReportGroup,
   fetchEventReportGroups,
+  isSettledLockedEventCancelError,
   isSettledModerationError,
   LOCK_EVENT_CONSEQUENCE,
   lockConsequence,
   lockReasonError,
   lockReasonHint,
+  MODERATION_ACTION_LABEL,
   moderationActorLabel,
   moderationApiPath,
   moderationDoneToast,
+  EVENT_STATUS_LABEL,
+  ORGANIZATION_EVENTS_EMPTY,
+  ORGANIZATION_EVENTS_TITLE,
   postCloseEventReports,
+  postLockedEventCancel,
   postModeration,
   reasonCountLabel,
   reportCountLabel,
@@ -227,5 +243,122 @@ describe('câu chữ Dialog và toast', () => {
     expect(moderationDoneToast({ kind: 'unlock', target: 'organization' })).toBe('Đã mở khóa BTC.');
     expect(closeReportsToast(2)).toBe('Đã đánh dấu đã xử lý 2 báo cáo.');
     expect(closeReportsToast(0)).toBe('Không còn báo cáo nào chờ xử lý.');
+  });
+});
+
+describe('hủy Sự kiện đang bị khóa (Story 7.5)', () => {
+  const lock = { lockedAt: LOCKED_AT, reason: 'Lừa đảo rõ ràng' };
+
+  it('Sự kiện của BTC dưới gốc khu admin (một lệnh invalidate tải lại chi tiết, danh sách nhóm và Sự kiện của BTC); xem trước nằm ngoài gốc (refresh sau khi hủy không gọi lại cancel-preview)', () => {
+    expect(adminOrganizationEventsQueryKey(ORG).slice(0, ADMIN_QUERY_KEY.length)).toEqual([...ADMIN_QUERY_KEY]);
+    expect(adminOrganizationEventsQueryKey(ORG)).not.toEqual(adminOrganizationEventsQueryKey(EVENT));
+    expect(adminEventCancelPreviewQueryKey(EVENT).slice(0, ADMIN_QUERY_KEY.length)).not.toEqual([...ADMIN_QUERY_KEY]);
+    expect(adminEventCancelPreviewQueryKey(EVENT)).toContain(EVENT);
+  });
+
+  it('nút "Hủy Sự kiện" chỉ khi Sự kiện published/hidden và Sự kiện hoặc BTC bị khóa', () => {
+    for (const status of ['published', 'hidden'] as const) {
+      expect(canCancelLockedEvent({ status, lock }, { lock: null }), status).toBe(true);
+      expect(canCancelLockedEvent({ status, lock: null }, { lock }), status).toBe(true);
+      expect(canCancelLockedEvent({ status, lock }, { lock }), status).toBe(true);
+      expect(canCancelLockedEvent({ status, lock: null }, { lock: null }), status).toBe(false);
+    }
+    for (const status of ['draft', 'cancelled'] as const) {
+      expect(canCancelLockedEvent({ status, lock }, { lock }), status).toBe(false);
+    }
+  });
+
+  it('câu hậu quả theo số liệu xem trước; nhãn, toast, nhãn nhật ký, tiêu đề, câu rỗng và trạng thái của bảng Sự kiện', () => {
+    expect(cancelLockedEventConsequences({ validTickets: 1234, emailBuyers: 2 })).toEqual([
+      'Mọi Vé (1.234) sẽ bị hủy, kể cả Vé đã check-in.',
+      'Email gửi tới 2 Người mua, báo Tingee đã hủy và cách đòi lại tiền.',
+      'Không hoàn tác được. Sự kiện vẫn giữ khóa.',
+    ]);
+    expect(cancelLockedEventConsequences({ validTickets: 0, emailBuyers: 0 })[0]).toBe(
+      'Mọi Vé (0) sẽ bị hủy, kể cả Vé đã check-in.',
+    );
+    expect(CANCEL_EVENT_LABEL).toBe('Hủy Sự kiện');
+    expect(CANCEL_EVENT_TOAST).toBe('Đã hủy Sự kiện. Email đang được gửi tới Người mua.');
+    expect(MODERATION_ACTION_LABEL).toEqual({ locked: 'Khóa', unlocked: 'Mở khóa', cancelled: 'Hủy Sự kiện' });
+    expect(ORGANIZATION_EVENTS_TITLE).toBe('Sự kiện của BTC');
+    expect(ORGANIZATION_EVENTS_EMPTY).toBe('BTC không có Sự kiện nào đang bán, ẩn hay đã hủy.');
+    // Bảng Sự kiện của BTC (Quyết định 7): Sự kiện đã hủy ghi "Đã hủy" dù do ai hủy.
+    expect([EVENT_STATUS_LABEL.published, EVENT_STATUS_LABEL.hidden, EVENT_STATUS_LABEL.cancelled]).toEqual([
+      'Đã mở bán',
+      'Ẩn',
+      'Đã hủy',
+    ]);
+    expect(DOWNLOAD_REFUNDS_CSV_LABEL).toBe('Tải CSV hoàn tiền');
+  });
+
+  it('lỗi đã chốt của lệnh hủy: 404, 400, 409 EVENT_STATUS_CONFLICT, 409 EVENT_NOT_LOCKED; mạng, 5xx, 409 khác thì không', () => {
+    expect(isSettledLockedEventCancelError(new ApiError(ErrorCode.EVENT_NOT_FOUND, 'x', null, 404))).toBe(true);
+    expect(isSettledLockedEventCancelError(new ApiError(ErrorCode.VALIDATION_FAILED, 'x', null, 400))).toBe(true);
+    expect(isSettledLockedEventCancelError(new ApiError(ErrorCode.EVENT_STATUS_CONFLICT, 'x', { status: 'cancelled' }, 409))).toBe(
+      true,
+    );
+    expect(isSettledLockedEventCancelError(new ApiError(ErrorCode.EVENT_NOT_LOCKED, 'x', null, 409))).toBe(true);
+    expect(isSettledLockedEventCancelError(new ApiError(ErrorCode.EVENT_LOCKED, 'x', null, 409))).toBe(false);
+    expect(isSettledLockedEventCancelError(serviceUnavailableError(new Error('offline')))).toBe(false);
+    expect(isSettledLockedEventCancelError(new ApiError(ErrorCode.INTERNAL_ERROR, 'x', null, 500))).toBe(false);
+  });
+
+  describe('gọi api', () => {
+    const fetchMock = vi.fn<typeof fetch>();
+    beforeEach(() => {
+      vi.stubEnv('NEXT_PUBLIC_API_BASE_URL', 'http://api.test');
+      vi.stubGlobal('fetch', fetchMock);
+    });
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+      fetchMock.mockReset();
+    });
+
+    const json = (body: unknown) =>
+      new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+
+    it('xem trước và Sự kiện của BTC: GET kèm cookie', async () => {
+      fetchMock.mockResolvedValue(json({ validTickets: 3, emailBuyers: 2 }));
+      expect(await fetchAdminEventCancelPreview(EVENT)).toEqual({ validTickets: 3, emailBuyers: 2 });
+      expect(fetchMock.mock.calls[0]![0]).toBe(`http://api.test/v1/admin/events/${EVENT}/cancel-preview`);
+      expect(fetchMock.mock.calls[0]![1]?.credentials).toBe('include');
+      const events = [
+        { id: EVENT, name: 'Giải chạy', slug: 'giai-chay-c4d5', status: 'hidden', lock, validTickets: 4 },
+        { id: OTHER_EVENT, name: 'Giải bơi', slug: 'giai-boi-c4d6', status: 'published', lock: null, validTickets: 0 },
+        { id: OTHER_EVENT, name: 'Giải đạp', slug: 'giai-dap-c4d7', status: 'cancelled', lock, validTickets: 0 },
+      ];
+      fetchMock.mockResolvedValue(json(events));
+      expect(await fetchAdminOrganizationEvents(ORG)).toEqual(events);
+      expect(fetchMock.mock.calls[1]![0]).toBe(`http://api.test/v1/admin/organizations/${ORG}/events`);
+    });
+
+    it('hủy: POST …/cancel, body { reason } đã trim, header Idempotency-Key', async () => {
+      const result = { ...moderatedEvent(lock), status: 'cancelled' };
+      fetchMock.mockResolvedValue(json(result));
+      expect(await postLockedEventCancel(EVENT, '  Lừa đảo đã xác minh \n', KEY)).toEqual(result);
+      const [url, init] = fetchMock.mock.calls[0]!;
+      expect(url).toBe(`http://api.test/v1/admin/events/${EVENT}/cancel`);
+      expect(init?.method).toBe('POST');
+      expect(new Headers(init?.headers).get('idempotency-key')).toBe(KEY);
+      expect(JSON.parse(init?.body as string)).toEqual({ reason: 'Lừa đảo đã xác minh' });
+    });
+
+    it('CSV hoàn tiền của admin: tải Blob và tên file của api; thiếu Content-Disposition → hoan-tien.csv', async () => {
+      fetchMock.mockResolvedValue(
+        new Response('\uFEFFTên người mua\r\n', {
+          status: 200,
+          headers: {
+            'content-type': 'text/csv; charset=utf-8',
+            'content-disposition': 'attachment; filename="hoan-tien-giai-chay-c4d5-20261212-1200.csv"',
+          },
+        }),
+      );
+      const { filename } = await downloadAdminEventRefundsCsv(EVENT);
+      expect(fetchMock.mock.calls[0]![0]).toBe(`http://api.test/v1/admin/events/${EVENT}/refunds/export`);
+      expect(filename).toBe('hoan-tien-giai-chay-c4d5-20261212-1200.csv');
+      fetchMock.mockResolvedValue(new Response('x', { status: 200, headers: { 'content-type': 'text/csv' } }));
+      expect((await downloadAdminEventRefundsCsv(EVENT)).filename).toBe('hoan-tien.csv');
+    });
   });
 });

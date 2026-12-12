@@ -501,6 +501,13 @@ export const BuyerOrderView = z.object({
   moneyReceived: z.boolean(),
   refundPending: z.boolean(),
   refundRecorded: z.boolean(),
+  /**
+   * Quản trị Tingee đã hủy Sự kiện của Đơn (Story 7.5: Sự kiện hoặc BTC đang bị khóa), không phải BTC. Chỉ có thể `true`
+   * khi Sự kiện đã hủy. Web mở câu trạng thái bằng "Tingee đã hủy Sự kiện này." và, khi còn khoản phải hoàn, hướng dẫn
+   * liên hệ BTC rồi Tingee (như email hủy biến thể Tingee). Mặc định `false` khi vắng (phản hồi của api cũ trong lúc
+   * deploy).
+   */
+  cancelledByPlatform: z.boolean().default(false),
 });
 export type BuyerOrderView = z.infer<typeof BuyerOrderView>;
 

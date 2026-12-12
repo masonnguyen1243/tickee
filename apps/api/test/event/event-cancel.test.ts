@@ -413,6 +413,13 @@ describe('POST …/events/:eventId/cancel', () => {
     const detail = await cancelOk(sale.event.id);
     expect(detail).toMatchObject({ id: sale.event.id, status: 'cancelled', slug: sale.event.slug });
     expect(await eventStatusOf(sale.event.id)).toBe('cancelled');
+    // BTC hủy: không mang cờ "Tingee hủy" (Story 7.5), email hủy giữ câu chữ của 7.1.
+    expect(detail.cancelledByPlatform).toBe(false);
+    const { rows: flag } = await h.db.pool.query<{ cancelled_by_platform: boolean }>(
+      'SELECT cancelled_by_platform FROM events WHERE id = $1',
+      [sale.event.id],
+    );
+    expect(flag[0]!.cancelled_by_platform).toBe(false);
 
     // Đơn: pending/paid/review → cancelled (event_cancelled), paid_* giữ; expired, refunded (rejected) giữ nguyên.
     const rows = await orderRowsOf(sale.event.id);
@@ -933,6 +940,8 @@ describe('job gốc ordering.event-cancelled', () => {
     const paid = email.sent.at(-1)!;
     expect(paid.to).toBe(rich.paid.buyer.email);
     expect(paid.subject).toBe(subject);
+    // Story 7.5: Sự kiện do BTC hủy không có câu nào nói tới Tingee.
+    expect(paid.text).not.toContain('Tingee');
     for (const line of [
       EVENT_CANCELLED_MESSAGE,
       `Sự kiện: ${rich.sale.event.name}`,

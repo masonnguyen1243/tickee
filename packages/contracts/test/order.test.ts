@@ -292,6 +292,7 @@ describe('BuyerOrderView và lỗi', () => {
     moneyReceived: false,
     refundPending: false,
     refundRecorded: false,
+    cancelledByPlatform: false,
   };
 
   it('BuyerOrderView nhận đúng dạng API trả', () => {
@@ -341,6 +342,13 @@ describe('BuyerOrderView và lỗi', () => {
     expect(BuyerOrderView.safeParse(noPending).success).toBe(false);
     const { refundRecorded: _recorded, ...noRecorded } = order;
     expect(BuyerOrderView.safeParse(noRecorded).success).toBe(false);
+    // Story 7.5: `cancelledByPlatform` boolean; vắng (api cũ trong lúc deploy) → `false`.
+    expect(BuyerOrderView.parse({ ...order, buyerStatus: 'event_cancelled', cancelledByPlatform: true }).cancelledByPlatform).toBe(
+      true,
+    );
+    const { cancelledByPlatform: _byPlatform, ...noByPlatform } = order;
+    expect(BuyerOrderView.parse(noByPlatform).cancelledByPlatform).toBe(false);
+    expect(BuyerOrderView.safeParse({ ...order, cancelledByPlatform: 'có' }).success).toBe(false);
     expect(ORDER_STATUSES).toEqual(['pending', 'paid', 'expired', 'review', 'cancelled', 'refunded']);
     // Story 4.4: lý do hủy Đơn (khớp CHECK `orders_cancel_reason_check`).
     expect(ORDER_CANCEL_REASONS).toEqual(['rejected', 'event_cancelled']);

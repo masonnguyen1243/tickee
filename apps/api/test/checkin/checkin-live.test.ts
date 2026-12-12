@@ -204,9 +204,9 @@ describe('GET /v1/checkin/events/:eventId: số theo Hạng vé (Story 5.7)', ()
       ticketTypes: [row(regular, TIERS[0], 1, 3), row(vip, TIERS[1], 1, 2), row(guest, TIERS[2], 0, 0)],
     });
 
-    // Vé chưa check-in bị hủy theo Sự kiện; Vé đã check-in bị vô hiệu: ra khỏi cả hai số của Hạng vé đó.
+    // Vé chưa check-in và Vé đã check-in bị hủy: ra khỏi cả hai số của Hạng vé đó.
     await cancelTicket(regularTickets[1]!.id, TICKET_CANCEL_REASON.EVENT_CANCELLED);
-    await cancelTicket(vipTickets[0]!.id, TICKET_CANCEL_REASON.VOIDED);
+    await cancelTicket(vipTickets[0]!.id, TICKET_CANCEL_REASON.EVENT_CANCELLED);
     // Đổi tên Hạng vé: trả tên hiện tại (bản chụp trên Vé không đổi).
     await h.db.orm.execute(sql`UPDATE ticket_types SET name = 'Vé khách mời' WHERE id = ${guest}`);
     expect(await view()).toMatchObject({

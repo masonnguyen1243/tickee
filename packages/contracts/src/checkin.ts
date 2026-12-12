@@ -189,8 +189,7 @@ export type ScanOutcome = (typeof ScanOutcome)[keyof typeof ScanOutcome];
 /**
  * Lý do "Vé không hợp lệ":
  * - `BAD_SIGNATURE`: mã sai dạng, sai chữ ký, khóa `k` lạ, hoặc chữ ký đúng mà không có Vé;
- * - `CANCELLED`: Vé đã hủy, hoặc Sự kiện đã hủy;
- * - `VOIDED`: Vé bị vô hiệu (`cancel_reason = 'voided'`);
+ * - `CANCELLED`: Vé đã hủy, hoặc Sự kiện đã hủy (do BTC hay Quản trị Tingee hủy, Story 7.1, 7.5);
  * - `OTHER_EVENT`: Vé của Sự kiện khác (cùng hoặc khác BTC; không lộ gì thêm);
  * - `EVENT_ENDED`: Sự kiện đã kết thúc (đã bấm "Kết thúc", hoặc đồng hồ DB đã tới `effective_end_at`). Từ Story 5.6 chỉ
  *   Owner còn nhận `invalid EVENT_ENDED`: người không phải Owner bị guard chặn trước bằng `403 EVENT_ENDED`.
@@ -200,7 +199,6 @@ export type ScanOutcome = (typeof ScanOutcome)[keyof typeof ScanOutcome];
 export const ScanInvalidReason = {
   BAD_SIGNATURE: 'BAD_SIGNATURE',
   CANCELLED: 'CANCELLED',
-  VOIDED: 'VOIDED',
   OTHER_EVENT: 'OTHER_EVENT',
   EVENT_ENDED: 'EVENT_ENDED',
 } as const;

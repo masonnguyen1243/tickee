@@ -375,10 +375,13 @@ export function EventOverviewLive({
   orgId,
   eventId,
   cancelled = false,
+  cancelledByPlatform = false,
 }: {
   orgId: string;
   eventId: string;
   cancelled?: boolean;
+  /** Quản trị Tingee đã hủy Sự kiện (Story 7.5): banner hoàn tiền thêm câu "Tingee đã hủy Sự kiện này.". */
+  cancelledByPlatform?: boolean;
 }) {
   const queryClient = useQueryClient();
   const goToLogin = useGoToLogin();
@@ -418,7 +421,9 @@ export function EventOverviewLive({
   // liệu cũ. Lỗi do nơi khác xử lý (401…) không tính. Chỉ hiện nhãn, không thêm toast.
   const stale = offline || (query.isError && data !== undefined && !handledElsewhere(query.error));
   // Banner và danh sách hoàn tiền tự tải, không chờ số liệu Tổng quan (Tổng quan đang tải hay lỗi vẫn hiện).
-  const refunds = cancelled ? <RefundSection orgId={orgId} eventId={eventId} connected={connected} /> : null;
+  const refunds = cancelled ? (
+    <RefundSection orgId={orgId} eventId={eventId} connected={connected} cancelledByPlatform={cancelledByPlatform} />
+  ) : null;
   if (!data) {
     const pending = !query.isError || handledElsewhere(query.error);
     return (

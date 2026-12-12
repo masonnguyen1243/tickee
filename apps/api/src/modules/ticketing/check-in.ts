@@ -5,7 +5,7 @@ import { orgScope, type AccessContext } from '../../platform/access/index.js';
 import type { DbExecutor, Tx } from '../../platform/db/index.js';
 import { realtime } from '../../platform/realtime/index.js';
 import { assertCheckinOpen } from '../event/index.js';
-import { TICKET_CANCEL_REASON, tickets, type TicketCheckinMethod } from './schema.js';
+import { tickets, type TicketCheckinMethod } from './schema.js';
 import { enqueueSheetRowChanged } from './sheet-row-changed-queue.js';
 
 /*
@@ -69,7 +69,7 @@ const snapshot = {
  *    tín hiệu `event_checkins_changed` và job `integration.sheet_row_changed` của Đơn (Story 6.5) trong cùng `tx`.
  * 3. Được 0 dòng → đọc lại Vé theo id chỉ để phân loại (bản chụp chỉ trả khi Vé thuộc Sự kiện này): không có Vé →
  *    `BAD_SIGNATURE`; Vé của Sự kiện khác → `OTHER_EVENT`; cùng `scanId` và cùng người quét → phát lại `ok` (kể cả khi
- *    Vé đã bị hủy sau lần đầu); Vé đã hủy → `VOIDED` (`TICKET_CANCEL_REASON.VOIDED`) hoặc `CANCELLED`; cùng người quét,
+ *    Vé đã bị hủy sau lần đầu); Vé đã hủy → `CANCELLED`; cùng người quét,
  *    chưa tới 60 giây (đồng hồ DB) → `recent`; còn lại → `already` kèm lúc và người check-in.
  *
  * Phát lại theo `scanId` thắng mọi lý do đóng xảy ra sau lần đầu (AD-15): client gửi lại cùng `scanId` tới khi có phản
@@ -113,7 +113,6 @@ export async function checkIn(tx: Tx, boss: PgBoss, input: CheckInInput): Promis
       ...snapshot,
       eventId: tickets.eventId,
       status: tickets.status,
-      cancelReason: tickets.cancelReason,
       checkedInAt: tickets.checkedInAt,
       checkedInBy: tickets.checkedInBy,
       checkinScanId: tickets.checkinScanId,
@@ -133,12 +132,7 @@ export async function checkIn(tx: Tx, boss: PgBoss, input: CheckInInput): Promis
       ticketTypeName: row.ticketTypeName,
     };
   }
-  if (row.status === 'cancelled') {
-    return {
-      outcome: 'invalid',
-      reason: row.cancelReason === TICKET_CANCEL_REASON.VOIDED ? ScanInvalidReason.VOIDED : ScanInvalidReason.CANCELLED,
-    };
-  }
+  if (row.status === 'cancelled') return { outcome: 'invalid', reason: ScanInvalidReason.CANCELLED };
   if (row.checkedInAt === null) {
     // Vé `valid` của Sự kiện này, chưa check-in, mà UPDATE không khớp: chỉ có thể khi BTC của Vé khác BTC của Sự kiện.
     throw new Error('checkIn: UPDATE không ghi được Vé hợp lệ chưa check-in của Sự kiện (lệch BTC)');

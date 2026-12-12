@@ -83,6 +83,8 @@ export interface BuyerEmailSender {
   reviewItems: OrderReviewItemReader;
   /** Origin web: link Vé `{webOrigin}/xem-ve#<token>`, Trang Đơn `{webOrigin}/orders/:code`. */
   webOrigin: string;
+  /** Kênh hỗ trợ của Tingee (`TINGEE_SUPPORT_CONTACT`) cho email hủy của Sự kiện do Tingee hủy (Story 7.5); vắng khi không đặt. */
+  tingeeSupportContact?: string;
 }
 
 export type BuyerEmailResult = 'sent' | 'skipped';
@@ -123,7 +125,8 @@ async function orderOf(db: Database, orderId: string) {
  *   trong lúc SMTP retry: Người mua chưa từng được báo Đơn bị hủy).
  * - `event_cancelled`: Đơn không còn `cancel_reason = 'event_cancelled'`, hoặc không thuộc diện nhận (không từng có Vé,
  *   không có tiền về; `cancelEmailEligibilityOf`). Đơn đã `refunded` vẫn gửi (Người mua chưa từng được báo Sự kiện
- *   hủy); câu hoàn tiền theo trạng thái hoàn tiền lúc gửi (Story 7.2, `refundStateOf`).
+ *   hủy); câu hoàn tiền theo trạng thái hoàn tiền lúc gửi (Story 7.2, `refundStateOf`). Sự kiện do Quản trị Tingee hủy
+ *   (Story 7.5, `cancelledByPlatform` đọc lúc gửi, nên cả email gửi muộn từ `markPaid`) → biến thể Tingee.
  * Loại lạ (thêm vào `BuyerEmailKind` mà chưa có nhánh ở đây) → ném lỗi, không bao giờ rơi vào mẫu của loại khác.
  */
 async function messageOf(
@@ -201,6 +204,8 @@ async function messageOf(
           paidAmount: order.paidAmount,
           ...eligible,
           ...refund,
+          cancelledByPlatform: event.cancelledByPlatform,
+          ...(sender.tingeeSupportContact ? { tingeeSupportContact: sender.tingeeSupportContact } : {}),
         }),
       };
     }
@@ -240,9 +245,10 @@ export class BuyerEmailQueues extends QueueProducer {
 
 export const ORDERING_JOBS_CONFIG = Symbol('ORDERING_JOBS_CONFIG');
 
-/** Cấu hình job nền của `ordering` ở vai worker: origin web cho link trong email. */
+/** Cấu hình job nền của `ordering` ở vai worker: origin web cho link trong email, kênh hỗ trợ Tingee (Story 7.5). */
 export interface OrderingJobsConfig {
   WEB_ORIGIN: string;
+  TINGEE_SUPPORT_CONTACT?: string | undefined;
 }
 
 /** Vai `worker`: tạo queue và đăng ký handler gửi email Người mua. */
@@ -266,6 +272,7 @@ export class BuyerEmailWorker implements OnApplicationBootstrap {
       tickets: this.tickets,
       reviewItems: this.reviewItems,
       webOrigin: this.config.WEB_ORIGIN,
+      ...(this.config.TINGEE_SUPPORT_CONTACT ? { tingeeSupportContact: this.config.TINGEE_SUPPORT_CONTACT } : {}),
     };
     await registerQueueWorker(this.boss, BUYER_EMAIL_QUEUE, {
       logger: this.logger,

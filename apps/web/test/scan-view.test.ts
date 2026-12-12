@@ -64,7 +64,6 @@ describe('scanView', () => {
   const REASONS: [ScanInvalidReason, string][] = [
     ['BAD_SIGNATURE', 'Mã QR vé không đúng'],
     ['CANCELLED', 'Vé đã hủy'],
-    ['VOIDED', 'Vé bị vô hiệu'],
     ['OTHER_EVENT', 'Vé của Sự kiện khác'],
     ['EVENT_ENDED', 'Sự kiện đã kết thúc'],
   ];

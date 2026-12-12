@@ -11,10 +11,15 @@ import {
   type EventRefundListValues,
   type EventRefundOrder,
 } from '@tickee/contracts';
-import type { AccessContext } from '../../platform/access/index.js';
+import { platformAdminScope, type AccessContext, type PlatformAdminContext } from '../../platform/access/index.js';
 import { audit } from '../../platform/audit/index.js';
 import { DATABASE, type Database, type DbExecutor } from '../../platform/db/index.js';
-import { eventStateOfOrganization, type OrganizationEventState } from '../event/index.js';
+import {
+  eventNotFound,
+  eventStateOfOrganization,
+  moderatedEventsOf,
+  type OrganizationEventState,
+} from '../event/index.js';
 import {
   eventNotCancelled,
   eventRefundOrdersPageOf,
@@ -34,6 +39,9 @@ export const EVENT_REFUNDS_EXPORT_BATCH = 500;
 const LIST_TRANSACTION = { isolationLevel: 'repeatable read', accessMode: 'read only' } as const;
 
 const iso = (value: Date): string => value.toISOString();
+
+/** BTC sở hữu Sự kiện: mọi read model của CSV lọc theo đây (`orgScope`). */
+type RefundScope = Pick<AccessContext, 'organizationId'>;
 
 /** Mục `open` của Sự kiện theo id Đơn, giữ thứ tự cũ nhất trước. */
 function itemsByOrder(items: readonly OpenReviewItemRow[]): Map<string, OpenReviewItemRow[]> {
@@ -155,22 +163,48 @@ export class EventRefundsService {
   }
 
   /**
+   * CSV hoàn tiền cho Quản trị Tingee (Story 7.5, `GET /v1/admin/events/:eventId/refunds/export`): cùng cột, thứ tự, tên
+   * file và cách đọc theo lô với `exportCsv` của BTC, BTC lấy từ chính Sự kiện. Đọc Sự kiện qua `platformAdminScope` (audit
+   * `platform_admin.read`, đối tượng `event_refunds`) trong một transaction xong trước khi trả về, tức trước byte đầu
+   * tiên. Sự kiện nháp, lạ hay id sai → `404 EVENT_NOT_FOUND`; chưa hủy → `409 EVENT_NOT_CANCELLED` (rollback cả audit,
+   * như mọi đường đọc của Quản trị Tingee). Không ghi `event_refunds.exported` (người xuất không phải thành viên BTC).
+   */
+  async exportCsvForPlatformAdmin(
+    ctx: PlatformAdminContext,
+    eventId: string,
+    now: Date = new Date(),
+    batch: number = EVENT_REFUNDS_EXPORT_BATCH,
+  ): Promise<CsvExport> {
+    const event = await this.db.transaction(async (tx) => {
+      const reader = await platformAdminScope(tx, ctx, { type: 'event_refunds', id: eventId });
+      const row = (await moderatedEventsOf(reader, [eventId])).get(eventId.toLowerCase());
+      if (!row) throw eventNotFound();
+      if (row.status !== EventStatus.CANCELLED) throw eventNotCancelled();
+      return row;
+    });
+    return {
+      filename: eventRefundsCsvFilename(event.slug, now),
+      chunks: this.csvChunks(this.db.orm, { organizationId: event.organizationId }, event.id, batch),
+    };
+  }
+
+  /**
    * Phần đầu file, rồi mỗi lô `batch` Đơn một phần (mỗi khoản một dòng), theo keyset `(created_at, mã Đơn)` giảm dần như
    * `list`: không mất, không lặp Đơn ở ranh giới lô. Mục `open` đọc một lần lúc bắt đầu (vài chục mỗi BTC); mỗi lô một
    * câu Đơn. Không bọc trong một transaction (như CSV tab Đơn: khoản đổi lúc đang xuất có thể ra trạng thái cũ).
    */
   private async *csvChunks(
     db: DbExecutor,
-    ctx: AccessContext,
+    scope: RefundScope,
     eventId: string,
     batch: number,
   ): AsyncGenerator<string, void, undefined> {
     yield eventRefundsCsvHead();
-    const byOrder = itemsByOrder(await eventOpenReviewItemsOf(db, ctx, eventId));
+    const byOrder = itemsByOrder(await eventOpenReviewItemsOf(db, scope, eventId));
     const reviewOrderIds = [...byOrder.keys()];
     let cursor: EventOrderCursorValue | undefined;
     do {
-      const page = await eventRefundOrdersPageOf(db, ctx, eventId, { reviewOrderIds, cursor, limit: batch });
+      const page = await eventRefundOrdersPageOf(db, scope, eventId, { reviewOrderIds, cursor, limit: batch });
       if (page.orders.length === 0) return;
       yield page.orders.map((order) => eventRefundCsvLines(order, linesOf(order, byOrder.get(order.id) ?? []))).join('');
       cursor = page.next ?? undefined;

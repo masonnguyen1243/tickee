@@ -2,6 +2,7 @@ import { ErrorCode, EVENT_REFUNDS_CSV_COLUMNS, type EventRefundLine } from '@tic
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  CANCELLED_BY_TINGEE,
   downloadEventRefundsCsv,
   eventRefundsQueryKey,
   eventRefundsQueryPrefix,
@@ -15,6 +16,7 @@ import {
   REFUND_OPEN_QUEUE_LINK,
   REFUND_RACE_CODES,
   refundAmountLabel,
+  refundBannerDescription,
   refundBannerDismissKey,
   refundBannerOf,
   refundDoneToast,
@@ -26,6 +28,7 @@ import {
   REFUNDS_NOTHING_LEFT,
   refundsPageLabel,
   REFUNDS_PREV_PAGE,
+  refundsPendingDescription,
   refundsPendingTitle,
   reviewLineRefundDescription,
   saveRefundBannerDismissed,
@@ -73,6 +76,16 @@ describe('banner theo summary', () => {
       dismissible: false,
     });
     expect(refundsPendingTitle(3)).toBe('Sự kiện đã hủy · 3 Đơn cần hoàn tiền');
+  });
+
+  it('Story 7.5: Tingee hủy → câu "Tingee đã hủy Sự kiện này." đứng đầu dòng phụ ở cả banner danger lẫn neutral; BTC hủy → như cũ', () => {
+    const pending = { orders: 2, amount: 300_000, refundedOrders: 0 };
+    const done = { orders: 0, amount: 0, refundedOrders: 2 };
+    expect(CANCELLED_BY_TINGEE).toBe('Tingee đã hủy Sự kiện này.');
+    expect(refundBannerDescription(pending, true)).toBe(`Tingee đã hủy Sự kiện này. ${refundsPendingDescription(300_000)}`);
+    expect(refundBannerDescription(pending, false)).toBe(refundsPendingDescription(300_000));
+    expect(refundBannerDescription(done, true)).toBe('Tingee đã hủy Sự kiện này.');
+    expect(refundBannerDescription(done, false)).toBeUndefined();
   });
 
   it('n = 0 → neutral đóng được: đã hoàn ít nhất một Đơn → "Đã hoàn tay mọi Đơn.", còn lại "Không còn khoản tiền nào cần hoàn."', () => {

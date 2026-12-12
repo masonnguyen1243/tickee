@@ -13,6 +13,7 @@ export {
   clearOrganizationLock,
   moderatedOrganizationsOf,
   organizationLockOf,
+  organizationNotFound,
   setOrganizationLock,
   type ModeratedOrganizationRow,
   type OrganizationLock,

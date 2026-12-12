@@ -63,6 +63,7 @@ export class WorkerModule {
         // Lưới an toàn (Story 4.6-c) và luật cảnh báo `ticket_issuance_drop` của job quét (Story 4.6-e).
         OrderingJobsModule.forRoot({
           WEB_ORIGIN: config.WEB_ORIGIN,
+          TINGEE_SUPPORT_CONTACT: config.TINGEE_SUPPORT_CONTACT,
           OPS_ALERT_ISSUANCE_MIN_ORDERS: config.OPS_ALERT_ISSUANCE_MIN_ORDERS,
           OPS_ALERT_ISSUANCE_RATIO: config.OPS_ALERT_ISSUANCE_RATIO,
         }),

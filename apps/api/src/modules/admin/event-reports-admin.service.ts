@@ -121,8 +121,8 @@ export async function listEventReportGroups(
 /**
  * Chi tiết một nhóm (`GET /v1/admin/event-reports/:eventId`): Sự kiện (không còn nháp; nháp hay id sai → `404
  * EVENT_NOT_FOUND`) và BTC kèm khóa hiện tại, mọi báo cáo (mới trước; lý do, mô tả, lúc gửi, trạng thái, lúc đóng, nhãn
- * nhóm IP), nhật ký khóa/mở khóa của Sự kiện và của BTC (mới trước) kèm email Quản trị Tingee. Sự kiện không có báo cáo
- * nào vẫn trả (danh sách rỗng, `resolved`).
+ * nhóm IP), nhật ký khóa/mở khóa (và dòng hủy Sự kiện của Story 7.5) của Sự kiện và của BTC (mới trước) kèm email Quản
+ * trị Tingee. Sự kiện không có báo cáo nào vẫn trả (danh sách rỗng, `resolved`).
  */
 export async function eventReportGroupDetail(
   reader: PlatformAdminReader,
@@ -233,10 +233,10 @@ export async function closeEventReports(
   });
 }
 
-/** Một dòng nhật ký khóa/mở khóa (`flows` ghi qua `appendModerationLog`). */
+/** Một dòng nhật ký khóa/mở khóa, hoặc hủy Sự kiện (Story 7.5) (`flows` ghi qua `appendModerationLog`). */
 export interface ModerationLogInput {
   organizationId: string;
-  /** Sự kiện bị khóa/mở khóa; `null` khi đối tượng là BTC. */
+  /** Sự kiện bị khóa/mở khóa hay bị hủy (Story 7.5); `null` khi đối tượng là BTC. */
   eventId: string | null;
   target: ModerationTarget;
   action: ModerationAction;

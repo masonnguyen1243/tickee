@@ -14,7 +14,8 @@ import { organizations } from './schema.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const organizationNotFound = () => new AppError(ErrorCode.NOT_FOUND, 'Không tìm thấy BTC.');
+/** BTC lạ hoặc id sai dạng ở các route `/v1/admin/organizations/:orgId/*` → `404 NOT_FOUND`. */
+export const organizationNotFound = () => new AppError(ErrorCode.NOT_FOUND, 'Không tìm thấy BTC.');
 
 /** Khóa đang có của một BTC. */
 export interface OrganizationLock {

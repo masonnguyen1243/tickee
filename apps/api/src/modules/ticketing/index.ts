@@ -11,12 +11,13 @@ export {
   type CheckInResult,
   type TicketTypeCheckinCounts,
 } from './check-in.js';
-// Hủy Sự kiện (Story 7.1): hủy mọi Vé `valid` trong `tx` của `flows.cancelEvent`, số Vé cho `cancel-preview`, Đơn từng có
-// Vé (người nhận email hủy của `ordering`).
+// Hủy Sự kiện (Story 7.1, 7.5): hủy mọi Vé `valid` trong `tx` của `flows.cancelEvent`/`cancelLockedEvent`, số Vé cho
+// `cancel-preview` (và theo lô cho bảng Sự kiện của BTC ở `/admin`), Đơn từng có Vé (người nhận email hủy của `ordering`).
 export {
   cancelTicketsOfEvent,
   ordersWithTickets,
   validTicketCountOfEvent,
+  validTicketCountsOfEvents,
   type TicketEventScope,
 } from './event-cancel.js';
 export { issuedTicketCountsByType } from './issued-counts.js';
