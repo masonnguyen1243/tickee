@@ -369,6 +369,8 @@ Lượt 3 (12/12/2026, Quyết định 7 và Triage #26–#28, #34, #39, #40):
 
 - Sau bản sửa review lượt 3 (#45, #46), chạy đủ mục Verification, đều xanh: `pnpm typecheck`, `pnpm lint:deps`; `pnpm test` contracts 510/510, web 763/763, api 2.636/2.636; `pnpm test:e2e` 1.878/1.878.
 
+- Kiểm thủ công hoãn (12/12/2026): sáu bước "Manual checks" trên `e2e-stack` (Mailpit, quét Vé thật, CSV từ `/admin`) → 7.6.
+
 ## Spec Change Log
 
 ## Review Triage Log
