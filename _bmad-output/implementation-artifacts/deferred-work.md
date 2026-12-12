@@ -160,6 +160,7 @@ Các mục dưới đây bị reject trong triage của Epic 1 với lý do "ch�
   summary: `organization_invitations` giữ `email` (PII) mãi mãi: lời mời đã nhận, đã thu hồi hay hết hạn không bao giờ bị xóa, và lời mời hết hạn nằm trong "Lời mời đang chờ" tới khi Owner thu hồi tay. Cần chốt thời hạn giữ rồi thêm job dọn (như `identity.purge-expired`).
   evidence: Review 02/11 (blind-hunter, edge-case-hunter). Chưa có janitor cho bảng này; thời hạn giữ dữ liệu cho audit/NĐ 13 chưa có trong PRD, liên quan Story 7.6 (xóa tài khoản, rút đồng ý).
 - Story nhận (21/11/2026, E4-8): 7.6. Chốt thời hạn giữ dữ liệu và job dọn cùng việc xóa tài khoản, rút đồng ý.
+- Đã xử lý (12/12/2026, correct-course E7-1, `_bmad-output/planning-artifacts/sprint-change-proposal-2026-12-12-pham-vi-epic-7-va-moc-moi.md`): bảng `organization_invitations` đã drop ở `apps/api/drizzle/0059_drop_legacy_access.sql`; không còn dữ liệu để dọn.
 
 ## Deferred from: tách phạm vi Story 2.5 khi build (2026-11-02) — phải xong trước Closed Beta
 
@@ -203,6 +204,7 @@ Các mục dưới đây bị reject trong triage của Epic 1 với lý do "ch�
 - source_spec: `_bmad-output/implementation-artifacts/spec-2-6-lien-ket-tai-khoan-nhan-tien.md`
   summary: Story 7.6 (xóa tài khoản) phải xử lý `payout_accounts.created_by` (FK `ON DELETE no action`) và PII (`account_name`, `account_last4`) của các lần thử thất bại; hiện giữ mãi.
   evidence: Review 03/11 #17. Cùng quy ước với `organization_invitations.invited_by` (0006).
+- Story nhận (12/12/2026, correct-course E7-1, `_bmad-output/planning-artifacts/sprint-change-proposal-2026-12-12-pham-vi-epic-7-va-moc-moi.md`): 7.6 viết lại (Quản trị Tingee xử lý yêu cầu xóa dữ liệu). AC cột cá nhân ngoài Đơn: xóa trắng `created_by`, `account_name`, `account_last4` của các lần thử thất bại.
 - source_spec: `_bmad-output/implementation-artifacts/spec-2-6-lien-ket-tai-khoan-nhan-tien.md`
   summary: Script dev `pnpm --filter @tickee/api tingee:fake` (biên dịch riêng `test/tingee-fake/tsconfig.json`) chưa có bước CI nào chạy thử.
   evidence: Review 03/11 #24 (verification-gap). Sai `outDir`/`rootDir` sẽ làm hỏng cách chạy local ghi trong `.env.example`/README mà mọi test vẫn qua.
@@ -485,6 +487,7 @@ Các mục dưới đây bị reject trong triage của Epic 1 với lý do "ch�
 - Đã xử lý (29/11/2026, 7.1-a): phần 7.1 của mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-7-1-a-api-huy-su-kien.md`: Đơn của Sự kiện đã hủy có `buyerStatus` `event_cancelled`, Trang Đơn trả `tickets` rỗng. Bằng chứng: `apps/api/src/modules/ordering/order-view.ts:89`. Phần Vé `voided` trên Đơn `paid` còn mở.
 - Đã xử lý (29/11/2026, 7.2): phần 7.2 của mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-7-2-danh-sach-hoan-tien-va-danh-dau-da-hoan-tay.md`: "Đã hoàn tay" phần 1 đi qua `OrderReviewDecisions.refund`, phát `order_changed` + `event_orders_changed` trong cùng `tx`; không tạo hàm chung `transitionOrder` (spec 7.2 › Never). Bằng chứng: `apps/api/src/modules/ordering/order-review.ts:120`. Phần 7.5 vẫn mở.
 - Story nhận (29/11/2026, 7.1-a): 7.5. Phần Vé `voided` trên Đơn `paid` (Trang Đơn và "Vé của tôi"), Mason duyệt.
+- Hết đối tượng (12/12/2026, correct-course E7-1, `_bmad-output/planning-artifacts/sprint-change-proposal-2026-12-12-pham-vi-epic-7-va-moc-moi.md`): 7.5 viết lại thành Quản trị Tingee hủy Sự kiện đang bị khóa, không còn trạng thái `voided`; "Vé của tôi" đã gỡ (01/12/2026). Mục đóng.
 - source_spec: `_bmad-output/implementation-artifacts/spec-3-3-dang-ky-su-kien-mien-phi-va-nhan-ve-ngay.md`
   summary: Story 3.7. Màn Thành công rung và chạy hiệu ứng trượt lên mỗi lần mount, kể cả khi tải lại hoặc mở lại Trang Đơn sau này. 3.7 nên chốt "khoảnh khắc" chỉ chạy khi Đơn vừa chuyển `paid` trong lúc đang xem, hoặc khi vừa từ Checkout sang.
   evidence: Review 3.3 (BH, EC) triage #15. `order-success.tsx` `useSuccessVibration` + `animate-ticket-rise` không có điều kiện. 3.3 không xử lý vì sửa phải thêm state, mà 3.7 sẽ dùng lại màn này cho chuyển trạng thái realtime.
@@ -683,6 +686,7 @@ Mỗi mục dưới đây có đúng một story nhận. Story nhận đọc m�
   evidence: `eventRevenueOf` (`ordering/event-overview-read.ts:17-29`) cộng mọi Đơn `paid`, chưa biết Vé `voided`; `epics.md` Story 7.5. Các mục 4.4 (đóng `review_item` không đổi Đơn) và 7.1 (tín hiệu khi hủy) ở phần "build of spec-3-7" và "build of spec-3-11" là trường hợp riêng của mục này. Retro Epic 3 C6 (LOW).
 - Đã xử lý (21/11/2026, E4-8): phần 4.4 của mục ngay trên đã làm ở Story 4.4. Bằng chứng: `ordering/order-review.ts:63,92`, `payment/review-actions.ts:285,420`. Phần 7.1, 7.2, 7.5 vẫn mở.
 - Đã xử lý (29/11/2026, 7.1-a): phần 7.1 của mục ngay trên đã làm ở `_bmad-output/implementation-artifacts/spec-7-1-a-api-huy-su-kien.md`: lệnh hủy và nhánh Sự kiện đã hủy của `markPaid` phát `order_changed` + `event_orders_changed` trong cùng `tx`. Bằng chứng: `apps/api/src/modules/ordering/order-changed.ts:44`, `apps/api/src/modules/ordering/mark-paid.ts:193`. Không tạo hàm chung `transitionOrder` (spec 7.1-a › Never). Phần 7.2, 7.5 vẫn mở.
+- Đã xử lý (12/12/2026, correct-course E7-1, `_bmad-output/planning-artifacts/sprint-change-proposal-2026-12-12-pham-vi-epic-7-va-moc-moi.md`): phần 7.2 đã làm (dòng kết sổ nằm nhầm ở mục "Story 3.9/7.5. `BuyerTicket`…" phía trên); phần 7.5 hết đối tượng vì không còn Vé `voided`: 7.5 mới đi qua lệnh hủy của 7.1, đã phát `order_changed` + `event_orders_changed`. Mục đóng.
 - source_spec: `_bmad-output/implementation-artifacts/epic-3-retro-2026-11-12.md`
   summary: Story 5.8 (C2). Đo trong bài test tải: commit có `NOTIFY` bị Postgres tuần tự hóa, và một số transaction vẫn `NOTIFY` khi đang giữ khóa dòng `ticket_type_inventory`; 3.11 thêm một commit `NOTIFY` cho mỗi Đơn. Nếu nghẽn thì dời `NOTIFY` ra sau khóa nóng hoặc gom.
   evidence: `ordering/order-changed.ts:36-40` (đã cấm `NOTIFY` trong TX1 vì lý do này); `notifyOrderChanged` ở `mark-paid.ts:134,336`, `order-jobs.ts:117,142`, `payment-link.ts:251`; `announceOrderCreated` ở `orders.service.ts:161`. Spec 3.11 triage #2 chỉ xét round trip. Chưa đo trên PG 18. Retro Epic 3 C2 (MEDIUM, chưa đo).
@@ -1327,6 +1331,7 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   summary: Vô hiệu Vé đã phát (`voided`) phải phát `event_checkins_changed` cho Sự kiện trong cùng tx, để tab Check-in và đỉnh Màn quét đang nối SSE trừ Vé đó khỏi k/N ngay, không chờ lần check-in kế tiếp.
   evidence: Review 5.7 (Blind Hunter BH1, Edge Case Hunter EC1, low). Cùng bằng chứng với mục 7.1 ngay trên; `CheckinEvent` chỉ đếm Vé `valid`.
   story: 7.5
+- Hết đối tượng (12/12/2026, correct-course E7-1, `_bmad-output/planning-artifacts/sprint-change-proposal-2026-12-12-pham-vi-epic-7-va-moc-moi.md`): không còn vô hiệu Vé; 7.5 mới dùng lệnh hủy, đã phát `event_checkins_changed` (`apps/api/src/flows/event-cancel.flow.ts:67`). Mục đóng.
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-7-theo-doi-check-in-realtime.md`
   summary: Vé mới phát (Đơn `paid`, Đơn 0đ) chỉ phát `event_orders_changed`, nên khi SSE check-in đang nối thì mẫu số N (tổng và theo Hạng vé) ở tab Check-in và đỉnh Màn quét chỉ đúng lại ở lần check-in, lần hiện tab hay lần nối lại kế tiếp. Hướng sửa: stream `…/checkin/events/:eventId/live` lọc thêm `event_orders_changed` của cùng Sự kiện cho Owner/Admin (CTV không nhận topic Đơn theo AD-17), hoặc polling chậm cả khi đã nối.
   evidence: Review 5.7 (Blind Hunter BH1, Edge Case Hunter EC1, low). `ordering/order-changed.ts` (`notifyEventOrdersChanged`); test `apps/api/test/checkin/checkin-live.test.ts` khẳng định tạo Đơn không lọt vào stream check-in. Spec 5.7 (phần đóng băng) chốt bộ lọc chỉ `event_checkins_changed`.
@@ -1404,6 +1409,7 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   evidence: Review 6.4 (Triage #52). `epic-6-context.md` › Epic sau › 7.6: "Handler ẩn danh enqueue `sheet_row_changed`".
   story: 7.6
 - Ghi thêm (28/11/2026, retro Epic 6 K2, K5, E6-3): AC 7.6 đã có ba vế: `ordering.anonymize_user` enqueue `sheet_row_changed`; `deleteAccount` chuyển `auth_revoked` các kết nối người đó cấp, như `removeMember`; mọi kết nối `auth_revoked` xóa trắng refresh token. Spine AD-23, AD-24 đã ghi. Câu báo cho BTC lúc kết nối đã có từ 6.4 (`driveNote`).
+- Story nhận (12/12/2026, correct-course E7-1, `_bmad-output/planning-artifacts/sprint-change-proposal-2026-12-12-pham-vi-epic-7-va-moc-moi.md`): 7.6 viết lại giữ nguyên ba vế (Sheets, `auth_revoked` `grantor_removed`, xóa trắng refresh token).
 - source_spec: `_bmad-output/implementation-artifacts/spec-6-4-ket-noi-google-sheets.md`
   summary: Kiểm thủ công của 6.4 chưa làm: trên dev stack với OAuth client Google thật, kết nối một Sự kiện có Đơn thật (câu hỏi form, check-in) rồi kiểm Sheet mới trong Drive của người cấp (tiếng Việt đúng, SĐT giữ số 0, số tiền là số, giờ Việt Nam), sau đó ngắt kết nối và thấy Sheet vẫn còn trong Drive.
   evidence: Spec 6.4 › Verification › Manual checks. Mọi test chạy với Google fake; kiểm với Google thật cần OAuth client thật (README › "Google Sheets"). Mason hoãn ngày 27/11/2026 để kiểm gộp với đồng bộ của 6.5.
@@ -1486,6 +1492,7 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   summary: Story 7.6 (xóa tài khoản, rút đồng ý) phải xử lý `event_reports`: gỡ liên kết người báo cáo (`reporter_user_id`, `reporter_ip_hmac`) và ẩn danh `description` (đã trong `PII_COLUMNS.admin`); hiện `tickee_app` chỉ UPDATE được `status` và hai cột kia `NOT NULL`, nên 7.6 phải sửa `UPDATE_PROTECTED_COLUMNS` và cho phép NULL bằng migration.
   evidence: Review 7.3 Triage #12 (để 7.6 xét) và Quyết định 4 của spec 7.3 (Mason, 29/11/2026: giữ `reporter_ip_hmac`, 7.6 gỡ khi xóa tài khoản). Ràng buộc ở `apps/api/src/platform/db/grants.ts` (`public.event_reports`) và `apps/api/drizzle/0041_event_reports.sql`.
   story: 7.6
+- Story nhận (12/12/2026, correct-course E7-1, `_bmad-output/planning-artifacts/sprint-change-proposal-2026-12-12-pham-vi-epic-7-va-moc-moi.md`): 7.6 viết lại. AC cột cá nhân ngoài Đơn: gỡ `reporter_user_id`, `reporter_ip_hmac` (migration cho phép `NULL`, sửa `UPDATE_PROTECTED_COLUMNS`), ẩn danh `description`.
 
 ## Deferred from: build of spec-7-4-a-api-khoa-mo-khoa-va-bao-cao.md (2026-11-29)
 
@@ -1498,6 +1505,7 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   summary: Story 7.6 (xóa tài khoản, rút đồng ý) phải xét các cột id người dùng mới của 7.4-a và phụ thuộc của mục Báo cáo: `moderation_log.actor_user_id` (bảng append-only, muốn xóa trắng thì phải đổi `grants.ts`), `event_reports.closed_by`, `events.locked_by`, `organizations.locked_by` (đều là id Quản trị Tingee); chi tiết nhóm báo cáo coi `reporter_ip_hmac` luôn có (`row.reporterIpHmac.slice(0, 6)` ở `admin/event-reports-admin.service.ts`, `reporterIpLabel: z.string().length(6)` ở `contracts/src/moderation.ts`), nên khi 7.6 cho cột đó `NULL` thì chi tiết sẽ lỗi.
   evidence: Review 7.4-a lượt 1, Triage #16 (BH, để 7.6 xét). Mục 7.6 của review 7.3 (#12) đã dự định gỡ `reporter_user_id`/`reporter_ip_hmac` khi xóa tài khoản.
   story: 7.6
+- Story nhận (12/12/2026, correct-course E7-1, `_bmad-output/planning-artifacts/sprint-change-proposal-2026-12-12-pham-vi-epic-7-va-moc-moi.md`): 7.6 viết lại. Quyết định: id Quản trị Tingee trên `moderation_log`, `event_reports.closed_by`, `events.locked_by`, `organizations.locked_by` giữ nguyên (tài khoản nội bộ, không đi qua luồng xóa).
 - source_spec: `_bmad-output/implementation-artifacts/spec-7-4-a-api-khoa-mo-khoa-va-bao-cao.md`
   summary: Story 7.4-b. Khóa/mở khóa chỉ phát `org_status_changed` (topic cấp BTC); trang Sự kiện của BTC đang mở cần tải lại `EventDetail` (`lock`, `organizationLocked`) và trạng thái bán khi nhận tín hiệu này, không thì nút vẫn bật tới khi một lệnh ghi nhận `409 EVENT_LOCKED`/`ORGANIZATION_LOCKED`.
   evidence: Review 7.4-a lượt 1, Triage #18 (BH, để 7.4-b xét). Dải banner (`status-banner-stack.tsx`) đã tải lại `notices` và trạng thái bán theo tín hiệu này; trang Sự kiện thì chưa.
@@ -1551,6 +1559,7 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
   summary: Thẻ lịch sử ở "Vé của tôi" (tab "Đã kết thúc", `apps/web/components/tickee/ticket-event-card.tsx`) không phân biệt Sự kiện đã hủy với Sự kiện đã diễn ra: in khoảng giờ dự kiến và mọi dòng "Chưa check-in". Cần trạng thái Sự kiện (hoặc Vé `cancelled`) trong `MyTicketHistoryItem` để thẻ ghi "Sự kiện đã hủy" hay badge "Đã hủy".
   evidence: Review build thẻ theo Sự kiện (30/11/2026), Triage #14 (BH, medium). Có từ trước: `MyTicketHistoryItem` chưa bao giờ mang trạng thái; dòng lịch sử của spec 3.9 cũng chỉ ghi "ngày · Chưa check-in". Chi tiết Vé đã ghi "Sự kiện đã hủy" (`MyTicketDetail.eventCancelled`).
   story: 7.5
+- Hết đối tượng (12/12/2026, correct-course E7-1, `_bmad-output/planning-artifacts/sprint-change-proposal-2026-12-12-pham-vi-epic-7-va-moc-moi.md`): "Vé của tôi" và `ticket-event-card.tsx` đã gỡ (01/12/2026). Mục đóng.
 
 ## Deferred from: build of spec-mua-ve-khong-dang-nhap-dashboard-btc-bo-closed-beta-2fa.md (2026-12-01)
 
@@ -1564,6 +1573,7 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
 - source_spec: `_bmad-output/implementation-artifacts/spec-mua-ve-khong-dang-nhap-dashboard-btc-bo-closed-beta-2fa.md`
   summary: Các mục hoãn và action item có hạn "trước Closed Beta" (E3-4, E3-8, E4-4, E4-6, E4-11, E6-1 và các mục "Story nhận: action item E4-4") mất mốc vì không còn Closed Beta. Cần mốc mới (vd. trước Sự kiện thật đầu tiên có phí). Riêng nhóm giới hạn tốc độ E4-4 và chặn giữ chỗ hàng loạt E4-6 quan trọng hơn trước: tạo Đơn nay không cần đăng nhập.
   evidence: `POST` tạo Đơn dùng `@OptionalAuth()` (`apps/api/src/modules/ordering/orders.controller.ts`); `paidSalesAllowed` chỉ còn `{ payoutLinked }` (`apps/api/src/modules/event/sale-rules.ts`), không còn bước Quản trị Tingee duyệt BTC trước khi bán Vé có phí.
+- Đã xử lý (12/12/2026, correct-course E7-5, `_bmad-output/planning-artifacts/sprint-change-proposal-2026-12-12-pham-vi-epic-7-va-moc-moi.md`): mốc mới "trước Sự kiện thật đầu tiên" (Sự kiện đầu tiên bán hoặc phát Vé cho người thật, có phí hay miễn phí) thay mọi mốc "trước Closed Beta" và "trước khi lên production" trong file này; các mục cũ không sửa từng dòng. Text action item trong `sprint-status.yaml` đã đổi.
 - source_spec: `_bmad-output/implementation-artifacts/spec-mua-ve-khong-dang-nhap-dashboard-btc-bo-closed-beta-2fa.md`
   summary: Chưa có cách lấy lại mã QR khi Người mua mất hoặc không nhận được email Vé: web chỉ hiện QR một lần, "Vé của tôi" đã gỡ, chưa có chức năng gửi lại email Vé (phía Người mua hoặc phía BTC trong chi tiết Đơn).
   evidence: `order-view.ts` trả `tickets: []` sau khi `tickets_shown_at` có giá trị; nhập sai email ở form thanh toán thì QR chỉ còn ở lần hiện đầu tiên trên Trang Đơn.
@@ -1579,6 +1589,7 @@ Từ 19/11/2026, Story 4.7 chỉ còn phần không cần nhà cung cấp hạ t
 - source_spec: `_bmad-output/implementation-artifacts/spec-mua-ve-khong-dang-nhap-dashboard-btc-bo-closed-beta-2fa.md`
   summary: Story 7.5 (vô hiệu Vé đã phát) có các mục hoãn gắn với "Vé của tôi" (Vé `voided` trên "Vé của tôi", thẻ lịch sử không phân biệt Sự kiện đã hủy). Phần "Vé của tôi" hết đối tượng; 7.5 cần xét lại cách báo Người mua khi Vé bị vô hiệu (email) vì web không còn nơi xem Vé.
   evidence: `apps/web/app/(buyer)/tickets/**` và `ticket-event-card.tsx` đã xóa.
+- Story nhận (12/12/2026, correct-course E7-1, `_bmad-output/planning-artifacts/sprint-change-proposal-2026-12-12-pham-vi-epic-7-va-moc-moi.md`): 7.5 viết lại. Người mua được báo bằng email hủy, câu chữ "Tingee đã hủy Sự kiện" kèm hướng dẫn đòi lại tiền.
 - source_spec: `_bmad-output/implementation-artifacts/spec-mua-ve-khong-dang-nhap-dashboard-btc-bo-closed-beta-2fa.md`
   summary: Thay đổi chưa qua vòng review của bmad-build (blind-hunter, edge-case-hunter) và chưa kiểm: e2e fullstack; Đơn có phí qua Tingee UAT sau thay đổi mã QR một lần; cả bộ e2e giả lập sau hai test chập chờn trên WebKit (`purchase.spec.ts`, `ticket-types.spec.ts`: lỗi trong lượt chạy chung, qua 3/3 lần khi chạy riêng).
   evidence: Mason yêu cầu "cứ làm luôn" (01/12/2026). Kết quả kiểm ở mục Verification của spec.
