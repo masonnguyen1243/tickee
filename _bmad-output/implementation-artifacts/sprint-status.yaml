@@ -29,7 +29,7 @@
 # - Build (bmad-build) reviews inside its own run, then _bmad/custom/bmad-build.toml sets the story 'done' on the story branch (same PR)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 10-28-2026 14:52
-last_updated: 12-11-2026 23:55
+last_updated: 12-12-2026 10:20
 project: tickee
 project_key: NOKEY
 tracking_system: file-system
@@ -113,7 +113,7 @@ development_status:
   7-6-xóa-tài-khoản-tickee-hoặc-rút-đồng-ý: done
   # 01/12/2026: Mason đóng 7.7, không làm. TOTP đã gỡ (spec-mua-ve-khong-dang-nhap-dashboard-btc-bo-closed-beta-2fa.md) nên story hết đối tượng.
   7-7-quản-trị-tingee-đặt-lại-totp: done
-  epic-7-retrospective: optional
+  epic-7-retrospective: done
 
   # 06/12/2026: Mason đóng Epic 8 (8.1, 8.2), không làm thêm.
   epic-8: done
@@ -156,7 +156,7 @@ action_items:
       với vaAccountNumber ngoài \"Tài khoản cho phép thanh toán\" trả lỗi gì (Story
       3.4); nếu chưa có thì ghi phương án dự phòng vào story trước khi bắt đầu E4"
     owner: "Mason"
-    status: open
+    status: in-progress
     ref: "_bmad-output/planning-artifacts/sprint-change-proposal-2026-11-03.md"
     note: "Phần 3.4 có câu trả lời từ tài liệu công khai của Tingee (developers.tingee.vn
       › error-list): mã 2023 \"Tài khoản không nằm trong danh sách cấu hình của Payment
@@ -372,7 +372,7 @@ action_items:
       2.000đ và một IPN thật; lưu body thật làm fixture; Tingee fake trả đúng như
       vậy; IPN ký đúng mà không đọc được thì log marker alert (B3, deferred #14)"
     owner: "Mason"
-    status: open
+    status: in-progress
     ref: "_bmad-output/implementation-artifacts/epic-3-retro-2026-11-12.md"
   - id: "epic-3-retro-e3-4-realtime-ben-hon"
     epic: 3
@@ -474,7 +474,7 @@ action_items:
       Tingee: unique một phần trên tingee_credentials.client_id hiện hành + 409 ở
       2.6 và 2.13-b (retro B3)"
     owner: "Mason"
-    status: open
+    status: in-progress
     ref: "_bmad-output/implementation-artifacts/epic-4-retro-2026-11-20.md"
   - id: "epic-4-retro-e4-3-siet-cau-hinh-va-goi-tingee"
     epic: 4
@@ -614,7 +614,7 @@ action_items:
       khi resync; tạm thời poll CheckinEvent 60 giây kể cả khi connected nếu E3-4
       chưa kịp (retro R1, R4, R6)"
     owner: "Mason"
-    status: open
+    status: in-progress
     ref: "_bmad-output/implementation-artifacts/epic-5-retro-2026-11-26.md"
     note: "09/12/2026: phần \"server đóng stream sau khoảng 15 phút\" làm ở Story
       11.1 (spec-11-1-nen-tai-khoan-thanh-vien.md): hub đóng stream sau 15 phút +
@@ -628,7 +628,7 @@ action_items:
       cho quét và một test EventSource thật; giới hạn tuổi gửi lại; hướng dẫn vận
       hành ở cổng (retro S1, R2, S4, R5)"
     owner: "Mason"
-    status: open
+    status: in-progress
     ref: "_bmad-output/implementation-artifacts/epic-5-retro-2026-11-26.md"
   - id: "epic-5-retro-e5-4-doi-chieu-spec"
     epic: 5
@@ -945,3 +945,102 @@ action_items:
     owner: "Mason"
     status: open
     ref: "_bmad-output/implementation-artifacts/epic-11-retro-2026-12-11.md"
+  - id: "epic-7-retro-e7-1-so-phan-7-5-7-6"
+    epic: 7
+    action: "E7-1 (Mason quyết; trước khi bán Vé có phí thật): chốt số phận 7.5 và
+      7.6, hiện ghi done mà không có code: mở lại (backlog) hay hạ phạm vi chính thức
+      qua correct-course (PRD FR-35 tùy chọn vô hiệu Vé, FR-38, NFR-8; spine AD-24,
+      AD-28; epics.md 7.5, 7.6; epic-7-context.md). Dù chọn hướng nào, Quản trị Tingee
+      phải xử lý được Sự kiện lừa đảo đang bị khóa (hủy hoặc vô hiệu Vé; hiện lệnh
+      hủy chặn Sự kiện bị khóa). Giao lại 10 mục hoãn mồ côi đích 7.5/7.6 (retro R1,
+      R3, C1)"
+    owner: "Mason"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-12-12.md"
+  - id: "epic-7-retro-e7-2-nghia-vu-nd-13"
+    epic: 7
+    action: "E7-2 (Mason cùng pháp chế; trước khi thu dữ liệu thật của Người mua):
+      nghĩa vụ NĐ 13 chưa có người nhận: đường xóa dữ liệu và rút đồng ý cho Người
+      mua (không có tài khoản) và Owner; trong lúc chưa có, sửa câu hứa ở màn đồng
+      ý và trang chính sách hoặc thêm kênh liên hệ thật; thời hạn lưu dữ liệu (PRD
+      câu hỏi mở #8); xóa trắng refresh token khi auth_revoked (K5); bản sao trên
+      Google Sheets của người đã xóa. Gom cùng mục NĐ 13 đang gán E11-6 (retro R2)"
+    owner: "Mason"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-12-12.md"
+  - id: "epic-7-retro-e7-3-duong-bao-cao-su-kien"
+    epic: 7
+    action: "E7-3 (Mason quyết, Dev làm; trước khi bán Vé có phí thật): mở lại đường
+      báo cáo Sự kiện cho Người mua không có tài khoản (ẩn danh giới hạn theo IP,
+      hoặc gắn access token của Đơn) và cho Tài khoản Thành viên (MEMBER_ACCOUNT_ROUTES);
+      link Đăng ký ở /dang-nhap giữ returnTo và không đưa Người mua sang form tạo
+      BTC; sửa comment event-reports.controller.ts; kết sổ deferred-work.md:1682 (retro
+      R4)"
+    owner: "Mason"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-12-12.md"
+  - id: "epic-7-retro-e7-4-bao-ve-thao-tac-khong-hoan-tac"
+    epic: 7
+    action: "E7-4 (Mason quyết; bảo mật): bảo vệ thao tác không hoàn tác: khu Quản
+      trị Tingee mất step-up TOTP mà không có gì thay (chọn lớp thay, hoặc ghi rủi
+      ro chấp nhận vào FR-4, NFR-6, AD-26, AC 7.4); khôi phục test kho route admin
+      (mọi route RequirePlatformAdmin nằm dưới /v1/admin để AdminIpMiddleware phủ);
+      quyết lệnh Hủy Sự kiện có đòi xác nhận lại không và Thành viên có event.lifecycle
+      có được hủy không (retro R5, C2)"
+    owner: "Mason"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-12-12.md"
+  - id: "epic-7-retro-e7-5-moc-thay-closed-beta"
+    epic: 7
+    action: "E7-5 (Mason; ngay): chốt mốc thay \"trước Closed Beta\" (vd. trước Sự
+      kiện thật đầu tiên có phí) và gắn lại mọi epic, action item, mục hoãn mang mốc
+      cũ (epics.md, PRD FR-37 và bảng Phase, spine, sprint-status.yaml); ghi rõ không
+      còn epic nào mang mốc \"trước production\" vì Epic 9 đóng không làm (retro R6)"
+    owner: "Mason"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-12-12.md"
+  - id: "epic-7-retro-e7-6-loi-nho-va-test"
+    epic: 7
+    action: "E7-6 (trước story đầu tiên chạm lại các file này): lỗi nhỏ và test của
+      Epic 7: web gọi Sự kiện đã hủy là \"đã kết thúc\"; comment 404 cũ của danh sách
+      hoàn tiền; badge Đã hủy trên Đơn đã refunded; email hủy khi tiền về sau hủy
+      không nêu số tiền; Tổng quan Sự kiện đã hủy vẫn đếm Vé đã bán; lines[].at trả
+      UTC; nhánh isLockError thừa; khóa BTC với tạo/khóa Tài khoản Thành viên; Đơn
+      khách vào Sự kiện bị khóa vẫn tạo buyer_record; test rollback Sheet nhánh settleEventCancelled,
+      tiền về khi hủy + khóa, POST Đã hoàn tay khi khóa, doanh thu Sự kiện đã hủy;
+      Mason quyết số bán theo ngày cấp BTC có giảm hồi tố khi hủy (retro R7, R8, C3,
+      C4)"
+    owner: "Dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-12-12.md"
+  - id: "epic-7-retro-e7-7-no-cau-truc"
+    epic: 7
+    action: "E7-7 (trước story đầu tiên chạm lại): gom luật trùng của Epic 7: điều
+      kiện khóa Sự kiện/BTC (5 chỗ), luật dòng hoàn tiền phần 1 (TS, SQL, CAS), hủy
+      Đơn vì Sự kiện hủy (lô và từng Đơn), moneyReceived, kiểm Sự kiện đã hủy ở hai
+      mô-đun, hai trục khóa Sự kiện/BTC, một mô hình phân trang cho danh sách hoàn
+      tiền và tab Đơn, hook mutation chung ở web, helper UUID/organizationNotFound
+      chép tay (retro A2)"
+    owner: "Dev"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-12-12.md"
+  - id: "epic-7-retro-e7-8-dong-bo-dac-ta"
+    epic: 7
+    action: "E7-8 (làm cùng E11-4): đồng bộ đặc tả Epic 7: epics.md AC 7.1–7.4 theo
+      các lệch đã ghi (banner Owner hoặc Admin, lọc sẵn tab Đơn, Sheets cách thứ ba,
+      chặn mở bán khi khóa); spine thêm cạnh admin → event, admin → identity, flows
+      → admin và vai trò mới của mô-đun admin; kết sổ deferred-work.md:1558 (retro
+      R8, A1)"
+    owner: "Mason"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-12-12.md"
+  - id: "epic-7-retro-e7-9-quy-trinh"
+    epic: 7
+    action: "E7-9 (làm cùng E11-7): quy trình: đóng story không làm dùng trạng thái
+      riêng (vd. dropped, không phải done) và phải qua correct-course (sửa PRD, epics.md,
+      spine, giao lại mục hoãn); thay đổi lớn làm trực tiếp phải kiểm tác động lên
+      story đã done và ghi lệch vào spec của story đó; subject commit feat ghi mã
+      story dạng 7-1 hoặc git_evidence.py nhận cả dạng 7.1 (retro P1, P2, P3)"
+    owner: "Mason"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-12-12.md"
