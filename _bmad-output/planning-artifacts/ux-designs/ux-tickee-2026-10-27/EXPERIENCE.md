@@ -60,7 +60,7 @@ Không có trang khám phá Sự kiện (PRD §10 — không phải chợ vé). 
 |---|---|---|
 | Vé của tôi | Menu tài khoản; link trong email Vé; nút sau "Thành công" | Ba nhóm: Vé còn hiệu lực · Đơn đang chờ / "BTC đang kiểm tra thanh toán" (`order-card`) · Lịch sử (FR-22, FR-24) |
 | Chi tiết Vé | Hàng Vé trong Vé của tôi; link Vé được chia sẻ (không cần đăng nhập, AD-29 — xem State Patterns › Chi tiết Vé qua link chia sẻ) | Mã QR vé, chia sẻ Vé bằng link/ảnh (FR-22), Social Ticket Card (FR-25, Should) |
-| Tài khoản | Menu tài khoản | Tài khoản Tickee: Xóa Tài khoản Tickee / rút đồng ý (FR-38). Menu của Tài khoản Thành viên: xem IA › CTV. |
+| Tài khoản | Menu tài khoản | Tài khoản Tickee: không có thao tác tự xóa; yêu cầu xóa dữ liệu hoặc rút đồng ý gửi qua kênh liên hệ của Tingee (FR-38, 12/12/2026). Menu của Tài khoản Thành viên: xem IA › CTV. |
 
 ### BTC (dashboard)
 
@@ -118,7 +118,7 @@ CTV là Thành viên Sự kiện chỉ có quyền Soát vé: không thấy bấ
 
 ### Quản trị Tingee (nội bộ)
 
-Duyệt Closed Beta · Báo cáo vi phạm · Khóa/mở khóa Sự kiện hoặc BTC (FR-35, FR-37). Spine-only.
+Duyệt Closed Beta · Báo cáo vi phạm · Khóa/mở khóa Sự kiện hoặc BTC · Hủy Sự kiện đang bị khóa · Yêu cầu dữ liệu (FR-35, FR-37, FR-38). Spine-only.
 
 ## Voice and Tone
 
@@ -317,7 +317,7 @@ Minh họa: [Vé của tôi](mockups/key-success-ticket.html) (mục 3).
 | Vé Đã check-in | Chi tiết Vé | QR mờ + badge "Đã check-in". |
 | Vé Đã hủy (Sự kiện hủy) | Chi tiết Vé | QR mờ + badge "Đã hủy" + "Sự kiện đã hủy. BTC sẽ liên hệ hoàn tiền." (FR-33) |
 | Sau Sự kiện kết thúc | Vé của tôi | Vé rời nhóm hiệu lực, chỉ còn hàng lịch sử: tên, ngày, "Đã tham dự"/"Chưa check-in" (FR-24). |
-| Xóa tài khoản khi còn Vé | Tài khoản | `Dialog` cảnh báo liệt kê Vé còn hiệu lực trước khi xác nhận (FR-38). |
+| Xóa dữ liệu khi còn Vé | Quản trị Tingee › Yêu cầu dữ liệu | `Dialog` liệt kê Vé còn hiệu lực và Đơn còn giữ liên hệ (review, chờ hoàn tiền) trước khi xác nhận; bị chặn khi đang là Owner hoặc còn Đơn pending (FR-38, 12/12/2026). |
 
 ### Chi tiết Vé qua link chia sẻ
 
@@ -404,7 +404,8 @@ Trạng thái tối thiểu `[ASSUMPTION]` (PRD chưa đặc tả quy trình —
 | Hàng chờ duyệt Closed Beta rỗng | Duyệt Closed Beta | `empty-state` "Không có BTC chờ duyệt." |
 | Duyệt / thu hồi Closed Beta | Duyệt Closed Beta | Nút "Duyệt"; "Thu hồi" (`button-destructive`) qua `Dialog` nêu hậu quả "Sự kiện có phí của {BTC} sẽ Tạm ngừng bán." (FR-37). |
 | Danh sách báo cáo rỗng | Báo cáo vi phạm | `empty-state` "Chưa có báo cáo nào." |
-| Xác nhận khóa | Báo cáo vi phạm, chi tiết Sự kiện/BTC | `Dialog` chọn khóa Sự kiện hay khóa BTC, lý do bắt buộc, tùy chọn vô hiệu Vé đã phát (FR-35); "Khóa" là `button-destructive`. |
+| Xác nhận khóa | Báo cáo vi phạm, chi tiết Sự kiện/BTC | `Dialog` chọn khóa Sự kiện hay khóa BTC, lý do bắt buộc (FR-35); "Khóa" là `button-destructive`. |
+| Hủy Sự kiện bị khóa | Chi tiết Sự kiện (Quản trị Tingee) | `Dialog` nêu số Vé sẽ bị hủy và số Người mua nhận email, không hoàn tác, lý do bắt buộc; chỉ có khi Sự kiện hoặc BTC đang bị khóa (FR-35, 12/12/2026). |
 | Đã khóa / mở khóa | Chi tiết Sự kiện/BTC | `status-badge` danger "Bị khóa" + nhật ký khóa/mở khóa (ai, lúc nào, lý do); "Mở khóa" qua `Dialog` (FR-35). |
 
 ### CTV / Màn quét

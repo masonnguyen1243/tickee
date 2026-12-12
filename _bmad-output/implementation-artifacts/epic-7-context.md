@@ -2,6 +2,8 @@
 
 <!-- Compiled from planning artifacts. Edit freely. Regenerate with compile-epic-context if planning docs change. -->
 
+> **12/12/2026:** 7.5 và 7.6 viết lại (Quản trị Tingee hủy Sự kiện đang bị khóa; Quản trị Tingee xử lý yêu cầu xóa dữ liệu hoặc rút đồng ý), mốc đổi thành "trước Sự kiện thật đầu tiên" (`_bmad-output/planning-artifacts/sprint-change-proposal-2026-12-12-pham-vi-epic-7-va-moc-moi.md`). Phần nói về `voidTickets`, trang Tài khoản và Closed Beta bên dưới là bối cảnh cũ; AC hiện hành ở `epics.md`.
+
 ## Goal
 
 Epic này đóng các lỗ hổng niềm tin và nghĩa vụ dữ liệu phải xong trước khi mở Closed Beta. Closed Beta chưa có KYC, nên báo cáo vi phạm và khóa là lớp chống Sự kiện lừa đảo chính. Phạm vi gồm sáu việc. BTC hủy được Sự kiện không thể tổ chức: ngừng bán, vô hiệu mọi Vé, báo mọi Người mua. BTC có danh sách hoàn tiền phủ mọi khoản tiền đã về, rồi đánh dấu "Đã hoàn tay" từng khoản. Người mua báo cáo được Sự kiện đáng ngờ. Quản trị Tingee khóa hoặc mở khóa một Sự kiện hay cả BTC, và vô hiệu Vé khi cần. Người dùng xóa được tài khoản hoặc rút đồng ý theo NĐ 13/2023. Quản trị Tingee đặt lại TOTP cho người mất cả thiết bị lẫn mã khôi phục. Epic dựa trên Epic 4 (Đối soát bù, hàng Cần xử lý, thao tác "Đã hoàn tay") và Epic 6 (chuẩn CSV, đồng bộ Google Sheets). Mọi story còn `backlog`, nên AC trong `epics.md` và spine áp dụng trực tiếp. Hành vi đã ship mà epic chạm tới (`markPaid`, thao tác Cần xử lý, Sheets, check-in, `removeMember`) thì theo spec của story đó và spine. Đối chiếu spec sau Epic 6 (E6-3), sửa nhỏ E6-4 và quy trình Build E6-6 đã xong. Đặc tả cột Đơn dùng chung cho CSV, Sheet và danh sách hoàn tiền (E6-5) còn mở và phải xong trước Story 7.2.

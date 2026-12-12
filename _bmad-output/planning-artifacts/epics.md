@@ -30,7 +30,7 @@ Tài liệu này chia toàn bộ epic và story của Tickee MVP v1. Nguồn là
 - FR-1: Người dùng đăng ký/đăng nhập Tài khoản Tickee bằng Google hoặc OTP qua email (BTC đăng ký bằng email). OTP dùng một lần, hiệu lực 5 phút, tối đa 5 lần nhập sai. Không có đăng nhập bằng mật khẩu hay SĐT. Mọi tài khoản tự bật/tắt được 2FA (TOTP); thao tác nhạy cảm luôn xác nhận lại bằng TOTP hoặc OTP email. Cùng một email luôn ra cùng một Tài khoản Tickee.
 - FR-2: Một Tài khoản Tickee tạo được BTC và trở thành Owner. Chỉ Owner được mời/xóa Admin. Một tài khoản có thể thuộc nhiều BTC và chuyển qua lại giữa chúng. Mọi thay đổi phân quyền được ghi nhật ký.
 - FR-3: Người mua xem trang Sự kiện không cần đăng nhập. Khi bấm "Mua", hệ thống bắt đăng nhập rồi đưa về đúng Hạng vé và số lượng đã chọn. Email trong form được tự điền. Đồng ý xử lý dữ liệu cá nhân theo NĐ 13/2023 khi tạo tài khoản. Checkout ghi rõ thông tin trong form sẽ được chia sẻ cho BTC.
-- FR-38: Người dùng xóa được Tài khoản Tickee hoặc rút lại đồng ý xử lý dữ liệu. Sau khi xóa thì không đăng nhập được nữa và không còn xuất hiện trong dữ liệu Người mua của các Sự kiện sắp diễn ra. Dữ liệu giao dịch mà pháp luật bắt buộc lưu được giữ ở dạng tối thiểu. Hệ thống cảnh báo trước nếu tài khoản còn Vé hợp lệ của Sự kiện chưa diễn ra.
+- FR-38: Người mua và Owner yêu cầu xóa dữ liệu cá nhân hoặc rút lại đồng ý qua kênh liên hệ của Tingee; Quản trị Tingee xác minh rồi thực hiện. Sau khi xóa thì không đăng nhập được nữa (với Owner) và không còn xuất hiện trong dữ liệu Người mua của các Sự kiện sắp diễn ra. Dữ liệu giao dịch mà pháp luật bắt buộc lưu được giữ ở dạng tối thiểu. Quản trị Tingee thấy trước Vé còn hiệu lực của Sự kiện chưa diễn ra. *(12/12/2026)*
 - FR-4: Ma trận phân quyền Owner/Admin/CTV/Người mua theo bảng PRD §4.1. Quản trị Tingee là ngoại lệ duy nhất xem được dữ liệu nhiều BTC: mọi lần truy cập đều ghi nhật ký, bắt buộc 2FA, giới hạn theo IP. BTC không đọc được dữ liệu của BTC khác. CTV chỉ thấy dữ liệu check-in của Sự kiện được giao.
 
 **4.2 Liên kết tài khoản nhận tiền**
@@ -87,7 +87,7 @@ Tài liệu này chia toàn bộ epic và story của Tickee MVP v1. Nguồn là
 
 **4.9 Niềm tin và an toàn**
 
-- FR-35: Người mua báo cáo Sự kiện kèm lý do. Quản trị Tingee xem báo cáo, khóa/mở khóa Sự kiện hoặc BTC. Sự kiện hay BTC bị khóa thì ngừng nhận Đơn ngay. Vé đã phát vẫn hợp lệ, trừ khi Quản trị Tingee chọn vô hiệu. Có danh sách báo cáo và lịch sử khóa. Mọi thao tác ghi nhật ký.
+- FR-35: Người mua báo cáo Sự kiện kèm lý do. Quản trị Tingee xem báo cáo, khóa/mở khóa Sự kiện hoặc BTC. Sự kiện hay BTC bị khóa thì ngừng nhận Đơn ngay. Vé đã phát vẫn hợp lệ. Khi xác định Sự kiện lừa đảo, Quản trị Tingee hủy Sự kiện đang bị khóa: Vé bị hủy, Người mua nhận email, Đơn vào danh sách hoàn tiền. Có danh sách báo cáo và lịch sử khóa. Mọi thao tác ghi nhật ký.
 
 **4.10 Lan truyền**
 
@@ -121,7 +121,7 @@ Tài liệu này chia toàn bộ epic và story của Tickee MVP v1. Nguồn là
 
 - AD-10: mỗi bảng có đúng một mô-đun sở hữu và chỉ mô-đun đó ghi. Mô-đun khác gọi service công khai qua `index.ts`, hoặc đọc read model (AD-33). CI kiểm hướng phụ thuộc bằng dependency-cruiser.
 - AD-11: `apps/web` không chạm DB, chỉ gọi REST `/v1`.
-- AD-25: luồng ghi chạm nhiều mô-đun nằm ở `flows/` (`createTicketType`, `changeCapacity`, `cancelEvent`, `lockEvent`/`lockOrganization`, `voidTickets`, `deleteAccount`, `acceptCheckerInvite`).
+- AD-25: luồng ghi chạm nhiều mô-đun nằm ở `flows/` (`createTicketType`, `changeCapacity`, `cancelEvent`, `lockEvent`/`lockOrganization`, `cancelLockedEvent`, `deleteAccount`, `acceptCheckerInvite`). *(12/12/2026: `cancelLockedEvent` thay `voidTickets`)*
 - AD-5: không gọi HTTP, email hay Google API bên trong transaction DB. Tạo Đơn có phí = TX1 → commit → tạo link Tingee (timeout 5 giây) → TX2.
 - AD-12: hiệu ứng phụ (email, Sheets, cảnh báo) là job pg-boss enqueue bằng chính `tx`. Payload chỉ chứa id. Handler idempotent. Hết retry thì vào dead-letter, có requeue từ `/admin`.
 - AD-13: mọi bảng của BTC có `organization_id NOT NULL`, truy vấn qua `orgScope(ctx)`. Chỉ có 4 đường đọc chéo: `buyerScope`, `shareScope`, `systemScope`, `platformAdminScope`. Có bộ test cách ly chạy trong CI.
@@ -155,7 +155,7 @@ Tài liệu này chia toàn bộ epic và story của Tickee MVP v1. Nguồn là
 
 - AD-14: `events.effective_end_at` tính theo `Asia/Ho_Chi_Minh` và được so tại thời điểm request. Có `ended_manually_at`.
 - AD-27: máy trạng thái Sự kiện `draft` → `published` ↔ `hidden` → `cancelled`. "Đã kết thúc" không lưu mà tính ra. Khóa là trục riêng (`locked_at`…). Vé `valid` → `cancelled` (`event_cancelled` | `voided`).
-- AD-28: `flows.cancelEvent` chạy trong một transaction. Danh sách hoàn tiền là truy vấn động. Khóa chỉ chặn bán. Có `flows.voidTickets`.
+- AD-28: `flows.cancelEvent` chạy trong một transaction. Danh sách hoàn tiền là truy vấn động. Khóa chỉ chặn bán. Quản trị Tingee hủy Sự kiện đang bị khóa bằng `flows.cancelLockedEvent` (cùng các bước của `cancelEvent`, bỏ kiểm khóa); không có trạng thái `voided` *(12/12/2026)*.
 
 **Tích hợp:**
 
@@ -169,15 +169,15 @@ Tài liệu này chia toàn bộ epic và story của Tickee MVP v1. Nguồn là
 
 - CI GitHub Actions: typecheck, dependency-cruiser, Vitest với Postgres thật, bộ test cách ly, Playwright với Tingee fake. Image tag theo SHA. Staging tự deploy từ `main`, production deploy thủ công theo tag. Migration chạy bằng vai `migrate` và luôn tương thích ngược.
 - Topology: ≥ 2 instance api và ≥ 1 worker. `/healthz`, `/readyz`. Graceful shutdown khi nhận SIGTERM.
-- Sao lưu: RPO ≤ 5 phút, RTO ≤ 1 giờ, giữ 14 ngày, diễn tập khôi phục trước Closed Beta. Secret lấy từ secret store, kiểm bằng schema Zod; env không có credential Tingee. Hai role DB: `tickee_migrator` và `tickee_app`.
+- Sao lưu: RPO ≤ 5 phút, RTO ≤ 1 giờ, giữ 14 ngày, diễn tập khôi phục trước Sự kiện thật đầu tiên. Secret lấy từ secret store, kiểm bằng schema Zod; env không có credential Tingee. Hai role DB: `tickee_migrator` và `tickee_app`.
 - Ba môi trường `local` (Tingee fake), `staging` (UAT), `production` (PROD), mỗi nơi một `TINGEE_BASE_URL` và một bộ `TINGEE_CREDENTIAL_KEYS` riêng; credential Tingee là của từng BTC. Test hợp đồng với Tingee UAT chạy ở staging bằng một tài khoản merchant UAT để thử.
 - Đo lường sản phẩm: bảng `checkout_funnel_events` không chứa PII (`buy_clicked`, `login_completed`, `order_created`, `paid`).
 - Giám sát: OpenTelemetry và các cảnh báo theo NFR-10.
 
 **Phụ thuộc bên ngoài và rủi ro:**
 
-- Câu hỏi mở với Tingee (API Token và trạng thái dịch vụ gọi bằng key merchant, API tra trạng thái theo `orderId`, gọi lại `create-link`, hủy link, `create-link` với VA ngoài "Tài khoản cho phép thanh toán", URL IPN qua API) không chặn việc chia Epic, nhưng chặn test hợp đồng ở staging. Riêng câu key merchant có giới hạn quyền được không (không cho Chi hộ) chặn bán Vé có phí ở Closed Beta.
-- Nhà cung cấp hạ tầng/email/giám sát đang hoãn chờ pháp chế (NĐ 53/2022). Phải chốt trước Story 9.1 và Closed Beta.
+- Câu hỏi mở với Tingee (API Token và trạng thái dịch vụ gọi bằng key merchant, API tra trạng thái theo `orderId`, gọi lại `create-link`, hủy link, `create-link` với VA ngoài "Tài khoản cho phép thanh toán", URL IPN qua API) không chặn việc chia Epic, nhưng chặn test hợp đồng ở staging. Riêng câu key merchant có giới hạn quyền được không (không cho Chi hộ) chặn bán Vé có phí trước Sự kiện thật đầu tiên.
+- Nhà cung cấp hạ tầng/email/giám sát đang hoãn chờ pháp chế (NĐ 53/2022). Phải chốt trước Sự kiện thật đầu tiên (Epic 9 đã đóng không làm, 06/12/2026).
 
 ### UX Design Requirements
 
@@ -214,7 +214,7 @@ Tài liệu này chia toàn bộ epic và story của Tickee MVP v1. Nguồn là
 - UX-DR21: Vé của tôi có ba nhóm (Vé còn hiệu lực · Đơn đang chờ · Lịch sử), Skeleton và empty-state không có nút khám phá. `order-card` không bao giờ có QR: Chờ thanh toán (đếm ngược + "Tiếp tục thanh toán" mở lại đúng Đơn), "BTC đang kiểm tra thanh toán" (liên hệ BTC), Đã hủy. Tự cập nhật khi trạng thái đổi.
 - UX-DR22: Chi tiết Vé qua link chia sẻ (AD-29): xem được không cần đăng nhập. Vé đã check-in → QR mờ + badge. Vé đã hủy hoặc hết hiệu lực, hay link sai → `empty-state` chung, không lộ thông tin. Chủ Vé tạo lại link được (link cũ mất hiệu lực).
 - UX-DR23: `social-ticket-card` 9:16 (1080×1920) trên nền stage. Không có QR, mã Vé, mã Đơn hay tên Người mua, không có hình cuống vé. Chỉ hiện với Vé hợp lệ. Spinner khi đang tạo ảnh; lỗi → toast "Chưa tạo được ảnh. Thử lại." Chia sẻ bằng Web Share API, fallback tải ảnh.
-- UX-DR24: Trang Tài khoản: xóa tài khoản / rút đồng ý qua `Dialog` liệt kê Vé còn hiệu lực trước khi xác nhận. Báo rõ khi bị chặn (đang là Owner, còn Đơn pending).
+- UX-DR24: Quản trị Tingee › Yêu cầu dữ liệu: tìm người theo email hoặc SĐT, xóa dữ liệu / rút đồng ý qua `Dialog` liệt kê Vé còn hiệu lực và Đơn còn giữ liên hệ trước khi xác nhận. Báo rõ khi bị chặn (đang là Owner, còn Đơn pending). Màn đồng ý và trang chính sách dữ liệu chỉ cách gửi yêu cầu. *(12/12/2026, thay thao tác trên trang Tài khoản)*
 - UX-DR25: Form báo cáo Sự kiện (chọn lý do + mô tả, yêu cầu đăng nhập). Gửi xong: "Cảm ơn bạn. Tingee sẽ xem xét báo cáo này." Lỗi → giữ nội dung + "Thử lại".
 - UX-DR26: `tickee-referral-line` ở chân trang Sự kiện và email Vé (Could).
 
@@ -243,7 +243,7 @@ Tài liệu này chia toàn bộ epic và story của Tickee MVP v1. Nguồn là
 **Landing và Quản trị Tingee**
 
 - UX-DR43: Landing `/`: `landing-hero` (stage, display title có cụm từ nhấn coral, 4 `value-tile`, CTA "Đăng ký Closed Beta" → đăng nhập → tạo BTC; đã có BTC thì CTA thành "Vào dashboard"), các section theo hành trình BTC, CTA cuối trang.
-- UX-DR44: Quản trị Tingee (desktop, shadcn mặc định): hàng duyệt Closed Beta (Duyệt/Thu hồi qua `Dialog` nêu hậu quả), danh sách báo cáo vi phạm, `Dialog` khóa (chọn khóa Sự kiện hay BTC, lý do bắt buộc, tùy chọn vô hiệu Vé), chi tiết có badge "Bị khóa" + nhật ký, mở khóa, requeue dead-letter.
+- UX-DR44: Quản trị Tingee (desktop, shadcn mặc định): hàng duyệt Closed Beta (Duyệt/Thu hồi qua `Dialog` nêu hậu quả), danh sách báo cáo vi phạm, `Dialog` khóa (chọn khóa Sự kiện hay BTC, lý do bắt buộc), chi tiết có badge "Bị khóa" + nhật ký, mở khóa, nút Hủy Sự kiện ở chi tiết Sự kiện đang bị khóa (`Dialog` nêu số Vé, số Người mua nhận email, lý do bắt buộc), Yêu cầu dữ liệu (UX-DR24), requeue dead-letter.
 
 **Accessibility và responsive (áp dụng cho mọi story UI)**
 
@@ -288,10 +288,10 @@ Tài liệu này chia toàn bộ epic và story của Tickee MVP v1. Nguồn là
 | FR-32 | E6 | Google Sheets |
 | FR-33 | E7 | Hủy Sự kiện, danh sách hoàn tiền |
 | FR-34 | E4 | Token, ngưỡng cảnh báo |
-| FR-35 | E7 | Báo cáo, khóa/mở khóa, vô hiệu Vé |
+| FR-35 | E7 | Báo cáo, khóa/mở khóa, hủy Sự kiện bị khóa |
 | FR-36 | E8 | Dòng giới thiệu Tickee (Could) |
 | FR-37 | E2 | Duyệt Closed Beta (thu hồi → Tạm ngừng bán ở E4) |
-| FR-38 | E7 | Xóa tài khoản, rút đồng ý |
+| FR-38 | E7 | Xử lý yêu cầu xóa dữ liệu, rút đồng ý |
 
 Phủ 37/38 FR (FR-6 do Tingee đảm nhận).
 
@@ -303,7 +303,7 @@ Phủ 37/38 FR (FR-6 do Tingee đảm nhận).
 - E8 chỉ dựa trên E3.
 - E9 dựa trên E4 (Story 4.7) và làm sau E5–E8, vì phải chốt nhà cung cấp hạ tầng trước. Story 9.2 cần staging của Story 9.1.
 
-Phase 1 = E1–E4; Phase 2 = E5–E8. E7 thuộc Phase 2 về thứ tự làm, nhưng là điều kiện bắt buộc trước khi mở Closed Beta. E9 làm cuối, cũng là điều kiện bắt buộc trước Closed Beta.
+Phase 1 = E1–E4; Phase 2 = E5–E8. E7 thuộc Phase 2 về thứ tự làm, nhưng là điều kiện bắt buộc trước Sự kiện thật đầu tiên. E9 đóng không làm (06/12/2026); việc hạ tầng trước Sự kiện thật đầu tiên chưa có epic nhận (Sprint Change Proposal 12/12/2026). *(Mốc "trước Closed Beta" và "trước khi lên production" đổi thành "trước Sự kiện thật đầu tiên" từ 12/12/2026: Sự kiện đầu tiên bán hoặc phát Vé cho người thật, có phí hay miễn phí.)*
 
 ## Epic List
 
@@ -337,8 +337,8 @@ Tab Đơn đầy đủ (câu trả lời form, bộ lọc, phân trang, Vé theo
 **FRs covered:** FR-31 (phần còn lại), FR-32
 **UX-DR chính:** UX-DR35, UX-DR37, UX-DR40 (Google Sheets)
 
-### Epic 7: Niềm tin, an toàn và vòng đời dữ liệu *(bắt buộc trước Closed Beta)*
-Người mua báo cáo Sự kiện; Quản trị Tingee khóa/mở khóa Sự kiện hoặc BTC và vô hiệu Vé; BTC hủy Sự kiện kèm danh sách hoàn tiền; người dùng xóa tài khoản hoặc rút đồng ý; Quản trị Tingee đặt lại TOTP cho người mất thiết bị (chuyển từ Epic 2, E2-4).
+### Epic 7: Niềm tin, an toàn và vòng đời dữ liệu *(bắt buộc trước Sự kiện thật đầu tiên)*
+Người mua báo cáo Sự kiện; Quản trị Tingee khóa/mở khóa Sự kiện hoặc BTC và hủy Sự kiện đang bị khóa; BTC hủy Sự kiện kèm danh sách hoàn tiền; Quản trị Tingee xử lý yêu cầu xóa dữ liệu hoặc rút đồng ý. *(Story 7.7 đóng 01/12/2026; 7.5 và 7.6 viết lại 12/12/2026.)*
 **FRs covered:** FR-33, FR-35, FR-38; FR-1 (một phần)
 **UX-DR chính:** UX-DR24, UX-DR25, UX-DR40 (khóa, đã hủy), UX-DR41 (hủy), UX-DR44
 
@@ -347,7 +347,7 @@ Social Ticket Card cho Story; dòng giới thiệu Tickee ở trang Sự kiện 
 **FRs covered:** FR-25, FR-36
 **UX-DR chính:** UX-DR23, UX-DR26
 
-### Epic 9: Lên môi trường thật *(bắt buộc trước Closed Beta)*
+### Epic 9: Lên môi trường thật *(đóng không làm 06/12/2026)*
 Chốt nhà cung cấp hạ tầng, email và giám sát theo pháp chế (NĐ 53/2022); staging tự deploy, production deploy theo tag, diễn tập khôi phục (NFR-4, NFR-5); email vào hộp thư chính; test hợp đồng Tingee UAT; đo uptime; kiểm thử tải NFR-3 trên staging. *(Tách từ Story 4.7 và chuyển Story 5.8 sang, 19/11/2026.)*
 **FRs covered:** không có FR mới (NFR-3, NFR-4, NFR-5, NFR-10)
 
@@ -357,7 +357,7 @@ Owner mời người vào từng Sự kiện với tập quyền tự chọn; ng
 **UX-DR chính:** UX-DR34, UX-DR39, UX-DR40 (sửa theo mô hình mới; EXPERIENCE.md cập nhật 06/12/2026: bảng IA theo quyền, `event-members`, các trạng thái lời mời và thiếu quyền)
 **UX-DR chính:** không có
 
-### Epic 11: Tài khoản Thành viên do BTC tạo *(bắt buộc trước khi lên production)*
+### Epic 11: Tài khoản Thành viên do BTC tạo *(bắt buộc trước Sự kiện thật đầu tiên)*
 Owner tự tạo tài khoản cho người làm cùng, gán vào từng Sự kiện với tập quyền, khóa, xóa và đặt lại mật khẩu. Quyền tự hết khi Sự kiện kết thúc. Bỏ lời mời qua email và link soát vé chung. *(Thêm 09/12/2026, thay một phần Story 10.2, 10.3, 10.5.)*
 **FRs covered:** FR-1, FR-2, FR-4, FR-26, FR-32 (sửa đổi 09/12/2026); NFR-7
 **UX-DR chính:** UX-DR34, UX-DR39, UX-DR40 (sửa theo EXPERIENCE.md cập nhật 09/12/2026: hai loại tài khoản, `member-accounts`, `member-account-form`, trạng thái ân hạn)
@@ -1960,9 +1960,9 @@ So that tôi kết nối lại trước khi đội mình làm việc với số 
 **Then** dùng lại spreadsheet cũ nếu người cấp mới truy cập được, không thì tạo Sheet mới; flush mọi dòng bẩn và chuyển `active` (FR-32)
 **And** sau `grantor_removed` (người cấp đã rời BTC), "Kết nối lại" luôn tạo Sheet mới, không dò Sheet cũ, vì Sheet cũ nằm trong Drive của người đã rời. Câu "Sheet nằm trong Drive của …" ghi đúng chủ file *(Mason chốt 28/11/2026, retro Epic 6 K1, K4; code ở action item E6-2)*
 
-## Epic 7: Niềm tin, an toàn và vòng đời dữ liệu *(bắt buộc trước Closed Beta)*
+## Epic 7: Niềm tin, an toàn và vòng đời dữ liệu *(bắt buộc trước Sự kiện thật đầu tiên)*
 
-Người mua báo cáo Sự kiện; Quản trị Tingee khóa/mở khóa Sự kiện hoặc BTC và vô hiệu Vé; BTC hủy Sự kiện kèm danh sách hoàn tiền; người dùng xóa tài khoản hoặc rút đồng ý.
+Người mua báo cáo Sự kiện; Quản trị Tingee khóa/mở khóa Sự kiện hoặc BTC và hủy Sự kiện đang bị khóa; BTC hủy Sự kiện kèm danh sách hoàn tiền; Quản trị Tingee xử lý yêu cầu xóa dữ liệu hoặc rút đồng ý. *(Story 7.7 đóng 01/12/2026; 7.5 và 7.6 viết lại 12/12/2026.)*
 
 ### Story 7.1: Hủy Sự kiện
 
@@ -2059,7 +2059,7 @@ So that dừng bán ngay khi có dấu hiệu lừa đảo, mà không làm hỏ
 
 **Given** bấm "Khóa"
 **When** `Dialog` mở
-**Then** chọn khóa Sự kiện hay cả BTC, lý do bắt buộc, tùy chọn "Vô hiệu Vé đã phát" (UX-DR44)
+**Then** chọn khóa Sự kiện hay cả BTC, lý do bắt buộc (UX-DR44). *(12/12/2026: bỏ tùy chọn "Vô hiệu Vé đã phát"; Sự kiện lừa đảo xử lý bằng Story 7.5.)*
 
 **Given** xác nhận khóa
 **When** gọi `flows.lockEvent` hoặc `flows.lockOrganization`
@@ -2075,83 +2075,103 @@ So that dừng bán ngay khi có dấu hiệu lừa đảo, mà không làm hỏ
 
 **And** chi tiết Sự kiện/BTC có badge "Bị khóa" + nhật ký; mọi thao tác ghi `audit_events` (NFR-11)
 
-### Story 7.5: Vô hiệu Vé đã phát
+### Story 7.5: Quản trị Tingee hủy Sự kiện đang bị khóa
+
+*(Viết lại 12/12/2026 theo Sprint Change Proposal 12/12/2026, thay "Vô hiệu Vé đã phát". Bỏ `flows.voidTickets` và `cancel_reason = voided`.)*
 
 As a Quản trị Tingee,
-I want vô hiệu toàn bộ Vé của một Sự kiện lừa đảo,
-So that không ai vào cổng bằng Vé đó và Người mua biết để đòi lại tiền.
+I want hủy một Sự kiện lừa đảo đang bị khóa,
+So that Vé của Sự kiện đó không vào cổng được và Người mua biết để đòi lại tiền.
 
 **Acceptance Criteria:**
 
-**Given** khóa có chọn "Vô hiệu Vé đã phát" hoặc Sự kiện đã khóa
-**When** gọi `flows.voidTickets`
-**Then** mọi Vé `valid` → `cancelled` với `cancel_reason = voided` trong một transaction; audit ghi số Vé bị vô hiệu (FR-35, AD-28)
-**And** phạm vi: khóa một Sự kiện thì chỉ Vé của Sự kiện đó; khóa cả BTC thì Vé của mọi Sự kiện chưa kết thúc của BTC đó; `Dialog` hiện số Vé theo từng Sự kiện trước khi xác nhận
-**And** `voidTickets` enqueue `integration.sheet_row_changed` bằng chính `tx` cho mọi Đơn có Vé vừa bị vô hiệu, cách làm như Story 7.1 ("Đã check-in" và "Số Vé" chỉ đếm Vé `valid`) (FR-32, AD-23) *(retro Epic 6 F2)*
+**Given** Sự kiện `published` hoặc `hidden` đang bị khóa, hoặc BTC của nó đang bị khóa
+**When** Quản trị Tingee mở chi tiết Sự kiện ở `/admin` và bấm "Hủy Sự kiện"
+**Then** `Dialog` hiện số Vé `valid` và số Người mua sẽ nhận email (cùng số liệu với `cancel-preview` của Story 7.1), nói rõ không hoàn tác được và bắt buộc ghi lý do (FR-35, UX-DR44)
+**And** Sự kiện chưa bị khóa, và BTC của nó cũng không bị khóa, thì không có thao tác này. Quản trị Tingee khóa trước (Story 7.4)
+**And** BTC bị khóa thì chi tiết BTC liệt kê các Sự kiện `published`/`hidden` kèm số Vé `valid`; Quản trị Tingee hủy từng Sự kiện
 
-**Given** Đơn `paid` có Vé bị vô hiệu
-**When** BTC mở dashboard Sự kiện
-**Then** các Đơn này vào danh sách hoàn tiền giống Story 7.2 (banner "{n} Đơn cần hoàn tiền", CSV, "Đã hoàn tay"); doanh thu ở Story 3.11 và 6.2 không tính Đơn có toàn bộ Vé bị `voided`
+**Given** đã xác nhận
+**When** gọi `POST /v1/admin/events/:eventId/cancel` (`@RequirePlatformAdmin`, dưới tiền tố `/v1/admin` để giới hạn IP phủ, bắt buộc `Idempotency-Key` như lock/unlock)
+**Then** chạy trong một transaction đúng các bước của `flows.cancelEvent` (Story 7.1): Sự kiện → `cancelled`, Đơn, Vé, job `ordering.event-cancelled`, tín hiệu, revalidate trang (AD-28)
+**And** chỉ khác hai điểm: bỏ bước kiểm khóa, và người làm là Quản trị Tingee. Kiểm khóa vẫn giữ nguyên cho lệnh hủy của BTC. Có test: BTC hủy Sự kiện đang khóa vẫn nhận `409`
+**And** audit `event.cancelled` ghi người làm là Quản trị Tingee kèm lý do; `moderation_log` ghi một dòng; Sự kiện vẫn giữ trạng thái khóa
+**And** gọi lại với Sự kiện đã `cancelled` thì trả `409 EVENT_STATUS_CONFLICT`
 
-**Given** Vé đã bị vô hiệu
-**When** quét hoặc tra tay
-**Then** trả đỏ "Vé không hợp lệ" lý do `VOIDED`; "Vé của tôi" và link chia sẻ hiện Đã hủy, không có Mã QR vé (AD-15)
+**Given** Sự kiện do Quản trị Tingee hủy
+**When** job gửi email hủy cho Người mua
+**Then** email nói Tingee đã hủy Sự kiện (không phải BTC) và Vé không còn dùng được. Email hướng dẫn đòi lại tiền: liên hệ BTC qua kênh liên hệ của BTC; nếu BTC không phản hồi thì liên hệ Tingee. Email vẫn idempotent theo `(event, order)` như Story 7.1 (AD-12)
 
-**Given** vô hiệu xong
-**When** commit
-**Then** enqueue email cho từng Người mua báo Vé bị vô hiệu bởi Tingee, idempotent theo `(event, order)` (AD-12)
+**Given** Sự kiện đã hủy và đang bị khóa
+**When** BTC mở danh sách hoàn tiền
+**Then** danh sách, CSV và "Đã hoàn tay" chạy như Story 7.2, vì khóa không chặn hoàn tiền (7.4-a Quyết định 2). Có test cho `POST` "Đã hoàn tay" khi đang khóa *(retro Epic 7 C3)*
+**And** Quản trị Tingee tải được CSV danh sách hoàn tiền của Sự kiện đó từ chi tiết Sự kiện ở `/admin`, cùng cột với CSV của Story 7.2, ghi audit `platform_admin.read`
 
-**And** thao tác yêu cầu `Dialog` nêu số Vé sẽ bị vô hiệu và không đảo ngược được
+**Given** quét hoặc tra tay Vé của Sự kiện này
+**Then** đỏ `EVENT_CANCELLED` như Story 7.1
+**And** mã `VOIDED` (chưa đường nào ghi) được gỡ khỏi contracts và check-in
 
-### Story 7.6: Xóa Tài khoản Tickee hoặc rút đồng ý
+### Story 7.6: Quản trị Tingee xử lý yêu cầu xóa dữ liệu hoặc rút đồng ý
 
-> **Làm sau Epic 10 (06/12/2026).** AC về tư cách thành viên đã viết lại theo Thành viên Sự kiện.
+*(Viết lại 12/12/2026 theo Sprint Change Proposal 12/12/2026. Từ 01/12/2026 Người mua không có tài khoản đăng nhập, nên bỏ thao tác tự phục vụ trên trang Tài khoản. Tài khoản Thành viên không đi qua story này; Owner xóa theo FR-2.)*
 
-As a người dùng Tickee,
-I want xóa tài khoản hoặc rút lại đồng ý xử lý dữ liệu,
-So that dữ liệu cá nhân của tôi không còn được dùng, đúng quyền của tôi theo NĐ 13/2023.
+As a Người mua hoặc Owner,
+I want yêu cầu xóa dữ liệu cá nhân hoặc rút lại đồng ý xử lý dữ liệu,
+So that dữ liệu của tôi không còn được dùng, đúng quyền của tôi theo NĐ 13/2023.
 
 **Acceptance Criteria:**
 
-**Given** trang Tài khoản
-**When** bấm "Xóa tài khoản" hoặc "Rút lại đồng ý"
-**Then** `Dialog` liệt kê Vé còn hiệu lực của Sự kiện chưa diễn ra và cảnh báo hậu quả trước khi xác nhận (FR-38, UX-DR24)
+**Given** màn đồng ý (`/dong-y`), trang chính sách dữ liệu và chân email Vé
+**When** người dùng đọc phần quyền của mình
+**Then** thấy cách gửi yêu cầu xóa dữ liệu hoặc rút đồng ý qua kênh liên hệ của Tingee (kênh do Mason chốt cùng pháp chế, action item E7-2), thay cho câu hứa tự làm được "bất kỳ lúc nào" (FR-38)
+**And** quy trình Tingee xác minh người yêu cầu (chủ email hoặc SĐT trên Đơn) ghi ở `docs/`
 
-**Given** người dùng đang là Owner của một BTC hoặc còn Đơn `pending`
-**When** xác nhận
-**Then** từ chối, báo rõ lý do ("Chuyển quyền Owner trước" kèm link tới thao tác ở Story 2.14 / "Chờ Đơn đang thanh toán kết thúc") (AD-24, UX-DR24)
-**And** nếu tôi là Owner của một BTC, thông báo hướng dẫn chuyển quyền Owner qua email người nhận (Story 10.5), hoặc liên hệ Tingee để đóng BTC
+**Given** Quản trị Tingee nhận một yêu cầu đã xác minh
+**When** mở `/admin` › "Yêu cầu dữ liệu" và tìm theo email hoặc SĐT
+**Then** thấy các bản ghi khớp (`buyer_record`, `owner_account`), mỗi bản ghi có: số Đơn, Vé còn hiệu lực của Sự kiện chưa diễn ra, Đơn `pending`, Đơn `review`, Đơn trong danh sách hoàn tiền chưa `refunded`; mỗi lần tìm ghi audit `platform_admin.read` (AD-26, UX-DR24)
+**And** Tài khoản Thành viên không hiện ở đây
 
-**Given** người dùng có Đơn đang `review` hoặc có Đơn thuộc danh sách hoàn tiền chưa `refunded`
+**Given** người đó đang là Owner của một BTC, hoặc còn Đơn `pending`
+**When** Quản trị Tingee chọn xóa
+**Then** từ chối, báo rõ lý do: "Cần chuyển quyền Owner trước (Story 10.5)" hoặc "Chờ Đơn đang thanh toán kết thúc" (AD-24)
+
+**Given** người đó có Đơn `review`, hoặc Đơn thuộc danh sách hoàn tiền chưa `refunded`
 **When** xác nhận xóa
-**Then** vẫn cho xóa, nhưng email và SĐT trên các Đơn đó được giữ lại (không ẩn danh) cho tới khi Đơn được `refunded` hoặc mục Cần xử lý đóng, để BTC còn liên hệ hoàn tiền; `Dialog` nói rõ điều này trước khi xác nhận; job ẩn danh chạy lại khi Đơn đóng (NĐ 13 — lưu giữ để thực hiện nghĩa vụ)
+**Then** vẫn cho xóa, nhưng email và SĐT trên các Đơn đó được giữ lại (không ẩn danh) cho tới khi Đơn `refunded` hoặc mục Cần xử lý đóng, để BTC còn liên hệ hoàn tiền. `Dialog` nói rõ điều này. Job ẩn danh chạy lại khi Đơn đóng (NĐ 13: lưu giữ để thực hiện nghĩa vụ)
 
-**Given** đủ điều kiện
-**When** gọi `flows.deleteAccount`
-**Then** `identity` vô hiệu đăng nhập và xóa mọi phiên ngay; enqueue `<module>.anonymize_user` cho từng mô-đun có cột cá nhân khai báo trong `packages/contracts`; mọi tư cách Thành viên Sự kiện bị thu hồi (FR-38, AD-24)
-**And** `flows.deleteAccount` thu hồi mọi dòng `event_members` `active` của người đó qua `flows.revokeEventMember` (Story 10.2), trong cùng transaction; kết nối Google Sheets người đó cấp chuyển `auth_revoked` (`integration.revokeSheetConnectionsOfGrantor`, mã `grantor_removed`). Owner và thành viên còn `event.edit` của Sự kiện đó nhận email và banner của Story 6.6. Lời mời chuyển quyền Owner đang chờ gửi tới email của người đó bị hủy. Có test: thành viên là người cấp tự xóa tài khoản → kết nối `auth_revoked`, worker không gọi Google bằng token của họ nữa (AD-23, AD-24, AD-30) *(retro Epic 6 K2; viết lại 06/12/2026)*
-**And** kết nối `auth_revoked` không giữ refresh token. Mọi lệnh chuyển `auth_revoked` (`invalid_grant`, người cấp thu hồi quyền, `grantor_removed` từ `removeMember` hay `deleteAccount`) xóa trắng `refresh_token` trong cùng UPDATE. Cột cho phép `NULL` khi và chỉ khi `status = 'auth_revoked'` (sửa CHECK của migration 0038), và migration xóa trắng token của kết nối đang `auth_revoked`. "Kết nối lại" vẫn chạy vì luôn lấy token mới qua OAuth. Không gọi endpoint revoke của Google (như Story 6.4) (AD-23, NFR-8) *(Mason chốt 28/11/2026, retro Epic 6 K5)*
+**Given** đủ điều kiện, lý do hoặc mã yêu cầu bắt buộc
+**When** gọi `flows.deleteAccount` từ route dưới `/v1/admin` (`@RequirePlatformAdmin`, `Idempotency-Key`)
+**Then** `identity` vô hiệu đăng nhập và xóa mọi phiên (với Owner cũ). Lệnh thay `users.email` và SĐT của bản ghi bằng giá trị ẩn danh duy nhất, gỡ mọi liên kết `accounts` ngay, không chờ job, rồi enqueue `<module>.anonymize_user` cho từng mô-đun có cột cá nhân khai báo trong `packages/contracts` (FR-38, AD-24)
+**And** kết nối Google Sheets người đó cấp chuyển `auth_revoked` (`grantor_removed`) trong cùng transaction (AD-23)
+**And** kết nối `auth_revoked` không giữ refresh token. Mọi lệnh chuyển `auth_revoked` (`invalid_grant`, người cấp thu hồi quyền, `grantor_removed`) xóa trắng `refresh_token` trong cùng UPDATE. Cột cho phép `NULL` khi và chỉ khi `status = 'auth_revoked'` (sửa CHECK của migration 0038), và migration xóa trắng token của các kết nối đang `auth_revoked`. "Kết nối lại" vẫn chạy vì luôn lấy token mới qua OAuth. Không gọi endpoint revoke của Google (AD-23, NFR-8) *(Mason chốt 28/11/2026, retro Epic 6 K5)*
+**And** audit ghi người làm, mã yêu cầu và loại yêu cầu (xóa hay rút đồng ý), không ghi giá trị cá nhân
 
 **Given** job `anonymize_user` chạy
 **When** xong
-**Then** tên, SĐT, email trên Đơn/Vé được thay bằng giá trị ẩn danh; Đơn, `payment_events`, `audit_events` không bị xóa cứng; số tiền, mã Đơn, thời điểm giữ lại ở dạng tối thiểu (FR-38, NFR-8)
-**And** giá trị ẩn danh của `orders.buyer_phone` và `orders.buyer_email` (hai cột `NOT NULL`) là giá trị mà `parseLookupQuery` (`packages/contracts/src/checkin.ts`) từ chối. Như vậy tra tay (Story 5.5, khớp đầy đủ sau chuẩn hóa) không bao giờ ra Vé của Người mua đã ẩn danh. Có test tra tay bằng chính giá trị ẩn danh *(retro Epic 5 S6)*
-**And** người đó không còn trong danh sách Đơn, CSV, Sheets của Sự kiện sắp diễn ra; Vé đã phát vẫn check-in được bằng mã nhưng không tra tay được (AD-24)
-**And** handler `ordering.anonymize_user` enqueue `integration.sheet_row_changed` bằng chính `tx` ghi đè cho mọi Đơn bị ẩn danh, để lần flush kế tiếp ghi đè các cột tên, SĐT, email trên Sheet bằng giá trị ẩn danh. `ordering` không biết Sự kiện nào có kết nối: handler của `integration` bỏ qua Sự kiện chưa kết nối (Story 6.5, AD-12, AD-23) *(retro Epic 6 K2)*
-**And** kết nối đang `auth_revoked` thì các dòng này được giữ trong hàng tồn đọng và ghi đè ngay khi BTC kết nối lại (Story 6.6); dashboard của BTC hiện cảnh báo "Có dữ liệu cần cập nhật lên Sheet"
+**Then** tên, SĐT, email trên Đơn và Vé được thay bằng giá trị ẩn danh. Đơn, `payment_events` và `audit_events` không bị xóa cứng; số tiền, mã Đơn và thời điểm được giữ ở dạng tối thiểu (FR-38, NFR-8)
+**And** giá trị ẩn danh của `orders.buyer_phone` và `orders.buyer_email` là giá trị mà `parseLookupQuery` (`packages/contracts/src/checkin.ts`) từ chối, nên tra tay không bao giờ ra Vé đã ẩn danh. Có test tra tay bằng chính giá trị ẩn danh *(retro Epic 5 S6)*
+**And** người đó không còn trong danh sách Đơn, CSV và Sheets của Sự kiện sắp diễn ra. Vé đã phát vẫn check-in được bằng mã, nhưng không tra tay được (AD-24)
+**And** handler `ordering.anonymize_user` dùng chính `tx` để enqueue `integration.sheet_row_changed` cho mọi Đơn bị ẩn danh, để lần flush kế tiếp ghi giá trị ẩn danh lên Sheet. Kết nối đang `auth_revoked` thì dòng được giữ trong hàng tồn đọng và ghi đè khi BTC kết nối lại (Story 6.5, 6.6, AD-12, AD-23) *(retro Epic 6 K2)*
+**And** cột cá nhân ngoài Đơn được xử lý như sau:
+  - `event_reports.reporter_user_id`, `reporter_ip_hmac`: gỡ; migration cho phép `NULL`, sửa `UPDATE_PROTECTED_COLUMNS`.
+  - `event_reports.description`: ẩn danh.
+  - `payout_accounts.created_by`, `account_name`, `account_last4` của các lần thử thất bại: xóa trắng.
+  - Id Quản trị Tingee trên `moderation_log`, `event_reports.closed_by`, `events.locked_by`, `organizations.locked_by`: giữ nguyên, vì là tài khoản nội bộ và không đi qua luồng này.
 
-**Given** người dùng đăng nhập lại bằng cùng email sau khi xóa
-**When** xác thực
-**Then** tạo Tài khoản Tickee mới, không nối với dữ liệu cũ
-**And** việc này làm được vì `flows.deleteAccount` đã thay `users.email` của bản ghi cũ bằng giá trị ẩn danh duy nhất và gỡ mọi liên kết Google (`accounts`) ngay khi xóa, không chờ job; unique email không bị trùng
+**Given** người đó mua Vé lại bằng cùng email sau khi xóa
+**When** tạo Đơn
+**Then** tạo `buyer_record` mới, không nối với dữ liệu cũ. Unique email không trùng, vì email cũ đã được thay
 
-**Given** người dùng chọn "Rút lại đồng ý" (thay vì "Xóa tài khoản")
+**Given** yêu cầu là "Rút lại đồng ý" (không phải "Xóa dữ liệu")
 **When** xác nhận
-**Then** hệ quả giống "Xóa tài khoản" ở MVP: đăng nhập bị vô hiệu, dữ liệu cá nhân bị ẩn danh theo cùng các quy tắc trên; `Dialog` nói rõ điều này; thời điểm rút đồng ý được lưu (FR-38, NFR-8)
+**Then** hệ quả giống xóa ở MVP; thời điểm rút đồng ý được lưu; `Dialog` nói rõ điều này (FR-38, NFR-8)
 
 **And** có test kiểm mỗi cột cá nhân trong danh mục đều có handler ẩn danh; thiếu thì test fail
+**And** thời hạn lưu dữ liệu Người mua (PRD Câu hỏi mở #8) chưa thuộc story này; chờ pháp chế (E7-2)
 
 ### Story 7.7: Quản trị Tingee đặt lại TOTP
+
+*(Đóng 01/12/2026, không làm: TOTP đã gỡ, story hết đối tượng.)*
 
 *(Thêm 09/11/2026, E2-4: chuyển AC "Đặt lại TOTP" từ Story 2.5; gộp hai mục "Đặt lại TOTP" trong `deferred-work.md`.)*
 
@@ -2170,7 +2190,7 @@ So that họ lấy lại được tài khoản mà không phải tạo tài kho�
 **Then** trong một transaction: TOTP và mã khôi phục bị xóa, mọi session của user bị hủy, 2FA về trạng thái chưa bật; audit ghi người làm, user và lý do, không ghi giá trị cá nhân (FR-1, AD-18, AD-26)
 **And** email báo cho user và Owner/Admin của các BTC user thuộc
 
-**And** quy trình hỗ trợ (cách Tingee xác minh người yêu cầu) ghi ở `docs/` trước Closed Beta
+**And** quy trình hỗ trợ (cách Tingee xác minh người yêu cầu) ghi ở `docs/` trước Sự kiện thật đầu tiên
 
 ## Epic 8: Lan truyền *(Should/Could, cắt được)*
 
@@ -2224,7 +2244,7 @@ So that người mua và BTC khác biết tới Tickee mà không làm phiền t
 **And** dòng giới thiệu không nằm trên `ticket-card`, màn thanh toán hay Màn quét; dùng `typography.meta`, không cạnh tranh với hành động chính (UX-DR46)
 **And** tham số nguồn không chứa thông tin cá nhân hay mã Đơn (NFR-8)
 
-## Epic 9: Lên môi trường thật *(bắt buộc trước Closed Beta)*
+## Epic 9: Lên môi trường thật *(đóng không làm 06/12/2026)*
 
 Tickee chạy trên staging và production của nhà cung cấp đã chốt theo ý kiến pháp chế: deploy an toàn, sao lưu và khôi phục được, email vào hộp thư chính, uptime đo từ bên ngoài, và chịu được một đợt mở bán đông người. Epic làm sau Epic 5–8, vì phải chốt nhà cung cấp hạ tầng, email và giám sát (NĐ 53/2022) trước. Code không phụ thuộc nhà cung cấp nhờ AD-22. *(Tách từ Story 4.7 và chuyển Story 5.8 sang, 19/11/2026, `sprint-change-proposal-2026-11-19-tach-story-4-7.md`.)*
 
@@ -2295,7 +2315,7 @@ So that Checkout, IPN và check-in luôn chạy, và một sự cố DB không l
 **Given** Postgres production có PITR và failover tự động
 **When** cấu hình sao lưu
 **Then** RPO ≤ 5 phút, RTO ≤ 1 giờ, giữ 14 ngày (NFR-5)
-**And** trước Closed Beta có một lần diễn tập khôi phục về một thời điểm sang môi trường riêng, đo thời gian thực tế và ghi biên bản trong `docs/`; không đạt RTO thì Closed Beta chưa mở
+**And** trước Sự kiện thật đầu tiên có một lần diễn tập khôi phục về một thời điểm sang môi trường riêng, đo thời gian thực tế và ghi biên bản trong `docs/`; không đạt RTO thì chưa chạy Sự kiện thật
 
 **And** uptime của Checkout, IPN và check-in được đo bằng kiểm tra từ bên ngoài, báo cáo theo tháng so với mục tiêu 99,9% (NFR-4, NFR-10)
 
@@ -2304,7 +2324,7 @@ So that Checkout, IPN và check-in luôn chạy, và một sự cố DB không l
 *(Chuyển từ Story 5.8 ngày 19/11/2026, AC giữ nguyên. Các mục ghi "5.8" trong `deferred-work.md` thuộc story này. Cần staging của Story 9.1.)*
 
 As a đội Tickee,
-I want chứng minh hệ thống chịu được một đợt mở bán đông người trước Closed Beta,
+I want chứng minh hệ thống chịu được một đợt mở bán đông người trước Sự kiện thật đầu tiên,
 So that chúng tôi biết không bán quá số suất và biết khi nào phải làm phòng chờ.
 
 **Acceptance Criteria:**
@@ -2562,7 +2582,7 @@ So that BTC luôn có người chịu trách nhiệm và không ai nhận tin c�
 
 **And** Story 2.14 cũ ("chuyển cho một Admin") bị thay hoàn toàn bởi story này
 
-## Epic 11: Tài khoản Thành viên do BTC tạo *(bắt buộc trước khi lên production)*
+## Epic 11: Tài khoản Thành viên do BTC tạo *(bắt buộc trước Sự kiện thật đầu tiên)*
 
 Owner tự tạo tài khoản cho người làm cùng, gán từng tài khoản vào từng Sự kiện với một tập quyền, rồi khóa, xóa hoặc đặt lại mật khẩu khi cần. Quyền tự hết khi Sự kiện kết thúc. Lời mời qua email và link soát vé chung bị bỏ. *(Thêm 09/12/2026 theo `sprint-change-proposal-2026-12-09-tai-khoan-thanh-vien-do-btc-tao.md`. Thay một phần Story 10.2, 10.3, 10.5.)*
 

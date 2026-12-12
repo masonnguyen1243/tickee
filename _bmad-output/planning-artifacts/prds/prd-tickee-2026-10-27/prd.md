@@ -191,14 +191,14 @@ Người mua xem trang Sự kiện mà không cần đăng nhập. Khi bấm "Mu
 - Người dùng đồng ý điều khoản xử lý dữ liệu cá nhân theo NĐ 13/2023 khi tạo Tài khoản Tickee. Trang Checkout ghi rõ thông tin trong form sẽ được chia sẻ cho BTC của Sự kiện. `[ASSUMPTION: PM đề xuất, thay cho việc thu đồng ý ở mỗi lần Checkout như BRD — chờ pháp chế xác nhận]`
 
 #### FR-38: Xóa Tài khoản Tickee và rút lại đồng ý
-Người dùng yêu cầu xóa Tài khoản Tickee hoặc rút lại đồng ý xử lý dữ liệu cá nhân. `[ASSUMPTION: PM đề xuất, bổ sung theo NĐ 13/2023]`
+Người mua và Owner yêu cầu xóa dữ liệu cá nhân hoặc rút lại đồng ý xử lý dữ liệu qua kênh liên hệ của Tingee. Quản trị Tingee xác minh người yêu cầu rồi thực hiện. `[ASSUMPTION: PM đề xuất, bổ sung theo NĐ 13/2023; 12/12/2026: Quản trị Tingee làm thay vì Người mua không có tài khoản đăng nhập — chờ pháp chế xác nhận cách này đủ]`
 
 **Hệ quả:**
-- Sau khi xóa, người đó không đăng nhập được nữa và không còn xuất hiện trong dữ liệu Người mua của các Sự kiện sắp diễn ra.
+- Sau khi xóa, Owner cũ không đăng nhập được nữa, và người đó không còn xuất hiện trong dữ liệu Người mua của các Sự kiện sắp diễn ra.
 - Dữ liệu giao dịch mà pháp luật bắt buộc lưu vẫn được giữ, ở dạng tối thiểu. Thời hạn lưu do pháp chế chốt.
-- Nếu Tài khoản Tickee còn Vé hợp lệ của Sự kiện chưa diễn ra, hệ thống cảnh báo trước khi xóa.
-- Người đang là Owner của một BTC phải chuyển quyền Owner (FR-2) trước khi xóa được tài khoản.
-- Tài khoản Thành viên không tự xóa và không rút đồng ý được; Owner xóa theo FR-2. *(09/12/2026)*
+- Quản trị Tingee thấy trước Vé còn hiệu lực của Sự kiện chưa diễn ra trước khi xác nhận.
+- Người đang là Owner của một BTC phải chuyển quyền Owner (FR-2) trước khi xóa được.
+- Tài khoản Thành viên không đi qua yêu cầu này; Owner xóa theo FR-2. *(09/12/2026)*
 
 #### FR-4: Ma trận phân quyền
 
@@ -229,7 +229,7 @@ Quyền cấp Sự kiện. Owner có sẵn mọi quyền ở mọi Sự kiện c
 
 Có ba bộ quyền để chọn khi gán: "Soát vé" (chỉ quyền Soát vé), "Quản lý Sự kiện" (mọi quyền cấp Sự kiện) và "Tùy chọn" (Owner chọn từng quyền). Người mua chỉ xem Vé của mình.
 
-Quản trị Tingee không thuộc BTC nào. Quản trị Tingee có quyền duyệt BTC vào Closed Beta (FR-37), xem báo cáo vi phạm, khóa hoặc mở khóa Sự kiện và BTC (FR-35). Đây là ngoại lệ duy nhất được xem dữ liệu của nhiều BTC, và mọi lần truy cập đều ghi nhật ký. `[ASSUMPTION: PM khôi phục từ BRD §12.2]`
+Quản trị Tingee không thuộc BTC nào. Quản trị Tingee có quyền duyệt BTC vào Closed Beta (FR-37), xem báo cáo vi phạm, khóa hoặc mở khóa Sự kiện và BTC, hủy Sự kiện đang bị khóa (FR-35), xử lý yêu cầu xóa dữ liệu hoặc rút đồng ý (FR-38). Đây là ngoại lệ duy nhất được xem dữ liệu của nhiều BTC, và mọi lần truy cập đều ghi nhật ký. `[ASSUMPTION: PM khôi phục từ BRD §12.2]`
 
 **Hệ quả:**
 - Không BTC nào đọc được dữ liệu của BTC khác (NFR-7). Thành viên Sự kiện chỉ đọc và ghi được dữ liệu của Sự kiện được giao, trong phạm vi quyền đã cấp; với họ, Sự kiện khác của cùng BTC giống như không tồn tại.
@@ -538,7 +538,7 @@ Owner xem số dư Token, hạn mức âm hoặc hạn mức trả sau do Tingee
 
 ### 4.9 Niềm tin và an toàn
 
-**Mô tả:** Closed Beta chưa có KYC, nên báo cáo vi phạm và khóa là lớp kiểm soát chính chống Sự kiện lừa đảo.
+**Mô tả:** Chưa có KYC, nên báo cáo vi phạm, khóa và hủy Sự kiện bị khóa là lớp kiểm soát chính chống Sự kiện lừa đảo.
 
 #### FR-35: Báo cáo và khóa Sự kiện hoặc BTC
 Người mua báo cáo một Sự kiện, kèm lý do. Quản trị Tingee xem báo cáo rồi khóa Sự kiện hoặc khóa cả BTC vi phạm.
@@ -546,7 +546,7 @@ Người mua báo cáo một Sự kiện, kèm lý do. Quản trị Tingee xem b
 **Hệ quả:**
 - Sự kiện bị khóa ngừng nhận Đơn ngay và hiện thông báo trên trang Sự kiện.
 - BTC bị khóa thì mọi Sự kiện của BTC ngừng nhận Đơn.
-- Vé đã phát của Sự kiện bị khóa: `[ASSUMPTION: vẫn hợp lệ để check-in trừ khi Quản trị Tingee chọn vô hiệu]`
+- Vé đã phát của Sự kiện bị khóa vẫn hợp lệ. Khi xác định Sự kiện lừa đảo, Quản trị Tingee hủy Sự kiện đang bị khóa: Vé bị hủy, Người mua nhận email kèm hướng dẫn đòi tiền, Đơn vào danh sách hoàn tiền (FR-33). *(Mason chốt 12/12/2026)*
 - Quản trị Tingee có nơi xem danh sách báo cáo, chi tiết Sự kiện, lịch sử khóa và mở khóa.
 - Mọi thao tác khóa và mở khóa đều ghi nhật ký.
 
@@ -570,7 +570,7 @@ Các con số dưới đây là mục tiêu đề xuất. Đội kỹ thuật c�
 | NFR-5 | Toàn vẹn dữ liệu | Ghi nhận thanh toán, phát Vé và lên lịch gửi email/Sheets diễn ra trọn gói hoặc không diễn ra gì. Sao lưu và khôi phục được về một thời điểm bất kỳ |
 | NFR-6 | Bảo mật | Toàn bộ dùng HTTPS. Mọi request tới Tingee và mọi IPN đều có chữ ký được xác thực. Secret Token Tingee của BTC mã hóa khi lưu (AES-256-GCM, khóa có phiên bản), không trả về trình duyệt, không ghi log. Mã QR vé được ký số. Mật khẩu băm khi lưu; đăng nhập sai nhiều lần bị tạm khóa; Quản trị Tingee bắt buộc 2FA; thao tác nhạy cảm luôn xác nhận lại bằng mật khẩu (FR-1) |
 | NFR-7 | Cách ly dữ liệu | BTC này không đọc được dữ liệu của BTC khác. Thành viên Sự kiện chỉ đọc và ghi được dữ liệu của Sự kiện được giao, trong phạm vi quyền đã cấp |
-| NFR-8 | Dữ liệu cá nhân | Thu thập sự đồng ý xử lý dữ liệu theo NĐ 13/2023 khi tạo Tài khoản Tickee; Tài khoản Thành viên theo §8. Không lưu thông tin tài khoản ngân hàng của Người mua. Dữ liệu Người mua chỉ dùng cho Sự kiện họ đã mua |
+| NFR-8 | Dữ liệu cá nhân | Thu thập sự đồng ý xử lý dữ liệu theo NĐ 13/2023 khi tạo Tài khoản Tickee; Tài khoản Thành viên theo §8. Không lưu thông tin tài khoản ngân hàng của Người mua. Dữ liệu Người mua chỉ dùng cho Sự kiện họ đã mua. Xóa dữ liệu và rút đồng ý theo yêu cầu, do Quản trị Tingee thực hiện (FR-38) |
 | NFR-9 | Khả dụng | Tối ưu cho điện thoại. Chạy được trên Safari iOS và Chrome Android bản hiện hành. Giao diện tiếng Việt |
 | NFR-10 | Giám sát | Cảnh báo cho đội vận hành khi IPN lỗi, khi tỉ lệ phát Vé giảm bất thường, hoặc khi hàng đợi gửi email/Sheets bị ùn |
 | NFR-11 | Kiểm toán | Ghi nhật ký mọi thay đổi Sự kiện, phân quyền, vòng đời Tài khoản Thành viên (tạo, khóa, mở khóa, xóa, đặt lại mật khẩu), xử lý Đơn tay và thao tác khóa của Quản trị Tingee |
@@ -600,7 +600,7 @@ Các con số dưới đây là mục tiêu đề xuất. Đội kỹ thuật c�
 
 ## 8. Pháp lý và dữ liệu cá nhân
 
-- **NĐ 13/2023:** thu thập sự đồng ý xử lý dữ liệu cá nhân khi tạo Tài khoản Tickee. Checkout báo rõ dữ liệu được chia sẻ cho BTC (FR-3). Người dùng xóa được Tài khoản Tickee và rút lại đồng ý (FR-38). Thời gian lưu dữ liệu Người mua do pháp chế chốt.
+- **NĐ 13/2023:** thu thập sự đồng ý xử lý dữ liệu cá nhân khi tạo Tài khoản Tickee. Checkout báo rõ dữ liệu được chia sẻ cho BTC (FR-3). Người mua và Owner yêu cầu xóa dữ liệu hoặc rút đồng ý qua kênh liên hệ của Tingee; Quản trị Tingee thực hiện (FR-38). Thời gian lưu dữ liệu Người mua do pháp chế chốt.
 - **Tài khoản Thành viên:** chỉ lưu tên hiển thị do Owner đặt. Việc thông báo cho người dùng tài khoản rằng BTC lưu tên của họ do BTC tự lo; Tickee không đòi Owner xác nhận khi tạo. *(11/12/2026: Mason bỏ ô tích xác nhận.)* `[ASSUMPTION: chờ pháp chế xác nhận cách này đủ]`
 - **NĐ 117/2025, thương mại điện tử và thuế:** pháp chế xác định Tickee là SaaS hay sàn thương mại điện tử, xét theo pháp nhân Tingee. Đây là điều kiện trước khi mở công khai.
 - **Token:** pháp chế xác nhận mô hình Token không phải ví điện tử trước khi mở công khai.
@@ -610,7 +610,7 @@ Các con số dưới đây là mục tiêu đề xuất. Đội kỹ thuật c�
 
 | ID | Rủi ro | Mức | Giảm thiểu |
 |---|---|---|---|
-| R-1 | Sự kiện lừa đảo, tiền đã về tài khoản kẻ gian | Cao | **Closed Beta chấp nhận rủi ro có chủ đích:** chỉ BTC được Quản trị Tingee duyệt mới bán được Vé có phí (FR-37), có báo cáo và khóa (FR-35). Đã cân nhắc và không áp trần số Vé hay số tiền cho BTC chưa KYC. Trước khi mở công khai bắt buộc có KYC (FR-6) và biện pháp chống lừa đảo |
+| R-1 | Sự kiện lừa đảo, tiền đã về tài khoản kẻ gian | Cao | **Chấp nhận rủi ro có chủ đích tới khi có KYC:** từ 01/12/2026 không còn bước duyệt BTC (FR-37 đã gỡ khỏi code), BTC nào liên kết tài khoản nhận tiền cũng bán được Vé có phí. Lớp kiểm soát là báo cáo, khóa và hủy Sự kiện bị khóa (FR-35). Đã cân nhắc và không áp trần số Vé hay số tiền cho BTC chưa KYC. Trước khi mở công khai bắt buộc có KYC (FR-6) và biện pháp chống lừa đảo |
 | R-2 | Khách đổ lỗi cho Tickee khi không được hoàn tiền | Cao | Chính sách hoàn vé bắt buộc. Ghi rõ "Tiền chuyển thẳng cho [tên BTC]" (FR-7, FR-16) |
 | R-3 | BTC bị ngắt dịch vụ khi còn Đơn đang chờ thanh toán, khách đã trả tiền mà không nhận Vé | Cao | Tạm ngừng bán ngay khi phát hiện (FR-15), cảnh báo Token sớm (FR-34), hạn mức âm hoặc trả sau, Đối soát bù khi mở lại (FR-20) |
 | ~~R-4~~ | ~~BTC dùng QR tĩnh: tỉ lệ ghép tay cao, vẫn bị trừ Token cho giao dịch sai nội dung~~ | — | Bỏ 09/11/2026: không còn QR tĩnh (FR-17) |
@@ -638,14 +638,14 @@ Các con số dưới đây là mục tiêu đề xuất. Đội kỹ thuật c�
 - Tài khoản Tickee đăng ký và đăng nhập bằng SĐT hoặc email cộng mật khẩu (FR-1). Người mua bắt buộc đăng nhập khi mua.
 - BTC, Owner, Tài khoản Thành viên do Owner tạo, Thành viên Sự kiện, CTV và ma trận phân quyền theo từng Sự kiện.
 - Kết nối tài khoản Tingee của BTC và chọn tài khoản nhận tiền. Quản trị Tingee duyệt BTC vào Closed Beta.
-- Xóa Tài khoản Tickee và rút lại đồng ý xử lý dữ liệu.
+- Yêu cầu xóa dữ liệu và rút lại đồng ý, Quản trị Tingee thực hiện.
 - Sự kiện, Hạng vé, form mua vé tùy chỉnh, trang Sự kiện công khai, Sự kiện miễn phí.
 - Đơn nhiều Vé và nhiều Hạng vé, Giữ chỗ 15 phút, thanh toán qua cổng thanh toán Tingee (redirect).
 - IPN, Đối soát bù, hàng "Cần xử lý".
 - Mỗi Vé một Mã QR vé, "Vé của tôi", gửi Vé qua email.
 - Check-in bằng ứng dụng web, nhiều người quét song song, tra Vé và check-in tay, theo dõi check-in thời gian thực.
 - Dashboard, xuất CSV, đồng bộ Google Sheets một chiều, hiển thị Token và cảnh báo Token.
-- Báo cáo và khóa Sự kiện hoặc BTC.
+- Báo cáo và khóa Sự kiện hoặc BTC; Quản trị Tingee hủy Sự kiện bị khóa.
 - Should/Could: hủy Sự kiện kèm danh sách hoàn tiền, Social Ticket Card, dòng giới thiệu Tickee.
 
 ### 11.2 Ngoài phạm vi MVP
@@ -689,7 +689,7 @@ Các mã trong cột BRD (FR-xx, BR-xx, R-xx) là mã của BRD, không phải m
 |---|---|---|
 | Phase 1, tuần 1–2 | Tài khoản, BTC, Sự kiện, Hạng vé, form, Checkout, Giữ chỗ, link thanh toán Gateway, IPN, Đối soát bù, "Cần xử lý", kiểm tra Token, phát Vé, gửi email | Trên sandbox Tingee: mua Vé qua Gateway thành công, không bán quá số suất, IPN lặp không phát Vé trùng, hết Token thì "Tạm ngừng bán" |
 | Phase 2, tuần 3–4 | Check-in, CTV, Dashboard, CSV, Sheets, hiển thị và cảnh báo Token, báo cáo và khóa, các mục Should/Could | Check-in tại cổng đạt yêu cầu. Sheets cập nhật trong vòng 1 phút |
-| Trước Closed Beta | Chốt nhà cung cấp hạ tầng, email và giám sát theo pháp chế (NĐ 53/2022); staging và production; diễn tập khôi phục; kiểm thử tải NFR-3 trên staging (Epic 9) | Diễn tập khôi phục đạt RTO ≤ 1 giờ. Kiểm thử tải NFR-3 đạt |
+| Trước Sự kiện thật đầu tiên | Chốt nhà cung cấp hạ tầng, email và giám sát theo pháp chế (NĐ 53/2022); staging và production; diễn tập khôi phục; kiểm thử tải NFR-3 trên staging *(Epic 9 đóng không làm 06/12/2026; chưa có epic nhận)* | Diễn tập khôi phục đạt RTO ≤ 1 giờ. Kiểm thử tải NFR-3 đạt |
 | Phase 3, tuần 5–6 | Closed Beta với 2–5 Sự kiện thật | Không còn lỗi nghiêm trọng nào chưa xử lý |
 
 **Điều kiện mở công khai:**
@@ -726,7 +726,7 @@ Các mã trong cột BRD (FR-xx, BR-xx, R-xx) là mã của BRD, không phải m
 4. ~~**QR tĩnh khi BTC bị ngắt dịch vụ**~~ — **Đã chốt (03/11/2026):** thanh toán chỉ qua Gateway (AD-6), không dùng QR tĩnh.
 5. **Phòng chờ:** tiêu chí nào thì coi là Sự kiện đông, ai bật phòng chờ, Người mua thấy gì khi đang chờ?
 6. ~~**Google Sheets**~~ — **Đã chốt (28/11/2026, Epic 6):** Tickee luôn tạo Sheet mới, tìm dòng theo Mã Đơn, chỉ ghi cột của mình; dòng BTC xóa được ghi lại khi Đơn đó đổi (FR-32). Mất quyền OAuth → dashboard và email báo BTC kết nối lại (Story 6.6).
-7. **Xử lý báo cáo vi phạm:** ai trực, thời gian phản hồi bao lâu, có báo cho BTC hoặc Người mua không? Vé đã phát của Sự kiện bị khóa xử lý ra sao?
+7. **Xử lý báo cáo vi phạm:** ai trực, thời gian phản hồi bao lâu, có báo cho BTC hoặc Người mua không? Vé đã phát của Sự kiện bị khóa xử lý ra sao? **Đã chốt một phần (12/12/2026):** Vé của Sự kiện bị khóa vẫn hợp lệ; Sự kiện lừa đảo thì Quản trị Tingee hủy (FR-35). Ai trực và thời gian phản hồi vẫn mở.
 8. **Thời gian lưu dữ liệu Người mua** sau Sự kiện: chờ pháp chế. Ảnh hưởng đến FR-24.
 9. ~~**Phương thức 2FA cho Owner.**~~ — **Đã chốt (30/10/2026), sau đó gỡ (01/12/2026):** MVP không có 2FA cho Tài khoản Tickee; thao tác nhạy cảm xác nhận lại bằng mật khẩu (FR-1, §11.3).
 10. **Chuyển nhượng Vé:** chia sẻ link hoặc ảnh Vé có đủ không, hay cần đổi tên người giữ Vé?
@@ -740,7 +740,7 @@ Các mã trong cột BRD (FR-xx, BR-xx, R-xx) là mã của BRD, không phải m
 - §8, FR-2: BTC tự thông báo cho người dùng Tài khoản Thành viên (không ô tích xác nhận, 11/12/2026) là đủ cho NĐ 13/2023 (chờ pháp chế, Câu hỏi mở #12).
 - FR-4: ân hạn 30 ngày cho quyền ngoài Soát vé (Mason chốt 09/12/2026).
 - FR-1: Owner không có email đặt lại mật khẩu qua quy trình thủ công của Quản trị Tingee.
-- FR-3, FR-38: Thu đồng ý NĐ 13 một lần khi tạo Tài khoản Tickee, kèm thông báo chia sẻ dữ liệu ở Checkout. Có xóa Tài khoản Tickee và rút lại đồng ý.
+- FR-3, FR-38: Thu đồng ý NĐ 13 một lần khi tạo Tài khoản Tickee, kèm thông báo chia sẻ dữ liệu ở Checkout. Xóa dữ liệu và rút đồng ý theo yêu cầu, Quản trị Tingee thực hiện.
 - FR-4: Quản trị Tingee dùng SSO nội bộ, 2FA, giới hạn IP, và là ngoại lệ duy nhất được xem dữ liệu nhiều BTC.
 - FR-7: "Ẩn" nghĩa là tạm dừng nhận Đơn. Có báo email khi sửa thời gian hoặc địa điểm.
 - FR-10: Cách hiện số chỗ còn lại do UX quyết.
@@ -752,7 +752,7 @@ Các mã trong cột BRD (FR-xx, BR-xx, R-xx) là mã của BRD, không phải m
 - FR-31: Dashboard xem theo từng Sự kiện.
 - FR-32: Cách xử lý khi BTC sửa Sheet. Đã chốt 28/11/2026, xem FR-32 và Câu hỏi mở #6.
 - FR-34: Nút mua Token mở portal Tingee của BTC; Tickee không bán Token.
-- FR-35: Vé của Sự kiện bị khóa vẫn hợp lệ, trừ khi Quản trị Tingee chọn vô hiệu.
+- FR-35: Vé của Sự kiện bị khóa vẫn hợp lệ; Sự kiện lừa đảo thì Quản trị Tingee hủy.
 - NFR-3: Tiêu chí bật phòng chờ.
 - §7: Token trừ theo giao dịch (mỗi Đơn), không theo Vé.
 - §11.4: Sắp lại các phase theo năng lực.

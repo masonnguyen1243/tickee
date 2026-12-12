@@ -29,7 +29,7 @@
 # - Build (bmad-build) reviews inside its own run, then _bmad/custom/bmad-build.toml sets the story 'done' on the story branch (same PR)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 10-28-2026 14:52
-last_updated: 12-12-2026 10:20
+last_updated: 12-12-2026 11:30
 project: tickee
 project_key: NOKEY
 tracking_system: file-system
@@ -103,14 +103,14 @@ development_status:
   6-6-mất-quyền-google-sheets-và-kết-nối-lại: done
   epic-6-retrospective: done
 
-  # 06/12/2026: Mason đóng Epic 7; 7.5 và 7.6 không làm thêm.
-  epic-7: done
+  # 06/12/2026: Mason đóng Epic 7; 12/12/2026 mở lại, 7.5 và 7.6 viết lại (sprint-change-proposal-2026-12-12-pham-vi-epic-7-va-moc-moi.md).
+  epic-7: in-progress
   7-1-hủy-sự-kiện: done
   7-2-danh-sách-hoàn-tiền-và-đánh-dấu-đã-hoàn-tay: done
   7-3-người-mua-báo-cáo-sự-kiện: done
   7-4-quản-trị-tingee-xem-báo-cáo-và-khóa-mở-khóa: done
-  7-5-vô-hiệu-vé-đã-phát: done
-  7-6-xóa-tài-khoản-tickee-hoặc-rút-đồng-ý: done
+  7-5-quản-trị-tingee-hủy-sự-kiện-bị-khóa: backlog
+  7-6-quản-trị-tingee-xử-lý-yêu-cầu-xóa-dữ-liệu: backlog
   # 01/12/2026: Mason đóng 7.7, không làm. TOTP đã gỡ (spec-mua-ve-khong-dang-nhap-dashboard-btc-bo-closed-beta-2fa.md) nên story hết đối tượng.
   7-7-quản-trị-tingee-đặt-lại-totp: done
   epic-7-retrospective: done
@@ -166,13 +166,13 @@ action_items:
   - epic: 2
     action: "Hỏi Tingee: key merchant có gọi được Chi hộ/rút tiền không, có tạo key
       giới hạn quyền không; nếu không thì ghi rủi ro chấp nhận vào PRD (R lộ Secret
-      Token). Chặn bán Vé có phí ở Closed Beta"
+      Token). Chặn bán Vé có phí trước Sự kiện thật đầu tiên"
     owner: "Mason"
     status: in-progress
     ref: "_bmad-output/planning-artifacts/sprint-change-proposal-2026-11-03.md"
   - epic: 4
     action: "Chốt nhà cung cấp hạ tầng/email/giám sát theo pháp chế NĐ 53/2022 trước
-      Story 9.1 và Closed Beta"
+      Sự kiện thật đầu tiên (Epic 9 đã đóng không làm)"
     owner: "Mason"
     status: open
     ref: "_bmad-output/planning-artifacts/sprint-change-proposal-2026-11-19-tach-story-4-7.md"
@@ -376,9 +376,9 @@ action_items:
     ref: "_bmad-output/implementation-artifacts/epic-3-retro-2026-11-12.md"
   - id: "epic-3-retro-e3-4-realtime-ben-hon"
     epic: 3
-    action: "E3-4 (trước Closed Beta): heartbeat SSE dạng sự kiện có tên, connected
-      chỉ sau tin đầu tiên, watchdog phía client; đóng stream khi mất LISTEN quá lâu
-      (C1, C3)"
+    action: "E3-4 (trước Sự kiện thật đầu tiên): heartbeat SSE dạng sự kiện có tên,
+      connected chỉ sau tin đầu tiên, watchdog phía client; đóng stream khi mất LISTEN
+      quá lâu (C1, C3)"
     owner: "Mason"
     status: open
     ref: "_bmad-output/implementation-artifacts/epic-3-retro-2026-11-12.md"
@@ -436,8 +436,8 @@ action_items:
       buyerScope (E4) hoãn theo quyết định của Mason, ghi ở deferred-work.md"
   - id: "epic-3-retro-e3-8-email-doi-gio-nguoi-di-cung"
     epic: 3
-    action: "E3-8 (trước Closed Beta): chốt câu chữ email đổi giờ/địa điểm cho Đơn
-      nhiều Vé, nhắc báo người đi cùng đã nhận link chia sẻ (D2)"
+    action: "E3-8 (trước Sự kiện thật đầu tiên): chốt câu chữ email đổi giờ/địa điểm
+      cho Đơn nhiều Vé, nhắc báo người đi cùng đã nhận link chia sẻ (D2)"
     owner: "Mason"
     status: open
     ref: "_bmad-output/implementation-artifacts/epic-3-retro-2026-11-12.md"
@@ -492,16 +492,16 @@ action_items:
       ở deferred-work.md). Phần B xong qua _bmad-output/implementation-artifacts/spec-epic-4-e4-3-b-gom-loi-goi-doc-token.md"
   - id: "epic-4-retro-e4-4-bao-mat-cong-khai"
     epic: 4
-    action: "E4-4 (bảo mật; Next: ngay, còn lại trước Closed Beta): đối chiếu advisory
-      Next 16.4.3 và nâng nếu đúng; cache ảnh OG ở origin + cache-control không immutable;
-      giới hạn tốc độ theo IP cho funnel-events. Chi tiết ở ghi chú bảo mật local
-      (retro E1, D3, E4)"
+    action: "E4-4 (bảo mật; Next: ngay, còn lại trước Sự kiện thật đầu tiên): đối
+      chiếu advisory Next 16.4.3 và nâng nếu đúng; cache ảnh OG ở origin + cache-control
+      không immutable; giới hạn tốc độ theo IP cho funnel-events. Chi tiết ở ghi chú
+      bảo mật local (retro E1, D3, E4)"
     owner: "Mason"
     status: in-progress
     ref: "_bmad-output/implementation-artifacts/epic-4-retro-2026-11-20.md"
     note: "Phần Next xong qua _bmad-output/implementation-artifacts/spec-epic-4-e4-4-nang-next-16-4-6.md:
       advisory có thật (7 mục medium, vá từ 16.4.5), apps/web nâng lên 16.4.6. Còn
-      lại cache ảnh OG và giới hạn tốc độ funnel-events (trước Closed Beta)"
+      lại cache ảnh OG và giới hạn tốc độ funnel-events (trước Sự kiện thật đầu tiên)"
   - id: "epic-4-retro-e4-5-quyet-dinh-can-xu-ly"
     epic: 4
     action: "E4-5 (trước Epic 6 và 7.1): Mason chốt doanh thu Tổng quan theo paid_amount
@@ -517,9 +517,10 @@ action_items:
       chỉ đóng (AC 7.1/7.2, AD-3, AD-7, AD-28). Còn B2"
   - id: "epic-4-retro-e4-6-giu-cho-hang-loat"
     epic: 4
-    action: "E4-6 (bảo mật, trước Closed Beta): chốt cách chặn giữ chỗ hàng loạt (trần
-      Vé đang giữ theo IP/Sự kiện, hay tạo link khi bấm Thanh toán) và gán story nhận;
-      cần đổi schema order_create_attempts (retro D4, A2 của Epic 3)"
+    action: "E4-6 (bảo mật, trước Sự kiện thật đầu tiên): chốt cách chặn giữ chỗ hàng
+      loạt (trần Vé đang giữ theo IP/Sự kiện, hay tạo link khi bấm Thanh toán) và
+      gán story nhận; cần đổi schema order_create_attempts (retro D4, A2 của Epic
+      3)"
     owner: "Mason"
     status: open
     ref: "_bmad-output/implementation-artifacts/epic-4-retro-2026-11-20.md"
@@ -585,9 +586,9 @@ action_items:
       replaceKey mà không tách"
   - id: "epic-4-retro-e4-11-no-nho-tu-deferred-work"
     epic: 4
-    action: "E4-11 (trước Closed Beta): nợ nhỏ gom từ deferred-work.md ở E4-8 (test
-      còn thiếu, tách file, câu chữ mà không story nào chạm); grep E4-11 trong deferred-work.md
-      để thấy danh sách"
+    action: "E4-11 (trước Sự kiện thật đầu tiên): nợ nhỏ gom từ deferred-work.md ở
+      E4-8 (test còn thiếu, tách file, câu chữ mà không story nào chạm); grep E4-11
+      trong deferred-work.md để thấy danh sách"
     owner: "Mason"
     status: open
     ref: "_bmad-output/implementation-artifacts/spec-epic-4-e4-8-ve-sinh-deferred-work.md"
@@ -689,12 +690,12 @@ action_items:
       hay chạm khi kiểm tay."
   - id: "epic-6-retro-e6-1-kiem-google-that"
     epic: 6
-    action: "E6-1 (trước kết nối Sheets thật đầu tiên, chậm nhất trước Closed Beta;
-      không chờ staging 9.1): kiểm Google Sheets với Google thật bằng OAuth client
-      chế độ Testing ở local, gộp 4 mục deferred-work đang story 9.1 (kiểm tay 6.4,
-      AC3 của 6.5, triage 6.5 #22, AC thứ hai của 6.6); thêm ca Sheet đã chia sẻ rồi
-      người cấp bị xóa và ca lỗi 4xx lặp; lưu body thật làm fixture cho Google fake
-      (retro F1, G1, K1, S5)"
+    action: "E6-1 (trước kết nối Sheets thật đầu tiên, chậm nhất trước Sự kiện thật
+      đầu tiên; không chờ staging 9.1): kiểm Google Sheets với Google thật bằng OAuth
+      client chế độ Testing ở local, gộp 4 mục deferred-work đang story 9.1 (kiểm
+      tay 6.4, AC3 của 6.5, triage 6.5 #22, AC thứ hai của 6.6); thêm ca Sheet đã
+      chia sẻ rồi người cấp bị xóa và ca lỗi 4xx lặp; lưu body thật làm fixture cho
+      Google fake (retro F1, G1, K1, S5)"
     owner: "Mason"
     status: open
     ref: "_bmad-output/implementation-artifacts/epic-6-retro-2026-11-28.md"
@@ -955,8 +956,9 @@ action_items:
       hủy chặn Sự kiện bị khóa). Giao lại 10 mục hoãn mồ côi đích 7.5/7.6 (retro R1,
       R3, C1)"
     owner: "Mason"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-12-12.md"
+    note: "Xong qua _bmad-output/planning-artifacts/sprint-change-proposal-2026-12-12-pham-vi-epic-7-va-moc-moi.md (Mason duyệt 12/12/2026)"
   - id: "epic-7-retro-e7-2-nghia-vu-nd-13"
     epic: 7
     action: "E7-2 (Mason cùng pháp chế; trước khi thu dữ liệu thật của Người mua):
@@ -997,8 +999,9 @@ action_items:
       cũ (epics.md, PRD FR-37 và bảng Phase, spine, sprint-status.yaml); ghi rõ không
       còn epic nào mang mốc \"trước production\" vì Epic 9 đóng không làm (retro R6)"
     owner: "Mason"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-12-12.md"
+    note: "Xong qua _bmad-output/planning-artifacts/sprint-change-proposal-2026-12-12-pham-vi-epic-7-va-moc-moi.md (Mason duyệt 12/12/2026)"
   - id: "epic-7-retro-e7-6-loi-nho-va-test"
     epic: 7
     action: "E7-6 (trước story đầu tiên chạm lại các file này): lỗi nhỏ và test của
