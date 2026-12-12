@@ -1,5 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { Permission } from '@tickee/contracts';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   activeMembershipsOfUser,
   eventMemberNamesOf,
@@ -102,36 +103,68 @@ describe('đọc dòng thành viên', () => {
     expect(await activeMembershipsOfUser(h.db.orm, tickee.userId)).toEqual([]);
   });
 
-  it('eventMemberNamesOf: chỉ tên của người còn dòng active trong BTC; Owner, người ngoài và người đã bị thu hồi không có', async () => {
+  it('eventMemberNamesOf (retro E11-3): tên của Tài khoản Thành viên của BTC kể cả bị thu hồi, khóa hay xóa; Owner, BTC khác, Tài khoản Tickee thường và id lạ không có', async () => {
     const named = await signUpMember(h, orgId);
     const unnamed = await signUpMember(h, orgId);
     const gone = await signUpMember(h, orgId);
+    const locked = await signUpMember(h, orgId);
+    const removed = await signUpMember(h, orgId);
     const elsewhere = await signUpMember(h, otherOrgId);
-    await h.db.pool.query('UPDATE users SET name = $1 WHERE id = $2', ['', unnamed.userId]);
-    await h.db.pool.query('UPDATE users SET name = $1 WHERE id = ANY($2::uuid[])', [
-      'Trần Minh Anh',
-      [named.userId, gone.userId, elsewhere.userId],
-    ]);
+    const tickee = await signUp(h);
+    const setName = (userId: string, name: string) =>
+      h.db.pool.query('UPDATE users SET name = $1 WHERE id = $2', [name, userId]);
+    await setName(unnamed.userId, '');
+    await setName(named.userId, 'Trần Minh Anh');
+    await setName(gone.userId, 'Phạm Thu Hà');
+    await setName(locked.userId, 'Vũ Đức Long');
+    await setName(removed.userId, 'Ngô Bảo Châu');
+    await setName(elsewhere.userId, 'Trần Minh Anh');
+    await setName(tickee.userId, 'Hoàng Gia Huy');
     await addEventMember(h, { eventId: eventA, userId: named.userId });
     await addEventMember(h, { eventId: eventB, userId: named.userId, status: 'revoked', revokedBy: owner.userId });
     await addEventMember(h, { eventId: eventA, userId: unnamed.userId, permissions: SCANNER });
+    // Bị thu hồi khỏi mọi Sự kiện (tài khoản còn, không khóa, không xóa): vẫn có tên (Quyết định 11/12/2026).
     await addEventMember(h, { eventId: eventA, userId: gone.userId, status: 'revoked', revokedBy: owner.userId });
+    await addEventMember(h, { eventId: eventA, userId: locked.userId });
+    await h.db.pool.query('UPDATE users SET disabled_at = now() WHERE id = $1', [locked.userId]);
+    await addEventMember(h, { eventId: eventA, userId: removed.userId, status: 'revoked', revokedBy: owner.userId });
+    await h.db.pool.query('UPDATE users SET deleted_at = now() WHERE id = $1', [removed.userId]);
     await addEventMember(h, { eventId: eventOther, userId: elsewhere.userId });
+    // Tài khoản Tickee thường có dòng ở BTC (dòng như không có, Story 11.1): không phải Tài khoản Thành viên.
+    await addEventMember(h, { eventId: eventA, userId: tickee.userId });
     const names = await eventMemberNamesOf(h.db.orm, { organizationId: orgId }, [
       named.userId,
       named.userId,
       unnamed.userId,
       gone.userId,
+      locked.userId,
+      removed.userId,
       elsewhere.userId,
+      tickee.userId,
       owner.userId,
+      randomUUID(),
     ]);
     expect([...names].sort()).toEqual(
       [
         [named.userId, 'Trần Minh Anh'],
         [unnamed.userId, ''],
+        [gone.userId, 'Phạm Thu Hà'],
+        [locked.userId, 'Vũ Đức Long'],
+        [removed.userId, 'Ngô Bảo Châu'],
       ].sort(),
     );
-    expect(await eventMemberNamesOf(h.db.orm, { organizationId: orgId }, [])).toEqual(new Map());
+    // Quyền không đổi: guard vẫn bỏ tài khoản bị khóa hay đã xóa.
+    expect(await memberStatusOf(h.db.orm, { organizationId: orgId }, eventA, locked.userId)).toBeNull();
+    expect(await memberStatusOf(h.db.orm, { organizationId: orgId }, eventA, removed.userId)).toBeNull();
+  });
+
+  it('eventMemberNamesOf: danh sách rỗng → không chạm DB', async () => {
+    const touch = vi.fn(() => {
+      throw new Error('không được chạm DB');
+    });
+    const db = new Proxy({}, { get: touch }) as unknown as typeof h.db.orm;
+    expect(await eventMemberNamesOf(db, { organizationId: orgId }, [])).toEqual(new Map());
+    expect(touch).not.toHaveBeenCalled();
   });
 
   it('eventMemberNamesOf (Story 11.4): người đã hết quyền theo thời gian vẫn có tên (tên là lịch sử, không phải quyền)', async () => {

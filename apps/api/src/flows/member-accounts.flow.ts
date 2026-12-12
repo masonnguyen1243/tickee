@@ -257,7 +257,8 @@ export async function unlockMemberAccountSignInById(
  * `DELETE …/:accountId` ("Xóa", không cần xác nhận lại), một transaction: khóa tài khoản `FOR UPDATE` (chặn gán mới), rồi
  * mỗi Sự kiện có dòng của tài khoản (theo id tăng dần): khóa Sự kiện + `revokeEventMember` (dòng `active` → `revoked`,
  * `access_changed` theo Sự kiện, kết nối Google Sheets người đó cấp); rồi `deleted_at`, xóa mọi session, `access_changed`,
- * audit. Dòng `users` giữ lại cho tên trong lịch sử check-in. Người gọi đã `SheetRevocationQueues.ready()`.
+ * audit. Dòng `users` giữ lại cho tên trong lịch sử: check-in, nhật ký thao tác Cần xử lý và tên người cấp Google
+ * Sheets. Người gọi đã `SheetRevocationQueues.ready()`.
  */
 export async function deleteMemberAccountById(deps: MemberAccountsDeps, ctx: AccessContext, accountId: string): Promise<void> {
   await onAccount(deps, ctx, accountId, async (tx, account) => {

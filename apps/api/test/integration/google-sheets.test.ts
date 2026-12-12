@@ -339,7 +339,7 @@ describe('callback', () => {
     expect(await statesOf(eventId)).toEqual([]);
   });
 
-  it('kết nối cũ do Thành viên cấp (trước Story 11.1, ghi thẳng DB), người đó bị thu hồi → GET của Owner vẫn trả kết nối, connectedByName null', async () => {
+  it('kết nối cũ do Thành viên cấp (trước Story 11.1, ghi thẳng DB), người đó bị thu hồi → GET của Owner vẫn trả kết nối, connectedByName vẫn là tên người đó (tên là lịch sử, retro E11-3)', async () => {
     const eventId = await newEvent();
     const granter = await signUpEventMember(h, eventId, [Permission.EVENT_EDIT]);
     await h.db.pool.query('UPDATE users SET display_name = $1, name = $1 WHERE id = $2', ['Lê Văn Bình', granter.userId]);
@@ -357,7 +357,7 @@ describe('callback', () => {
     const body = EventSheetConnectionResponse.parse(
       (await h.http.get(statusPath(eventId)).set('cookie', owner.cookie).expect(200)).body,
     );
-    expect(body.connection).toMatchObject({ status: 'syncing', connectedByName: null });
+    expect(body.connection).toMatchObject({ status: 'syncing', connectedByName: 'Lê Văn Bình' });
   });
 
   it('Story 11.1: Thành viên có event.edit ở Sự kiện không bắt đầu kết nối được (403 FORBIDDEN_ROLE), không tạo lượt OAuth', async () => {

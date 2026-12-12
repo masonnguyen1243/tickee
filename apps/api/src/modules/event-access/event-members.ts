@@ -1,4 +1,5 @@
 import {
+  AccountKind,
   CheckerAction,
   ErrorCode,
   EVENT_PERMISSION_PRESETS,
@@ -7,7 +8,7 @@ import {
   permissionEndsAt,
   type EventPermission,
 } from '@tickee/contracts';
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import {
   orgScope,
   type AccessContext,
@@ -193,10 +194,12 @@ async function withEffectivePermissions<
 }
 
 /**
- * Read model tên hiển thị (nhật ký thao tác của `reporting`, người cấp Google Sheets của `integration`): tên của các tài
- * khoản trong `userIds` còn dòng `active` ở ít nhất một Sự kiện của BTC `scope` (kể cả dòng đã hết quyền theo thời gian,
- * Story 11.4), chỉ tên (không email). Tài khoản không có tên → chuỗi rỗng; id bị thu hồi khắp nơi không có — bên gọi
- * hiện tên chung. Bổ sung cho `organizer.memberNamesOf` (chỉ Owner). Danh sách rỗng → không chạm DB.
+ * Read model tên hiển thị (nhật ký thao tác của `reporting`, người cấp Google Sheets của `integration`): tên của các Tài
+ * khoản Thành viên của BTC `scope` trong `userIds`, chỉ tên (không email). Tên là lịch sử (người đã thao tác), không phải
+ * quyền (retro Epic 11, E11-3): không đi qua `effectivePermissions`, nên tài khoản bị khóa, đã xóa, đã bị thu hồi khỏi
+ * mọi Sự kiện hay đã hết quyền theo thời gian (Story 11.4) vẫn có tên. Tài khoản không có tên → chuỗi rỗng; Owner, Tài
+ * khoản Thành viên của BTC khác, Tài khoản Tickee thường và id không tồn tại không có — bên gọi hiện tên chung. Bổ sung
+ * cho `organizer.memberNamesOf` (chỉ Owner). Danh sách rỗng → không chạm DB.
  */
 export async function eventMemberNamesOf(
   db: DbExecutor,
@@ -205,21 +208,13 @@ export async function eventMemberNamesOf(
 ): Promise<Map<string, string>> {
   const ids = [...new Set(userIds)];
   if (ids.length === 0) return new Map();
-  const rows = await db
-    .select({
-      eventId: em.eventId,
-      userId: em.userId,
-      organizationId: em.organizationId,
-      status: em.status,
-      permissions: em.permissions,
-    })
-    .from(em)
-    .where(and(orgScope(scope)(em), inArray(em.userId, ids)));
-  // Tên là lịch sử (người đã thao tác), không phải quyền: giữ cả người đã hết quyền theo thời gian (Story 11.4).
-  const kept = await withEffectivePermissions(db, rows, { keepExpired: true });
-  const holders = [...new Set(kept.map((row) => row.userId))];
-  const contacts = await userContacts(db, holders);
-  return new Map(holders.map((userId) => [userId, contacts.get(userId)?.name ?? '']));
+  const organizationId = scope.organizationId.toLowerCase();
+  const accounts = await memberAccountStatesOf(db, ids);
+  const members = [...accounts].flatMap(([userId, account]) =>
+    account.kind === AccountKind.MEMBER_ACCOUNT && account.organizationId === organizationId ? [userId] : [],
+  );
+  const contacts = await userContacts(db, members);
+  return new Map(members.map((userId) => [userId, contacts.get(userId)?.name ?? '']));
 }
 
 /** Một Sự kiện mà một người còn quyền (cho `GET /v1/me/memberships`; tên đọc ở `flows`). */

@@ -145,7 +145,8 @@ const IsoDateTime = z.iso.datetime({ offset: true });
  * - `spreadsheetUrl`: link mở Sheet (tab mới); `null` khi worker chưa tạo xong Sheet;
  * - `lastSyncedAt`: lần đẩy xong gần nhất; `null` khi chưa đẩy xong lần nào;
  * - `lastErrorCode`: lỗi gần nhất khi gọi Google (`retrying`, `auth_revoked`); `null` khi không có;
- * - `connectedByName`: tên người cấp OAuth khi người đó còn trong BTC và có tên; không thì `null`;
+ * - `connectedByName`: tên người cấp OAuth khi người đó là Owner hiện tại hay Tài khoản Thành viên của BTC (kể cả đã bị
+ *   thu hồi, khóa hay xóa: tên là lịch sử) và có tên; không thì `null`;
  * - `createdAt`: lúc kết nối.
  */
 export const EventSheetConnection = z.object({

@@ -22,7 +22,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { reviewActionDone, reviewActionsFor, type ReviewActionState } from '../../src/modules/payment/index.js';
 import type { TingeeCredential } from '../../src/modules/tingee/index.js';
 import { BOSS } from '../../src/platform/jobs/index.js';
-import { REALTIME_CHANNEL } from '../../src/platform/realtime/index.js';
+import { ACCESS_CHANGED, REALTIME_CHANNEL } from '../../src/platform/realtime/index.js';
 import { databaseUrl, TEST_MASTER } from '../helpers.js';
 import { createHarness, signUp, type Harness } from '../identity/harness.js';
 import {
@@ -598,7 +598,7 @@ describe('Từ chối và Đã hoàn tay', () => {
       actions: ['refund'],
       approveBlockedReason: null,
     });
-    // Nhật ký hiện tên Thành viên Sự kiện còn `active` đã làm thao tác (đọc qua `event-access`).
+    // Nhật ký hiện tên Tài khoản Thành viên của BTC đã làm thao tác (đọc qua `event-access`; tên là lịch sử).
     expect(afterReject.log.at(-1)).toEqual({ kind: 'rejected', at: expect.any(String), actorName: 'Đặng Thu Trang' });
     // Thành viên cũng đọc được chi tiết mục của Sự kiện mình, cùng nhật ký.
     const forManager = await h.http
@@ -609,9 +609,22 @@ describe('Từ chối và Đã hoàn tay', () => {
     // Không có "Bỏ qua" cho Đơn đã từ chối, không duyệt lại được.
     expect((await actError(org, itemId, 'dismiss', 409)).code).toBe('REVIEW_ACTION_NOT_ALLOWED');
     expect((await actError(org, itemId, 'approve', 409)).code).toBe('REVIEW_ACTION_NOT_ALLOWED');
-    // Người đã làm bị thu hồi khỏi Sự kiện → vẫn tên chung.
+    // Tên là lịch sử, không phải quyền (retro E11-3): người đã làm bị thu hồi khỏi Sự kiện, rồi Owner khóa, rồi xóa tài
+    // khoản đó → nhật ký vẫn hiện tên người đó.
+    const rejectedBy = { kind: 'rejected', at: expect.any(String), actorName: 'Đặng Thu Trang' };
     await revokeEventMember(h, { eventId: placed.sale.event.id, userId: manager.userId, revokedBy: org.owner.userId });
-    expect((await detailOf(org, itemId)).log.at(-1)).toEqual({ kind: 'rejected', at: expect.any(String), actorName: '' });
+    expect((await detailOf(org, itemId)).log.at(-1)).toEqual(rejectedBy);
+    const memberAccount = `/v1/orgs/${org.orgId}/member-accounts/${manager.userId}`;
+    const accessSignals = () =>
+      signalsOf(org.orgId).filter((s) => s.type === ACCESS_CHANGED && s.userId === manager.userId).length;
+    const accessMark = accessSignals();
+    await h.http.post(`${memberAccount}/disable`).set('cookie', org.owner.cookie).expect(204);
+    expect((await detailOf(org, itemId)).log.at(-1)).toEqual(rejectedBy);
+    await h.http.delete(memberAccount).set('cookie', org.owner.cookie).expect(204);
+    expect((await detailOf(org, itemId)).log.at(-1)).toEqual(rejectedBy);
+    // Khóa và xóa mỗi lệnh phát ít nhất một `access_changed` của BTC: chờ chúng tới để không lẫn vào tín hiệu của thao
+    // tác sau.
+    await expect.poll(accessSignals).toBeGreaterThanOrEqual(accessMark + 2);
     // Owner có tên: nhật ký hiện đúng tên Owner ở dòng thao tác của Owner.
     await setName(org.owner.userId, 'Lý Quốc Khánh');
 
@@ -639,7 +652,7 @@ describe('Từ chối và Đã hoàn tay', () => {
     const detail = await detailOf(org, itemId);
     expect(detail).toMatchObject({ status: 'resolved', resolution: 'refunded', order: { status: 'refunded' }, actions: [] });
     expect(detail.log.slice(2)).toEqual([
-      { kind: 'rejected', at: expect.any(String), actorName: '' },
+      rejectedBy,
       { kind: 'refunded', at: expect.any(String), actorName: 'Lý Quốc Khánh' },
     ]);
     // Tài khoản không có tên → chuỗi rỗng, web hiện "Thành viên BTC".
