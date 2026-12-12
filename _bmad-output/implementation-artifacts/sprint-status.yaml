@@ -29,7 +29,7 @@
 # - Build (bmad-build) reviews inside its own run, then _bmad/custom/bmad-build.toml sets the story 'done' on the story branch (same PR)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 10-28-2026 14:52
-last_updated: 12-12-2026 21:44
+last_updated: 12-12-2026 21:47
 project: tickee
 project_key: NOKEY
 tracking_system: file-system
@@ -109,7 +109,7 @@ development_status:
   7-2-danh-sách-hoàn-tiền-và-đánh-dấu-đã-hoàn-tay: done
   7-3-người-mua-báo-cáo-sự-kiện: done
   7-4-quản-trị-tingee-xem-báo-cáo-và-khóa-mở-khóa: done
-  7-5-quản-trị-tingee-hủy-sự-kiện-bị-khóa: review
+  7-5-quản-trị-tingee-hủy-sự-kiện-bị-khóa: done
   7-6-quản-trị-tingee-xử-lý-yêu-cầu-xóa-dữ-liệu: backlog
   # 01/12/2026: Mason đóng 7.7, không làm. TOTP đã gỡ (spec-mua-ve-khong-dang-nhap-dashboard-btc-bo-closed-beta-2fa.md) nên story hết đối tượng.
   7-7-quản-trị-tingee-đặt-lại-totp: done
