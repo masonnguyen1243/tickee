@@ -38,23 +38,40 @@ export const REFUND_RECORDED = 'BTC đã ghi nhận hoàn tiền cho Đơn này.
  */
 export const REFUND_QUESTION = 'Có thắc mắc về khoản đã trả, liên hệ BTC.';
 /**
+ * Thay `EVENT_CANCELLED` khi Quản trị Tingee đã hủy Sự kiện (Story 7.5, `BuyerOrderView.cancelledByPlatform`). Cùng câu
+ * mở với email hủy biến thể Tingee.
+ */
+export const EVENT_CANCELLED_BY_TINGEE = 'Tingee đã hủy Sự kiện này.';
+/**
+ * Thay `REFUND_CONTACT` khi Quản trị Tingee đã hủy Sự kiện và còn khoản phải hoàn (Story 7.5): BTC lừa đảo sẽ không tự
+ * liên hệ, nên Người mua liên hệ BTC qua khối liên hệ ngay dưới, rồi Tingee. Không kèm kênh hỗ trợ của Tingee (chỉ email
+ * hủy, do worker gửi, đọc `TINGEE_SUPPORT_CONTACT`).
+ */
+export const REFUND_CONTACT_TINGEE =
+  'Để được hoàn tiền, liên hệ BTC theo thông tin bên dưới. BTC không phản hồi thì liên hệ Tingee.';
+/**
  * Câu `event_cancelled` theo tiền đã về và trạng thái hoàn tiền: chưa có tiền về → `EVENT_CANCELLED`; còn khoản phải hoàn
  * (`refundPending`) → thêm `REFUND_CONTACT`; hết dòng mà đã hoàn thật (`refundRecorded`) → thêm `REFUND_RECORDED`; hết
  * dòng chỉ vì "Bỏ qua" → thêm `REFUND_QUESTION`. Trang Đơn dùng các trường của `BuyerOrderView`; Chi tiết Vé coi tổng Đơn
  * > 0, `refundPending` hay `refundRecorded` là đã có tiền về (Đơn 0đ có khoản tiền lạc vẫn có câu hoàn tiền).
+ * Quản trị Tingee đã hủy (`cancelledByPlatform`, Story 7.5; vắng → `false`): câu mở là `EVENT_CANCELLED_BY_TINGEE`, và
+ * `REFUND_CONTACT_TINGEE` thay `REFUND_CONTACT`; các câu khác giữ như BTC hủy.
  */
 export const eventCancelledText = ({
   moneyReceived,
   refundPending,
   refundRecorded,
+  cancelledByPlatform = false,
 }: {
   moneyReceived: boolean;
   refundPending: boolean;
   refundRecorded: boolean;
+  cancelledByPlatform?: boolean;
 }): string => {
-  if (!moneyReceived) return EVENT_CANCELLED;
-  if (refundPending) return `${EVENT_CANCELLED} ${REFUND_CONTACT}`;
-  return `${EVENT_CANCELLED} ${refundRecorded ? REFUND_RECORDED : REFUND_QUESTION}`;
+  const opening = cancelledByPlatform ? EVENT_CANCELLED_BY_TINGEE : EVENT_CANCELLED;
+  if (!moneyReceived) return opening;
+  if (refundPending) return `${opening} ${cancelledByPlatform ? REFUND_CONTACT_TINGEE : REFUND_CONTACT}`;
+  return `${opening} ${refundRecorded ? REFUND_RECORDED : REFUND_QUESTION}`;
 };
 /** `buyerStatus` lạ (máy chủ mới hơn bản web): trạng thái an toàn, không bao giờ trống hay kẹt. */
 export const UNKNOWN_STATUS = 'Chúng tôi đang cập nhật trạng thái Đơn.';

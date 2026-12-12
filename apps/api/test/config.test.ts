@@ -174,6 +174,24 @@ describe('loadConfig', () => {
     expect(loadConfig({ ...apiEnv, TINGEE_ORDER_STATUS_QUERY: 'true' })).not.toHaveProperty('TINGEE_ORDER_STATUS_QUERY');
   });
 
+  it('vai worker: TINGEE_SUPPORT_CONTACT (Story 7.5) tùy chọn, bỏ khoảng trắng hai đầu; trống hay chỉ khoảng trắng → không đặt', () => {
+    const contact = (value: string | undefined) => {
+      const config = loadConfig({ ...workerEnv, TINGEE_SUPPORT_CONTACT: value });
+      return config.APP_ROLE === 'worker' ? config.TINGEE_SUPPORT_CONTACT : null;
+    };
+    expect(contact(undefined)).toBeUndefined();
+    expect(contact('')).toBeUndefined();
+    expect(contact('   ')).toBeUndefined();
+    expect(contact('  ho-tro@tingee.vn ')).toBe('ho-tro@tingee.vn');
+    expect(contact('Hotline 1900 1234')).toBe('Hotline 1900 1234');
+    expect(issuesOf({ ...workerEnv, TINGEE_SUPPORT_CONTACT: 'x'.repeat(201) }).issues.map((i) => i.variable)).toEqual([
+      'TINGEE_SUPPORT_CONTACT',
+    ]);
+    // `.env.example` để dòng mẫu ở dạng chú thích; vai api không đọc biến này.
+    expect(envExample.TINGEE_SUPPORT_CONTACT).toBeUndefined();
+    expect(loadConfig({ ...apiEnv, TINGEE_SUPPORT_CONTACT: 'x@y.vn' })).not.toHaveProperty('TINGEE_SUPPORT_CONTACT');
+  });
+
   it('cảnh báo vận hành (Story 4.6-b): mặc định cooldown 30 phút (api, worker), ngưỡng ùn 5 phút và không người nhận (worker, test/development)', () => {
     const api = loadConfig(apiEnv);
     expect(api).toMatchObject({ OPS_ALERT_COOLDOWN_MINUTES: 30 });

@@ -355,16 +355,16 @@ describe('POST /v1/checkin/events/:eventId/lookups', () => {
     expect(errorOf(cross.body).code).toBe('NOT_A_MEMBER');
   });
 
-  it('Vé đã hủy hoặc bị vô hiệu (kể cả đã check-in) không hiện; Đơn chỉ còn Vé hủy → tickets rỗng', async () => {
+  it('Vé đã hủy (kể cả đã check-in) không hiện; Đơn chỉ còn Vé hủy → tickets rỗng', async () => {
     const phone = newPhone();
     const { tickets } = await issue(main, phone.typed, 3);
     await checkInOk(main.event.id, ctv, tickets[2]!.id);
     const cancel = (ticketId: string, reason: string) =>
       h.db.orm.execute(sql`UPDATE tickets SET status = 'cancelled', cancel_reason = ${reason} WHERE id = ${ticketId}`);
-    await cancel(tickets[0]!.id, TICKET_CANCEL_REASON.VOIDED);
+    await cancel(tickets[0]!.id, TICKET_CANCEL_REASON.EVENT_CANCELLED);
     await cancel(tickets[2]!.id, TICKET_CANCEL_REASON.EVENT_CANCELLED);
     expect(await lookupOk(main.event.id, ctv, phone.typed)).toEqual({ tickets: [rowOf(tickets[1]!)] });
-    await cancel(tickets[1]!.id, TICKET_CANCEL_REASON.VOIDED);
+    await cancel(tickets[1]!.id, TICKET_CANCEL_REASON.EVENT_CANCELLED);
     expect(await lookupOk(main.event.id, ctv, phone.typed)).toEqual({ tickets: [] });
   });
 

@@ -155,3 +155,35 @@ export const adminOrganizationLockApiPath = (organizationId: string): string =>
 /** Đường API (sau `/v1`) mở khóa một BTC (`POST`, `Idempotency-Key`, body `LockRequest`, trả `LockStatus`). */
 export const adminOrganizationUnlockApiPath = (organizationId: string): string =>
   `/admin/organizations/${encodeURIComponent(organizationId)}/unlock`;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Quản trị Tingee hủy Sự kiện đang bị khóa (Story 7.5; schema ở `moderation.ts`)
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * Đường API (sau `/v1`) Quản trị Tingee hủy Sự kiện đang bị khóa (`POST`, `Idempotency-Key`, body
+ * `LockedEventCancelRequest`, trả `LockedEventCancelResult`).
+ */
+export const adminEventCancelApiPath = (eventId: string): string => `/admin/events/${encodeURIComponent(eventId)}/cancel`;
+
+/**
+ * Đường API (sau `/v1`) của số liệu xem trước lệnh hủy (`GET`, trả `EventCancelPreview` như `cancel-preview` của BTC). Sự
+ * kiện nháp, lạ hay id sai → `404 EVENT_NOT_FOUND`.
+ */
+export const adminEventCancelPreviewApiPath = (eventId: string): string =>
+  `/admin/events/${encodeURIComponent(eventId)}/cancel-preview`;
+
+/**
+ * Đường API (sau `/v1`) của Sự kiện `published`/`hidden`/`cancelled` (không nháp) của một BTC (`GET`, trả
+ * `ModeratedOrganizationEventList`).
+ */
+export const adminOrganizationEventsApiPath = (organizationId: string): string =>
+  `/admin/organizations/${encodeURIComponent(organizationId)}/events`;
+
+/**
+ * Đường API (sau `/v1`) của CSV danh sách hoàn tiền của Sự kiện đã hủy (`GET`): cùng cột, thứ tự và tên file với CSV
+ * hoàn tiền của BTC (`eventRefundsExportApiPath`). Sự kiện chưa hủy → `409 EVENT_NOT_CANCELLED`; nháp, lạ hay id sai →
+ * `404 EVENT_NOT_FOUND`.
+ */
+export const adminEventRefundsExportApiPath = (eventId: string): string =>
+  `/admin/events/${encodeURIComponent(eventId)}/refunds/export`;

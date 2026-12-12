@@ -256,8 +256,8 @@ export type EventOrderAnswer = z.infer<typeof EventOrderAnswer>;
 export const EventOrderTicketStatus = { VALID: 'valid', CANCELLED: 'cancelled' } as const;
 export type EventOrderTicketStatus = (typeof EventOrderTicketStatus)[keyof typeof EventOrderTicketStatus];
 
-/** Lý do hủy Vé: Sự kiện bị hủy (Story 7.1) hoặc Vé bị vô hiệu (Story 7.5). */
-export const EventOrderTicketCancelReason = { EVENT_CANCELLED: 'event_cancelled', VOIDED: 'voided' } as const;
+/** Lý do hủy Vé: Sự kiện bị hủy (do BTC, Story 7.1, hay Quản trị Tingee, Story 7.5). */
+export const EventOrderTicketCancelReason = { EVENT_CANCELLED: 'event_cancelled' } as const;
 export type EventOrderTicketCancelReason =
   (typeof EventOrderTicketCancelReason)[keyof typeof EventOrderTicketCancelReason];
 

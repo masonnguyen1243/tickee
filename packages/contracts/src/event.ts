@@ -226,6 +226,12 @@ export const EventDetail = EventSummary.extend({
    * 11.4: web tắt gán Soát vé sau mốc kết thúc, ẩn form gán sau ân hạn). Mặc định `null` khi vắng (api cũ).
    */
   cancelledAt: EventDateTime.nullable().default(null),
+  /**
+   * Quản trị Tingee đã hủy Sự kiện này (Story 7.5: Sự kiện hoặc BTC đang bị khóa), không phải BTC. Chỉ có thể `true` khi
+   * `status` là `cancelled`. Banner hoàn tiền của BTC thêm câu "Tingee đã hủy Sự kiện này.". Mặc định `false` khi vắng
+   * (phản hồi của api cũ trong lúc deploy).
+   */
+  cancelledByPlatform: z.boolean().default(false),
   venue: z.string().nullable(),
   description: z.string().nullable(),
   refundPolicy: z.string().nullable(),

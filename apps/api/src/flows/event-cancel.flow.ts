@@ -7,6 +7,7 @@ import {
   eventDetailOf,
   eventPayoutAccountOf,
   type EventImageUrls,
+  type EventRow,
 } from '../modules/event/index.js';
 import {
   cancelEmailBuyerCountOf,
@@ -17,7 +18,7 @@ import {
 import { cancelTicketsOfEvent, validTicketCountOfEvent } from '../modules/ticketing/index.js';
 import type { AccessContext } from '../platform/access/index.js';
 import { audit } from '../platform/audit/index.js';
-import type { Database } from '../platform/db/index.js';
+import type { Database, Tx } from '../platform/db/index.js';
 import { realtime } from '../platform/realtime/index.js';
 
 /*
@@ -54,25 +55,36 @@ export async function cancelEvent(
 ): Promise<EventDetail> {
   const row = await db.transaction(async (tx) => {
     const event = await cancelEventRow(tx, ctx, eventId);
-    const scope = { organizationId: event.organizationId, eventId: event.id };
-    await cancelOrdersOfEvent(tx, scope);
-    await cancelTicketsOfEvent(tx, scope);
-    await enqueueEventCancelled(boss, tx, event.id);
-    await audit.record(tx, {
-      actorUserId: ctx.userId,
-      organizationId: ctx.organizationId,
-      action: 'event.cancelled',
-      target: { type: 'event', id: event.id },
-      changedFields: ['status'],
-    });
-    await notifyEventOrdersCancelled(tx, scope);
-    await realtime.notify(tx, RealtimeTopic.EVENT_CHECKINS_CHANGED, { id: event.id, ...scope });
-    await realtime.notifyReviewItems(tx, scope.organizationId, scope.eventId);
-    await enqueuePublicPageRevalidation(boss, tx, event.slug);
+    await cancelEventEffects(tx, boss, event, ctx.userId);
     return event;
   });
   // Lệnh ghi đã qua kiểm khóa BTC trong cùng transaction (Story 7.4).
   return eventDetailOf(row, images, false, await eventPayoutAccountOf(db.orm, row));
+}
+
+/**
+ * Bước 3–9 của hủy Sự kiện, sau khi dòng Sự kiện đã khóa và chuyển `cancelled` trong `tx`: chung cho BTC hủy
+ * (`cancelEvent`) và Quản trị Tingee hủy Sự kiện đang bị khóa (`cancelLockedEvent`, Story 7.5), để hai đường không lệch
+ * nhau. Audit `event.cancelled` ghi `actorUserId` (thành viên BTC hoặc Quản trị Tingee) và BTC của Sự kiện. Người gọi đã
+ * `PublicPageQueues.ready()` và `EventCancelledQueues.ready()` trước transaction. Không xuất ở `flows/index.ts`: bước này
+ * bỏ qua khóa dòng và kiểm trạng thái, chỉ hai flow trên import thẳng.
+ */
+export async function cancelEventEffects(tx: Tx, boss: PgBoss, event: EventRow, actorUserId: string): Promise<void> {
+  const scope = { organizationId: event.organizationId, eventId: event.id };
+  await cancelOrdersOfEvent(tx, scope);
+  await cancelTicketsOfEvent(tx, scope);
+  await enqueueEventCancelled(boss, tx, event.id);
+  await audit.record(tx, {
+    actorUserId,
+    organizationId: event.organizationId,
+    action: 'event.cancelled',
+    target: { type: 'event', id: event.id },
+    changedFields: ['status'],
+  });
+  await notifyEventOrdersCancelled(tx, scope);
+  await realtime.notify(tx, RealtimeTopic.EVENT_CHECKINS_CHANGED, { id: event.id, ...scope });
+  await realtime.notifyReviewItems(tx, scope.organizationId, scope.eventId);
+  await enqueuePublicPageRevalidation(boss, tx, event.slug);
 }
 
 /**

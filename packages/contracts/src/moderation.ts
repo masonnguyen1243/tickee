@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { eventStatusSchema } from './event.js';
+import { EventStatus, eventStatusSchema } from './event.js';
 import { eventReportReasonSchema } from './event-reports.js';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -43,10 +43,14 @@ export const ModerationTarget = {
 export type ModerationTarget = (typeof ModerationTarget)[keyof typeof ModerationTarget];
 export const moderationTargetSchema = z.enum(ModerationTarget);
 
-/** Hành động của một dòng nhật ký khóa. */
+/**
+ * Hành động của một dòng nhật ký khóa: khóa, mở khóa (Story 7.4), hoặc Quản trị Tingee hủy Sự kiện đang bị khóa (Story 7.5,
+ * chỉ đối tượng `event`).
+ */
 export const ModerationAction = {
   LOCKED: 'locked',
   UNLOCKED: 'unlocked',
+  CANCELLED: 'cancelled',
 } as const;
 export type ModerationAction = (typeof ModerationAction)[keyof typeof ModerationAction];
 export const moderationActionSchema = z.enum(ModerationAction);
@@ -64,8 +68,8 @@ export const LockStatus = z.object({
 export type LockStatus = z.infer<typeof LockStatus>;
 
 /**
- * Một dòng nhật ký khóa/mở khóa (bảng append-only `moderation_log` của `admin`; audit chỉ giữ id và tên trường, AD-18):
- * ai làm (email Quản trị Tingee; `null` khi tài khoản không còn email), lúc nào, lý do.
+ * Một dòng nhật ký khóa/mở khóa và hủy Sự kiện (bảng append-only `moderation_log` của `admin`; audit chỉ giữ id và tên
+ * trường, AD-18): ai làm (email Quản trị Tingee; `null` khi tài khoản không còn email), lúc nào, lý do.
  */
 export const ModerationLogEntry = z.object({
   id: z.uuid(),
@@ -195,3 +199,64 @@ export const EventReportsCloseResult = z.object({
   closedCount: z.number().int().nonnegative(),
 });
 export type EventReportsCloseResult = z.infer<typeof EventReportsCloseResult>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Quản trị Tingee hủy Sự kiện đang bị khóa (Story 7.5, FR-35, R-1, AD-27)
+// ---------------------------------------------------------------------------------------------------------------
+
+/*
+ * Quản trị Tingee hủy Sự kiện lừa đảo khi Sự kiện hoặc BTC của nó đang bị khóa (Story 7.4), bằng đúng luồng hủy của BTC
+ * (Story 7.1): Sự kiện → `cancelled`, Đơn và Vé như 7.1 (Vé quét ra `invalid CANCELLED`), Người mua nhận email hủy nói
+ * Tingee đã hủy kèm cách đòi lại tiền, Đơn vào danh sách hoàn tiền. Khóa giữ nguyên; không hoàn tác. Không có trạng thái
+ * "vô hiệu Vé" riêng. Mọi route dưới đây chỉ cho Quản trị Tingee (`/v1/admin/*`: cờ `platform_admin`, giới hạn IP).
+ */
+
+/**
+ * Body của lệnh hủy (`POST /v1/admin/events/:eventId/cancel`, header `Idempotency-Key` bắt buộc, không lưu, kiểm trước
+ * body): lý do bắt buộc, cùng luật với khóa (`LockRequest`: bỏ khoảng trắng hai đầu, `LOCK_REASON_MIN`–`LOCK_REASON_MAX`
+ * ký tự). Sai → `400 VALIDATION_FAILED`. Lý do ghi ở nhật ký khóa (`moderation_log`, hành động `cancelled`).
+ */
+export const LockedEventCancelRequest = LockRequest;
+export type LockedEventCancelRequest = LockRequest;
+
+/**
+ * Phản hồi `200` của lệnh hủy: Sự kiện sau khi hủy (`status` `cancelled`, khóa giữ nguyên). Lỗi theo thứ tự kiểm: Sự kiện
+ * nháp, lạ hay id sai → `404 EVENT_NOT_FOUND`; đã hủy (kể cả gọi lặp) → `409 EVENT_STATUS_CONFLICT`; cả Sự kiện lẫn BTC
+ * đều không bị khóa → `409 EVENT_NOT_LOCKED`. Không có lỗi nào ghi gì.
+ */
+export const LockedEventCancelResult = ModeratedEvent.extend({ status: z.literal(EventStatus.CANCELLED) });
+export type LockedEventCancelResult = z.infer<typeof LockedEventCancelResult>;
+
+/**
+ * Trạng thái của Sự kiện trong danh sách Sự kiện của một BTC ở `/admin`: còn bán, ẩn hoặc đã hủy (do ai hủy cũng vậy, để
+ * Quản trị Tingee luôn mở lại được trang có "Tải CSV hoàn tiền"); không có nháp (nháp chưa bán gì).
+ */
+export const ModeratedOrganizationEventStatus = {
+  PUBLISHED: EventStatus.PUBLISHED,
+  HIDDEN: EventStatus.HIDDEN,
+  CANCELLED: EventStatus.CANCELLED,
+} as const;
+export type ModeratedOrganizationEventStatus = (typeof ModeratedOrganizationEventStatus)[keyof typeof ModeratedOrganizationEventStatus];
+
+/**
+ * Một Sự kiện `published`/`hidden`/`cancelled` (kể cả đã quá giờ kết thúc; không nháp) của BTC ở `/admin`: id, tên, slug,
+ * trạng thái, khóa Sự kiện (`null` khi không bị khóa) và số Vé `valid` (kể cả Vé đã check-in, cùng cách đếm với xem trước
+ * hủy; Sự kiện đã hủy có 0).
+ */
+export const ModeratedOrganizationEvent = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  slug: z.string(),
+  status: z.enum(ModeratedOrganizationEventStatus),
+  lock: LockState.nullable(),
+  validTickets: z.number().int().nonnegative(),
+});
+export type ModeratedOrganizationEvent = z.infer<typeof ModeratedOrganizationEvent>;
+
+/**
+ * `GET /v1/admin/organizations/:orgId/events`: Sự kiện `published`/`hidden`/`cancelled` của BTC (không nháp), mới tạo
+ * trước; `[]` khi BTC không có Sự kiện nào như vậy. BTC lạ hoặc id sai dạng → `404 NOT_FOUND`. Mỗi lần gọi ghi một dòng
+ * audit `platform_admin.read`; `cache-control: no-store`.
+ */
+export const ModeratedOrganizationEventList = z.array(ModeratedOrganizationEvent);
+export type ModeratedOrganizationEventList = z.infer<typeof ModeratedOrganizationEventList>;

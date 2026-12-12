@@ -184,7 +184,7 @@ const DUPLICATE_DETAIL = {
       ticketTypeName: 'VIP',
       holderName: 'Trần Quốc Bảo',
       status: 'cancelled',
-      cancelReason: 'voided',
+      cancelReason: 'event_cancelled',
       checkedInAt: null,
     },
   ],

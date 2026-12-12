@@ -17,6 +17,7 @@ import { EventCancelController } from './event-cancel.controller.js';
 import { EventEditController } from './event-edit.controller.js';
 import { EventMembersController } from './event-members.controller.js';
 import { EventPayoutController } from './event-payout.controller.js';
+import { LockedEventCancelController } from './locked-event-cancel.controller.js';
 import { MemberAccountsController } from './member-accounts.controller.js';
 import { MembershipsController } from './memberships.controller.js';
 import { ModerationController } from './moderation.controller.js';
@@ -39,6 +40,7 @@ import { TicketTypesController } from './ticket-types.controller.js';
  * `ordering` và `ticketing`; `EventCancelledQueues` tạo queue job gốc `ordering.event-cancelled` mà lệnh hủy enqueue vào.
  * Khóa/mở khóa Sự kiện hoặc BTC của Quản trị Tingee (Story 7.4) ghép `event`/`organizer` (cột khóa), `admin` (nhật ký) và
  * revalidate trang công khai; route dưới `/v1/admin` nên giới hạn IP của `AdminModule` vẫn áp (khớp theo đường dẫn).
+ * Quản trị Tingee hủy Sự kiện đang bị khóa (Story 7.5) ghép các bước hủy của 7.1 với `admin` (nhật ký), cũng dưới `/v1/admin`.
  * Đổi tài khoản nhận tiền của Sự kiện (Owner, có xác nhận lại) ghép `identity` (xác nhận lại), `organizer` (kiểm tài khoản,
  * email cảnh báo qua `EventPayoutQueues`) và `event` (cột `payout_account_id`). Tab Thành viên của Sự kiện (Story 10.2,
  * 11.3) ghép `event-access`, `event`, `identity`, `organizer` và `integration`: `SheetRevocationQueues` tạo queue email
@@ -63,6 +65,7 @@ import { TicketTypesController } from './ticket-types.controller.js';
     MembershipsController,
     MemberAccountsController,
     ModerationController,
+    LockedEventCancelController,
     OwnershipTransferController,
     OwnershipTransferAcceptanceController,
     RegistrationController,

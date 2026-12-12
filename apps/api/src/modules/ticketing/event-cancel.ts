@@ -4,9 +4,10 @@ import type { DbExecutor, Tx } from '../../platform/db/index.js';
 import { TICKET_CANCEL_REASON, tickets } from './schema.js';
 
 /*
- * Phần Vé của "Hủy Sự kiện" (Story 7.1, FR-33): hủy mọi Vé của Sự kiện trong `tx` của `flows.cancelEvent`, đếm Vé cho
- * `Dialog` xác nhận, và cho `ordering` biết Đơn nào từng có Vé (người nhận email hủy). `ticketing` sở hữu `tickets`, nên
- * flow và `ordering` đi qua đây (xuất từ `index.ts`), không ghi hay join bảng `tickets` trực tiếp.
+ * Phần Vé của "Hủy Sự kiện" (Story 7.1, FR-33; Quản trị Tingee hủy, Story 7.5): hủy mọi Vé của Sự kiện trong `tx` của
+ * `flows.cancelEvent`/`cancelLockedEvent`, đếm Vé cho `Dialog` xác nhận, và cho `ordering` biết Đơn nào từng có Vé
+ * (người nhận email hủy). `ticketing` sở hữu `tickets`, nên flow và `ordering` đi qua đây (xuất từ `index.ts`), không ghi
+ * hay join bảng `tickets` trực tiếp.
  */
 
 /** Sự kiện và BTC sở hữu nó. */
@@ -18,7 +19,7 @@ export interface TicketEventScope {
 /**
  * Mọi Vé `valid` của Sự kiện `eventId` (BTC `organizationId`), kể cả Vé đã check-in, → `cancelled` với `cancel_reason =
  * 'event_cancelled'` (`TICKET_CANCEL_REASON.EVENT_CANCELLED`; quét ra `invalid CANCELLED`). `checked_in_*` giữ nguyên.
- * Vé đã `cancelled` (vd. đã vô hiệu, `voided`) giữ nguyên lý do cũ. Trong `tx` của bên gọi, sau khi đã khóa dòng Sự kiện
+ * Vé đã `cancelled` giữ nguyên lý do cũ. Trong `tx` của bên gọi, sau khi đã khóa dòng Sự kiện
  * `FOR UPDATE` (lần quét đang chạy giữ khóa `FOR SHARE` nên lệnh hủy chờ nó xong). Không phát tín hiệu, không enqueue: bên
  * gọi phát `event_checkins_changed` và enqueue Google Sheets. Trả số Vé vừa hủy.
  */
@@ -51,6 +52,25 @@ export async function validTicketCountOfEvent(
     .from(tickets)
     .where(and(orgScope(scope)(tickets), eq(tickets.eventId, eventId), eq(tickets.status, 'valid')));
   return row?.valid ?? 0;
+}
+
+/**
+ * Bản theo lô của `validTicketCountOfEvent` (Story 7.5, bảng Sự kiện của BTC bị khóa ở `/admin`): số Vé `valid` (kể cả đã
+ * check-in) của mỗi Sự kiện trong `eventIds` thuộc BTC `scope`, một truy vấn. Sự kiện không có Vé `valid` không có trong
+ * kết quả (người gọi coi là 0). Danh sách rỗng → không chạm DB.
+ */
+export async function validTicketCountsOfEvents(
+  db: DbExecutor,
+  scope: Pick<AccessContext, 'organizationId'>,
+  eventIds: readonly string[],
+): Promise<Map<string, number>> {
+  if (eventIds.length === 0) return new Map();
+  const rows = await db
+    .select({ eventId: tickets.eventId, valid: count() })
+    .from(tickets)
+    .where(and(orgScope(scope)(tickets), inArray(tickets.eventId, [...eventIds]), eq(tickets.status, 'valid')))
+    .groupBy(tickets.eventId);
+  return new Map(rows.map((row) => [row.eventId, row.valid]));
 }
 
 /**

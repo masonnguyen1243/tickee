@@ -27,7 +27,13 @@ export class OrderingJobsModule {
     return {
       module: OrderingJobsModule,
       providers: [
-        { provide: ORDERING_JOBS_CONFIG, useValue: { WEB_ORIGIN: config.WEB_ORIGIN } satisfies OrderingJobsConfig },
+        {
+          provide: ORDERING_JOBS_CONFIG,
+          useValue: {
+            WEB_ORIGIN: config.WEB_ORIGIN,
+            TINGEE_SUPPORT_CONTACT: config.TINGEE_SUPPORT_CONTACT,
+          } satisfies OrderingJobsConfig,
+        },
         { provide: ISSUANCE_DROP_SETTINGS, useValue: issuanceDropSettings(config) },
         OrderExpiryWorker,
         BuyerEmailWorker,

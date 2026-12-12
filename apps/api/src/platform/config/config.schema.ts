@@ -502,6 +502,17 @@ const workerConfigFields = z.object({
   SMTP_URL: smtpUrl,
   EMAIL_FROM: z.string().min(3),
   /**
+   * Kênh hỗ trợ của Tingee (email hoặc hotline), tùy chọn (Story 7.5): email hủy của Sự kiện do Quản trị Tingee hủy kết
+   * thúc hướng dẫn đòi tiền bằng "liên hệ Tingee: {giá trị}."; trống hoặc không đặt → "liên hệ Tingee.". Bỏ khoảng trắng
+   * hai đầu; chỉ khoảng trắng coi như không đặt.
+   */
+  TINGEE_SUPPORT_CONTACT: z
+    .string()
+    .trim()
+    .max(200)
+    .transform((value) => value || undefined)
+    .optional(),
+  /**
    * Bí mật dùng chung với web (Story 2.11-c): worker gửi `Authorization: Bearer <REVALIDATE_SECRET>` tới
    * `<WEB_ORIGIN>/api/revalidate`; web đặt cùng giá trị (chỉ ở server). Sinh bằng `openssl rand -base64 32`. Không log.
    */

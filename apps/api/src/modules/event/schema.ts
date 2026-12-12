@@ -81,6 +81,13 @@ export const events = pgTable(
      * Owner (Story 11.4).
      */
     cancelledAt: timestamptz('cancelled_at'),
+    /**
+     * Quản trị Tingee hủy Sự kiện (Story 7.5, `flows.cancelLockedEvent`), không phải BTC: đặt cùng lệnh chuyển `cancelled`
+     * (`cancelLockedEventRow`), chỉ `true` khi `status = 'cancelled'` (CHECK). Email hủy (`ordering`, kể cả email gửi muộn
+     * khi tiền về sau khi hủy) đọc cột này qua `ticketEventById` để nói đúng người hủy; `EventDetail.cancelledByPlatform`
+     * cho banner hoàn tiền của BTC. Người hủy và lý do ở nhật ký khóa của `admin` và audit `event.cancelled`.
+     */
+    cancelledByPlatform: boolean('cancelled_by_platform').notNull().default(false),
     createdAt: createdAt(),
     updatedAt: timestamptz('updated_at')
       .notNull()
@@ -95,6 +102,8 @@ export const events = pgTable(
     check('events_max_tickets_per_order_check', sql`${t.maxTicketsPerOrder} BETWEEN 1 AND 50`),
     check('events_time_venue_version_check', sql`${t.timeVenueVersion} >= 0`),
     check('events_cancelled_at_check', sql`(${t.status} = 'cancelled') = (${t.cancelledAt} IS NOT NULL)`),
+    // Story 7.5: cờ "Tingee hủy" chỉ có trên Sự kiện đã hủy.
+    check('events_cancelled_by_platform_check', sql`NOT ${t.cancelledByPlatform} OR ${t.status} = 'cancelled'`),
     check(
       'events_ended_manually_check',
       sql`${t.endedManuallyAt} IS NULL OR ${t.effectiveEndAt} = ${t.endedManuallyAt}`,

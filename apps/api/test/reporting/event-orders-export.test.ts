@@ -414,9 +414,9 @@ describe('cột theo trạng thái Đơn', () => {
       `UPDATE tickets SET checked_in_at = now() WHERE id IN (SELECT id FROM tickets WHERE order_id = $1 ORDER BY seq LIMIT 2)`,
       [three.orderId],
     );
-    // Đơn hai Vé: một Vé đã check-in rồi bị vô hiệu → 0 trên 1.
+    // Đơn hai Vé: một Vé đã check-in rồi bị hủy → 0 trên 1.
     await h.db.pool.query(
-      `UPDATE tickets SET checked_in_at = now(), status = 'cancelled', cancel_reason = 'voided' WHERE order_id = $1 AND seq = 1`,
+      `UPDATE tickets SET checked_in_at = now(), status = 'cancelled', cancel_reason = 'event_cancelled' WHERE order_id = $1 AND seq = 1`,
       [two.orderId],
     );
     const exported = await exportOf(sale.event.id);

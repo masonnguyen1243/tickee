@@ -34,6 +34,7 @@ type OrderRow = typeof orders.$inferSelect;
  * sau Sự kiện: Sự kiện đã kết thúc thì không trả checkout URL); `organizer` là tên và kênh liên hệ BTC hiện tại.
  * `moneyReceived`: `paid_amount` > 0, hoặc Đơn có mục Cần xử lý (chỉ hỏi cổng khi `paid_amount` chưa đủ trả lời).
  * `refundPending`, `refundRecorded` (Story 7.2): `refundStateOf` khi Sự kiện đã hủy, còn lại cả hai `false`.
+ * `cancelledByPlatform` (Story 7.5): Quản trị Tingee đã hủy Sự kiện; chỉ `true` khi Sự kiện đã hủy.
  */
 export async function buyerOrderView(
   db: DbExecutor,
@@ -102,6 +103,7 @@ export async function buyerOrderView(
     organizer,
     moneyReceived,
     ...refund,
+    cancelledByPlatform: eventCancelled && event.cancelledByPlatform,
   };
 }
 

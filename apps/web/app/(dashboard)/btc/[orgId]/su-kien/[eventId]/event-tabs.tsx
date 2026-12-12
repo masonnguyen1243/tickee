@@ -67,6 +67,7 @@ function Overview({ orgId, event, access }: { orgId: string; event: EventDetail;
           orgId={orgId}
           eventId={event.id}
           cancelled={event.status === 'cancelled'}
+          cancelledByPlatform={event.cancelledByPlatform}
         />
       ) : null}
       <EventInfo orgId={orgId} event={event} canSetup={access.view.blocks.setup} />

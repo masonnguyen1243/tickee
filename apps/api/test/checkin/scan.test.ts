@@ -495,31 +495,28 @@ describe('POST /v1/checkin/events/:eventId/scans', () => {
     expect(checkinSignals(otherOrg.event.id)).toHaveLength(0);
   });
 
-  it('Vé đã hủy → CANCELLED, hoặc VOIDED khi cancel_reason = voided; kể cả Vé đã check-in; không ghi gì', async () => {
+  it('Vé đã hủy → CANCELLED, lý do nào cũng vậy (Story 7.5 bỏ VOIDED); kể cả Vé đã check-in; không ghi gì', async () => {
     const tickets = await issue(main, 4);
     await scanOk(main.event.id, ctv, tickets[3]!.qr);
-    const { EVENT_CANCELLED, VOIDED } = TICKET_CANCEL_REASON;
-    const reasons = [EVENT_CANCELLED, VOIDED, null, EVENT_CANCELLED] as const;
+    const { EVENT_CANCELLED } = TICKET_CANCEL_REASON;
+    // `voided`: lý do cũ không còn code nào ghi, vẫn ra CANCELLED.
+    const reasons = [EVENT_CANCELLED, 'voided', null, EVENT_CANCELLED] as const;
     for (const [i, reason] of reasons.entries()) {
       await h.db.orm.execute(
         sql`UPDATE tickets SET status = 'cancelled', cancel_reason = ${reason} WHERE id = ${tickets[i]!.id}`,
       );
     }
     const checkedIn = await ticketRow(tickets[3]!.id);
-    const expected = ['CANCELLED', 'VOIDED', 'CANCELLED', 'CANCELLED'];
     for (const [i, ticket] of tickets.entries()) {
       for (const scanner of [ctv, ctv2]) {
-        expect(await scanOk(main.event.id, scanner, ticket.qr), `${i}`).toEqual(invalid(expected[i]!));
+        expect(await scanOk(main.event.id, scanner, ticket.qr), `${i}`).toEqual(invalid('CANCELLED'));
       }
     }
     for (const ticket of tickets.slice(0, 3)) expect(await ticketRow(ticket.id)).toMatchObject(NOT_CHECKED_IN);
     expect(await ticketRow(tickets[3]!.id)).toEqual(checkedIn);
   });
 
-  it.each([
-    [TICKET_CANCEL_REASON.EVENT_CANCELLED, 'CANCELLED'],
-    [TICKET_CANCEL_REASON.VOIDED, 'VOIDED'],
-  ] as const)(
+  it.each([[TICKET_CANCEL_REASON.EVENT_CANCELLED, 'CANCELLED']] as const)(
     'gửi lại cùng scanId sau lần ok rồi Vé bị hủy (%s) → ok như lần đầu; scanId mới, hay người khác dùng scanId đó → %s; không ghi gì',
     async (cancelReason, reason) => {
       const [ticket] = await issue(main);
@@ -829,8 +826,8 @@ describe('GET /v1/checkin/events/:eventId: số đã check-in / tổng Vé hợp
     await cancel(tickets[2]!.id, TICKET_CANCEL_REASON.EVENT_CANCELLED);
     expect(await counts()).toEqual({ checkedInCount: 2, validTicketCount: 3 });
 
-    // Vé đã check-in rồi bị vô hiệu: ra khỏi cả hai số.
-    await cancel(tickets[0]!.id, TICKET_CANCEL_REASON.VOIDED);
+    // Vé đã check-in rồi bị hủy: ra khỏi cả hai số.
+    await cancel(tickets[0]!.id, TICKET_CANCEL_REASON.EVENT_CANCELLED);
     expect(await counts()).toEqual({ checkedInCount: 1, validTicketCount: 2 });
   });
 });
@@ -871,22 +868,18 @@ describe('riêng tư và đo lường', () => {
     ['invalid', 'BAD_SIGNATURE'],
     ['invalid', 'OTHER_EVENT'],
     ['invalid', 'CANCELLED'],
-    ['invalid', 'VOIDED'],
     ['invalid', 'EVENT_ENDED'],
   ] as const;
 
   beforeAll(async () => {
     await resetOrderRateLimit(h);
-    const [checked, cancelled, voided] = await issue(main, 3);
+    const [checked, cancelled] = await issue(main, 2);
     const [foreign] = await issue(await freeEvent());
     const ended = await freeEvent();
     const [late] = await issue(ended);
     await h.db.orm.execute(
       sql`UPDATE tickets SET status = 'cancelled', cancel_reason = ${TICKET_CANCEL_REASON.EVENT_CANCELLED}
           WHERE id = ${cancelled!.id}`,
-    );
-    await h.db.orm.execute(
-      sql`UPDATE tickets SET status = 'cancelled', cancel_reason = ${TICKET_CANCEL_REASON.VOIDED} WHERE id = ${voided!.id}`,
     );
     await h.db.orm.execute(sql`UPDATE events SET effective_end_at = now() - interval '1 second' WHERE id = ${ended.event.id}`);
 
@@ -899,7 +892,6 @@ describe('riêng tư và đo lường', () => {
       [main.event.id, ctv, `${checked!.qr.slice(0, -1)}${checked!.qr.endsWith('A') ? 'B' : 'A'}`],
       [main.event.id, ctv, foreign!.qr],
       [main.event.id, ctv, cancelled!.qr],
-      [main.event.id, ctv, voided!.qr],
       [ended.event.id, org.owner, late!.qr],
     ];
     for (const [i, [eventId, scanner, code]] of scans.entries()) {

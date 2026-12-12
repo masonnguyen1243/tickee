@@ -121,7 +121,8 @@ function StatusBlock({ order }: { order: BuyerOrderView }) {
       );
     case BuyerOrderStatus.EVENT_CANCELLED:
       // Story 7.1: chỉ Đơn đã có tiền về mới có câu hoàn tiền (Đơn chờ bị hủy chưa trả gì). Story 7.2: hết khoản phải
-      // hoàn → "đã ghi nhận hoàn tiền" nếu BTC đã hoàn thật, chỉ "Bỏ qua" → "Có thắc mắc…".
+      // hoàn → "đã ghi nhận hoàn tiền" nếu BTC đã hoàn thật, chỉ "Bỏ qua" → "Có thắc mắc…". Story 7.5: Tingee hủy
+      // (`cancelledByPlatform`) → "Tingee đã hủy Sự kiện này." và hướng dẫn liên hệ BTC (khối ngay dưới) rồi Tingee.
       return (
         <div data-slot="order-event-cancelled" className="flex flex-col gap-stack">
           <StatusBanner tone="warning" title={eventCancelledText(order)} />

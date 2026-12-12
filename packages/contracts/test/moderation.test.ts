@@ -1,22 +1,30 @@
 import { describe, expect, it } from 'vitest';
 import {
   ADMIN_EVENT_REPORTS_API_PATH,
+  adminEventCancelApiPath,
+  adminEventCancelPreviewApiPath,
   adminEventLockApiPath,
+  adminEventRefundsExportApiPath,
   adminEventReportApiPath,
   adminEventReportCloseApiPath,
   adminEventReportPath,
   adminEventUnlockApiPath,
+  adminOrganizationEventsApiPath,
   adminOrganizationLockApiPath,
   adminOrganizationUnlockApiPath,
 } from '../src/admin.js';
 import { ErrorCode } from '../src/errors.js';
 import { EventDetail } from '../src/event.js';
 import {
+  ModeratedOrganizationEventList,
   EventReportGroupQuery,
   LOCK_REASON_MAX,
   LOCK_REASON_MIN,
+  LockedEventCancelRequest,
+  LockedEventCancelResult,
   LockRequest,
   LockStatus,
+  ModerationLogEntry,
 } from '../src/moderation.js';
 import { STATUS_NOTICE_PRIORITY, StatusNoticeCode } from '../src/reporting.js';
 
@@ -67,7 +75,12 @@ describe('khóa và mở khóa (Story 7.4)', () => {
       createdAt: '2026-11-01T07:00:00+07:00',
       updatedAt: '2026-11-01T07:00:00+07:00',
     };
-    expect(EventDetail.parse(base)).toMatchObject({ lock: null, organizationLocked: false });
+    expect(EventDetail.parse(base)).toMatchObject({ lock: null, organizationLocked: false, cancelledByPlatform: false });
+    // Story 7.5: Quản trị Tingee đã hủy.
+    expect(
+      EventDetail.parse({ ...base, status: 'cancelled', cancelledAt: '2026-12-12T10:00:00+07:00', cancelledByPlatform: true })
+        .cancelledByPlatform,
+    ).toBe(true);
     expect(
       EventDetail.parse({ ...base, lock: { lockedAt: '2026-11-29T10:00:00+07:00' }, organizationLocked: true }),
     ).toMatchObject({ lock: { lockedAt: '2026-11-29T10:00:00+07:00' }, organizationLocked: true });
@@ -90,5 +103,46 @@ describe('mục Báo cáo (Story 7.4)', () => {
     expect(adminOrganizationLockApiPath(ID)).toBe(`/admin/organizations/${ID}/lock`);
     expect(adminOrganizationUnlockApiPath(ID)).toBe(`/admin/organizations/${ID}/unlock`);
     expect(adminEventReportPath(ID)).toBe(`/admin/bao-cao/${ID}`);
+  });
+});
+
+describe('Quản trị Tingee hủy Sự kiện đang bị khóa (Story 7.5)', () => {
+  const lock = { lockedAt: '2026-12-12T03:04:05.123Z', reason: 'Nhiều báo cáo lừa đảo' };
+
+  it('body như khóa: lý do bắt buộc, trim, 5–500 ký tự', () => {
+    expect(LockedEventCancelRequest.parse({ reason: '  Lừa đảo đã xác minh  ' })).toEqual({ reason: 'Lừa đảo đã xác minh' });
+    for (const reason of [undefined, '', '    ', 'abcd', 'x'.repeat(LOCK_REASON_MAX + 1)]) {
+      expect(LockedEventCancelRequest.safeParse({ reason }).success, String(reason)).toBe(false);
+    }
+  });
+
+  it('kết quả: Sự kiện cancelled, khóa giữ nguyên (hoặc null khi chỉ BTC bị khóa)', () => {
+    const event = { id: ID, name: 'Giải chạy', slug: 'giai-chay-ab12', status: 'cancelled', lock };
+    expect(LockedEventCancelResult.parse(event)).toEqual(event);
+    expect(LockedEventCancelResult.parse({ ...event, lock: null }).lock).toBeNull();
+    expect(LockedEventCancelResult.safeParse({ ...event, status: 'published' }).success).toBe(false);
+  });
+
+  it('Sự kiện của BTC: published/hidden/cancelled (không nháp), kèm khóa và số Vé valid', () => {
+    const row = { id: ID, name: 'Giải chạy', slug: 'giai-chay-ab12', status: 'published', lock: null, validTickets: 3 };
+    const list = [row, { ...row, status: 'hidden', lock, validTickets: 0 }, { ...row, status: 'cancelled', validTickets: 0 }];
+    expect(ModeratedOrganizationEventList.parse(list)).toEqual(list);
+    for (const bad of [{ status: 'draft' }, { status: 'voided' }, { validTickets: -1 }, { validTickets: 1.5 }]) {
+      expect(ModeratedOrganizationEventList.safeParse([{ ...row, ...bad }]).success, JSON.stringify(bad)).toBe(false);
+    }
+  });
+
+  it('nhật ký có hành động cancelled; mã lỗi EVENT_NOT_LOCKED', () => {
+    const entry = { id: ID, target: 'event', action: 'cancelled', reason: 'Lừa đảo', actorEmail: null, createdAt: lock.lockedAt };
+    expect(ModerationLogEntry.parse(entry)).toEqual(entry);
+    expect(ModerationLogEntry.safeParse({ ...entry, action: 'voided' }).success).toBe(false);
+    expect(ErrorCode.EVENT_NOT_LOCKED).toBe('EVENT_NOT_LOCKED');
+  });
+
+  it('đường dẫn', () => {
+    expect(adminEventCancelApiPath(ID)).toBe(`/admin/events/${ID}/cancel`);
+    expect(adminEventCancelPreviewApiPath(ID)).toBe(`/admin/events/${ID}/cancel-preview`);
+    expect(adminOrganizationEventsApiPath(ID)).toBe(`/admin/organizations/${ID}/events`);
+    expect(adminEventRefundsExportApiPath(ID)).toBe(`/admin/events/${ID}/refunds/export`);
   });
 });

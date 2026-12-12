@@ -11,12 +11,14 @@ export {
   type EventAccessWindowRef,
   type LockedCheckinEventRef,
 } from './checkin-gate.js';
-export { cancelEventRow } from './event-status.service.js';
-// Khóa Sự kiện (Story 7.4): `flows` đặt/xóa, `admin` đọc theo lô, `reporting.notices` đọc Sự kiện đang bị khóa.
+export { cancelEventRow, cancelLockedEventRow } from './event-status.service.js';
+// Khóa Sự kiện (Story 7.4): `flows` đặt/xóa, `admin` đọc theo lô, `reporting.notices` đọc Sự kiện đang bị khóa. Story 7.5:
+// `flows` đọc Sự kiện còn bán, ẩn hoặc đã hủy của một BTC cho Quản trị Tingee.
 export {
   clearEventLock,
   lockedEventsOfOrganization,
   moderatedEventsOf,
+  moderatedEventsOfOrganization,
   setEventLock,
   type EventLock,
   type EventLockChange,

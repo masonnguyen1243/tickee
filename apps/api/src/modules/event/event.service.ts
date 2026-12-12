@@ -88,6 +88,7 @@ export const detailOf = (
   effectiveEndAt: toEventIso(row.effectiveEndAt),
   endedManuallyAt: row.endedManuallyAt ? toEventIso(row.endedManuallyAt) : null,
   cancelledAt: row.cancelledAt ? toEventIso(row.cancelledAt) : null,
+  cancelledByPlatform: row.cancelledByPlatform,
   venue: row.venue,
   description: row.description,
   refundPolicy: row.refundPolicy,

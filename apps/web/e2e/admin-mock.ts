@@ -70,6 +70,10 @@ export type ModeratedEventFixture = {
   status: 'draft' | 'published' | 'hidden' | 'cancelled';
   organizationId: string;
   lock: ModerationLock;
+  /** Số Vé `valid` (xem trước lệnh hủy, bảng Sự kiện của BTC; Story 7.5); mặc định 0. Hủy → 0. */
+  validTickets?: number;
+  /** Số Người mua sẽ nhận email nếu hủy (xem trước lệnh hủy; Story 7.5); mặc định 0. */
+  emailBuyers?: number;
 };
 
 export type ModeratedOrganizationFixture = { id: string; name: string; lock: ModerationLock };
@@ -90,7 +94,7 @@ export type AdminReportFixture = {
 export type ModerationLogFixture = {
   id: string;
   target: 'event' | 'organization';
-  action: 'locked' | 'unlocked';
+  action: 'locked' | 'unlocked' | 'cancelled';
   reason: string;
   actorEmail: string | null;
   createdAt: string;
@@ -116,9 +120,22 @@ export const closeReportsKey = (eventId: string) => `POST /admin/event-reports/$
 export const eventLockKey = (eventId: string, action: 'lock' | 'unlock') => `POST /admin/events/${eventId}/${action}`;
 export const organizationLockKey = (organizationId: string, action: 'lock' | 'unlock') =>
   `POST /admin/organizations/${organizationId}/${action}`;
+export const eventCancelKey = (eventId: string) => `POST /admin/events/${eventId}/cancel`;
+export const eventCancelPreviewKey = (eventId: string) => `GET /admin/events/${eventId}/cancel-preview`;
+export const organizationEventsKey = (organizationId: string) => `GET /admin/organizations/${organizationId}/events`;
+export const eventRefundsExportKey = (eventId: string) => `GET /admin/events/${eventId}/refunds/export`;
+
+/** Tên file CSV hoàn tiền API giả trả ở `Content-Disposition` (Story 7.5). */
+export const refundsCsvFilename = (slug: string) => `hoan-tien-${slug}-20261212-1200.csv`;
+
+/** Header `Idempotency-Key` hợp lệ (uuid), như api kiểm. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Id của dòng nhật ký thứ `n` do API giả ghi (uuid v7 hợp lệ). */
 const logId = (n: number) => `019a3b2c-0e${String(n).padStart(2, '0')}-7abc-8def-0123456789ab`;
+
+/** Phản hồi của API giả: JSON, hoặc một file CSV (`csv`, kèm `Content-Disposition`). */
+type AdminReply = Reply & { csv?: { body: string; filename: string } };
 
 function moderationApi(state: ModerationState) {
   let nextLog = 50;
@@ -157,12 +174,16 @@ function moderationApi(state: ModerationState) {
   const appendLog = (entry: Omit<ModerationLogFixture, 'id' | 'createdAt' | 'actorEmail'>) =>
     state.log.push({ ...entry, id: logId(nextLog++), createdAt: now(), actorEmail: EMAIL });
 
-  return (key: string, request: Request): Reply | undefined => {
+  return (key: string, request: Request): AdminReply | undefined => {
     const list = /^GET \/admin\/event-reports(?:\?status=(pending|all))?$/.exec(key);
     const detail = /^GET \/admin\/event-reports\/([^/?]+)$/.exec(key);
     const close = /^POST \/admin\/event-reports\/([^/]+)\/close$/.exec(key);
     const eventLock = /^POST \/admin\/events\/([^/]+)\/(lock|unlock)$/.exec(key);
     const orgLock = /^POST \/admin\/organizations\/([^/]+)\/(lock|unlock)$/.exec(key);
+    const cancel = /^POST \/admin\/events\/([^/]+)\/cancel$/.exec(key);
+    const cancelPreview = /^GET \/admin\/events\/([^/]+)\/cancel-preview$/.exec(key);
+    const orgEvents = /^GET \/admin\/organizations\/([^/]+)\/events$/.exec(key);
+    const refundsExport = /^GET \/admin\/events\/([^/]+)\/refunds\/export$/.exec(key);
     if (list) {
       const all = list[1] === 'all';
       const groups = state.events
@@ -199,6 +220,51 @@ function moderationApi(state: ModerationState) {
       const open = state.reports.filter((r) => r.eventId === e.id && r.status === 'open');
       for (const r of open) Object.assign(r, { status: 'closed', closedAt: now() });
       return { status: 200, body: { eventId: e.id, status: 'resolved', closedCount: open.length } };
+    }
+    if (cancelPreview) {
+      const e = visibleEvent(decodeURIComponent(cancelPreview[1]!));
+      if (!e) return apiError(404, 'EVENT_NOT_FOUND');
+      return { status: 200, body: { validTickets: e.validTickets ?? 0, emailBuyers: e.emailBuyers ?? 0 } };
+    }
+    if (orgEvents) {
+      const id = decodeURIComponent(orgEvents[1]!);
+      if (!state.organizations.some((o) => o.id === id)) return apiError(404, 'NOT_FOUND');
+      return {
+        status: 200,
+        body: state.events
+          .filter((e) => e.organizationId === id && e.status !== 'draft')
+          .map((e) => ({ ...moderatedEvent(e), validTickets: e.validTickets ?? 0 })),
+      };
+    }
+    if (cancel) {
+      // Như api: 400 (`Idempotency-Key` rồi lý do) → 404 EVENT_NOT_FOUND → 409 EVENT_STATUS_CONFLICT (đã hủy) → 409
+      // EVENT_NOT_LOCKED.
+      const idempotencyKey = request.headers()['idempotency-key'];
+      if (idempotencyKey === undefined || !UUID.test(idempotencyKey)) {
+        const code = idempotencyKey === undefined ? 'invalid_type' : 'invalid_format';
+        return apiError(400, 'VALIDATION_FAILED', { issues: [{ path: 'headers.idempotency-key', code }] });
+      }
+      const reason = String((request.postDataJSON() as { reason?: unknown } | null)?.reason ?? '').trim();
+      if (reason.length < 5 || reason.length > 500) {
+        return apiError(400, 'VALIDATION_FAILED', { issues: [{ path: 'reason', code: 'too_small' }] });
+      }
+      const e = visibleEvent(decodeURIComponent(cancel[1]!));
+      if (!e) return apiError(404, 'EVENT_NOT_FOUND');
+      if (e.status === 'cancelled') return apiError(409, 'EVENT_STATUS_CONFLICT', { status: 'cancelled' });
+      if (e.lock === null && org(e.organizationId).lock === null) return apiError(409, 'EVENT_NOT_LOCKED');
+      e.status = 'cancelled';
+      e.validTickets = 0;
+      appendLog({ target: 'event', action: 'cancelled', reason, eventId: e.id, organizationId: e.organizationId });
+      return { status: 200, body: moderatedEvent(e) };
+    }
+    if (refundsExport) {
+      const e = visibleEvent(decodeURIComponent(refundsExport[1]!));
+      if (!e) return apiError(404, 'EVENT_NOT_FOUND');
+      if (e.status !== 'cancelled') return apiError(409, 'EVENT_NOT_CANCELLED');
+      return {
+        status: 200,
+        csv: { body: '\uFEFFTên người mua,Mã Đơn\r\n', filename: refundsCsvFilename(e.slug) },
+      };
     }
     if (eventLock || orgLock) {
       const [, rawId, action] = (eventLock ?? orgLock)!;
@@ -239,7 +305,9 @@ export type AdminCall = Call & { headers: Record<string, string> };
  * tối đa 200 job kèm `total`); "Requeue" gỡ job khỏi danh sách (204), job không còn → 409 `DEAD_LETTER_JOB_GONE`.
  * Mục Báo cáo (Story 7.4-b) đọc `moderation`: danh sách nhóm theo bộ lọc, chi tiết (Sự kiện nháp/id sai → 404
  * `EVENT_NOT_FOUND`), khóa/mở khóa Sự kiện hay BTC (đã ở kết quả → 200 trạng thái hiện tại, không ghi nhật ký; lý do
- * ngoài 5–500 ký tự → 400) và "Đánh dấu đã xử lý", như api. Mỗi lời gọi ghi cả header của request.
+ * ngoài 5–500 ký tự → 400) và "Đánh dấu đã xử lý", như api. Story 7.5: xem trước lệnh hủy, Sự kiện đang bán, ẩn hoặc
+ * đã hủy của BTC (không nháp), hủy Sự kiện đang bị khóa (400 → 404 → 409 `EVENT_STATUS_CONFLICT` → 409 `EVENT_NOT_LOCKED`; ghi nhật ký
+ * `cancelled`) và CSV hoàn tiền (chưa hủy → 409 `EVENT_NOT_CANCELLED`). Mỗi lời gọi ghi cả header của request.
  * `gate` (nếu trả `Reply`) thay mọi phản hồi, để giả lập mạng không được phép (`adminIpNotAllowed`), mất cờ,
  * hết phiên…
  */
@@ -264,8 +332,10 @@ export async function mockAdminApi(
     'access-control-allow-origin': WEB_ORIGIN,
     'access-control-allow-credentials': 'true',
     'access-control-allow-methods': 'GET, POST, OPTIONS',
-    // `idempotency-key`: khóa, mở khóa và "Đánh dấu đã xử lý" (Story 7.4-b).
+    // `idempotency-key`: khóa, mở khóa và "Đánh dấu đã xử lý" (Story 7.4-b), hủy Sự kiện (Story 7.5).
     'access-control-allow-headers': 'accept, content-type, idempotency-key',
+    // Tên file của CSV hoàn tiền (Story 7.5).
+    'access-control-expose-headers': 'content-disposition',
   };
   const moderationReply = moderationApi(moderation);
   await page.route('**/v1/admin/**', async (route) => {
@@ -281,7 +351,7 @@ export async function mockAdminApi(
       headers: request.headers(),
     });
 
-    let reply = gate?.(request);
+    let reply: AdminReply | undefined = gate?.(request);
     if (!reply && handlers[key]) reply = await handlers[key](request);
     if (!reply) reply = moderationReply(key, request);
     if (!reply) {
@@ -305,6 +375,17 @@ export async function mockAdminApi(
           reply = { status: 204 };
         }
       } else reply = apiError(500, 'INTERNAL_ERROR');
+    }
+    if (reply.csv) {
+      return route.fulfill({
+        status: reply.status,
+        headers: {
+          ...cors,
+          'content-type': 'text/csv; charset=utf-8',
+          'content-disposition': `attachment; filename="${reply.csv.filename}"`,
+        },
+        body: reply.csv.body,
+      });
     }
     return route.fulfill({
       status: reply.status,

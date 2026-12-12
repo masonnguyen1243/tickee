@@ -75,8 +75,9 @@ const ADMIN_LISTS = [
 ];
 
 /**
- * Lệnh khóa/mở khóa của Story 7.4: controller ở `FlowsModule` (không phải `AdminModule`), nhưng nằm dưới `/v1/admin` nên
- * middleware giới hạn IP (khớp theo đường dẫn) vẫn áp. Id ngẫu nhiên: trong dải thì tới handler (404 của miền).
+ * Lệnh khóa/mở khóa của Story 7.4 và lệnh hủy Sự kiện đang bị khóa của Story 7.5: controller ở `FlowsModule` (không phải
+ * `AdminModule`), nhưng nằm dưới `/v1/admin` nên middleware giới hạn IP (khớp theo đường dẫn) vẫn áp. Id ngẫu nhiên: trong
+ * dải thì tới handler (404 của miền).
  */
 const LOCK_ROUTES = () => [
   `/v1/admin/events/${randomUUID()}/lock`,
@@ -84,6 +85,17 @@ const LOCK_ROUTES = () => [
   `/v1/admin/organizations/${randomUUID()}/lock`,
   `/v1/admin/organizations/${randomUUID()}/unlock`,
   `/v1/admin/event-reports/${randomUUID()}/close`,
+  `/v1/admin/events/${randomUUID()}/cancel`,
+];
+
+/**
+ * Đường đọc theo đối tượng của Story 7.5: xem trước lệnh hủy, Sự kiện của BTC (`FlowsModule`) và CSV hoàn tiền của admin
+ * (`ReportingModule`). Id ngẫu nhiên: trong dải thì tới handler (404 của miền).
+ */
+const ADMIN_READS = () => [
+  `/v1/admin/events/${randomUUID()}/cancel-preview`,
+  `/v1/admin/organizations/${randomUUID()}/events`,
+  `/v1/admin/events/${randomUUID()}/refunds/export`,
 ];
 
 const postAdmin = (h: Harness, path: string, ip: string, cookie: string) =>
@@ -123,6 +135,12 @@ describe('ADMIN_ALLOWED_CIDRS đặt, TRUST_PROXY_HOPS=1', () => {
       expect(res.status, `${path} ${JSON.stringify(res.body)}`).toBe(404);
       expect(errorOf(res).code).toMatch(/^(EVENT_NOT_FOUND|NOT_FOUND)$/);
     }
+    // Story 7.5: đường đọc mới (FlowsModule, ReportingModule) tới được handler.
+    for (const path of ADMIN_READS()) {
+      const res = await get(proxied, path, IN_RANGE, admin.cookie);
+      expect(res.status, `${path} ${JSON.stringify(res.body)}`).toBe(404);
+      expect(errorOf(res).code).toMatch(/^(EVENT_NOT_FOUND|NOT_FOUND)$/);
+    }
   });
 
   it('IP ngoài dải, Quản trị Tingee → 403 ADMIN_IP_NOT_ALLOWED ở mọi route; log warn admin_ip_blocked, không có IP', async () => {
@@ -138,6 +156,8 @@ describe('ADMIN_ALLOWED_CIDRS đặt, TRUST_PROXY_HOPS=1', () => {
     );
     // Story 7.4: route khóa/mở khóa ở FlowsModule cũng bị chặn (middleware khớp theo đường dẫn, không theo mô-đun).
     for (const path of LOCK_ROUTES()) expectBlocked(await postAdmin(proxied, path, OUT_OF_RANGE, admin.cookie));
+    // Story 7.5: đường đọc mới (kể cả CSV ở ReportingModule) cũng bị chặn.
+    for (const path of ADMIN_READS()) expectBlocked(await get(proxied, path, OUT_OF_RANGE, admin.cookie));
     const lines = blockedLines(requestId);
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatchObject({ level: 40, context: 'AdminIpMiddleware', method: 'POST', path: resumePath });

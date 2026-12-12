@@ -1,17 +1,27 @@
 'use client';
 
+import { useQuery } from '@tanstack/react-query';
 import { ModerationTarget, type ModeratedEvent, type ModeratedOrganization } from '@tickee/contracts';
 import { useId, useState, type ComponentProps } from 'react';
 
 import { ConfirmDialog } from '@/components/tickee/confirm-dialog';
 import { FieldError } from '@/components/tickee/field-error';
+import { StatusBanner } from '@/components/tickee/status-banner';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import {
+  adminEventCancelPreviewQueryKey,
   ALREADY_LOCKED,
+  CANCEL_EVENT_FAILURE_TITLE,
+  CANCEL_EVENT_LABEL,
+  CANCEL_EVENT_TITLE,
+  CANCEL_PREVIEW_FAILURE_TITLE,
+  CANCEL_PREVIEW_LOADING,
+  cancelLockedEventConsequences,
   CLOSE_REPORTS_FAILURE_TITLE,
   closeReportsConsequence,
+  fetchAdminEventCancelPreview,
   lockConsequence,
   lockReasonError,
   lockReasonHint,
@@ -19,10 +29,12 @@ import {
   UNLOCK_CONSEQUENCE,
   unlockTitle,
 } from '@/lib/admin/moderation';
+import { messageOf } from '@/lib/api/message-of';
 
 /*
- * Ba `Dialog` của trang chi tiết nhóm báo cáo (Story 7.4-b): khóa (chọn Sự kiện hay BTC, lý do bắt buộc, "Khóa" là
- * `button-destructive`), mở khóa (lý do bắt buộc) và "Đánh dấu đã xử lý" (nêu số báo cáo sẽ đóng). Lý do kiểm ở máy khách
+ * Các `Dialog` của trang chi tiết nhóm báo cáo (Story 7.4-b): khóa (chọn Sự kiện hay BTC, lý do bắt buộc, "Khóa" là
+ * `button-destructive`), mở khóa (lý do bắt buộc), "Đánh dấu đã xử lý" (nêu số báo cáo sẽ đóng) và hủy Sự kiện đang bị
+ * khóa (Story 7.5: số liệu xem trước, lý do bắt buộc). Lý do kiểm ở máy khách
  * theo `LOCK_REASON_MIN`/`LOCK_REASON_MAX` sau `trim`: bộ đếm, lỗi tại ô sau khi đã gõ hoặc rời ô, nút xác nhận tắt khi
  * sai (nối dòng gợi ý bằng `aria-describedby`). Lỗi mạng/5xx hiện trong `Dialog` (nội dung giữ nguyên) kèm "Thử lại" gửi
  * lại như nút xác nhận. Gọi api, khóa idempotency và toast ở `EventReportDetail`; nơi gọi đổi `key` mỗi lần mở để ô lý
@@ -231,5 +243,86 @@ export function CloseReportsDialog({
       failureAction={retryAction}
       onCloseAutoFocus={props.onCloseAutoFocus}
     />
+  );
+}
+
+/**
+ * `Dialog` hủy Sự kiện đang bị khóa (Story 7.5): tải số liệu xem trước mỗi lần mở (đang tải; lỗi kèm "Thử lại" tải lại),
+ * nêu hậu quả bằng số liệu đó, lý do bắt buộc. "Hủy Sự kiện" (`button-destructive`) chỉ bật khi đã có số liệu và lý do hợp
+ * lệ. Gọi api, khóa idempotency và toast ở `EventReportDetail`.
+ */
+export function CancelLockedEventDialog({
+  eventId,
+  onConfirm,
+  ...props
+}: DialogBaseProps & { eventId: string; onConfirm: (reason: string) => void }) {
+  const ids = useId();
+  const hintId = `${ids}-hint`;
+  const previewId = `${ids}-preview`;
+  const [reason, setReason] = useState('');
+  const preview = useQuery({
+    queryKey: adminEventCancelPreviewQueryKey(eventId),
+    queryFn: ({ signal }) => fetchAdminEventCancelPreview(eventId, signal),
+    enabled: props.open,
+    // Số liệu lúc mở `Dialog`: không dùng bản cũ trong cache (`Dialog` mount mới mỗi lần mở).
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+  const reasonInvalid = lockReasonError(reason) !== null;
+  const ready = preview.data !== undefined;
+  const disabledReasonId = !ready ? previewId : reasonInvalid ? hintId : undefined;
+
+  let description;
+  if (preview.data) {
+    description = (
+      <ul className="flex list-none flex-col gap-1 wrap-break-word" data-slot="cancel-locked-event-consequences">
+        {cancelLockedEventConsequences(preview.data).map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+    );
+  } else if (preview.isError) {
+    description = (
+      <StatusBanner
+        tone="danger"
+        title={CANCEL_PREVIEW_FAILURE_TITLE}
+        description={messageOf(preview.error)}
+        action={
+          <Button type="button" variant="link" size="sm" onClick={() => void preview.refetch()}>
+            Thử lại
+          </Button>
+        }
+      />
+    );
+  } else {
+    description = <p className="text-muted-foreground">{CANCEL_PREVIEW_LOADING}</p>;
+  }
+
+  return (
+    <ConfirmDialog
+      open={props.open}
+      onOpenChange={(next) => !next && props.onClose()}
+      title={CANCEL_EVENT_TITLE}
+      descriptionAsChild
+      description={
+        <div id={previewId} aria-live="polite" aria-busy={preview.isFetching || undefined} data-slot="cancel-locked-event-preview">
+          {description}
+        </div>
+      }
+      asForm
+      confirmLabel={CANCEL_EVENT_LABEL}
+      cancelLabel="Quay lại"
+      confirmDisabled={!ready || reasonInvalid}
+      confirmDescribedBy={disabledReasonId}
+      onConfirm={() => onConfirm(reason)}
+      pending={props.pending}
+      failureTitle={CANCEL_EVENT_FAILURE_TITLE}
+      failure={props.failure}
+      failureAction={retryAction}
+      onCloseAutoFocus={props.onCloseAutoFocus}
+    >
+      <ReasonField reason={reason} onChange={setReason} disabled={props.pending} hintId={hintId} />
+    </ConfirmDialog>
   );
 }

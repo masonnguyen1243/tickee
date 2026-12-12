@@ -21,6 +21,7 @@ export {
   resetMemberAccountPasswordById,
   unlockMemberAccountSignInById,
 } from './member-accounts.flow.js';
+export { cancelLockedEvent, platformAdminEventCancelPreview, platformAdminOrganizationEvents } from './locked-event-cancel.flow.js';
 export { listMemberships } from './memberships.flow.js';
 export { lockEvent, lockOrganization, unlockEvent, unlockOrganization } from './moderation.flow.js';
 export {
