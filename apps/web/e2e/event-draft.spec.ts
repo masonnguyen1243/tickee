@@ -229,7 +229,8 @@ test('tạo nháp: giờ gửi theo +07:00 dù máy ở múi giờ khác; URL sa
   const card = page.locator('[data-slot="event-card"]');
   await expect(card).toHaveCount(1);
   await expect(card).toContainText('Giải chạy Hà Nội 2026');
-  await expect(card).toContainText('Thứ hai, 16/11/2026 · 07:00');
+  // Dòng ngày gọn của thẻ (cùng ngày): giờ vẫn theo +07:00 dù máy ở múi giờ khác.
+  await expect(card).toContainText('T2 16/11/2026 07:00 – 17:00');
   await expect(card.locator('[data-slot="status-badge"]')).toHaveText('Nháp');
   await expect(card.locator('[data-slot="status-badge"]')).toHaveAttribute('data-tone', 'neutral');
 });
