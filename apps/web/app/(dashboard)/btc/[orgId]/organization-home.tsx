@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import {
   eventPath,
-  formatEventDateTime,
+  formatEventTimeRange,
   formatVnd,
   OrganizationSection,
   organizationSectionPath,
@@ -122,7 +122,7 @@ function EventSales({ sales }: { sales: EventSalesSummary }) {
 
 /**
  * `event-card` (DESIGN.md; lưới, 14/12/2026): ảnh bìa 16:9 có `status-badge` ở góc trái; chạm thẻ mở tab Tổng quan của
- * Sự kiện. Thân thẻ: đếm ngược (Sự kiện chưa kết thúc), tên, ngày giờ, địa điểm, rồi đã bán/sức chứa và doanh thu khi
+ * Sự kiện. Thân thẻ: đếm ngược (Sự kiện chưa kết thúc), tên, khoảng giờ bắt đầu – kết thúc, địa điểm, rồi đã bán/sức chứa và doanh thu khi
  * có. Lối tắt nằm ngoài link (không lồng phần tử tương tác). Nhãn trạng thái bán lấy từ `sale` của api (Story 4.2-c).
  */
 function EventCard({
@@ -159,7 +159,9 @@ function EventCard({
             </span>
           ) : null}
           <span className="line-clamp-2 text-title">{event.name}</span>
-          <span className="text-meta text-muted-foreground tabular-nums">{formatEventDateTime(event.startsAt)}</span>
+          <span data-slot="event-card-time" className="text-meta text-muted-foreground tabular-nums">
+            {formatEventTimeRange(event.startsAt, event.endsAt)}
+          </span>
           {event.venue ? (
             <span data-slot="event-card-venue" className="flex min-w-0 items-center gap-1 text-meta text-muted-foreground">
               <MapPin aria-hidden="true" className="size-3.5 shrink-0" />

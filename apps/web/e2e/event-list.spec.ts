@@ -91,6 +91,8 @@ test('thẻ: đếm ngược, địa điểm, nhãn trạng thái trên ảnh; N
   const soon = card(page, 'Giải cờ vua tháng 12');
   await expect(soon.locator('[data-slot="event-card-countdown"]')).toHaveText(/^Còn [34] ngày$/);
   await expect(soon.locator('[data-slot="event-card-venue"]')).toHaveText('Nhà văn hóa Quận 3');
+  // Dòng ngày là khoảng bắt đầu – kết thúc (giờ Việt Nam), không chỉ mốc bắt đầu.
+  await expect(soon.locator('[data-slot="event-card-time"]')).toHaveText(/^.+\d{2}\/\d{2}\/\d{4} · \d{2}:\d{2} – .+$/);
   await expect(soon.locator('[data-slot="status-badge"]')).toHaveText('Đang mở bán');
   await expect(card(page, 'Giao lưu cờ chớp cuối năm').locator('[data-slot="status-badge"]')).toHaveText('Tạm ngừng bán');
   await expect(card(page, 'Giao lưu cờ chớp cuối năm').locator('[data-slot="event-card-venue"]')).toHaveCount(0);
