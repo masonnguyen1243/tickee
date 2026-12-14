@@ -25,15 +25,20 @@ const isoIn = (days: number) => new Date(Date.now() + days * DAY).toISOString();
 const summary = (
   id: string,
   name: string,
-  { status = 'published', startsIn = 5, venue = null }: { status?: string; startsIn?: number; venue?: string | null } = {},
+  {
+    status = 'published',
+    startsIn = 5,
+    days = 0,
+    venue = null,
+  }: { status?: string; startsIn?: number; days?: number; venue?: string | null } = {},
 ) => ({
   id,
   slug: `su-kien-${id.slice(9, 13)}`,
   name,
   status,
   startsAt: isoIn(startsIn),
-  endsAt: isoIn(startsIn),
-  effectiveEndAt: isoIn(startsIn + 1),
+  endsAt: isoIn(startsIn + days),
+  effectiveEndAt: isoIn(startsIn + days + 1),
   imageUrl: null,
   venue,
   payoutAccountId: null,
@@ -44,7 +49,7 @@ const EVENTS = [
   summary(LATER_ID, 'Giao lưu cờ chớp cuối năm', { startsIn: 12.5 }),
   summary(DRAFT_ID, 'Workshop khai cuộc', { status: 'draft', startsIn: 30 }),
   summary(ENDED_ID, 'Giải cờ tháng trước', { startsIn: -30 }),
-  summary(SOON_ID, 'Giải cờ vua tháng 12', { startsIn: 3.5, venue: 'Nhà văn hóa Quận 3' }),
+  summary(SOON_ID, 'Giải cờ vua tháng 12', { startsIn: 3.5, days: 17, venue: 'Nhà văn hóa Quận 3' }),
 ];
 
 async function openList(page: Page, { sales = [] as unknown[] } = {}) {
@@ -91,8 +96,15 @@ test('thẻ: đếm ngược, địa điểm, nhãn trạng thái trên ảnh; N
   const soon = card(page, 'Giải cờ vua tháng 12');
   await expect(soon.locator('[data-slot="event-card-countdown"]')).toHaveText(/^Còn [34] ngày$/);
   await expect(soon.locator('[data-slot="event-card-venue"]')).toHaveText('Nhà văn hóa Quận 3');
-  // Dòng ngày là khoảng bắt đầu – kết thúc (giờ Việt Nam), không chỉ mốc bắt đầu.
-  await expect(soon.locator('[data-slot="event-card-time"]')).toHaveText(/^.+\d{2}\/\d{2}\/\d{4} · \d{2}:\d{2} – .+$/);
+  // Dòng ngày: khác ngày → hai cụm ngắn nối bằng "→", tên truy cập ghi đủ bắt đầu/kết thúc; cùng ngày → một cụm.
+  const time = soon.locator('[data-slot="event-card-time"]');
+  await expect(time.locator('[aria-hidden="true"]').last()).toHaveText(
+    /^(T[2-7]|CN) \d{2}\/\d{2}(\/\d{4})? \d{2}:\d{2}→ (T[2-7]|CN) \d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/,
+  );
+  await expect(time.locator('.sr-only')).toHaveText(/^Bắt đầu .+, kết thúc .+$/);
+  await expect(card(page, 'Giao lưu cờ chớp cuối năm').locator('[data-slot="event-card-time"]')).toHaveText(
+    /^(T[2-7]|CN) \d{2}\/\d{2}\/\d{4} \d{2}:\d{2} – \d{2}:\d{2}$/,
+  );
   await expect(soon.locator('[data-slot="status-badge"]')).toHaveText('Đang mở bán');
   await expect(card(page, 'Giao lưu cờ chớp cuối năm').locator('[data-slot="status-badge"]')).toHaveText('Tạm ngừng bán');
   await expect(card(page, 'Giao lưu cờ chớp cuối năm').locator('[data-slot="event-card-venue"]')).toHaveCount(0);

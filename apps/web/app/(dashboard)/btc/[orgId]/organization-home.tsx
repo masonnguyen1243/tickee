@@ -3,7 +3,6 @@
 import { useQuery } from '@tanstack/react-query';
 import {
   eventPath,
-  formatEventTimeRange,
   formatVnd,
   OrganizationSection,
   organizationSectionPath,
@@ -13,7 +12,7 @@ import {
   type EventSaleStatus,
   type EventSummary,
 } from '@tickee/contracts';
-import { CalendarDays, ChevronDown, Copy, ExternalLink, MapPin, Plus } from 'lucide-react';
+import { CalendarClock, CalendarDays, ChevronDown, Copy, ExternalLink, MapPin, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useId, useState, type ReactNode } from 'react';
 
@@ -28,6 +27,7 @@ import { handledElsewhere } from '@/lib/api/handled-elsewhere';
 import { messageOf } from '@/lib/api/message-of';
 import { copyWithToast } from '@/lib/clipboard';
 import { eventsQueryKey, fetchEvents } from '@/lib/event/api';
+import { eventCardDate } from '@/lib/event/card-date';
 import { eventCountdown } from '@/lib/event/countdown';
 import { groupEvents, type EventGroup } from './su-kien/event-groups';
 import { ORGANIZATION_LOCKED_REASON } from '@/lib/event/lock';
@@ -99,6 +99,30 @@ function EventShortcuts({ event }: { event: EventSummary }) {
   );
 }
 
+/**
+ * Dòng ngày giờ của thẻ (14/12/2026): icon lịch như dòng địa điểm, thứ viết tắt. Khác ngày: hai cụm nối bằng "→", mỗi
+ * cụm không ngắt giữa chừng, thiếu chỗ thì chỉ xuống dòng ở mũi tên. Tên truy cập ghi đủ "Bắt đầu … , kết thúc …".
+ */
+function EventCardTime({ startsAt, endsAt }: { startsAt: string; endsAt: string }) {
+  const { start, end } = eventCardDate(startsAt, endsAt);
+  return (
+    <span data-slot="event-card-time" className="flex min-w-0 items-start gap-1 text-meta text-muted-foreground tabular-nums">
+      <CalendarClock aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+      {end ? (
+        <>
+          <span className="sr-only">{`Bắt đầu ${start}, kết thúc ${end}`}</span>
+          <span aria-hidden="true" className="flex min-w-0 flex-wrap gap-x-1">
+            <span className="whitespace-nowrap">{start}</span>
+            <span className="whitespace-nowrap">→ {end}</span>
+          </span>
+        </>
+      ) : (
+        <span>{start}</span>
+      )}
+    </span>
+  );
+}
+
 /** Đã bán/sức chứa (thanh tiến độ) và doanh thu; chỉ khi api trả số liệu bán của Sự kiện (người gọi được xem Đơn). */
 function EventSales({ sales }: { sales: EventSalesSummary }) {
   return (
@@ -159,9 +183,7 @@ function EventCard({
             </span>
           ) : null}
           <span className="line-clamp-2 text-title">{event.name}</span>
-          <span data-slot="event-card-time" className="text-meta text-muted-foreground tabular-nums">
-            {formatEventTimeRange(event.startsAt, event.endsAt)}
-          </span>
+          <EventCardTime startsAt={event.startsAt} endsAt={event.endsAt} />
           {event.venue ? (
             <span data-slot="event-card-venue" className="flex min-w-0 items-center gap-1 text-meta text-muted-foreground">
               <MapPin aria-hidden="true" className="size-3.5 shrink-0" />
