@@ -110,8 +110,15 @@ const change = (page: Page, slot: string) => metric(page, slot).locator('[data-s
 const chart = (page: Page) => page.locator('[data-slot="revenue-chart"]');
 const bars = (page: Page) => chart(page).locator('[data-slot="revenue-chart-bar"]');
 const bar = (page: Page, date: string) => chart(page).locator(`[data-slot="revenue-chart-bar"][data-date="${date}"]`);
-const readout = (page: Page) => chart(page).locator('[data-slot="revenue-chart-readout"]');
-const READOUT_HINT = 'Rê chuột hoặc chạm vào cột để xem từng ngày.';
+const tooltip = (page: Page) => chart(page).locator('[data-slot="revenue-chart-tooltip"]');
+const hint = (page: Page) => chart(page).locator('[data-slot="revenue-chart-hint"]');
+/** Tooltip đang mở hiện đúng ngày, tiền, số Đơn · số Vé. */
+async function expectTooltip(page: Page, date: string, amount: string, counts: string) {
+  await expect(tooltip(page)).toHaveAttribute('data-state', 'open');
+  await expect(tooltip(page)).toContainText(date);
+  await expect(tooltip(page)).toContainText(amount);
+  await expect(tooltip(page)).toContainText(counts);
+}
 const horizontalOverflow = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
@@ -218,7 +225,7 @@ test('chọn khoảng: "7 ngày" ghi ?ngay=7 và tải lại với days=7 (khôn
   expect(days.at(-1)).toBe('30');
 });
 
-test('biểu đồ: số cột bằng số ngày; rê vào cột hiện dòng của ngày đó, rời biểu đồ thì về câu hướng dẫn; bấm cột cũng hiện', async ({
+test('biểu đồ: số cột bằng số ngày; rê vào cột hiện tooltip cạnh con trỏ (cột đậm lên), đi theo chuột; rời biểu đồ thì tooltip ẩn; bấm cột cũng hiện', async ({
   page,
 }) => {
   await page.setViewportSize(DESKTOP);
@@ -227,19 +234,36 @@ test('biểu đồ: số cột bằng số ngày; rê vào cột hiện dòng c�
   await expect(bars(page)).toHaveCount(30);
   await expect(bars(page).first()).toHaveAttribute('data-date', '2026-11-01');
   await expect(bars(page).last()).toHaveAttribute('data-date', '2026-11-30');
-  await expect(readout(page)).toHaveText(READOUT_HINT);
+  await expect(hint(page)).toHaveText('Rê chuột hoặc chạm vào cột để xem từng ngày.');
+  await expect(tooltip(page)).toHaveCount(0);
 
   await bar(page, '2026-11-12').hover();
-  await expect(readout(page)).toHaveText('12/11 · 1.200.000đ · 3 Đơn · 5 Vé');
-  // Ngày không có Đơn vẫn có cột để rê vào.
+  await expectTooltip(page, '12/11', '1.200.000đ', '3 Đơn · 5 Vé');
+  await expect(bar(page, '2026-11-12')).toHaveAttribute('data-active', 'true');
+  // Tooltip nằm cạnh con trỏ (bên phải cột khi còn chỗ).
+  const barBox = (await bar(page, '2026-11-12').boundingBox())!;
+  const tipBox = (await tooltip(page).boundingBox())!;
+  expect(tipBox.x).toBeGreaterThan(barBox.x);
+  expect(tipBox.x - (barBox.x + barBox.width)).toBeLessThan(40);
+
+  // Ngày không có Đơn vẫn có chỗ để rê vào; cột trước thôi đậm.
   await bar(page, '2026-11-13').hover();
-  await expect(readout(page)).toHaveText('13/11 · 0đ · 0 Đơn · 0 Vé');
+  await expectTooltip(page, '13/11', '0đ', '0 Đơn · 0 Vé');
+  await expect(bar(page, '2026-11-12')).not.toHaveAttribute('data-active', 'true');
+
+  // Gần mép phải: tooltip lật sang trái con trỏ, không tràn khỏi biểu đồ.
+  await bar(page, '2026-11-30').hover();
+  await expectTooltip(page, '30/11', '2.500.000đ', '4 Đơn · 9 Vé');
+  const lastBox = (await bar(page, '2026-11-30').boundingBox())!;
+  const flipped = (await tooltip(page).boundingBox())!;
+  expect(flipped.x + flipped.width).toBeLessThanOrEqual(lastBox.x + lastBox.width);
 
   await page.getByRole('heading', { level: 1, name: 'Tổng quan', exact: true }).hover();
-  await expect(readout(page)).toHaveText(READOUT_HINT);
+  await expect(tooltip(page)).toHaveAttribute('data-state', 'closed');
+  await expect(bars(page).locator('xpath=self::*[@data-active]')).toHaveCount(0);
 
-  await bar(page, '2026-11-30').click();
-  await expect(readout(page)).toHaveText('30/11 · 2.500.000đ · 4 Đơn · 9 Vé');
+  await bar(page, '2026-11-12').click();
+  await expectTooltip(page, '12/11', '1.200.000đ', '3 Đơn · 5 Vé');
 
   // Trình đọc màn hình đọc bảng dữ liệu: mỗi ngày một hàng.
   const table = chart(page).getByRole('table', { name: 'Doanh thu theo ngày' });
@@ -247,12 +271,13 @@ test('biểu đồ: số cột bằng số ngày; rê vào cột hiện dòng c�
   await expect(table.locator('tbody tr').nth(11)).toHaveText('12/111.200.000đ35');
 });
 
-test('điện thoại: chạm vào cột hiện dòng của ngày đó', async ({ page }) => {
+test('điện thoại: chạm vào cột hiện tooltip của ngày đó và giữ sau khi nhấc tay', async ({ page }) => {
   await openDashboard(page, { path: `${dashboardPath}?ngay=7` });
   await expect(bars(page)).toHaveCount(7);
-  await expect(readout(page)).toHaveText(READOUT_HINT);
+  await expect(tooltip(page)).toHaveCount(0);
   await bar(page, '2026-11-30').tap();
-  await expect(readout(page)).toHaveText('30/11 · 2.500.000đ · 4 Đơn · 9 Vé');
+  await expectTooltip(page, '30/11', '2.500.000đ', '4 Đơn · 9 Vé');
+  expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
 });
 
 test('"Sự kiện bán chạy" theo thứ tự api kèm link sang Sự kiện; "Đơn gần đây" kèm "Xem tất cả Đơn"', async ({ page }) => {

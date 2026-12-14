@@ -1,6 +1,8 @@
 import {
   EventOverview,
   eventOverviewApiPath,
+  EventSalesSummaryList,
+  eventSalesSummaryApiPath,
   IDEMPOTENCY_KEY_HEADER,
   MatchCandidates,
   ReviewAction,
@@ -146,3 +148,13 @@ export function postReviewAction(
     },
   });
 }
+
+/**
+ * Khóa TanStack Query: số liệu bán (đã bán/sức chứa, doanh thu) của các Sự kiện trên thẻ danh sách Sự kiện của BTC
+ * (14/12/2026).
+ */
+export const eventSalesQueryKey = (orgId: string) => ['reporting', 'event-sales', orgId] as const;
+
+/** `GET /v1/orgs/:orgId/event-sales`: chỉ Sự kiện người gọi được xem Đơn. */
+export const fetchEventSales = (orgId: string, signal?: AbortSignal) =>
+  apiRequest(eventSalesSummaryApiPath(orgId), { schema: EventSalesSummaryList, init: { signal } });

@@ -24,7 +24,6 @@ const OWNER_SIDEBAR: [string, string][] = [
   ['Cần xử lý', `${base}/can-xu-ly`],
   ['Thành viên', `${base}/thanh-vien`],
   ['Tài khoản nhận tiền', `${base}/tai-khoan-nhan-tien`],
-  ['Cài đặt', `${base}/cai-dat`],
 ];
 
 async function openDashboard(
@@ -89,12 +88,12 @@ test.describe('desktop ≥ lg', () => {
     await page.setViewportSize(DESKTOP);
   });
 
-  test('Owner: sidebar đủ 7 mục theo thứ tự và đúng URL, mục đang chọn có aria-current, không có tab bar', async ({
+  test('Owner: sidebar đủ 6 mục theo thứ tự (Cài đặt BTC đang ẩn) và đúng URL, mục đang chọn có aria-current, không có tab bar', async ({
     page,
   }) => {
     await openDashboard(page);
     await expect(sidebar(page)).toBeVisible();
-    await expect(sidebarLinks(page)).toHaveCount(7);
+    await expect(sidebarLinks(page)).toHaveCount(6);
     expect(await names(sidebarLinks(page))).toEqual(OWNER_SIDEBAR);
     // Từ lg nhãn hiện cạnh icon.
     await expect(sidebar(page).getByText('Tài khoản nhận tiền', { exact: true })).toBeVisible();
@@ -107,7 +106,7 @@ test.describe('desktop ≥ lg', () => {
 
     await expect(switcher(sidebar(page))).toContainText(ORG_NAME);
     await expect(switcher(sidebar(page))).toContainText('Owner');
-    await expect(page.getByRole('heading', { name: ORG_NAME })).toBeVisible();
+    await expect(page.getByRole('main').getByText(ORG_NAME, { exact: true }).first()).toBeVisible();
     // Header chung ở đầu vùng nội dung.
     await expect(page.getByRole('link', { name: 'Tickee — Trang chủ' })).toBeVisible();
     await expect(page.getByRole('button', { name: `Tài khoản: ${EMAIL}` })).toBeVisible();
@@ -130,7 +129,7 @@ test.describe('desktop ≥ lg', () => {
     await page.waitForURL(`**/btc/${OTHER_ORG_ID}`);
     await expect(sidebar(page).locator('[data-slot="organization-switcher-name"]')).toHaveText(OTHER_NAME);
     await expect(switcher(sidebar(page))).toContainText('Owner');
-    await expect(page.getByRole('heading', { name: OTHER_NAME })).toBeVisible();
+    await expect(page.getByRole('main').getByText(OTHER_NAME, { exact: true }).first()).toBeVisible();
     await expect(sidebar(page).getByRole('link', { name: 'Sự kiện', exact: true })).toHaveAttribute('aria-current', 'page');
   });
 
@@ -226,7 +225,7 @@ test('tablet 900px: sidebar chỉ icon, mỗi mục có tên truy cập và tool
   expect((await sidebar(page).boundingBox())!.width).toBeLessThanOrEqual(64);
   await expect(tabBar(page)).toBeHidden();
 
-  await expect(sidebarLinks(page)).toHaveCount(7);
+  await expect(sidebarLinks(page)).toHaveCount(6);
   for (const [name] of OWNER_SIDEBAR) {
     const link = sidebar(page).getByRole('link', { name, exact: true });
     await expect(link).toBeVisible();
@@ -270,14 +269,12 @@ test.describe('điện thoại < md', () => {
       [null, `${base}/don-hang`],
       [null, `${base}/thanh-vien`],
       [null, `${base}/tai-khoan-nhan-tien`],
-      [null, `${base}/cai-dat`],
     ]);
     await expect(sheet.getByRole('link')).toHaveText([
       'Tổng quan',
       'Đơn hàng',
       'Thành viên',
       'Tài khoản nhận tiền',
-      'Cài đặt',
     ]);
     await expect(switcher(sheet)).toContainText(ORG_NAME);
 
@@ -317,13 +314,13 @@ test.describe('điện thoại < md', () => {
   test('mục trong Sheet dẫn tới trang của mục, Sheet đóng, mục có aria-current', async ({ page }) => {
     await openDashboard(page);
     await tabBar(page).getByRole('button', { name: 'Thêm' }).click();
-    await moreSheet(page).getByRole('link', { name: 'Cài đặt' }).click();
-    await page.waitForURL(`**${base}/cai-dat`);
+    await moreSheet(page).getByRole('link', { name: 'Thành viên' }).click();
+    await page.waitForURL(`**${base}/thanh-vien`);
     await expect(moreSheet(page)).toBeHidden();
-    await expect(page.getByRole('heading', { name: 'Cài đặt' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Thành viên', exact: true, level: 1 })).toBeVisible();
 
     await tabBar(page).getByRole('button', { name: 'Thêm' }).click();
-    await expect(moreSheet(page).getByRole('link', { name: 'Cài đặt' })).toHaveAttribute('aria-current', 'page');
+    await expect(moreSheet(page).getByRole('link', { name: 'Thành viên' })).toHaveAttribute('aria-current', 'page');
   });
 
   test('đổi BTC từ Sheet: về /btc/{B}, Sheet đóng, switcher hiện tên B', async ({ page }) => {
@@ -333,7 +330,7 @@ test.describe('điện thoại < md', () => {
     await page.getByRole('menuitem', { name: new RegExp(OTHER_NAME) }).click();
     await page.waitForURL(`**/btc/${OTHER_ORG_ID}`);
     await expect(moreSheet(page)).toBeHidden();
-    await expect(page.getByRole('heading', { name: OTHER_NAME })).toBeVisible();
+    await expect(page.getByRole('main').getByText(OTHER_NAME, { exact: true }).first()).toBeVisible();
 
     await tabBar(page).getByRole('button', { name: 'Thêm' }).click();
     await expect(moreSheet(page).locator('[data-slot="organization-switcher-name"]')).toHaveText(OTHER_NAME);
@@ -358,7 +355,8 @@ test.describe('điện thoại < md', () => {
   });
 
   test('375px nội dung dài: cuộn tới cuối, phần cuối trang không bị tab bar che', async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: 480 });
+    // Tên BTC giờ là eyebrow 1 dòng (14/12/2026): trang trống thấp hơn, nên màn thấp hơn để vẫn phải cuộn.
+    await page.setViewportSize({ width: 375, height: 360 });
     await openDashboard(page, {
       orgOverrides: { name: 'Câu lạc bộ cờ vua và cờ tướng thiếu niên phường Võ Thị Sáu quận Ba thành phố HCM 2026' },
     });
@@ -390,14 +388,15 @@ test('danh sách Sự kiện trống: "Tạo Sự kiện" → wizard bước 1, 
   await expect(tabBar(page).getByRole('link', { name: 'Sự kiện' })).toHaveAttribute('aria-current', 'page');
 });
 
-test('mục chưa có trang: trang tạm "Sắp có" trong khung, mục đang chọn có aria-current; Tổng quan, Đơn hàng và Cần xử lý là trang thật', async ({
+test('Cài đặt BTC (ẩn khỏi điều hướng, vẫn mở được bằng URL): trang tạm "Sắp có" trong khung, không mục nào có aria-current; Tổng quan, Đơn hàng và Cần xử lý là trang thật', async ({
   page,
 }) => {
   await page.setViewportSize(DESKTOP);
   await openDashboard(page, { path: `${base}/cai-dat` });
   await expect(page.getByRole('heading', { name: 'Cài đặt', exact: true })).toBeVisible();
   await expect(page.getByText('Sắp có', { exact: true })).toBeVisible();
-  await expect(sidebar(page).getByRole('link', { name: 'Cài đặt', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(sidebar(page).getByRole('link', { name: 'Cài đặt', exact: true })).toHaveCount(0);
+  await expect(sidebar(page).locator('[aria-current="page"]')).toHaveCount(0);
 
   // "Tổng quan" là trang thật (API giả mặc định: chưa có số liệu), không phải "Sắp có".
   await sidebar(page).getByRole('link', { name: 'Tổng quan', exact: true }).click();
@@ -575,7 +574,7 @@ test('lỗi tải BTC (5xx): banner "Chưa tải được BTC", không có đi�
   orgOk = true;
   await page.getByRole('button', { name: 'Thử lại' }).click();
   await expect(page.getByRole('navigation', { name: 'Điều hướng BTC' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: ORG_NAME })).toBeVisible();
+  await expect(page.getByRole('main').getByText(ORG_NAME, { exact: true }).first()).toBeVisible();
   await expect(page.getByText('Chưa tải được BTC')).toHaveCount(0);
 });
 
@@ -586,7 +585,7 @@ test('tải lại BTC ở nền bị 5xx khi đã có dữ liệu: giữ khung v
     [`GET /orgs/${ORG_ID}`]: () => (orgOk ? organization() : apiError(500, 'INTERNAL_ERROR')),
   });
   await page.goto(base);
-  await expect(page.getByRole('heading', { name: ORG_NAME })).toBeVisible();
+  await expect(page.getByRole('main').getByText(ORG_NAME, { exact: true }).first()).toBeVisible();
   const orgCalls = () => calls.filter((c) => c.path === `/orgs/${ORG_ID}`).length;
   expect(orgCalls()).toBe(1);
 
@@ -598,7 +597,7 @@ test('tải lại BTC ở nền bị 5xx khi đã có dữ liệu: giữ khung v
   await page.waitForTimeout(300);
 
   await expect(page.getByRole('navigation', { name: 'Điều hướng BTC' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: ORG_NAME })).toBeVisible();
+  await expect(page.getByRole('main').getByText(ORG_NAME, { exact: true }).first()).toBeVisible();
   await expect(page.getByText('Chưa tải được BTC')).toHaveCount(0);
 });
 
@@ -617,7 +616,7 @@ test('tải lại BTC ở nền bị 401 → đăng nhập; đăng nhập OTP xo
     [`GET /orgs/${ORG_ID}`]: () => (signedIn ? organization() : unauthenticated()),
   });
   await page.goto(base);
-  await expect(page.getByRole('heading', { name: ORG_NAME })).toBeVisible();
+  await expect(page.getByRole('main').getByText(ORG_NAME, { exact: true }).first()).toBeVisible();
 
   // Session hết hạn; quá `staleTime` rồi quay lại tab → tải lại nền nhận 401.
   signedIn = false;
@@ -628,7 +627,7 @@ test('tải lại BTC ở nền bị 401 → đăng nhập; đăng nhập OTP xo
   await signInThroughForm(page);
   await page.waitForURL(`**${base}`);
   await expect(page.getByRole('navigation', { name: 'Điều hướng BTC' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: ORG_NAME })).toBeVisible();
+  await expect(page.getByRole('main').getByText(ORG_NAME, { exact: true }).first()).toBeVisible();
   expect(new URL(page.url()).pathname).toBe(base);
 });
 

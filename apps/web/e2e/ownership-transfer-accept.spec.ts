@@ -106,7 +106,7 @@ test('chưa đăng nhập: tên BTC, việc Owner quản lý, nhắc số điệ
 
   await acceptButton(page).click();
   await page.waitForURL(`**/btc/${ORG_ID}`);
-  await expect(page.getByRole('heading', { name: ORG_NAME })).toBeVisible();
+  await expect(page.getByRole('main').getByText(ORG_NAME, { exact: true }).first()).toBeVisible();
 
   expect(callsTo(calls, ACCEPT_PATH).map((c) => c.body)).toEqual([{ token: TOKEN }]);
   expect(callsTo(calls, PREVIEW_PATH).every((c) => (c.body as { token: string }).token === TOKEN)).toBe(true);

@@ -198,6 +198,10 @@ export const EventSummary = z.object({
   effectiveEndAt: EventDateTime,
   /** Ảnh Sự kiện (Story 4.8): URL công khai, `null` khi không có ảnh. */
   imageUrl: EventImageUrl,
+  /**
+   * Địa điểm (thẻ danh sách Sự kiện, 14/12/2026); `null` khi chưa nhập. Thiếu trường (api cũ hơn web) đọc thành `null`.
+   */
+  venue: z.string().nullable().default(null),
   /** Tài khoản nhận tiền đã chọn cho Sự kiện (giá trị lưu, kể cả khi đã hủy liên kết); `null` = dùng mặc định của BTC. */
   payoutAccountId: z.uuid().nullable(),
 });

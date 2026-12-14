@@ -57,6 +57,7 @@ export {
 export {
   eventIdOfOrder,
   eventRevenueOf,
+  eventRevenuesOf,
   pendingPaymentCountOf,
   recentOrdersOf,
   reviewOrdersOf,

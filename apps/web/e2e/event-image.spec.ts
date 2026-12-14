@@ -242,7 +242,8 @@ test('wizard (Sự kiện chưa có id): chọn PNG 200 KB → presign theo BTC,
   await expect(thumbnail).toHaveClass(/object-cover/);
   await expectLoaded(thumbnail);
   const box = (await thumbnail.boundingBox())!;
-  expect([Math.round(box.width), Math.round(box.height)]).toEqual([56, 56]);
+  // Ảnh bìa 16:9 của thẻ lưới (14/12/2026).
+  expect(Math.abs(box.width / box.height - 16 / 9)).toBeLessThan(0.02);
   await expect(page.locator('[data-slot="event-card-placeholder"]')).toHaveCount(0);
 });
 

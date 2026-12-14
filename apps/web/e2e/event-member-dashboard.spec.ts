@@ -937,7 +937,7 @@ test('BTC switcher của người vừa là Owner BTC X vừa là thành viên S
   await page.goto('/btc');
   await page.waitForURL(`**/btc/${ORG_ID}`);
   const sidebar = page.locator('[data-slot="dashboard-sidebar"]');
-  await expect(sidebar.getByRole('navigation').getByRole('link')).toHaveCount(7);
+  await expect(sidebar.getByRole('navigation').getByRole('link')).toHaveCount(6);
 
   await sidebar.getByRole('button', { name: `${ORG_NAME}, Owner. Đổi BTC` }).click();
   const menu = page.getByRole('menu');

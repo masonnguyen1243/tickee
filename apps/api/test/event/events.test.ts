@@ -377,7 +377,7 @@ describe('sửa Sự kiện đã mở bán, ẩn, đã kết thúc hoặc đã h
 
 describe('danh sách và cách ly', () => {
   it('danh sách của BTC, mới tạo trước; BTC chưa có Sự kiện → []', async () => {
-    const latest = await created(draft({ name: 'Sự kiện mới nhất' }));
+    const latest = await created(draft({ name: 'Sự kiện mới nhất', venue: 'Nhà hát Lớn' }));
     const list = EventList.parse((await h.http.get(`/v1/orgs/${orgId}/events`).set('cookie', owner.cookie).expect(200)).body);
     expect(list[0]).toEqual({
       id: latest.id,
@@ -388,6 +388,7 @@ describe('danh sách và cách ly', () => {
       endsAt: END,
       effectiveEndAt: '2026-11-16T23:59:59+07:00',
       imageUrl: null,
+      venue: 'Nhà hát Lớn',
       payoutAccountId: null,
     });
     const empty = await h.http.get(`/v1/orgs/${orgB}/events`).set('cookie', ownerB.cookie).expect(200);

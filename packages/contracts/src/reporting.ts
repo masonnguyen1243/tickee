@@ -522,3 +522,33 @@ export const reviewItemMatchCandidatesApiPath = (organizationId: string, itemId:
   const base = `${reviewItemApiPath(organizationId, itemId)}/match-candidates`;
   return eventId === undefined ? base : `${base}?eventId=${encodeURIComponent(eventId)}`;
 };
+
+// ---------------------------------------------------------------------------------------------------------------
+// Số liệu bán trên thẻ danh sách Sự kiện của BTC (14/12/2026)
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * Số liệu bán của một Sự kiện cho `event-card` ở trang chủ BTC: `sold` = tổng Vé đã bán mọi Hạng vé còn tồn tại,
+ * `capacity` = tổng sức chứa các Hạng vé đó, `revenue` = tổng `paid_amount` của Đơn Đã thanh toán (cùng số với
+ * `EventOverview.revenue.amount`).
+ */
+export const EventSalesSummary = z.object({
+  eventId: z.uuid(),
+  sold: z.number().int().nonnegative(),
+  capacity: z.number().int().nonnegative(),
+  revenue: z.number().int().nonnegative(),
+});
+export type EventSalesSummary = z.infer<typeof EventSalesSummary>;
+
+/**
+ * `GET /v1/orgs/:orgId/event-sales`: số liệu bán của mọi Sự kiện của BTC mà người gọi được xem Đơn (Owner: mọi Sự kiện;
+ * Thành viên Sự kiện: chỉ Sự kiện họ có `orders.view`), kể cả nháp (số 0), mới tạo trước. Guard như danh sách Sự kiện
+ * (một quyền dashboard), nên Thành viên không có `orders.view` ở Sự kiện nào nhận `{ events: [] }`, không phải `403`.
+ * Sự kiện không có trong danh sách thì thẻ không hiện số liệu bán.
+ */
+export const EventSalesSummaryList = z.object({ events: z.array(EventSalesSummary) });
+export type EventSalesSummaryList = z.infer<typeof EventSalesSummaryList>;
+
+/** Đường API (sau `/v1`) của `EventSalesSummaryList` một BTC. */
+export const eventSalesSummaryApiPath = (organizationId: string): string =>
+  `/orgs/${encodeURIComponent(organizationId)}/event-sales`;

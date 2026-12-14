@@ -235,6 +235,8 @@ describe('cách ly BTC', () => {
     expect(guarded).toContain('GET /v1/orgs/:orgId/live');
     // Story 4.2-c: trạng thái bán trên dashboard của `ordering` (ngoài tiền tố `…/events/`, như danh sách Sự kiện).
     expect(guarded).toContain('GET /v1/orgs/:orgId/event-sale-status');
+    // Số liệu bán trên thẻ danh sách Sự kiện của `reporting` (14/12/2026; guard dashboard, service lọc `orders.view`).
+    expect(guarded).toContain('GET /v1/orgs/:orgId/event-sales');
     // Story 4.8-a: presign ảnh Sự kiện của `event` (Owner và Admin; theo BTC nên ngoài tiền tố `…/events`).
     expect(guarded).toContain('POST /v1/orgs/:orgId/event-images');
     // Story 4.3: hàng Cần xử lý của `reporting` (Owner và Admin, `review_queue.handle`).
@@ -320,6 +322,7 @@ describe('cách ly BTC', () => {
     expect(permissionOf('/v1/orgs/:orgId/live')).toEqual(DASHBOARD_EVENT_PERMISSIONS);
     expect(permissionOf('/v1/orgs/:orgId/notices')).toEqual(DASHBOARD_EVENT_PERMISSIONS);
     expect(permissionOf('/v1/orgs/:orgId/event-sale-status')).toEqual(DASHBOARD_EVENT_PERMISSIONS);
+    expect(permissionOf('/v1/orgs/:orgId/event-sales')).toEqual(DASHBOARD_EVENT_PERMISSIONS);
     expect(permissionOf('/v1/orgs/:orgId/event-images', 'POST')).toBe(Permission.EVENT_EDIT);
     expect(permissionOf('/v1/orgs/:orgId/token')).toBe(Permission.TOKEN_VIEW);
     expect(permissionOf('/v1/orgs/:orgId/token/alert-threshold', 'PUT')).toBe(Permission.TOKEN_ALERT_MANAGE);
@@ -661,12 +664,13 @@ describe('cách ly theo Sự kiện (Story 10.1)', () => {
 
   /**
    * Route gộp (chỉ `:orgId`, quyền cấp Sự kiện) đã biết: mỗi route ở đây có service lọc `eventScope` và test riêng với dữ
-   * liệu thật (`events.test`, `event-sale-status.test`, `notices.test`, `organization-live.test`, `review-queue.test`,
+   * liệu thật (`events.test`, `event-sale-status.test`, `event-sales.test`, `notices.test`, `organization-live.test`, `review-queue.test`,
    * `review-actions.test`, `event-image.test`).
    */
   const AGGREGATE_ROUTES = [
     'GET /v1/orgs/:orgId/events',
     'GET /v1/orgs/:orgId/event-sale-status',
+    'GET /v1/orgs/:orgId/event-sales',
     'GET /v1/orgs/:orgId/notices',
     'GET /v1/orgs/:orgId/live',
     'POST /v1/orgs/:orgId/event-images',
@@ -751,7 +755,9 @@ describe('cách ly theo Sự kiện (Story 10.1)', () => {
     // Đối chứng: phép kiểm trên có răng. Owner thấy Sự kiện anh em ở danh sách, trạng thái bán và thông báo; Thành viên
     // chỉ thấy Sự kiện A.
     const owned = async (path: string) => (await h.http.get(`/v1/orgs/${orgA}${path}`).set('cookie', ownerA.cookie).expect(200)).text;
-    for (const path of ['/events', '/event-sale-status', '/notices']) expect(await owned(path), path).toContain(siblingA);
+    for (const path of ['/events', '/event-sale-status', '/event-sales', '/notices']) {
+      expect(await owned(path), path).toContain(siblingA);
+    }
     const mine = await h.http.get(`/v1/orgs/${orgA}/events`).set('cookie', manager.cookie).expect(200);
     expect(EventList.parse(mine.body).map((event) => event.id)).toEqual([eventA]);
     const sale = await h.http.get(`/v1/orgs/${orgA}/event-sale-status`).set('cookie', manager.cookie).expect(200);

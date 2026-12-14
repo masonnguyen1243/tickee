@@ -28,7 +28,9 @@ async function ownedBy(email: string): Promise<MembershipList['organizations']> 
 const memberships = async (page: Page) =>
   (await (await page.request.get(`${API_ORIGIN}/v1/me/memberships`)).json()) as MembershipList;
 
-test('Owner mời ở Cài đặt BTC → người nhận đăng nhập và nhận quyền Owner → Owner cũ thấy Dialog "đã có Owner mới"', async ({
+// 14/12/2026: khối "Chuyển quyền Owner" đang ẩn khỏi Cài đặt (`SHOW_OWNERSHIP_TRANSFER` trong `cai-dat/page.tsx`).
+// Bật lại khối thì bỏ `.skip`.
+test.skip('Owner mời ở Cài đặt BTC → người nhận đăng nhập và nhận quyền Owner → Owner cũ thấy Dialog "đã có Owner mới"', async ({
   page,
   browser,
 }, testInfo) => {

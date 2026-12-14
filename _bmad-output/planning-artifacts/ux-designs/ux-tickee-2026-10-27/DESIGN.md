@@ -2,7 +2,7 @@
 title: Tickee
 status: final
 created: 2026-10-27
-updated: 2026-12-09
+updated: 2026-12-14
 sources:
   - ../../prds/prd-tickee-2026-10-27/prd.md
   - ../../prds/prd-tickee-2026-10-27/addendum.md
@@ -554,6 +554,8 @@ Khối gần đen `{colors.stage}`, chữ `{colors.stage-foreground}`, chữ ph�
 
 Hàng Sự kiện trong danh sách Sự kiện của dashboard và lịch sử "Vé của tôi". Nền `{colors.card}`, `{rounded.lg}`, padding `{spacing.card-padding}`: thumbnail vuông 56px `{rounded.md}` · tên (`{typography.title}`) · ngày-giờ (`{typography.meta}`) · `status-badge` trạng thái Sự kiện bên phải. Dashboard thêm dòng số liệu nhỏ "Đã bán 48/80" (`{typography.meta}`). Không có thẻ khám phá công khai (không chợ vé).
 
+**Danh sách Sự kiện cấp BTC — lưới thẻ *(14/12/2026, mock [`mockups/key-event-list.html`](mockups/key-event-list.html) phương án B)*.** Trang chủ BTC (Owner) không dùng hàng 56px mà dùng thẻ dọc trong lưới 1 cột (điện thoại) · 2 cột (tablet) · 3 cột (desktop), khoảng cách `{spacing.stack}`. Thẻ: nền `{colors.card}` + bóng mềm, `{rounded.lg}`, không viền; ảnh bìa 16:9 tràn cạnh trên (không ảnh → nền `{colors.surface-sunken}` + icon lịch), `status-badge` ở góc trái trên ảnh; góc phải trên ảnh là 2 lối tắt vuông 40px nền `{colors.card}` mờ 90% (Sao chép link bán vé · Xem trang công khai), Sự kiện nháp không có. Thân thẻ, padding `{spacing.card-padding}`: đếm ngược ("Hôm nay", "Ngày mai", "Còn 12 ngày", "Đang diễn ra"; `{typography.meta}` đậm, màu `{colors.brand-text}` — không dùng coral trên nền sáng) · tên `{typography.title}` tối đa 2 dòng · ngày-giờ `{typography.meta}` · địa điểm (icon ghim, 1 dòng cắt) · cuối thẻ: thanh tiến độ tone `card` (Vé đã bán / sức chứa) và hàng "Đã bán 48/80 Vé" (`{typography.meta}`) ↔ doanh thu (`{typography.label}` đậm, số tabular). Nháp: "Chưa mở bán" thay hàng số liệu. Các nhóm (Sắp diễn ra · Nháp · Đã kết thúc) có tiêu đề `{typography.title}` + pill số lượng `{colors.surface-sunken}`. Tiêu đề trang: eyebrow tên BTC + `h1` "Sự kiện", nút "Tạo Sự kiện" bên phải.
+
 #### status-badge
 
 Pill `{rounded.full}`, padding 2px 10px, `{typography.label}`, luôn có chữ (không chỉ chấm màu). Ánh xạ tone:
@@ -679,7 +681,7 @@ Minh họa: [Màn quét — chờ, mất kết nối, Tra tay](mockups/key-check
 
 #### dashboard-sidebar
 
-Nền `{colors.stage}`, rộng `{spacing.sidebar-width}`. Đầu sidebar: **BTC switcher** với Tài khoản Tickee (avatar + tên BTC + chevron, mở `DropdownMenu`); với Tài khoản Thành viên: tên BTC (không chevron) + bộ chọn "Sự kiện được giao" (cùng kiểu `DropdownMenu`). Nhóm mục cấp BTC: Sự kiện · Cần xử lý (badge số) · Token · Thành viên · Tài khoản nhận tiền · Cài đặt (các mục chỉ dành cho Owner bị ẩn với Tài khoản Thành viên). Mục thường `{colors.stage-muted}`, hover nền `{colors.stage-line}`, mục đang chọn chữ `{colors.stage-foreground}` weight 700 + thanh coral 3px bên trái + icon `{colors.brand}`. Vùng nội dung bên phải dùng `page`/`card` sáng–tối theo theme đang dùng (mặc định theo hệ thống; đổi 02/11/2026). Tabs cấp Sự kiện (Tổng quan · Đơn · Hạng vé · Form mua · Check-in · Thành viên · Cài đặt) dùng shadcn `Tabs` nguyên trạng; tab đang chọn gạch chân `{colors.text}` 2px (không coral trên nền sáng).
+Nền `{colors.stage}`, rộng `{spacing.sidebar-width}`. Đầu sidebar: **BTC switcher** với Tài khoản Tickee (avatar + tên BTC + chevron, mở `DropdownMenu`); với Tài khoản Thành viên: tên BTC (không chevron) + bộ chọn "Sự kiện được giao" (cùng kiểu `DropdownMenu`). Nhóm mục cấp BTC: Sự kiện · Cần xử lý (badge số) · Token · Thành viên · Tài khoản nhận tiền · Cài đặt *(Cài đặt ẩn từ 14/12/2026)* (các mục chỉ dành cho Owner bị ẩn với Tài khoản Thành viên). Mục thường `{colors.stage-muted}`, hover nền `{colors.stage-line}`, mục đang chọn chữ `{colors.stage-foreground}` weight 700 + thanh coral 3px bên trái + icon `{colors.brand}`. Vùng nội dung bên phải dùng `page`/`card` sáng–tối theo theme đang dùng (mặc định theo hệ thống; đổi 02/11/2026). Tabs cấp Sự kiện (Tổng quan · Đơn · Hạng vé · Form mua · Check-in · Thành viên · Cài đặt) dùng shadcn `Tabs` nguyên trạng; tab đang chọn gạch chân `{colors.text}` 2px (không coral trên nền sáng).
 
 #### bottom-tab-bar
 
@@ -692,6 +694,10 @@ Thẻ số liệu nổi bật trên Tổng quan Sự kiện (doanh thu; check-in
 Khối phụ cạnh stat-card dùng `card` sáng phẳng (không stage): **needs-action-card** — nhãn `{typography.label}` `{colors.muted}`, giá trị `{colors.text}`, link `{colors.brand-text}`; **recent-orders-block** — tiêu đề `{typography.title}` + link `{colors.brand-text}` bên phải, `Table` với Mã Đơn `{typography.code}`, số tiền tabular căn phải, trạng thái `status-badge`. Bố cục và nội dung màn: EXPERIENCE › Component Patterns › Dashboard (Bố cục Tổng quan Sự kiện).
 
 Minh họa: [Tổng quan Sự kiện](mockups/key-dashboard-event.html) (desktop sáng/tối, điện thoại với `bottom-tab-bar`).
+
+#### revenue-chart *(14/12/2026)*
+
+Biểu đồ cột "Doanh thu theo ngày" trên Dashboard thống kê BTC, nằm trong `card`. Vùng vẽ cao 200px, lưới ngang nét đứt `{colors.line}`, trục `{typography.meta}` `{colors.muted}`. Cột rộng tối đa 20px, bo đầu 5px. Cột thường dùng `{colors.muted}` ở độ đậm 70%. Cột đang trỏ dùng `{colors.text}` ở light mode và `{colors.brand}` ở dark mode (không dùng coral trên nền sáng), phía sau có dải nền `{colors.surface-sunken}` bo `{rounded.md}`, cao hết vùng vẽ. **Tooltip**: nền `popover` (`{colors.card}` / `{colors.card-dark}`), bóng như `card`, `{rounded.md}`, padding 8px 12px, rộng tối thiểu 144px; gồm 3 dòng: ngày `{typography.meta}` `{colors.muted}` · tiền `{typography.label}` weight 700 · "N Đơn · N Vé" `{typography.meta}` `{colors.muted}`, tất cả tabular. Màu, dải nền, vị trí và độ mờ của tooltip chuyển trong 150ms ease-out; tắt hiệu ứng khi người dùng chọn giảm chuyển động.
 
 #### wizard-stepper, needs-action-row, checkin-progress
 

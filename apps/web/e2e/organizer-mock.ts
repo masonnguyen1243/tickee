@@ -11,7 +11,8 @@ import { apiError, WEB_ORIGIN, type Call, type Handler } from './identity-mock';
  * `GET /me/memberships` (→ `{ organizations: [], events: [] }`), `GET /orgs/:id/notices` (dashboard luôn tải dải banner) và
  * `GET /orgs/:id/events` (trang đích luôn tải danh sách Sự kiện), `GET /orgs/:id/events/:eventId/ticket-types` → `[]`,
  * `GET /orgs/:id/event-sale-status` (thẻ Sự kiện và badge Tổng quan, Story 4.2-c) → `{ events: [] }` (mọi nhãn tính ở
- * máy khách như trước),
+ * máy khách như trước), `GET /orgs/:id/event-sales` (số liệu bán trên thẻ Sự kiện) → `{ events: [] }` (thẻ không hiện
+ * phần bán),
  * `GET /orgs/:id/events/:eventId/form` → `{ questions: [] }`, `GET /orgs/:id/events/:eventId/publish-readiness` → bốn
  * điều kiện luôn có, đều đạt (`readyConditions`), `GET /orgs/:id/events/:eventId/overview` → chưa có Đơn
  * (`emptyOverview`), SSE `GET /orgs/:id/events/:eventId/overview/live` → 503 (không realtime: polling 10 giây),
@@ -54,6 +55,7 @@ const EVENT_ORDER_KEY = /^GET \/orgs\/[^/]+\/events\/[^/]+\/orders\/[^/]+$/;
 const EVENT_REFUNDS_KEY = /^GET \/orgs\/[^/]+\/events\/[^/]+\/refunds$/;
 const ORG_LIVE_KEY = /^GET \/orgs\/[^/]+\/live$/;
 const SALE_STATUS_KEY = /^GET \/orgs\/[^/]+\/event-sale-status$/;
+const EVENT_SALES_KEY = /^GET \/orgs\/[^/]+\/event-sales$/;
 const REVIEW_SUMMARY_KEY = /^GET \/orgs\/[^/]+\/review-items\/summary$/;
 const REVIEW_ITEMS_KEY = /^GET \/orgs\/[^/]+\/review-items$/;
 const ORG_DASHBOARD_KEY = /^GET \/orgs\/[^/]+\/dashboard$/;
@@ -195,6 +197,8 @@ function defaultHandler(key: string): Handler | undefined {
   if (ORG_LIVE_KEY.test(key)) return () => apiError(503, 'SERVICE_UNAVAILABLE');
   // Nhãn trạng thái bán của thẻ Sự kiện và badge Tổng quan (Story 4.2-c): mặc định không có Sự kiện nào → nhãn dự phòng.
   if (SALE_STATUS_KEY.test(key)) return () => ({ status: 200, body: { events: [] } });
+  // Thẻ Sự kiện ở trang chủ BTC tải số liệu bán (14/12/2026): mặc định không có (thẻ không hiện phần bán).
+  if (EVENT_SALES_KEY.test(key)) return () => ({ status: 200, body: { events: [] } });
   // Khung dashboard luôn tải số mục Cần xử lý cho badge (Story 4.3): mặc định 0 (không badge).
   if (REVIEW_SUMMARY_KEY.test(key)) return () => ({ status: 200, body: { openCount: 0 } });
   if (REVIEW_ITEMS_KEY.test(key)) return () => ({ status: 200, body: { event: null, items: [] } });

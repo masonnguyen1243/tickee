@@ -8,6 +8,9 @@ import { memberships, mockOrganizerApi, organization, ORG_ID, OTHER_ORG_ID } fro
  * Khối "Chuyển quyền Owner" ở Cài đặt BTC (Story 10.5-a) với API giả: nhập email → `Dialog` "Chuyển quyền Owner?" (gõ tên
  * BTC) → xác nhận lại bằng mật khẩu → lời mời đang chờ kèm "Hủy"; lỗi email tại ô, lỗi khác ở banner. Và `Dialog` của
  * Owner cũ khi BTC đã có Owner mới, kể cả lúc đang ở trang một Sự kiện.
+ *
+ * 14/12/2026: khối "Chuyển quyền Owner" đang ẩn khỏi Cài đặt (`SHOW_OWNERSHIP_TRANSFER` trong `cai-dat/page.tsx`), nên các
+ * test dùng khối này bị `test.skip`; bật lại khối thì bỏ `.skip`.
  */
 
 const CONSENTED = '2026-10-29T01:02:03.000Z';
@@ -111,7 +114,7 @@ const posts = (calls: Call[], path = TRANSFER_PATH) => calls.filter((c) => c.met
 const overflow = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
-test('mời: lỗi email tại ô → Dialog nêu hậu quả, nút tắt tới khi gõ đúng tên BTC → nhập mật khẩu → lời mời đang chờ hiện email và hạn giờ Việt Nam', async ({
+test.skip('mời: lỗi email tại ô → Dialog nêu hậu quả, nút tắt tới khi gõ đúng tên BTC → nhập mật khẩu → lời mời đang chờ hiện email và hạn giờ Việt Nam', async ({
   page,
 }) => {
   const { calls, identityCalls, reauthHeaders } = await openSettings(page);
@@ -168,7 +171,7 @@ test('mời: lỗi email tại ô → Dialog nêu hậu quả, nút tắt tới 
   expect(identityCalls.filter((c) => c.path === '/identity/reauth').map((c) => c.body)).toEqual([{ password: PASSWORD }]);
 });
 
-test('đóng hộp mật khẩu: không mời gì, không báo lỗi', async ({ page }) => {
+test.skip('đóng hộp mật khẩu: không mời gì, không báo lỗi', async ({ page }) => {
   const { calls } = await openSettings(page);
   await emailInput(page).fill(INVITEE);
   await submit(page).click();
@@ -182,7 +185,7 @@ test('đóng hộp mật khẩu: không mời gì, không báo lỗi', async ({ 
   expect(posts(calls)).toHaveLength(1);
 });
 
-test('lời mời đang chờ: hiện email và hạn; "Hủy" hỏi lại bằng ConfirmDialog rồi bỏ lời mời', async ({ page }) => {
+test.skip('lời mời đang chờ: hiện email và hạn; "Hủy" hỏi lại bằng ConfirmDialog rồi bỏ lời mời', async ({ page }) => {
   const { calls } = await openSettings(page, { initial: pendingTransfer() });
   await expect(pendingBox(page).getByText(INVITEE)).toBeVisible();
   // Email mời đã gửi: "Đang chờ nhận", không có "Gửi lại".
@@ -207,7 +210,7 @@ test('lời mời đang chờ: hiện email và hạn; "Hủy" hỏi lại bằn
 });
 
 // Story 10.5-c: trạng thái gửi email của lời mời đang chờ và "Gửi lại".
-test('lời mời chưa gửi được email: "Chưa gửi được email." kèm "Gửi lại" → POST resend không cần mật khẩu, toast, thẻ thành "Đang gửi email…"; gửi xong thì về "Đang chờ nhận"', async ({
+test.skip('lời mời chưa gửi được email: "Chưa gửi được email." kèm "Gửi lại" → POST resend không cần mật khẩu, toast, thẻ thành "Đang gửi email…"; gửi xong thì về "Đang chờ nhận"', async ({
   page,
 }) => {
   const { calls, identityCalls, state } = await openSettings(page, { initial: pendingTransfer(INVITEE, { emailSentAt: null }) });
@@ -229,7 +232,7 @@ test('lời mời chưa gửi được email: "Chưa gửi được email." kèm
   await expect(resendButton(page)).toHaveCount(0);
 });
 
-test('"Gửi lại": email vừa được gửi (409) → toast, tải lại, thẻ về "Đang chờ nhận"; lỗi 500 → báo lỗi, bấm lại được', async ({
+test.skip('"Gửi lại": email vừa được gửi (409) → toast, tải lại, thẻ về "Đang chờ nhận"; lỗi 500 → báo lỗi, bấm lại được', async ({
   page,
 }) => {
   let fail = true;
@@ -251,7 +254,7 @@ test('"Gửi lại": email vừa được gửi (409) → toast, tải lại, th
   expect(posts(calls, RESEND_PATH)).toHaveLength(2);
 });
 
-test('lời mời vừa tạo mà email mãi chưa gửi được: sau 2 phút thẻ tự chuyển từ "Đang gửi email…" sang "Chưa gửi được email." kèm "Gửi lại" (không cần tải lại trang)', async ({
+test.skip('lời mời vừa tạo mà email mãi chưa gửi được: sau 2 phút thẻ tự chuyển từ "Đang gửi email…" sang "Chưa gửi được email." kèm "Gửi lại" (không cần tải lại trang)', async ({
   page,
 }) => {
   // Đồng hồ của trang do test điều khiển, bắt đầu ở giờ thật (API giả đặt `createdAt` theo giờ thật).
@@ -275,7 +278,7 @@ test('lời mời vừa tạo mà email mãi chưa gửi được: sau 2 phút t
   await expect(resendButton(page)).toBeVisible();
 });
 
-test('lời mời đã bị thay ở nơi khác trong lúc thẻ còn mở: "Gửi lại" gọi đúng id đang hiện → 404 → toast và tải lại, không gửi cho người nhận mới', async ({
+test.skip('lời mời đã bị thay ở nơi khác trong lúc thẻ còn mở: "Gửi lại" gọi đúng id đang hiện → 404 → toast và tải lại, không gửi cho người nhận mới', async ({
   page,
 }) => {
   const { calls, state } = await openSettings(page, { initial: pendingTransfer(INVITEE, { emailSentAt: null }) });
@@ -293,7 +296,7 @@ const NO_LONGER_OWNER = 'Bạn không còn là Owner của BTC này.';
 const accessLoads = (calls: Call[]) =>
   calls.filter((c) => c.method === 'GET' && (c.path === `/orgs/${ORG_ID}` || c.path === '/me/memberships')).length;
 
-test('mời nhận 403 FORBIDDEN_ROLE: Dialog đóng, toast "Bạn không còn là Owner của BTC này.", tải lại quyền, không có lời mời', async ({
+test.skip('mời nhận 403 FORBIDDEN_ROLE: Dialog đóng, toast "Bạn không còn là Owner của BTC này.", tải lại quyền, không có lời mời', async ({
   page,
 }) => {
   const { calls } = await openSettings(page, { invite: () => apiError(403, 'FORBIDDEN_ROLE', { permission: 'members.manage' }) });
@@ -309,7 +312,7 @@ test('mời nhận 403 FORBIDDEN_ROLE: Dialog đóng, toast "Bạn không còn l
   await expect.poll(() => accessLoads(calls)).toBeGreaterThan(before);
 });
 
-test('hủy nhận 403 FORBIDDEN_ROLE: hộp hủy đóng, toast "Bạn không còn là Owner của BTC này.", tải lại quyền', async ({ page }) => {
+test.skip('hủy nhận 403 FORBIDDEN_ROLE: hộp hủy đóng, toast "Bạn không còn là Owner của BTC này.", tải lại quyền', async ({ page }) => {
   const { calls } = await openSettings(page, {
     initial: pendingTransfer(),
     cancel: () => apiError(403, 'FORBIDDEN_ROLE', { permission: 'members.manage' }),
@@ -324,7 +327,7 @@ test('hủy nhận 403 FORBIDDEN_ROLE: hộp hủy đóng, toast "Bạn không c
   await expect.poll(() => accessLoads(calls)).toBeGreaterThan(before);
 });
 
-test('gửi lại nhận 403 FORBIDDEN_ROLE: toast "Bạn không còn là Owner của BTC này.", tải lại quyền, không báo đã gửi lại', async ({
+test.skip('gửi lại nhận 403 FORBIDDEN_ROLE: toast "Bạn không còn là Owner của BTC này.", tải lại quyền, không báo đã gửi lại', async ({
   page,
 }) => {
   const { calls } = await openSettings(page, {
@@ -338,7 +341,7 @@ test('gửi lại nhận 403 FORBIDDEN_ROLE: toast "Bạn không còn là Owner 
   await expect.poll(() => accessLoads(calls)).toBeGreaterThan(before);
 });
 
-test('email của chính Owner (409 OWNERSHIP_TRANSFER_SELF): Dialog đóng, lỗi hiện tại ô email', async ({ page }) => {
+test.skip('email của chính Owner (409 OWNERSHIP_TRANSFER_SELF): Dialog đóng, lỗi hiện tại ô email', async ({ page }) => {
   await openSettings(page, { invite: () => apiError(409, 'OWNERSHIP_TRANSFER_SELF') });
   await emailInput(page).fill(EMAIL);
   await submit(page).click();
@@ -350,7 +353,7 @@ test('email của chính Owner (409 OWNERSHIP_TRANSFER_SELF): Dialog đóng, l�
   await expect(reauthDialog(page)).toHaveCount(0);
 });
 
-test('quá hạn mức (429) và tên BTC vừa đổi (422): báo trong Dialog, không mở hộp mật khẩu', async ({ page }) => {
+test.skip('quá hạn mức (429) và tên BTC vừa đổi (422): báo trong Dialog, không mở hộp mật khẩu', async ({ page }) => {
   let reply: Reply = apiError(429, 'OWNERSHIP_TRANSFER_LIMIT_REACHED');
   await openSettings(page, { invite: () => reply });
   await emailInput(page).fill(INVITEE);
@@ -367,7 +370,7 @@ test('quá hạn mức (429) và tên BTC vừa đổi (422): báo trong Dialog,
   await expect(pendingBox(page)).toHaveCount(0);
 });
 
-test('lỗi sau khi đã xác nhận lại (Dialog đã đóng): banner ngay dưới form', async ({ page }) => {
+test.skip('lỗi sau khi đã xác nhận lại (Dialog đã đóng): banner ngay dưới form', async ({ page }) => {
   let attempts = 0;
   await openSettings(page, {
     // Lần đầu để api đòi xác nhận lại; lần gửi lại (có header) thì máy chủ lỗi.
@@ -385,7 +388,7 @@ test('lỗi sau khi đã xác nhận lại (Dialog đã đóng): banner ngay dư
   await expect(pendingBox(page)).toHaveCount(0);
 });
 
-test('320px: khối chuyển quyền, lời mời đang chờ và Dialog không cuộn ngang', async ({ page }) => {
+test.skip('320px: khối chuyển quyền, lời mời đang chờ và Dialog không cuộn ngang', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   // Email chưa gửi được: thẻ có thêm nút "Gửi lại" cạnh "Hủy" (Story 10.5-c).
   await openSettings(page, {
@@ -432,7 +435,7 @@ test('Thành viên Sự kiện mở Cài đặt BTC: empty-state "Chỉ Owner", 
 
 const newOwnerDialog = (page: Page) => page.getByRole('dialog', { name: `${ORG_NAME} đã có Owner mới.` });
 
-test('Owner cũ đang ở Cài đặt: request kế tiếp nhận NOT_A_MEMBER → Dialog "{BTC} đã có Owner mới. Bạn không còn quyền ở BTC này.", không đóng được; "Đồng ý" → /btc: empty-state "Bạn không còn là Owner của BTC nào." + "Đăng xuất" (Story 11.5)', async ({
+test.skip('Owner cũ đang ở Cài đặt: request kế tiếp nhận NOT_A_MEMBER → Dialog "{BTC} đã có Owner mới. Bạn không còn quyền ở BTC này.", không đóng được; "Đồng ý" → /btc: empty-state "Bạn không còn là Owner của BTC nào." + "Đăng xuất" (Story 11.5)', async ({
   page,
 }) => {
   let transferred = false;
@@ -490,10 +493,10 @@ test('Owner cũ đang ở trang một Sự kiện: request của Sự kiện nh�
   expect(calls.filter((c) => c.path === '/me/memberships').length).toBeGreaterThanOrEqual(2);
   await newOwnerDialog(page).getByRole('button', { name: 'Đồng ý' }).click();
   await page.waitForURL(`**/btc/${OTHER_ORG_ID}`);
-  await expect(page.getByRole('heading', { name: OTHER_NAME })).toBeVisible();
+  await expect(page.getByRole('main').getByText(OTHER_NAME, { exact: true }).first()).toBeVisible();
 });
 
-test('không tải lại được memberships (503): NOT_A_MEMBER của route cấp BTC vẫn mở Dialog "đã có Owner mới"', async ({ page }) => {
+test.skip('không tải lại được memberships (503): NOT_A_MEMBER của route cấp BTC vẫn mở Dialog "đã có Owner mới"', async ({ page }) => {
   let transferred = false;
   await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED) });
   await mockOrganizerApi(page, {
