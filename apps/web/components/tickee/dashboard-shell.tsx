@@ -80,9 +80,21 @@ function ContentColumn({
   children: ReactNode;
 }) {
   return (
-    <div className="flex min-w-0 flex-1 flex-col px-gutter-mobile md:px-8">
-      <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col">
-        <SiteHeader />
+    <div className="flex min-w-0 flex-1 flex-col">
+      {/*
+       * Header dạng thanh trắng tràn ngang vùng nội dung (14/12/2026): nền card, viền dưới mảnh, dính đỉnh khi cuộn để
+       * tách khỏi nền trang; nút tài khoản và nút sáng/tối có nền nhẹ.
+       */}
+      <div
+        data-slot="dashboard-header-bar"
+        className="sticky top-0 z-30 border-b border-border bg-card px-gutter-mobile md:px-8 [&_header_button]:bg-muted [&_header_button:hover]:bg-accent"
+      >
+        <div className="mx-auto w-full max-w-5xl">
+          <SiteHeader compact />
+        </div>
+      </div>
+      <div className="flex flex-1 flex-col px-gutter-mobile md:px-8">
+        <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col pt-6">
         <main
           id={MAIN_ID}
           tabIndex={-1}
@@ -96,6 +108,7 @@ function ContentColumn({
           {banners}
           {children}
         </main>
+        </div>
       </div>
     </div>
   );
