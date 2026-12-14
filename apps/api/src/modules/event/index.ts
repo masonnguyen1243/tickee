@@ -30,6 +30,7 @@ export {
   applyEventEdit,
   detailOf as eventDetailOf,
   eventPayoutAccountIdOf,
+  organizationEventIdsOf,
   payoutAccountOfEvent as eventPayoutAccountOf,
   setEventPayoutAccount,
   type EventPayoutAccountChange,

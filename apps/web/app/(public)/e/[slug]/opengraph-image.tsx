@@ -9,6 +9,7 @@ import sharp from 'sharp';
 
 import { hasErrorCode } from '@/lib/auth/api';
 import { fetchPublicEvent } from '@/lib/event/public-api';
+import { LOGO_MARK_PATH, LOGO_MARK_VIEWBOX } from '@/lib/logo-mark';
 
 export const alt = 'Sự kiện trên Tickee';
 export const size = { width: 1200, height: 630 };
@@ -179,7 +180,12 @@ function OgCard({ event, background }: { event: PublicEvent; background: string 
           ...(background ? { textShadow: TEXT_SHADOW } : {}),
         }}
       >
-        <div style={{ display: 'flex', fontSize: 36, fontWeight: 700, color: CORAL }}>Tickee</div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 36, fontWeight: 700, color: FOREGROUND }}>
+          <svg width="48" height="48" viewBox={LOGO_MARK_VIEWBOX}>
+            <path fill={CORAL} fillRule="evenodd" d={LOGO_MARK_PATH} />
+          </svg>
+          tickee
+        </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
           <div
             style={{

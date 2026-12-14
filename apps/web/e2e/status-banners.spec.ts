@@ -53,7 +53,7 @@ async function openDashboard(
     ...handlers,
   });
   await page.goto(base);
-  await expect(page.getByRole('heading', { name: ORG_NAME, level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sự kiện', level: 1 })).toBeVisible();
   return calls;
 }
 
@@ -90,7 +90,7 @@ test('hết thông báo → không có banner, vùng aria-live vẫn có', async
 
   notices = [];
   await page.reload();
-  await expect(page.getByRole('heading', { name: ORG_NAME, level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sự kiện', level: 1 })).toBeVisible();
   await expect(banners(page)).toHaveCount(0);
   await expect(stack(page)).toHaveCount(1);
   await expect(moreButton(page)).toHaveCount(0);
@@ -139,14 +139,14 @@ test('banner đóng được: ẩn theo code + version tới hết phiên; versi
   await expect(closeButtons(page)).toHaveCount(0);
 
   await page.reload();
-  await expect(page.getByRole('heading', { name: ORG_NAME, level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sự kiện', level: 1 })).toBeVisible();
   await expect(banners(page)).toHaveCount(2);
   await expect(closeButtons(page)).toHaveCount(0);
   await expect(moreButton(page)).toHaveCount(0);
 
   version = 'v2';
   await page.reload();
-  await expect(page.getByRole('heading', { name: ORG_NAME, level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sự kiện', level: 1 })).toBeVisible();
   await expect(closeButtons(page)).toHaveCount(1);
   await expect(moreButton(page)).toHaveText('+1 thông báo');
 });
@@ -157,7 +157,7 @@ test('desktop: dải banner nằm trên tiêu đề trong vùng nội dung, cạ
   const banner = banners(page).first();
   await expect(banner).toBeVisible();
   const bannerBox = await banner.boundingBox();
-  const headingBox = await page.getByRole('heading', { name: ORG_NAME, level: 1 }).boundingBox();
+  const headingBox = await page.getByRole('heading', { name: 'Sự kiện', level: 1 }).boundingBox();
   const sidebarBox = await page.locator('[data-slot="dashboard-sidebar"]').boundingBox();
   expect(bannerBox!.y + bannerBox!.height).toBeLessThanOrEqual(headingBox!.y);
   expect(bannerBox!.x).toBeGreaterThanOrEqual(sidebarBox!.x + sidebarBox!.width);
@@ -224,7 +224,7 @@ const SERVICE_BANNERS = [
 
 const noticeOf = (code: string) => (code === TOKEN ? tokenNotice() : statusNotice(code));
 const noticeGets = (calls: Call[]) => calls.filter((c) => c.method === 'GET' && c.path === `/orgs/${ORG_ID}/notices`);
-const heading = (page: Page) => page.getByRole('heading', { name: ORG_NAME, level: 1 });
+const heading = (page: Page) => page.getByRole('heading', { name: 'Sự kiện', level: 1 });
 
 test('dịch vụ thanh toán bị ngắt, Owner: mỗi mã một banner danger không đóng được, mô tả + một hành động đúng câu', async ({
   page,
@@ -361,6 +361,9 @@ const SUSPENDED = () => [saleStatus(PAID_ID, 'paused'), saleStatus(MIXED_ID, 'pa
 
 const cardBadge = (page: Page, name: string) =>
   page.locator('[data-slot="event-card"]', { hasText: name }).locator('[data-slot="status-badge"]');
+/** Mở nhóm "Đã kết thúc" của danh sách (thu gọn sẵn khi còn nhóm khác, 14/12/2026). */
+const showEnded = (page: Page) =>
+  page.locator('[data-slot="event-group"][data-group="ended"]').getByRole('button', { name: 'Hiện' }).click();
 const saleGets = (calls: Call[]) => calls.filter((c) => c.method === 'GET' && c.path === SALE_STATUS_PATH);
 
 /** Handler danh sách Sự kiện và trạng thái bán; cả hai đọc lại ở mỗi lần gọi. */
@@ -398,6 +401,7 @@ test('thẻ Sự kiện: nhãn lấy từ trạng thái bán của api, kể c�
     saleStatus(CANCELLED_ID, 'cancelled'),
   ];
   await openDashboard(page, () => [], { handlers: saleHandlers(() => events, () => sale) });
+  await showEnded(page);
 
   const expected: [string, string, string][] = [
     ['Giải cờ nhanh có phí', 'Tạm ngừng bán', 'warning'],
@@ -426,6 +430,7 @@ test('thẻ Sự kiện: api trạng thái bán lỗi (500 hay mất mạng) →
   ];
   const calls = await openDashboard(page, () => [], { handlers: saleHandlers(() => events, () => 'error') });
   const fallback = async () => {
+    await showEnded(page);
     await expect(cardBadge(page, 'Giải cờ nhanh có phí')).toHaveText('Đang mở bán');
     await expect(cardBadge(page, 'Giải cờ chớp có vé 0đ')).toHaveText('Đang mở bán');
     await expect(cardBadge(page, 'Giải đã hết giờ')).toHaveText('Đã kết thúc');

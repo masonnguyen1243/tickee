@@ -1,0 +1,57 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tickee · Phương án logo — mock</title>
+<style>
+/* logo-options.html — 14/12/2026. Ý tưởng tấm vé; biểu tượng + chữ; giữ coral, chữ "tickee" thường 700.
+   Trên nền sáng biểu tượng dùng brand-text #CF2147, trên nền tối dùng coral #FF4D6A (quy tắc Rạp tối). */
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"Be Vietnam Pro",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#F7F3F2;color:#1C1917;padding:32px 24px 64px}
+h1{font-size:28px;letter-spacing:-.01em}.lead{color:#5C5552;margin:6px 0 28px;max-width:760px}
+.opt{background:#fff;border-radius:20px;box-shadow:0 1px 2px rgba(60,20,30,.06),0 8px 24px rgba(60,20,30,.08);padding:24px;margin-bottom:24px}
+.opt h2{font-size:20px}.opt h2 b{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:8px;background:#1C1416;color:#FFF7F8;font-size:14px;margin-right:8px;vertical-align:2px}
+.opt p{color:#5C5552;font-size:14px;margin:4px 0 18px}
+.row{display:grid;grid-template-columns:1.3fr 1.3fr 1fr 1fr;gap:14px}
+.cell{border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:12px;justify-content:center;min-height:150px}
+.cap{font-size:12px;color:#8a817e}.dark .cap{color:#C9BDBF}
+.light{background:#F7F3F2}.dark{background:#1C1416;color:#FFF7F8}
+.lock{display:flex;align-items:center;gap:10px;font-weight:700;font-size:30px;letter-spacing:-.01em}
+.lock.sm{font-size:20px;gap:7px}
+.sizes{display:flex;align-items:flex-end;gap:14px}
+.tab{display:flex;align-items:center;gap:8px;background:#fff;border-radius:10px 10px 0 0;padding:8px 12px;font-size:13px;width:max-content;box-shadow:0 0 0 1px #E6DEDC}
+.app{width:76px;height:76px;border-radius:18px;background:#1C1416;display:grid;place-items:center;box-shadow:0 6px 16px rgba(0,0,0,.25)}
+.og{width:100%;aspect-ratio:1200/630;border-radius:10px;background:radial-gradient(60% 80% at 50% 30%,rgba(255,77,106,.25),transparent 70%),#1C1416;display:grid;place-items:center;color:#FFF7F8}
+.og .lock{font-size:22px}
+@media (max-width:900px){.row{grid-template-columns:1fr 1fr}}
+</style></head><body>
+<h1>Phương án logo Tickee</h1>
+<p class="lead">Cả 4 đều lấy ý tấm vé, giữ coral và chữ "tickee" viết thường đậm 700. Mỗi phương án được xem trên nền sáng, nền tối, các cỡ nhỏ (favicon 16–32px), icon màn hình chính và ảnh chia sẻ link. Chọn một phương án, hoặc ghép ý từ nhiều phương án.</p>
+<div id="root"></div>
+<script>
+let uid=0;
+const TICKET='M12 14H52a6 6 0 0 1 6 6V26a6 6 0 0 0 0 12V44a6 6 0 0 1-6 6H12a6 6 0 0 1-6-6V38a6 6 0 0 0 0-12V20a6 6 0 0 1 6-6Z';
+// B: khuyết trên/dưới tại cuống (x=43), đường xé đứt
+const STUB='M12 14H38a5 5 0 0 0 10 0H52a6 6 0 0 1 6 6V44a6 6 0 0 1-6 6H48a5 5 0 0 0-10 0H12a6 6 0 0 1-6-6V20a6 6 0 0 1 6-6Z';
+const SQ='M14 10H50a4 4 0 0 1 4 4V26a6 6 0 0 0 0 12V50a4 4 0 0 1-4 4H14a4 4 0 0 1-4-4V38a6 6 0 0 0 0-12V14a4 4 0 0 1 4-4Z';
+const OPTIONS=[
+ {k:'A',name:'Vé khuyết',desc:'Tấm vé ngang, khuyết bán nguyệt hai bên. Đơn giản nhất, đọc rõ ở 16px.',
+  svg:(c)=>`<path d="${TICKET}" fill="${c}"/>`},
+ {k:'B',name:'Vé có cuống xé',desc:'Khuyết trên dưới và đường xé đứt tách cuống vé, gợi khoảnh khắc soát vé.',
+  svg:(c,id)=>`<mask id="${id}"><rect width="64" height="64" fill="#fff"/>${[21,28,35,42].map(y=>`<rect x="41.5" y="${y-2}" width="3" height="4" rx="1.5" fill="#000"/>`).join('')}</mask><path d="${STUB}" fill="${c}" mask="url(#${id})"/>`},
+ {k:'C',name:'Vé lồng chữ t',desc:'Tấm vé nghiêng nhẹ, chữ "t" của tickee khoét rỗng ở giữa. Biểu tượng tự đứng được làm favicon.',
+  svg:(c,id)=>`<mask id="${id}"><rect width="64" height="64" fill="#fff"/><path d="M29 21h6v6h7v5.5h-7v7.5c0 1.6.9 2.4 2.4 2.4H42V48h-5.4C31.9 48 29 45.4 29 40.6V32.5h-4.5V27H29Z" fill="#000"/></mask><g transform="rotate(-12 32 32)"><path d="${TICKET}" fill="${c}" mask="url(#${id})"/></g>`},
+ {k:'D',name:'Ô vuông thành vé',desc:'Giữ dáng ô vuông xoay 45° của logo hiện tại, thêm hai khuyết vé. Đổi mới mà người dùng cũ vẫn nhận ra.',
+  svg:(c)=>`<g transform="rotate(45 32 32) translate(32 32) scale(.82) translate(-32 -32)"><path d="${SQ}" fill="${c}"/></g>`},
+];
+const mark=(o,c,size)=>{const id='m'+(uid++);return `<svg width="${size}" height="${size}" viewBox="0 0 64 64" aria-hidden="true">${o.svg(c,id)}</svg>`};
+const LIGHT='#CF2147',CORAL='#FF4D6A';
+document.getElementById('root').innerHTML=OPTIONS.map(o=>`
+<section class="opt"><h2><b>${o.k}</b>${o.name}</h2><p>${o.desc}</p>
+<div class="row">
+ <div class="cell light"><span class="cap">Nền sáng (header)</span><span class="lock">${mark(o,LIGHT,40)}tickee</span><span class="lock sm">${mark(o,LIGHT,26)}tickee</span></div>
+ <div class="cell dark"><span class="cap">Nền tối (stage, sidebar)</span><span class="lock">${mark(o,CORAL,40)}tickee</span><span class="lock sm">${mark(o,CORAL,26)}tickee</span></div>
+ <div class="cell light"><span class="cap">Favicon & icon màn hình chính</span>
+  <span class="tab">${mark(o,LIGHT,16)}Tickee</span>
+  <div class="sizes">${mark(o,LIGHT,16)}${mark(o,LIGHT,24)}${mark(o,LIGHT,32)}<span class="app">${mark(o,CORAL,50)}</span></div></div>
+ <div class="cell light"><span class="cap">Ảnh chia sẻ link (OG)</span><div class="og"><span class="lock">${mark(o,CORAL,30)}tickee</span></div></div>
+</div></section>`).join('');
+</script>
+</body></html>

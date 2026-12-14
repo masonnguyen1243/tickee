@@ -1,0 +1,113 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tickee · Danh sách Sự kiện BTC — 2 phương án</title>
+<style>
+/* key-event-list-options.html — Danh sách Sự kiện cấp BTC (/btc/:id), Update 14/12/2026
+   Governing: DESIGN.md › Components › event-card, status-badge, dashboard-sidebar; Colors (coral chỉ trên nền tối;
+   brand-text #CF2147 cho chữ thương hiệu trên nền sáng); Elevation (thẻ sáng bóng mềm, không viền).
+   .memlog.md 14/12: thẻ thêm Đã bán/sức chứa, doanh thu, địa điểm, đếm ngược; chia nhóm Sắp diễn ra · Nháp · Đã kết thúc
+   (thu gọn); lối tắt Copy link bán vé, Xem trang công khai. */
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--page:#F7F3F2;--card:#fff;--text:#1C1917;--muted:#5C5552;--sunken:#F0EBEA;--line:#EFE8E7;
+--stage:#1C1416;--stage-fg:#FFF7F8;--stage-muted:#C9BDBF;--stage-line:#2A2023;--brand:#FF4D6A;--brand-text:#CF2147;
+--ok:#3F5F4F;--ok-bg:#E8EFEA;--warn:#7A5320;--warn-bg:#F5EDDC;--neu-bg:#F0EBEA;
+--shadow:0 1px 2px rgba(60,20,30,.06),0 8px 24px rgba(60,20,30,.08)}
+body{font-family:"Be Vietnam Pro",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#E7E3E2;color:var(--text);padding:32px 24px 80px;line-height:1.45}
+.num{font-variant-numeric:tabular-nums}
+.intro{max-width:1100px}.intro h1{font-size:26px;font-weight:700}.intro p{color:#4A4442;margin-top:6px;font-size:14.5px}
+h2.opt{font-size:20px;font-weight:700;margin:40px 0 4px}p.why{font-size:14px;color:#4A4442;max-width:1000px;margin-bottom:14px}
+.win{width:1240px;border-radius:14px;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,.16);background:var(--page);display:flex;min-height:760px}
+.side{width:220px;background:var(--stage);color:var(--stage-muted);padding:14px 10px;font-size:14px;flex:0 0 auto}
+.org{background:var(--stage-line);border-radius:12px;padding:10px;display:flex;gap:10px;align-items:center;color:var(--stage-fg);margin-bottom:18px}
+.org b{display:block}.org small{color:var(--stage-muted)}
+.av{width:30px;height:30px;border-radius:50%;background:#0B0809;color:var(--brand);display:grid;place-items:center;font-weight:700;font-size:13px}
+.nav div{padding:9px 12px;border-radius:10px;margin:2px 0}.nav .on{color:var(--stage-fg);font-weight:700;box-shadow:inset 3px 0 0 var(--brand)}
+.main{flex:1;padding:22px 40px 40px;min-width:0}
+.top{display:flex;justify-content:space-between;margin-bottom:18px;font-size:14px}
+.logo{font-weight:700;font-size:18px}.logo:before{content:"";display:inline-block;width:9px;height:9px;background:var(--brand);transform:rotate(45deg);margin-right:8px;vertical-align:2px}
+.head{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:20px}
+.eyebrow{font-size:13px;color:var(--muted);font-weight:500}.h1{font-size:26px;font-weight:700}
+.btn{background:var(--stage);color:var(--stage-fg);border-radius:12px;padding:10px 16px;font-weight:700;font-size:15px}
+.grp{display:flex;align-items:center;gap:8px;margin:22px 0 10px;font-size:15px;font-weight:700}
+.grp .count{font-weight:500;color:var(--muted);font-size:13px;background:var(--sunken);border-radius:999px;padding:1px 8px}
+.grp.fold{color:var(--muted)}.grp.fold:after{content:"▸ Hiện";margin-left:auto;font-size:13px;font-weight:700;color:var(--text);text-decoration:underline}
+.badge{display:inline-block;font-size:12.5px;font-weight:500;padding:3px 10px;border-radius:999px;white-space:nowrap}
+.b-ok{background:var(--ok-bg);color:var(--ok)}.b-neu{background:var(--neu-bg);color:var(--muted)}.b-warn{background:var(--warn-bg);color:var(--warn)}
+.meta{font-size:13px;color:var(--muted)}
+.when{font-size:12.5px;font-weight:700;color:var(--brand-text)}
+.bar{height:6px;border-radius:99px;background:var(--sunken);overflow:hidden}.bar b{display:block;height:100%;background:var(--text);border-radius:99px}
+.icb{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;color:var(--muted);font-size:16px}
+.icb:hover{background:var(--sunken)}
+.icb.on{background:var(--ok-bg);color:var(--ok)}
+.thumb{border-radius:12px;background:linear-gradient(135deg,#d9c7b8,#8b6f5c);flex:0 0 auto}
+.thumb.ph{background:var(--sunken);display:grid;place-items:center;color:var(--muted)}
+/* A rows */
+.row{display:grid;grid-template-columns:72px minmax(0,1fr) 220px 130px 84px;gap:18px;align-items:center;background:var(--card);border-radius:18px;box-shadow:var(--shadow);padding:14px 16px;margin-bottom:10px}
+.row .thumb{width:72px;height:72px}
+.name{font-size:17px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.money{font-size:15px;font-weight:700;text-align:right}
+.acts{display:flex;gap:4px;justify-content:flex-end}
+/* B grid */
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.gc{background:var(--card);border-radius:18px;box-shadow:var(--shadow);overflow:hidden;display:flex;flex-direction:column}
+.gc .thumb{height:150px;border-radius:0;position:relative}
+.gc .thumb .badge{position:absolute;top:10px;left:10px}
+.gc .acts{position:absolute;top:8px;right:8px}.gc .acts .icb{background:rgba(255,255,255,.92);color:var(--text)}
+.gc .body{padding:14px 16px;display:flex;flex-direction:column;gap:6px;flex:1}
+.gc .foot{display:flex;justify-content:space-between;align-items:baseline;margin-top:auto;padding-top:6px}
+.toast{display:inline-block;background:var(--stage);color:var(--stage-fg);border-radius:12px;padding:10px 14px;font-size:14px;margin-top:10px}
+.note{font-size:12.5px;color:#7a716e;margin-top:10px;max-width:1240px}
+</style></head><body>
+<div class="intro"><h1>Danh sách Sự kiện: 2 phương án bố cục</h1>
+<p>Cả hai đều có đủ những gì bạn đã chọn: <b>đã bán/sức chứa</b>, <b>doanh thu</b>, <b>địa điểm</b>, <b>đếm ngược</b>, <b>chia nhóm</b> (Sắp diễn ra · Nháp · Đã kết thúc, nhóm cuối thu gọn), và 2 lối tắt <b>⧉ Copy link bán vé</b> · <b>↗ Xem trang công khai</b>. Bấm vào phần còn lại của thẻ thì mở Sự kiện như hiện nay. Tiêu đề trang đổi thành "CLB Cờ vua / Sự kiện" cho giống các trang khác. Dữ liệu trong mock là dữ liệu mẫu.</p></div>
+
+<h2 class="opt">A · Hàng ngang nhiều thông tin</h2>
+<p class="why">Mỗi Sự kiện là một hàng, các cột thẳng nhau nên dễ so sánh giữa các Sự kiện. Gọn, xem được nhiều Sự kiện trong một màn. Trên điện thoại, hàng chuyển thành thẻ xếp dọc.</p>
+<div class="win"><aside class="side"><div class="org"><span class="av">C</span><span><b>CLB Cờ vua</b><small>Owner</small></span></div>
+<nav class="nav"><div>Tổng quan</div><div class="on">Sự kiện</div><div>Đơn hàng</div><div>Cần xử lý</div><div>Thành viên</div><div>Tài khoản nhận tiền</div></nav></aside>
+<main class="main"><div class="top"><span class="logo">tickee</span><span>0965922007 · ☾</span></div>
+<div class="head"><div><div class="eyebrow">CLB Cờ vua</div><div class="h1">Sự kiện</div></div><span class="btn">＋ Tạo Sự kiện</span></div>
+
+<div class="grp" style="margin-top:0">Sắp diễn ra <span class="count">2</span></div>
+<div class="row"><div class="thumb"></div>
+ <div style="min-width:0"><div class="name">Giải cờ vua tháng 12</div><div class="meta num">Thứ hai, 14/12/2026 · 08:20 · Nhà văn hóa Q.3</div><div style="margin-top:4px;display:flex;gap:8px;align-items:center"><span class="badge b-ok">Đang mở bán</span><span class="when">Hôm nay</span></div></div>
+ <div><div class="meta num" style="margin-bottom:6px">Đã bán <b style="color:var(--text)">48</b>/80 Vé</div><div class="bar"><b style="width:60%"></b></div></div>
+ <div class="money num">2.400.000đ<div class="meta" style="font-weight:400">doanh thu</div></div>
+ <div class="acts"><span class="icb" title="Copy link bán vé">⧉</span><span class="icb" title="Xem trang công khai">↗</span></div></div>
+<div class="row"><div class="thumb" style="background:linear-gradient(135deg,#b9c4d6,#4f5d78)"></div>
+ <div style="min-width:0"><div class="name">Giao lưu cờ chớp cuối năm</div><div class="meta num">Thứ bảy, 26/12/2026 · 19:00 · Cafe Cờ, 12 Lê Lợi</div><div style="margin-top:4px;display:flex;gap:8px;align-items:center"><span class="badge b-warn">Tạm ngừng bán</span><span class="when">Còn 12 ngày</span></div></div>
+ <div><div class="meta num" style="margin-bottom:6px">Đã bán <b style="color:var(--text)">5</b>/40 Vé</div><div class="bar"><b style="width:12%"></b></div></div>
+ <div class="money num">750.000đ<div class="meta" style="font-weight:400">doanh thu</div></div>
+ <div class="acts"><span class="icb on" title="Đã sao chép">✓</span><span class="icb">↗</span></div></div>
+<span class="toast">Đã sao chép link bán vé</span>
+
+<div class="grp">Nháp <span class="count">1</span></div>
+<div class="row"><div class="thumb ph">▦</div>
+ <div style="min-width:0"><div class="name">Workshop khai cuộc</div><div class="meta num">Chủ nhật, 10/01/2027 · 09:00 · Chưa có địa điểm</div><div style="margin-top:4px"><span class="badge b-neu">Nháp</span></div></div>
+ <div class="meta">Chưa mở bán</div><div class="money num" style="color:var(--muted);font-weight:500">—</div>
+ <div class="acts"></div></div>
+
+<div class="grp fold">Đã kết thúc <span class="count">4</span></div>
+</main></div>
+
+<h2 class="opt">B · Lưới thẻ có ảnh lớn</h2>
+<p class="why">Ảnh Sự kiện lớn ở đầu thẻ, dễ nhận ra Sự kiện bằng mắt và trông giống trang bán vé hơn. Mỗi hàng 3 thẻ, nên ít Sự kiện hơn trên một màn và khó so sánh số liệu hơn A. Hai lối tắt nằm trên ảnh.</p>
+<div class="win"><aside class="side"><div class="org"><span class="av">C</span><span><b>CLB Cờ vua</b><small>Owner</small></span></div>
+<nav class="nav"><div>Tổng quan</div><div class="on">Sự kiện</div><div>Đơn hàng</div><div>Cần xử lý</div><div>Thành viên</div><div>Tài khoản nhận tiền</div></nav></aside>
+<main class="main"><div class="top"><span class="logo">tickee</span><span>0965922007 · ☾</span></div>
+<div class="head"><div><div class="eyebrow">CLB Cờ vua</div><div class="h1">Sự kiện</div></div><span class="btn">＋ Tạo Sự kiện</span></div>
+<div class="grp" style="margin-top:0">Sắp diễn ra <span class="count">2</span></div>
+<div class="grid">
+ <div class="gc"><div class="thumb"><span class="badge b-ok">Đang mở bán</span><span class="acts" style="display:flex;gap:4px"><span class="icb">⧉</span><span class="icb">↗</span></span></div>
+  <div class="body"><span class="when">Hôm nay</span><div class="name">Giải cờ vua tháng 12</div><div class="meta num">T2, 14/12 · 08:20 · Nhà văn hóa Q.3</div>
+  <div class="bar" style="margin-top:6px"><b style="width:60%"></b></div><div class="foot"><span class="meta num">Đã bán <b style="color:var(--text)">48</b>/80 Vé</span><span class="money num">2.400.000đ</span></div></div></div>
+ <div class="gc"><div class="thumb" style="background:linear-gradient(135deg,#b9c4d6,#4f5d78)"><span class="badge b-warn">Tạm ngừng bán</span><span class="acts" style="display:flex;gap:4px"><span class="icb">⧉</span><span class="icb">↗</span></span></div>
+  <div class="body"><span class="when">Còn 12 ngày</span><div class="name">Giao lưu cờ chớp cuối năm</div><div class="meta num">T7, 26/12 · 19:00 · Cafe Cờ, 12 Lê Lợi</div>
+  <div class="bar" style="margin-top:6px"><b style="width:12%"></b></div><div class="foot"><span class="meta num">Đã bán <b style="color:var(--text)">5</b>/40 Vé</span><span class="money num">750.000đ</span></div></div></div>
+</div>
+<div class="grp">Nháp <span class="count">1</span></div>
+<div class="grid"><div class="gc"><div class="thumb ph" style="height:150px">▦<span class="badge b-neu" style="position:absolute;top:10px;left:10px">Nháp</span></div>
+ <div class="body"><div class="name">Workshop khai cuộc</div><div class="meta num">CN, 10/01/2027 · 09:00 · Chưa có địa điểm</div><div class="foot"><span class="meta">Chưa mở bán</span></div></div></div></div>
+<div class="grp fold">Đã kết thúc <span class="count">4</span></div>
+</main></div>
+<p class="note">Mock chỉ để minh họa; khi mock và spine (DESIGN.md / EXPERIENCE.md) mâu thuẫn thì spine thắng. Sự kiện Nháp không có lối tắt (chưa có trang công khai). Đếm ngược dùng chữ brand-text #CF2147 trên nền sáng, không dùng coral.</p>
+</body></html>

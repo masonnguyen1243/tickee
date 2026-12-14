@@ -20,7 +20,7 @@ import {
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { PgBoss } from 'pg-boss';
 import type { z } from 'zod';
-import { eventScope, orgScope, type AccessContext } from '../../platform/access/index.js';
+import { eventScope, orgScope, type AccessContext, type EventScopeFilter } from '../../platform/access/index.js';
 import { audit } from '../../platform/audit/index.js';
 import { DATABASE, dbNow, uniqueViolation, type Database, type DbExecutor, type Tx } from '../../platform/db/index.js';
 import { AppError } from '../../platform/http/index.js';
@@ -119,6 +119,23 @@ export const payoutAccountOfEvent = (
 export async function eventPayoutAccountIdOf(db: DbExecutor, eventId: string): Promise<string | null> {
   const [row] = await db.select({ payoutAccountId: events.payoutAccountId }).from(events).where(eq(events.id, eventId));
   return row?.payoutAccountId ?? null;
+}
+
+/**
+ * Id mọi Sự kiện của BTC ở mọi trạng thái (kể cả nháp), mới tạo trước như danh sách Sự kiện: số liệu bán trên thẻ danh
+ * sách Sự kiện (`reporting`, 14/12/2026). Một truy vấn, qua `orgScope` và `visible` (`eventScope` của người gọi, AD-13).
+ */
+export async function organizationEventIdsOf(
+  db: DbExecutor,
+  scope: Pick<AccessContext, 'organizationId'>,
+  visible: EventScopeFilter,
+): Promise<string[]> {
+  const rows = await db
+    .select({ id: events.id })
+    .from(events)
+    .where(and(orgScope(scope)(events), visible({ eventId: events.id })))
+    .orderBy(desc(events.createdAt), desc(events.id));
+  return rows.map((row) => row.id);
 }
 
 /**
@@ -346,6 +363,7 @@ export class EventService {
         endsAt: events.endsAt,
         effectiveEndAt: events.effectiveEndAt,
         imageKey: events.imageKey,
+        venue: events.venue,
         payoutAccountId: events.payoutAccountId,
       })
       .from(events)

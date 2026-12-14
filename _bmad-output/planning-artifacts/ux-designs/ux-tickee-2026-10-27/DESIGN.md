@@ -2,7 +2,7 @@
 title: Tickee
 status: final
 created: 2026-10-27
-updated: 2026-12-09
+updated: 2026-12-14
 sources:
   - ../../prds/prd-tickee-2026-10-27/prd.md
   - ../../prds/prd-tickee-2026-10-27/addendum.md
@@ -388,7 +388,7 @@ Ba bề mặt, cùng một bộ token:
 
 Tickee kế thừa shadcn/ui. DESIGN.md này chỉ định lớp thương hiệu: màu, font, bo góc, đổ bóng, và các component riêng của Tickee. Component shadcn dùng nguyên trạng nhận token qua biến CSS, không tùy biến thêm — danh sách ở § Components.
 
-Chưa có logo; wordmark tạm "tickee" chữ thường weight 700, kèm một ô vuông coral xoay 45° (theo mock Hướng D). Tên "Tickee" là tên làm việc, chưa chốt (PRD). `[ASSUMPTION]` wordmark tạm cho tới khi có logo.
+**Logo (14/12/2026, mock [`mockups/logo-options.html`](mockups/logo-options.html) phương án B "Vé có cuống xé"):** biểu tượng tấm vé ngang có khuyết bán nguyệt ở mép trên và dưới, đường xé đứt (4 lỗ) tách cuống vé bên phải; đi cùng chữ "tickee" viết thường weight 700, cách biểu tượng 6px, biểu tượng cao ~1.4× cỡ chữ. Màu biểu tượng: `{colors.brand-text}` trên nền sáng, `{colors.brand}` trên stage/nền tối; chữ theo màu chữ của nền. Favicon là biểu tượng đứng riêng (đổi màu theo giao diện sáng/tối của trình duyệt); icon màn hình chính là biểu tượng coral trên nền `{colors.stage}`; ảnh chia sẻ link trang chủ là logo + câu lợi ích trên stage có quầng sáng coral. Ở 16px đường xé gần như mất, chấp nhận vì dáng khuyết vẫn đọc ra tấm vé. Nguồn hình: `apps/web/lib/logo-mark.ts`. Tên "Tickee" là tên làm việc, chưa chốt (PRD).
 
 Tham chiếu hình ảnh: [Hướng D · Rạp tối](mockups/directions-2.html) — chỉ mục "Hướng D · Rạp tối" là hướng được chọn; gồm trang Sự kiện, QR thanh toán (mock cũ — từ 09/11/2026 thanh toán trên trang Tingee, xem `payment-summary`), trạng thái trấn an, sáng và tối.
 
@@ -474,7 +474,7 @@ Một họ font: **Be Vietnam Pro** (Google Fonts, đủ dấu tiếng Việt), 
 
 | Vai trò | Token | Dùng ở |
 |---|---|---|
-| Display | `{typography.display}` | Tiêu đề hero landing BTC (desktop có thể lên 56px — `[ASSUMPTION]`) |
+| Display | `{typography.display}` | Tiêu đề hero landing BTC (desktop 64–72px, đậm 800 — 14/12/2026) |
 | Headline | `{typography.headline}` | Tên Sự kiện trong stage, tiêu đề trang dashboard, số liệu `stat-card` |
 | Title | `{typography.title}` | Tiêu đề khối ("Chọn vé"), tên Hạng vé, tên người nhận trong trust block |
 | Body | `{typography.body}` | Văn bản thường |
@@ -512,7 +512,7 @@ Thang 4px của Tailwind kế thừa nguyên vẹn. Token có tên trong frontma
 
 **Màn quét CTV**: toàn màn hình, khung camera chiếm phần lớn; nút "Tra tay" và trạng thái nằm ở vùng ngón cái (nửa dưới).
 
-**Landing BTC**: hero stage toàn chiều rộng, các section một cột trên mobile, lưới 2–3 cột trên desktop.
+**Landing BTC**: hero stage căn giữa, các section một cột trên mobile; demo 2 cột từ `md`, số liệu 2 → 4 cột.
 
 ## Elevation & Depth
 
@@ -534,7 +534,7 @@ Logic: thẻ mềm, control gọn hơn một bậc — mềm mại hợp ngườ
 
 ## Components
 
-shadcn dùng nguyên trạng: `Dialog`, `AlertDialog`, `Combobox`, `Sheet`, `DropdownMenu`, `Tabs`, `Table`, `Input`, `Textarea`, `Select`, `RadioGroup`, `Checkbox`, `Switch`, `Sonner` (toast), `Skeleton`, `Tooltip`, `Avatar`, `Separator`. Các component dưới đây là lớp thương hiệu hoặc riêng Tickee, nhóm theo bề mặt (cùng tên nhóm với EXPERIENCE › Component Patterns). Component không có key frontmatter (`value-tile`, `google-signin-button`, `tickee-referral-line`, `needs-action-card`, `recent-orders-block`, CTA cuối landing) chỉ dùng token chung đã nêu tại chỗ.
+shadcn dùng nguyên trạng: `Dialog`, `AlertDialog`, `Combobox`, `Sheet`, `DropdownMenu`, `Tabs`, `Table`, `Input`, `Textarea`, `Select`, `RadioGroup`, `Checkbox`, `Switch`, `Sonner` (toast), `Skeleton`, `Tooltip`, `Avatar`, `Separator`. Các component dưới đây là lớp thương hiệu hoặc riêng Tickee, nhóm theo bề mặt (cùng tên nhóm với EXPERIENCE › Component Patterns). Component không có key frontmatter (`landing-marquee`, `product-demo`, `landing-stat`, `google-signin-button`, `tickee-referral-line`, `needs-action-card`, `recent-orders-block`, CTA cuối landing) chỉ dùng token chung đã nêu tại chỗ.
 
 ### Dùng chung
 
@@ -553,6 +553,8 @@ Khối gần đen `{colors.stage}`, chữ `{colors.stage-foreground}`, chữ ph�
 #### event-card
 
 Hàng Sự kiện trong danh sách Sự kiện của dashboard và lịch sử "Vé của tôi". Nền `{colors.card}`, `{rounded.lg}`, padding `{spacing.card-padding}`: thumbnail vuông 56px `{rounded.md}` · tên (`{typography.title}`) · ngày-giờ (`{typography.meta}`) · `status-badge` trạng thái Sự kiện bên phải. Dashboard thêm dòng số liệu nhỏ "Đã bán 48/80" (`{typography.meta}`). Không có thẻ khám phá công khai (không chợ vé).
+
+**Danh sách Sự kiện cấp BTC — lưới thẻ *(14/12/2026, mock [`mockups/key-event-list.html`](mockups/key-event-list.html) phương án B)*.** Trang chủ BTC (Owner) không dùng hàng 56px mà dùng thẻ dọc trong lưới 1 cột (điện thoại) · 2 cột (tablet) · 3 cột (desktop), khoảng cách `{spacing.stack}`. Thẻ: nền `{colors.card}` + bóng mềm, `{rounded.lg}`, không viền; ảnh bìa 16:9 tràn cạnh trên (không ảnh → nền `{colors.surface-sunken}` + icon lịch), `status-badge` ở góc trái trên ảnh; góc phải trên ảnh là 2 lối tắt vuông 40px nền `{colors.card}` mờ 90% (Sao chép link bán vé · Xem trang công khai), Sự kiện nháp không có. Thân thẻ, padding `{spacing.card-padding}`: đếm ngược ("Hôm nay", "Ngày mai", "Còn 12 ngày", "Đang diễn ra"; `{typography.meta}` đậm, màu `{colors.brand-text}` — không dùng coral trên nền sáng) · tên `{typography.title}` tối đa 2 dòng · dòng ngày giờ `{typography.meta}` có icon lịch, thứ viết tắt (cùng ngày: "T2 14/12/2026 08:20 – 17:00"; khác ngày: "T2 14/12 08:20 → T5 31/12/2026 08:20", mỗi mốc không ngắt giữa chừng, thiếu chỗ thì xuống dòng ở mũi tên) · địa điểm (icon ghim, 1 dòng cắt) · cuối thẻ: thanh tiến độ tone `card` (Vé đã bán / sức chứa) và hàng "Đã bán 48/80 Vé" (`{typography.meta}`) ↔ doanh thu (`{typography.label}` đậm, số tabular). Nháp: "Chưa mở bán" thay hàng số liệu. Các nhóm (Sắp diễn ra · Nháp · Đã kết thúc) có tiêu đề `{typography.title}` + pill số lượng `{colors.surface-sunken}`. Tiêu đề trang: eyebrow tên BTC + `h1` "Sự kiện", nút "Tạo Sự kiện" bên phải.
 
 #### status-badge
 
@@ -679,7 +681,7 @@ Minh họa: [Màn quét — chờ, mất kết nối, Tra tay](mockups/key-check
 
 #### dashboard-sidebar
 
-Nền `{colors.stage}`, rộng `{spacing.sidebar-width}`. Đầu sidebar: **BTC switcher** với Tài khoản Tickee (avatar + tên BTC + chevron, mở `DropdownMenu`); với Tài khoản Thành viên: tên BTC (không chevron) + bộ chọn "Sự kiện được giao" (cùng kiểu `DropdownMenu`). Nhóm mục cấp BTC: Sự kiện · Cần xử lý (badge số) · Token · Thành viên · Tài khoản nhận tiền · Cài đặt (các mục chỉ dành cho Owner bị ẩn với Tài khoản Thành viên). Mục thường `{colors.stage-muted}`, hover nền `{colors.stage-line}`, mục đang chọn chữ `{colors.stage-foreground}` weight 700 + thanh coral 3px bên trái + icon `{colors.brand}`. Vùng nội dung bên phải dùng `page`/`card` sáng–tối theo theme đang dùng (mặc định theo hệ thống; đổi 02/11/2026). Tabs cấp Sự kiện (Tổng quan · Đơn · Hạng vé · Form mua · Check-in · Thành viên · Cài đặt) dùng shadcn `Tabs` nguyên trạng; tab đang chọn gạch chân `{colors.text}` 2px (không coral trên nền sáng).
+Nền `{colors.stage}`, rộng `{spacing.sidebar-width}`. Đầu sidebar: **BTC switcher** với Tài khoản Tickee (avatar + tên BTC + chevron, mở `DropdownMenu`); với Tài khoản Thành viên: tên BTC (không chevron) + bộ chọn "Sự kiện được giao" (cùng kiểu `DropdownMenu`). Nhóm mục cấp BTC: Sự kiện · Cần xử lý (badge số) · Token · Thành viên · Tài khoản nhận tiền · Cài đặt *(Cài đặt ẩn từ 14/12/2026)* (các mục chỉ dành cho Owner bị ẩn với Tài khoản Thành viên). Mục thường `{colors.stage-muted}`, hover nền `{colors.stage-line}`, mục đang chọn chữ `{colors.stage-foreground}` weight 700 + thanh coral 3px bên trái + icon `{colors.brand}`. Vùng nội dung bên phải dùng `page`/`card` sáng–tối theo theme đang dùng (mặc định theo hệ thống; đổi 02/11/2026). *Header của vùng nội dung (14/12/2026):* thanh `{colors.card}` tràn ngang vùng nội dung, viền dưới 1px `{colors.border}`, dính đỉnh khi cuộn, cao 64px; wordmark bên trái, nút tài khoản và nút sáng/tối bên phải có nền `{colors.surface-sunken}`; nội dung trang bắt đầu dưới thanh 24px. Tabs cấp Sự kiện (Tổng quan · Đơn · Hạng vé · Form mua · Check-in · Thành viên · Cài đặt) dùng shadcn `Tabs` nguyên trạng; tab đang chọn gạch chân `{colors.text}` 2px (không coral trên nền sáng).
 
 #### bottom-tab-bar
 
@@ -693,6 +695,10 @@ Khối phụ cạnh stat-card dùng `card` sáng phẳng (không stage): **needs
 
 Minh họa: [Tổng quan Sự kiện](mockups/key-dashboard-event.html) (desktop sáng/tối, điện thoại với `bottom-tab-bar`).
 
+#### revenue-chart *(14/12/2026)*
+
+Biểu đồ cột "Doanh thu theo ngày" trên Dashboard thống kê BTC, nằm trong `card`. Vùng vẽ cao 200px, lưới ngang nét đứt `{colors.line}`, trục `{typography.meta}` `{colors.muted}`. Cột rộng tối đa 20px, bo đầu 5px. Cột thường dùng `{colors.muted}` ở độ đậm 70%. Cột đang trỏ dùng `{colors.text}` ở light mode và `{colors.brand}` ở dark mode (không dùng coral trên nền sáng), phía sau có dải nền `{colors.surface-sunken}` bo `{rounded.md}`, cao hết vùng vẽ. **Tooltip**: nền `popover` (`{colors.card}` / `{colors.card-dark}`), bóng như `card`, `{rounded.md}`, padding 8px 12px, rộng tối thiểu 144px; gồm 3 dòng: ngày `{typography.meta}` `{colors.muted}` · tiền `{typography.label}` weight 700 · "N Đơn · N Vé" `{typography.meta}` `{colors.muted}`, tất cả tabular. Màu, dải nền, vị trí và độ mờ của tooltip chuyển trong 150ms ease-out; tắt hiệu ứng khi người dùng chọn giảm chuyển động.
+
 #### wizard-stepper, needs-action-row, checkin-progress
 
 - **wizard-stepper** (tạo Sự kiện 4 bước) — hàng 4 bước ở đầu form: số bước trong vòng tròn 28px; bước hiện tại nền `{colors.stage}` chữ `{colors.stage-foreground}`, bước xong dấu tích `{colors.success-text}`, bước sau `{colors.muted}`. Trên mobile thu thành "Bước 2/4 · Hạng vé".
@@ -701,9 +707,15 @@ Minh họa: [Tổng quan Sự kiện](mockups/key-dashboard-event.html) (desktop
 
 ### Landing
 
-- **landing-hero** — stage block toàn chiều rộng (không bo góc ở mobile, `{rounded.lg}` khi có lề ở desktop), tiêu đề `{typography.display}` `{colors.stage-foreground}` với một cụm từ nhấn `{colors.brand}`, câu phụ `{colors.stage-muted}`, `button-primary` "Đăng ký Closed Beta" (dẫn tới tạo Tài khoản Tickee — không có form đăng ký riêng) + nút phụ viền trắng. Bốn giá trị (tiền về thẳng tài khoản, phí thấp, tạo trong vài phút, tự khớp giao dịch) hiển thị ngay dưới tiêu đề dạng 4 `value-tile`.
-- **value-tile** (4 ô giá trị landing) — trong stage: icon 24px `{colors.brand}` + một dòng `{typography.label}` `{colors.stage-foreground}`; lưới 2×2 trên mobile, 4 cột trên desktop; không nền riêng, không bóng `[ASSUMPTION]`.
-- **CTA cuối landing** — section stage hẹp: một câu `{typography.headline}` + cùng `button-primary` "Đăng ký Closed Beta" như hero; không có ô nhập.
+*(14/12/2026, mock [`mockups/key-landing.html`](mockups/key-landing.html); bố cục tham khảo weeztix.com, giữ nhận diện "Rạp tối". Spines thắng khi mâu thuẫn với mock.)* Thứ tự trang: hero → dải loại sự kiện → demo theo tab ("Cách hoạt động") → số liệu ("Vì sao chọn Tickee") → CTA cuối.
+
+- **Header landing (14/12/2026)** — thanh nổi bo tròn `{rounded.full}`: nền `{colors.card}` hơi trong (~80%) + làm mờ nền phía sau, bóng mềm, viền mảnh 1px (đen 5% ở light, trắng 10% ở dark), cách đỉnh 12px và dính đỉnh khi cuộn; cao 56px, logo bên trái, nút tài khoản và nút sáng/tối bên phải bo tròn, nền `{colors.surface-sunken}`. Thanh nằm trong cột nội dung, không tràn ngang (khác header dashboard).
+- **landing-hero** — stage block (tràn mép, không bo góc ở mobile; `{rounded.xl}` ở desktop), **căn giữa**. Eyebrow `{colors.stage-muted}` · tiêu đề `{typography.display}` đậm 800, desktop 64–72px, hai dòng, cụm "tiền về thẳng tài khoản" `{colors.brand}` · câu phụ `{colors.stage-muted}` · `button-primary` + nút phụ viền trắng "Xem cách hoạt động" (xếp chồng ở mobile). Dưới cùng là minh họa trang trí (`aria-hidden`): điện thoại hiện trang bán vé, nhô khỏi đáy stage, kèm tối đa 3 thẻ nổi nền `{colors.card}` (Vừa nhận tiền · Vé đã gửi · Đã bán); mobile chỉ giữ 1 thẻ. Quầng sáng coral mờ (radial ~22%) phía sau tiêu đề. Bỏ 4 `value-tile` cũ: bốn giá trị nay nằm ở câu phụ, demo và số liệu.
+- **landing-marquee** — dải pill nền `{colors.card}` + bóng mềm, `{rounded.full}`, `{typography.label}` đậm, emoji + tên loại sự kiện (CLB cờ vua, Giải chạy, Phòng trà, Workshop…); mép trái phải mờ dần.
+- **product-demo** — hàng tab pill (`{rounded.lg}`, bóng mềm): tab chọn nền `{colors.stage}` chữ `{colors.stage-foreground}`, tab khác nền `{colors.card}` chữ muted; số thứ tự "01–04" tabular; thanh tiến độ 3px `{colors.brand}` dưới tab đang tự chạy. Panel nền `{colors.card}` `{rounded.xl}`: trái là tiêu đề `{typography.headline}` + câu giải thích + 3 ý có dấu ✓ `{colors.success-text}`; phải là khung minh họa nền `{colors.stage}` `{rounded.lg}` (trang trí). Một cột ở mobile, `1fr 1.25fr` từ `md`.
+- **landing-stat** — 4 thẻ stage `{rounded.xl}`, số 48px đậm 800 `{colors.brand}` tabular, tiêu đề `{typography.label}`, câu phụ `{typography.meta}` `{colors.stage-muted}`; lưới 1 · 2 · 4 cột. Chỉ ghi điều sản phẩm làm thật (0 ngày giữ tiền · 0 lần đối soát tay · 1 đường link · 4 bước mở bán), không số khách hàng hay số vé.
+- **CTA cuối landing** — stage hẹp (`max-w-3xl`) có quầng sáng coral: một câu `{typography.headline}` + cùng `button-primary` như hero; không có ô nhập.
+- **Chuyển động (mức vừa phải)** — tiêu đề hero trượt lên từng dòng, câu phụ và CTA hiện dần, điện thoại trồi lên, thẻ nổi bập bềnh nhẹ; dải loại sự kiện chạy ngang 36s/vòng; các section hiện dần khi cuộn tới (mờ + lệch 24px, 700ms); khung demo vào bằng fade + scale nhẹ. Hover: nút nhích lên, thẻ số liệu nhấc 4px. `prefers-reduced-motion: reduce` → tắt hết, nội dung hiện ngay, dải loại sự kiện thành hàng tĩnh xuống dòng.
 
 ## Do's and Don'ts
 
@@ -724,9 +736,9 @@ Minh họa: [Tổng quan Sự kiện](mockups/key-dashboard-event.html) (desktop
 
 ## Open Questions
 
-1. **Logo** — chưa có; wordmark tạm.
+1. **Logo** — đã chốt 14/12/2026 (phương án B, xem Brand & Style).
 2. **Social Ticket Card** — tỉ lệ 9:16 và có hiện tên Người mua hay không (`[ASSUMPTION]`).
 3. **Token bóng đổ** — chuỗi bóng ở § Elevation & Depth đang là giá trị literal; cân nhắc đặt tên (`shadow-card`, `shadow-ring-dark`) khi spec định dạng hỗ trợ nhóm token bóng.
 4. **Token hóa kích thước pixel lẻ** còn lại (padding 3px stepper, icon 96px, vòng 28px, thumbnail 56px) — hiện chỉ token hóa giá trị lặp (40px, 12px).
 
-`[ASSUMPTION]` inline còn lại (mặc định UX, không chặn triển khai; chưa quyết thì giữ như ghi): Brand & Style — wordmark tạm · Typography — Display 56px desktop · Layout — cột 480px, sidebar thu icon ở `md–lg` · Components › Dùng chung — ánh xạ tone `status-badge`, tone "Liên kết thất bại" · Người mua — nhắc "Chọn vé để tiếp tục", copy `tickee-referral-line` · Thanh toán & Vé — dáng cuống vé + nhãn Mã QR vé, `social-ticket-card` 9:16 + không tên Người mua (#2) · Màn quét — mở rộng tìm của `manual-lookup` (EXPERIENCE Open Questions #3) · Dashboard — nền `bar` cho `bottom-tab-bar` · Landing — `value-tile`.
+`[ASSUMPTION]` inline còn lại (mặc định UX, không chặn triển khai; chưa quyết thì giữ như ghi): Layout — cột 480px, sidebar thu icon ở `md–lg` · Components › Dùng chung — ánh xạ tone `status-badge`, tone "Liên kết thất bại" · Người mua — nhắc "Chọn vé để tiếp tục", copy `tickee-referral-line` · Thanh toán & Vé — dáng cuống vé + nhãn Mã QR vé, `social-ticket-card` 9:16 + không tên Người mua (#2) · Màn quét — mở rộng tìm của `manual-lookup` (EXPERIENCE Open Questions #3) · Dashboard — nền `bar` cho `bottom-tab-bar`.

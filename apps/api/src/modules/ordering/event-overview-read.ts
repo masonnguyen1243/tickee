@@ -42,6 +42,29 @@ export async function eventRevenueOf(db: DbExecutor, scope: EventOrdersScope, ev
   return { amount: row?.amount ?? 0, paidOrders: row?.paidOrders ?? 0 };
 }
 
+/**
+ * Bản theo lô của `eventRevenueOf` (số liệu bán trên thẻ danh sách Sự kiện, 14/12/2026): doanh thu của từng Sự kiện trong
+ * `eventIds`, một truy vấn `GROUP BY event_id`. Sự kiện chưa có Đơn `paid` không có trong Map (người gọi điền 0). Danh
+ * sách rỗng → không chạm DB.
+ */
+export async function eventRevenuesOf(
+  db: DbExecutor,
+  scope: EventOrdersScope,
+  eventIds: readonly string[],
+): Promise<Map<string, EventRevenue>> {
+  if (eventIds.length === 0) return new Map();
+  const rows = await db
+    .select({
+      eventId: orders.eventId,
+      amount: sql<number>`COALESCE(SUM(${orders.paidAmount}), 0)::bigint`.mapWith(Number),
+      paidOrders: sql<number>`count(*)::int`.mapWith(Number),
+    })
+    .from(orders)
+    .where(and(orgScope(scope)(orders), inArray(orders.eventId, [...eventIds]), eq(orders.status, OrderStatus.PAID)))
+    .groupBy(orders.eventId);
+  return new Map(rows.map(({ eventId, ...revenue }) => [eventId, revenue]));
+}
+
 /** Một Đơn gần đây: `id` nội bộ chỉ để `reporting` tra mục Cần xử lý, không bao giờ ra response. */
 export interface RecentOrderRow {
   id: string;

@@ -95,7 +95,9 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     permission: Permission.PAYOUT_ACCOUNT_MANAGE,
     placements: ['sidebar', 'sheet'],
   },
-  { key: 'settings', label: 'Cài đặt', icon: Settings, permission: Permission.ORG_READ, placements: ['sidebar', 'sheet'] },
+  // Cài đặt BTC đang ẩn khỏi điều hướng (Mason, 14/12/2026): trang chưa có chức năng nào ("Sắp có"; "Chuyển quyền Owner"
+  // cũng đang ẩn). Route `/btc/:id/cai-dat` vẫn còn. Hiện lại: placements ['sidebar', 'sheet'].
+  { key: 'settings', label: 'Cài đặt', icon: Settings, permission: Permission.ORG_READ, placements: [] },
   { key: 'scan', label: 'Quét vé', icon: ScanLine, permission: Permission.CHECKIN_SCAN, placements: ['tab'] },
 ];
 

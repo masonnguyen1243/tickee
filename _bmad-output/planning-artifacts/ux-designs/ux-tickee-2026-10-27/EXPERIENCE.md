@@ -2,7 +2,7 @@
 title: Tickee
 status: final
 created: 2026-10-27
-updated: 2026-12-09
+updated: 2026-12-14
 sources:
   - ../../prds/prd-tickee-2026-10-27/prd.md
   - ../../architecture/architecture-tickee-2026-10-28/ARCHITECTURE-SPINE.md
@@ -75,7 +75,7 @@ Không có trang khám phá Sự kiện (PRD §10 — không phải chợ vé). 
 | BTC | Token | Owner | Số dư, hạn mức, ngưỡng, "mua thêm Token" (FR-34) |
 | BTC | Thành viên | Owner | Danh sách Tài khoản Thành viên (`member-accounts`): tên hiển thị, tên đăng nhập, trạng thái (Hoạt động / Đã khóa / Tạm khóa đăng nhập), các Sự kiện đang gán. "Tạo tài khoản" (`member-account-form`); mỗi dòng có "Đặt lại mật khẩu", "Khóa" / "Mở khóa", "Gỡ tạm khóa" (khi đang tạm khóa), "Xóa" (FR-2, FR-4) |
 | BTC | Tài khoản nhận tiền | Owner | Kết nối tài khoản Tingee, chọn, đặt mặc định và hủy liên kết tài khoản nhận tiền, URL IPN và hướng dẫn cấu hình (FR-5) |
-| BTC | Cài đặt | Owner | Thông tin BTC (tên, kênh liên hệ SĐT/email hiện cho Người mua khi cần liên hệ BTC), trạng thái Closed Beta (FR-37), chuyển quyền Owner (FR-2) |
+| BTC | Cài đặt *(ẩn khỏi sidebar và Sheet "Thêm" từ 14/12/2026 — chưa có chức năng nào; route vẫn còn)* | Owner | Thông tin BTC (tên, kênh liên hệ SĐT/email hiện cho Người mua khi cần liên hệ BTC), trạng thái Closed Beta (FR-37), chuyển quyền Owner (FR-2) — *đang ẩn khỏi giao diện từ 14/12/2026 (Mason): API, trang nhận quyền và link đã gửi vẫn hoạt động; các trạng thái chuyển quyền bên dưới giữ để bật lại* |
 | Sự kiện | Tổng quan | Xem Đơn | Doanh thu, check-in, Vé theo Hạng vé, `needs-action-card`, `recent-orders-block`, cảnh báo (FR-31) |
 | Sự kiện | Đơn | Xem Đơn | Danh sách Đơn + câu trả lời form, bộ lọc "Cần xử lý", xuất CSV (FR-21, FR-31). Thao tác xử lý trong bộ lọc "Cần xử lý" cần thêm Xử lý "Cần xử lý" |
 | Sự kiện | Hạng vé | Sửa Sự kiện | Giá, số suất, mở/đóng bán, giới hạn Vé/Đơn (FR-8, FR-12) |
@@ -95,7 +95,7 @@ Không có trang khám phá Sự kiện (PRD §10 — không phải chợ vé). 
 
 "Cần xử lý" có ở **hai cấp**: mục riêng ở sidebar (gộp mọi Sự kiện, badge số) và bộ lọc theo Sự kiện trong tab Đơn. `[ASSUMPTION]` hàng gộp cấp BTC vượt phạm vi FR-31 (dashboard theo từng Sự kiện) — đây chỉ là hàng việc, không phải báo cáo gộp; cần PM xác nhận (Open Questions #5).
 
-Điều hướng: ≥ `lg` dùng `dashboard-sidebar`; < `md` dùng `bottom-tab-bar` (Sự kiện · Cần xử lý · Quét vé · Thêm); `md`–`lg`: xem Responsive & Platform. "Thêm" mở `Sheet` chứa Token, Thành viên, Tài khoản nhận tiền, Cài đặt, BTC switcher (Owner) hoặc danh sách Sự kiện được giao (Tài khoản Thành viên). Mục và tab người dùng không có quyền bị **ẩn** (không hiện rồi khóa); `bottom-tab-bar` của Thành viên Sự kiện chỉ còn các mục họ có quyền, ít nhất là "Sự kiện".
+Điều hướng: ≥ `lg` dùng `dashboard-sidebar`; < `md` dùng `bottom-tab-bar` (Sự kiện · Cần xử lý · Quét vé · Thêm); `md`–`lg`: xem Responsive & Platform. "Thêm" mở `Sheet` chứa Token, Thành viên, Tài khoản nhận tiền, Cài đặt *(ẩn từ 14/12/2026)*, BTC switcher (Owner) hoặc danh sách Sự kiện được giao (Tài khoản Thành viên). Mục và tab người dùng không có quyền bị **ẩn** (không hiện rồi khóa); `bottom-tab-bar` của Thành viên Sự kiện chỉ còn các mục họ có quyền, ít nhất là "Sự kiện".
 
 ### CTV
 
@@ -156,7 +156,7 @@ Copy cho Tài khoản Thành viên gọi người cấp quyền là "BTC" (vd. "
 
 **Với CTV** — mệnh lệnh ngắn, đọc trong một cái liếc: "Thành công", "Đã check-in", "Vé không hợp lệ", "Chạm để quét tiếp", "Mất kết nối — chưa quét được".
 
-**Landing BTC** — câu lợi ích ngắn; hero nói đủ bốn giá trị: tiền về thẳng tài khoản, phí thấp, tạo trong vài phút, tự khớp giao dịch.
+**Landing BTC** — câu lợi ích ngắn; trang nói đủ các giá trị: tiền về thẳng tài khoản (hero), tạo trong vài phút và tự khớp giao dịch (demo, số liệu), soát vé bằng điện thoại. Số liệu chỉ ghi điều sản phẩm làm thật, không hứa mức phí *(14/12/2026)*.
 
 ## Component Patterns
 
@@ -171,7 +171,7 @@ Hành vi. Spec hình ảnh ở `DESIGN.md` › Components (hoặc mặc định 
 | `button-secondary` | "Chia sẻ Vé", "Tra tay", "Thử lại" | Hành động phụ; không bao giờ đứng một mình làm hành động chính. |
 | `button-destructive` | "Hủy Sự kiện", "Từ chối", "Thu hồi", "Xóa tài khoản", "Khóa tài khoản" (Khóa có `Dialog` vì đăng xuất người khác ngay) | Luôn qua `Dialog` xác nhận nêu hậu quả cụ thể ("Mọi Vé sẽ bị vô hiệu. Email gửi tới 48 Người mua."). "Hủy Sự kiện" yêu cầu gõ tên Sự kiện `[ASSUMPTION]`. |
 | `stage-block` | Hero, Trang Đơn (`payment-summary`), stat-card | Không tương tác tự thân; chỉ chứa nội dung/nút. |
-| `event-card` | Danh sách Sự kiện (dashboard), lịch sử Vé của tôi | Chạm cả hàng → vào Sự kiện (dashboard: tab Tổng quan). |
+| `event-card` | Danh sách Sự kiện (dashboard), lịch sử Vé của tôi | Chạm cả hàng → vào Sự kiện (dashboard: tab Tổng quan). *Trang chủ BTC (14/12/2026):* lưới thẻ chia nhóm **Sắp diễn ra** (đã đăng, chưa kết thúc, kể cả Ẩn/tạm ngừng bán; ngày diễn ra gần nhất trước) · **Nháp** · **Đã kết thúc** (gồm đã hủy; mới nhất trước; thu gọn sau nút "Hiện"/"Ẩn" có `aria-expanded`, mở sẵn khi là nhóm duy nhất); nhóm trống ẩn. Đếm ngược theo ngày lịch giờ Việt Nam. Hai lối tắt nằm ngoài link của thẻ: "Sao chép link bán vé" → toast "Đã sao chép"; "Xem trang công khai" mở `/e/{slug}` ở tab mới; nút có nhãn truy cập kèm tên Sự kiện. Số liệu bán (đã bán/sức chứa, doanh thu) chỉ hiện với Sự kiện người xem được xem Đơn; đang tải hoặc lỗi thì thẻ không có phần đó (không skeleton, không báo lỗi). |
 | `status-badge` | Mọi nơi | Không tương tác; luôn có chữ. |
 | `status-banner` | Trang Sự kiện (dưới stage), Dashboard (đầu vùng nội dung) | Banner chặn bán hoặc mức danger không đóng được; banner mang tính thông tin có nút đóng. Mỗi banner tối đa một hành động (vd. "Liên kết ngay", "Mua thêm Token", "Kết nối lại Google Sheets"). Hiện tối đa 2; còn lại gộp "+N thông báo". Quy tắc đóng, chồng và thứ tự: § Thứ tự ưu tiên `status-banner` (dưới). Banner đổi nội dung được thông báo `aria-live="polite"`. Người mua chỉ thấy banner trạng thái Sự kiện, không bao giờ thấy banner hệ thống BTC. |
 | `empty-state` | Mọi danh sách trống | Một câu nêu tình trạng + tối đa một hành động. |
@@ -218,6 +218,7 @@ Hành vi. Spec hình ảnh ở `DESIGN.md` › Components (hoặc mặc định 
 | `stat-card` | Tổng quan, Check-in | Số check-in cập nhật liên tục không reload (FR-30); doanh thu chỉ tính Đơn Đã thanh toán (FR-31). |
 | `needs-action-card` (thẻ Cần xử lý) | Tổng quan Sự kiện | Số mục Cần xử lý của Sự kiện, cập nhật real-time; link "Mở tab Đơn, lọc Cần xử lý" → tab Đơn với bộ lọc "Cần xử lý" bật sẵn. |
 | `recent-orders-block` (khối "Đơn gần đây") | Tổng quan Sự kiện | 5 Đơn mới nhất mọi trạng thái, tự cập nhật như tab Đơn (Đơn mới hiện đầu khối, không reload); "Xem tất cả Đơn" → tab Đơn. Chỉ là lối tắt — danh sách đầy đủ, bộ lọc và xuất CSV vẫn ở tab Đơn. |
+| `revenue-chart` (biểu đồ "Doanh thu theo ngày") *(14/12/2026)* | Dashboard thống kê BTC | Rê chuột trên vùng vẽ: ngày được chọn theo vị trí ngang của con trỏ (lướt qua khe giữa hai cột không bị chớp), cột của ngày đó đậm lên kèm dải nền mờ. Tooltip nổi cạnh con trỏ và đi theo con trỏ: mặc định ở bên phải, lật sang trái khi bên phải không đủ chỗ và bên trái rộng hơn; theo chiều dọc luôn nằm trong vùng vẽ. Chuột rời vùng vẽ thì tooltip mờ dần tại chỗ. Trên màn cảm ứng: chạm hoặc kéo để chọn ngày; tooltip vẫn hiện sau khi nhấc tay, tới lần chạm sau. Câu nhắc "Rê chuột hoặc chạm vào cột để xem từng ngày." luôn hiện dưới tiêu đề. Hình và tooltip ẩn với trình đọc màn hình; bảng dữ liệu ẩn (mỗi ngày một hàng) thay cho hình. |
 | `wizard-stepper` | Tạo Sự kiện | 4 bước; quay lại bước trước không mất dữ liệu. Bước "Xem trước & mở bán" liệt kê mọi điều kiện còn thiếu theo `publishReadiness` (chính sách hoàn vé, BTC không bị khóa; với Hạng vé có phí: Closed Beta, liên kết tài khoản, giá ≥ 2.000đ — AD-34) với link sửa nhanh; "Mở bán" chỉ bật khi đủ. Có thể "Lưu nháp" ở mọi bước. Tự lưu nháp: `[ASSUMPTION]`. |
 | `needs-action-row` | Cần xử lý (tab Đơn chỉ lọc và xem Đơn Cần xử lý, không có thao tác; lệch có chủ đích, Story 6.1, Mason chốt 26/11/2026) | Mở → `Sheet` chi tiết: giao dịch, Đơn liên quan, nhật ký. Thao tác theo loại (Story 4.4): "Lệch số tiền" / "Thanh toán mồ côi" → duyệt tay phát Vé (chỉ khi còn chỗ) hoặc từ chối; "Giao dịch chưa khớp" → ghép với một Đơn hết hạn hoặc Cần xử lý cùng số tiền; "Thanh toán trùng" và giao dịch không ghép → "Đã hoàn tay" hoặc "Bỏ qua" (lý do bắt buộc); Đơn đã hủy mà khách đã trả → "Đã hoàn tay" (FR-21). Sau thao tác: hàng rời hàng đợi + toast nêu kết quả. |
 | `checkin-progress` | Tab Check-in | Theo từng Hạng vé, real-time. Phần số liệu cần Xem Đơn. Dưới đó, cần Quản lý CTV: ô chọn Tài khoản Thành viên của BTC chưa được gán vào Sự kiện này (tìm theo tên hiển thị hoặc tên đăng nhập) + nút "Gán soát vé", rồi danh sách người chỉ có quyền Soát vé, mỗi người có "Thu hồi" hoặc "Khôi phục" (FR-26). Thành viên có quyền khác không hiện ở đây và không chọn được; Owner quản lý họ ở tab Thành viên. Chưa có tài khoản nào để gán: Owner thấy link "Tạo Tài khoản Thành viên"; người có Quản lý CTV thấy "Nhờ BTC tạo tài khoản." Mọi tài khoản đã được gán: "Mọi tài khoản của BTC đã có trong Sự kiện này." Người có Quản lý CTV chỉ thấy tên hiển thị và tên đăng nhập trong ô chọn. Sau mốc kết thúc: ô chọn và "Gán soát vé" ẩn, thay bằng "Sự kiện đã kết thúc — không gán thêm người soát vé." |
@@ -237,6 +238,9 @@ Hành vi. Spec hình ảnh ở `DESIGN.md` › Components (hoặc mặc định 
 | Component | Dùng ở | Quy tắc hành vi |
 |---|---|---|
 | `landing-hero` | `/` | CTA "Đăng ký Closed Beta" dẫn tới form đăng ký (tạo Tài khoản Tickee và BTC cùng lúc, FR-1) rồi vào dashboard → banner "Chờ duyệt Closed Beta". Không có form đăng ký riêng. CTA lặp lại ở section cuối trang. Đã đăng nhập và đã có BTC → CTA đổi thành "Vào dashboard" `[ASSUMPTION]`. |
+| `product-demo` | `/` "Cách hoạt động" | 4 tab (Tạo Sự kiện · Trang bán vé · Doanh thu · Soát vé) theo mẫu ARIA tabs: mũi tên trái/phải vòng quanh, Home/End, chỉ tab đang chọn có trong thứ tự Tab. Tự chuyển tab mỗi 6 giây kèm thanh tiến độ; tạm dừng khi rê chuột hoặc focus trong khối (WCAG 2.2.2), dừng hẳn khi người dùng bấm hoặc chọn tab bằng phím, và không tự chuyển khi bật giảm chuyển động. Khung minh họa `aria-hidden`; nội dung đọc được nằm ở tiêu đề và danh sách bên trái. Không JS: hiện tab đầu. *(14/12/2026)* |
+| `landing-marquee` | `/` dưới hero | Danh sách "Phù hợp với" đọc được một lần (bản lặp để chạy vòng `aria-hidden`); rê chuột → dừng. Giảm chuyển động → hàng tĩnh, xuống dòng, không bản lặp. *(14/12/2026)* |
+| Hiện dần khi cuộn | Section landing | Chỉ khối còn nằm dưới màn hình lúc tải mới ẩn rồi hiện khi cuộn tới; không JS hoặc giảm chuyển động → hiện ngay. *(14/12/2026)* |
 
 ### Thứ tự ưu tiên `status-banner`
 
@@ -366,7 +370,7 @@ Minh họa: [Vé của tôi](mockups/key-success-ticket.html) (mục 3).
 | Hết hạn quyền giữa phiên | Mọi trang của Sự kiện đó | Như "Bị thu hồi khỏi Sự kiện giữa phiên", copy "Quyền của bạn ở Sự kiện {tên} đã hết hạn." Còn quyền khác thì tải lại điều hướng như "Quyền bị sửa giữa phiên", không hiện `Dialog`. |
 | Sửa giờ trong ân hạn | Sửa Sự kiện (Thành viên) | Ô giờ bắt đầu và kết thúc chỉ đọc, kèm "Sự kiện đã kết thúc. Chỉ BTC đổi được giờ." |
 | Tab Thành viên chưa có ai | Tab Thành viên (Owner) | `empty-state` "Chưa gán ai vào Sự kiện này." + ô chọn tài khoản ngay bên trên; BTC chưa có tài khoản nào thì kèm link "Tạo Tài khoản Thành viên". |
-| Chuyển quyền Owner đang chờ | Cài đặt BTC (Owner) | Hiện email người nhận, hạn và "Hủy"; Owner vẫn là Owner cho tới khi người kia nhận. Trước khi gửi: xác nhận lại + `Dialog` gõ tên BTC, nêu rõ "Sau khi {email} nhận, bạn không còn quyền gì ở {BTC}." |
+| Chuyển quyền Owner đang chờ *(ẩn từ 14/12/2026)* | Cài đặt BTC (Owner) | Hiện email người nhận, hạn và "Hủy"; Owner vẫn là Owner cho tới khi người kia nhận. Trước khi gửi: xác nhận lại + `Dialog` gõ tên BTC, nêu rõ "Sau khi {email} nhận, bạn không còn quyền gì ở {BTC}." |
 | Thiếu quyền mở bán | Wizard bước 4, trang Sự kiện | Người có Sửa Sự kiện mà không có Vòng đời Sự kiện không thấy nút "Mở bán"; thấy "Nhờ BTC hoặc người có quyền mở bán." |
 | Không có quyền (mở thẳng URL) | Mục cấp BTC; tab của Sự kiện | Không hiện trang lỗi chung. Mục cấp BTC: `empty-state` "Chỉ Owner xem được mục này." + nút về danh sách Sự kiện. Tab của Sự kiện được giao mà thiếu quyền: `empty-state` "Bạn chưa được cấp quyền cho mục này. Liên hệ BTC." + nút về tab đầu tiên có quyền. URL của Sự kiện không được giao: trang "Không tìm thấy Sự kiện", giống hệt Sự kiện không tồn tại. Mục vẫn ẩn khỏi điều hướng. |
 | Bị thu hồi khỏi Sự kiện giữa phiên | Mọi trang của Sự kiện đó | Thao tác kế tiếp (hoặc cập nhật real-time) → `Dialog` "Bạn không còn quyền ở Sự kiện {tên}." → về danh sách Sự kiện được giao còn lại, hoặc `empty-state` "Bạn chưa được giao Sự kiện nào…" nếu không còn Sự kiện nào. Không lưu thao tác dở. |
@@ -586,7 +590,7 @@ Nhánh lỗi:
 
 - **Lấy từ flip.vn:** thanh mua vé dính đáy kèm tổng tiền; chọn vé bằng bộ đếm +/− theo từng hạng; thông tin cốt lõi (ngày-giờ, địa điểm) là hàng icon + 2 dòng ngay dưới tên Sự kiện; giá định dạng VN; một CTA chính mỗi màn.
 - **Lấy từ luma.com:** gom mua/đăng ký vào một vùng có trạng thái rõ (còn / hết); font sạch, ít cỡ chữ; hỗ trợ sáng/tối theo hệ thống; hiện người tổ chức (BTC) như tín hiệu tin cậy.
-- **Lấy từ weeztix.com (landing BTC):** hero một câu lợi ích + câu giải thích + CTA; kể sản phẩm theo hành trình BTC (tạo Sự kiện → bán → theo dõi → soát vé); tiêu đề thẻ tính năng là lợi ích; CTA lặp theo nhịp và khép trang bằng section CTA cuối.
+- **Lấy từ weeztix.com (landing BTC, cập nhật 14/12/2026):** hero căn giữa chữ lớn, demo sản phẩm theo tab tự chuyển, dải loại sự kiện chạy ngang, khối số liệu; hero một câu lợi ích + câu giải thích + CTA; kể sản phẩm theo hành trình BTC (tạo Sự kiện → bán → theo dõi → soát vé); tiêu đề thẻ tính năng là lợi ích; CTA lặp theo nhịp và khép trang bằng section CTA cuối.
 - **Không lấy — nhiều màu pastel và mega-menu (weeztix):** trái với "ít màu mè"; Tickee một màu thương hiệu.
 - **Không lấy — toast đánh giá nổi và bong bóng chat che nội dung trên mobile (weeztix).**
 - **Không lấy — hero có đồ họa nặng tải chậm (luma landing):** trang Sự kiện phải < 2s trên 4G.

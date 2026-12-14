@@ -51,7 +51,7 @@ const labels = (access: OrganizationAccess | 'owner', placement: 'sidebar' | 'ta
   visibleSections(access === 'owner' ? OWNER : access, placement).map((s) => s.label);
 
 describe('điều hướng cấp BTC (UX-DR34)', () => {
-  it('sidebar: Owner đủ 7 mục theo thứ tự UX', () => {
+  it('sidebar: Owner đủ 6 mục theo thứ tự UX (Cài đặt BTC đang ẩn từ 14/12/2026)', () => {
     expect(labels('owner', 'sidebar')).toEqual([
       'Tổng quan',
       'Sự kiện',
@@ -59,7 +59,6 @@ describe('điều hướng cấp BTC (UX-DR34)', () => {
       'Cần xử lý',
       'Thành viên',
       'Tài khoản nhận tiền',
-      'Cài đặt',
     ]);
   });
 
@@ -70,7 +69,6 @@ describe('điều hướng cấp BTC (UX-DR34)', () => {
       'Đơn hàng',
       'Thành viên',
       'Tài khoản nhận tiền',
-      'Cài đặt',
     ]);
   });
 

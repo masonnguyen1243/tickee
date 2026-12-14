@@ -54,7 +54,8 @@ test('đăng ký hợp lệ: gửi đủ trường đã chuẩn hóa, consent tr
   await addressField(page).fill('12 Lê Lợi, Quận 1');
   await submitButton(page).click();
   await page.waitForURL(`**/btc/${ORG_ID}`);
-  await expect(page.getByRole('heading', { level: 1, name: NAME, exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Sự kiện', exact: true })).toBeVisible();
+  await expect(page.getByRole('main').getByText(NAME, { exact: true })).toBeVisible();
   expect(registerCalls(calls).map((c) => c.body)).toEqual([
     {
       name: NAME,

@@ -33,6 +33,7 @@ const event = (
     startsAt,
     endsAt: startsAt,
     effectiveEndAt,
+    venue: null,
     imageUrl: null,
     payoutAccountId: null,
   };

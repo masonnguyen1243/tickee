@@ -28,7 +28,9 @@ async function ownedBy(email: string): Promise<MembershipList['organizations']> 
 const memberships = async (page: Page) =>
   (await (await page.request.get(`${API_ORIGIN}/v1/me/memberships`)).json()) as MembershipList;
 
-test('Owner mời ở Cài đặt BTC → người nhận đăng nhập và nhận quyền Owner → Owner cũ thấy Dialog "đã có Owner mới"', async ({
+// 14/12/2026: khối "Chuyển quyền Owner" đang ẩn khỏi Cài đặt (`SHOW_OWNERSHIP_TRANSFER` trong `cai-dat/page.tsx`).
+// Bật lại khối thì bỏ `.skip`.
+test.skip('Owner mời ở Cài đặt BTC → người nhận đăng nhập và nhận quyền Owner → Owner cũ thấy Dialog "đã có Owner mới"', async ({
   page,
   browser,
 }, testInfo) => {
@@ -93,7 +95,8 @@ test('Owner mời ở Cài đặt BTC → người nhận đăng nhập và nh�
     await expect(recipient.getByText(`Bạn đang đăng nhập bằng ${newOwner}.`)).toBeVisible();
     await recipient.getByRole('button', { name: 'Nhận quyền Owner' }).click();
     await recipient.waitForURL(`**/btc/${orgId}`);
-    await expect(recipient.getByRole('heading', { name: orgName, level: 1 })).toBeVisible();
+    await expect(recipient.getByRole('heading', { name: 'Sự kiện', level: 1 })).toBeVisible();
+    await expect(recipient.getByRole('main').getByText(orgName, { exact: true })).toBeVisible();
 
     // Api: BTC có Owner mới; Owner cũ không còn gì ở BTC.
     expect((await memberships(recipient)).organizations.map((o) => o.organizationId)).toContain(orgId);
