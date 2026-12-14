@@ -156,7 +156,7 @@ Copy cho Tài khoản Thành viên gọi người cấp quyền là "BTC" (vd. "
 
 **Với CTV** — mệnh lệnh ngắn, đọc trong một cái liếc: "Thành công", "Đã check-in", "Vé không hợp lệ", "Chạm để quét tiếp", "Mất kết nối — chưa quét được".
 
-**Landing BTC** — câu lợi ích ngắn; hero nói đủ bốn giá trị: tiền về thẳng tài khoản, phí thấp, tạo trong vài phút, tự khớp giao dịch.
+**Landing BTC** — câu lợi ích ngắn; trang nói đủ các giá trị: tiền về thẳng tài khoản (hero), tạo trong vài phút và tự khớp giao dịch (demo, số liệu), soát vé bằng điện thoại. Số liệu chỉ ghi điều sản phẩm làm thật, không hứa mức phí *(14/12/2026)*.
 
 ## Component Patterns
 
@@ -238,6 +238,9 @@ Hành vi. Spec hình ảnh ở `DESIGN.md` › Components (hoặc mặc định 
 | Component | Dùng ở | Quy tắc hành vi |
 |---|---|---|
 | `landing-hero` | `/` | CTA "Đăng ký Closed Beta" dẫn tới form đăng ký (tạo Tài khoản Tickee và BTC cùng lúc, FR-1) rồi vào dashboard → banner "Chờ duyệt Closed Beta". Không có form đăng ký riêng. CTA lặp lại ở section cuối trang. Đã đăng nhập và đã có BTC → CTA đổi thành "Vào dashboard" `[ASSUMPTION]`. |
+| `product-demo` | `/` "Cách hoạt động" | 4 tab (Tạo Sự kiện · Trang bán vé · Doanh thu · Soát vé) theo mẫu ARIA tabs: mũi tên trái/phải vòng quanh, Home/End, chỉ tab đang chọn có trong thứ tự Tab. Tự chuyển tab mỗi 6 giây kèm thanh tiến độ; tạm dừng khi rê chuột hoặc focus trong khối (WCAG 2.2.2), dừng hẳn khi người dùng bấm hoặc chọn tab bằng phím, và không tự chuyển khi bật giảm chuyển động. Khung minh họa `aria-hidden`; nội dung đọc được nằm ở tiêu đề và danh sách bên trái. Không JS: hiện tab đầu. *(14/12/2026)* |
+| `landing-marquee` | `/` dưới hero | Danh sách "Phù hợp với" đọc được một lần (bản lặp để chạy vòng `aria-hidden`); rê chuột → dừng. Giảm chuyển động → hàng tĩnh, xuống dòng, không bản lặp. *(14/12/2026)* |
+| Hiện dần khi cuộn | Section landing | Chỉ khối còn nằm dưới màn hình lúc tải mới ẩn rồi hiện khi cuộn tới; không JS hoặc giảm chuyển động → hiện ngay. *(14/12/2026)* |
 
 ### Thứ tự ưu tiên `status-banner`
 
@@ -587,7 +590,7 @@ Nhánh lỗi:
 
 - **Lấy từ flip.vn:** thanh mua vé dính đáy kèm tổng tiền; chọn vé bằng bộ đếm +/− theo từng hạng; thông tin cốt lõi (ngày-giờ, địa điểm) là hàng icon + 2 dòng ngay dưới tên Sự kiện; giá định dạng VN; một CTA chính mỗi màn.
 - **Lấy từ luma.com:** gom mua/đăng ký vào một vùng có trạng thái rõ (còn / hết); font sạch, ít cỡ chữ; hỗ trợ sáng/tối theo hệ thống; hiện người tổ chức (BTC) như tín hiệu tin cậy.
-- **Lấy từ weeztix.com (landing BTC):** hero một câu lợi ích + câu giải thích + CTA; kể sản phẩm theo hành trình BTC (tạo Sự kiện → bán → theo dõi → soát vé); tiêu đề thẻ tính năng là lợi ích; CTA lặp theo nhịp và khép trang bằng section CTA cuối.
+- **Lấy từ weeztix.com (landing BTC, cập nhật 14/12/2026):** hero căn giữa chữ lớn, demo sản phẩm theo tab tự chuyển, dải loại sự kiện chạy ngang, khối số liệu; hero một câu lợi ích + câu giải thích + CTA; kể sản phẩm theo hành trình BTC (tạo Sự kiện → bán → theo dõi → soát vé); tiêu đề thẻ tính năng là lợi ích; CTA lặp theo nhịp và khép trang bằng section CTA cuối.
 - **Không lấy — nhiều màu pastel và mega-menu (weeztix):** trái với "ít màu mè"; Tickee một màu thương hiệu.
 - **Không lấy — toast đánh giá nổi và bong bóng chat che nội dung trên mobile (weeztix).**
 - **Không lấy — hero có đồ họa nặng tải chậm (luma landing):** trang Sự kiện phải < 2s trên 4G.

@@ -1,0 +1,192 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tickee · Trang chủ có animation — mock</title>
+<style>
+/* key-landing.html — Landing BTC (/), Update 14/12/2026. Tham khảo bố cục weeztix.com (hero căn giữa, demo theo tab,
+   dải chạy ngang, số liệu), giữ nhận diện "Rạp tối": stage gần đen, coral chỉ trên nền tối, brand-text #CF2147 trên nền sáng.
+   Animation mức vừa phải; prefers-reduced-motion tắt hết. Spines thắng khi mâu thuẫn. */
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--page:#F7F3F2;--card:#fff;--text:#1C1917;--muted:#5C5552;--sunken:#F0EBEA;--stage:#1C1416;--stage2:#241A1D;--fg:#FFF7F8;--smuted:#C9BDBF;--line:#33272A;--brand:#FF4D6A;--brand-text:#CF2147;--ok:#3F5F4F;--okbg:#E8EFEA;--shadow:0 1px 2px rgba(60,20,30,.06),0 8px 24px rgba(60,20,30,.08)}
+body{font-family:"Be Vietnam Pro",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--page);color:var(--text);line-height:1.5}
+.num{font-variant-numeric:tabular-nums}
+.wrap{max-width:1180px;margin:0 auto;padding:0 24px}
+header.top{display:flex;justify-content:space-between;align-items:center;padding:18px 0}
+.logo{font-weight:700;font-size:20px}.logo:before{content:"";display:inline-block;width:10px;height:10px;background:var(--brand);transform:rotate(45deg);margin-right:9px;vertical-align:2px}
+.btn{display:inline-flex;align-items:center;justify-content:center;height:48px;padding:0 22px;border-radius:12px;font-weight:700;font-size:16px;text-decoration:none;transition:transform .2s,filter .2s,background .2s}
+.btn:hover{transform:translateY(-2px)}
+.btn-brand{background:var(--brand);color:#1C1416}.btn-brand:hover{filter:brightness(1.05)}
+.btn-ghost{border:1.5px solid var(--fg);color:var(--fg)}.btn-ghost:hover{background:rgba(255,247,248,.08)}
+/* HERO */
+.hero{position:relative;overflow:hidden;background:var(--stage);color:var(--fg);border-radius:28px;padding:72px 32px 0;text-align:center;isolation:isolate}
+.hero:before{content:"";position:absolute;inset:-40% -10% auto;height:120%;background:radial-gradient(40% 50% at 50% 40%,rgba(255,77,106,.22),transparent 70%);z-index:-1;animation:glow 9s ease-in-out infinite alternate}
+@keyframes glow{from{transform:translateX(-8%) scale(1)}to{transform:translateX(8%) scale(1.08)}}
+.eyebrow{font-size:14px;font-weight:600;color:var(--smuted);letter-spacing:.01em}
+.hero h1{font-size:clamp(38px,6vw,72px);line-height:1.05;font-weight:800;letter-spacing:-.02em;margin:14px auto 18px;max-width:900px}
+.hero h1 .line{display:block;overflow:hidden}.hero h1 .line>span{display:inline-block;transform:translateY(105%);animation:rise .8s cubic-bezier(.2,.7,.2,1) forwards}
+.hero h1 .line:nth-child(2)>span{animation-delay:.12s}
+.hero h1 em{font-style:normal;color:var(--brand)}
+@keyframes rise{to{transform:none}}
+.hero p.sub{max-width:640px;margin:0 auto;color:var(--smuted);font-size:18px;opacity:0;animation:fade .7s .35s forwards}
+.cta{display:flex;gap:12px;justify-content:center;margin-top:28px;opacity:0;animation:fade .7s .5s forwards;flex-wrap:wrap}
+@keyframes fade{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+/* hero visual */
+.stagevis{position:relative;height:380px;margin-top:56px}
+.phone{position:absolute;left:50%;bottom:-40px;width:280px;height:420px;transform:translateX(-50%) translateY(40px);opacity:0;animation:phoneIn .9s .6s cubic-bezier(.2,.7,.2,1) forwards;background:#0B0809;border-radius:36px;padding:12px;box-shadow:0 30px 80px rgba(0,0,0,.5),0 0 0 1px var(--line)}
+@keyframes phoneIn{to{transform:translateX(-50%);opacity:1}}
+.screen{background:var(--page);border-radius:26px;height:100%;overflow:hidden;color:var(--text);text-align:left}
+.screen .cover{height:120px;background:linear-gradient(135deg,#d9c7b8,#8b6f5c)}
+.screen .bd{padding:14px}
+.screen h4{font-size:16px;line-height:1.25}
+.tier{display:flex;justify-content:space-between;align-items:center;background:#fff;border-radius:12px;padding:10px 12px;margin-top:8px;font-size:13px;box-shadow:var(--shadow)}
+.tier b{font-size:14px}
+.buy{margin-top:12px;background:var(--stage);color:var(--fg);border-radius:12px;padding:10px 12px;display:flex;justify-content:space-between;font-size:13px;font-weight:700}
+.buy span:last-child{color:var(--brand)}
+.float{position:absolute;background:#fff;color:var(--text);border-radius:16px;box-shadow:0 18px 40px rgba(0,0,0,.35);padding:12px 14px;font-size:13px;text-align:left;opacity:0}
+.f1{left:calc(50% + 120px);top:70px;animation:pop .6s 1.3s forwards,bob 5s 2s ease-in-out infinite}
+.f2{right:calc(50% + 130px);top:150px;animation:pop .6s 1.6s forwards,bob 6s 2.3s ease-in-out infinite reverse}
+.f3{left:calc(50% + 150px);top:220px;animation:pop .6s 1.9s forwards,bob 5.5s 2.6s ease-in-out infinite}
+@keyframes pop{from{opacity:0;transform:translateY(16px) scale(.96)}to{opacity:1;transform:none}}
+@keyframes bob{0%,100%{translate:0 0}50%{translate:0 -8px}}
+.float .k{font-size:12px;color:var(--muted)}.float .v{font-weight:800;font-size:16px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#2E9E6A;margin-right:6px}
+.ticket{display:flex;gap:10px;align-items:center}.qr{width:38px;height:38px;border-radius:6px;background:repeating-conic-gradient(#1C1416 0 25%,#fff 0 50%) 0 0/8px 8px}
+/* MARQUEE */
+.marquee{margin:28px 0 0;overflow:hidden;mask-image:linear-gradient(90deg,transparent,#000 10%,#000 90%,transparent)}
+.track{display:flex;gap:12px;width:max-content;animation:scroll 32s linear infinite}
+.marquee:hover .track{animation-play-state:paused}
+@keyframes scroll{to{transform:translateX(-50%)}}
+.chip{display:flex;gap:8px;align-items:center;white-space:nowrap;background:var(--card);border-radius:999px;padding:10px 18px;box-shadow:var(--shadow);font-weight:600;font-size:15px}
+.chip i{font-style:normal}
+/* SECTION */
+section.blk{padding:88px 0 0}
+.kicker{font-size:14px;font-weight:700;color:var(--brand-text)}
+h2{font-size:clamp(28px,3.4vw,40px);line-height:1.15;letter-spacing:-.01em;margin-top:8px;max-width:720px}
+.lead{color:var(--muted);font-size:17px;margin-top:10px;max-width:640px}
+/* TABS DEMO */
+.tabs{display:flex;gap:8px;margin-top:28px;flex-wrap:wrap}
+.tab{position:relative;overflow:hidden;border:0;background:var(--card);box-shadow:var(--shadow);border-radius:14px;padding:12px 18px;font:inherit;font-weight:700;color:var(--muted);cursor:pointer;display:flex;gap:10px;align-items:center;transition:color .2s,background .2s}
+.tab small{font-weight:600;color:inherit;opacity:.7}
+.tab[aria-selected=true]{background:var(--stage);color:var(--fg)}
+.tab .prog{position:absolute;left:0;bottom:0;height:3px;width:0;background:var(--brand)}
+.tab[aria-selected=true] .prog{animation:prog 6s linear forwards}
+.paused .tab .prog{animation:none;width:0}
+@keyframes prog{to{width:100%}}
+.demo{margin-top:16px;display:grid;grid-template-columns:1fr 1.25fr;gap:24px;align-items:center;background:var(--card);border-radius:24px;box-shadow:var(--shadow);padding:32px;min-height:400px}
+.panel{display:none}.panel.on{display:contents}
+.copy h3{font-size:26px;line-height:1.2}
+.copy p{color:var(--muted);margin-top:10px;font-size:16px}
+.copy ul{margin-top:16px;list-style:none;display:grid;gap:8px}
+.copy li:before{content:"✓";color:var(--ok);font-weight:800;margin-right:8px}
+.frame{background:var(--stage);border-radius:18px;padding:18px;min-height:330px;color:var(--fg);position:relative;overflow:hidden;animation:frameIn .5s cubic-bezier(.2,.7,.2,1)}
+@keyframes frameIn{from{opacity:0;transform:translateY(14px) scale(.98)}to{opacity:1;transform:none}}
+.frame .bar{display:flex;gap:6px;margin-bottom:14px}.frame .bar i{width:9px;height:9px;border-radius:50%;background:var(--line)}
+.fcard{background:var(--page);color:var(--text);border-radius:12px;padding:12px 14px;margin-bottom:10px}
+.fcard .k{font-size:12px;color:var(--muted)}
+.field{height:34px;border-radius:9px;background:#fff;border:1px solid #E6DEDC;margin-top:6px;display:flex;align-items:center;padding:0 10px;font-size:13px}
+.typing:after{content:"|";animation:blink 1s steps(1) infinite;margin-left:1px}
+@keyframes blink{50%{opacity:0}}
+.steps{display:flex;gap:6px;margin-bottom:12px}.steps span{flex:1;height:4px;border-radius:9px;background:var(--line)}.steps span.on{background:var(--brand)}
+.chart{display:flex;align-items:flex-end;gap:8px;height:140px;padding-top:10px}
+.chart b{flex:1;background:var(--brand);border-radius:6px 6px 0 0;transform-origin:bottom;animation:grow .7s cubic-bezier(.2,.7,.2,1) both}
+@keyframes grow{from{transform:scaleY(0)}}
+.big{font-size:30px;font-weight:800}
+.scan{display:grid;place-items:center;height:250px;position:relative}
+.vf{width:170px;height:170px;border-radius:22px;border:3px solid rgba(255,247,248,.25);position:relative;display:grid;place-items:center}
+.vf:after{content:"";position:absolute;left:10px;right:10px;height:2px;background:var(--brand);box-shadow:0 0 12px var(--brand);animation:sweep 1.6s ease-in-out infinite alternate}
+@keyframes sweep{from{top:12px}to{top:154px}}
+.okbadge{position:absolute;bottom:4px;background:#2E9E6A;color:#fff;font-weight:800;border-radius:999px;padding:8px 16px;animation:pop .4s 1.2s both}
+/* STATS */
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:28px}
+.stat{background:var(--stage);color:var(--fg);border-radius:20px;padding:24px}
+.stat .n{font-size:48px;font-weight:800;letter-spacing:-.02em;color:var(--brand);line-height:1}
+.stat .t{margin-top:10px;font-weight:700}.stat .s{color:var(--smuted);font-size:14px;margin-top:4px}
+.assume{display:inline-block;margin-top:10px;font-size:12px;background:#F5EDDC;color:#7A5320;border-radius:8px;padding:2px 8px}
+/* FINAL */
+.final{margin:88px auto 64px;background:var(--stage);color:var(--fg);border-radius:28px;padding:56px 32px;text-align:center;position:relative;overflow:hidden}
+.final h2{margin:0 auto 22px}
+/* scroll reveal */
+.reveal{opacity:0;transform:translateY(24px);transition:opacity .7s cubic-bezier(.2,.7,.2,1),transform .7s cubic-bezier(.2,.7,.2,1)}
+.reveal.in{opacity:1;transform:none}
+.reveal.d1{transition-delay:.08s}.reveal.d2{transition-delay:.16s}.reveal.d3{transition-delay:.24s}
+.note{max-width:1180px;margin:0 auto 40px;padding:0 24px;font-size:12.5px;color:#7a716e}
+@media (max-width:860px){.demo{grid-template-columns:1fr;padding:20px}.stats{grid-template-columns:1fr 1fr}.f2,.f3{display:none}.f1{left:auto;right:8px;top:10px}.hero{padding:48px 20px 0;border-radius:0 0 24px 24px}}
+@media (prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}.hero h1 .line>span,.hero p.sub,.cta,.phone,.float,.reveal{opacity:1!important;transform:none!important}.phone{transform:translateX(-50%)!important}}
+</style></head><body>
+<div class="wrap">
+<header class="top"><span class="logo">tickee</span><span style="font-size:14px">Đăng nhập · ☾</span></header>
+
+<section class="hero" aria-labelledby="t">
+  <p class="eyebrow">Dành cho Ban tổ chức sự kiện nhỏ</p>
+  <h1 id="t"><span class="line"><span>Bán vé sự kiện,</span></span><span class="line"><span><em>tiền về thẳng</em> tài khoản bạn</span></span></h1>
+  <p class="sub">Tickee giúp CLB, giải đấu, workshop và phòng trà bán vé qua một đường link. Đơn tự khớp giao dịch, soát vé bằng điện thoại.</p>
+  <div class="cta"><a class="btn btn-brand" href="#">Bắt đầu bán vé</a><a class="btn btn-ghost" href="#demo">Xem cách hoạt động</a></div>
+  <div class="stagevis" aria-hidden="true">
+    <div class="phone"><div class="screen"><div class="cover"></div><div class="bd">
+      <h4>Giải cờ vua tháng 12</h4><div style="font-size:12px;color:var(--muted)">T2 14/12 · Nhà văn hóa Q.3</div>
+      <div class="tier"><span>Vé thường</span><b class="num">50.000đ</b></div>
+      <div class="tier"><span>Vé VIP</span><b class="num">120.000đ</b></div>
+      <div class="buy"><span>2 Vé · 100.000đ</span><span>Mua vé →</span></div>
+    </div></div></div>
+    <div class="float f1"><div class="k"><span class="dot"></span>Vừa nhận tiền</div><div class="v num">+100.000đ</div></div>
+    <div class="float f2"><div class="ticket"><span class="qr"></span><div><div class="k">Vé #TK-4821</div><div style="font-weight:700">Đã gửi cho người mua</div></div></div></div>
+    <div class="float f3"><div class="k">Đã bán</div><div class="v num">48/80 Vé</div></div>
+  </div>
+</section>
+
+<div class="marquee" aria-label="Phù hợp với">
+  <div class="track">
+    <span class="chip"><i>♟</i>CLB cờ vua</span><span class="chip"><i>🏃</i>Giải chạy phong trào</span><span class="chip"><i>🎤</i>Phòng trà</span><span class="chip"><i>🛠</i>Workshop</span><span class="chip"><i>⚽</i>Giải bóng đá</span><span class="chip"><i>🧘</i>Lớp yoga</span><span class="chip"><i>🎸</i>Đêm nhạc acoustic</span><span class="chip"><i>🎓</i>Hội thảo</span>
+    <span class="chip" aria-hidden="true"><i>♟</i>CLB cờ vua</span><span class="chip" aria-hidden="true"><i>🏃</i>Giải chạy phong trào</span><span class="chip" aria-hidden="true"><i>🎤</i>Phòng trà</span><span class="chip" aria-hidden="true"><i>🛠</i>Workshop</span><span class="chip" aria-hidden="true"><i>⚽</i>Giải bóng đá</span><span class="chip" aria-hidden="true"><i>🧘</i>Lớp yoga</span><span class="chip" aria-hidden="true"><i>🎸</i>Đêm nhạc acoustic</span><span class="chip" aria-hidden="true"><i>🎓</i>Hội thảo</span>
+  </div>
+</div>
+
+<section class="blk" id="demo" aria-labelledby="dt">
+  <p class="kicker reveal">Cách hoạt động</p>
+  <h2 id="dt" class="reveal d1">Từ tạo Sự kiện tới soát vé, gọn trong một chỗ</h2>
+  <div class="tabs reveal d2" role="tablist" id="tabs">
+    <button class="tab" role="tab" aria-selected="true" data-i="0"><small>01</small>Tạo Sự kiện<span class="prog"></span></button>
+    <button class="tab" role="tab" aria-selected="false" data-i="1"><small>02</small>Trang bán vé<span class="prog"></span></button>
+    <button class="tab" role="tab" aria-selected="false" data-i="2"><small>03</small>Doanh thu<span class="prog"></span></button>
+    <button class="tab" role="tab" aria-selected="false" data-i="3"><small>04</small>Soát vé<span class="prog"></span></button>
+  </div>
+  <div class="demo reveal d3" id="demoBox">
+    <div class="panel on"><div class="copy"><h3>Mở bán chỉ trong vài phút</h3><p>Tạo Sự kiện, thêm Hạng vé và câu hỏi cho người mua, xem trước rồi mở bán.</p><ul><li>Wizard 4 bước, lưu nháp bất cứ lúc nào</li><li>Hạng vé có phí hoặc miễn phí</li><li>Form câu hỏi cho người mua</li></ul></div>
+      <div class="frame"><div class="bar"><i></i><i></i><i></i></div><div class="steps"><span class="on"></span><span class="on"></span><span></span><span></span></div>
+      <div class="fcard"><div class="k">Tên Sự kiện</div><div class="field typing">Giải cờ vua tháng 12</div></div>
+      <div class="fcard"><div class="k">Hạng vé</div><div class="field">Vé thường · 50.000đ · 60 vé</div><div class="field">Vé VIP · 120.000đ · 20 vé</div></div></div></div>
+    <div class="panel"><div class="copy"><h3>Tiền về thẳng tài khoản của bạn</h3><p>Chia sẻ một đường link, người mua quét VietQR để thanh toán. Tiền vào thẳng tài khoản của bạn.</p><ul><li>Trang bán vé đẹp trên điện thoại</li><li>Không cần tài khoản để mua</li><li>Vé QR gửi ngay sau khi trả tiền</li></ul></div>
+      <div class="frame"><div class="bar"><i></i><i></i><i></i></div><div class="fcard" style="padding:0;overflow:hidden"><div style="height:90px;background:linear-gradient(135deg,#d9c7b8,#8b6f5c)"></div><div style="padding:12px"><b>Giải cờ vua tháng 12</b><div class="tier"><span>Vé thường</span><b>50.000đ</b></div><div class="tier"><span>Vé VIP</span><b>120.000đ</b></div></div></div><div class="buy" style="margin:0"><span>2 Vé · 100.000đ</span><span>Thanh toán VietQR →</span></div></div></div>
+    <div class="panel"><div class="copy"><h3>Không phải đối soát tay</h3><p>Đơn tự khớp với giao dịch ngân hàng. Theo dõi doanh thu theo ngày, xuất CSV hoặc Google Sheets khi cần.</p><ul><li>Doanh thu cập nhật theo thời gian thực</li><li>Giao dịch lệch tiền vào hàng Cần xử lý</li><li>Xuất danh sách Người mua</li></ul></div>
+      <div class="frame"><div class="bar"><i></i><i></i><i></i></div><div class="k" style="color:var(--smuted);font-size:13px">Doanh thu 7 ngày</div><div class="big num">4.850.000đ</div>
+      <div class="chart"><b style="height:30%;animation-delay:.05s"></b><b style="height:55%;animation-delay:.1s"></b><b style="height:40%;animation-delay:.15s"></b><b style="height:75%;animation-delay:.2s"></b><b style="height:60%;animation-delay:.25s"></b><b style="height:90%;animation-delay:.3s"></b><b style="height:70%;animation-delay:.35s"></b></div></div></div>
+    <div class="panel"><div class="copy"><h3>Soát vé nhanh tại cửa</h3><p>Bạn và cộng tác viên quét vé bằng điện thoại, không cần thiết bị riêng.</p><ul><li>Mở camera là quét được</li><li>Báo ngay vé trùng hoặc đã dùng</li><li>Tiến độ check-in theo Hạng vé</li></ul></div>
+      <div class="frame"><div class="bar"><i></i><i></i><i></i></div><div class="scan"><div class="vf"><span class="qr" style="width:96px;height:96px;background-size:16px 16px;opacity:.85"></span></div><span class="okbadge">✓ Hợp lệ · Vé VIP</span></div></div></div>
+  </div>
+</section>
+
+<section class="blk" aria-labelledby="st">
+  <p class="kicker reveal">Vì sao chọn Tickee</p>
+  <h2 id="st" class="reveal d1">Ít bước hơn, tiền về nhanh hơn</h2>
+  <div class="stats">
+    <div class="stat reveal"><div class="n num" data-to="0">0</div><div class="t">ngày giữ tiền</div><div class="s">Tiền vào thẳng tài khoản của bạn, không qua ví trung gian.</div></div>
+    <div class="stat reveal d1"><div class="n num">0</div><div class="t">lần đối soát tay</div><div class="s">Đơn tự khớp với giao dịch ngân hàng.</div></div>
+    <div class="stat reveal d2"><div class="n num" data-to="1">1</div><div class="t">đường link để bán</div><div class="s">Gửi vào nhóm Zalo, Facebook là xong.</div></div>
+    <div class="stat reveal d3"><div class="n num" data-to="4">4</div><div class="t">bước để mở bán</div><div class="s">Thông tin · Hạng vé · Form mua · Mở bán.</div></div>
+  </div>
+</section>
+
+<section class="final reveal" aria-labelledby="ft"><h2 id="ft">Sẵn sàng mở bán Sự kiện tiếp theo?</h2><a class="btn btn-brand" href="#">Bắt đầu bán vé</a></section>
+</div>
+<p class="note">Mock minh họa, spine thắng khi mâu thuẫn. Số liệu chỉ dùng sự thật sản phẩm (PRD), không bịa số khách hàng; ô "Cần xác nhận" phải được duyệt trước khi lên trang thật. Bật "giảm chuyển động" trên máy → mọi animation tắt, nội dung hiện ngay.</p>
+<script>
+// Hiện dần khi cuộn
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{threshold:.15});
+document.querySelectorAll('.reveal').forEach(el=>io.observe(el));
+// Demo theo tab: tự chuyển 6 giây; người dùng bấm thì dừng tự chuyển
+const tabs=[...document.querySelectorAll('.tab')],panels=[...document.querySelectorAll('.panel')],box=document.getElementById('tabs');
+let cur=0,timer,auto=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+function show(i){cur=i;tabs.forEach((t,k)=>t.setAttribute('aria-selected',k===i));panels.forEach((p,k)=>{p.classList.toggle('on',k===i);if(k===i)p.querySelectorAll('.frame').forEach(f=>{f.style.animation='none';f.offsetHeight;f.style.animation=''})});
+  clearTimeout(timer);if(auto)timer=setTimeout(()=>show((cur+1)%tabs.length),6000)}
+tabs.forEach((t,i)=>t.addEventListener('click',()=>{auto=false;box.classList.add('paused');show(i)}));
+show(0);
+</script>
+</body></html>

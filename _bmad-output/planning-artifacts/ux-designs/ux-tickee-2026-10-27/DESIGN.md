@@ -474,7 +474,7 @@ Một họ font: **Be Vietnam Pro** (Google Fonts, đủ dấu tiếng Việt), 
 
 | Vai trò | Token | Dùng ở |
 |---|---|---|
-| Display | `{typography.display}` | Tiêu đề hero landing BTC (desktop có thể lên 56px — `[ASSUMPTION]`) |
+| Display | `{typography.display}` | Tiêu đề hero landing BTC (desktop 64–72px, đậm 800 — 14/12/2026) |
 | Headline | `{typography.headline}` | Tên Sự kiện trong stage, tiêu đề trang dashboard, số liệu `stat-card` |
 | Title | `{typography.title}` | Tiêu đề khối ("Chọn vé"), tên Hạng vé, tên người nhận trong trust block |
 | Body | `{typography.body}` | Văn bản thường |
@@ -512,7 +512,7 @@ Thang 4px của Tailwind kế thừa nguyên vẹn. Token có tên trong frontma
 
 **Màn quét CTV**: toàn màn hình, khung camera chiếm phần lớn; nút "Tra tay" và trạng thái nằm ở vùng ngón cái (nửa dưới).
 
-**Landing BTC**: hero stage toàn chiều rộng, các section một cột trên mobile, lưới 2–3 cột trên desktop.
+**Landing BTC**: hero stage căn giữa, các section một cột trên mobile; demo 2 cột từ `md`, số liệu 2 → 4 cột.
 
 ## Elevation & Depth
 
@@ -534,7 +534,7 @@ Logic: thẻ mềm, control gọn hơn một bậc — mềm mại hợp ngườ
 
 ## Components
 
-shadcn dùng nguyên trạng: `Dialog`, `AlertDialog`, `Combobox`, `Sheet`, `DropdownMenu`, `Tabs`, `Table`, `Input`, `Textarea`, `Select`, `RadioGroup`, `Checkbox`, `Switch`, `Sonner` (toast), `Skeleton`, `Tooltip`, `Avatar`, `Separator`. Các component dưới đây là lớp thương hiệu hoặc riêng Tickee, nhóm theo bề mặt (cùng tên nhóm với EXPERIENCE › Component Patterns). Component không có key frontmatter (`value-tile`, `google-signin-button`, `tickee-referral-line`, `needs-action-card`, `recent-orders-block`, CTA cuối landing) chỉ dùng token chung đã nêu tại chỗ.
+shadcn dùng nguyên trạng: `Dialog`, `AlertDialog`, `Combobox`, `Sheet`, `DropdownMenu`, `Tabs`, `Table`, `Input`, `Textarea`, `Select`, `RadioGroup`, `Checkbox`, `Switch`, `Sonner` (toast), `Skeleton`, `Tooltip`, `Avatar`, `Separator`. Các component dưới đây là lớp thương hiệu hoặc riêng Tickee, nhóm theo bề mặt (cùng tên nhóm với EXPERIENCE › Component Patterns). Component không có key frontmatter (`landing-marquee`, `product-demo`, `landing-stat`, `google-signin-button`, `tickee-referral-line`, `needs-action-card`, `recent-orders-block`, CTA cuối landing) chỉ dùng token chung đã nêu tại chỗ.
 
 ### Dùng chung
 
@@ -707,9 +707,14 @@ Biểu đồ cột "Doanh thu theo ngày" trên Dashboard thống kê BTC, nằm
 
 ### Landing
 
-- **landing-hero** — stage block toàn chiều rộng (không bo góc ở mobile, `{rounded.lg}` khi có lề ở desktop), tiêu đề `{typography.display}` `{colors.stage-foreground}` với một cụm từ nhấn `{colors.brand}`, câu phụ `{colors.stage-muted}`, `button-primary` "Đăng ký Closed Beta" (dẫn tới tạo Tài khoản Tickee — không có form đăng ký riêng) + nút phụ viền trắng. Bốn giá trị (tiền về thẳng tài khoản, phí thấp, tạo trong vài phút, tự khớp giao dịch) hiển thị ngay dưới tiêu đề dạng 4 `value-tile`.
-- **value-tile** (4 ô giá trị landing) — trong stage: icon 24px `{colors.brand}` + một dòng `{typography.label}` `{colors.stage-foreground}`; lưới 2×2 trên mobile, 4 cột trên desktop; không nền riêng, không bóng `[ASSUMPTION]`.
-- **CTA cuối landing** — section stage hẹp: một câu `{typography.headline}` + cùng `button-primary` "Đăng ký Closed Beta" như hero; không có ô nhập.
+*(14/12/2026, mock [`mockups/key-landing.html`](mockups/key-landing.html); bố cục tham khảo weeztix.com, giữ nhận diện "Rạp tối". Spines thắng khi mâu thuẫn với mock.)* Thứ tự trang: hero → dải loại sự kiện → demo theo tab ("Cách hoạt động") → số liệu ("Vì sao chọn Tickee") → CTA cuối.
+
+- **landing-hero** — stage block (tràn mép, không bo góc ở mobile; `{rounded.xl}` ở desktop), **căn giữa**. Eyebrow `{colors.stage-muted}` · tiêu đề `{typography.display}` đậm 800, desktop 64–72px, hai dòng, cụm "tiền về thẳng tài khoản" `{colors.brand}` · câu phụ `{colors.stage-muted}` · `button-primary` + nút phụ viền trắng "Xem cách hoạt động" (xếp chồng ở mobile). Dưới cùng là minh họa trang trí (`aria-hidden`): điện thoại hiện trang bán vé, nhô khỏi đáy stage, kèm tối đa 3 thẻ nổi nền `{colors.card}` (Vừa nhận tiền · Vé đã gửi · Đã bán); mobile chỉ giữ 1 thẻ. Quầng sáng coral mờ (radial ~22%) phía sau tiêu đề. Bỏ 4 `value-tile` cũ: bốn giá trị nay nằm ở câu phụ, demo và số liệu.
+- **landing-marquee** — dải pill nền `{colors.card}` + bóng mềm, `{rounded.full}`, `{typography.label}` đậm, emoji + tên loại sự kiện (CLB cờ vua, Giải chạy, Phòng trà, Workshop…); mép trái phải mờ dần.
+- **product-demo** — hàng tab pill (`{rounded.lg}`, bóng mềm): tab chọn nền `{colors.stage}` chữ `{colors.stage-foreground}`, tab khác nền `{colors.card}` chữ muted; số thứ tự "01–04" tabular; thanh tiến độ 3px `{colors.brand}` dưới tab đang tự chạy. Panel nền `{colors.card}` `{rounded.xl}`: trái là tiêu đề `{typography.headline}` + câu giải thích + 3 ý có dấu ✓ `{colors.success-text}`; phải là khung minh họa nền `{colors.stage}` `{rounded.lg}` (trang trí). Một cột ở mobile, `1fr 1.25fr` từ `md`.
+- **landing-stat** — 4 thẻ stage `{rounded.xl}`, số 48px đậm 800 `{colors.brand}` tabular, tiêu đề `{typography.label}`, câu phụ `{typography.meta}` `{colors.stage-muted}`; lưới 1 · 2 · 4 cột. Chỉ ghi điều sản phẩm làm thật (0 ngày giữ tiền · 0 lần đối soát tay · 1 đường link · 4 bước mở bán), không số khách hàng hay số vé.
+- **CTA cuối landing** — stage hẹp (`max-w-3xl`) có quầng sáng coral: một câu `{typography.headline}` + cùng `button-primary` như hero; không có ô nhập.
+- **Chuyển động (mức vừa phải)** — tiêu đề hero trượt lên từng dòng, câu phụ và CTA hiện dần, điện thoại trồi lên, thẻ nổi bập bềnh nhẹ; dải loại sự kiện chạy ngang 36s/vòng; các section hiện dần khi cuộn tới (mờ + lệch 24px, 700ms); khung demo vào bằng fade + scale nhẹ. Hover: nút nhích lên, thẻ số liệu nhấc 4px. `prefers-reduced-motion: reduce` → tắt hết, nội dung hiện ngay, dải loại sự kiện thành hàng tĩnh xuống dòng.
 
 ## Do's and Don'ts
 
@@ -735,4 +740,4 @@ Biểu đồ cột "Doanh thu theo ngày" trên Dashboard thống kê BTC, nằm
 3. **Token bóng đổ** — chuỗi bóng ở § Elevation & Depth đang là giá trị literal; cân nhắc đặt tên (`shadow-card`, `shadow-ring-dark`) khi spec định dạng hỗ trợ nhóm token bóng.
 4. **Token hóa kích thước pixel lẻ** còn lại (padding 3px stepper, icon 96px, vòng 28px, thumbnail 56px) — hiện chỉ token hóa giá trị lặp (40px, 12px).
 
-`[ASSUMPTION]` inline còn lại (mặc định UX, không chặn triển khai; chưa quyết thì giữ như ghi): Brand & Style — wordmark tạm · Typography — Display 56px desktop · Layout — cột 480px, sidebar thu icon ở `md–lg` · Components › Dùng chung — ánh xạ tone `status-badge`, tone "Liên kết thất bại" · Người mua — nhắc "Chọn vé để tiếp tục", copy `tickee-referral-line` · Thanh toán & Vé — dáng cuống vé + nhãn Mã QR vé, `social-ticket-card` 9:16 + không tên Người mua (#2) · Màn quét — mở rộng tìm của `manual-lookup` (EXPERIENCE Open Questions #3) · Dashboard — nền `bar` cho `bottom-tab-bar` · Landing — `value-tile`.
+`[ASSUMPTION]` inline còn lại (mặc định UX, không chặn triển khai; chưa quyết thì giữ như ghi): Brand & Style — wordmark tạm · Layout — cột 480px, sidebar thu icon ở `md–lg` · Components › Dùng chung — ánh xạ tone `status-badge`, tone "Liên kết thất bại" · Người mua — nhắc "Chọn vé để tiếp tục", copy `tickee-referral-line` · Thanh toán & Vé — dáng cuống vé + nhãn Mã QR vé, `social-ticket-card` 9:16 + không tên Người mua (#2) · Màn quét — mở rộng tìm của `manual-lookup` (EXPERIENCE Open Questions #3) · Dashboard — nền `bar` cho `bottom-tab-bar`.

@@ -55,7 +55,7 @@ function countResponses(page: Page, path: string): () => number {
   return () => count;
 }
 
-test('khách: hero có 4 value-tile, đúng một h1, 2 CTA "Bắt đầu bán vé" → /dang-ky', async ({
+test('khách: hero căn giữa, đúng một h1, demo 4 tab, 4 số liệu, 2 CTA "Bắt đầu bán vé" → /dang-ky', async ({
   page,
 }) => {
   await mockIdentityApi(page, { 'GET /identity/me': unauthenticated });
@@ -64,12 +64,15 @@ test('khách: hero có 4 value-tile, đúng một h1, 2 CTA "Bắt đầu bán v
 
   await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
   await expect(page.getByRole('heading', { level: 1 })).toContainText('tiền về thẳng tài khoản');
-  const tiles = page.locator('[data-slot="value-tile"]');
-  await expect(tiles).toHaveCount(4);
-  await expect(tiles.nth(0)).toContainText('Tiền về thẳng tài khoản');
-  await expect(tiles.nth(1)).toContainText('Phí thấp');
-  await expect(tiles.nth(2)).toContainText('vài phút');
-  await expect(tiles.nth(3)).toContainText('Tự khớp giao dịch');
+  const tabs = page.getByRole('tablist', { name: 'Các bước dùng Tickee' }).getByRole('tab');
+  await expect(tabs).toHaveText([/Tạo Sự kiện/, /Trang bán vé/, /Doanh thu/, /Soát vé/]);
+  await expect(page.getByRole('list', { name: 'Phù hợp với' })).toBeAttached();
+  const stats = page.locator('[data-slot="landing-stat"]');
+  await expect(stats).toHaveCount(4);
+  await expect(stats.nth(0)).toContainText('ngày giữ tiền');
+  await expect(stats.nth(1)).toContainText('lần đối soát tay');
+  await expect(stats.nth(2)).toContainText('đường link để bán');
+  await expect(stats.nth(3)).toContainText('bước để mở bán');
   await expect(page.getByRole('heading', { level: 2, name: 'Sẵn sàng mở bán Sự kiện tiếp theo?' })).toBeVisible();
   await expect(page.getByText(/Closed Beta/)).toHaveCount(0);
   await expect(headerLogin(page)).toBeVisible();
@@ -176,6 +179,58 @@ test('memberships lỗi 5xx: CTA → /btc, không hiện lỗi trên landing', a
   await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0);
 });
 
+test('demo theo tab: bấm hoặc dùng phím mũi tên đổi tab và dừng tự chuyển', async ({ page }) => {
+  await mockIdentityApi(page);
+  await mockOrganizerApi(page);
+  await page.goto('/');
+  const demo = page.locator('[data-slot="product-demo"]');
+  const tab = (name: RegExp) => page.getByRole('tab', { name });
+  const panel = page.getByRole('tabpanel');
+  await expect(tab(/Tạo Sự kiện/)).toHaveAttribute('aria-selected', 'true');
+  await expect(panel.getByRole('heading', { level: 3 })).toHaveText('Mở bán chỉ trong vài phút');
+
+  await tab(/Doanh thu/).click();
+  await expect(tab(/Doanh thu/)).toHaveAttribute('aria-selected', 'true');
+  await expect(panel.getByRole('heading', { level: 3 })).toHaveText('Không phải đối soát tay');
+  await expect(demo).toHaveAttribute('data-autoplay', 'off');
+
+  await page.keyboard.press('ArrowRight');
+  await expect(tab(/Soát vé/)).toBeFocused();
+  await expect(panel.getByRole('heading', { level: 3 })).toHaveText('Soát vé nhanh tại cửa');
+  await page.keyboard.press('ArrowRight');
+  await expect(tab(/Tạo Sự kiện/)).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('End');
+  await expect(tab(/Soát vé/)).toHaveAttribute('aria-selected', 'true');
+  await expect(tab(/Tạo Sự kiện/)).toHaveAttribute('tabindex', '-1');
+});
+
+test('demo theo tab tự chuyển sau 6 giây', async ({ page }) => {
+  await page.clock.install();
+  await mockIdentityApi(page);
+  await mockOrganizerApi(page);
+  await page.goto('/');
+  await page.mouse.move(0, 0);
+  await expect(page.getByRole('tab', { name: /Tạo Sự kiện/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('[data-slot="product-demo"]')).toHaveAttribute('data-autoplay', 'on');
+  await page.clock.runFor(6100);
+  await expect(page.getByRole('tab', { name: /Trang bán vé/ })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('giảm chuyển động: demo không tự chuyển, nội dung hiện ngay', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.clock.install();
+  await mockIdentityApi(page);
+  await mockOrganizerApi(page);
+  await page.goto('/');
+  await expect(page.locator('[data-slot="product-demo"]')).toHaveAttribute('data-autoplay', 'off');
+  await page.clock.runFor(7000);
+  await expect(page.getByRole('tab', { name: /Tạo Sự kiện/ })).toHaveAttribute('aria-selected', 'true');
+  const opacity = await page
+    .getByRole('heading', { level: 2, name: /Ít bước hơn/ })
+    .evaluate((el) => getComputedStyle(el.closest('[data-reveal]') ?? el).opacity);
+  expect(opacity).toBe('1');
+});
+
 test('"Xem cách hoạt động" cuộn tới section hành trình', async ({ page }) => {
   await mockIdentityApi(page);
   await mockOrganizerApi(page);
@@ -192,7 +247,7 @@ test('320px không cuộn ngang', async ({ page }) => {
   await mockIdentityApi(page);
   await mockOrganizerApi(page);
   await page.goto('/');
-  await expect(page.locator('[data-slot="value-tile"]')).toHaveCount(4);
+  await expect(page.locator('[data-slot="landing-stat"]')).toHaveCount(4);
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
@@ -203,11 +258,13 @@ baseTest.describe('JS tắt', () => {
   baseTest.use({ javaScriptEnabled: false });
 
   // `test` của fixtures chờ hydrate (không bao giờ xảy ra khi tắt JS) nên dùng `test` gốc.
-  baseTest('HTML từ server có đủ hero, 4 value-tile, các section và CTA dẫn tới đăng nhập', async ({ page }) => {
+  baseTest('HTML từ server có đủ hero, demo tab đầu, 4 số liệu, các section và CTA dẫn tới đăng nhập', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-    await expect(page.locator('[data-slot="value-tile"]')).toHaveCount(4);
-    await expect(page.getByRole('heading', { level: 2 })).toHaveCount(2);
+    await expect(page.locator('[data-slot="landing-stat"]')).toHaveCount(4);
+    await expect(page.locator('[data-slot="landing-stat"]').first()).toBeVisible();
+    await expect(page.getByRole('tabpanel').getByRole('heading', { level: 3 })).toHaveText('Mở bán chỉ trong vài phút');
+    await expect(page.getByRole('heading', { level: 2 })).toHaveCount(3);
     await expect(page.getByRole('link', { name: 'Xem cách hoạt động' })).toBeVisible();
     await expectHrefs(page, joinCtas, REGISTER_HREF);
   });
