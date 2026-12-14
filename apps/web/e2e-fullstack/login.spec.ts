@@ -18,7 +18,9 @@ test('Trang cần đăng nhập → đăng ký qua form → vào BTC; tải lạ
 }, testInfo) => {
   const phone = registrationPhone(testInfo);
   const organizationName = `BTC E2E ${testInfo.project.name} ${testInfo.repeatEachIndex}-${testInfo.retry}`;
+  // Trang chủ BTC (14/12/2026): h1 "Sự kiện", tên BTC là eyebrow phía trên.
   const heading = page.getByRole('heading', { level: 1 });
+  const organizationLabel = page.getByRole('main').getByText(organizationName, { exact: true });
   const account = page.getByRole('button', { name: `Tài khoản: ${phone}` });
   const login = page.getByRole('link', { name: 'Đăng nhập' });
 
@@ -31,12 +33,14 @@ test('Trang cần đăng nhập → đăng ký qua form → vào BTC; tải lạ
   await page.goto('/dang-ky');
   await registerThroughForm(page, { organizationName, phone });
   await page.waitForURL(/\/btc\/[0-9a-f-]{36}$/);
-  await expect(heading).toHaveText(organizationName);
+  await expect(heading).toHaveText('Sự kiện');
+  await expect(organizationLabel).toBeVisible();
   const dashboard = page.url();
 
   await page.reload();
   await expect(page).toHaveURL(dashboard);
-  await expect(heading).toHaveText(organizationName);
+  await expect(heading).toHaveText('Sự kiện');
+  await expect(organizationLabel).toBeVisible();
 
   // Menu tài khoản ở trang công khai: tài khoản không email hiện bằng số điện thoại.
   await page.goto('/');
@@ -74,5 +78,6 @@ test('Trang cần đăng nhập → đăng ký qua form → vào BTC; tải lạ
   await expect(page.getByText('SĐT, email, tên đăng nhập hoặc mật khẩu chưa đúng.')).toBeVisible();
   await signInThroughForm(page, phone, TEST_PASSWORD);
   await page.waitForURL(dashboard);
-  await expect(heading).toHaveText(organizationName);
+  await expect(heading).toHaveText('Sự kiện');
+  await expect(organizationLabel).toBeVisible();
 });

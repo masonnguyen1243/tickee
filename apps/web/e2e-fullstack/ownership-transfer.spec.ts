@@ -95,7 +95,8 @@ test.skip('Owner mời ở Cài đặt BTC → người nhận đăng nhập và
     await expect(recipient.getByText(`Bạn đang đăng nhập bằng ${newOwner}.`)).toBeVisible();
     await recipient.getByRole('button', { name: 'Nhận quyền Owner' }).click();
     await recipient.waitForURL(`**/btc/${orgId}`);
-    await expect(recipient.getByRole('heading', { name: orgName, level: 1 })).toBeVisible();
+    await expect(recipient.getByRole('heading', { name: 'Sự kiện', level: 1 })).toBeVisible();
+    await expect(recipient.getByRole('main').getByText(orgName, { exact: true })).toBeVisible();
 
     // Api: BTC có Owner mới; Owner cũ không còn gì ở BTC.
     expect((await memberships(recipient)).organizations.map((o) => o.organizationId)).toContain(orgId);
