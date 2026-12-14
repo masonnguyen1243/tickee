@@ -388,7 +388,7 @@ Ba bề mặt, cùng một bộ token:
 
 Tickee kế thừa shadcn/ui. DESIGN.md này chỉ định lớp thương hiệu: màu, font, bo góc, đổ bóng, và các component riêng của Tickee. Component shadcn dùng nguyên trạng nhận token qua biến CSS, không tùy biến thêm — danh sách ở § Components.
 
-Chưa có logo; wordmark tạm "tickee" chữ thường weight 700, kèm một ô vuông coral xoay 45° (theo mock Hướng D). Tên "Tickee" là tên làm việc, chưa chốt (PRD). `[ASSUMPTION]` wordmark tạm cho tới khi có logo.
+**Logo (14/12/2026, mock [`mockups/logo-options.html`](mockups/logo-options.html) phương án B "Vé có cuống xé"):** biểu tượng tấm vé ngang có khuyết bán nguyệt ở mép trên và dưới, đường xé đứt (4 lỗ) tách cuống vé bên phải; đi cùng chữ "tickee" viết thường weight 700, cách biểu tượng 6px, biểu tượng cao ~1.4× cỡ chữ. Màu biểu tượng: `{colors.brand-text}` trên nền sáng, `{colors.brand}` trên stage/nền tối; chữ theo màu chữ của nền. Favicon là biểu tượng đứng riêng (đổi màu theo giao diện sáng/tối của trình duyệt); icon màn hình chính là biểu tượng coral trên nền `{colors.stage}`; ảnh chia sẻ link trang chủ là logo + câu lợi ích trên stage có quầng sáng coral. Ở 16px đường xé gần như mất, chấp nhận vì dáng khuyết vẫn đọc ra tấm vé. Nguồn hình: `apps/web/lib/logo-mark.ts`. Tên "Tickee" là tên làm việc, chưa chốt (PRD).
 
 Tham chiếu hình ảnh: [Hướng D · Rạp tối](mockups/directions-2.html) — chỉ mục "Hướng D · Rạp tối" là hướng được chọn; gồm trang Sự kiện, QR thanh toán (mock cũ — từ 09/11/2026 thanh toán trên trang Tingee, xem `payment-summary`), trạng thái trấn an, sáng và tối.
 
@@ -735,9 +735,9 @@ Biểu đồ cột "Doanh thu theo ngày" trên Dashboard thống kê BTC, nằm
 
 ## Open Questions
 
-1. **Logo** — chưa có; wordmark tạm.
+1. **Logo** — đã chốt 14/12/2026 (phương án B, xem Brand & Style).
 2. **Social Ticket Card** — tỉ lệ 9:16 và có hiện tên Người mua hay không (`[ASSUMPTION]`).
 3. **Token bóng đổ** — chuỗi bóng ở § Elevation & Depth đang là giá trị literal; cân nhắc đặt tên (`shadow-card`, `shadow-ring-dark`) khi spec định dạng hỗ trợ nhóm token bóng.
 4. **Token hóa kích thước pixel lẻ** còn lại (padding 3px stepper, icon 96px, vòng 28px, thumbnail 56px) — hiện chỉ token hóa giá trị lặp (40px, 12px).
 
-`[ASSUMPTION]` inline còn lại (mặc định UX, không chặn triển khai; chưa quyết thì giữ như ghi): Brand & Style — wordmark tạm · Layout — cột 480px, sidebar thu icon ở `md–lg` · Components › Dùng chung — ánh xạ tone `status-badge`, tone "Liên kết thất bại" · Người mua — nhắc "Chọn vé để tiếp tục", copy `tickee-referral-line` · Thanh toán & Vé — dáng cuống vé + nhãn Mã QR vé, `social-ticket-card` 9:16 + không tên Người mua (#2) · Màn quét — mở rộng tìm của `manual-lookup` (EXPERIENCE Open Questions #3) · Dashboard — nền `bar` cho `bottom-tab-bar`.
+`[ASSUMPTION]` inline còn lại (mặc định UX, không chặn triển khai; chưa quyết thì giữ như ghi): Layout — cột 480px, sidebar thu icon ở `md–lg` · Components › Dùng chung — ánh xạ tone `status-badge`, tone "Liên kết thất bại" · Người mua — nhắc "Chọn vé để tiếp tục", copy `tickee-referral-line` · Thanh toán & Vé — dáng cuống vé + nhãn Mã QR vé, `social-ticket-card` 9:16 + không tên Người mua (#2) · Màn quét — mở rộng tìm của `manual-lookup` (EXPERIENCE Open Questions #3) · Dashboard — nền `bar` cho `bottom-tab-bar`.
