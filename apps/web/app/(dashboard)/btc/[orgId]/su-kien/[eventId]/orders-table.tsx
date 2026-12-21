@@ -21,8 +21,8 @@ function BuyerLines({ order }: { order: EventOrderRow }) {
   return (
     <span className="flex min-w-0 flex-col">
       <span className="text-label wrap-break-word">{order.buyerName}</span>
-      <span className="text-meta break-all text-muted-foreground">{order.buyerEmail}</span>
-      <span className="text-meta text-muted-foreground tabular-nums">{displayBuyerPhone(order.buyerPhone)}</span>
+      <span className="text-body-sm break-all text-muted-foreground">{order.buyerEmail}</span>
+      <span className="text-body-sm text-muted-foreground tabular-nums">{displayBuyerPhone(order.buyerPhone)}</span>
     </span>
   );
 }
@@ -35,7 +35,7 @@ function OrderStatusLines({ order }: { order: EventOrderRow }) {
     <span className="flex flex-col items-start gap-1">
       <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
       {line ? (
-        <span data-slot="review-line" className="text-meta whitespace-normal text-muted-foreground">
+        <span data-slot="review-line" className="text-caption whitespace-normal text-warning-text">
           {line}
         </span>
       ) : null}
@@ -71,7 +71,7 @@ export function OrdersTable({ orders, now, onOpen }: { orders: EventOrderRow[]; 
                   data-slot="event-order-open"
                   data-order-code={order.code}
                   onClick={(event) => onOpen(order, event.currentTarget)}
-                  className="cursor-pointer text-left font-mono text-code underline-offset-4 hover:underline"
+                  className="cursor-pointer text-left font-mono text-code-sm underline-offset-4 hover:underline"
                 >
                   {order.code}
                 </button>
@@ -118,15 +118,15 @@ export function OrdersList({ orders, now, onOpen }: { orders: EventOrderRow[]; n
             >
               <span className="flex min-w-0 flex-col gap-0.5">
                 <span className="text-label wrap-break-word">{order.buyerName}</span>
-                <span className="text-meta wrap-break-word text-muted-foreground tabular-nums">
+                <span className="text-body-sm wrap-break-word text-muted-foreground tabular-nums">
                   <span className="font-mono">{order.code}</span> · {orderItemsLabel(order.items)}
                 </span>
-                <span className="text-meta break-all text-muted-foreground">{order.buyerEmail}</span>
-                <span className="text-meta text-muted-foreground tabular-nums">
+                <span className="text-body-sm break-all text-muted-foreground">{order.buyerEmail}</span>
+                <span className="text-body-sm text-muted-foreground tabular-nums">
                   {displayBuyerPhone(order.buyerPhone)} · {orderTimeLines(order, now).join(' · ')}
                 </span>
                 {line ? (
-                  <span data-slot="review-line" className="text-meta text-muted-foreground">
+                  <span data-slot="review-line" className="text-caption text-warning-text">
                     {line}
                   </span>
                 ) : null}

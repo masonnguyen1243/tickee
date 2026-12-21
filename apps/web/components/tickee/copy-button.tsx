@@ -95,7 +95,7 @@ export function CopyButton({
         <span aria-live="polite">{copied ? COPIED_LABEL : label}</span>
       </Button>
       {failed ? (
-        <span role="status" data-slot="copy-failed" className="text-meta text-muted-foreground">
+        <span role="status" data-slot="copy-failed" className="text-body-sm text-muted-foreground">
           {COPY_FAILED_MESSAGE}
         </span>
       ) : null}

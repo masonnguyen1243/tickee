@@ -263,7 +263,7 @@ export function PublishPanel({ orgId, event, frozenReason = null, focusOnFrozen,
     body = (
       <div role="status" aria-busy="true" className="flex flex-col gap-stack">
         <span className="sr-only">Đang tải</span>
-        <div aria-hidden="true" className="h-16 animate-pulse rounded-lg bg-muted" />
+        <div aria-hidden="true" className="h-16 animate-pulse rounded-xl bg-muted" />
       </div>
     );
   }
@@ -272,7 +272,7 @@ export function PublishPanel({ orgId, event, frozenReason = null, focusOnFrozen,
     <section
       aria-labelledby={titleId}
       data-slot="publish-panel"
-      className="flex min-w-0 flex-col gap-stack rounded-lg bg-card p-card-padding shadow-card"
+      className="flex min-w-0 flex-col gap-stack rounded-xl bg-card p-card-padding shadow-card"
     >
       <h2 id={titleId} ref={titleRef} tabIndex={-1} className="text-title outline-none">
         Mở bán
@@ -294,6 +294,7 @@ export function PublishPanel({ orgId, event, frozenReason = null, focusOnFrozen,
         <div className="flex min-w-0 flex-wrap items-center gap-stack">
           <Button
             type="button"
+            variant="primary"
             disabled={!ready && !publish.isPending}
             loading={publish.isPending}
             aria-describedby={reason ? reasonId : undefined}
@@ -304,7 +305,7 @@ export function PublishPanel({ orgId, event, frozenReason = null, focusOnFrozen,
             Mở bán
           </Button>
           {reason ? (
-            <p id={reasonId} className="min-w-0 text-meta text-muted-foreground" data-slot="publish-reason">
+            <p id={reasonId} className="min-w-0 text-body-sm text-muted-foreground" data-slot="publish-reason">
               {reason}
             </p>
           ) : null}
@@ -337,7 +338,7 @@ function ConditionRow({
     >
       <div className="flex min-w-0 flex-col gap-1">
         <p className="text-label break-words">{copy.message}</p>
-        {copy.hint ? <p className="text-meta text-muted-foreground break-words">{copy.hint}</p> : null}
+        {copy.hint ? <p className="text-body-sm text-muted-foreground break-words">{copy.hint}</p> : null}
       </div>
       {fix?.kind === 'step' && onGoToStep ? (
         <Button
@@ -384,7 +385,7 @@ function FrozenPanel({
     <section
       aria-labelledby={titleId}
       data-slot="publish-panel"
-      className="flex min-w-0 flex-col gap-stack rounded-lg bg-card p-card-padding shadow-card"
+      className="flex min-w-0 flex-col gap-stack rounded-xl bg-card p-card-padding shadow-card"
     >
       <h2 id={titleId} ref={titleRef} tabIndex={-1} className="text-title outline-none">
         Mở bán
@@ -404,12 +405,12 @@ function PublishedLink({ titleId, slug, focusTitle }: { titleId: string; slug: s
     <section
       aria-labelledby={titleId}
       data-slot="publish-panel"
-      className="flex min-w-0 flex-col gap-stack rounded-lg bg-card p-card-padding shadow-card"
+      className="flex min-w-0 flex-col gap-stack rounded-xl bg-card p-card-padding shadow-card"
     >
       <h2 id={titleId} ref={titleRef} tabIndex={-1} className="text-title outline-none">
         Đang mở bán
       </h2>
-      <p className="text-meta text-muted-foreground">Gửi link này cho Người mua để họ đặt vé.</p>
+      <p className="text-body-sm text-muted-foreground">Gửi link này cho Người mua để họ đặt vé.</p>
       <PublicEventLink slug={slug} />
     </section>
   );

@@ -246,3 +246,171 @@ test('không có cờ (FORBIDDEN_ROLE) ở tab này → empty-state không quy�
   await expect(page.getByText('Bạn không có quyền vào trang này.')).toBeVisible();
   await expect(rows(page)).toHaveCount(0);
 });
+
+// Story 12.10: bảng Dead-letter nhận hình `data-table` qua `ui/table.tsx` (không sửa file Quản trị). Hàng không có
+// `hover:bg-transparent` riêng, nên đây là chỗ đo việc `TableRow` bỏ nền hover.
+test.describe('Story 12.10: bảng Dead-letter theo data-table', () => {
+  test.use({ isMobile: false, hasTouch: false });
+
+  test('tiêu đề caption-strong 12/16 600 muted không nền; hàng ngăn viền 1px border, không nền khi hover; ô body-sm 14/22 400', async ({
+    page,
+  }) => {
+    // Không chuyển màu: đo nền ngay khi hover, không đọc nhầm màu trước hover.
+    await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+    await openDeadLetters(page);
+    await expect(rows(page)).toHaveCount(2);
+    const table = rows(page).nth(0).locator('xpath=ancestor::table');
+    for (const head of await table.getByRole('columnheader').all()) {
+      await expect(head).toHaveCSS('font-size', '12px');
+      await expect(head).toHaveCSS('line-height', '16px');
+      await expect(head).toHaveCSS('font-weight', '600');
+      await expect(head).toHaveCSS('color', 'rgb(92, 94, 82)');
+      await expect(head).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    }
+    const first = rows(page).nth(0);
+    await expect(first).not.toHaveClass(/hover:bg-transparent/);
+    await expect(first).toHaveCSS('border-bottom-width', '1px');
+    await expect(first).toHaveCSS('border-bottom-color', 'rgb(220, 221, 210)');
+    const cell = first.getByRole('cell').nth(1);
+    await expect(cell).toHaveCSS('font-size', '14px');
+    await expect(cell).toHaveCSS('line-height', '22px');
+    await expect(cell).toHaveCSS('font-weight', '400');
+    await cell.hover();
+    await expect(first).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Story 12.13: tab Dead-letter theo "Mực & Chanh": thẻ bảng và `empty-state` trong thẻ bo `rounded.xl`, nền surface,
+// hairline; dòng phụ của hàng (id job, "Job gốc", payload, "Không requeue được") và câu "Đang hiện …" `body-sm` (thay
+// alias `text-meta`); "Requeue" và nút xác nhận của hộp `button-primary`. Đo ở sáng và tối.
+// ---------------------------------------------------------------------------------------------------------------
+
+const LOOK_1213 = {
+  light: {
+    surface: 'rgb(255, 255, 255)',
+    sunken: 'rgb(234, 234, 226)',
+    muted: 'rgb(92, 94, 82)',
+    border: 'rgb(220, 221, 210)',
+    brand: 'rgb(198, 241, 53)',
+  },
+  dark: {
+    surface: 'rgb(21, 23, 15)',
+    sunken: 'rgb(7, 8, 5)',
+    muted: 'rgb(166, 170, 151)',
+    border: 'rgb(43, 46, 34)',
+    brand: 'rgb(210, 255, 63)',
+  },
+} as const;
+const ON_BRAND_1213 = 'rgb(17, 18, 9)';
+const SCRIM_1213 = 'rgba(11, 12, 8, 0.6)';
+const hairline1213 = (color: string) => new RegExp(`${color.replace(/[()]/g, '\\$&')} 0px 0px 0px 1px`);
+/** Hộp của phần tử, làm tròn tới px (WebKit trả lệch dưới pixel, vd. 33.99994). */
+const box1213 = async (locator: Locator) => {
+  const { x, y, width, height } = (await locator.boundingBox())!;
+  return { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) };
+};
+/** Thẻ bọc bảng: cha của khung cuộn ngang của `Table`. */
+const tableCard = (page: Page) => page.locator('[data-slot="table-container"]').locator('..');
+/** Id job dead-letter thứ `n` (uuid hợp lệ, không trùng ba id của `seed`). */
+const manyJobId = (n: number) => `019a3b2c-${(0x1000 + n).toString(16)}-7abc-8def-0123456789ab`;
+
+for (const scheme of ['light', 'dark'] as const) {
+  const look = LOOK_1213[scheme];
+
+  test.describe(`Story 12.13 (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      // Giảm chuyển động: hộp thoại mở không hiệu ứng thu phóng, đo kích thước ngay.
+      await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+      await page.setViewportSize(DESKTOP);
+    });
+
+    test('bảng: thẻ surface bo 24 hairline; id job, "Job gốc", payload, "Không requeue được" body-sm 14/22 (muted trừ payload); "Requeue" button-primary sm', async ({
+      page,
+    }) => {
+      const manual = deadLetterJob({ id: MANUAL_JOB_ID, sourceQueue: null, sourceJobId: null });
+      await openDeadLetters(page, { deadLetters: [...seed(), manual] });
+      await expect(rows(page)).toHaveCount(3);
+      const card = tableCard(page);
+      await expect(card).toHaveCSS('background-color', look.surface);
+      await expect(card).toHaveCSS('border-top-left-radius', '24px');
+      await expect(card).toHaveCSS('box-shadow', hairline1213(look.border));
+
+      const email = row(page, EMAIL_JOB_ID);
+      const lines = [
+        email.getByText(EMAIL_JOB_ID, { exact: true }),
+        sourceJob(email),
+        row(page, MANUAL_JOB_ID).getByText('Không requeue được', { exact: true }),
+      ];
+      for (const line of lines) {
+        await expect(line).toHaveCSS('font-size', '14px');
+        await expect(line).toHaveCSS('line-height', '22px');
+        await expect(line).toHaveCSS('color', look.muted);
+      }
+      const payload = email.locator('code');
+      await expect(payload).toHaveCSS('font-size', '14px');
+      await expect(payload).toHaveCSS('line-height', '22px');
+
+      const requeue = requeueButton(page, EMAIL_JOB_ID);
+      await expect(requeue).toHaveCSS('background-color', look.brand);
+      await expect(requeue).toHaveCSS('color', ON_BRAND_1213);
+      expect((await box1213(requeue)).height).toBe(40);
+    });
+
+    test('bị cắt ở 200 job: "Đang hiện 200/201 job mới nhất" body-sm 14/22 muted, nằm trên thẻ bảng', async ({ page }) => {
+      const jobs = Array.from({ length: 201 }, (_, n) => deadLetterJob({ id: manyJobId(n) }));
+      await openDeadLetters(page, { deadLetters: jobs });
+      const truncated = page.locator('[data-slot="dead-letter-truncated"]');
+      await expect(truncated).toHaveText('Đang hiện 200/201 job mới nhất');
+      await expect(truncated).toHaveCSS('font-size', '14px');
+      await expect(truncated).toHaveCSS('line-height', '22px');
+      await expect(truncated).toHaveCSS('color', look.muted);
+      const t = await box1213(truncated);
+      expect(t.y + t.height).toBeLessThanOrEqual((await box1213(tableCard(page))).y);
+    });
+
+    test('dead-letter trống: empty-state trong thẻ surface bo 24 hairline, ô sunken 84, icon CircleCheck, câu như code, không nút', async ({
+      page,
+    }) => {
+      await openDeadLetters(page, { deadLetters: [] });
+      const state = page.locator('[data-slot="empty-state"]');
+      await expect(state).toContainText('Không có job nào trong dead-letter.');
+      await expect(state).toContainText('Job hết lượt thử lại sẽ hiện ở đây.');
+      await expect(state).toHaveCSS('background-color', look.surface);
+      await expect(state).toHaveCSS('border-top-left-radius', '24px');
+      await expect(state).toHaveCSS('box-shadow', hairline1213(look.border));
+      const tile = state.locator('[data-slot="empty-state-tile"]');
+      const size = await box1213(tile);
+      expect([size.width, size.height]).toEqual([84, 84]);
+      await expect(tile).toHaveCSS('background-color', look.sunken);
+      await expect(tile.locator('svg')).toHaveClass(/lucide-circle-check/);
+      await expect(state.locator('a, button')).toHaveCount(0);
+    });
+
+    test('hộp "Requeue": Dialog surface bo 28 trên scrim; footer xếp dọc, "Requeue" button-primary rộng hết ở trên, "Hủy" button-secondary rộng hết ở dưới', async ({
+      page,
+    }) => {
+      await openDeadLetters(page);
+      await requeueButton(page, EMAIL_JOB_ID).click();
+      const dialog = requeueDialog(page, EMAIL_QUEUE);
+      await expect(dialog).toBeVisible();
+      await expect(page.locator('[data-slot="dialog-overlay"]')).toHaveCSS('background-color', SCRIM_1213);
+      await expect(dialog).toHaveCSS('background-color', look.surface);
+      await expect(dialog).toHaveCSS('border-top-left-radius', '28px');
+      const footer = dialog.locator('[data-slot="dialog-footer"]');
+      await expect(footer).toHaveCSS('flex-direction', 'column');
+      const confirm = dialog.getByRole('button', { name: 'Requeue' });
+      const cancel = dialog.getByRole('button', { name: 'Hủy' });
+      await expect(confirm).toHaveCSS('background-color', look.brand);
+      await expect(confirm).toHaveCSS('color', ON_BRAND_1213);
+      await expect(cancel).toHaveCSS('background-color', look.surface);
+      await expect(cancel).toHaveCSS('border-top-width', '1px');
+      await expect(cancel).toHaveCSS('border-top-color', look.border);
+      const f = await box1213(footer);
+      const c = await box1213(confirm);
+      const x = await box1213(cancel);
+      expect([c.width, x.width]).toEqual([f.width, f.width]);
+      expect(c.y + c.height).toBeLessThanOrEqual(x.y);
+    });
+  });
+}

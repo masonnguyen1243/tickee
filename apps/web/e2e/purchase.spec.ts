@@ -4,13 +4,16 @@ import { PORT_PUBLIC_EVENT } from '../playwright.config';
 import { expect, test } from './fixtures';
 import { apiError, corsHeaders, EMAIL, me, mockIdentityApi, signInThroughForm, unauthenticated, type Handler, type Reply } from './identity-mock';
 import {
+  PRICEY_TIER_NAME,
   SLUG_BUY,
   SLUG_DRAFT,
   SLUG_FREE,
   SLUG_HIDDEN,
+  SLUG_PRICEY,
   TIER_FREE_ID,
   TIER_FREE_ONLY_ID,
   TIER_PAID_ID,
+  TIER_PRICEY_ID,
 } from './public-event-api';
 import { expectQrImageEncodes } from './qr-image';
 
@@ -1180,7 +1183,7 @@ test.describe('Đăng ký Sự kiện miễn phí (Story 3.3)', () => {
     await page.goto(`/orders/${FREE_CODE}?k=${ACCESS_TOKEN}`);
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     await expect(ticketCards(page)).toHaveCount(2);
-    await expect(ticketCards(page).first()).toHaveCSS('background-color', 'rgb(28, 20, 22)');
+    await expect(ticketCards(page).first()).toHaveCSS('background-color', 'rgb(21, 23, 15)');
     await settleTickets(page);
     await expectQrPlates(page, [ticketQr(1), ticketQr(2)]);
     await expectNoHorizontalScroll(page);
@@ -1289,9 +1292,14 @@ test.describe('Màn thanh toán (Story 3.4)', () => {
     await expect(stage).toContainText('Số tiền cần trả');
     await expect(page.locator('[data-slot="payment-amount"]')).toHaveText('600.000đ');
     await expect(chip(page)).toHaveText(/^Giữ chỗ còn (15:00|14:5\d)$/);
-    // Chip coral viền coral 50% trên stage; không đổi đỏ.
-    await expect(chip(page)).toHaveCSS('color', 'rgb(255, 77, 106)');
-    await expect(chip(page)).toHaveCSS('border-top-color', 'rgba(255, 77, 106, 0.5)');
+    // Chip chanh viền chanh trên khối mực; không đổi đỏ.
+    await expect(chip(page)).toHaveCSS('color', 'rgb(198, 241, 53)');
+    await expect(chip(page)).toHaveCSS('border-top-color', 'rgb(198, 241, 53)');
+    // Story 12.3: viền khai 1.5px; Chromium làm tròn xuống px nguyên khi tính (1px), WebKit giữ 1.5px.
+    await expect(chip(page)).toHaveClass(/(^|\s)border-\[1\.5px\](\s|$)/);
+    const chipBorder = await chip(page).evaluate((el) => parseFloat(getComputedStyle(el).borderTopWidth));
+    expect(chipBorder).toBeGreaterThanOrEqual(1);
+    expect(chipBorder).toBeLessThanOrEqual(1.5);
     await expect(chip(page)).toHaveAttribute('role', 'timer');
     await expect(stage.locator('[data-slot="order-code"]')).toHaveText(ORDER_CODE);
 
@@ -1404,7 +1412,7 @@ test.describe('Màn thanh toán (Story 3.4)', () => {
     await page.clock.fastForward('04:05');
     await expect(announcement).toHaveText('Giữ chỗ còn 1 phút.');
     // Không đổi sang đỏ khi sắp hết.
-    await expect(chip(page)).toHaveCSS('color', 'rgb(255, 77, 106)');
+    await expect(chip(page)).toHaveCSS('color', 'rgb(198, 241, 53)');
 
     await page.clock.fastForward('01:30');
     await expect(chip(page)).toHaveText('Đang xác nhận thanh toán');
@@ -1502,7 +1510,7 @@ test.describe('Màn thanh toán (Story 3.4)', () => {
     await expect(page.locator('[data-slot="order-status-announcement"]')).toHaveCount(1);
   });
 
-  test('320px, theme tối: không cuộn ngang; nút chính coral; BTC không còn tài khoản → chỉ còn tên BTC', async ({ page }) => {
+  test('320px, theme tối: không cuộn ngang; nút chính button-ink bản tối; BTC không còn tài khoản → chỉ còn tên BTC', async ({ page }) => {
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.setViewportSize({ width: 320, height: 640 });
     const noAccount = buyerOrder({
@@ -1512,7 +1520,7 @@ test.describe('Màn thanh toán (Story 3.4)', () => {
     await mockOrders(page, { orders: { [ORDER_CODE]: { status: 200, body: noAccount } } });
     await page.goto(`/orders/${ORDER_CODE}?k=${ACCESS_TOKEN}`);
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-    await expect(payButton(page)).toHaveCSS('background-color', 'rgb(255, 77, 106)');
+    await expect(payButton(page)).toHaveCSS('background-color', 'rgb(243, 245, 234)');
     const trust = page.locator('[data-slot="recipient-trust-block"]');
     await expect(trust).toContainText('Câu lạc bộ Chạy Bộ Phố Cổ Hà Nội Mở Rộng');
     await expect(trust).not.toContainText('Chủ tài khoản');
@@ -1858,6 +1866,57 @@ test.describe('bố cục thanh mua', () => {
     expect(overflow).toBeLessThanOrEqual(0);
   });
 
+  // Story 12.4 (deferred-work, mục 12.4): tổng 8 chữ số `total` 28/800 phải vừa thanh 300px cạnh nút, ở Trang Sự kiện
+  // ("Mua") và Checkout ("Gửi Đơn", nút đặt sẵn `w-35`): tổng một dòng, không đè nút, nhãn nút nằm trọn trong nút.
+  for (const scheme of ['light', 'dark'] as const) {
+    for (const where of ['Trang Sự kiện', 'Checkout'] as const) {
+      test(`Story 12.4 (${scheme}, ${where}): 320px, tổng "12.500.000đ" một dòng, không đè nút, không cuộn ngang`, async ({
+        page,
+      }) => {
+        await page.emulateMedia({ colorScheme: scheme });
+        await page.setViewportSize({ width: 320, height: 640 });
+        await mockAvailability(page, ok([tier(TIER_PRICEY_ID, { remaining: 10 })]));
+        if (where === 'Trang Sự kiện') {
+          await page.goto(`/e/${SLUG_PRICEY}`);
+          await pick(page, PRICEY_TIER_NAME, 1);
+        } else {
+          await page.goto(`/e/${SLUG_PRICEY}/checkout?items=${TIER_PRICEY_ID}:1`);
+        }
+        const total = bar(page).locator('[data-slot="purchase-bar-total"]');
+        await expect(total).toHaveText('12.500.000đ');
+        const button = bar(page).getByRole('button', { name: where === 'Checkout' ? 'Gửi Đơn' : 'Mua' });
+        await expect(button).toBeVisible();
+
+        const layout = await bar(page).evaluate((el) => {
+          const rect = (node: Element) => {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            const rects = [...range.getClientRects()];
+            return { lines: new Set(rects.map((r) => Math.round(r.top))).size, box: range.getBoundingClientRect() };
+          };
+          const button = el.querySelector('[data-slot="button"]')!;
+          const total = rect(el.querySelector('[data-slot="purchase-bar-total"]')!);
+          const label = rect(button.firstElementChild!);
+          return { total, label, button: button.getBoundingClientRect(), bar: el.getBoundingClientRect() };
+        });
+        expect(layout.total.lines).toBe(1);
+        expect(layout.label.lines).toBe(1);
+        expect(layout.total.box.right).toBeLessThanOrEqual(layout.button.left);
+        expect(layout.label.box.left).toBeGreaterThanOrEqual(layout.button.left);
+        expect(layout.label.box.right).toBeLessThanOrEqual(layout.button.right);
+        expect(layout.button.right).toBeLessThanOrEqual(layout.bar.right);
+        expect(layout.bar.left).toBeGreaterThanOrEqual(10);
+        expect(layout.bar.right).toBeLessThanOrEqual(310);
+        expect(layout.bar.height).toBe(80);
+        expect(layout.button.height).toBe(52);
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
+        expect(overflow).toBeLessThanOrEqual(0);
+      });
+    }
+  }
+
   test('≥ lg: thanh nằm dưới danh sách Hạng vé trong cột phải đang sticky', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(`/e/${SLUG_BUY}`);
@@ -1870,3 +1929,446 @@ test.describe('bố cục thanh mua', () => {
     expect(Math.abs(barBox!.x - list!.x)).toBeLessThan(2);
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Story 12.5: Checkout và Trang Đơn theo "Mực & Chanh" (DESIGN.md › Người mua, Thanh toán & Vé), ở cả sáng và tối
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * Màu theo chế độ (globals.css), như `PALETTE` của Story 12.4: `page` (nền trang), `surface`, `border`, `muted`, `ink`
+ * (khối mực; tối là `ink-dark`), `inkAccent` (chanh trên mực), `inkMuted`, `inkForeground`, `inkBorder`, `danger` và
+ * `dangerBg` (tone danger).
+ */
+const PALETTE_12_5 = {
+  light: {
+    page: 'rgb(245, 245, 240)',
+    surface: 'rgb(255, 255, 255)',
+    border: 'rgb(220, 221, 210)',
+    muted: 'rgb(92, 94, 82)',
+    ink: 'rgb(17, 18, 9)',
+    inkAccent: 'rgb(198, 241, 53)',
+    inkMuted: 'rgb(166, 170, 151)',
+    inkForeground: 'rgb(243, 245, 234)',
+    inkBorder: 'rgb(43, 46, 34)',
+    danger: 'rgb(194, 31, 58)',
+    dangerBg: 'rgb(246, 224, 227)',
+  },
+  dark: {
+    page: 'rgb(11, 12, 8)',
+    surface: 'rgb(21, 23, 15)',
+    border: 'rgb(43, 46, 34)',
+    muted: 'rgb(166, 170, 151)',
+    ink: 'rgb(21, 23, 15)',
+    inkAccent: 'rgb(210, 255, 63)',
+    inkMuted: 'rgb(166, 170, 151)',
+    inkForeground: 'rgb(243, 245, 234)',
+    inkBorder: 'rgb(43, 46, 34)',
+    danger: 'rgb(255, 107, 129)',
+    dangerBg: 'rgb(72, 41, 40)',
+  },
+} as const;
+
+/** Tên Sự kiện có " — " để kiểm phần mảnh của tiêu đề trên cuống Vé. */
+const SPLIT_HEAD = 'Workshop pha cà phê';
+const SPLIT_TAIL = 'Sài Gòn mùa đông';
+const SPLIT_NAME = `${SPLIT_HEAD} — ${SPLIT_TAIL}`;
+const splitNameOrder = () => {
+  const order = freeOrder(2);
+  return { ...order, event: { ...(order.event as Record<string, unknown>), name: SPLIT_NAME } };
+};
+
+for (const scheme of ['light', 'dark'] as const) {
+  const c = PALETTE_12_5[scheme];
+
+  test.describe(`Story 12.5 (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    test('Checkout 390px: tên Sự kiện body-sm muted trên h1 h2; checkout-summary bo 24 đệm 20 hairline, dòng ngăn hairline, "Tổng · N vé" caption muted, tổng total; không khối mực ngoài purchase-bar', async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await mockAccount(page, { signedIn: true });
+      await mockFunnel(page);
+      await mockAvailability(page, ON_SALE);
+      await page.goto(`${CHECKOUT}?items=${TIER_FREE_ID}:1,${TIER_PAID_ID}:2`);
+
+      const h1 = page.getByRole('heading', { level: 1, name: 'Tóm tắt Đơn' });
+      await expect(h1).toHaveCSS('font-size', '28px');
+      await expect(h1).toHaveCSS('font-weight', '700');
+      const eventName = page.locator('main').getByText('Giải chạy Hồ Gươm mùa thu 2026', { exact: true });
+      await expect(eventName).toHaveCSS('font-size', '14px');
+      await expect(eventName).toHaveCSS('color', c.muted);
+      expect((await eventName.boundingBox())!.y).toBeLessThan((await h1.boundingBox())!.y);
+
+      const summary = page.locator('[data-slot="order-summary"]');
+      await expect(summary).toHaveCSS('border-top-left-radius', '24px');
+      for (const side of ['top', 'right', 'bottom', 'left']) await expect(summary).toHaveCSS(`padding-${side}`, '20px');
+      await expect(summary).toHaveCSS('background-color', c.surface);
+      await expect(summary).toHaveCSS('box-shadow', new RegExp(`${c.border.replace(/[()]/g, '\\$&')} 0px 0px 0px 1px`));
+      // Dòng ngăn hairline (`divide-y`): viền đáy của mọi dòng trừ dòng cuối.
+      const lines = summary.locator('[data-slot="order-summary-line"]');
+      await expect(lines).toHaveCount(2);
+      await expect(lines.first()).toHaveCSS('border-bottom-width', '1px');
+      await expect(lines.first()).toHaveCSS('border-bottom-color', c.border);
+      await expect(summary.locator('[data-slot="order-summary-line"] p').nth(1)).toHaveCSS('font-size', '14px');
+      const count = summary.locator('[data-slot="order-summary-count"]');
+      await expect(count).toHaveText('Tổng · 3 vé');
+      await expect(count).toHaveCSS('font-size', '12px');
+      await expect(count).toHaveCSS('color', c.muted);
+      await expect(summary.locator('[data-slot="order-summary-total"]')).toHaveCSS('font-size', '28px');
+      await expect(summary.getByRole('link', { name: 'Sửa lựa chọn' })).toBeVisible();
+
+      // Form Người mua: thẻ bo 24 như checkout-summary; ghi chú body-sm.
+      const formCard = page.locator('[data-slot="checkout-form"] > section');
+      await expect(formCard).toHaveCSS('border-top-left-radius', '24px');
+      await expect(page.locator('[data-slot="checkout-data-note"]')).toHaveCSS('font-size', '14px');
+
+      // Khối mực duy nhất là purchase-bar; không có khối của Trang Đơn chờ thanh toán.
+      await expect(page.locator('main [data-surface="ink"]')).toHaveCount(0);
+      await expect(page.locator('main [data-surface="ink-brand"]')).toHaveCount(1);
+      await expect(page.locator('main [data-surface="ink-brand"]')).toHaveAttribute('data-slot', 'purchase-bar');
+      for (const slot of ['stage-block', 'payment-summary', 'recipient-trust-block', 'reassurance-line']) {
+        await expect(page.locator(`[data-slot="${slot}"]`)).toHaveCount(0);
+      }
+      await expectNoHorizontalScroll(page);
+    });
+
+    test('Checkout form chưa tải: skeleton một khối bo 24, aria-hidden, trong role=status có "Đang tải form mua"', async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await mockAccount(page, { signedIn: true });
+      await mockFunnel(page);
+      await mockAvailability(page, ON_SALE);
+      await mockOrders(page);
+      // Giữ phản hồi câu hỏi form tới khi kiểm xong skeleton (đăng ký sau `mockOrders` nên chạy trước nó).
+      let release: () => void = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await page.route('**/v1/events/*/checkout', async (route) => {
+        if (route.request().method() !== 'OPTIONS') await gate;
+        await route.fallback();
+      });
+      await page.goto(`${CHECKOUT}?items=${TIER_PAID_ID}:2`);
+
+      const loading = page.locator('[role="status"][aria-busy="true"]').filter({ hasText: 'Đang tải form mua' });
+      await expect(loading).toHaveCount(1);
+      await expect(loading.locator('.sr-only')).toHaveText('Đang tải form mua');
+      const skeleton = loading.locator('[data-slot="skeleton"]');
+      await expect(skeleton).toHaveAttribute('aria-hidden', 'true');
+      await expect(skeleton).toHaveCSS('border-top-left-radius', '24px');
+      await expect(page.locator('[data-slot="checkout-form"]')).toHaveCount(0);
+
+      release();
+      await expect(page.locator('[data-slot="checkout-form"]')).toBeVisible();
+      await expect(loading).toHaveCount(0);
+    });
+
+    test('Checkout: lỗi gửi (5xx) là khối role=alert hình status-banner danger (icon bát giác aria-hidden, bo 20) ngay trên thanh; "Thử lại" button-secondary', async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await mockAccount(page, { signedIn: true });
+      await mockFunnel(page);
+      await mockAvailability(page, ON_SALE);
+      await mockOrders(page, { submit: () => apiError(500, 'INTERNAL_ERROR') });
+      await page.goto(`${CHECKOUT}?items=${TIER_PAID_ID}:2`);
+      await answerQuestions(page);
+      await sendButton(page).click();
+
+      const error = page.locator('[data-slot="checkout-submit-error"]');
+      await expect(error).toHaveAttribute('role', 'alert');
+      await expect(error.locator('p')).toContainText('Chưa gửi được Đơn.');
+      await expect(error.locator('p')).toHaveCSS('font-weight', '600');
+      await expect(error).toHaveCSS('border-top-left-radius', '20px');
+      await expect(error).toHaveCSS('background-color', c.dangerBg);
+      await expect(error).toHaveCSS('color', c.danger);
+      const icon = error.locator('> svg');
+      await expect(icon).toHaveAttribute('aria-hidden', 'true');
+      const iconBox = (await icon.boundingBox())!;
+      expect([iconBox.width, iconBox.height]).toEqual([20, 20]);
+      const retry = error.getByRole('button', { name: 'Thử lại' });
+      // Câu là dòng đầu, ngang icon; "Thử lại" nằm dưới câu (không phụ thuộc câu vừa một dòng hay không).
+      const messageBox = (await error.locator('p').boundingBox())!;
+      expect(Math.abs(messageBox.y - iconBox.y)).toBeLessThanOrEqual(2);
+      expect((await retry.boundingBox())!.y).toBeGreaterThanOrEqual(messageBox.y + messageBox.height);
+      await expect(retry).toHaveCSS('background-color', c.surface);
+      await expect(retry).toHaveCSS('border-top-color', c.border);
+      // Ngay trên purchase-bar trong DOM.
+      await expect(error.locator('xpath=following-sibling::*[1]')).toHaveAttribute('data-slot', 'purchase-bar');
+      await expectNoHorizontalScroll(page);
+    });
+
+    test('Checkout 1280px: một cột 480 căn giữa; purchase-bar tĩnh, ngay dưới checkout-data-note, cách 10px', async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await mockAccount(page, { signedIn: true });
+      await mockFunnel(page);
+      await mockAvailability(page, ON_SALE);
+      await mockOrders(page);
+      await page.goto(`${CHECKOUT}?items=${TIER_PAID_ID}:2`);
+      await expect(page.locator('[data-slot="checkout-form"]')).toBeVisible();
+
+      const summaryBox = (await page.locator('[data-slot="order-summary"]').boundingBox())!;
+      expect(summaryBox.width).toBeLessThanOrEqual(480);
+      expect(Math.abs(summaryBox.x + summaryBox.width / 2 - 640)).toBeLessThanOrEqual(2);
+      await expect(bar(page)).toHaveCSS('position', 'static');
+      const note = (await page.locator('[data-slot="checkout-data-note"]').boundingBox())!;
+      const barBox = (await bar(page).boundingBox())!;
+      expect(Math.abs(barBox.y - (note.y + note.height) - 10)).toBeLessThanOrEqual(1);
+      expect(Math.abs(barBox.x - summaryBox.x)).toBeLessThanOrEqual(1);
+    });
+
+    test('Trang Đơn chờ thanh toán 375×667: số tiền figure-lg ink-accent; "Mã Đơn" body-sm + mã code mono; trust block bo 24 hairline, ô icon mực 40px bo 12 khiên chanh, dt body-sm muted; "Thanh toán" ngoài khối mực', async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 375, height: 667 });
+      await mockAccount(page, { signedIn: true });
+      await mockOrders(page);
+      await page.goto(`/orders/${ORDER_CODE}?k=${ACCESS_TOKEN}`);
+
+      const summary = page.locator('[data-slot="payment-summary"]');
+      await expect(summary).toHaveCSS('background-color', c.ink);
+      await expect(summary).toHaveCSS('border-top-left-radius', '28px');
+      const amount = page.locator('[data-slot="payment-amount"]');
+      await expect(amount).toHaveText('600.000đ');
+      await expect(amount).toHaveCSS('font-size', '44px');
+      await expect(amount).toHaveCSS('font-weight', '800');
+      await expect(amount).toHaveCSS('color', c.inkAccent);
+      const code = summary.locator('[data-slot="order-code"]');
+      await expect(code).toHaveCSS('font-size', '15px');
+      await expect(code).toHaveCSS('font-family', /monospace/);
+      await expect(code.locator('..')).toHaveCSS('font-size', '14px');
+      await expect(code.locator('..')).toHaveCSS('color', c.inkMuted);
+
+      const trust = page.locator('[data-slot="recipient-trust-block"]');
+      await expect(trust).toHaveCSS('border-top-left-radius', '24px');
+      await expect(trust).toHaveCSS('background-color', c.surface);
+      await expect(trust).toHaveCSS('box-shadow', new RegExp(`${c.border.replace(/[()]/g, '\\$&')} 0px 0px 0px 1px`));
+      const tile = trust.locator('span[aria-hidden="true"]').first();
+      const tileBox = (await tile.boundingBox())!;
+      expect([tileBox.width, tileBox.height]).toEqual([40, 40]);
+      await expect(tile).toHaveCSS('background-color', c.ink);
+      await expect(tile).toHaveCSS('border-top-left-radius', '12px');
+      await expect(tile).toHaveCSS('color', c.inkAccent);
+      // Tối: ô mực `ink-dark` trùng nền thẻ nên có viền 1px `ink-border` (DESIGN.md); sáng không viền.
+      await expect(tile).toHaveCSS('border-top-width', scheme === 'dark' ? '1px' : '0px');
+      if (scheme === 'dark') await expect(tile).toHaveCSS('border-top-color', c.inkBorder);
+      const dt = trust.locator('dt').first();
+      await expect(dt).toHaveText('Chủ tài khoản');
+      await expect(dt).toHaveCSS('font-size', '14px');
+      await expect(dt).toHaveCSS('color', c.muted);
+
+      await expect(summary.getByRole('button')).toHaveCount(0);
+      await expect(payButton(page)).toBeVisible();
+      await expect(page.locator('[data-slot="payment-footer"]')).toHaveCSS('font-size', '14px');
+      // Tóm tắt Đơn ở cuối: cùng hình `checkout-summary` (bo 24, chân "Tổng · N vé" caption muted).
+      const orderSummary = page.locator('[data-slot="order-summary"]');
+      await expect(orderSummary).toHaveCSS('border-top-left-radius', '24px');
+      const orderCount = orderSummary.getByText('Tổng · 2 vé', { exact: true });
+      await expect(orderCount).toHaveCSS('font-size', '12px');
+      await expect(orderCount).toHaveCSS('color', c.muted);
+      await expectNoHorizontalScroll(page);
+    });
+
+    test('Trang Đơn chờ lâu: reassurance-line là khối mực bo 24 đệm 14, khiên chanh, body-sm 500, trong vùng aria-live', async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 375, height: 667 });
+      await page.clock.install({ time: new Date(SERVER_NOW) });
+      await mockAccount(page, { signedIn: true });
+      await mockOrders(page);
+      await page.goto(`/orders/${ORDER_CODE}?k=${ACCESS_TOKEN}`);
+      await expect(waitingLine(page)).toHaveText(WAITING);
+      await page.clock.fastForward('02:05');
+
+      const line = page.locator('[data-slot="payment-status"] [data-slot="reassurance-line"]');
+      await expect(line).toHaveText(REASSURANCE);
+      await expect(page.locator('[data-slot="payment-status"]')).toHaveAttribute('aria-live', 'polite');
+      await expect(line).toHaveAttribute('data-surface', 'ink');
+      await expect(line).toHaveCSS('background-color', c.ink);
+      await expect(line).toHaveCSS('border-top-left-radius', '24px');
+      await expect(line).toHaveCSS('padding-top', '14px');
+      await expect(line).toHaveCSS('font-size', '14px');
+      await expect(line).toHaveCSS('font-weight', '500');
+      await expect(line).toHaveCSS('color', c.inkForeground);
+      await expect(line.locator('svg')).toHaveCSS('color', c.inkAccent);
+      // Tối: viền 1px `ink-border` như khối mực; sáng không viền.
+      await expect(line).toHaveCSS('border-top-width', scheme === 'dark' ? '1px' : '0px');
+      if (scheme === 'dark') await expect(line).toHaveCSS('border-top-color', c.inkBorder);
+    });
+
+    test('Thành công shown: khối đầu đệm 20, icon chanh; cuống mực, eyebrow chanh; tên " — " tách dòng; răng cưa thụt 22px, 2 lỗ 28px trên mép vỏ; viền tách 3px chỉ ở tối', async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await mockAccount(page, { signedIn: true });
+      await mockOrders(page, { orders: { [FREE_CODE]: { status: 200, body: splitNameOrder() } } });
+      await page.goto(`/orders/${FREE_CODE}?k=${ACCESS_TOKEN}`);
+      await expect(ticketCards(page)).toHaveCount(2);
+      await settleTickets(page);
+
+      const success = page.locator('[data-slot="order-success"]');
+      const head = success.locator('[data-slot="stage-block"]');
+      for (const side of ['top', 'right', 'left']) await expect(head).toHaveCSS(`padding-${side}`, '20px');
+      await expect(head).toHaveCSS('background-color', c.ink);
+      const icon = head.locator('> span[aria-hidden="true"]');
+      await expect(icon).toHaveCSS('color', c.inkAccent);
+      await expect(icon).toHaveCSS('background-color', c.inkBorder);
+      await expect(head.getByRole('heading', { level: 1 })).toHaveCSS('font-size', '28px');
+      await expect(head.locator('[data-slot="order-success-email"]')).toHaveCSS('font-size', '14px');
+      await expect(head.locator('[data-slot="order-success-email"]')).toHaveCSS('color', c.inkMuted);
+
+      const first = ticketCards(page).first();
+      await expect(first).toHaveCSS('border-top-left-radius', '28px');
+      await expect(first).toHaveCSS('background-color', c.surface);
+      const shadow = await first.evaluate((el) => getComputedStyle(el).boxShadow);
+      expect(shadow).toContain(`${c.border} 0px 0px 0px 1px`);
+      // Tối: viền tách 3px màu nền trang (1px hairline + 3px = bóng 4px) quanh vỏ; sáng chỉ hairline.
+      if (scheme === 'dark') expect(shadow).toContain(`${c.page} 0px 0px 0px 4px`);
+      else expect(shadow).not.toContain('0px 0px 0px 4px');
+
+      const stub = first.locator('> [data-surface="ink"]');
+      await expect(stub).toHaveCSS('background-color', c.ink);
+      await expect(stub).toHaveCSS('padding-top', '18px');
+      await expect(stub).toHaveCSS('padding-left', '20px');
+      await expect(stub).toHaveCSS('border-top-left-radius', '28px');
+      await expect(stub).toHaveCSS('border-bottom-left-radius', '0px');
+      await expect(stub).toHaveCSS('border-bottom-width', scheme === 'dark' ? '1px' : '0px');
+      const duotone = stub.locator('> .duotone-image');
+      await expect(duotone).toHaveAttribute('aria-hidden', 'true');
+      await expect(duotone).toHaveCSS('opacity', '0.15');
+      await expect(duotone).toHaveCSS('pointer-events', 'none');
+      await expect(duotone).toHaveCSS('background-image', /linear-gradient/);
+      await expect(duotone).toHaveCSS('position', 'absolute');
+      const stubBox = (await stub.boundingBox())!;
+      const duotoneBox = (await duotone.boundingBox())!;
+      // Phủ cả cuống (tối: trừ viền đáy 1px của cuống).
+      expect(Math.abs(duotoneBox.width - stubBox.width)).toBeLessThanOrEqual(1);
+      expect(Math.abs(duotoneBox.height - stubBox.height)).toBeLessThanOrEqual(1);
+
+      const eyebrow = stub.getByText('Chủ nhật, 15/11/2099 · 07:00', { exact: true });
+      await expect(eyebrow).toHaveCSS('color', c.inkAccent);
+      await expect(eyebrow).toHaveCSS('text-transform', 'uppercase');
+      await expect(eyebrow).not.toHaveAttribute('aria-hidden', 'true');
+
+      const title = stub.locator('p').filter({ hasText: SPLIT_HEAD });
+      expect(await title.evaluate((el) => el.textContent)).toBe(SPLIT_NAME);
+      await expect(title).toHaveCSS('font-size', '34px');
+      await expect(title).toHaveCSS('font-weight', '800');
+      await expect(title).toHaveCSS('color', c.inkForeground);
+      const light = title.locator('span');
+      await expect(light).toHaveText(`— ${SPLIT_TAIL}`);
+      await expect(light).toHaveCSS('display', 'block');
+      await expect(light).toHaveCSS('font-weight', '300');
+      await expect(light).toHaveCSS('font-size', '34px');
+      await expect(light).toHaveCSS('color', c.inkForeground);
+
+      await expect(first.locator('[data-slot="ticket-card-tier"]')).toHaveCSS('font-size', '14px');
+      await expect(first.locator('[data-slot="ticket-card-tier"]')).toHaveCSS('color', c.inkForeground);
+      await expect(first.locator('[data-slot="ticket-card-position"]')).toHaveCSS('color', c.inkMuted);
+      const holder = first.locator('[data-slot="ticket-card-holder"]');
+      await expect(holder).toHaveText('Nguyễn Văn An');
+      await expect(holder).toHaveCSS('color', c.inkForeground);
+      await expect(holder).toHaveCSS('font-weight', '600');
+      const holderLabel = stub.locator('dt').first();
+      await expect(holderLabel).toHaveText('Người mua');
+      await expect(holderLabel).toHaveCSS('text-transform', 'uppercase');
+      await expect(holderLabel).toHaveCSS('color', c.inkMuted);
+
+      // Răng cưa: nét đứt 2px `border`, thụt 22px mỗi bên; hai lỗ 28px màu nền trang, tâm trên nét đứt và đúng mép vỏ.
+      const cardBox = (await first.boundingBox())!;
+      const tear = first.locator('[data-slot="ticket-card-tear"]');
+      await expect(tear).toHaveAttribute('aria-hidden', 'true');
+      await expect(tear).toHaveCSS('border-top-style', 'dashed');
+      await expect(tear).toHaveCSS('border-top-width', '2px');
+      await expect(tear).toHaveCSS('border-top-color', c.border);
+      const tearBox = (await tear.boundingBox())!;
+      expect(tearBox.x - cardBox.x).toBeCloseTo(22, 0);
+      expect(cardBox.x + cardBox.width - (tearBox.x + tearBox.width)).toBeCloseTo(22, 0);
+      const notches = tear.locator('> span');
+      await expect(notches).toHaveCount(2);
+      const edges = [cardBox.x, cardBox.x + cardBox.width];
+      for (let i = 0; i < 2; i++) {
+        const notch = notches.nth(i);
+        await expect(notch).toHaveCSS('background-color', c.page);
+        const box = (await notch.boundingBox())!;
+        expect([box.width, box.height]).toEqual([28, 28]);
+        expect(box.x + box.width / 2).toBeCloseTo(edges[i]!, 0);
+        expect(box.y + box.height / 2).toBeCloseTo(tearBox.y + 1, 0);
+      }
+
+      // Vé đầu đè 24–36px lên khối đầu (như code).
+      const headBox = (await head.boundingBox())!;
+      const overlap = headBox.y + headBox.height - cardBox.y;
+      expect(overlap).toBeGreaterThanOrEqual(24);
+      expect(overlap).toBeLessThanOrEqual(36);
+      await expectQrPlates(page, [ticketQr(1), ticketQr(2)]);
+      await expectNoHorizontalScroll(page);
+    });
+
+    test('320px: Trang Đơn Thành công không cuộn ngang; lỗ bấm nằm trong lề trang', async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 640 });
+      await mockAccount(page, { signedIn: true });
+      await mockOrders(page, { orders: { [FREE_CODE]: { status: 200, body: splitNameOrder() } } });
+      await page.goto(`/orders/${FREE_CODE}?k=${ACCESS_TOKEN}`);
+      await expect(ticketCards(page)).toHaveCount(2);
+      await settleTickets(page);
+      for (const notch of await page.locator('[data-slot="ticket-card-tear"] > span').all()) {
+        const box = (await notch.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(320);
+      }
+      await expectNoHorizontalScroll(page);
+    });
+  });
+}
+
+// Story 12.14-c: Checkout ở 390 với cỡ chữ gốc 200% (người dùng phóng chữ trong trình duyệt). Thanh mua vẫn cao 80 như
+// khoảng chừa đáy (`--purchase-bar-clearance`, px) vì đệm dọc là px. Đặt link "Chính sách dữ liệu" (control cuối form,
+// ngay trước "Gửi Đơn") sau thanh, focus "Gửi Đơn" không cuộn rồi Shift+Tab về link (WebKit giữ Option như Safari):
+// trình duyệt cuộn theo `scroll-padding-bottom`, link nằm trên thanh, không bị che.
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`Story 12.14-c (${scheme})`, () => {
+    test('Checkout 390, cỡ chữ gốc 200%: thanh mua cao 80; Shift+Tab từ "Gửi Đơn" tới link "Chính sách dữ liệu" → không bị thanh che', async ({
+      page,
+      browserName,
+    }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await mockAccount(page, { signedIn: false });
+      await mockOrders(page, { buyer: NO_PREFILL });
+      await mockFunnel(page);
+      await mockAvailability(page, ON_SALE);
+      await page.goto(`${CHECKOUT}?items=${TIER_PAID_ID}:1`);
+      await expect(sendButton(page)).toBeEnabled();
+      await page.addStyleTag({ content: 'html { font-size: 200% }' });
+      await expect(page.locator('html')).toHaveCSS('font-size', '32px');
+      await expect(bar(page)).toHaveCSS('position', 'fixed');
+      expect(Math.round((await bar(page).boundingBox())!.height)).toBe(80);
+
+      const link = page.locator('[data-slot="checkout-data-note"]').getByRole('link', { name: 'Chính sách dữ liệu' });
+      const hidden = await link.evaluate((el) => {
+        const barRect = document.querySelector('[data-slot="purchase-bar"]')!.getBoundingClientRect();
+        // Đáy link đặt ngay trên đáy thanh: nằm sau thanh, vẫn trong khung nhìn.
+        window.scrollTo(0, el.getBoundingClientRect().bottom + window.scrollY - (barRect.bottom - 4));
+        const send = document.querySelector<HTMLElement>('[data-slot="purchase-bar"] button[type="submit"]')!;
+        send.focus({ preventScroll: true });
+        const now = el.getBoundingClientRect();
+        return now.bottom > barRect.top && now.bottom <= window.innerHeight;
+      });
+      expect(hidden, 'link nằm sau thanh trước khi Shift+Tab').toBe(true);
+      await page.keyboard.press(browserName === 'webkit' ? 'Alt+Shift+Tab' : 'Shift+Tab');
+      await expect(link).toBeFocused();
+      const placed = await page.evaluate(() => {
+        const focused = document.activeElement!.getBoundingClientRect();
+        const barRect = document.querySelector('[data-slot="purchase-bar"]')!.getBoundingClientRect();
+        return { top: Math.round(focused.top), bottom: Math.round(focused.bottom), barTop: Math.round(barRect.top) };
+      });
+      expect(placed.top).toBeGreaterThanOrEqual(0);
+      expect(placed.bottom).toBeLessThanOrEqual(placed.barTop);
+    });
+  });
+}

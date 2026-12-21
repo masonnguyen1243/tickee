@@ -5,7 +5,8 @@ import type * as React from 'react';
 
 import { cn } from '@/lib/utils';
 
-// shadcn (new-york) rút gọn: chỉ các phần `Combobox` dùng.
+// shadcn (new-york) rút gọn: chỉ các phần `Combobox` dùng. `popover-menu` (DESIGN.md): nền `surface`, viền 1px `border`,
+// bo `rounded.lg`, đệm 6px (vòng focus 3px cách 3px của mục bên trong không bị cắt), không bóng.
 
 function Popover(props: React.ComponentProps<typeof PopoverPrimitive.Root>) {
   return <PopoverPrimitive.Root data-slot="popover" {...props} />;
@@ -28,7 +29,7 @@ function PopoverContent({
         align={align}
         sideOffset={sideOffset}
         className={cn(
-          'z-50 w-(--radix-popover-trigger-width) max-w-[calc(100vw-2rem)] origin-(--radix-popover-content-transform-origin) rounded-md bg-popover p-1 text-popover-foreground shadow-card outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95',
+          'z-50 w-(--radix-popover-trigger-width) max-w-[calc(100vw-2rem)] origin-(--radix-popover-content-transform-origin) rounded-lg border border-border bg-popover p-1.5 text-popover-foreground outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95',
           className,
         )}
         {...props}

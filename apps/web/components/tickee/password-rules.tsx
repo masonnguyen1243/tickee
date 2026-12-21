@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils';
 export function PasswordRules({ id, password }: { id: string; password: string }) {
   return (
     <div id={id} className="flex flex-col gap-1">
-      <p className="text-meta text-muted-foreground">Mật khẩu mới cần:</p>
+      <p className="text-body-sm text-muted-foreground">Mật khẩu mới cần:</p>
       <ul className="flex flex-col gap-1">
         {PASSWORD_RULES.map((rule) => {
           const ok = password !== '' && rule.test(password);
@@ -19,7 +19,7 @@ export function PasswordRules({ id, password }: { id: string; password: string }
               key={rule.id}
               data-rule={rule.id}
               data-ok={ok}
-              className={cn('flex items-start gap-1.5 text-meta', ok ? 'text-success-text' : 'text-muted-foreground')}
+              className={cn('flex items-start gap-1.5 text-body-sm', ok ? 'text-success-text' : 'text-muted-foreground')}
             >
               {ok ? (
                 <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />

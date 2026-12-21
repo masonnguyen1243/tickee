@@ -15,7 +15,7 @@ import { useEffect, useId, useRef } from 'react';
 import { toast } from 'sonner';
 
 import { ProgressBar } from '@/components/tickee/progress-bar';
-import { StatCard } from '@/components/tickee/stat-card';
+import { StatCard, statCardClasses } from '@/components/tickee/stat-card';
 import { StatusBadge } from '@/components/tickee/status-badge';
 import { StatusBanner } from '@/components/tickee/status-banner';
 import { Button } from '@/components/ui/button';
@@ -67,7 +67,7 @@ function OrderStatusCell({ order }: { order: RecentOrder }) {
     <div className="flex flex-col items-start gap-1">
       <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
       {line ? (
-        <span data-slot="review-line" className="text-meta whitespace-normal text-muted-foreground">
+        <span data-slot="review-line" className="text-caption whitespace-normal text-warning-text">
           {line}
         </span>
       ) : null}
@@ -93,8 +93,8 @@ function OrdersTable({ orders, now }: { orders: RecentOrder[]; now: number }) {
         <TableBody>
           {orders.map((order) => (
             <TableRow key={order.code} data-slot="recent-order-row" className="hover:bg-transparent">
-              <TableCell className="align-top font-mono text-code">{order.code}</TableCell>
-              <TableCell className="align-top whitespace-normal wrap-break-word">{order.buyerName}</TableCell>
+              <TableCell className="align-top font-mono text-code-sm">{order.code}</TableCell>
+              <TableCell className="align-top text-label whitespace-normal wrap-break-word">{order.buyerName}</TableCell>
               <TableCell className="align-top tabular-nums">{ticketCountLabel(order.ticketCount)}</TableCell>
               <TableCell className="text-right align-top tabular-nums">{formatVnd(order.totalAmount)}</TableCell>
               <TableCell className="align-top">
@@ -122,12 +122,12 @@ function OrdersList({ orders, now }: { orders: RecentOrder[]; now: number }) {
           <li key={order.code} data-slot="recent-order-card" className="flex items-start justify-between gap-stack py-stack">
             <div className="flex min-w-0 flex-col gap-0.5">
               <p className="text-label wrap-break-word">{order.buyerName}</p>
-              <p className="text-meta text-muted-foreground tabular-nums">
+              <p className="text-body-sm text-muted-foreground tabular-nums">
                 <span className="font-mono">{order.code}</span> · {ticketCountLabel(order.ticketCount)} ·{' '}
                 {orderTimeLabel(order.createdAt, now)}
               </p>
               {line ? (
-                <p data-slot="review-line" className="text-meta text-muted-foreground">
+                <p data-slot="review-line" className="text-caption text-warning-text">
                   {line}
                 </p>
               ) : null}
@@ -144,8 +144,9 @@ function OrdersList({ orders, now }: { orders: RecentOrder[]; now: number }) {
 }
 
 /**
- * `recent-orders-block` (card sáng phẳng): 5 Đơn mới nhất; chưa có Đơn → "Chưa có Đơn nào.". Link "Xem tất cả Đơn" sang
- * tab Đơn (Story 6.1; chuyển tab ngay trong trang).
+ * `recent-orders-block` (card sáng phẳng, bo `rounded.xl`, hairline): 5 Đơn mới nhất; chưa có Đơn → "Chưa có Đơn nào.".
+ * `text-link` "Xem tất cả Đơn" (không mũi tên) sang tab Đơn (Story 6.1; chuyển tab ngay trong trang). Dòng phụ Cần xử lý
+ * (`review-line`) là `caption` màu `warning` (DESIGN.md › data-table).
  */
 function RecentOrdersBlock({ orgId, eventId, orders }: { orgId: string; eventId: string; orders: RecentOrder[] }) {
   const headingId = useId();
@@ -154,7 +155,7 @@ function RecentOrdersBlock({ orgId, eventId, orders }: { orgId: string; eventId:
     <section
       aria-labelledby={headingId}
       data-slot="recent-orders-block"
-      className="flex min-w-0 flex-col gap-stack rounded-lg bg-card p-card-padding shadow-card"
+      className="flex min-w-0 flex-col gap-stack rounded-xl bg-card p-card-padding shadow-card"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-stack gap-y-1">
         <h2 id={headingId} className="text-title">
@@ -163,7 +164,7 @@ function RecentOrdersBlock({ orgId, eventId, orders }: { orgId: string; eventId:
         <Link
           href={eventOrdersTabPath(orgId, eventId)}
           data-slot="all-orders-link"
-          className="text-label font-bold text-brand-text underline-offset-4 hover:underline"
+          className="text-label text-brand-text underline underline-offset-4"
         >
           {ALL_ORDERS_LINK}
         </Link>
@@ -183,9 +184,10 @@ function RecentOrdersBlock({ orgId, eventId, orders }: { orgId: string; eventId:
 }
 
 /**
- * `needs-action-card` (card sáng phẳng cạnh `stat-card`, Story 4.3): số mục Cần xử lý `open` của Sự kiện. Có mục →
- * "{n} mục Cần xử lý" kèm liên kết sang tab Đơn đã lọc Cần xử lý (Story 6.1; `?tab=don&trangThai=can-xu-ly`, chuyển tab
- * ngay trong trang). 0 mục → "Không có gì cần xử lý.", không liên kết.
+ * `needs-action-card` (khung `stat-card` sáng cạnh các thẻ số liệu, Story 4.3): số mục Cần xử lý `open` của Sự kiện. Giá
+ * trị là một câu nên dùng chữ `h2` 28px đậm, không cỡ số `figure`, và xuống dòng ở dấu cách khi thẻ hẹp. Có mục → "{n} mục
+ * Cần xử lý" kèm `text-link` ở chân thẻ sang tab Đơn đã lọc Cần xử lý (Story 6.1; `?tab=don&trangThai=can-xu-ly`, chuyển
+ * tab ngay trong trang). 0 mục → "Không có gì cần xử lý.", không liên kết.
  */
 function NeedsActionCard({
   orgId,
@@ -203,18 +205,18 @@ function NeedsActionCard({
     <section
       aria-labelledby={headingId}
       data-slot="needs-action-card"
-      className={cn('flex min-w-0 flex-col gap-1 rounded-lg bg-card p-card-padding shadow-card', className)}
+      className={cn(statCardClasses.root, className)}
     >
-      <h2 id={headingId} className="text-label text-muted-foreground">
+      <h2 id={headingId} className={statCardClasses.label}>
         Cần xử lý
       </h2>
-      <p data-slot="needs-action-value" className="text-title tabular-nums">
+      <p data-slot="needs-action-value" className="text-h2 tabular-nums">
         {needsActionValue(count)}
       </p>
       {count > 0 ? (
         <Link
           href={eventOrdersTabPath(orgId, eventId, { status: EventOrderFilter.NEEDS_ACTION, search: null })}
-          className="self-start text-label font-bold text-brand-text underline-offset-4 hover:underline"
+          className="mt-auto self-start text-label text-brand-text underline underline-offset-4"
         >
           {NEEDS_ACTION_LINK}
         </Link>
@@ -224,9 +226,10 @@ function NeedsActionCard({
 }
 
 /**
- * `stat-card` check-in (Story 6.2, UX-DR35): cùng khuôn với thẻ tổng của tab Check-in (`checkin-progress`): "k/N" Vé
- * hợp lệ đã check-in, thanh tiến độ nền `stage-line` phần đầy `brand`. Dòng phụ "Cập nhật liên tục" khi SSE đang nối;
- * số liệu có thể đã cũ → không có dòng phụ (nhãn "Cập nhật lúc…" ở đầu khối đã báo).
+ * `stat-card` check-in (Story 6.2, UX-DR35): thẻ sáng, cùng khuôn với thẻ tổng của tab Check-in (`checkin-progress`):
+ * "k/N" Vé hợp lệ đã check-in, `progress-bar` rãnh `sunken` phần đầy mực (tối: chanh). Không phải khối mực: mỗi màn chỉ
+ * ô Doanh thu là mực. Dòng phụ "Cập nhật liên tục" khi SSE đang nối; số liệu có thể đã cũ → không có dòng phụ (nhãn
+ * "Cập nhật lúc…" ở đầu khối đã báo), khi đó thanh dồn xuống chân thẻ.
  */
 function CheckinStatCard({ checkin, caption }: { checkin: EventOverview['checkin']; caption: string | null }) {
   const { checkedInCount, validTicketCount } = checkin;
@@ -236,7 +239,7 @@ function CheckinStatCard({ checkin, caption }: { checkin: EventOverview['checkin
       value={progressLabel(checkedInCount, validTicketCount)}
       meter={
         <ProgressBar
-          tone="stage"
+          tone="card"
           value={checkedInCount}
           max={validTicketCount}
           label={CHECKIN_PROGRESS_TOTAL}
@@ -261,30 +264,50 @@ function SoldOutSuffix({ type }: { type: EventOverviewTicketType }) {
   );
 }
 
-/** Từ `md` trở lên: bảng phẳng Hạng vé (tên, giá) · Đã bán · Đang giữ chỗ · Còn lại; số tabular căn phải. */
+/** Tiêu đề cột của bảng Hạng vé: `caption-strong` (600), như mặc định của `TableHead` (Story 12.10). */
+const TABLE_HEAD = 'text-caption-strong font-semibold';
+
+/**
+ * Từ `md` trở lên: bảng phẳng Hạng vé (tên đậm, giá `caption` muted) · Đã bán (thanh mini 48×6 cạnh số) · Đang giữ chỗ ·
+ * Còn lại; số tabular căn phải. Hình `data-table` (DESIGN.md): tiêu đề cột `caption-strong`, ô `body-sm`, hàng không hover.
+ * Số Đã bán nằm trong ô rộng tối thiểu 5 chữ số (tới 99.999 Vé, số không có dấu chấm), để thanh mini các hàng thẳng cột.
+ */
 function TicketTypesTable({ types }: { types: EventOverviewTicketType[] }) {
   return (
     <div className="hidden md:block" data-slot="ticket-types-table">
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
-            <TableHead>Hạng vé</TableHead>
-            <TableHead className="text-right">Đã bán</TableHead>
-            <TableHead className="text-right">Đang giữ chỗ</TableHead>
-            <TableHead className="text-right">Còn lại</TableHead>
+            <TableHead className={TABLE_HEAD}>Hạng vé</TableHead>
+            <TableHead className={cn(TABLE_HEAD, 'text-right')}>Đã bán</TableHead>
+            <TableHead className={cn(TABLE_HEAD, 'text-right')}>Đang giữ chỗ</TableHead>
+            <TableHead className={cn(TABLE_HEAD, 'text-right')}>Còn lại</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {types.map((type, index) => (
             // api không trả id; thứ tự Hạng vé cố định (tạo trước đứng trước).
             <TableRow key={index} data-slot="ticket-type-row" className="hover:bg-transparent">
-              <TableCell className="align-top whitespace-normal">
-                <span className="block wrap-break-word">{type.name}</span>{' '}
-                <span className="block text-meta text-muted-foreground tabular-nums">{ticketTypePriceLabel(type)}</span>
+              <TableCell className="align-top text-body-sm whitespace-normal">
+                <span className="block font-semibold wrap-break-word">{type.name}</span>{' '}
+                <span className="block text-caption text-muted-foreground tabular-nums">{ticketTypePriceLabel(type)}</span>
               </TableCell>
-              <TableCell className="text-right align-top tabular-nums">{type.sold}</TableCell>
-              <TableCell className="text-right align-top tabular-nums">{type.held}</TableCell>
-              <TableCell className="text-right align-top tabular-nums">
+              <TableCell className="text-right align-top text-body-sm tabular-nums">
+                <span className="inline-flex items-center gap-2">
+                  {/* Thanh mini Đã bán / sức chứa: số đứng ngay cạnh nên ẩn với trình đọc màn hình. */}
+                  <ProgressBar
+                    tone="card"
+                    aria-hidden="true"
+                    value={type.sold}
+                    max={type.capacity}
+                    label={type.name}
+                    className="h-1.5 w-12 shrink-0"
+                  />
+                  <span className="min-w-[5ch]">{type.sold}</span>
+                </span>
+              </TableCell>
+              <TableCell className="text-right align-top text-body-sm tabular-nums">{type.held}</TableCell>
+              <TableCell className="text-right align-top text-body-sm tabular-nums">
                 {remainingLabel(type)}
                 <SoldOutSuffix type={type} />
               </TableCell>
@@ -305,7 +328,7 @@ function TicketTypesList({ types }: { types: EventOverviewTicketType[] }) {
           <p data-slot="ticket-type-name" className="text-label wrap-break-word">
             {type.name} <span className="text-muted-foreground tabular-nums">· {ticketTypePriceLabel(type)}</span>
           </p>
-          <p data-slot="ticket-type-stock" className="text-meta text-muted-foreground tabular-nums">
+          <p data-slot="ticket-type-stock" className="text-body-sm text-muted-foreground tabular-nums">
             {ticketTypeStockLine(type)}
             <SoldOutSuffix type={type} />
           </p>
@@ -316,7 +339,7 @@ function TicketTypesList({ types }: { types: EventOverviewTicketType[] }) {
 }
 
 /**
- * Khối "Vé theo Hạng vé" (Story 6.2, FR-31; `card` sáng, không stage): tổng "đã bán/sức chứa Vé đã bán" bên phải tiêu
+ * Khối "Vé theo Hạng vé" (Story 6.2, FR-31; `card` sáng bo `rounded.xl`, không mực): tổng "đã bán/sức chứa Vé đã bán" bên phải tiêu
  * đề; bảng từ `md`, danh sách dưới `md`. Không có cột doanh thu theo Hạng vé (lệch có chủ đích so với mockup:
  * `paid_amount` là của cả Đơn). Nơi gọi không render khi Sự kiện chưa có Hạng vé nào.
  */
@@ -326,13 +349,13 @@ function TicketTypesBlock({ types }: { types: EventOverviewTicketType[] }) {
     <section
       aria-labelledby={headingId}
       data-slot="ticket-types-block"
-      className="flex min-w-0 flex-col gap-stack rounded-lg bg-card p-card-padding shadow-card"
+      className="flex min-w-0 flex-col gap-stack rounded-xl bg-card p-card-padding shadow-card"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-stack gap-y-1">
         <h2 id={headingId} className="text-title">
           {TICKET_TYPES_TITLE}
         </h2>
-        <p data-slot="ticket-types-summary" className="text-meta text-muted-foreground tabular-nums">
+        <p data-slot="ticket-types-summary" className="text-body-sm text-muted-foreground tabular-nums">
           {ticketTypesSoldSummary(types)}
         </p>
       </div>
@@ -346,13 +369,13 @@ function OverviewSkeleton() {
   return (
     <div role="status" aria-busy="true" data-slot="event-overview-skeleton" className="flex flex-col gap-section">
       <span className="sr-only">Đang tải số liệu Sự kiện</span>
-      <div className="grid gap-stack md:grid-cols-2 lg:grid-cols-3">
-        <Skeleton className="h-28" />
-        <Skeleton className="h-28" />
-        <Skeleton className="h-28 md:col-span-2 lg:col-span-1" />
+      <div className="grid gap-grid-gap md:grid-cols-2 lg:grid-cols-3">
+        <Skeleton className="min-h-[150px] rounded-xl" />
+        <Skeleton className="min-h-[150px] rounded-xl" />
+        <Skeleton className="min-h-[150px] rounded-xl md:col-span-2 lg:col-span-1" />
       </div>
-      <Skeleton className="h-40" />
-      <Skeleton className="h-48" />
+      <Skeleton className="h-40 rounded-xl" />
+      <Skeleton className="h-48 rounded-xl" />
     </div>
   );
 }
@@ -463,13 +486,14 @@ export function EventOverviewLive({
           {/* Vùng live luôn có trong DOM (rỗng thì không chiếm chỗ): nhãn hiện ra được đọc cho trình đọc màn hình. */}
           <div aria-live="polite" className="[&:not(:empty)]:mb-2">
             {stale ? (
-              <p data-slot="overview-updated-at" className="text-meta text-muted-foreground tabular-nums">
+              <p data-slot="overview-updated-at" className="text-body-sm text-muted-foreground tabular-nums">
                 {updatedAtLabel(query.dataUpdatedAt)}
               </p>
             ) : null}
           </div>
-          <div data-slot="overview-stats" className="grid gap-stack md:grid-cols-2 lg:grid-cols-3">
+          <div data-slot="overview-stats" className="grid gap-grid-gap md:grid-cols-2 lg:grid-cols-3">
             <StatCard
+              variant="revenue"
               label="Doanh thu"
               value={formatVnd(data.revenue.amount)}
               caption={revenueCaption(data.revenue.paidOrders)}

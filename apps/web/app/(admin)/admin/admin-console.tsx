@@ -179,7 +179,7 @@ export function AdminConsole() {
             icon={CircleCheck}
             title={DEAD_LETTER_EMPTY}
             description={DEAD_LETTER_EMPTY_DESCRIPTION}
-            className="rounded-lg bg-card px-card-padding shadow-card"
+            className="rounded-xl bg-card px-card-padding shadow-card"
           />
         ) : (
           <DeadLetterTable
@@ -214,7 +214,7 @@ export function AdminConsole() {
             icon={CircleCheck}
             title={SUSPENDED_EMPTY}
             description={SUSPENDED_EMPTY_DESCRIPTION}
-            className="rounded-lg bg-card px-card-padding shadow-card"
+            className="rounded-xl bg-card px-card-padding shadow-card"
           />
         ) : (
           <SuspendedTable
@@ -243,7 +243,7 @@ export function AdminConsole() {
   }
 
   return (
-    <div className="flex flex-col gap-section pt-2">
+    <div className="flex flex-col gap-section">
       <PageHeading eyebrow="Quản trị Tingee" title="Quản trị" />
       <Tabs value={tab} onValueChange={selectTab}>
         <TabsList aria-label="Mục quản trị">

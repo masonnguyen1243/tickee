@@ -44,7 +44,7 @@ import { OrdersTab } from './orders-tab';
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <dt className="text-meta text-muted-foreground">{label}</dt>
+      <dt className="text-body-sm text-muted-foreground">{label}</dt>
       <dd className="text-body wrap-break-word whitespace-pre-line">{children}</dd>
     </div>
   );
@@ -88,7 +88,7 @@ function EventInfo({ orgId, event, canSetup }: { orgId: string; event: EventDeta
     <section
       aria-label="Tóm tắt Sự kiện"
       data-slot="event-overview"
-      className="flex flex-col gap-section rounded-lg bg-card p-card-padding shadow-card"
+      className="flex flex-col gap-section rounded-xl bg-card p-card-padding shadow-card"
     >
       <div className="flex flex-wrap items-center justify-between gap-stack">
         <h2 className="text-title">Thông tin</h2>
@@ -116,7 +116,7 @@ function EventInfo({ orgId, event, canSetup }: { orgId: string; event: EventDeta
               {lockReason}
             </p>
           ) : null}
-          <Button asChild variant={lockReason ? 'secondary' : 'primary-on-light'}>
+          <Button asChild variant={lockReason ? 'secondary' : 'primary'}>
             <Link href={eventPath(orgId, event.id, 'thiet-lap')}>
               {lockReason ? 'Xem thiết lập' : 'Tiếp tục thiết lập'}
             </Link>

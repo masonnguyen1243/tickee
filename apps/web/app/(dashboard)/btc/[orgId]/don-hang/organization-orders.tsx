@@ -71,7 +71,7 @@ function EventSelect({
         id={id}
         value={eventId ?? ''}
         onChange={(event) => onSelect(event.target.value === '' ? null : event.target.value)}
-        className="h-11 w-full min-w-0 cursor-pointer truncate rounded-md border border-input bg-card px-3 text-body text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="h-11 w-full min-w-0 cursor-pointer truncate rounded-sm border border-input bg-card px-3.5 text-body text-foreground"
       >
         <option value="">Tất cả Sự kiện</option>
         {(events.data ?? []).map((event) => (
@@ -90,7 +90,7 @@ function StatusLines({ order }: { order: OrganizationOrderRow }) {
   return (
     <span className="flex flex-col items-start gap-1">
       <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
-      {line ? <span className="text-meta whitespace-normal text-muted-foreground">{line}</span> : null}
+      {line ? <span className="text-caption whitespace-normal text-warning-text">{line}</span> : null}
     </span>
   );
 }
@@ -120,7 +120,7 @@ function OrdersTable({ orders, now, onOpen }: { orders: OrganizationOrderRow[]; 
                   data-slot="organization-order-open"
                   data-order-code={order.code}
                   onClick={(event) => onOpen(order, event.currentTarget)}
-                  className="cursor-pointer text-left font-mono text-code underline-offset-4 hover:underline"
+                  className="cursor-pointer text-left font-mono text-code-sm underline-offset-4 hover:underline"
                 >
                   {order.code}
                 </button>
@@ -128,14 +128,14 @@ function OrdersTable({ orders, now, onOpen }: { orders: OrganizationOrderRow[]; 
               <TableCell className="max-w-56 align-top whitespace-normal">
                 <span className="flex min-w-0 flex-col">
                   <span className="text-label wrap-break-word">{order.buyerName}</span>
-                  <span className="text-meta break-all text-muted-foreground">{order.buyerEmail}</span>
-                  <span className="text-meta text-muted-foreground tabular-nums">{displayBuyerPhone(order.buyerPhone)}</span>
+                  <span className="text-body-sm break-all text-muted-foreground">{order.buyerEmail}</span>
+                  <span className="text-body-sm text-muted-foreground tabular-nums">{displayBuyerPhone(order.buyerPhone)}</span>
                 </span>
               </TableCell>
               <TableCell className="max-w-56 align-top whitespace-normal">
                 <span className="flex min-w-0 flex-col">
                   <span className="text-label wrap-break-word">{order.eventName}</span>
-                  <span className="text-meta text-muted-foreground">{orderItemsLabel(order.items)}</span>
+                  <span className="text-body-sm text-muted-foreground">{orderItemsLabel(order.items)}</span>
                 </span>
               </TableCell>
               <TableCell className="text-right align-top tabular-nums">{formatVnd(order.totalAmount)}</TableCell>
@@ -176,15 +176,15 @@ function OrdersCards({ orders, now, onOpen }: { orders: OrganizationOrderRow[]; 
             >
               <span className="flex min-w-0 flex-col gap-0.5">
                 <span className="text-label wrap-break-word">{order.buyerName}</span>
-                <span className="text-meta wrap-break-word text-muted-foreground">{order.eventName}</span>
-                <span className="text-meta wrap-break-word text-muted-foreground tabular-nums">
+                <span className="text-body-sm wrap-break-word text-muted-foreground">{order.eventName}</span>
+                <span className="text-body-sm wrap-break-word text-muted-foreground tabular-nums">
                   <span className="font-mono">{order.code}</span> · {orderItemsLabel(order.items)}
                 </span>
-                <span className="text-meta break-all text-muted-foreground">{order.buyerEmail}</span>
-                <span className="text-meta text-muted-foreground tabular-nums">
+                <span className="text-body-sm break-all text-muted-foreground">{order.buyerEmail}</span>
+                <span className="text-body-sm text-muted-foreground tabular-nums">
                   {displayBuyerPhone(order.buyerPhone)} · {orderTimeLines(order, now).join(' · ')}
                 </span>
-                {line ? <span className="text-meta text-muted-foreground">{line}</span> : null}
+                {line ? <span className="text-caption text-warning-text">{line}</span> : null}
               </span>
               <span className="flex shrink-0 flex-col items-end gap-1">
                 <span className="text-label tabular-nums">{formatVnd(order.totalAmount)}</span>
@@ -396,7 +396,7 @@ export function OrganizationOrders() {
   return (
     <div data-slot="organization-orders-page" className="flex min-w-0 flex-col gap-section pt-2">
       <PageHeading eyebrow={organization.name} title="Đơn hàng" />
-      <section aria-label="Đơn của BTC" className="flex min-w-0 flex-col rounded-lg bg-card shadow-card">
+      <section aria-label="Đơn của BTC" className="flex min-w-0 flex-col rounded-xl bg-card shadow-card">
         <div
           data-slot="organization-orders-toolbar"
           className="flex min-w-0 flex-col gap-3 border-b border-border p-card-padding md:p-5"

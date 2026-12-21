@@ -40,7 +40,7 @@ export const EVENT_REPORTS_EMPTY = 'Chưa có báo cáo nào.';
 
 function GroupTable({ groups }: { groups: EventReportGroup[] }) {
   return (
-    <div className="rounded-lg bg-card px-card-padding shadow-card">
+    <div className="rounded-xl bg-card px-card-padding shadow-card">
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
@@ -126,7 +126,7 @@ function FilterPicker({
             value={value}
             checked={filter === value}
             onChange={() => onChange(value)}
-            className="size-5 shrink-0"
+            className="radio-filter"
           />
           {EVENT_REPORT_FILTER_LABEL[value]}
         </label>
@@ -157,7 +157,7 @@ export function EventReportsPanel({
               ? 'Báo cáo mới của Người mua sẽ hiện ở đây. Chọn “Tất cả” để xem cả nhóm đã xử lý.'
               : 'Báo cáo của Người mua sẽ hiện ở đây.'
           }
-          className="rounded-lg bg-card px-card-padding shadow-card"
+          className="rounded-xl bg-card px-card-padding shadow-card"
         />
       ) : (
         <GroupTable groups={groups.data} />

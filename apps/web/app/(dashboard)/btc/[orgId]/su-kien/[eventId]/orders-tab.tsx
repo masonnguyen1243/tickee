@@ -52,7 +52,7 @@ export function OrdersTab({ orgId, event }: { orgId: string; event: EventDetail 
     <section
       aria-label="Đơn của Sự kiện"
       data-slot="orders-tab"
-      className="flex min-w-0 flex-col rounded-lg bg-card shadow-card"
+      className="flex min-w-0 flex-col rounded-xl bg-card shadow-card"
     >
       <div data-slot="orders-toolbar" className="flex min-w-0 flex-col gap-3 border-b border-border p-card-padding md:p-5">
         <FilterChips

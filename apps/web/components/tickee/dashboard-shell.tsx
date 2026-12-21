@@ -46,6 +46,7 @@ import { DashboardSidebar } from "./dashboard-sidebar";
 import { EmptyState } from "./empty-state";
 import { EventAccessRevokedDialog } from "./event-access-revoked-dialog";
 import { EventNotFound } from "./event-not-found";
+import { InkTopbar } from "./ink-topbar";
 import { OrganizationLiveProvider } from "./organization-live";
 import { RemovedFromOrganizationDialog } from "./removed-from-organization-dialog";
 import { SiteHeader } from "./site-header";
@@ -54,12 +55,16 @@ import { StatusBannerStack } from "./status-banner-stack";
 
 const MAIN_ID = "noi-dung";
 
-/** Link đầu tiên của trang (WCAG 2.4.1): bỏ qua switcher, sidebar và header, tới thẳng `<main>`. Chỉ hiện khi focus. */
+/**
+ * Link đầu tiên của trang (WCAG 2.4.1): bỏ qua switcher, sidebar và header, tới thẳng `<main>`. Chỉ hiện khi focus, lúc
+ * đó nằm đè lên topbar mực (Story 12.8) nhưng không ở trong `data-surface="ink"`, nên vòng focus ép màu `focus-on-ink`
+ * (ô-liu của nền sáng chỉ 2.86:1 trên mực).
+ */
 function SkipToContent() {
   return (
     <a
       href={`#${MAIN_ID}`}
-      className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-card focus:px-4 focus:py-2 focus:shadow-card"
+      className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-card focus:px-4 focus:py-2 focus:shadow-card focus-visible:outline-focus-on-ink"
     >
       Bỏ qua đến nội dung
     </a>
@@ -67,8 +72,33 @@ function SkipToContent() {
 }
 
 /**
- * Vùng nội dung. Có tab bar (< `md`) thì chừa đáy bằng chiều cao tab bar + safe-area + khoảng `section`, để phần
- * cuối trang không bị tab bar che. `banners` (dải `status-banner`) nằm ở đầu `<main>`, trên nội dung trang.
+ * `dashboard-topbar` (DESIGN.md › Dashboard BTC, Story 12.8): thanh mực dùng chung (`InkTopbar`, cũng là topbar Quản
+ * trị Tingee) tràn hết chiều ngang khung, nằm trên cả sidebar, dính đỉnh khi cuộn, padding ngang `gutter-mobile` rồi 24
+ * từ `md`. Thanh cao `calc(var(--spacing) * 15 + 1px)` ở mọi theme (xem `InkTopbar`): mép dính của sidebar và
+ * `scroll-padding-top` (`globals.css`, gắn với slot `dashboard-header-bar`) dùng cùng con số, theo rem.
+ */
+export function DashboardHeaderBar() {
+  return (
+    <InkTopbar slot="dashboard-header-bar" className="sticky top-0 z-30 px-gutter-mobile md:px-6">
+      <SiteHeader compact />
+    </InkTopbar>
+  );
+}
+
+/** Khung Dashboard: topbar mực ở trên, dưới là hàng sidebar + nội dung (hoặc chỉ nội dung). */
+function ShellFrame({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex min-h-dvh flex-col">
+      <DashboardHeaderBar />
+      {children}
+    </div>
+  );
+}
+
+/**
+ * Vùng nội dung (dưới topbar, cạnh sidebar): padding trên 24, ngang `gutter-mobile` rồi `gutter-desktop` từ `md`. Có tab
+ * bar (< `md`) thì chừa đáy bằng chiều cao tab bar + safe-area + khoảng `section`, để phần cuối trang không bị tab bar
+ * che. `banners` (dải `status-banner`) nằm ở đầu `<main>`, trên nội dung trang.
  */
 function ContentColumn({
   withTabBar,
@@ -81,19 +111,7 @@ function ContentColumn({
 }) {
   return (
     <div className="flex min-w-0 flex-1 flex-col">
-      {/*
-       * Header dạng thanh trắng tràn ngang vùng nội dung (14/12/2026): nền card, viền dưới mảnh, dính đỉnh khi cuộn để
-       * tách khỏi nền trang; nút tài khoản và nút sáng/tối có nền nhẹ.
-       */}
-      <div
-        data-slot="dashboard-header-bar"
-        className="sticky top-0 z-30 border-b border-border bg-card px-gutter-mobile md:px-8 [&_header_button]:bg-muted [&_header_button:hover]:bg-accent"
-      >
-        <div className="mx-auto w-full max-w-5xl">
-          <SiteHeader compact />
-        </div>
-      </div>
-      <div className="flex flex-1 flex-col px-gutter-mobile md:px-8">
+      <div className="flex flex-1 flex-col px-gutter-mobile md:px-gutter-desktop">
         <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col pt-6">
         <main
           id={MAIN_ID}
@@ -128,7 +146,7 @@ function LoadingContent() {
       />
       <div
         aria-hidden="true"
-        className="h-32 animate-pulse rounded-lg bg-muted"
+        className="h-32 animate-pulse rounded-xl bg-muted"
       />
     </div>
   );
@@ -511,64 +529,68 @@ export function DashboardShell({
       (staleMemberships && memberships.isFetching));
   if (resolving || redirecting) {
     return (
-      <div className="flex min-h-dvh">
-        {/* Giữ chỗ sidebar để nội dung không nhảy khi điều hướng hiện ra. */}
-        <div
-          aria-hidden="true"
-          className="hidden w-16 shrink-0 bg-stage md:block lg:w-sidebar-width"
-        />
-        <ContentColumn withTabBar={false}>
-          <LoadingContent />
-        </ContentColumn>
-      </div>
+      <ShellFrame>
+        <div className="flex flex-1">
+          {/* Giữ chỗ sidebar (nền surface, viền phải như sidebar) để nội dung không nhảy và khung không nháy mực. */}
+          <div
+            aria-hidden="true"
+            className="hidden w-16 shrink-0 border-r border-border bg-card md:block lg:w-sidebar-width"
+          />
+          <ContentColumn withTabBar={false}>
+            <LoadingContent />
+          </ContentColumn>
+        </div>
+      </ShellFrame>
     );
   }
 
   // Lỗi khi tải lại nền (đã có dữ liệu) thì giữ khung; NOT_A_MEMBER lúc đó là BTC vừa có Owner mới (Dialog bên dưới).
   if (!access) {
     return (
-      <ContentColumn withTabBar={false}>
-        {notAMember ? (
-          eventIdOfPath(orgId, pathname) ? (
-            // Sự kiện của BTC lạ: cùng một trang với Sự kiện không tồn tại, không lộ gì thêm.
-            <div className="pt-2">
-              <EventNotFound backHref={ORGANIZATIONS_PATH} scope="account" />
-            </div>
+      <ShellFrame>
+        <ContentColumn withTabBar={false}>
+          {notAMember ? (
+            eventIdOfPath(orgId, pathname) ? (
+              // Sự kiện của BTC lạ: cùng một trang với Sự kiện không tồn tại, không lộ gì thêm.
+              <div className="pt-2">
+                <EventNotFound backHref={ORGANIZATIONS_PATH} scope="account" />
+              </div>
+            ) : (
+              <EmptyState
+                icon={ShieldX}
+                title="Bạn không có quyền xem BTC này."
+                description="Kiểm tra lại đường link, hoặc mở BTC của bạn từ menu tài khoản."
+              />
+            )
           ) : (
-            <EmptyState
-              icon={ShieldX}
-              title="Bạn không có quyền xem BTC này."
-              description="Kiểm tra lại đường link, hoặc mở BTC của bạn từ menu tài khoản."
-            />
-          )
-        ) : (
-          <div className="pt-2">
-            <StatusBanner
-              tone="danger"
-              title="Chưa tải được BTC"
-              description={
-                org.error instanceof ApiError
-                  ? org.error.message
-                  : "Vui lòng thử lại."
-              }
-              action={
-                <Button
-                  type="button"
-                  variant="link"
-                  size="sm"
-                  onClick={() => {
-                    // Memberships tải được nhưng có thể đã cũ (vừa được mời vào một Sự kiện của BTC này): tải lại cả hai.
-                    void memberships.refetch();
-                    void org.refetch();
-                  }}
-                >
-                  Thử lại
-                </Button>
-              }
-            />
-          </div>
-        )}
-      </ContentColumn>
+            <div className="pt-2">
+              <StatusBanner
+                tone="danger"
+                title="Chưa tải được BTC"
+                description={
+                  org.error instanceof ApiError
+                    ? org.error.message
+                    : "Vui lòng thử lại."
+                }
+                action={
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="sm"
+                    onClick={() => {
+                      // Memberships tải được nhưng có thể đã cũ (vừa được mời vào một Sự kiện của BTC này): tải lại cả hai.
+                      void memberships.refetch();
+                      void org.refetch();
+                    }}
+                  >
+                    Thử lại
+                  </Button>
+                }
+              />
+            </div>
+          )}
+        </ContentColumn>
+      </ShellFrame>
     );
   }
 
@@ -584,36 +606,38 @@ export function DashboardShell({
     <CurrentOrganizationProvider value={organization}>
       <OrganizationLiveProvider connected={liveConnected && withBanners}>
         <SkipToContent />
-        <div className="flex min-h-dvh">
-          <DashboardSidebar
-            organization={organization}
-            memberships={membershipsState}
-            active={active}
-            reviewCount={reviewCount}
-          />
-          <ContentColumn
-            withTabBar
-            banners={
-              withBanners && revokedAccess === null ? (
-                // `key` theo tập quyền: quyền của stream cấp BTC chụp lúc mở, nên memberships đổi thì mở lại stream.
-                <StatusBannerStack
-                  key={accessSignature(organization)}
-                  orgId={orgId}
-                  onConnectedChange={setLiveConnected}
-                />
-              ) : undefined
-            }
-          >
-            {/* Đã bị thu hồi: không render trang con (mọi request của nó đều bị api chặn), chỉ còn `Dialog`. */}
-            {revokedAccess === null ? children : <LoadingContent />}
-          </ContentColumn>
-          <BottomTabBar
-            organization={organization}
-            memberships={membershipsState}
-            active={active}
-            reviewCount={reviewCount}
-          />
-        </div>
+        <ShellFrame>
+          <div className="flex flex-1">
+            <DashboardSidebar
+              organization={organization}
+              memberships={membershipsState}
+              active={active}
+              reviewCount={reviewCount}
+            />
+            <ContentColumn
+              withTabBar
+              banners={
+                withBanners && revokedAccess === null ? (
+                  // `key` theo tập quyền: quyền của stream cấp BTC chụp lúc mở, nên memberships đổi thì mở lại stream.
+                  <StatusBannerStack
+                    key={accessSignature(organization)}
+                    orgId={orgId}
+                    onConnectedChange={setLiveConnected}
+                  />
+                ) : undefined
+              }
+            >
+              {/* Đã bị thu hồi: không render trang con (mọi request của nó đều bị api chặn), chỉ còn `Dialog`. */}
+              {revokedAccess === null ? children : <LoadingContent />}
+            </ContentColumn>
+            <BottomTabBar
+              organization={organization}
+              memberships={membershipsState}
+              active={active}
+              reviewCount={reviewCount}
+            />
+          </div>
+        </ShellFrame>
         <RemovedFromOrganizationDialog
           open={removed && revokedAccess === null}
           organizationName={organization.name}

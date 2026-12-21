@@ -100,7 +100,7 @@ function StatusBlock({ order }: { order: BuyerOrderView }) {
           <Button asChild variant="primary-on-light">
             <Link href={eventPagePath(order.event.slug)}>Mua lại</Link>
           </Button>
-          <p className="text-meta text-muted-foreground">
+          <p className="text-body-sm text-muted-foreground">
             Nếu bạn đã chuyển tiền, đừng chuyển lại — kiểm tra email của bạn.
           </p>
         </div>
@@ -185,7 +185,7 @@ function RefreshError({ onRetry }: { onRetry: () => Promise<unknown> }) {
     <div
       role="status"
       data-slot="order-refresh-error"
-      className="flex flex-wrap items-center gap-x-2 text-meta text-muted-foreground"
+      className="flex flex-wrap items-center gap-x-2 text-body-sm text-muted-foreground"
     >
       <span>Chưa cập nhật được trạng thái Đơn.</span>
       <Button type="button" variant="link" size="sm" className="py-1" loading={retrying} onClick={retry}>
@@ -195,14 +195,17 @@ function RefreshError({ onRetry }: { onRetry: () => Promise<unknown> }) {
   );
 }
 
-/** Tóm tắt Đơn (bản chụp lúc đặt): từng dòng Hạng vé và tổng. */
-function OrderSummary({ order }: { order: BuyerOrderView }) {
+/**
+ * Tóm tắt Đơn (bản chụp lúc đặt): từng dòng Hạng vé và tổng. Cùng hình với `checkout-summary` của Checkout: thẻ `card`
+ * hairline bo `xl`, dòng ngăn hairline, chân "Tổng · N vé" `caption` muted + tổng `total`.
+ */
+export function OrderSummary({ order }: { order: BuyerOrderView }) {
   const count = order.items.reduce((sum, item) => sum + item.quantity, 0);
   return (
     <section
       aria-labelledby="order-summary-heading"
       data-slot="order-summary"
-      className="flex flex-col rounded-lg bg-card p-card-padding text-card-foreground shadow-card"
+      className="flex flex-col rounded-xl bg-card p-card-padding text-card-foreground shadow-card"
     >
       <h2 id="order-summary-heading" className="text-title">
         Vé đã đặt
@@ -212,7 +215,7 @@ function OrderSummary({ order }: { order: BuyerOrderView }) {
           <li key={item.ticketTypeId} data-slot="order-summary-line" className="flex items-start justify-between gap-3 py-3">
             <div className="flex min-w-0 flex-col gap-0.5">
               <p className="text-label font-bold">{item.name}</p>
-              <p className="text-meta text-muted-foreground tabular-nums">
+              <p className="text-body-sm text-muted-foreground tabular-nums">
                 {item.quantity} × {priceLabel(item.unitPrice)}
               </p>
             </div>
@@ -221,7 +224,7 @@ function OrderSummary({ order }: { order: BuyerOrderView }) {
         ))}
       </ul>
       <div className="flex items-baseline justify-between gap-3 border-t pt-3">
-        <span className="text-meta text-muted-foreground tabular-nums">Tổng · {count} vé</span>
+        <span className="text-caption text-muted-foreground tabular-nums">Tổng · {count} vé</span>
         <span data-slot="order-summary-total" className="text-total tabular-nums">
           {priceLabel(order.totalAmount)}
         </span>
@@ -344,12 +347,12 @@ export function OrderView({ code }: { code: string }) {
       ) : (
         <>
           <div className="flex flex-col gap-1">
-            <p className="text-meta text-muted-foreground">{data.event.name}</p>
+            <p className="text-body-sm text-muted-foreground">{data.event.name}</p>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <h1 className="text-headline">Đơn của bạn</h1>
+              <h1 className="text-h2">Đơn của bạn</h1>
               {CANCELLED_STATUSES.includes(data.buyerStatus) ? <StatusBadge tone="neutral">Đã hủy</StatusBadge> : null}
             </div>
-            <p className="text-meta text-muted-foreground">
+            <p className="text-body-sm text-muted-foreground">
               Mã Đơn{' '}
               <span data-slot="order-code" className="font-bold text-foreground tabular-nums">
                 {data.code}

@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import type { EventSaleReason } from '@tickee/contracts';
 
 import { expect, test } from './fixtures';
@@ -688,3 +688,170 @@ test('bước 4 không có mục chọn tài khoản khi: Sự kiện chỉ có 
   await expect(panel(page)).toBeVisible();
   await expect(payoutPicker(page)).toHaveCount(0);
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Story 12.11: bước "Xem trước & mở bán" của wizard và Cài đặt Sự kiện (bề mặt dùng chung) theo "Mực & Chanh"
+// (DESIGN.md › Wizard tạo, thiết lập Sự kiện, Nút, thang `rounded`). Danh sách điều kiện và lối sửa nhanh như code; ô
+// điều kiện giữ bo 16 (không phải thẻ). Giá trị đọc từ trình duyệt, đối chiếu frontmatter `colors` của DESIGN.md.
+// ---------------------------------------------------------------------------------------------------------------
+
+const PUBLISH_LOOK = {
+  light: {
+    surface: 'rgb(255, 255, 255)',
+    sunken: 'rgb(234, 234, 226)',
+    text: 'rgb(17, 18, 9)',
+    muted: 'rgb(92, 94, 82)',
+    border: 'rgb(220, 221, 210)',
+    brand: 'rgb(198, 241, 53)',
+    onBrand: 'rgb(17, 18, 9)',
+  },
+  dark: {
+    surface: 'rgb(21, 23, 15)',
+    sunken: 'rgb(7, 8, 5)',
+    text: 'rgb(243, 245, 234)',
+    muted: 'rgb(166, 170, 151)',
+    border: 'rgb(43, 46, 34)',
+    brand: 'rgb(210, 255, 63)',
+    onBrand: 'rgb(17, 18, 9)',
+  },
+} as const;
+type PublishLook = (typeof PUBLISH_LOOK)[keyof typeof PUBLISH_LOOK];
+
+const publishPill = (locator: Locator) =>
+  locator.evaluate((el) => parseFloat(getComputedStyle(el).borderTopLeftRadius) >= el.getBoundingClientRect().height / 2);
+const publishHairline = (color: string) => new RegExp(`${color.replace(/[()]/g, '\\$&')} 0px 0px 0px 1px`);
+
+/** Thẻ: nền `surface`, bo 24, hairline `border`, đệm 20; tiêu đề `title` 18/24 700. */
+async function expectPublishCard(card: Locator, title: string, look: PublishLook) {
+  await expect(card).toHaveCSS('background-color', look.surface);
+  await expect(card).toHaveCSS('border-top-left-radius', '24px');
+  await expect(card).toHaveCSS('box-shadow', publishHairline(look.border));
+  await expect(card).toHaveCSS('padding-top', '20px');
+  await expect(card).toHaveCSS('padding-left', '20px');
+  const heading = card.getByRole('heading', { name: title, exact: true });
+  await expect(heading).toHaveCSS('font-size', '18px');
+  await expect(heading).toHaveCSS('line-height', '24px');
+  await expect(heading).toHaveCSS('font-weight', '700');
+}
+
+/** Chữ phụ `body-sm` 14/22 400 màu `muted`. */
+async function expectPublishHint(text: Locator, look: PublishLook) {
+  await expect(text).toHaveCSS('font-size', '14px');
+  await expect(text).toHaveCSS('line-height', '22px');
+  await expect(text).toHaveCSS('font-weight', '400');
+  await expect(text).toHaveCSS('color', look.muted);
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  const look = PUBLISH_LOOK[scheme];
+
+  test.describe(`Story 12.11 (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    test('bước 4 (1280, 390), Sự kiện có phí chưa liên kết tài khoản nhận tiền: không có điều kiện Closed Beta; "Mở bán" button-primary pill cao 48, tắt opacity .4, lý do publish-reason body-sm muted; ô điều kiện viền 1px bo 16; thẻ Form mua và Mở bán bo 24; đủ điều kiện thì "Mở bán" bật', async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1280, height: 900 });
+      const { state, calls } = await openApi(page, {
+        codes: PAID_CONDITIONS,
+        forcedUnmet: ['PAYOUT_ACCOUNT_LINKED'],
+        ticketPrices: [150_000],
+      });
+      await page.goto(`${base}/thiet-lap?buoc=4`);
+      await expect(unmetRows(page)).toHaveCount(1);
+      await expect(unmetRows(page).first()).toHaveAttribute('data-code', 'PAYOUT_ACCOUNT_LINKED');
+      await expect(unmetRows(page).first()).toContainText('Chưa có tài khoản nhận tiền.');
+      await expect(unmetRows(page).first().getByRole('link', { name: 'Liên kết tài khoản nhận tiền' })).toBeVisible();
+      // Không có điều kiện Closed Beta.
+      await expect(panel(page)).not.toContainText(/beta/i);
+      const row = unmetRows(page).first();
+      await expect(row).toHaveCSS('border-top-width', '1px');
+      await expect(row).toHaveCSS('border-top-color', look.border);
+      await expect(row).toHaveCSS('border-top-left-radius', '16px');
+
+      await expectDisabledWithReason(page, 'Chưa mở bán được: còn 1 điều kiện chưa đạt.');
+      const button = publishButton(page);
+      await expect(button).toHaveCSS('background-color', look.brand);
+      await expect(button).toHaveCSS('color', look.onBrand);
+      await expect(button).toHaveCSS('height', '48px');
+      await expect(button).toHaveCSS('opacity', '0.4');
+      expect(await publishPill(button)).toBe(true);
+      await expectPublishHint(panel(page).locator('[data-slot="publish-reason"]'), look);
+
+      await expectPublishCard(panel(page), 'Mở bán', look);
+      const review = page.locator('[data-slot="purchase-form-review"]');
+      await expectPublishCard(review, 'Form mua', look);
+      await expectPublishHint(review.getByText('Người mua thấy form này khi đặt vé.'), look);
+
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expectPublishCard(panel(page), 'Mở bán', look);
+      await expectPublishCard(review, 'Form mua', look);
+      await expect(publishButton(page)).toHaveCSS('opacity', '0.4');
+      expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+
+      // Đủ điều kiện (tài khoản vừa liên kết): "Mở bán" bật, không mờ, không còn lý do.
+      state.forcedUnmet = [];
+      await page.reload();
+      await expect(panel(page).getByText('Đã đủ điều kiện mở bán.')).toBeVisible();
+      await expect(publishButton(page)).toBeEnabled();
+      await expect(publishButton(page)).toHaveCSS('opacity', '1');
+      await expect(publishButton(page)).toHaveCSS('background-color', look.brand);
+      await expect(panel(page).locator('[data-slot="publish-reason"]')).toHaveCount(0);
+      expect(publishCalls(calls)).toEqual([]);
+    });
+
+    test('mục tài khoản nhận tiền ở bước 4 và ở Cài đặt Sự kiện (bề mặt dùng chung, 1280): thẻ bo 24 hairline đệm 20, tiêu đề title, chữ phụ body-sm muted; thẻ thông tin của Cài đặt cũng bo 24', async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await openApi(page, { codes: PAID_CONDITIONS, ticketPrices: [0, 150_000], payoutAccounts: TWO_ACCOUNTS });
+      await page.goto(`${base}/thiet-lap?buoc=4`);
+      const picker = payoutPicker(page);
+      await expect(picker.getByRole('radio')).toHaveCount(3);
+      await expectPublishCard(picker, 'Tài khoản nhận tiền', look);
+      await expectPublishHint(picker.getByText(/^Đơn mới của Sự kiện này nhận tiền/), look);
+      await expectPublishHint(picker.locator('[data-slot="event-payout-account-va"]').first(), look);
+      await expectPublishHint(picker.getByText('BUI NGOC CUONG').first(), look);
+      await expectPublishCard(panel(page), 'Mở bán', look);
+
+      await page.goto(`${base}?tab=cai-dat`);
+      await expect(page.getByRole('tab', { name: 'Cài đặt' })).toHaveAttribute('aria-selected', 'true');
+      await expect(payoutPicker(page).getByRole('radio')).toHaveCount(3);
+      await expectPublishCard(payoutPicker(page), 'Tài khoản nhận tiền', look);
+      await expectPublishHint(payoutPicker(page).getByText(/^Đơn mới của Sự kiện này nhận tiền/), look);
+      await expectPublishCard(page.locator('[data-slot="event-info-form"]'), 'Thông tin Sự kiện', look);
+    });
+
+    test('các dạng khác của thẻ "Mở bán" ở bước 4 (1280): đang tải điều kiện thì khối tải bo 24 nền sunken; đã mở bán ("Đang mở bán") và bị khóa (chỉ đọc) đều là thẻ bo 24 hairline đệm 20', async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1280, height: 900 });
+      let release = () => {};
+      const { state } = await openApi(page, { holdReadiness: new Promise<void>((resolve) => (release = resolve)) });
+      await page.goto(`${base}/thiet-lap?buoc=4`);
+      const loading = panel(page).locator('[role="status"][aria-busy="true"] > div[aria-hidden="true"]');
+      await expect(loading).toBeVisible();
+      await expect(loading).toHaveCSS('border-top-left-radius', '24px');
+      await expect(loading).toHaveCSS('background-color', look.sunken);
+      await expectPublishCard(panel(page), 'Mở bán', look);
+      release();
+      state.holdReadiness = undefined;
+      await expect(panel(page).getByText('Đã đủ điều kiện mở bán.')).toBeVisible();
+
+      // Đã mở bán: thẻ "Đang mở bán" với dòng gợi ý gửi link.
+      state.status = 'published';
+      await page.reload();
+      await expect(panel(page).locator('[data-slot="public-event-link"]')).toBeVisible();
+      await expectPublishCard(panel(page), 'Đang mở bán', look);
+      await expectPublishHint(panel(page).getByText('Gửi link này cho Người mua để họ đặt vé.', { exact: true }), look);
+
+      // Bị khóa: thẻ chỉ đọc nêu lý do.
+      state.lock = { lockedAt: '2026-11-30T10:00:00+07:00' };
+      await page.reload();
+      await expect(panel(page).locator('[data-slot="publish-frozen"]')).toHaveText(EVENT_LOCKED_REASON);
+      await expectPublishCard(panel(page), 'Mở bán', look);
+    });
+  });
+}

@@ -49,7 +49,7 @@ function SummaryLine({ line }: { line: CheckoutLine }) {
     <li data-slot="order-summary-line" className="flex items-start justify-between gap-3 py-3">
       <div className="flex min-w-0 flex-col gap-0.5">
         <p className="text-label font-bold">{line.name}</p>
-        <p className="text-meta text-muted-foreground tabular-nums">
+        <p className="text-body-sm text-muted-foreground tabular-nums">
           {line.quantity} × {priceLabel(line.price)}
         </p>
       </div>
@@ -63,6 +63,8 @@ function SummaryLine({ line }: { line: CheckoutLine }) {
  * lần cho cả Đơn với "Gửi Đơn" ở `purchase-bar` (Story 3.2). Server hợp lệ hóa `items` theo phần tĩnh của Sự kiện (sai,
  * hoặc Sự kiện không bán → về `/e/{slug}`); chặn chưa đăng nhập, ghi `login_completed` và giữ `funnelId` ở trình duyệt
  * (`checkout-gate.tsx`); câu hỏi form và phần tự điền tải ở trình duyệt (`checkout-order-form.tsx`).
+ * Hình (DESIGN.md › Checkout): một cột sáng; tên Sự kiện `body-sm` muted trên `<h1>` `h2`; `checkout-summary` là thẻ
+ * `card` hairline bo `xl`, chân "Tổng · N vé" `caption` muted + tổng `total`. Khối mực duy nhất là `purchase-bar`.
  */
 export default async function CheckoutPage({ params, searchParams }: CheckoutPageProps) {
   const { slug } = await params;
@@ -84,13 +86,13 @@ export default async function CheckoutPage({ params, searchParams }: CheckoutPag
     >
       <div className="flex flex-col gap-section pt-2">
         <div className="flex flex-col gap-1">
-          <p className="text-meta text-muted-foreground">{event.name}</p>
-          <h1 className="text-headline">Tóm tắt Đơn</h1>
+          <p className="text-body-sm text-muted-foreground">{event.name}</p>
+          <h1 className="text-h2">Tóm tắt Đơn</h1>
         </div>
         <section
           aria-labelledby="order-summary-heading"
           data-slot="order-summary"
-          className="flex flex-col rounded-lg bg-card p-card-padding text-card-foreground shadow-card"
+          className="flex flex-col rounded-xl bg-card p-card-padding text-card-foreground shadow-card"
         >
           <div className="flex items-center justify-between gap-3">
             <h2 id="order-summary-heading" className="text-title">
@@ -106,7 +108,7 @@ export default async function CheckoutPage({ params, searchParams }: CheckoutPag
             ))}
           </ul>
           <div className="flex items-baseline justify-between gap-3 border-t pt-3">
-            <span data-slot="order-summary-count" className="text-meta text-muted-foreground tabular-nums">
+            <span data-slot="order-summary-count" className="text-caption text-muted-foreground tabular-nums">
               Tổng · {count} vé
             </span>
             <span data-slot="order-summary-total" className="text-total tabular-nums">

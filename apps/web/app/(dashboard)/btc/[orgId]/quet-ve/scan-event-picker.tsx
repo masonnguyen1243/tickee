@@ -23,7 +23,7 @@ function PickerSkeleton() {
     <div role="status" aria-busy="true" className="flex flex-col gap-stack">
       <span className="sr-only">Đang tải</span>
       {[0, 1].map((n) => (
-        <div key={n} aria-hidden="true" className="h-[72px] animate-pulse rounded-lg bg-muted" />
+        <div key={n} aria-hidden="true" className="h-[72px] animate-pulse rounded-xl bg-muted" />
       ))}
     </div>
   );
@@ -67,14 +67,15 @@ export function ScanEventPicker({ title }: { title: string }) {
               <Link
                 href={checkinScanPath(event.id)}
                 data-slot="scan-event-card"
-                className="flex min-w-0 items-center gap-3 rounded-lg bg-card p-card-padding shadow-card transition-[filter] active:brightness-95"
+                className="flex min-w-0 items-center gap-3 rounded-xl bg-card p-card-padding shadow-card transition-[filter] active:brightness-95"
               >
                 <ScanLine aria-hidden="true" className="size-6 shrink-0 text-muted-foreground" />
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span data-slot="scan-event-name" className="truncate text-title">
+                  {/* `pt-1 -mt-1`: `truncate` cắt theo hộp đệm; đệm trên giữ dấu chồng (Ẩ, Ẫ), không đổi vị trí (Story 12.14-c). */}
+                  <span data-slot="scan-event-name" className="-mt-1 truncate pt-1 text-h3">
                     {event.name}
                   </span>
-                  <span className="text-meta text-muted-foreground tabular-nums">
+                  <span className="text-body-sm text-brand-text tabular-nums">
                     {formatEventDateTime(event.startsAt)}
                   </span>
                 </span>
@@ -91,9 +92,9 @@ export function ScanEventPicker({ title }: { title: string }) {
         icon={ScanLine}
         title="Chưa có Sự kiện nào để quét."
         description="Sự kiện đã đăng và chưa kết thúc sẽ hiện ở đây."
-        className="rounded-lg bg-card px-card-padding shadow-card"
+        className="rounded-xl bg-card px-card-padding shadow-card"
         action={
-          <Button asChild variant="primary-on-light">
+          <Button asChild variant="primary" size="sm">
             <Link href={organizationSectionPath(organization.id, OrganizationSection.EVENTS)}>Về danh sách Sự kiện</Link>
           </Button>
         }

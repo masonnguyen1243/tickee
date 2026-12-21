@@ -181,7 +181,7 @@ export function EventInfoFields({
   const refundPolicy = field('refundPolicy');
 
   return (
-    <div className="flex flex-col gap-section rounded-lg bg-card p-card-padding shadow-card" data-slot="event-info-form">
+    <div className="flex flex-col gap-section rounded-xl bg-card p-card-padding shadow-card" data-slot="event-info-form">
       <h2 className="text-title">Thông tin Sự kiện</h2>
       {notice}
       <div className="flex flex-col gap-stack">
@@ -194,9 +194,9 @@ export function EventInfoFields({
 
       <fieldset className="flex min-w-0 flex-col gap-stack">
         <legend className="text-label">Thời gian</legend>
-        <p className="text-meta text-muted-foreground">Giờ Việt Nam (GMT+7).</p>
+        <p className="text-body-sm text-muted-foreground">Giờ Việt Nam (GMT+7).</p>
         {timeLockedHint ? (
-          <p id={timeHintId} data-slot="event-time-locked" className="text-meta text-muted-foreground">
+          <p id={timeHintId} data-slot="event-time-locked" className="text-body-sm text-muted-foreground">
             {timeLockedHint}
           </p>
         ) : null}
@@ -228,7 +228,7 @@ export function EventInfoFields({
 
       <div className="flex flex-col gap-stack">
         <Label htmlFor={refundPolicy.id}>Chính sách hoàn vé</Label>
-        <p id={`${refundPolicy.id}-hint`} className="text-meta text-muted-foreground">
+        <p id={`${refundPolicy.id}-hint`} className="text-body-sm text-muted-foreground">
           {draft
             ? 'Cần có để mở bán. Lưu nháp thì để trống được.'
             : 'Cần có để bán vé. Để trống thì mọi Hạng vé chuyển Tạm ngừng bán.'}

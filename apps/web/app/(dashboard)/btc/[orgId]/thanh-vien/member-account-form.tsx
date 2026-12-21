@@ -231,7 +231,7 @@ function CreateFlow({
         ) : null}
         <div className="flex flex-col gap-stack">
           <Label htmlFor={nameId}>Phần tên</Label>
-          <p id={`${nameId}-hint`} className="text-meta text-muted-foreground">
+          <p id={`${nameId}-hint`} className="text-body-sm text-muted-foreground">
             {NAME_HINT}
           </p>
           <div className="flex min-w-0 items-center gap-1">
@@ -259,11 +259,11 @@ function CreateFlow({
           </div>
           <FieldError id={`${nameId}-error`} message={errors.name} />
           {failure?.kind === 'prefix_locked' ? (
-            <p role="status" data-slot="prefix-locked" className="text-meta text-warning-text">
+            <p role="status" data-slot="prefix-locked" className="text-body-sm text-warning-text">
               {failure.message}
             </p>
           ) : null}
-          <p className="text-meta text-muted-foreground" data-slot="username-preview">
+          <p className="text-body-sm text-muted-foreground" data-slot="username-preview">
             Tên đăng nhập: <span className="font-mono text-code break-all">{usernamePreview(effectivePrefix, name)}</span>
           </p>
         </div>
@@ -307,6 +307,7 @@ function CreateFlow({
         <DialogFooter>
           <Button
             type="submit"
+            variant="primary"
             className="w-full"
             loading={create.isPending}
             disabled={limitReached}
@@ -315,7 +316,7 @@ function CreateFlow({
             Tạo
           </Button>
           {limitReached && failure?.kind !== 'limit' ? (
-            <p id={limitId} className="text-meta text-muted-foreground">
+            <p id={limitId} className="text-body-sm text-muted-foreground">
               {MEMBER_ACCOUNT_LIMIT_MESSAGE}
             </p>
           ) : limitReached ? (

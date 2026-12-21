@@ -29,7 +29,7 @@
 # - Build (bmad-build) reviews inside its own run, then _bmad/custom/bmad-build.toml sets the story 'done' on the story branch (same PR)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 10-28-2026 14:52
-last_updated: 12-12-2026 21:47
+last_updated: 12-21-2026 16:58
 project: tickee
 project_key: NOKEY
 tracking_system: file-system
@@ -109,8 +109,9 @@ development_status:
   7-2-danh-sách-hoàn-tiền-và-đánh-dấu-đã-hoàn-tay: done
   7-3-người-mua-báo-cáo-sự-kiện: done
   7-4-quản-trị-tingee-xem-báo-cáo-và-khóa-mở-khóa: done
-  7-5-quản-trị-tingee-hủy-sự-kiện-bị-khóa: done
-  7-6-quản-trị-tingee-xử-lý-yêu-cầu-xóa-dữ-liệu: backlog
+  # 15/12/2026: key 7.5 và 7.6 đổi theo tiêu đề trong epics.md (Mason duyệt), trạng thái giữ nguyên.
+  7-5-quản-trị-tingee-hủy-sự-kiện-đang-bị-khóa: done
+  7-6-quản-trị-tingee-xử-lý-yêu-cầu-xóa-dữ-liệu-hoặc-rút-đồng-ý: backlog
   # 01/12/2026: Mason đóng 7.7, không làm. TOTP đã gỡ (spec-mua-ve-khong-dang-nhap-dashboard-btc-bo-closed-beta-2fa.md) nên story hết đối tượng.
   7-7-quản-trị-tingee-đặt-lại-totp: done
   epic-7-retrospective: done
@@ -149,6 +150,27 @@ development_status:
   11-4-hết-quyền-theo-sự-kiện: done
   11-5-dọn-mô-hình-lời-mời: done
   epic-11-retrospective: done
+
+  # 15/12/2026: thêm Epic 12 "Làm mới giao diện Mực & Chanh" (chỉ sửa lớp giao diện; spine ux-designs/ux-tickee-2026-12-15).
+  # Thứ tự làm: 12.1 -> 12.2 -> 12.3; rồi 12.4 -> 12.5 và 12.6–12.13 theo thứ tự tùy ý; 12.14, 12.15 cuối. Story 7.6 nên làm trước 12.13.
+  # AC trong planning-artifacts/epics.md (15/12/2026). Mason commit cả lượt khi giao diện xong.
+  epic-12: done
+  12-1-nền-màu-chữ-logo-và-chế-độ-tối: done
+  12-2-bề-mặt-mực-vòng-focus-và-nút: done
+  12-3-ô-nhập-và-thành-phần-dùng-chung: done
+  12-4-trang-sự-kiện-và-header-công-khai: done
+  12-5-checkout-và-trang-đơn: done
+  12-6-màn-soát-vé: done
+  12-7-landing-mực-chanh: done
+  12-8-khung-dashboard-btc-topbar-mực-sidebar-thanh-tab-đáy-và-page: done
+  12-9-tổng-quan-btc-và-tổng-quan-sự-kiện-theo-mực-chanh: done
+  12-10-đơn-hàng-btc-tab-đơn-và-cần-xử-lý-theo-mực-chanh: done
+  12-11-wizard-tạo-và-thiết-lập-sự-kiện-theo-mực-chanh: done
+  12-12-tài-khoản-nhận-tiền-và-các-trang-dashboard-còn-lại-theo-mực: done
+  12-13-quản-trị-tingee-theo-mực-chanh: done
+  12-14-soát-accessibility-chuyển-động-responsive-và-nền-tảng-của-lư: done
+  12-15-ui-kit-nội-bộ-theo-mực-chanh: done
+  epic-12-retrospective: optional
 action_items:
   - epic: 4
     action: "Chốt với Tingee: API tra trạng thái theo orderId (Story 4.1); API đọc
@@ -1016,6 +1038,10 @@ action_items:
     owner: "Dev"
     status: open
     ref: "_bmad-output/implementation-artifacts/epic-7-retro-2026-12-12.md"
+    note: "Mason quyết 16/12/2026 (spec 12.2, Quyết định 3): thay đổi thuần giao diện của Epic 12
+      (className, variant của Button, data-surface, comment) không tính là \"chạm lại\". Story 12.2
+      chạm event-payout-account.tsx chỉ để đổi variant của nút \"Lưu\" sang primary, nên E7-6 chưa
+      bị kích hoạt."
   - id: "epic-7-retro-e7-7-no-cau-truc"
     epic: 7
     action: "E7-7 (trước story đầu tiên chạm lại): gom luật trùng của Epic 7: điều

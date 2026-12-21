@@ -78,18 +78,18 @@ function CheckerRow({
           {view.label}
         </span>
         {view.username ? (
-          <span data-slot="checker-username" className="font-mono text-meta break-all text-muted-foreground">
+          <span data-slot="checker-username" className="font-mono text-body-sm break-all text-muted-foreground">
             {view.username}
           </span>
         ) : null}
         {view.contact ? (
-          <span data-slot="checker-contact" className="text-meta break-all text-muted-foreground">
+          <span data-slot="checker-contact" className="text-body-sm break-all text-muted-foreground">
             {view.contact}
           </span>
         ) : null}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <StatusBadge tone={view.badge.tone}>{view.badge.label}</StatusBadge>
-          <span data-slot="checker-accepted" className="text-meta text-muted-foreground tabular-nums">
+          <span data-slot="checker-accepted" className="text-body-sm text-muted-foreground tabular-nums">
             {view.accepted}
           </span>
         </div>
@@ -254,12 +254,12 @@ export function CheckerList({ orgId, event, owner }: { orgId: string; event: Eve
     <section
       aria-labelledby={titleId}
       data-slot="checker-list"
-      className="flex min-w-0 flex-col gap-stack rounded-lg bg-card p-card-padding shadow-card"
+      className="flex min-w-0 flex-col gap-stack rounded-xl bg-card p-card-padding shadow-card"
     >
       <h2 id={titleId} className="text-title">
         CTV soát vé
       </h2>
-      <p className="text-meta text-muted-foreground">
+      <p className="text-body-sm text-muted-foreground">
         Người soát vé của Sự kiện này. Thu hồi có hiệu lực từ lượt quét kế tiếp của CTV. Người có quyền khác quản lý ở
         tab Thành viên.
       </p>

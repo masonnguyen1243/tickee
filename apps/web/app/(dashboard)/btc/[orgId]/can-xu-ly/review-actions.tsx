@@ -233,7 +233,7 @@ export function ReviewActions({
             const busy = pendingAction === action;
             const othersBusy = pendingAction !== null && !busy;
             // Nút đầu (máy chủ xếp: Duyệt tay, Ghép với Đơn, hoặc Đã hoàn tay khi không có hai nút đó) là nút chính.
-            const variant = isPrimaryReviewAction(detail.actions, action) ? 'primary-on-light' : 'secondary';
+            const variant = isPrimaryReviewAction(detail.actions, action) ? 'primary' : 'secondary';
             if (action === ReviewAction.APPROVE) {
               const blocked = detail.approveBlockedReason;
               return (
@@ -251,7 +251,7 @@ export function ReviewActions({
                     {REVIEW_ACTION_LABEL[action]}
                   </Button>
                   {blocked ? (
-                    <p id={blockedId} data-slot="review-approve-blocked" className="text-meta text-muted-foreground">
+                    <p id={blockedId} data-slot="review-approve-blocked" className="text-body-sm text-muted-foreground">
                       {APPROVE_BLOCKED_LABEL[blocked]}
                     </p>
                   ) : null}
@@ -337,7 +337,7 @@ export function ReviewActions({
             aria-invalid={reasonTouched && reasonError !== null ? true : undefined}
             aria-describedby={`${reasonHintId} ${reasonErrorId}`}
           />
-          <p id={reasonHintId} className="text-meta text-muted-foreground tabular-nums">
+          <p id={reasonHintId} className="text-body-sm text-muted-foreground tabular-nums">
             Bắt buộc, tối đa {DISMISS_REASON_MAX} ký tự · {reason.trim().length}/{DISMISS_REASON_MAX}
           </p>
           <FieldError id={reasonErrorId} message={reasonTouched ? reasonError : null} />

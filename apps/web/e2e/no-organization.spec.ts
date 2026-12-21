@@ -101,6 +101,8 @@ test('nhiều Sự kiện được giao (Story 10.4): /btc là danh sách "Sự 
   await accountButton(page).click();
   await expect(page.getByRole('menuitem', { name: 'Dashboard BTC' })).toHaveCount(0);
   await expect(page.getByRole('menuitem', { name: 'Sự kiện được giao' })).toHaveAttribute('href', '/btc');
+  // Story 12.3 (`popover-menu`): mục một dòng cao 40.
+  await expect(page.getByRole('menuitem', { name: 'Sự kiện được giao' })).toHaveCSS('height', '40px');
 });
 
 test('chưa đăng nhập: /btc → đăng nhập kèm returnTo=/btc', async ({ page }) => {
@@ -140,3 +142,34 @@ test('menu tài khoản không email: nút và menu hiện số điện thoại 
   await expect(identity.locator('[data-slot="account-email"]')).toHaveCount(0);
   await expect(identity).not.toContainText('@');
 });
+
+// Story 12.14-a: nhãn đầu menu tài khoản (`DropdownMenuLabel`) đổi tên lớp `text-meta` → `text-body-sm`, giữ 14/22/400
+// muted; số điện thoại và email cũng 14/22/400 muted.
+const MUTED_1214A = { light: 'rgb(92, 94, 82)', dark: 'rgb(166, 170, 151)' } as const;
+
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`Story 12.14-a (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    test('menu tài khoản: nhãn tên, số điện thoại, email body-sm 14/22/400 muted', async ({ page }) => {
+      await mockIdentityApi(page, { 'GET /identity/me': () => me(CONSENTED, { name: 'Phạm Dũng' }) });
+      await mockOrganizerApi(page);
+      await page.goto('/btc');
+      await accountButton(page).click();
+      const identity = page.locator('[data-slot="account-identity"]');
+      await expect(identity).toBeVisible();
+      await expect(identity).toHaveCSS('font-size', '14px');
+      await expect(identity).toHaveCSS('line-height', '22px');
+      await expect(identity).toHaveCSS('color', MUTED_1214A[scheme]);
+      for (const slot of ['account-name', 'account-phone', 'account-email']) {
+        const line = identity.locator(`[data-slot="${slot}"]`);
+        await expect(line).toHaveCSS('font-size', '14px');
+        await expect(line).toHaveCSS('line-height', '22px');
+        await expect(line).toHaveCSS('font-weight', '400');
+        await expect(line).toHaveCSS('color', MUTED_1214A[scheme]);
+      }
+    });
+  });
+}

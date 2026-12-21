@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440">
+<title>Tickee · Hướng bố cục "Poster gig" (bảng D · Chanh Axit)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,200..800&family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* ============================================================
+   PALETTE D · CHANH AXIT — LIGHT (chính)
+   brand #C6F135 · on-brand #111209 · brand-text #4A6600
+   bg #F5F5F0 · surface #FFFFFF · sunken #EAEAE2
+   text #111209 · muted #5C5E52 · border #DCDDD2 · focus #4A6600
+   success #126B33 (badge #DEEAE2) · warning #915A00 (badge #F0E8DB) · danger #C21F3A (badge #F6E0E3)
+   pastels #ECFBC0 #FFD9EC #D6E8FF #FFE6C2 #E7DEFF
+   PALETTE D — DARK
+   brand #D2FF3F · on-brand #111209 · brand-text #D2FF3F
+   bg #0B0C08 · surface #15170F · sunken #070805
+   text #F3F5EA · muted #A6AA97 · border #2B2E22 · focus #D2FF3F
+   success #5BD68A · warning #F5C451 · danger #FF6B81
+   pastels #2A3410 #3A1A2C #142640 #3A2A12 #241D40
+   TYPE — Bricolage Grotesque (display 300/800, wdth 75–100) + Be Vietnam Pro (body 400/500/600)
+   display-xl 96/96 800 -0.04em · display 64/66 800 -0.035em · h1 40/44 700 -0.03em
+   h2 28/34 700 -0.02em · h3 20/28 600 -0.01em · body 16/26 · body-sm 14/22 · caption 12/18 500
+   Poster gig: vượt thang — "poster" 140–240px, wdth 75%, crop mép khung (chỉ bề mặt Người mua).
+   Radii 24–28px thẻ, pill nút; phẳng, không bóng.
+   ============================================================ */
+.L{--brand:#C6F135;--onb:#111209;--bt:#4A6600;--bg:#F5F5F0;--sf:#FFFFFF;--sk:#EAEAE2;--tx:#111209;--mu:#5C5E52;--bd:#DCDDD2;--focus:#4A6600;
+  --ok:#126B33;--okb:#DEEAE2;--wa:#915A00;--wab:#F0E8DB;--da:#C21F3A;--dab:#F6E0E3;
+  --p1:#ECFBC0;--p2:#FFD9EC;--p3:#D6E8FF;--p4:#FFE6C2;--p5:#E7DEFF;
+  --blk:#111209;--blktx:#F3F5EA;--logo:#111209;color:var(--tx);background:var(--bg)}
+/* dark: khối "mực" dùng sunken #070805, logo chanh #D2FF3F; badge nền tối pha từ màu trạng thái */
+.D{--brand:#D2FF3F;--onb:#111209;--bt:#D2FF3F;--bg:#0B0C08;--sf:#15170F;--sk:#070805;--tx:#F3F5EA;--mu:#A6AA97;--bd:#2B2E22;--focus:#D2FF3F;
+  --ok:#5BD68A;--okb:#13281A;--wa:#F5C451;--wab:#2E250D;--da:#FF6B81;--dab:#36141C;
+  --p1:#2A3410;--p2:#3A1A2C;--p3:#142640;--p4:#3A2A12;--p5:#241D40;
+  --blk:#070805;--blktx:#F3F5EA;--logo:#D2FF3F;color:var(--tx);background:var(--bg)}
+
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Be Vietnam Pro',ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:16px;line-height:26px;background:#DCDCD3;color:#111209;padding:48px 56px 96px}
+.disp{font-family:'Bricolage Grotesque','Be Vietnam Pro',ui-sans-serif,system-ui,sans-serif;font-optical-sizing:auto}
+.cond{font-stretch:75%}
+.lt{font-weight:300}.bk{font-weight:800}
+a{color:inherit;text-decoration:none}
+.logo{width:28px;height:28px;fill:var(--logo);display:block}
+
+/* ---------- Gallery chrome ---------- */
+.intro{max-width:1280px;margin:0 auto 56px;display:grid;grid-template-columns:1fr 1.1fr;gap:48px;align-items:end}
+.intro h1{font-size:120px;line-height:.86;letter-spacing:-.05em;font-weight:800;font-stretch:75%}
+.intro h1 span{font-weight:300}
+.intro .k{display:inline-block;background:#111209;color:#C6F135;border-radius:999px;padding:4px 14px;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;margin-bottom:18px}
+.intro p{font-size:17px;line-height:28px;color:#2D2F25;margin-bottom:12px}
+.intro .meta{font-size:13px;color:#5C5E52}
+.sec{max-width:1400px;margin:0 auto 72px}
+.sec>h2{font-family:'Bricolage Grotesque',sans-serif;font-size:40px;line-height:44px;letter-spacing:-.03em;font-weight:800;margin-bottom:6px}
+.sec>h2 em{font-style:normal;font-weight:300}
+.sec>.note{font-size:14px;line-height:22px;color:#5C5E52;margin-bottom:24px;max-width:900px}
+.row{display:flex;gap:40px;align-items:flex-start;flex-wrap:wrap}
+.cap{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#5C5E52;margin-bottom:10px}
+.cap b{color:#111209}
+
+/* Browser frame */
+.browser{width:1280px;border-radius:20px;overflow:hidden;border:1px solid #BFC0B4;background:#fff}
+.bbar{height:40px;background:#EAEAE2;display:flex;align-items:center;gap:8px;padding:0 16px;border-bottom:1px solid #DCDDD2}
+.bbar i{width:11px;height:11px;border-radius:50%;background:#C9CABE;display:block}
+.bbar .url{margin-left:18px;flex:0 0 420px;height:24px;border-radius:999px;background:#fff;font-size:12px;line-height:24px;padding:0 14px;color:#5C5E52}
+/* Phone frame */
+.phone{width:390px;border-radius:48px;border:10px solid #111209;overflow:hidden;position:relative;background:#111209}
+.phone .scr{height:844px;overflow:hidden;position:relative}
+.sbar{height:44px;display:flex;justify-content:space-between;align-items:center;padding:0 26px 0 30px;font-size:14px;font-weight:600}
+.sbar .isl{width:110px;height:30px;border-radius:999px;background:#000}
+
+/* ---------- Shared atoms ---------- */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:999px;font-weight:600;font-size:15px;height:48px;padding:0 24px;white-space:nowrap}
+.b-brand{background:var(--brand);color:var(--onb)}
+.b-ink{background:var(--tx);color:var(--bg)}
+.b-line{border:2px solid currentColor}
+.b-sm{height:36px;font-size:14px;padding:0 16px}
+.chip{display:inline-flex;align-items:center;gap:6px;border-radius:999px;font-size:12px;line-height:18px;font-weight:600;padding:4px 12px}
+.badge{display:inline-flex;align-items:center;border-radius:999px;font-size:12px;line-height:18px;font-weight:600;padding:3px 10px;white-space:nowrap}
+.ok{background:var(--okb);color:var(--ok)}.wa{background:var(--wab);color:var(--wa)}.da{background:var(--dab);color:var(--da)}.ne{background:var(--sk);color:var(--mu)}
+.sticker{display:inline-block;background:var(--blk);color:var(--brand);border-radius:999px;padding:6px 16px;font-size:13px;font-weight:700;letter-spacing:.02em;transform:rotate(-3deg)}
+.stamp{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;border:3px solid currentColor;border-radius:50%;text-align:center;font-family:'Bricolage Grotesque',sans-serif;font-weight:800;font-stretch:75%;text-transform:uppercase;line-height:1;letter-spacing:.02em}
+.eyebrow{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+.muted{color:var(--mu)}
+.card{background:var(--sf);border-radius:24px}
+.qr{background:#FFFFFF;border-radius:20px;padding:14px}
+.qrsvg{display:block;width:100%;height:auto}
+/* Poster art placeholder (không ảnh thật): khối hình học phẳng */
+.art{position:relative;overflow:hidden}
+.art .c1{position:absolute;border-radius:50%}
+.stripes{background:repeating-linear-gradient(90deg,var(--blk) 0 10px,transparent 10px 22px)}
+
+/* ============ 1. LANDING ============ */
+.ld-nav{display:flex;align-items:center;gap:28px;padding:18px 40px;background:var(--brand);color:var(--onb)}
+.ld-nav .wm{font-size:26px;font-weight:800;letter-spacing:-.04em;margin-left:-18px}
+.ld-nav .sp{flex:1}
+.ld-nav a{font-size:15px;font-weight:500}
+.ld-nav .tog{width:40px;height:40px;border-radius:50%;border:2px solid var(--onb);display:flex;align-items:center;justify-content:center;font-size:16px}
+.ld-hero{background:var(--brand);color:var(--onb);position:relative;overflow:hidden;padding:30px 0 0;height:620px}
+.ld-hero .giant{font-size:250px;line-height:.8;letter-spacing:-.055em;font-weight:800;font-stretch:75%;white-space:nowrap;margin-left:-14px}
+.ld-hero .giant2{font-size:132px;line-height:.9;letter-spacing:-.05em;font-weight:300;font-stretch:80%;white-space:nowrap;padding-left:40px}
+.ld-hero .giant2 b{font-weight:800}
+.ld-hero .lede{position:absolute;left:40px;bottom:48px;width:470px;font-size:18px;line-height:29px}
+.ld-hero .lede .cta{display:flex;gap:12px;margin-top:22px}
+.ld-hero .demo{position:absolute;right:56px;top:210px;width:330px;transform:rotate(4deg);background:#FFFFFF;color:#111209;border-radius:28px;padding:22px;border:2px solid #111209}
+.ld-hero .demo .t{font-family:'Bricolage Grotesque',sans-serif;font-size:24px;line-height:26px;font-weight:800;letter-spacing:-.02em}
+.ld-hero .demo .tr{display:flex;justify-content:space-between;align-items:center;border-radius:16px;background:#ECFBC0;padding:10px 14px;margin-top:8px;font-size:14px}
+.ld-hero .demo .tr.p2{background:#FFD9EC}
+.ld-hero .demo .bar{margin-top:14px;background:#111209;color:#C6F135;border-radius:999px;display:flex;justify-content:space-between;padding:10px 18px;font-size:14px;font-weight:600}
+.ld-hero .paid{position:absolute;right:340px;top:470px;width:150px;height:150px;background:#111209;color:#C6F135;transform:rotate(-12deg);border:none;font-size:15px}
+.ld-hero .paid b{font-size:34px;display:block;margin:4px 0}
+.marq{background:var(--blk);color:var(--blktx);display:flex;gap:36px;padding:20px 40px;white-space:nowrap;overflow:hidden;font-family:'Bricolage Grotesque',sans-serif;font-size:30px;font-weight:800;letter-spacing:-.02em;font-stretch:85%}
+.marq span:nth-child(even){color:var(--brand);font-weight:300}
+.ld-sec{padding:72px 40px;background:var(--bg)}
+.ld-h{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:28px}
+.ld-h h3{font-size:72px;line-height:.92;letter-spacing:-.045em;font-weight:800;font-stretch:80%}
+.ld-h h3 span{font-weight:300}
+.ld-h p{width:380px;font-size:15px;line-height:24px;color:var(--mu)}
+.ev-grid{display:grid;grid-template-columns:1.35fr 1fr 1fr;grid-template-rows:auto auto;gap:16px}
+.ev{border-radius:28px;padding:24px;position:relative;overflow:hidden;min-height:250px;display:flex;flex-direction:column;justify-content:space-between}
+.ev .d{font-family:'Bricolage Grotesque',sans-serif;font-weight:800;font-stretch:75%;letter-spacing:-.04em;line-height:.85}
+.ev .n{font-family:'Bricolage Grotesque',sans-serif;font-size:26px;line-height:28px;font-weight:700;letter-spacing:-.02em}
+.ev .m{font-size:13px;line-height:20px;color:var(--mu)}
+.ev .ft{display:flex;justify-content:space-between;align-items:center;margin-top:14px}
+.ev .pr{font-weight:700;font-size:15px}
+.ev.big{grid-row:span 2;background:var(--blk);color:var(--blktx)}
+.ev.big .m{color:#A6AA97}
+.ev.big .d{font-size:200px;color:var(--brand);margin:-12px 0 0 -8px}
+.ev .stmp{position:absolute;right:22px;top:22px;width:96px;height:96px;transform:rotate(10deg);font-size:18px}
+.how{background:var(--blk);color:var(--blktx);padding:64px 40px;display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.how .h{grid-column:1/-1;display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:12px}
+.how .h h3{font-size:72px;line-height:.92;letter-spacing:-.045em;font-weight:800;font-stretch:80%}
+.how .h h3 span{color:var(--brand);font-weight:300}
+.how .s{border-radius:24px;padding:22px;background:#1D1F15;min-height:200px}
+.how .s.on{background:var(--brand);color:var(--onb)}
+.how .s .no{font-family:'Bricolage Grotesque',sans-serif;font-size:64px;line-height:1;font-weight:800;font-stretch:75%;letter-spacing:-.04em}
+.how .s h4{font-family:'Bricolage Grotesque',sans-serif;font-size:22px;line-height:28px;font-weight:700;margin:14px 0 6px}
+.how .s p{font-size:14px;line-height:22px;opacity:.85}
+.endcta{background:var(--brand);color:var(--onb);padding:40px 40px 0;overflow:hidden;position:relative;height:300px}
+.endcta .g{font-size:240px;line-height:.82;font-weight:800;font-stretch:75%;letter-spacing:-.055em;white-space:nowrap}
+.endcta .r{position:absolute;right:40px;top:44px;width:360px;text-align:right}
+.endcta .r p{font-size:16px;margin-bottom:16px}
+.ld-foot{background:var(--blk);color:#A6AA97;font-size:13px;padding:22px 40px;display:flex;justify-content:space-between}
+
+/* ============ 2. EVENT PAGE ============ */
+.ep-top{display:flex;align-items:center;justify-content:space-between;padding:12px 20px;background:var(--bg)}
+.ep-top .r{display:flex;gap:8px;align-items:center}
+.icb{width:40px;height:40px;border-radius:50%;background:var(--sk);display:flex;align-items:center;justify-content:center;font-size:15px;color:var(--tx)}
+.poster{background:var(--brand);color:var(--onb);position:relative;overflow:hidden}
+.poster .art1{position:absolute;border-radius:50%;background:var(--blk)}
+.poster .ttl{font-weight:800;font-stretch:75%;letter-spacing:-.05em;white-space:nowrap}
+.poster .ttl span{font-weight:300}
+.poster .gnr{display:inline-block;background:var(--blk);color:var(--brand);border-radius:999px;padding:4px 14px;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.info{display:grid;gap:8px}
+.info .it{display:flex;gap:12px;align-items:center;padding:10px 14px;border-radius:20px;background:var(--sf)}
+.info .ic{width:36px;height:36px;border-radius:12px;display:flex;align-items:center;justify-content:center;flex:none;font-size:15px;font-weight:700;color:var(--tx)}
+.info .lb{font-size:12px;line-height:18px;color:var(--mu);font-weight:500}
+.info .vl{font-size:15px;line-height:22px;font-weight:600}
+.info .vl a{color:var(--bt);text-decoration:underline;text-underline-offset:3px}
+.tier{border-radius:24px;padding:18px 18px 16px;position:relative;overflow:hidden}
+.tier .tn{font-size:14px;font-weight:600}
+.tier .pr{font-family:'Bricolage Grotesque',sans-serif;font-size:34px;line-height:36px;font-weight:800;letter-spacing:-.03em;margin:2px 0 4px}
+.tier .sm{font-size:13px;line-height:20px;color:var(--mu)}
+.tier .ft{display:flex;justify-content:space-between;align-items:center;margin-top:12px}
+.step{display:inline-flex;align-items:center;gap:4px;background:var(--sf);border-radius:999px;padding:4px}
+.step i{font-style:normal;width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:18px;background:var(--tx);color:var(--bg)}
+.step i.off{background:var(--sk);color:var(--mu)}
+.step b{min-width:26px;text-align:center;font-size:16px}
+.tier.sold{background:var(--sk)}
+.tier.sold .pr{text-decoration:line-through;text-decoration-thickness:3px;color:var(--mu)}
+.tier.sold .stp{position:absolute;right:16px;top:12px;width:84px;height:84px;color:var(--da);transform:rotate(-14deg);font-size:19px}
+.pbar{position:absolute;left:12px;right:12px;bottom:14px;background:var(--blk);color:var(--blktx);border-radius:999px;padding:8px 8px 8px 22px;display:flex;align-items:center;justify-content:space-between}
+.D .pbar{background:var(--sf);border:1px solid var(--bd)}
+.pbar .q{font-size:12px;line-height:16px;color:#A6AA97}
+.pbar .t{font-family:'Bricolage Grotesque',sans-serif;font-size:22px;line-height:24px;font-weight:800;letter-spacing:-.02em}
+.lim{font-size:13px;line-height:20px;color:var(--mu);display:flex;gap:8px;align-items:center}
+.lim i{font-style:normal;width:18px;height:18px;border-radius:50%;border:1.5px solid currentColor;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700}
+
+/* desktop event */
+.epd{background:var(--bg)}
+.epd-nav{display:flex;justify-content:space-between;align-items:center;padding:16px 40px;background:var(--brand);color:var(--onb)}
+.epd-nav .wm{font-family:'Bricolage Grotesque',sans-serif;font-size:22px;font-weight:800;letter-spacing:-.04em}
+.epd-hero{height:470px;position:relative;overflow:hidden;background:var(--brand);color:var(--onb)}
+.epd-hero .ttl{font-size:236px;line-height:.8;position:absolute;left:-12px;bottom:-26px;font-weight:800;font-stretch:75%;letter-spacing:-.055em;white-space:nowrap}
+.epd-hero .ttl span{font-weight:300}
+.epd-hero .date{position:absolute;right:40px;top:36px;background:var(--blk);color:var(--brand);border-radius:28px;padding:22px 26px;width:270px}
+.epd-hero .date .dd{font-family:'Bricolage Grotesque',sans-serif;font-size:96px;line-height:.85;font-weight:800;font-stretch:75%;letter-spacing:-.05em}
+.epd-hero .date .tt{color:#F3F5EA;font-size:15px;line-height:22px;margin-top:10px}
+.epd-hero .lft{position:absolute;left:40px;top:36px;display:flex;flex-direction:column;gap:14px;align-items:flex-start;width:560px}
+.epd-hero .lft .sub{font-family:'Bricolage Grotesque',sans-serif;font-size:28px;line-height:34px;font-weight:300;letter-spacing:-.02em}
+.epd-body{display:grid;grid-template-columns:1fr 420px;gap:40px;padding:40px}
+.epd-body h3{font-family:'Bricolage Grotesque',sans-serif;font-size:28px;line-height:34px;font-weight:700;letter-spacing:-.02em;margin:28px 0 12px}
+.epd-body p{font-size:16px;line-height:26px;margin-bottom:12px}
+.buy{background:var(--sf);border-radius:28px;padding:20px;display:grid;gap:10px;align-self:start}
+.buy .hd{display:flex;justify-content:space-between;align-items:baseline;padding:4px 4px 6px}
+.buy .hd b{font-family:'Bricolage Grotesque',sans-serif;font-size:28px;font-weight:800;letter-spacing:-.03em}
+.buy .tot{display:flex;justify-content:space-between;align-items:center;background:var(--blk);color:var(--blktx);border-radius:999px;padding:8px 8px 8px 22px;margin-top:4px}
+.refline{border-top:1px solid var(--bd);margin-top:28px;padding-top:16px;font-size:13px;color:var(--mu);display:flex;justify-content:space-between}
+.refline a{color:var(--bt);font-weight:600}
+
+/* ============ 3. TICKET ============ */
+.tk-h{padding:8px 20px 0}
+.tk-h h3{font-family:'Bricolage Grotesque',sans-serif;font-size:48px;line-height:.9;font-weight:800;font-stretch:75%;letter-spacing:-.05em}
+.tk-h h3 span{font-weight:300}
+.seg{display:flex;gap:6px;margin:10px 0 10px;overflow:hidden}
+.seg span{border-radius:999px;padding:6px 14px;font-size:13px;font-weight:600;background:var(--sk);color:var(--mu);white-space:nowrap}
+.seg span.on{background:var(--tx);color:var(--bg)}
+.done{margin:0 16px 14px;border-radius:24px;background:var(--blk);color:var(--blktx);padding:14px 18px;display:flex;gap:12px;align-items:center}
+.done .ck{width:36px;height:36px;border-radius:50%;background:var(--brand);color:var(--onb);display:flex;align-items:center;justify-content:center;font-weight:800;flex:none}
+.done b{display:block;font-size:15px;line-height:20px}
+.done small{font-size:12px;line-height:18px;color:#A6AA97}
+.ticket{margin:0 16px;border-radius:28px;overflow:hidden;position:relative}
+.ticket .tp{background:var(--brand);color:var(--onb);padding:14px 20px 16px;position:relative;overflow:hidden}
+.ticket .tp .nm{font-family:'Bricolage Grotesque',sans-serif;font-size:52px;line-height:.84;font-weight:800;font-stretch:75%;letter-spacing:-.05em;white-space:nowrap;margin-left:-3px}
+.ticket .tp .nm span{font-weight:300}
+.ticket .tp .row1{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.ticket .perf{height:24px;background:var(--sf);position:relative;
+  background-image:radial-gradient(circle at 0 50%,var(--bg) 12px,transparent 12.5px),radial-gradient(circle at 100% 50%,var(--bg) 12px,transparent 12.5px)}
+.ticket .perf:after{content:"";position:absolute;left:22px;right:22px;top:11px;border-top:2px dashed var(--bd)}
+.ticket .bt{background:var(--sf);padding:4px 20px 20px}
+.ticket .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;margin-bottom:12px}
+.ticket .grid .lb{font-size:11px;line-height:16px;color:var(--mu);font-weight:500;text-transform:uppercase;letter-spacing:.05em}
+.ticket .grid .vl{font-size:14px;line-height:20px;font-weight:600}
+.ticket .qwrap{display:flex;gap:14px;align-items:center}
+.ticket .qwrap .qr{width:150px;padding:10px;flex:none;border:2px solid var(--tx)}
+.D .ticket .qwrap .qr{border-color:#FFFFFF}
+.ticket .qwrap .code{font-size:12px;line-height:18px;color:var(--mu)}
+.ticket .qwrap .code b{display:block;font-family:ui-monospace,'SF Mono',Menlo,monospace;font-size:15px;color:var(--tx);letter-spacing:.04em;margin:2px 0 8px}
+.tk-act{display:flex;gap:8px;margin:14px 16px 0}
+.tk-act .btn{flex:1;height:44px;font-size:14px;padding:0 12px}
+/* used state */
+.ticket.used .tp{background:var(--sk);color:var(--mu)}
+.ticket.used .qwrap .qr{opacity:.18;filter:grayscale(1)}
+.ticket.used .ustamp{position:absolute;left:30px;top:225px;width:156px;height:156px;color:var(--da);transform:rotate(-16deg);font-size:22px;background:transparent;z-index:2;border-width:4px}
+.ticket.used .ustamp small{font-size:12px;font-weight:600;font-family:'Be Vietnam Pro',sans-serif;letter-spacing:0;text-transform:none;margin-top:4px}
+
+/* ============ 4. DASHBOARD ============ */
+.db{display:grid;grid-template-columns:248px 1fr;min-height:980px;background:var(--bg)}
+.sb{background:var(--sf);border-right:1px solid var(--bd);padding:18px 14px;display:flex;flex-direction:column;gap:4px}
+.sb .brand{display:flex;align-items:center;gap:8px;padding:4px 8px 16px}
+.sb .brand b{font-family:'Bricolage Grotesque',sans-serif;font-size:22px;font-weight:800;letter-spacing:-.04em}
+.sw{display:flex;align-items:center;gap:10px;background:var(--sk);border-radius:20px;padding:10px 12px;margin-bottom:14px}
+.sw .av{width:36px;height:36px;border-radius:12px;background:var(--blk);color:var(--brand);display:flex;align-items:center;justify-content:center;font-family:'Bricolage Grotesque',sans-serif;font-weight:800;font-size:15px}
+.sw .n{font-size:14px;line-height:18px;font-weight:600}
+.sw .r{font-size:12px;line-height:16px;color:var(--mu)}
+.sw .ch{margin-left:auto;color:var(--mu);font-size:12px}
+.nv{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:999px;font-size:14px;font-weight:500;color:var(--tx)}
+.nv .ic{width:18px;text-align:center;color:var(--mu)}
+.nv.on{background:var(--brand);color:var(--onb);font-weight:600}
+.nv.on .ic{color:var(--onb)}
+.nv .ct{margin-left:auto;background:var(--da);color:#fff;border-radius:999px;font-size:11px;font-weight:700;padding:1px 8px}
+.sb .bot{margin-top:auto;font-size:12px;color:var(--mu);padding:12px 8px 0;border-top:1px solid var(--bd)}
+.mn{padding:22px 32px 40px;min-width:0}
+.tb{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.crumb{font-size:13px;color:var(--mu)}
+.crumb b{color:var(--tx);font-weight:600}
+.tb .sp{flex:1}
+.evsw{display:flex;align-items:center;gap:8px;border:1px solid var(--bd);border-radius:999px;padding:6px 14px 6px 6px;background:var(--sf);font-size:13px;font-weight:600}
+.evsw .d{width:26px;height:26px;border-radius:50%;background:var(--brand);color:var(--onb);font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center;font-family:'Bricolage Grotesque',sans-serif}
+/* header: poster DNA — tiêu đề lớn trộn 300/800, nhưng trên nền trang */
+.dh{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;padding-bottom:4px}
+.dh h1{font-family:'Bricolage Grotesque',sans-serif;font-size:56px;line-height:.95;letter-spacing:-.045em;font-weight:800;font-stretch:80%}
+.dh h1 span{font-weight:300}
+.dh .mt{font-size:14px;color:var(--mu);margin-top:8px;display:flex;gap:10px;align-items:center}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--bd);margin:18px 0 18px}
+.tabs span{padding:10px 14px 12px;font-size:14px;font-weight:500;color:var(--mu);position:relative}
+.tabs span.on{color:var(--tx);font-weight:600}
+.tabs span.on:after{content:"";position:absolute;left:10px;right:10px;bottom:-2px;height:4px;border-radius:4px;background:var(--brand)}
+.L .tabs span.on:after{box-shadow:0 0 0 1px #111209 inset}
+.banner{display:flex;align-items:center;gap:12px;border-radius:20px;background:var(--wab);color:var(--wa);padding:12px 16px;font-size:14px;font-weight:500;margin-bottom:16px}
+.banner a{margin-left:auto;font-weight:700;text-decoration:underline;text-underline-offset:3px}
+.kpis{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:16px;margin-bottom:16px}
+.kp{border-radius:24px;padding:20px 22px;background:var(--sf);border:1px solid var(--bd)}
+.kp .k{font-size:13px;font-weight:600;color:var(--mu)}
+.kp .v{font-family:'Bricolage Grotesque',sans-serif;font-size:44px;line-height:48px;font-weight:800;letter-spacing:-.035em;margin:6px 0 4px}
+.kp .v span{font-weight:300;color:var(--mu)}
+.kp .s{font-size:13px;color:var(--mu)}
+.kp .bar{height:8px;border-radius:999px;background:var(--sk);margin-top:12px;overflow:hidden}
+.kp .bar i{display:block;height:100%;background:var(--tx);border-radius:999px}
+.kp.na .v{font-size:32px;line-height:40px}
+.kp.na a{display:inline-block;margin-top:8px;font-size:13px;font-weight:700;color:var(--bt);text-decoration:underline;text-underline-offset:3px}
+.two{display:grid;grid-template-columns:1.5fr 1fr;gap:16px;margin-bottom:16px}
+.pn{background:var(--sf);border:1px solid var(--bd);border-radius:24px;padding:20px 22px}
+.pn .ph{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
+.pn .ph h4{font-family:'Bricolage Grotesque',sans-serif;font-size:20px;line-height:28px;font-weight:700;letter-spacing:-.01em}
+.pn .ph a{font-size:13px;font-weight:700;color:var(--bt);text-decoration:underline;text-underline-offset:3px}
+.seg2{display:flex;background:var(--sk);border-radius:999px;padding:3px;font-size:12px;font-weight:600}
+.seg2 span{padding:4px 12px;border-radius:999px;color:var(--mu)}
+.seg2 span.on{background:var(--sf);color:var(--tx)}
+.chart{position:relative;height:220px;display:flex;align-items:flex-end;gap:10px;padding:0 0 26px 52px;border-bottom:1px solid var(--bd)}
+.chart .gl{position:absolute;left:52px;right:0;border-top:1px dashed var(--bd);font-size:11px;color:var(--mu)}
+.chart .gl em{position:absolute;left:-52px;top:-9px;font-style:normal;width:44px;text-align:right}
+.chart .c{flex:1;background:var(--sk);border-radius:10px 10px 4px 4px;position:relative}
+.D .chart .c{background:#2B2E22}
+.chart .c.hi{background:var(--brand)}
+.L .chart .c.hi{box-shadow:inset 0 0 0 1.5px #111209}
+.chart .c em{position:absolute;bottom:-24px;left:50%;transform:translateX(-50%);font-style:normal;font-size:11px;color:var(--mu);white-space:nowrap}
+.chart .band{position:absolute;top:0;bottom:26px;background:var(--p1);border-radius:10px;z-index:0;opacity:.6}
+.chart .tip{position:absolute;background:var(--blk);color:var(--blktx);border-radius:16px;padding:10px 14px;font-size:12px;line-height:18px;z-index:3;white-space:nowrap}
+.chart .tip b{display:block;font-family:'Bricolage Grotesque',sans-serif;font-size:18px;color:var(--brand)}
+table.t{width:100%;border-collapse:collapse;font-size:14px}
+table.t th{text-align:left;font-size:12px;font-weight:600;color:var(--mu);padding:8px 10px;border-bottom:1px solid var(--bd)}
+table.t td{padding:11px 10px;border-bottom:1px solid var(--bd);vertical-align:top}
+table.t tr:last-child td{border-bottom:none}
+table.t .num{text-align:right;font-variant-numeric:tabular-nums}
+table.t .mono{font-family:ui-monospace,'SF Mono',Menlo,monospace;font-size:13px}
+table.t .sub{display:block;font-size:12px;color:var(--wa);margin-top:2px}
+.tbar{height:6px;border-radius:999px;background:var(--sk);overflow:hidden;margin-top:6px;width:120px}
+.tbar i{display:block;height:100%;background:var(--tx)}
+/* empty state with poster DNA */
+.empty{border-radius:24px;border:2px dashed var(--bd);padding:28px;display:grid;grid-template-columns:200px 1fr;gap:24px;align-items:center;position:relative;overflow:hidden}
+.empty .z{font-family:'Bricolage Grotesque',sans-serif;font-size:220px;line-height:.75;font-weight:800;font-stretch:75%;letter-spacing:-.06em;color:transparent;-webkit-text-stroke:3px var(--tx);text-align:center}
+.empty h5{font-family:'Bricolage Grotesque',sans-serif;font-size:32px;line-height:34px;font-weight:800;letter-spacing:-.03em;margin-bottom:8px}
+.empty h5 span{font-weight:300}
+.empty p{font-size:14px;line-height:22px;color:var(--mu);margin-bottom:16px;max-width:440px}
+.empty .lnk{display:inline-flex;align-items:center;gap:8px;background:var(--sk);border-radius:999px;padding:6px 6px 6px 16px;font-size:13px;font-family:ui-monospace,'SF Mono',Menlo,monospace}
+.legend{display:flex;gap:16px;margin-top:22px;flex-wrap:wrap}
+.legend div{font-size:12px;line-height:18px;color:#5C5E52;max-width:300px}
+.legend b{color:#111209}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="lg" viewBox="0 0 64 64"><path fill-rule="evenodd" d="M12 14H38a5 5 0 0 0 10 0H52a6 6 0 0 1 6 6V44a6 6 0 0 1-6 6H48a5 5 0 0 0-10 0H12a6 6 0 0 1-6-6V20a6 6 0 0 1 6-6ZM41.5 20.5a1.5 1.5 0 0 1 3 0v1a1.5 1.5 0 0 1-3 0ZM41.5 27.5a1.5 1.5 0 0 1 3 0v1a1.5 1.5 0 0 1-3 0ZM41.5 34.5a1.5 1.5 0 0 1 3 0v1a1.5 1.5 0 0 1-3 0ZM41.5 41.5a1.5 1.5 0 0 1 3 0v1a1.5 1.5 0 0 1-3 0Z"/></symbol></svg>
+
+<!-- ======================= INTRO ======================= -->
+<header class="intro">
+  <div>
+    <span class="k">Hướng bố cục · Bảng D · Chanh Axit</span>
+    <h1 class="disp">Poster<br><span>gig.</span></h1>
+  </div>
+  <div>
+    <p>Tickee bước ra như tấm poster dán ở cửa phòng trà: khối chanh tràn viền, tên Sự kiện cỡ khổng lồ bị cắt mép khung, nhãn dán và con dấu xoay nghiêng cho cảm giác thủ công, underground. Đây là hướng cá tính mạnh nhất, dành hết năng lượng cho bề mặt Người mua (landing, trang Sự kiện, Vé) để link chia sẻ trên Zalo/Facebook trông như một buổi diễn thật sự.</p>
+    <p>Dashboard BTC vẫn tiết chế đúng quyết định đã chốt: nền trắng/xám, chanh chỉ ở nút chính, mục đang chọn và vạch biểu đồ; DNA poster chỉ còn ở tiêu đề trộn nét 300/800 và empty state.</p>
+    <div class="meta">Bricolage Grotesque (display, wdth 75%) + Be Vietnam Pro · bo 24–28px, nút pill, phẳng · giữ nguyên IA của ux-tickee-2026-10-27/EXPERIENCE.md</div>
+  </div>
+</header>
+
+<!-- ======================= 1. LANDING ======================= -->
+<section class="sec">
+  <h2 class="disp">1 · Trang chủ <em>/ landing BTC — desktop 1280 · sáng</em></h2>
+  <p class="note">Theo IA: landing hướng tới BTC, CTA "Đăng ký Closed Beta" (lặp lại ở cuối trang), marquee "Phù hợp với", khối "Cách hoạt động" 4 bước. Không có trang khám phá Sự kiện — khối "Trang bán vé thật" chỉ là showcase minh họa trang bán vé của BTC, không phải chợ vé.</p>
+  <div class="browser">
+    <div class="bbar"><i></i><i></i><i></i><div class="url">tickee.vn</div></div>
+    <div class="L">
+      <nav class="ld-nav">
+        <svg class="logo" style="fill:#111209;width:34px;height:34px"><use href="#lg"/></svg>
+        <span class="wm disp">tickee</span>
+        <span class="sp"></span>
+        <a>Cách hoạt động</a><a>Vì sao chọn Tickee</a><a>Đăng nhập</a>
+        <span class="tog" aria-label="Chuyển sang giao diện tối">☾</span>
+        <span class="btn b-ink b-sm" style="background:#111209;color:#C6F135">Đăng ký Closed Beta</span>
+      </nav>
+      <div class="ld-hero">
+        <div class="disp giant">BÁN VÉ NGAY.</div>
+        <div class="disp giant2">tiền về <b>thẳng</b> túi bạn</div>
+        <div class="lede">
+          <span class="sticker" style="margin-bottom:14px">Dành cho Ban tổ chức sự kiện nhỏ</span>
+          <div>CLB, giải đấu, workshop, phòng trà bán vé qua một đường link. Đơn tự khớp giao dịch, soát vé bằng điện thoại.</div>
+          <div class="cta"><span class="btn" style="background:#111209;color:#C6F135">Đăng ký Closed Beta</span><span class="btn b-line" style="color:#111209">Xem cách hoạt động</span></div>
+        </div>
+        <div class="demo">
+          <div class="eyebrow" style="color:#4A6600">T7 20.12 · Nhà hát Bến Thành</div>
+          <div class="t" style="margin:4px 0 10px">Đêm nhạc Mộc — Sài Gòn 20.12</div>
+          <div class="tr"><span>Vé thường</span><b>250.000đ</b></div>
+          <div class="tr p2"><span>Vé VIP</span><b>600.000đ</b></div>
+          <div class="bar"><span>2 vé · 500.000đ</span><span>Mua vé →</span></div>
+        </div>
+        <div class="stamp paid">Vừa nhận<b>+500k</b>Đơn TK8F3Q</div>
+      </div>
+      <div class="marq">
+        <span>CLB cờ vua</span><span>✶</span><span>Giải chạy phong trào</span><span>✶</span><span>Phòng trà</span><span>✶</span><span>Workshop gốm</span><span>✶</span><span>Đêm nhạc acoustic</span><span>✶</span><span>Giải pickleball</span><span>✶</span><span>Hội thảo</span>
+      </div>
+      <div class="ld-sec">
+        <div class="ld-h">
+          <h3 class="disp">Trang bán vé <span>thật,<br>trông như poster</span></h3>
+          <p>Mỗi Sự kiện có một trang bán vé riêng, mở từ link trong nhóm Zalo hay bài Facebook. Người mua chọn vé, trả tiền trên trang Tingee, nhận Vé QR ngay.</p>
+        </div>
+        <div class="ev-grid">
+          <div class="ev big">
+            <div>
+              <span class="badge" style="background:#C6F135;color:#111209">Đang mở bán</span>
+              <div class="d">20.12</div>
+            </div>
+            <div>
+              <div class="n" style="font-size:40px;line-height:40px;letter-spacing:-.035em">Đêm nhạc Mộc — Sài Gòn 20.12</div>
+              <div class="m" style="margin-top:6px">Thứ Bảy, 20/12/2026 · 19:30 · Nhà hát Bến Thành, Q.1</div>
+              <div class="ft"><span class="pr" style="color:#C6F135">Từ 250.000đ · còn 47 vé</span><span class="btn b-sm" style="background:#C6F135;color:#111209">Xem trang bán vé</span></div>
+            </div>
+          </div>
+          <div class="ev" style="background:var(--p2)">
+            <div><span class="badge" style="background:#111209;color:#FFD9EC">Sắp hết · còn 6 vé</span></div>
+            <div>
+              <div class="n">Giải Pickleball Mở rộng CLB Sóng Xanh</div>
+              <div class="m">CN, 11/01/2027 · 07:00 · Sân Thảo Điền</div>
+              <div class="ft"><span class="pr">150.000đ</span><span class="muted" style="font-size:13px">CLB Sóng Xanh</span></div>
+            </div>
+          </div>
+          <div class="ev" style="background:var(--p3)">
+            <span class="stamp stmp" style="color:#C21F3A">Hết<br>vé</span>
+            <div><span class="badge" style="background:#FFFFFF;color:#5C5E52">Đã bán hết</span></div>
+            <div>
+              <div class="n">Workshop Gốm Cuối Tuần</div>
+              <div class="m">T7, 27/12/2026 · 09:00 · Xưởng Đất, Q.3</div>
+              <div class="ft"><span class="pr">380.000đ</span><span class="muted" style="font-size:13px">Đất Studio</span></div>
+            </div>
+          </div>
+          <div class="ev" style="background:var(--p4)">
+            <div><span class="badge" style="background:#111209;color:#FFE6C2">Miễn phí</span></div>
+            <div>
+              <div class="n">Giao lưu cờ chớp cuối năm</div>
+              <div class="m">T6, 26/12/2026 · 19:00 · Cafe Cờ, 12 Lê Lợi</div>
+              <div class="ft"><span class="pr">Đăng ký miễn phí</span><span class="muted" style="font-size:13px">CLB Cờ vua Q.3</span></div>
+            </div>
+          </div>
+          <div class="ev" style="background:var(--p5)">
+            <div><span class="badge" style="background:#111209;color:#E7DEFF">Mở bán 05.01</span></div>
+            <div>
+              <div class="n">Chạy đêm Thủ Thiêm 10K</div>
+              <div class="m">CN, 18/01/2027 · 20:00 · Cầu Ba Son</div>
+              <div class="ft"><span class="pr">Từ 220.000đ</span><span class="muted" style="font-size:13px">Saigon Night Run</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="how">
+        <div class="h"><h3 class="disp">Cách <span>hoạt động</span></h3><p style="width:360px;font-size:15px;line-height:24px;color:#A6AA97">Từ tạo Sự kiện tới soát vé, gọn trong một chỗ. Tab tự chuyển mỗi 6 giây, dừng khi rê chuột.</p></div>
+        <div class="s on"><div class="no">01</div><h4>Tạo Sự kiện</h4><p>Wizard 4 bước: Thông tin · Hạng vé · Form mua · Xem trước &amp; mở bán. Lưu nháp bất cứ lúc nào.</p></div>
+        <div class="s"><div class="no" style="color:#C6F135">02</div><h4>Trang bán vé</h4><p>Đẹp trên điện thoại. Người mua trả tiền trên trang Tingee, nhận Vé QR qua email.</p></div>
+        <div class="s"><div class="no" style="color:#C6F135">03</div><h4>Doanh thu</h4><p>Đơn tự khớp giao dịch ngân hàng. Lệch tiền vào hàng Cần xử lý. Xuất CSV khi cần.</p></div>
+        <div class="s"><div class="no" style="color:#C6F135">04</div><h4>Soát vé</h4><p>Bạn và cộng tác viên quét vé bằng camera điện thoại. Báo ngay vé trùng, vé đã dùng.</p></div>
+      </div>
+      <div class="endcta">
+        <div class="disp g">MỞ BÁN ĐI!</div>
+        <div class="r"><p>Sẵn sàng mở bán Sự kiện tiếp theo? Closed Beta đang nhận thêm BTC.</p><span class="btn" style="background:#111209;color:#C6F135">Đăng ký Closed Beta</span></div>
+      </div>
+      <div class="ld-foot"><span>© 2026 Tickee · vận hành bởi Tingee</span><span>Điều khoản · Chính sách dữ liệu · Liên hệ</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 2. EVENT PAGE ======================= -->
+<section class="sec">
+  <h2 class="disp">2 · Trang Sự kiện <em>/ mua vé — mobile 390 (sáng + tối) và desktop</em></h2>
+  <p class="note">event-hero → thông tin → ticket-tier-row có quantity-stepper (bắt đầu 0, chặn ở "Tối đa 4 vé mỗi Đơn") → purchase-bar dính đáy. Trạng thái thể hiện: Hạng vé "Hết vé" (stepper ẩn, con dấu đỏ), giá gạch; đã chọn 2 vé → tổng cập nhật.</p>
+  <div class="row">
+    <!-- mobile light -->
+    <div>
+      <div class="cap"><b>Mobile · Sáng</b> · đã chọn 2 vé</div>
+      <div class="phone"><div class="scr L">
+        <div class="sbar"><span>9:41</span><span class="isl"></span><span>5G ▮</span></div>
+        <div class="ep-top">
+          <svg class="logo"><use href="#lg"/></svg>
+          <div class="r"><span class="icb">↗</span><span class="icb">☾</span></div>
+        </div>
+        <div class="poster" style="height:216px">
+          <div class="art1" style="width:170px;height:170px;right:-40px;top:-50px"></div>
+          <div class="art1" style="width:70px;height:70px;right:120px;top:60px;background:transparent;border:14px solid #111209"></div>
+          <div class="stripes" style="position:absolute;left:0;right:0;top:100px;height:16px;opacity:.9"></div>
+          <div style="position:absolute;left:20px;top:18px"><span class="gnr">Concert · Acoustic</span></div>
+          <div class="disp ttl" style="position:absolute;left:-6px;bottom:-14px;font-size:112px;line-height:.82">MỘC<span> đêm</span></div>
+        </div>
+        <div style="padding:14px 16px 120px">
+          <h3 class="disp" style="font-size:26px;line-height:28px;font-weight:800;letter-spacing:-.03em;margin-bottom:10px">Đêm nhạc Mộc — Sài Gòn 20.12</h3>
+          <div class="info">
+            <div class="it"><span class="ic" style="background:var(--p1)">20</span><div><div class="lb">Thời gian</div><div class="vl">Thứ Bảy, 20/12/2026 · 19:30</div></div></div>
+            <div class="it"><span class="ic" style="background:var(--p3)">⌖</span><div><div class="lb">Địa điểm</div><div class="vl"><a>Nhà hát Bến Thành, 6 Mạc Đĩnh Chi, Q.1</a></div></div></div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:baseline;margin:16px 2px 8px">
+            <h4 class="disp" style="font-size:28px;font-weight:800;letter-spacing:-.03em">Chọn vé</h4>
+            <span class="lim"><i>i</i>Tối đa 4 vé mỗi Đơn</span>
+          </div>
+          <div style="display:grid;gap:10px">
+            <div class="tier" style="background:var(--p1)">
+              <div class="tn">Vé thường</div><div class="pr">250.000đ</div><div class="sm">Khu đứng · vào cổng từ 18:45</div>
+              <div class="ft"><span class="badge ok">Còn 32 vé</span><span class="step"><i>−</i><b>2</b><i>+</i></span></div>
+            </div>
+            <div class="tier" style="background:var(--p2)">
+              <div class="tn">Vé VIP</div><div class="pr">600.000đ</div><div class="sm">Ghế hàng đầu + poster ký tên</div>
+              <div class="ft"><span class="badge wa">Còn 8 vé</span><span class="step"><i class="off">−</i><b>0</b><i>+</i></span></div>
+            </div>
+            <div class="tier sold">
+              <span class="stamp stp">Hết<br>vé</span>
+              <div class="tn muted">Vé sớm</div><div class="pr">180.000đ</div><div class="sm">Mở bán tới 01/12 · đã bán hết</div>
+            </div>
+          </div>
+        </div>
+        <div class="pbar"><div><div class="q">2 vé · Vé thường</div><div class="t">500.000đ</div></div><span class="btn b-brand">Mua vé</span></div>
+      </div></div>
+    </div>
+
+    <!-- mobile dark -->
+    <div>
+      <div class="cap"><b>Mobile · Tối</b> · đã cuộn tới "Chọn vé", chưa chọn (nút disabled)</div>
+      <div class="phone"><div class="scr D">
+        <div class="sbar"><span>9:41</span><span class="isl"></span><span>5G ▮</span></div>
+        <div class="ep-top">
+          <svg class="logo"><use href="#lg"/></svg>
+          <div class="r"><span class="icb">↗</span><span class="icb">☀</span></div>
+        </div>
+        <div class="poster" style="height:216px;display:none">
+          <div class="art1" style="width:170px;height:170px;right:-40px;top:-50px"></div>
+          <div class="art1" style="width:70px;height:70px;right:120px;top:60px;background:transparent;border:14px solid #070805"></div>
+          <div class="stripes" style="position:absolute;left:0;right:0;top:100px;height:16px;opacity:.9"></div>
+          <div style="position:absolute;left:20px;top:18px"><span class="gnr">Concert · Acoustic</span></div>
+          <div class="disp ttl" style="position:absolute;left:-6px;bottom:-14px;font-size:112px;line-height:.82">MỘC<span> đêm</span></div>
+        </div>
+        <div style="padding:14px 16px 120px">
+          <h3 class="disp" style="font-size:26px;line-height:28px;font-weight:800;letter-spacing:-.03em;margin-bottom:10px">Đêm nhạc Mộc — Sài Gòn 20.12</h3>
+          <div class="info" style="display:none">
+            <div class="it"><span class="ic" style="background:var(--p1)">20</span><div><div class="lb">Thời gian</div><div class="vl">Thứ Bảy, 20/12/2026 · 19:30</div></div></div>
+            <div class="it"><span class="ic" style="background:var(--p3)">⌖</span><div><div class="lb">Địa điểm</div><div class="vl"><a>Nhà hát Bến Thành, 6 Mạc Đĩnh Chi, Q.1</a></div></div></div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:baseline;margin:16px 2px 8px">
+            <h4 class="disp" style="font-size:28px;font-weight:800;letter-spacing:-.03em">Chọn vé</h4>
+            <span class="lim"><i>i</i>Tối đa 4 vé mỗi Đơn</span>
+          </div>
+          <div style="display:grid;gap:10px">
+            <div class="tier" style="background:var(--p1)">
+              <div class="tn">Vé thường</div><div class="pr">250.000đ</div><div class="sm">Khu đứng · vào cổng từ 18:45</div>
+              <div class="ft"><span class="badge ok">Còn 32 vé</span><span class="step"><i class="off">−</i><b>0</b><i style="background:#D2FF3F;color:#111209">+</i></span></div>
+            </div>
+            <div class="tier" style="background:var(--p2)">
+              <div class="tn">Vé VIP</div><div class="pr">600.000đ</div><div class="sm">Ghế hàng đầu + poster ký tên</div>
+              <div class="ft"><span class="badge wa">Còn 8 vé</span><span class="step"><i class="off">−</i><b>0</b><i style="background:#D2FF3F;color:#111209">+</i></span></div>
+            </div>
+            <div class="tier sold">
+              <span class="stamp stp">Hết<br>vé</span>
+              <div class="tn muted">Vé sớm</div><div class="pr">180.000đ</div><div class="sm">Mở bán tới 01/12 · đã bán hết</div>
+            </div>
+          </div>
+        </div>
+        <div class="pbar"><div><div class="q">Chọn vé để tiếp tục</div><div class="t" style="color:#A6AA97">0đ</div></div><span class="btn" style="background:#2B2E22;color:#A6AA97">Mua vé</span></div>
+      </div></div>
+    </div>
+  </div>
+
+  <!-- desktop event -->
+  <div style="margin-top:40px">
+    <div class="cap"><b>Desktop 1280 · Sáng</b> · thẻ mua vé dính bên phải (vai trò purchase-bar)</div>
+    <div class="browser">
+      <div class="bbar"><i></i><i></i><i></i><div class="url">tickee.vn/e/dem-nhac-moc-sai-gon-20-12</div></div>
+      <div class="L epd">
+        <nav class="epd-nav">
+          <div style="display:flex;align-items:center;gap:8px"><svg class="logo" style="fill:#111209"><use href="#lg"/></svg><span class="wm">tickee</span></div>
+          <div style="display:flex;gap:10px;align-items:center"><span class="btn b-sm b-line" style="color:#111209">↗ Chia sẻ</span><span class="icb" style="background:#111209;color:#C6F135">☾</span><span style="font-size:14px;font-weight:600">Đăng nhập</span></div>
+        </nav>
+        <div class="epd-hero">
+          <div class="art1" style="position:absolute;width:360px;height:360px;border-radius:50%;background:#111209;right:330px;top:-150px"></div>
+          <div style="position:absolute;width:130px;height:130px;border-radius:50%;border:22px solid #111209;right:620px;top:120px"></div>
+          <div class="stripes" style="position:absolute;left:0;right:0;top:248px;height:26px"></div>
+          <div class="lft">
+            <span class="gnr" style="display:inline-block;background:#111209;color:#C6F135;border-radius:999px;padding:4px 14px;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase">Concert · Acoustic</span>
+            <div class="sub">Mộc Records giới thiệu<br>một đêm unplugged, 240 ghế.</div>
+          </div>
+          <div class="date"><div class="dd">20.12</div><div class="tt">Thứ Bảy · 19:30<br>Nhà hát Bến Thành, Q.1</div></div>
+          <div class="ttl">ĐÊM NHẠC MỘC<span> — SG</span></div>
+        </div>
+        <div class="epd-body">
+          <div>
+            <div class="info" style="grid-template-columns:1fr 1fr 1fr">
+              <div class="it"><span class="ic" style="background:var(--p1)">20</span><div><div class="lb">Thời gian</div><div class="vl">Thứ Bảy, 20/12/2026<br>19:30 – 22:00</div></div></div>
+              <div class="it"><span class="ic" style="background:var(--p3)">⌖</span><div><div class="lb">Địa điểm</div><div class="vl"><a>Nhà hát Bến Thành</a><br>6 Mạc Đĩnh Chi, Q.1</div></div></div>
+              <div class="it"><span class="ic" style="background:var(--p2)">M</span><div><div class="lb">Ban tổ chức</div><div class="vl">Mộc Records<br><span class="muted" style="font-weight:500;font-size:13px">0909 123 456</span></div></div></div>
+            </div>
+            <h3>Về đêm nhạc</h3>
+            <p>Mộc trở lại Sài Gòn với một đêm acoustic trọn vẹn: guitar mộc, cello và những bản tình ca quen thuộc được phối lại. Khán phòng chỉ 240 chỗ, mở cửa từ 18:45.</p>
+            <p>Mỗi Vé có một Mã QR riêng, gửi qua email ngay khi thanh toán xong. Đưa mã cho CTV ở cổng để vào.</p>
+            <h3>Chính sách hoàn vé</h3>
+            <p class="muted" style="font-size:15px">Hoàn 100% nếu BTC hủy Sự kiện. Không hoàn khi Người mua đổi ý. Liên hệ BTC qua SĐT ở trên nếu cần hỗ trợ.</p>
+            <div class="refline"><span>Bán vé bằng <a>Tickee</a> — bạn cũng tổ chức sự kiện? Tìm hiểu thêm</span><a>Báo cáo Sự kiện</a></div>
+          </div>
+          <div class="buy">
+            <div class="hd"><b>Chọn vé</b><span class="lim"><i>i</i>Tối đa 4 vé mỗi Đơn</span></div>
+            <div class="tier" style="background:var(--p1)">
+              <div class="tn">Vé thường</div><div class="pr">250.000đ</div><div class="sm">Khu đứng · vào cổng từ 18:45</div>
+              <div class="ft"><span class="badge ok">Còn 32 vé</span><span class="step"><i>−</i><b>2</b><i>+</i></span></div>
+            </div>
+            <div class="tier" style="background:var(--p2)">
+              <div class="tn">Vé VIP</div><div class="pr">600.000đ</div><div class="sm">Ghế hàng đầu + poster ký tên</div>
+              <div class="ft"><span class="badge wa">Còn 8 vé</span><span class="step"><i class="off">−</i><b>0</b><i>+</i></span></div>
+            </div>
+            <div class="tier sold">
+              <span class="stamp stp">Hết<br>vé</span>
+              <div class="tn muted">Vé sớm</div><div class="pr">180.000đ</div><div class="sm">Đã bán hết</div>
+            </div>
+            <div class="tot"><div><div style="font-size:12px;line-height:16px;color:#A6AA97">2 vé · Vé thường</div><div class="disp" style="font-size:24px;line-height:26px;font-weight:800">500.000đ</div></div><span class="btn b-brand">Mua vé</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 3. TICKET ======================= -->
+<section class="sec">
+  <h2 class="disp">3 · Vé của tôi <em>/ Vé QR sau khi thanh toán — mobile 390</em></h2>
+  <p class="note">Thanh toán diễn ra trên trang Tingee; Tickee không hiển thị QR thanh toán. Khi Trang Đơn nhận trạng thái Đã thanh toán, Người mua thấy Vé. Mã QR vé luôn là module đen trên tấm trắng ở cả hai chế độ. Trạng thái: còn hiệu lực (sáng, tối) và "Vé đã dùng" (con dấu, QR mờ).</p>
+  <div class="row">
+    <div>
+      <div class="cap"><b>Sáng</b> · vừa thanh toán xong</div>
+      <div class="phone"><div class="scr L">
+        <div class="sbar"><span>9:41</span><span class="isl"></span><span>5G ▮</span></div>
+        <div class="ep-top"><svg class="logo"><use href="#lg"/></svg><div class="r"><span class="icb">☾</span><span class="icb" style="font-size:13px;font-weight:700">MA</span></div></div>
+        <div class="tk-h">
+          <h3>Vé <span>của tôi</span></h3>
+          <div class="seg"><span class="on">Còn hiệu lực · 2</span><span>Đơn đang chờ · 0</span><span>Lịch sử</span></div>
+        </div>
+        <div class="done"><span class="ck">✓</span><div><b>Vé của bạn đã sẵn sàng!</b><small>Đã gửi Vé tới minh.anh@gmail.com</small></div></div>
+        <div class="ticket">
+          <div class="tp">
+            <div class="row1"><span class="sticker" style="transform:rotate(0)">Vé 1/2 · Vé thường</span><svg class="logo" style="fill:#111209;width:26px"><use href="#lg"/></svg></div>
+            <div class="nm">MỘC<span> 20.12</span></div>
+            <div style="font-size:14px;font-weight:600;margin-top:8px">Đêm nhạc Mộc — Sài Gòn 20.12</div>
+          </div>
+          <div class="perf"></div>
+          <div class="bt">
+            <div class="grid">
+              <div><div class="lb">Người mua</div><div class="vl">Nguyễn Minh Anh</div></div>
+              <div><div class="lb">Thời gian</div><div class="vl">T7, 20/12 · 19:30</div></div>
+              <div style="grid-column:1/-1"><div class="lb">Địa điểm</div><div class="vl">Nhà hát Bến Thành, 6 Mạc Đĩnh Chi, Q.1</div></div>
+            </div>
+            <div class="qwrap">
+              <div class="qr"><svg viewBox="-2 -2 29 29" class="qrsvg" shape-rendering="crispEdges"><rect x="-2" y="-2" width="29" height="29" fill="#FFFFFF"/><path fill="#111209" d="M0 0h1v1h-1zM1 0h1v1h-1zM2 0h1v1h-1zM3 0h1v1h-1zM4 0h1v1h-1zM5 0h1v1h-1zM6 0h1v1h-1zM8 0h1v1h-1zM9 0h1v1h-1zM11 0h1v1h-1zM13 0h1v1h-1zM14 0h1v1h-1zM16 0h1v1h-1zM18 0h1v1h-1zM19 0h1v1h-1zM20 0h1v1h-1zM21 0h1v1h-1zM22 0h1v1h-1zM23 0h1v1h-1zM24 0h1v1h-1zM0 1h1v1h-1zM6 1h1v1h-1zM8 1h1v1h-1zM9 1h1v1h-1zM10 1h1v1h-1zM14 1h1v1h-1zM18 1h1v1h-1zM24 1h1v1h-1zM0 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM4 2h1v1h-1zM6 2h1v1h-1zM9 2h1v1h-1zM10 2h1v1h-1zM14 2h1v1h-1zM15 2h1v1h-1zM18 2h1v1h-1zM20 2h1v1h-1zM21 2h1v1h-1zM22 2h1v1h-1zM24 2h1v1h-1zM0 3h1v1h-1zM2 3h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM6 3h1v1h-1zM8 3h1v1h-1zM12 3h1v1h-1zM13 3h1v1h-1zM16 3h1v1h-1zM18 3h1v1h-1zM20 3h1v1h-1zM21 3h1v1h-1zM22 3h1v1h-1zM24 3h1v1h-1zM0 4h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM4 4h1v1h-1zM6 4h1v1h-1zM11 4h1v1h-1zM12 4h1v1h-1zM13 4h1v1h-1zM14 4h1v1h-1zM18 4h1v1h-1zM20 4h1v1h-1zM21 4h1v1h-1zM22 4h1v1h-1zM24 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM9 5h1v1h-1zM10 5h1v1h-1zM12 5h1v1h-1zM13 5h1v1h-1zM14 5h1v1h-1zM15 5h1v1h-1zM16 5h1v1h-1zM18 5h1v1h-1zM24 5h1v1h-1zM0 6h1v1h-1zM1 6h1v1h-1zM2 6h1v1h-1zM3 6h1v1h-1zM4 6h1v1h-1zM5 6h1v1h-1zM6 6h1v1h-1zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h1v1h-1zM19 6h1v1h-1zM20 6h1v1h-1zM21 6h1v1h-1zM22 6h1v1h-1zM23 6h1v1h-1zM24 6h1v1h-1zM10 7h1v1h-1zM15 7h1v1h-1zM16 7h1v1h-1zM0 8h1v1h-1zM3 8h1v1h-1zM4 8h1v1h-1zM5 8h1v1h-1zM6 8h1v1h-1zM8 8h1v1h-1zM9 8h1v1h-1zM13 8h1v1h-1zM16 8h1v1h-1zM18 8h1v1h-1zM20 8h1v1h-1zM21 8h1v1h-1zM23 8h1v1h-1zM2 9h1v1h-1zM3 9h1v1h-1zM4 9h1v1h-1zM9 9h1v1h-1zM11 9h1v1h-1zM12 9h1v1h-1zM13 9h1v1h-1zM17 9h1v1h-1zM20 9h1v1h-1zM22 9h1v1h-1zM23 9h1v1h-1zM24 9h1v1h-1zM3 10h1v1h-1zM4 10h1v1h-1zM6 10h1v1h-1zM7 10h1v1h-1zM9 10h1v1h-1zM10 10h1v1h-1zM12 10h1v1h-1zM13 10h1v1h-1zM15 10h1v1h-1zM16 10h1v1h-1zM17 10h1v1h-1zM18 10h1v1h-1zM20 10h1v1h-1zM22 10h1v1h-1zM0 11h1v1h-1zM1 11h1v1h-1zM2 11h1v1h-1zM3 11h1v1h-1zM5 11h1v1h-1zM8 11h1v1h-1zM10 11h1v1h-1zM11 11h1v1h-1zM12 11h1v1h-1zM16 11h1v1h-1zM17 11h1v1h-1zM23 11h1v1h-1zM0 12h1v1h-1zM1 12h1v1h-1zM2 12h1v1h-1zM3 12h1v1h-1zM5 12h1v1h-1zM6 12h1v1h-1zM9 12h1v1h-1zM10 12h1v1h-1zM11 12h1v1h-1zM12 12h1v1h-1zM15 12h1v1h-1zM16 12h1v1h-1zM20 12h1v1h-1zM21 12h1v1h-1zM22 12h1v1h-1zM23 12h1v1h-1zM0 13h1v1h-1zM1 13h1v1h-1zM3 13h1v1h-1zM5 13h1v1h-1zM7 13h1v1h-1zM10 13h1v1h-1zM12 13h1v1h-1zM16 13h1v1h-1zM17 13h1v1h-1zM20 13h1v1h-1zM22 13h1v1h-1zM24 13h1v1h-1zM0 14h1v1h-1zM6 14h1v1h-1zM7 14h1v1h-1zM8 14h1v1h-1zM9 14h1v1h-1zM12 14h1v1h-1zM13 14h1v1h-1zM19 14h1v1h-1zM20 14h1v1h-1zM21 14h1v1h-1zM22 14h1v1h-1zM23 14h1v1h-1zM0 15h1v1h-1zM2 15h1v1h-1zM3 15h1v1h-1zM4 15h1v1h-1zM5 15h1v1h-1zM8 15h1v1h-1zM9 15h1v1h-1zM11 15h1v1h-1zM12 15h1v1h-1zM16 15h1v1h-1zM19 15h1v1h-1zM20 15h1v1h-1zM21 15h1v1h-1zM22 15h1v1h-1zM23 15h1v1h-1zM2 16h1v1h-1zM4 16h1v1h-1zM5 16h1v1h-1zM6 16h1v1h-1zM8 16h1v1h-1zM11 16h1v1h-1zM14 16h1v1h-1zM22 16h1v1h-1zM23 16h1v1h-1zM24 16h1v1h-1zM9 17h1v1h-1zM13 17h1v1h-1zM16 17h1v1h-1zM21 17h1v1h-1zM24 17h1v1h-1zM0 18h1v1h-1zM1 18h1v1h-1zM2 18h1v1h-1zM3 18h1v1h-1zM4 18h1v1h-1zM5 18h1v1h-1zM6 18h1v1h-1zM9 18h1v1h-1zM10 18h1v1h-1zM11 18h1v1h-1zM12 18h1v1h-1zM14 18h1v1h-1zM15 18h1v1h-1zM16 18h1v1h-1zM17 18h1v1h-1zM21 18h1v1h-1zM22 18h1v1h-1zM24 18h1v1h-1zM0 19h1v1h-1zM6 19h1v1h-1zM11 19h1v1h-1zM12 19h1v1h-1zM13 19h1v1h-1zM15 19h1v1h-1zM21 19h1v1h-1zM24 19h1v1h-1zM0 20h1v1h-1zM2 20h1v1h-1zM3 20h1v1h-1zM4 20h1v1h-1zM6 20h1v1h-1zM10 20h1v1h-1zM12 20h1v1h-1zM13 20h1v1h-1zM14 20h1v1h-1zM15 20h1v1h-1zM21 20h1v1h-1zM23 20h1v1h-1zM0 21h1v1h-1zM2 21h1v1h-1zM3 21h1v1h-1zM4 21h1v1h-1zM6 21h1v1h-1zM8 21h1v1h-1zM9 21h1v1h-1zM15 21h1v1h-1zM20 21h1v1h-1zM0 22h1v1h-1zM2 22h1v1h-1zM3 22h1v1h-1zM4 22h1v1h-1zM6 22h1v1h-1zM9 22h1v1h-1zM11 22h1v1h-1zM12 22h1v1h-1zM13 22h1v1h-1zM16 22h1v1h-1zM17 22h1v1h-1zM19 22h1v1h-1zM23 22h1v1h-1zM0 23h1v1h-1zM6 23h1v1h-1zM8 23h1v1h-1zM11 23h1v1h-1zM15 23h1v1h-1zM17 23h1v1h-1zM19 23h1v1h-1zM22 23h1v1h-1zM23 23h1v1h-1zM0 24h1v1h-1zM1 24h1v1h-1zM2 24h1v1h-1zM3 24h1v1h-1zM4 24h1v1h-1zM5 24h1v1h-1zM6 24h1v1h-1zM9 24h1v1h-1zM11 24h1v1h-1zM13 24h1v1h-1zM17 24h1v1h-1zM19 24h1v1h-1zM20 24h1v1h-1zM22 24h1v1h-1zM24 24h1v1h-1z"/></svg></div>
+              <div class="code">Mã QR vé<br>đưa cho CTV ở cổng<b>TK8F3Q2A-01</b><span class="badge ok">Còn hiệu lực</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="tk-act"><span class="btn b-ink">Chia sẻ Vé</span><span class="btn b-line" style="color:var(--tx)">Tải ảnh Story</span></div>
+      </div></div>
+    </div>
+
+    <div>
+      <div class="cap"><b>Tối</b> · cùng Vé, màn hình giữ sáng</div>
+      <div class="phone"><div class="scr D">
+        <div class="sbar"><span>9:41</span><span class="isl"></span><span>5G ▮</span></div>
+        <div class="ep-top"><svg class="logo"><use href="#lg"/></svg><div class="r"><span class="icb">☀</span><span class="icb" style="font-size:13px;font-weight:700">MA</span></div></div>
+        <div class="tk-h">
+          <h3>Vé <span>của tôi</span></h3>
+          <div class="seg"><span class="on">Còn hiệu lực · 2</span><span>Đơn đang chờ · 0</span><span>Lịch sử</span></div>
+        </div>
+        <div class="done" style="background:#15170F;border:1px solid #2B2E22"><span class="ck">✓</span><div><b>Vé của bạn đã sẵn sàng!</b><small>Đã gửi Vé tới minh.anh@gmail.com</small></div></div>
+        <div class="ticket">
+          <div class="tp">
+            <div class="row1"><span class="sticker" style="transform:rotate(0);background:#070805">Vé 2/2 · Vé thường</span><svg class="logo" style="fill:#111209;width:26px"><use href="#lg"/></svg></div>
+            <div class="nm">MỘC<span> 20.12</span></div>
+            <div style="font-size:14px;font-weight:600;margin-top:8px">Đêm nhạc Mộc — Sài Gòn 20.12</div>
+          </div>
+          <div class="perf"></div>
+          <div class="bt">
+            <div class="grid">
+              <div><div class="lb">Người mua</div><div class="vl">Nguyễn Minh Anh</div></div>
+              <div><div class="lb">Thời gian</div><div class="vl">T7, 20/12 · 19:30</div></div>
+              <div style="grid-column:1/-1"><div class="lb">Địa điểm</div><div class="vl">Nhà hát Bến Thành, 6 Mạc Đĩnh Chi, Q.1</div></div>
+            </div>
+            <div class="qwrap">
+              <div class="qr"><svg viewBox="-2 -2 29 29" class="qrsvg" shape-rendering="crispEdges"><rect x="-2" y="-2" width="29" height="29" fill="#FFFFFF"/><path fill="#111209" d="M0 0h1v1h-1zM1 0h1v1h-1zM2 0h1v1h-1zM3 0h1v1h-1zM4 0h1v1h-1zM5 0h1v1h-1zM6 0h1v1h-1zM11 0h1v1h-1zM12 0h1v1h-1zM13 0h1v1h-1zM18 0h1v1h-1zM19 0h1v1h-1zM20 0h1v1h-1zM21 0h1v1h-1zM22 0h1v1h-1zM23 0h1v1h-1zM24 0h1v1h-1zM0 1h1v1h-1zM6 1h1v1h-1zM10 1h1v1h-1zM18 1h1v1h-1zM24 1h1v1h-1zM0 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM4 2h1v1h-1zM6 2h1v1h-1zM11 2h1v1h-1zM12 2h1v1h-1zM13 2h1v1h-1zM15 2h1v1h-1zM18 2h1v1h-1zM20 2h1v1h-1zM21 2h1v1h-1zM22 2h1v1h-1zM24 2h1v1h-1zM0 3h1v1h-1zM2 3h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM6 3h1v1h-1zM10 3h1v1h-1zM12 3h1v1h-1zM14 3h1v1h-1zM15 3h1v1h-1zM18 3h1v1h-1zM20 3h1v1h-1zM21 3h1v1h-1zM22 3h1v1h-1zM24 3h1v1h-1zM0 4h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM4 4h1v1h-1zM6 4h1v1h-1zM8 4h1v1h-1zM9 4h1v1h-1zM11 4h1v1h-1zM12 4h1v1h-1zM14 4h1v1h-1zM15 4h1v1h-1zM18 4h1v1h-1zM20 4h1v1h-1zM21 4h1v1h-1zM22 4h1v1h-1zM24 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM8 5h1v1h-1zM10 5h1v1h-1zM11 5h1v1h-1zM12 5h1v1h-1zM14 5h1v1h-1zM16 5h1v1h-1zM18 5h1v1h-1zM24 5h1v1h-1zM0 6h1v1h-1zM1 6h1v1h-1zM2 6h1v1h-1zM3 6h1v1h-1zM4 6h1v1h-1zM5 6h1v1h-1zM6 6h1v1h-1zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h1v1h-1zM19 6h1v1h-1zM20 6h1v1h-1zM21 6h1v1h-1zM22 6h1v1h-1zM23 6h1v1h-1zM24 6h1v1h-1zM9 7h1v1h-1zM13 7h1v1h-1zM16 7h1v1h-1zM1 8h1v1h-1zM3 8h1v1h-1zM4 8h1v1h-1zM6 8h1v1h-1zM7 8h1v1h-1zM10 8h1v1h-1zM11 8h1v1h-1zM12 8h1v1h-1zM13 8h1v1h-1zM14 8h1v1h-1zM16 8h1v1h-1zM17 8h1v1h-1zM18 8h1v1h-1zM20 8h1v1h-1zM22 8h1v1h-1zM24 8h1v1h-1zM0 9h1v1h-1zM2 9h1v1h-1zM3 9h1v1h-1zM4 9h1v1h-1zM5 9h1v1h-1zM10 9h1v1h-1zM14 9h1v1h-1zM15 9h1v1h-1zM16 9h1v1h-1zM18 9h1v1h-1zM20 9h1v1h-1zM0 10h1v1h-1zM1 10h1v1h-1zM2 10h1v1h-1zM3 10h1v1h-1zM4 10h1v1h-1zM6 10h1v1h-1zM9 10h1v1h-1zM10 10h1v1h-1zM12 10h1v1h-1zM13 10h1v1h-1zM14 10h1v1h-1zM15 10h1v1h-1zM19 10h1v1h-1zM20 10h1v1h-1zM21 10h1v1h-1zM24 10h1v1h-1zM1 11h1v1h-1zM5 11h1v1h-1zM8 11h1v1h-1zM10 11h1v1h-1zM12 11h1v1h-1zM16 11h1v1h-1zM17 11h1v1h-1zM18 11h1v1h-1zM21 11h1v1h-1zM23 11h1v1h-1zM24 11h1v1h-1zM3 12h1v1h-1zM5 12h1v1h-1zM6 12h1v1h-1zM10 12h1v1h-1zM12 12h1v1h-1zM16 12h1v1h-1zM17 12h1v1h-1zM22 12h1v1h-1zM3 13h1v1h-1zM9 13h1v1h-1zM11 13h1v1h-1zM13 13h1v1h-1zM14 13h1v1h-1zM16 13h1v1h-1zM17 13h1v1h-1zM19 13h1v1h-1zM20 13h1v1h-1zM21 13h1v1h-1zM0 14h1v1h-1zM2 14h1v1h-1zM3 14h1v1h-1zM5 14h1v1h-1zM6 14h1v1h-1zM8 14h1v1h-1zM11 14h1v1h-1zM15 14h1v1h-1zM16 14h1v1h-1zM17 14h1v1h-1zM18 14h1v1h-1zM19 14h1v1h-1zM20 14h1v1h-1zM23 14h1v1h-1zM0 15h1v1h-1zM1 15h1v1h-1zM3 15h1v1h-1zM5 15h1v1h-1zM8 15h1v1h-1zM10 15h1v1h-1zM14 15h1v1h-1zM16 15h1v1h-1zM18 15h1v1h-1zM23 15h1v1h-1zM24 15h1v1h-1zM0 16h1v1h-1zM1 16h1v1h-1zM2 16h1v1h-1zM4 16h1v1h-1zM6 16h1v1h-1zM7 16h1v1h-1zM8 16h1v1h-1zM9 16h1v1h-1zM10 16h1v1h-1zM11 16h1v1h-1zM12 16h1v1h-1zM13 16h1v1h-1zM16 16h1v1h-1zM19 16h1v1h-1zM20 16h1v1h-1zM21 16h1v1h-1zM22 16h1v1h-1zM24 16h1v1h-1zM19 17h1v1h-1zM22 17h1v1h-1zM23 17h1v1h-1zM24 17h1v1h-1zM0 18h1v1h-1zM1 18h1v1h-1zM2 18h1v1h-1zM3 18h1v1h-1zM4 18h1v1h-1zM5 18h1v1h-1zM6 18h1v1h-1zM8 18h1v1h-1zM9 18h1v1h-1zM13 18h1v1h-1zM15 18h1v1h-1zM17 18h1v1h-1zM18 18h1v1h-1zM20 18h1v1h-1zM21 18h1v1h-1zM23 18h1v1h-1zM24 18h1v1h-1zM0 19h1v1h-1zM6 19h1v1h-1zM8 19h1v1h-1zM9 19h1v1h-1zM11 19h1v1h-1zM12 19h1v1h-1zM14 19h1v1h-1zM16 19h1v1h-1zM19 19h1v1h-1zM22 19h1v1h-1zM24 19h1v1h-1zM0 20h1v1h-1zM2 20h1v1h-1zM3 20h1v1h-1zM4 20h1v1h-1zM6 20h1v1h-1zM10 20h1v1h-1zM11 20h1v1h-1zM13 20h1v1h-1zM14 20h1v1h-1zM16 20h1v1h-1zM20 20h1v1h-1zM21 20h1v1h-1zM23 20h1v1h-1zM24 20h1v1h-1zM0 21h1v1h-1zM2 21h1v1h-1zM3 21h1v1h-1zM4 21h1v1h-1zM6 21h1v1h-1zM9 21h1v1h-1zM10 21h1v1h-1zM12 21h1v1h-1zM14 21h1v1h-1zM15 21h1v1h-1zM21 21h1v1h-1zM22 21h1v1h-1zM23 21h1v1h-1zM24 21h1v1h-1zM0 22h1v1h-1zM2 22h1v1h-1zM3 22h1v1h-1zM4 22h1v1h-1zM6 22h1v1h-1zM11 22h1v1h-1zM12 22h1v1h-1zM15 22h1v1h-1zM16 22h1v1h-1zM17 22h1v1h-1zM18 22h1v1h-1zM19 22h1v1h-1zM20 22h1v1h-1zM24 22h1v1h-1zM0 23h1v1h-1zM6 23h1v1h-1zM9 23h1v1h-1zM10 23h1v1h-1zM16 23h1v1h-1zM17 23h1v1h-1zM22 23h1v1h-1zM23 23h1v1h-1zM24 23h1v1h-1zM0 24h1v1h-1zM1 24h1v1h-1zM2 24h1v1h-1zM3 24h1v1h-1zM4 24h1v1h-1zM5 24h1v1h-1zM6 24h1v1h-1zM8 24h1v1h-1zM11 24h1v1h-1zM14 24h1v1h-1zM15 24h1v1h-1zM17 24h1v1h-1zM19 24h1v1h-1zM21 24h1v1h-1zM23 24h1v1h-1zM24 24h1v1h-1z"/></svg></div>
+              <div class="code">Mã QR vé<br>đưa cho CTV ở cổng<b>TK8F3Q2A-02</b><span class="badge ok">Còn hiệu lực</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="tk-act"><span class="btn b-brand">Chia sẻ Vé</span><span class="btn b-line" style="color:var(--tx)">Tải ảnh Story</span></div>
+      </div></div>
+    </div>
+
+    <div>
+      <div class="cap"><b>Sáng · Vé đã dùng</b> · trong Lịch sử</div>
+      <div class="phone"><div class="scr L">
+        <div class="sbar"><span>22:14</span><span class="isl"></span><span>5G ▮</span></div>
+        <div class="ep-top"><svg class="logo"><use href="#lg"/></svg><div class="r"><span class="icb">☾</span><span class="icb" style="font-size:13px;font-weight:700">MA</span></div></div>
+        <div class="tk-h">
+          <h3>Vé <span>của tôi</span></h3>
+          <div class="seg"><span>Còn hiệu lực · 1</span><span>Đơn đang chờ · 0</span><span class="on">Lịch sử</span></div>
+        </div>
+        <div class="ticket used">
+          <span class="stamp ustamp">Đã<br>dùng<small>19:42 · 20/12</small></span>
+          <div class="tp">
+            <div class="row1"><span class="badge ne" style="background:#DCDDD2">Vé 1/2 · Vé thường</span><svg class="logo" style="fill:#5C5E52;width:26px"><use href="#lg"/></svg></div>
+            <div class="nm">MỘC<span> 20.12</span></div>
+            <div style="font-size:14px;font-weight:600;margin-top:8px">Đêm nhạc Mộc — Sài Gòn 20.12</div>
+          </div>
+          <div class="perf"></div>
+          <div class="bt">
+            <div class="grid">
+              <div><div class="lb">Người mua</div><div class="vl">Nguyễn Minh Anh</div></div>
+              <div><div class="lb">Thời gian</div><div class="vl">T7, 20/12 · 19:30</div></div>
+              <div style="grid-column:1/-1"><div class="lb">Địa điểm</div><div class="vl">Nhà hát Bến Thành, 6 Mạc Đĩnh Chi, Q.1</div></div>
+            </div>
+            <div class="qwrap">
+              <div class="qr"><svg viewBox="-2 -2 29 29" class="qrsvg" shape-rendering="crispEdges"><rect x="-2" y="-2" width="29" height="29" fill="#FFFFFF"/><path fill="#111209" d="M0 0h1v1h-1zM1 0h1v1h-1zM2 0h1v1h-1zM3 0h1v1h-1zM4 0h1v1h-1zM5 0h1v1h-1zM6 0h1v1h-1zM8 0h1v1h-1zM9 0h1v1h-1zM11 0h1v1h-1zM13 0h1v1h-1zM15 0h1v1h-1zM18 0h1v1h-1zM19 0h1v1h-1zM20 0h1v1h-1zM21 0h1v1h-1zM22 0h1v1h-1zM23 0h1v1h-1zM24 0h1v1h-1zM0 1h1v1h-1zM6 1h1v1h-1zM9 1h1v1h-1zM12 1h1v1h-1zM13 1h1v1h-1zM14 1h1v1h-1zM16 1h1v1h-1zM18 1h1v1h-1zM24 1h1v1h-1zM0 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM4 2h1v1h-1zM6 2h1v1h-1zM11 2h1v1h-1zM14 2h1v1h-1zM15 2h1v1h-1zM18 2h1v1h-1zM20 2h1v1h-1zM21 2h1v1h-1zM22 2h1v1h-1zM24 2h1v1h-1zM0 3h1v1h-1zM2 3h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM6 3h1v1h-1zM9 3h1v1h-1zM10 3h1v1h-1zM12 3h1v1h-1zM13 3h1v1h-1zM14 3h1v1h-1zM16 3h1v1h-1zM18 3h1v1h-1zM20 3h1v1h-1zM21 3h1v1h-1zM22 3h1v1h-1zM24 3h1v1h-1zM0 4h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM4 4h1v1h-1zM6 4h1v1h-1zM8 4h1v1h-1zM9 4h1v1h-1zM13 4h1v1h-1zM14 4h1v1h-1zM16 4h1v1h-1zM18 4h1v1h-1zM20 4h1v1h-1zM21 4h1v1h-1zM22 4h1v1h-1zM24 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM8 5h1v1h-1zM9 5h1v1h-1zM10 5h1v1h-1zM11 5h1v1h-1zM13 5h1v1h-1zM14 5h1v1h-1zM16 5h1v1h-1zM18 5h1v1h-1zM24 5h1v1h-1zM0 6h1v1h-1zM1 6h1v1h-1zM2 6h1v1h-1zM3 6h1v1h-1zM4 6h1v1h-1zM5 6h1v1h-1zM6 6h1v1h-1zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h1v1h-1zM19 6h1v1h-1zM20 6h1v1h-1zM21 6h1v1h-1zM22 6h1v1h-1zM23 6h1v1h-1zM24 6h1v1h-1zM8 7h1v1h-1zM9 7h1v1h-1zM13 7h1v1h-1zM16 7h1v1h-1zM1 8h1v1h-1zM3 8h1v1h-1zM6 8h1v1h-1zM10 8h1v1h-1zM12 8h1v1h-1zM13 8h1v1h-1zM16 8h1v1h-1zM19 8h1v1h-1zM20 8h1v1h-1zM22 8h1v1h-1zM24 8h1v1h-1zM0 9h1v1h-1zM3 9h1v1h-1zM8 9h1v1h-1zM11 9h1v1h-1zM12 9h1v1h-1zM13 9h1v1h-1zM15 9h1v1h-1zM16 9h1v1h-1zM18 9h1v1h-1zM19 9h1v1h-1zM20 9h1v1h-1zM21 9h1v1h-1zM22 9h1v1h-1zM0 10h1v1h-1zM2 10h1v1h-1zM3 10h1v1h-1zM4 10h1v1h-1zM6 10h1v1h-1zM7 10h1v1h-1zM8 10h1v1h-1zM9 10h1v1h-1zM10 10h1v1h-1zM13 10h1v1h-1zM14 10h1v1h-1zM15 10h1v1h-1zM16 10h1v1h-1zM19 10h1v1h-1zM22 10h1v1h-1zM23 10h1v1h-1zM24 10h1v1h-1zM1 11h1v1h-1zM3 11h1v1h-1zM4 11h1v1h-1zM7 11h1v1h-1zM8 11h1v1h-1zM9 11h1v1h-1zM12 11h1v1h-1zM15 11h1v1h-1zM16 11h1v1h-1zM17 11h1v1h-1zM0 12h1v1h-1zM2 12h1v1h-1zM3 12h1v1h-1zM5 12h1v1h-1zM6 12h1v1h-1zM7 12h1v1h-1zM9 12h1v1h-1zM10 12h1v1h-1zM12 12h1v1h-1zM19 12h1v1h-1zM23 12h1v1h-1zM1 13h1v1h-1zM2 13h1v1h-1zM5 13h1v1h-1zM7 13h1v1h-1zM10 13h1v1h-1zM11 13h1v1h-1zM12 13h1v1h-1zM13 13h1v1h-1zM14 13h1v1h-1zM15 13h1v1h-1zM18 13h1v1h-1zM20 13h1v1h-1zM0 14h1v1h-1zM3 14h1v1h-1zM4 14h1v1h-1zM6 14h1v1h-1zM8 14h1v1h-1zM10 14h1v1h-1zM11 14h1v1h-1zM12 14h1v1h-1zM14 14h1v1h-1zM15 14h1v1h-1zM18 14h1v1h-1zM20 14h1v1h-1zM23 14h1v1h-1zM24 14h1v1h-1zM0 15h1v1h-1zM1 15h1v1h-1zM2 15h1v1h-1zM3 15h1v1h-1zM4 15h1v1h-1zM5 15h1v1h-1zM7 15h1v1h-1zM9 15h1v1h-1zM11 15h1v1h-1zM15 15h1v1h-1zM18 15h1v1h-1zM21 15h1v1h-1zM22 15h1v1h-1zM23 15h1v1h-1zM3 16h1v1h-1zM4 16h1v1h-1zM5 16h1v1h-1zM6 16h1v1h-1zM10 16h1v1h-1zM12 16h1v1h-1zM13 16h1v1h-1zM15 16h1v1h-1zM16 16h1v1h-1zM18 16h1v1h-1zM19 16h1v1h-1zM22 16h1v1h-1zM23 16h1v1h-1zM24 16h1v1h-1zM9 17h1v1h-1zM12 17h1v1h-1zM14 17h1v1h-1zM17 17h1v1h-1zM21 17h1v1h-1zM0 18h1v1h-1zM1 18h1v1h-1zM2 18h1v1h-1zM3 18h1v1h-1zM4 18h1v1h-1zM5 18h1v1h-1zM6 18h1v1h-1zM10 18h1v1h-1zM13 18h1v1h-1zM15 18h1v1h-1zM16 18h1v1h-1zM21 18h1v1h-1zM22 18h1v1h-1zM23 18h1v1h-1zM24 18h1v1h-1zM0 19h1v1h-1zM6 19h1v1h-1zM8 19h1v1h-1zM10 19h1v1h-1zM12 19h1v1h-1zM13 19h1v1h-1zM14 19h1v1h-1zM17 19h1v1h-1zM19 19h1v1h-1zM20 19h1v1h-1zM21 19h1v1h-1zM22 19h1v1h-1zM0 20h1v1h-1zM2 20h1v1h-1zM3 20h1v1h-1zM4 20h1v1h-1zM6 20h1v1h-1zM8 20h1v1h-1zM9 20h1v1h-1zM12 20h1v1h-1zM13 20h1v1h-1zM15 20h1v1h-1zM19 20h1v1h-1zM0 21h1v1h-1zM2 21h1v1h-1zM3 21h1v1h-1zM4 21h1v1h-1zM6 21h1v1h-1zM8 21h1v1h-1zM10 21h1v1h-1zM11 21h1v1h-1zM13 21h1v1h-1zM16 21h1v1h-1zM20 21h1v1h-1zM23 21h1v1h-1zM24 21h1v1h-1zM0 22h1v1h-1zM2 22h1v1h-1zM3 22h1v1h-1zM4 22h1v1h-1zM6 22h1v1h-1zM13 22h1v1h-1zM17 22h1v1h-1zM19 22h1v1h-1zM20 22h1v1h-1zM21 22h1v1h-1zM22 22h1v1h-1zM23 22h1v1h-1zM24 22h1v1h-1zM0 23h1v1h-1zM6 23h1v1h-1zM8 23h1v1h-1zM9 23h1v1h-1zM12 23h1v1h-1zM13 23h1v1h-1zM16 23h1v1h-1zM17 23h1v1h-1zM18 23h1v1h-1zM20 23h1v1h-1zM21 23h1v1h-1zM22 23h1v1h-1zM23 23h1v1h-1zM24 23h1v1h-1zM0 24h1v1h-1zM1 24h1v1h-1zM2 24h1v1h-1zM3 24h1v1h-1zM4 24h1v1h-1zM5 24h1v1h-1zM6 24h1v1h-1zM8 24h1v1h-1zM9 24h1v1h-1zM11 24h1v1h-1zM12 24h1v1h-1zM13 24h1v1h-1zM14 24h1v1h-1zM16 24h1v1h-1zM17 24h1v1h-1zM18 24h1v1h-1zM19 24h1v1h-1zM21 24h1v1h-1zM22 24h1v1h-1zM23 24h1v1h-1z"/></svg></div>
+              <div class="code">Đã soát vé lúc 19:42<br>tại cổng chính<b>TK8F3Q2A-01</b><span class="badge ne">Đã dùng</span></div>
+            </div>
+          </div>
+        </div>
+        <div style="margin:14px 16px 0;padding:14px 16px;border-radius:20px;background:var(--sf);font-size:13px;line-height:20px;color:var(--mu)">Vé đã dùng không chia sẻ được nữa. Cảm ơn bạn đã tới đêm nhạc!</div>
+      </div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 4. DASHBOARD ======================= -->
+<section class="sec">
+  <h2 class="disp">4 · Dashboard BTC <em>/ Tổng quan Sự kiện — desktop 1280 · sáng</em></h2>
+  <p class="note">Tiết chế: nền trắng/xám, chanh chỉ ở mục sidebar đang chọn, gạch chân tab, cột biểu đồ đang rê. DNA poster còn ở tiêu đề Sự kiện cỡ lớn trộn nét 300/800 và empty state. Bố cục giữ đúng EXPERIENCE.md: BTC switcher đầu sidebar, status-banner Token, 2 stat-card + needs-action-card, revenue-chart, Vé theo Hạng vé, recent-orders-block.</p>
+  <div class="browser">
+    <div class="bbar"><i></i><i></i><i></i><div class="url">tickee.vn/su-kien/dem-nhac-moc-sai-gon-20-12/tong-quan</div></div>
+    <div class="L db">
+      <aside class="sb">
+        <div class="brand"><svg class="logo"><use href="#lg"/></svg><b>tickee</b></div>
+        <div class="sw"><span class="av">MR</span><div><div class="n">Mộc Records</div><div class="r">Owner</div></div><span class="ch">▾</span></div>
+        <span class="nv on"><span class="ic">▦</span>Sự kiện</span>
+        <span class="nv"><span class="ic">!</span>Cần xử lý<span class="ct">2</span></span>
+        <span class="nv"><span class="ic">◎</span>Token</span>
+        <span class="nv"><span class="ic">☺</span>Thành viên</span>
+        <span class="nv"><span class="ic">₫</span>Tài khoản nhận tiền</span>
+        <div class="bot">Nguyễn Hoài Nam · 0909 123 456<br>Đăng xuất</div>
+      </aside>
+      <main class="mn">
+        <div class="tb">
+          <span class="crumb">Sự kiện / <b>Đêm nhạc Mộc — Sài Gòn 20.12</b></span>
+          <span class="sp"></span>
+          <span class="evsw"><span class="d">20</span>Đêm nhạc Mộc — Sài Gòn 20.12 ▾</span>
+          <span class="icb">☾</span>
+        </div>
+        <div class="dh">
+          <div>
+            <h1>Đêm nhạc Mộc <span>— Sài Gòn 20.12</span></h1>
+            <div class="mt"><span class="badge ok">Đang mở bán</span>Thứ Bảy, 20/12/2026 · 19:30 · Nhà hát Bến Thành, Q.1 · còn 5 ngày</div>
+          </div>
+          <div style="display:flex;gap:8px"><span class="btn b-sm b-line" style="color:var(--tx);border-width:1.5px">⧉ Sao chép link bán vé</span><span class="btn b-sm b-brand">↗ Xem trang công khai</span></div>
+        </div>
+        <div class="tabs"><span class="on">Tổng quan</span><span>Đơn</span><span>Hạng vé</span><span>Form mua</span><span>Check-in</span><span>Thành viên</span><span>Cài đặt</span></div>
+        <div class="banner"><span style="font-weight:800">!</span>Token khả dụng dưới ngưỡng cảnh báo (còn 38 Token). Đơn mới có thể bị chặn khi hết Token.<a>Mua thêm Token</a></div>
+        <div class="kpis">
+          <div class="kp"><div class="k">Doanh thu</div><div class="v">48.250.000đ</div><div class="s">Chỉ tính Đơn Đã thanh toán · 162 Đơn</div></div>
+          <div class="kp"><div class="k">Vé đã bán</div><div class="v">193<span> / 240</span></div><div class="s">Còn 47 · đang giữ chỗ 4</div><div class="bar"><i style="width:80%"></i></div></div>
+          <div class="kp na" style="background:var(--wab);border-color:transparent"><div class="k" style="color:var(--wa)">Cần xử lý</div><div class="v">2 mục Cần xử lý</div><a>Mở tab Đơn, lọc Cần xử lý</a></div>
+        </div>
+        <div class="two">
+          <div class="pn">
+            <div class="ph"><h4>Doanh thu theo ngày</h4><div class="seg2"><span>7 ngày</span><span class="on">14 ngày</span><span>Từ lúc mở bán</span></div></div>
+            <div class="chart">
+              <div class="gl" style="top:20px"><em>8tr</em></div>
+              <div class="gl" style="top:77px"><em>6tr</em></div>
+              <div class="gl" style="top:134px"><em>4tr</em></div>
+              <div class="gl" style="top:191px"><em>2tr</em></div>
+              <div class="band" style="left:calc(52px + 7*(100% - 52px - 130px)/14 + 7*10px - 5px);width:calc((100% - 52px - 130px)/14 + 10px)"></div>
+              <div class="c" style="height:18%"><em>02</em></div>
+              <div class="c" style="height:34%"><em>03</em></div>
+              <div class="c" style="height:26%"></div>
+              <div class="c" style="height:22%"><em>05</em></div>
+              <div class="c" style="height:40%"></div>
+              <div class="c" style="height:31%"><em>07</em></div>
+              <div class="c" style="height:47%"></div>
+              <div class="c hi" style="height:88%"><em style="color:var(--tx);font-weight:700">09</em></div>
+              <div class="c" style="height:56%"></div>
+              <div class="c" style="height:44%"><em>11</em></div>
+              <div class="c" style="height:38%"></div>
+              <div class="c" style="height:62%"><em>13</em></div>
+              <div class="c" style="height:51%"></div>
+              <div class="c" style="height:29%"><em>15</em></div>
+              <div class="tip" style="left:calc(52% + 70px);top:10px">T3, 09/12<b>7.150.000đ</b>27 Đơn đã thanh toán</div>
+            </div>
+          </div>
+          <div class="pn">
+            <div class="ph"><h4>Vé theo Hạng vé</h4><span class="muted" style="font-size:13px">193/240 đã bán</span></div>
+            <table class="t">
+              <tr><th>Hạng vé</th><th class="num">Đã bán</th><th class="num">Giữ chỗ</th><th class="num">Còn / sức chứa</th></tr>
+              <tr><td><b>Vé thường</b><div class="tbar"><i style="width:79%"></i></div></td><td class="num">124</td><td class="num">4</td><td class="num">32 / 160</td></tr>
+              <tr><td><b>Vé VIP</b><div class="tbar"><i style="width:84%"></i></div></td><td class="num">42</td><td class="num">0</td><td class="num">8 / 50</td></tr>
+              <tr><td><b>Vé sớm</b><div class="tbar"><i style="width:100%"></i></div></td><td class="num">30</td><td class="num">0</td><td class="num"><span class="badge ne">Hết vé</span> 0 / 30</td></tr>
+            </table>
+          </div>
+        </div>
+        <div class="pn">
+          <div class="ph"><h4>Đơn gần đây</h4><a>Xem tất cả Đơn</a></div>
+          <table class="t">
+            <tr><th>Mã Đơn</th><th>Người mua</th><th>Vé</th><th class="num">Số tiền</th><th>Trạng thái</th><th class="num">Thời gian</th></tr>
+            <tr><td class="mono">TK8F3Q2A</td><td>Nguyễn Minh Anh</td><td>2 Vé thường</td><td class="num">500.000đ</td><td><span class="badge ok">Đã thanh toán</span></td><td class="num">09:12</td></tr>
+            <tr><td class="mono">TK5R8W1C</td><td>Phạm Thu Hà</td><td>1 Vé VIP</td><td class="num">600.000đ</td><td><span class="badge wa">Cần xử lý</span><span class="sub">Lệch số tiền · nhận 500.000đ / Đơn 600.000đ</span></td><td class="num">08:58</td></tr>
+            <tr><td class="mono">TK3J6N4D</td><td>Lê Hoàng Nam</td><td>1 Vé thường</td><td class="num">250.000đ</td><td><span class="badge ne">Chờ thanh toán</span></td><td class="num">08:55</td></tr>
+            <tr><td class="mono">TK9B2X7E</td><td>Trần Quốc Bảo</td><td>2 Vé VIP</td><td class="num">1.200.000đ</td><td><span class="badge ok">Đã thanh toán</span></td><td class="num">08:31</td></tr>
+            <tr><td class="mono">TK1Q4Z8H</td><td>Võ Minh Thư</td><td>1 Vé thường</td><td class="num">250.000đ</td><td><span class="badge da">Hết hạn</span></td><td class="num">14/12 · 22:10</td></tr>
+          </table>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <div style="margin-top:32px">
+    <div class="cap"><b>Trạng thái rỗng · Đơn gần đây</b> · Sự kiện vừa mở bán, chưa có Đơn (cắt từ Tổng quan)</div>
+    <div class="L" style="width:1000px;padding:24px;border-radius:24px;background:#F5F5F0;border:1px solid #BFC0B4">
+      <div class="pn">
+        <div class="ph"><h4>Đơn gần đây</h4><a>Xem tất cả Đơn</a></div>
+        <div class="empty">
+          <div class="z">0</div>
+          <div>
+            <span class="sticker" style="margin-bottom:12px">Vừa mở bán</span>
+            <h5>Chưa có Đơn <span>nào — mở màn thôi.</span></h5>
+            <p>Gửi link bán vé vào nhóm Zalo hay trang Facebook của bạn. Đơn mới sẽ hiện ở đây ngay, không cần tải lại trang.</p>
+            <div style="display:flex;gap:10px;align-items:center"><span class="lnk">tickee.vn/e/workshop-gom-cuoi-tuan <span class="btn b-sm b-brand">⧉ Sao chép</span></span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="legend">
+    <div><b>Poster trên bề mặt Người mua:</b> chữ display 130–250px, wdth 75%, cố ý cắt mép khung; khối chanh tràn viền; nhãn dán đen-chanh; con dấu xoay chỉ cho trạng thái (Hết vé, Đã dùng, Vừa nhận tiền).</div>
+    <div><b>Tiết chế trên Dashboard:</b> chanh không làm nền khối lớn; số liệu Bricolage 44px; con dấu và crop không dùng; chỉ tiêu đề 56px trộn nét và empty state "0" viền.</div>
+    <div><b>Tối:</b> khối mực đổi sang #070805/#15170F, chanh #D2FF3F; QR vé luôn module đen trên tấm trắng; logo chanh trên nền tối, mực trên nền chanh.</div>
+  </div>
+</section>
+
+</body>
+</html>

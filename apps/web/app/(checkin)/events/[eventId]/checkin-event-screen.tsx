@@ -73,7 +73,7 @@ function Loading() {
     <div role="status" aria-busy="true" className="flex flex-col gap-section px-gutter-mobile pt-4">
       <span className="sr-only">Đang tải</span>
       <div aria-hidden="true" className="h-9 w-2/3 animate-pulse rounded-md bg-muted" />
-      <div aria-hidden="true" className="h-24 animate-pulse rounded-lg bg-muted" />
+      <div aria-hidden="true" className="h-24 animate-pulse rounded-xl bg-muted" />
     </div>
   );
 }

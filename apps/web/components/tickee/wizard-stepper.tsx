@@ -13,9 +13,12 @@ type WizardStepperProps = {
 };
 
 /**
- * `wizard-stepper` (DESIGN.md): hàng các bước ở đầu form, số bước trong vòng tròn 28px. Bước hiện tại nền stage (dark mode
- * thành coral như `button-primary-on-light`), bước xong dấu tích `success-text`, bước sau `muted`. Dưới `md` thu thành
- * một dòng "Bước 1/4 · Thông tin".
+ * `wizard-stepper` (DESIGN.md › Dashboard BTC, Story 12.11): từ `md` là hàng các bước, số `label` `tabular-nums` trong vòng
+ * tròn 28px, tên bước `caption-strong` (bước hiện tại màu chữ, các bước khác `muted`), nối bằng vạch 1px `border` rộng 24
+ * (40 từ `lg`). Bước hiện tại nền mực (`stage`) số chanh (`ink-accent`); tối nền chanh (`primary`) số mực (`on-brand`),
+ * không để số chanh trên vòng chanh. Bước xong nền `success-subtle` tích 16px `success-text`; bước sau nền `muted` số
+ * `muted-foreground`. Dưới `md` thu thành một dòng "Bước 1/4 · Thông tin" `label`. `forced-colors`: vòng bước hiện tại
+ * nền `Highlight` số `HighlightText` (Story 12.14-b).
  */
 export function WizardStepper({ steps, current, label, className }: WizardStepperProps) {
   return (
@@ -38,14 +41,14 @@ export function WizardStepper({ steps, current, label, className }: WizardSteppe
                 aria-hidden="true"
                 className={cn(
                   'flex size-7 shrink-0 items-center justify-center rounded-full text-label tabular-nums',
-                  active && 'bg-btn-on-light text-btn-on-light-foreground',
+                  active && 'bg-stage text-ink-accent dark:bg-primary dark:text-primary-foreground forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]',
                   done && 'bg-success-subtle text-success-text',
                   !active && !done && 'bg-muted text-muted-foreground',
                 )}
               >
                 {done ? <Check className="size-4" /> : index + 1}
               </span>
-              <span className={cn('truncate text-label', !active && 'text-muted-foreground')}>
+              <span className={cn('truncate text-caption-strong', !active && 'text-muted-foreground')}>
                 {step}
                 {done ? <span className="sr-only"> (đã xong)</span> : null}
               </span>

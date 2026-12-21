@@ -19,8 +19,19 @@ const JOIN_LABEL = 'Bắt đầu bán vé';
  * (Story 10.4) → "Vào Sự kiện được giao", tới trang đích `/btc`. Tài khoản Thành viên (Story 11.1) → "Vào trang làm việc",
  * tới `/btc`. Query trùng khóa và điều kiện với `AccountMenu` nên dùng chung cache.
  * Lỗi tải không hiện gì, giữ đích theo trạng thái biết được.
+ * `variant`, `size` chỉ là trình bày, chuyển thẳng xuống `Button` (Story 12.7): hero `primary` lg (chanh trên khối mực),
+ * khối chanh cuối trang `primary-on-light` (`button-ink`) cao 60 bằng `h-*` của nơi gọi. Nơi gọi đó truyền `size={null}`
+ * (bỏ lớp cỡ của `Button`), có từ khi `cn()` chưa gộp được `h-*` với lớp token spacing; từ Story 12.14-a gộp được, giữ.
  */
-export function LandingCta({ className }: { className?: string }) {
+export function LandingCta({
+  className,
+  variant = 'primary',
+  size = 'lg',
+}: {
+  className?: string;
+  variant?: 'primary' | 'primary-on-light';
+  size?: 'lg' | null;
+}) {
   const me = useQuery({ queryKey: ME_QUERY_KEY, queryFn: ({ signal }) => fetchMe(signal) });
   const memberships = useQuery({
     queryKey: MEMBERSHIPS_QUERY_KEY,
@@ -46,7 +57,7 @@ export function LandingCta({ className }: { className?: string }) {
   }
 
   return (
-    <Button asChild variant="primary" className={className}>
+    <Button asChild variant={variant} size={size} className={className}>
       <Link href={href}>{label}</Link>
     </Button>
   );

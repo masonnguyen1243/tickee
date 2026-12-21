@@ -88,12 +88,12 @@ export function PhoneForm({ orgId, label }: { orgId: string; label: string }) {
             if (fieldError) setFieldError(null);
           }}
         />
-        <p id={noteId} data-slot="contact-phone-login-note" className="text-meta text-muted-foreground">
+        <p id={noteId} data-slot="contact-phone-login-note" className="text-body-sm text-muted-foreground">
           {LOGIN_NOTE}
         </p>
         <FieldError id={errorId} message={fieldError} />
       </div>
-      <Button type="submit" loading={save.isPending} className="self-start">
+      <Button type="submit" variant="primary" loading={save.isPending} className="self-start">
         Lưu
       </Button>
     </form>

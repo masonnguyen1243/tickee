@@ -2,7 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 
 import { expect, test, waitForHydration } from './fixtures';
 import { me, mockIdentityApi } from './identity-mock';
-import { memberships, mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
+import { memberships, mockOrganizerApi, orderPageOf, organization, ORG_ID } from './organizer-mock';
 
 /*
  * Nút chuyển giao diện sáng/tối ở header (spec-theme-toggle, quyết định 02/11/2026). Hệ thống giả lập bằng
@@ -13,7 +13,7 @@ import { memberships, mockOrganizerApi, organization, ORG_ID } from './organizer
 type Theme = 'light' | 'dark';
 
 const STORAGE_KEY = 'tickee:theme';
-const BACKGROUND: Record<Theme, string> = { light: '#F7F3F2', dark: '#0B0809' };
+const BACKGROUND: Record<Theme, string> = { light: '#F5F5F0', dark: '#0B0C08' };
 const LABEL: Record<Theme, string> = {
   // Nhãn nói hành động: đang sáng thì "chuyển sang tối" và ngược lại.
   light: 'Chuyển sang giao diện tối',
@@ -236,7 +236,7 @@ test('không có JS: giao diện sáng kể cả khi hệ thống tối, ẩn n�
   const page = await context.newPage();
   await page.goto('/');
   await expect(page.locator('html')).not.toHaveAttribute('data-theme', /.*/);
-  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(247, 243, 242)');
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(245, 245, 240)');
   // Bấm không có tác dụng khi không có JS: nút có trong HTML nhưng ẩn.
   const button = page.getByRole('button', { name: /Chuyển sang giao diện/, includeHidden: true });
   await expect(button).toHaveCount(1);
@@ -306,4 +306,274 @@ for (const { name, path, signedIn, before } of PAGES_WITH_HEADER) {
     await page.keyboard.press('Enter');
     await expectTheme(page, 'light');
   });
+}
+
+// Story 12.14-c (Quyết định 1): đổi theme là đổi màu ngay, kể cả ở nút, chip, tab có `transition-colors` (EXPERIENCE.md ›
+// State Patterns: "Đổi chế độ màu: đổi ngay, không hiệu ứng"). `lib/theme.ts` tắt mọi transition trong lúc đổi rồi bật lại
+// ở khung sau, nên hover sau đó vẫn chuyển màu 150ms. Đo ở tab Đơn của Sự kiện (1280): nút đổi giao diện và "Xuất CSV"
+// (`Button`), chip lọc đang tắt, tab đang không chọn. Đọc màu ngay trong cùng task với lần đổi, và lại sau hai khung
+// (lúc `<style>` tạm đã gỡ); cả hai lần phải bằng màu sau cùng và không có `CSSTransition` nào.
+const EVENT_1214C = '019a3b2c-0712-7abc-8def-0123456789ab';
+const EVENT_PATH_1214C = `/orgs/${ORG_ID}/events/${EVENT_1214C}`;
+const ORDERS_TAB_1214C = `/btc/${ORG_ID}/su-kien/${EVENT_1214C}?tab=don`;
+const ORDERS_1214C = [
+  { status: 'paid', review: null },
+  { status: 'pending', review: null },
+].map((patch, i) => ({
+  code: `TK${String(i + 1).padStart(8, '0')}`,
+  buyerName: 'Nguyễn Văn Minh',
+  buyerEmail: 'minh.nguyen@vidu.vn',
+  buyerPhone: '+84912345678',
+  items: [{ ticketTypeName: 'VIP', quantity: 1 }],
+  totalAmount: 300_000,
+  paidAmount: patch.status === 'paid' ? 300_000 : null,
+  createdAt: '2026-11-12T07:00:00+07:00',
+  paidAt: patch.status === 'paid' ? '2026-11-12T07:01:00+07:00' : null,
+  ...patch,
+}));
+
+async function openOrdersTab1214c(page: Page): Promise<void> {
+  await mockIdentityApi(page, { 'GET /identity/me': () => me('2026-10-29T01:02:03.000Z') });
+  await mockOrganizerApi(page, {
+    [`GET /orgs/${ORG_ID}`]: () => organization(),
+    'GET /me/memberships': () => memberships([{ organizationId: ORG_ID, name: 'CLB Cờ Vua Quận 3', role: 'owner' }]),
+    [`GET ${EVENT_PATH_1214C}`]: () => ({
+      status: 200,
+      body: {
+        id: EVENT_1214C,
+        organizationId: ORG_ID,
+        slug: 'giai-cau-long-ba-dinh-2026-c4d5',
+        name: 'Giải cầu lông Ba Đình 2026',
+        status: 'published',
+        startsAt: '2099-11-16T07:00:00+07:00',
+        endsAt: '2099-11-16T17:00:00+07:00',
+        effectiveEndAt: '2099-11-16T23:59:59+07:00',
+        endedManuallyAt: null,
+        venue: 'Nhà thi đấu Quần Ngựa',
+        description: null,
+        refundPolicy: 'Hoàn 100% trước 7 ngày.',
+        imageKey: null,
+        imageUrl: null,
+        payoutAccountId: null,
+        payoutAccount: null,
+        maxTicketsPerOrder: 10,
+        createdAt: '2026-11-03T03:00:00+07:00',
+        updatedAt: '2026-11-03T03:00:00+07:00',
+      },
+    }),
+    [`GET ${EVENT_PATH_1214C}/orders`]: (request) => ({
+      status: 200,
+      body: orderPageOf(new URL(request.url()).searchParams, ORDERS_1214C),
+    }),
+  });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(ORDERS_TAB_1214C);
+  await expect(page.locator('[data-slot="order-filter-chip"]').first()).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Đơn' })).toHaveAttribute('aria-selected', 'true');
+}
+
+type Reading = { colors: Record<string, string>; transitions: string[] };
+type Kit = {
+  targets: Record<string, HTMLElement>;
+  read: () => Reading;
+  frame: () => Promise<void>;
+  settled: () => Promise<Reading>;
+};
+
+/**
+ * Cài vào trang các hàm đọc: màu (`color`, nền, viền trên) của nút đổi giao diện, "Xuất CSV", chip tắt đầu tiên, tab không
+ * chọn đầu tiên, và danh sách `CSSTransition` đang có trên trang.
+ */
+async function installReader(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const pick = (selector: string) => {
+      const el = document.querySelector(selector);
+      if (!el) throw new Error(`thiếu ${selector}`);
+      return el;
+    };
+    const targets = {
+      toggle: [...document.querySelectorAll('[data-slot="dashboard-header-bar"] button')].find((b) =>
+        /Chuyển sang giao diện/.test(b.textContent ?? ''),
+      )!,
+      button: pick('[data-slot="orders-export-csv"]'),
+      chip: pick('[data-slot="order-filter-chip"][aria-pressed="false"]'),
+      tab: pick('[role="tab"][aria-selected="false"]'),
+    };
+    const read = () => ({
+      colors: Object.fromEntries(
+        Object.entries(targets).map(([name, el]) => {
+          const style = getComputedStyle(el);
+          return [name, `${style.color} | ${style.backgroundColor} | ${style.borderTopColor}`];
+        }),
+      ),
+      transitions: document
+        .getAnimations()
+        .filter((a) => a instanceof CSSTransition)
+        .map((a) => (a as CSSTransition).transitionProperty),
+    });
+    const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    // Bỏ animation lặp vô hạn (skeleton `animate-pulse`, `animate-spin`): `finished` của chúng không bao giờ xong.
+    const settled = async () => {
+      await Promise.all(
+        document
+          .getAnimations()
+          .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+          .map((a) => a.finished.catch(() => undefined)),
+      );
+      return read();
+    };
+    Object.assign(window, { __1214c: { targets, read, frame, settled } });
+  });
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  const other: Theme = scheme === 'light' ? 'dark' : 'light';
+
+  test.describe(`Story 12.14-c (${scheme})`, () => {
+    test.use({ isMobile: false, hasTouch: false });
+
+    test('bấm nút đổi giao diện: ngay trong cùng task nút, chip, tab đã mang màu theme mới, không transition nào chạy (cả sau hai khung); sau đó hover chip vẫn chuyển màu 150ms ease-out', async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await openOrdersTab1214c(page);
+      await expectTheme(page, scheme);
+      await installReader(page);
+
+      const result = await page.evaluate(async () => {
+        const kit = (window as unknown as { __1214c: Kit }).__1214c;
+        const before = kit.read();
+        kit.targets.toggle!.click();
+        const now = kit.read();
+        await kit.frame();
+        await kit.frame();
+        const later = kit.read();
+        return { before, now, later, settled: await kit.settled() };
+      });
+      await expectTheme(page, other);
+      expect(result.now).toEqual({ colors: result.settled.colors, transitions: [] });
+      expect(result.later).toEqual({ colors: result.settled.colors, transitions: [] });
+      // Nút đổi giao diện nằm trên thanh mực, cùng màu ở hai theme; ba phần tử còn lại đổi màu.
+      for (const name of ['button', 'chip', 'tab']) {
+        expect(result.before.colors[name], `${name}: màu đổi theo theme`).not.toBe(result.settled.colors[name]);
+      }
+      // `<style>` tạm của `lib/theme.ts` đã gỡ.
+      expect(
+        await page
+          .locator('head style')
+          .evaluateAll(
+            (styles, css) => styles.filter((s) => s.textContent === css).length,
+            '*,*::before,*::after{transition:none!important}',
+          ),
+      ).toBe(0);
+
+      await expectHoverTransition(page);
+    });
+
+    test('chưa chọn, hệ thống đổi theme: ngay khi sự kiện change tới, nút, chip, tab đã mang màu theme mới, không transition nào chạy (cả sau hai khung); sau đó hover chip vẫn chuyển màu 150ms ease-out', async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await openOrdersTab1214c(page);
+      await expectTheme(page, scheme);
+      expect(await stored(page)).toBeNull();
+      await installReader(page);
+
+      // Listener này đăng ký sau listener của app (lúc hydrate), nên chạy ngay sau nó, trong cùng task.
+      await page.evaluate(() => {
+        const kit = (window as unknown as { __1214c: Kit }).__1214c;
+        const before = kit.read();
+        const done = new Promise((resolve) => {
+          matchMedia('(prefers-color-scheme: dark)').addEventListener(
+            'change',
+            async () => {
+              const now = kit.read();
+              await kit.frame();
+              await kit.frame();
+              const later = kit.read();
+              resolve({ before, now, later, settled: await kit.settled() });
+            },
+            { once: true },
+          );
+        });
+        Object.assign(window, { __1214cDone: done });
+      });
+      await page.emulateMedia({ colorScheme: other });
+      type Done = { before: Reading; now: Reading; later: Reading; settled: Reading };
+      const result = await page.evaluate(() => (window as unknown as { __1214cDone: Promise<Done> }).__1214cDone);
+      await expectTheme(page, other);
+      expect(result.now).toEqual({ colors: result.settled.colors, transitions: [] });
+      expect(result.later).toEqual({ colors: result.settled.colors, transitions: [] });
+      // Nút đổi giao diện nằm trên thanh mực, cùng màu ở hai theme; ba phần tử còn lại đổi màu.
+      for (const name of ['button', 'chip', 'tab']) {
+        expect(result.before.colors[name], `${name}: màu đổi theo theme`).not.toBe(result.settled.colors[name]);
+      }
+
+      await expectHoverTransition(page);
+    });
+
+    // Hai test trên đọc style ngay sau lần đổi, nên chính phép đọc đó buộc trình duyệt tính style lúc transition còn tắt.
+    // Ở đây không đọc style nào: chỉ nghe `transitionrun` trên nút, chip, tab, đổi theme, chờ 3 khung, rồi xem
+    // `CSSTransition` của cả trang. Sonner (`Toaster` render lại theo theme) tự đọc `getComputedStyle(<html>).direction`
+    // khi `<html>` không có thuộc tính `dir`, tức là cũng ép tính style; test đặt `dir="ltr"` (như mặc định) để bỏ phép
+    // đọc tình cờ đó, chỉ còn phép đọc ép trong `sync()` (`lib/theme.ts`). Đối chứng bỏ phép đọc đó: đổi bằng hệ thống
+    // đỏ ở cả hai trình duyệt, đổi bằng nút đỏ ở Chromium.
+    for (const via of ['nút đổi giao diện', 'hệ thống'] as const) {
+      test(`đổi theme bằng ${via}, không đọc style nào: không transitionrun ở nút, chip, tab, không CSSTransition sau 3 khung`, async ({
+        page,
+      }) => {
+        await page.emulateMedia({ colorScheme: scheme });
+        await openOrdersTab1214c(page);
+        await expectTheme(page, scheme);
+        if (via === 'hệ thống') expect(await stored(page)).toBeNull();
+        await installReader(page);
+        await page.evaluate(() => {
+          document.documentElement.setAttribute('dir', 'ltr');
+          const kit = (window as unknown as { __1214c: Kit }).__1214c;
+          const runs: string[] = [];
+          for (const [name, el] of Object.entries(kit.targets)) {
+            el.addEventListener('transitionrun', (event) => runs.push(`${name}: ${(event as TransitionEvent).propertyName}`));
+          }
+          Object.assign(window, { __1214cRunsAll: runs });
+        });
+
+        if (via === 'nút đổi giao diện') {
+          await page.evaluate(() => (window as unknown as { __1214c: Kit }).__1214c.targets.toggle!.click());
+        } else {
+          await page.emulateMedia({ colorScheme: other });
+        }
+        const result = await page.evaluate(async (theme) => {
+          const kit = (window as unknown as { __1214c: Kit }).__1214c;
+          // `data-theme` là thuộc tính DOM, đọc không tính style.
+          while (document.documentElement.dataset.theme !== theme) await kit.frame();
+          for (let i = 0; i < 3; i += 1) await kit.frame();
+          return {
+            runs: (window as unknown as { __1214cRunsAll: string[] }).__1214cRunsAll,
+            transitions: document
+              .getAnimations()
+              .filter((a) => a instanceof CSSTransition)
+              .map((a) => (a as CSSTransition).transitionProperty),
+          };
+        }, other);
+        expect(result).toEqual({ runs: [], transitions: [] });
+        await expectTheme(page, other);
+      });
+    }
+  });
+}
+
+/** Hover chip tắt: một `transition` nền bắt đầu (sự kiện `transitionrun`), 150ms `ease-out`. */
+async function expectHoverTransition(page: Page): Promise<void> {
+  const chip = page.locator('[data-slot="order-filter-chip"][aria-pressed="false"]').first();
+  await expect(chip).toHaveCSS('transition-duration', '0.15s');
+  await expect(chip).toHaveCSS('transition-timing-function', 'cubic-bezier(0, 0, 0.2, 1)');
+  await chip.evaluate((el) => {
+    const runs: string[] = [];
+    el.addEventListener('transitionrun', (event) => runs.push((event as TransitionEvent).propertyName));
+    Object.assign(window, { __1214cRuns: runs });
+  });
+  await chip.hover();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __1214cRuns: string[] }).__1214cRuns))
+    .toContain('background-color');
 }

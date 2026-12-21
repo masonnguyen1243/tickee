@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
 import { apiError, me, mockIdentityApi, type Call, type Handler, type Reply } from './identity-mock';
@@ -626,3 +626,177 @@ test('Sự kiện đã hủy và bị khóa: giữ câu chỉ đọc của Sự 
   await expectReadOnly(page);
   await expect(page.getByText(EVENT_LOCKED_REASON)).toHaveCount(0);
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Story 12.11: bước "Hạng vé" của wizard và tab "Hạng vé" (bề mặt dùng chung) theo "Mực & Chanh" (DESIGN.md › Wizard
+// tạo, thiết lập Sự kiện, Nút, thang `rounded`). Giá trị đọc từ trình duyệt, đối chiếu frontmatter `colors` của DESIGN.md.
+// ---------------------------------------------------------------------------------------------------------------
+
+const TIER_LOOK = {
+  light: {
+    surface: 'rgb(255, 255, 255)',
+    sunken: 'rgb(234, 234, 226)',
+    text: 'rgb(17, 18, 9)',
+    muted: 'rgb(92, 94, 82)',
+    border: 'rgb(220, 221, 210)',
+    brand: 'rgb(198, 241, 53)',
+    onBrand: 'rgb(17, 18, 9)',
+  },
+  dark: {
+    surface: 'rgb(21, 23, 15)',
+    sunken: 'rgb(7, 8, 5)',
+    text: 'rgb(243, 245, 234)',
+    muted: 'rgb(166, 170, 151)',
+    border: 'rgb(43, 46, 34)',
+    brand: 'rgb(210, 255, 63)',
+    onBrand: 'rgb(17, 18, 9)',
+  },
+} as const;
+type TierLook = (typeof TIER_LOOK)[keyof typeof TIER_LOOK];
+
+const tierPill = (locator: Locator) =>
+  locator.evaluate((el) => parseFloat(getComputedStyle(el).borderTopLeftRadius) >= el.getBoundingClientRect().height / 2);
+const tierHairline = (color: string) => new RegExp(`${color.replace(/[()]/g, '\\$&')} 0px 0px 0px 1px`);
+const tierNumeric = (locator: Locator) => locator.evaluate((el) => getComputedStyle(el).fontVariantNumeric);
+const tierCard = (page: Page) => page.locator('[data-slot="ticket-types-editor"] > section').first();
+
+/** Thẻ: nền `surface`, bo 24, hairline `border`, đệm 20; tiêu đề `title` 18/24 700. */
+async function expectTierCard(card: Locator, title: string, look: TierLook) {
+  await expect(card).toHaveCSS('background-color', look.surface);
+  await expect(card).toHaveCSS('border-top-left-radius', '24px');
+  await expect(card).toHaveCSS('box-shadow', tierHairline(look.border));
+  await expect(card).toHaveCSS('padding-top', '20px');
+  await expect(card).toHaveCSS('padding-left', '20px');
+  const heading = card.getByRole('heading', { name: title, exact: true });
+  await expect(heading).toHaveCSS('font-size', '18px');
+  await expect(heading).toHaveCSS('line-height', '24px');
+  await expect(heading).toHaveCSS('font-weight', '700');
+}
+
+/** Chữ phụ `body-sm` 14/22 400 màu `muted`. */
+async function expectTierHint(text: Locator, look: TierLook) {
+  await expect(text).toHaveCSS('font-size', '14px');
+  await expect(text).toHaveCSS('line-height', '22px');
+  await expect(text).toHaveCSS('font-weight', '400');
+  await expect(text).toHaveCSS('color', look.muted);
+}
+
+/** `button-secondary` sm: nền `surface`, viền 1px `border`, cao 40, `button-sm` 14px, pill. */
+async function expectSecondarySm(button: Locator, look: TierLook) {
+  await expect(button).toHaveCSS('background-color', look.surface);
+  await expect(button).toHaveCSS('border-top-width', '1px');
+  await expect(button).toHaveCSS('border-top-color', look.border);
+  await expect(button).toHaveCSS('color', look.text);
+  await expect(button).toHaveCSS('font-size', '14px');
+  await expect(button).toHaveCSS('height', '40px');
+  expect(await tierPill(button)).toBe(true);
+}
+
+/**
+ * `button-primary`: chanh, chữ mực, pill. Cao đọc từ `height` tính toán, không từ hộp vẽ: hộp của nút trong `Dialog` đang
+ * chạy hiệu ứng mở (thu phóng) nhỏ hơn cỡ thật.
+ */
+async function expectPrimary(button: Locator, look: TierLook, height: number) {
+  await expect(button).toHaveCSS('background-color', look.brand);
+  await expect(button).toHaveCSS('color', look.onBrand);
+  await expect(button).toHaveCSS('height', `${height}px`);
+  expect(await tierPill(button)).toBe(true);
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  const look = TIER_LOOK[scheme];
+
+  test.describe(`Story 12.11 (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    test('bước "Hạng vé" (1280): thẻ Hạng vé và giới hạn nền surface bo 24 hairline đệm 20, tiêu đề title; hàng: tên body 600, "giá · số suất" body tabular, "Bán … đến …" body-sm muted tabular; Hạng vé chưa tới giờ bán không có badge "Chưa mở bán"; "Sửa", "Xóa" button-secondary sm; "Thêm Hạng vé" button-primary sm; hộp "Thêm"/"Lưu" button-primary', async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await openApi(page, [
+        ticketType(0),
+        ticketType(1, {
+          name: 'Đơn nữ',
+          price: 250_000,
+          capacity: 1_200,
+          saleStartsAt: '2099-11-01T08:00:00+07:00',
+          saleEndsAt: '2099-11-15T22:00:00+07:00',
+        }),
+      ]);
+      await page.goto(`${base}/thiet-lap?buoc=2`);
+      await expect(rows(page)).toHaveCount(2);
+
+      await expectTierCard(tierCard(page), 'Hạng vé', look);
+      await expectTierCard(limitSection(page), 'Giới hạn Vé/Đơn', look);
+      await expectTierHint(limitSection(page).getByText('Từ 1 đến 50 Vé, mặc định 10.'), look);
+
+      const later = rows(page).nth(1);
+      const name = later.getByText('Đơn nữ', { exact: true });
+      await expect(name).toHaveCSS('font-size', '16px');
+      await expect(name).toHaveCSS('line-height', '26px');
+      await expect(name).toHaveCSS('font-weight', '600');
+      await expect(name).toHaveCSS('color', look.text);
+      const priceLine = later.locator('[data-slot="ticket-type-price"]').locator('..');
+      await expect(priceLine).toHaveText('250.000đ · 1.200 suất');
+      await expect(priceLine).toHaveCSS('font-size', '16px');
+      await expect(priceLine).toHaveCSS('font-weight', '400');
+      expect(await tierNumeric(priceLine)).toContain('tabular-nums');
+      const saleWindow = later.getByText(/^Bán từ /);
+      await expect(saleWindow).toHaveText('Bán từ Chủ nhật, 01/11/2099 · 08:00 đến Chủ nhật, 15/11/2099 · 22:00');
+      await expectTierHint(saleWindow, look);
+      expect(await tierNumeric(saleWindow)).toContain('tabular-nums');
+      // Chưa tới giờ mở bán: chỉ dòng giờ bán nói điều đó, không badge.
+      await expect(later).not.toContainText('Chưa mở bán');
+      await expect(tierCard(page).locator('[data-slot="status-badge"]')).toHaveCount(0);
+
+      for (const label of ['Sửa Đơn nam', 'Xóa Đơn nam', 'Sửa Đơn nữ', 'Xóa Đơn nữ']) {
+        await expectSecondarySm(page.getByRole('button', { name: label }), look);
+      }
+      const add = page.getByRole('button', { name: 'Thêm Hạng vé' });
+      await expectPrimary(add, look, 40);
+      await expect(add).toHaveCSS('font-size', '14px');
+
+      await add.click();
+      await expectPrimary(dialog(page).getByRole('button', { name: 'Thêm', exact: true }), look, 48);
+      await expectTierHint(dialog(page).getByText(/^0 nếu miễn phí/), look);
+      await expectTierHint(dialog(page).getByText(/^Để trống giờ mở/), look);
+      await page.keyboard.press('Escape');
+      await expect(dialog(page)).toHaveCount(0);
+
+      await page.getByRole('button', { name: 'Sửa Đơn nam' }).click();
+      await expectPrimary(dialog(page).getByRole('button', { name: 'Lưu', exact: true }), look, 48);
+    });
+
+    test('tab "Hạng vé" (bề mặt dùng chung; 390, 1280): đang tải thì khối tải bo 24 nền sunken; thẻ Hạng vé và giới hạn bo 24, đệm 20; không cuộn ngang', async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      await openApi(page, [], {
+        [`GET ${ticketTypesPath}`]: async () => {
+          await held;
+          return { status: 200, body: [ticketType(0)] };
+        },
+      });
+      await page.goto(`${base}?tab=hang-ve`);
+      const skeleton = tierCard(page).locator('[role="status"][aria-busy="true"] > div[aria-hidden="true"]');
+      await expect(skeleton).toBeVisible();
+      await expect(skeleton).toHaveCSS('border-top-left-radius', '24px');
+      await expect(skeleton).toHaveCSS('background-color', look.sunken);
+      release();
+      await expect(rows(page)).toHaveCount(1);
+
+      await expectTierCard(tierCard(page), 'Hạng vé', look);
+      await expectTierCard(limitSection(page), 'Giới hạn Vé/Đơn', look);
+      await expectSecondarySm(page.getByRole('button', { name: 'Sửa Đơn nam' }), look);
+      expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await expectTierCard(tierCard(page), 'Hạng vé', look);
+      await expectTierCard(limitSection(page), 'Giới hạn Vé/Đơn', look);
+    });
+  });
+}

@@ -43,6 +43,8 @@ test('hai bước: email → xác nhận chung → mã + mật khẩu mới → 
 
   await expect(codeField(page)).toHaveAttribute('autocomplete', 'one-time-code');
   await expect(codeField(page)).toHaveAttribute('inputmode', 'numeric');
+  // Story 12.3 (`otp-input`): một ô, số `h3` 20px.
+  await expect(codeField(page)).toHaveCSS('font-size', '20px');
   await expect(newPassword(page)).toHaveAttribute('autocomplete', 'new-password');
   await expect(repeat(page)).toHaveAttribute('autocomplete', 'new-password');
   await expect(page.getByText('Từ 8 đến 128 ký tự')).toBeVisible();

@@ -47,7 +47,7 @@ import { MemberPermissionsField } from './member-permissions-field';
  * được gán với tập khác ở nơi khác): tải lại rồi mở "Sửa quyền" của dòng đó.
  */
 
-const cardClass = 'flex min-w-0 flex-col gap-stack rounded-lg bg-card p-card-padding shadow-card';
+const cardClass = 'flex min-w-0 flex-col gap-stack rounded-xl bg-card p-card-padding shadow-card';
 
 type Request = { username: string; displayName: string; state: AssignState; permissions: EventPermission[] };
 
@@ -187,7 +187,7 @@ export function MemberAssignForm({
             aria-invalid={accountError ? true : undefined}
           />
           {selected?.locked ? (
-            <p id={lockedNoteId} data-slot="event-member-assign-locked" className="text-meta text-muted-foreground">
+            <p id={lockedNoteId} data-slot="event-member-assign-locked" className="text-body-sm text-muted-foreground">
               {ACCOUNT_LOCKED_NOTE}
             </p>
           ) : null}
@@ -217,7 +217,7 @@ export function MemberAssignForm({
             }
           />
         ) : null}
-        <Button type="submit" className="self-start" loading={assign.isPending}>
+        <Button type="submit" variant="primary" className="self-start" loading={assign.isPending}>
           {state?.kind === 'revoked' ? RESTORE_WITH_PERMISSIONS_LABEL : ASSIGN_LABEL}
         </Button>
       </form>

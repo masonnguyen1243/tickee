@@ -13,13 +13,23 @@ type EmptyStateProps = {
   className?: string;
 };
 
-/** Icon line 40px màu muted, một câu tiêu đề, tối đa một câu mô tả, tối đa một nút. */
+/**
+ * `empty-state` (DESIGN.md › Components › Dùng chung): ô minh họa 84px nền `sunken` bo `rounded.2xl` chứa icon lucide
+ * 40px muted nét 1.5, một câu tiêu đề `title`, tối đa một câu mô tả `body-sm` muted (rộng tối đa 340px), tối đa một nút.
+ * Biến thể nút theo nơi gọi: nút phụ `secondary`, nút chính `primary` cỡ `sm`.
+ */
 export function EmptyState({ icon: Icon, title, description, action, className }: EmptyStateProps) {
   return (
     <div data-slot="empty-state" className={cn('flex flex-col items-center gap-2 py-section text-center', className)}>
-      <Icon aria-hidden="true" strokeWidth={1.5} className="size-icon-button text-muted-foreground" />
+      <div
+        aria-hidden="true"
+        data-slot="empty-state-tile"
+        className="flex size-21 items-center justify-center rounded-2xl bg-muted"
+      >
+        <Icon aria-hidden="true" strokeWidth={1.5} className="size-10 text-muted-foreground" />
+      </div>
       <p className="text-title">{title}</p>
-      {description ? <p className="text-body text-muted-foreground">{description}</p> : null}
+      {description ? <p className="max-w-[340px] text-body-sm text-muted-foreground">{description}</p> : null}
       {action ? <div className="mt-2">{action}</div> : null}
     </div>
   );

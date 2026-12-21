@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 import {
   eventCancelKey,
@@ -411,5 +411,162 @@ for (const code of ['EVENT_NOT_LOCKED', 'EVENT_STATUS_CONFLICT'] as const) {
     expect(postsTo(calls, eventReportKey(EVENT_LOCKED)).length).toBeGreaterThan(before);
     // Tải lại không gọi lại xem trước.
     expect(postsTo(calls, eventCancelPreviewKey(EVENT_LOCKED))).toHaveLength(1);
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Story 12.13: hộp "Hủy Sự kiện?" và bảng Sự kiện của BTC bị khóa theo "Mực & Chanh". Hộp: focus đầu ở ô "Lý do";
+// Textarea 11×14 và dòng gợi ý `caption` muted như hộp Khóa; "Hủy Sự kiện" `button-destructive` mờ .4 tới khi lý do hợp
+// lệ và số liệu xem trước đã tải. Bảng: `data-table`, tên Sự kiện `text-link`, "Bị khóa" danger; "Khóa lúc …" `body-sm`
+// tabular. Đo ở sáng và tối.
+// ---------------------------------------------------------------------------------------------------------------
+
+const LOOK_1213 = {
+  light: {
+    surface: 'rgb(255, 255, 255)',
+    muted: 'rgb(92, 94, 82)',
+    border: 'rgb(220, 221, 210)',
+    brandText: 'rgb(74, 102, 0)',
+    danger: { fg: 'rgb(194, 31, 58)', bg: 'rgb(246, 224, 227)' },
+    destructive: { bg: 'rgb(194, 31, 58)', fg: 'rgb(255, 255, 255)' },
+  },
+  dark: {
+    surface: 'rgb(21, 23, 15)',
+    muted: 'rgb(166, 170, 151)',
+    border: 'rgb(43, 46, 34)',
+    brandText: 'rgb(210, 255, 63)',
+    danger: { fg: 'rgb(255, 107, 129)', bg: 'rgb(72, 41, 40)' },
+    destructive: { bg: 'rgb(255, 107, 129)', fg: 'rgb(17, 18, 9)' },
+  },
+} as const;
+const SCRIM_1213 = 'rgba(11, 12, 8, 0.6)';
+/** Hộp của phần tử, làm tròn tới px (WebKit trả lệch dưới pixel, vd. 33.99994). */
+const box1213 = async (locator: Locator) => {
+  const { x, y, width, height } = (await locator.boundingBox())!;
+  return { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) };
+};
+const tabular1213 = (locator: Locator) => locator.evaluate((el) => getComputedStyle(el).fontVariantNumeric);
+
+for (const scheme of ['light', 'dark'] as const) {
+  const look = LOOK_1213[scheme];
+
+  test.describe(`Story 12.13 (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      // Giảm chuyển động: hộp thoại mở không hiệu ứng thu phóng, nút đổi độ mờ không chuyển dần.
+      await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+      await page.setViewportSize(DESKTOP);
+    });
+
+    test('hộp "Hủy Sự kiện?": focus đầu ở ô "Lý do"; Textarea 11×14, gợi ý caption muted tabular như hộp Khóa; "Hủy Sự kiện" destructive mờ .4 tới khi lý do hợp lệ và số liệu xem trước đã tải; "Quay lại" button-secondary', async ({
+      page,
+    }) => {
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      await openDetail(page, EVENT_LOCKED, {
+        handlers: {
+          [eventCancelPreviewKey(EVENT_LOCKED)]: async () => {
+            await held;
+            return { status: 200, body: { validTickets: 1234, emailBuyers: 56 } };
+          },
+        },
+      });
+      await expect(cancelButton(page)).toHaveCSS('background-color', look.destructive.bg);
+      await expect(cancelButton(page)).toHaveCSS('color', look.destructive.fg);
+      await cancelButton(page).click();
+      const dialog = cancelDialog(page);
+      await expect(dialog).toBeVisible();
+      await expect(page.locator('[data-slot="dialog-overlay"]')).toHaveCSS('background-color', SCRIM_1213);
+      await expect(dialog).toHaveCSS('background-color', look.surface);
+      await expect(dialog).toHaveCSS('border-top-left-radius', '28px');
+      await expect(reasonInput(page)).toBeFocused();
+
+      // Ô "Lý do" và dòng gợi ý như hộp Khóa (`expectReasonField1213` của admin-moderation.spec.ts).
+      const textarea = dialog.locator('[data-slot="moderation-reason"]');
+      await expect(textarea).toHaveCSS('padding-top', '11px');
+      await expect(textarea).toHaveCSS('padding-bottom', '11px');
+      await expect(textarea).toHaveCSS('padding-left', '14px');
+      await expect(textarea).toHaveCSS('padding-right', '14px');
+      await expect(textarea).toHaveCSS('font-size', '16px');
+      await expect(textarea).toHaveCSS('border-top-left-radius', '12px');
+      expect((await box1213(textarea)).height).toBeGreaterThanOrEqual(112);
+      const hint = dialog.locator('[data-slot="moderation-reason-hint"]');
+      await expect(hint).toHaveCSS('font-size', '12px');
+      await expect(hint).toHaveCSS('line-height', '18px');
+      await expect(hint).toHaveCSS('font-weight', '500');
+      await expect(hint).toHaveCSS('color', look.muted);
+      expect(await tabular1213(hint)).toContain('tabular-nums');
+
+      const confirm = confirmCancel(page);
+      await expect(confirm).toHaveCSS('background-color', look.destructive.bg);
+      await expect(confirm).toHaveCSS('color', look.destructive.fg);
+      await expect(confirm).toHaveCSS('opacity', '0.4');
+      // Lý do hợp lệ nhưng số liệu xem trước chưa về: vẫn mờ.
+      await reasonInput(page).fill('Lừa đảo đã xác minh');
+      await expect(dialog.locator('[data-slot="cancel-locked-event-preview"]')).toContainText('Đang tải');
+      await expect(confirm).toHaveCSS('opacity', '0.4');
+      release();
+      await expect(consequences(page)).toHaveCount(3);
+      await expect(confirm).toHaveCSS('opacity', '1');
+      // Số liệu đã về, lý do trống: nút mờ, nối dòng gợi ý bằng `aria-describedby` như code.
+      await reasonInput(page).fill('');
+      await expect(confirm).toHaveCSS('opacity', '0.4');
+      await expect(confirm).toHaveAttribute('aria-describedby', (await hint.getAttribute('id'))!);
+      // Lý do thiếu: mờ lại; gợi ý không đổi màu.
+      await reasonInput(page).fill('abc');
+      await expect(confirm).toHaveCSS('opacity', '0.4');
+      await expect(hint).toHaveCSS('color', look.muted);
+
+      const footer = dialog.locator('[data-slot="dialog-footer"]');
+      await expect(footer).toHaveCSS('flex-direction', 'column');
+      const back = dialog.getByRole('button', { name: 'Quay lại' });
+      await expect(back).toHaveCSS('background-color', look.surface);
+      await expect(back).toHaveCSS('border-top-width', '1px');
+      await expect(back).toHaveCSS('border-top-color', look.border);
+      const f = await box1213(footer);
+      const c = await box1213(confirm);
+      const b = await box1213(back);
+      expect([c.width, b.width]).toEqual([f.width, f.width]);
+      expect(c.y + c.height).toBeLessThanOrEqual(b.y);
+    });
+
+    test('BTC bị khóa: "Bị khóa" danger, "Khóa lúc …" body-sm tabular; bảng "Sự kiện của BTC" theo data-table, tên Sự kiện text-link, "Bị khóa" danger', async ({
+      page,
+    }) => {
+      await openDetail(page, EVENT_ORG_LOCKED);
+      await expect(organizationEventRows(page)).toHaveCount(2);
+      const lockState = organizationCard(page).locator('[data-slot="lock-state"]');
+      const lockBadge = lockState.locator('[data-slot="status-badge"][data-tone="danger"]');
+      await expect(lockBadge).toHaveCSS('color', look.danger.fg);
+      await expect(lockBadge).toHaveCSS('background-color', look.danger.bg);
+      const lockedAt = lockState.getByText(/^Khóa lúc /);
+      await expect(lockedAt).toHaveCSS('font-size', '14px');
+      await expect(lockedAt).toHaveCSS('line-height', '22px');
+      expect(await tabular1213(lockedAt)).toContain('tabular-nums');
+
+      const block = organizationCard(page).locator('[data-slot="organization-events"]');
+      const title = block.getByRole('heading', { name: 'Sự kiện của BTC' });
+      await expect(title).toHaveCSS('font-size', '14px');
+      await expect(title).toHaveCSS('font-weight', '600');
+      for (const head of await block.getByRole('columnheader').all()) {
+        await expect(head).toHaveCSS('font-size', '12px');
+        await expect(head).toHaveCSS('font-weight', '600');
+        await expect(head).toHaveCSS('color', look.muted);
+      }
+      const first = organizationEventRows(page).nth(0);
+      await expect(first).toHaveCSS('border-bottom-width', '1px');
+      await expect(first).toHaveCSS('border-bottom-color', look.border);
+      await expect(first.getByRole('cell').nth(1)).toHaveCSS('font-size', '14px');
+      const link = first.getByRole('link', { name: EVENT_ORG_LOCKED_NAME });
+      await expect(link).toHaveCSS('color', look.brandText);
+      await expect(link).toHaveCSS('font-size', '14px');
+      await expect(link).toHaveCSS('line-height', '20px');
+      await expect(link).toHaveCSS('font-weight', '600');
+      await expect(link).toHaveCSS('text-decoration-line', 'underline');
+      await expect(link).toHaveCSS('text-underline-offset', '3px');
+      const rowBadge = organizationEventRows(page).nth(1).locator('[data-slot="status-badge"]');
+      await expect(rowBadge).toHaveAttribute('data-tone', 'danger');
+      await expect(rowBadge).toHaveCSS('color', look.danger.fg);
+      await expect(rowBadge).toHaveCSS('background-color', look.danger.bg);
+    });
   });
 }

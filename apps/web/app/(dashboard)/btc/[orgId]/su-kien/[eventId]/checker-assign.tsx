@@ -182,7 +182,7 @@ export function CheckerAssign({ orgId, eventId, owner }: { orgId: string; eventI
       {failure ? (
         <StatusBanner tone="danger" title={ASSIGN_CHECKER_FAILED_TITLE} description={messageOf(failure)} role="alert" />
       ) : null}
-      <Button type="submit" className="self-start" loading={assign.isPending}>
+      <Button type="submit" variant="primary" className="self-start" loading={assign.isPending}>
         {ASSIGN_CHECKER_LABEL}
       </Button>
     </form>

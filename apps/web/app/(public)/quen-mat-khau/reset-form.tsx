@@ -49,7 +49,7 @@ function useSecondsUntil(deadline: number | null): number {
 /** Dòng cho người đăng ký không có email: không tự đặt lại được. */
 function NoEmailHelp() {
   return (
-    <p className="text-meta text-muted-foreground">
+    <p className="text-body-sm text-muted-foreground">
       Đăng ký bằng số điện thoại mà không có email? Liên hệ bộ phận hỗ trợ của Tickee để được đặt lại mật khẩu.
     </p>
   );
@@ -177,7 +177,7 @@ export function ResetForm({ returnTo }: ResetFormProps) {
             aria-describedby={`${emailId}-error`}
           />
           <FieldError id={`${emailId}-error`} message={emailError} />
-          <Button type="submit" className="mt-2 w-full" loading={send.isPending}>
+          <Button type="submit" variant="primary" className="mt-2 w-full" loading={send.isPending}>
             Gửi mã
           </Button>
         </form>
@@ -221,7 +221,8 @@ export function ResetForm({ returnTo }: ResetFormProps) {
             aria-required="true"
             aria-invalid={codeError ? true : undefined}
             aria-describedby={`${codeId}-error`}
-            className="tabular-nums tracking-widest"
+            // `otp-input`: một ô kiểu `input`, số `h3` tabular (không tách 6 ô: EXPERIENCE › Open items).
+            className="text-h3 tabular-nums tracking-widest"
           />
           <FieldError id={`${codeId}-error`} message={codeError} />
         </div>
@@ -264,14 +265,14 @@ export function ResetForm({ returnTo }: ResetFormProps) {
             Gửi mã mới
           </Button>
         ) : null}
-        <Button type="submit" className="w-full" loading={pending}>
+        <Button type="submit" variant="primary" className="w-full" loading={pending}>
           Đặt lại mật khẩu
         </Button>
       </form>
 
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         {secondsLeft > 0 ? (
-          <p className="text-meta text-muted-foreground tabular-nums" aria-live="off">
+          <p className="text-body-sm text-muted-foreground tabular-nums" aria-live="off">
             Gửi lại mã sau {secondsLeft} giây
           </p>
         ) : (

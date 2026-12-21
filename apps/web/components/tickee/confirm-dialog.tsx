@@ -24,7 +24,7 @@ type ConfirmDialogProps = {
   confirmLabel: string;
   /**
    * Kiểu nút xác nhận: mặc định `destructive` (thao tác không hoàn tác được); `primary-on-light` cho xác nhận thường
-   * (vd. "Lưu và gửi email").
+   * (vd. "Lưu và gửi email"), hiển thị `button-primary` chanh (ánh xạ ở nút bên dưới).
    */
   confirmVariant?: 'destructive' | 'primary-on-light';
   /** Nhãn nút hủy, mặc định "Hủy". */
@@ -102,7 +102,9 @@ export function ConfirmDialog({
     <DialogFooter>
       <Button
         type={asForm ? 'submit' : 'button'}
-        variant={confirmVariant}
+        // Hộp chỉ mở trong Dashboard BTC và Quản trị Tingee: xác nhận thường là `button-primary` chanh, không phải
+        // `button-ink` (AC Story 12.2, DESIGN.md › Components › Nút). Kiểu prop và giá trị nơi gọi truyền giữ nguyên.
+        variant={confirmVariant === 'primary-on-light' ? 'primary' : confirmVariant}
         className="w-full"
         loading={pending}
         disabled={confirmDisabled}

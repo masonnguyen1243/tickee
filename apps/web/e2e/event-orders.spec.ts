@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises';
 
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
+import { computed, PAINT_PROPS, systemColor } from './contrast';
 import { expect, test } from './fixtures';
 import { apiError, corsHeaders, me, mockIdentityApi, unauthenticated, WEB_ORIGIN, type Call, type Reply } from './identity-mock';
 import { fakeEventSource } from './live-mock';
@@ -568,6 +569,9 @@ test.describe('tab Đơn: Sheet chi tiết', () => {
     const dialog = page.getByRole('dialog', { name: 'Đơn TK7M2P9XAB' });
     await expect(dialog).toBeVisible();
     await expect(sheet(page)).toHaveAttribute('data-side', 'right');
+    // Story 12.3: tay nắm chỉ ở Sheet đáy; Sheet phải giữ góc vuông.
+    await expect(sheet(page).locator('[data-slot="sheet-handle"]')).toHaveCount(0);
+    await expect(sheet(page)).toHaveCSS('border-top-left-radius', '0px');
     const buyer = dialog.locator('[data-slot="order-buyer"]');
     await expect(buyer).toContainText('TênĐỗ Thị Lan');
     await expect(buyer).toContainText('Emaillan.do@vidu.vn');
@@ -893,3 +897,855 @@ test.describe('tab Đơn: xuất CSV', () => {
     expect((await download).suggestedFilename()).toBe(CSV_FILENAME);
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Story 12.10: tab Đơn theo "Mực & Chanh" (DESIGN.md › data-table, filter-chip, pagination, page-size-select,
+// button-secondary, button-ghost, input). Giá trị đọc từ trình duyệt, đối chiếu frontmatter `colors` của DESIGN.md.
+// Preset iPhone SE, Pixel 5 là máy cảm ứng: `(hover: hover)` không khớp nên biến thể `hover:` của Tailwind không áp; đo
+// hover trong ngữ cảnh có chuột.
+// ---------------------------------------------------------------------------------------------------------------
+
+const LOOK = {
+  light: {
+    surface: 'rgb(255, 255, 255)',
+    sunken: 'rgb(234, 234, 226)',
+    text: 'rgb(17, 18, 9)',
+    muted: 'rgb(92, 94, 82)',
+    border: 'rgb(220, 221, 210)',
+    hover: 'rgb(234, 234, 226)',
+    inputBorder: 'rgb(137, 140, 125)',
+    warning: 'rgb(145, 90, 0)',
+    ring: 'rgb(74, 102, 0)',
+    /** Chip bật, nút trang đang xem: sáng `ink` chữ `ink-foreground`; tối `brand-dark` chữ `on-brand`. */
+    selected: 'rgb(17, 18, 9)',
+    selectedText: 'rgb(243, 245, 234)',
+    /** Pill số trên chip bật: sáng `ink-border` chữ `ink-foreground`; tối `on-brand` chữ `brand-dark`. */
+    countSelected: 'rgb(43, 46, 34)',
+    countSelectedText: 'rgb(243, 245, 234)',
+    /** Hover chip tắt: `border` (tối `hover-dark`). */
+    chipHover: 'rgb(220, 221, 210)',
+  },
+  dark: {
+    surface: 'rgb(21, 23, 15)',
+    sunken: 'rgb(7, 8, 5)',
+    text: 'rgb(243, 245, 234)',
+    muted: 'rgb(166, 170, 151)',
+    border: 'rgb(43, 46, 34)',
+    hover: 'rgb(43, 46, 34)',
+    inputBorder: 'rgb(106, 110, 96)',
+    warning: 'rgb(245, 196, 81)',
+    ring: 'rgb(210, 255, 63)',
+    selected: 'rgb(210, 255, 63)',
+    selectedText: 'rgb(17, 18, 9)',
+    countSelected: 'rgb(17, 18, 9)',
+    countSelectedText: 'rgb(210, 255, 63)',
+    chipHover: 'rgb(43, 46, 34)',
+  },
+} as const;
+type Look = (typeof LOOK)[keyof typeof LOOK];
+const TRANSPARENT = 'rgba(0, 0, 0, 0)';
+const WIDE = { width: 1280, height: 900 };
+const PHONE = { width: 390, height: 844 };
+const NARROW = { width: 320, height: 640 };
+/** 95 Đơn: 10 Đơn mỗi trang → 10 trang, dãy nút có "…". */
+const NINETY_FIVE: Row[] = Array.from({ length: 95 }, (_, i) => ({
+  ...MANY[i % MANY.length]!,
+  code: `TK${String(i + 1).padStart(8, '0')}`,
+}));
+
+const box = async (locator: Locator) => (await locator.boundingBox())!;
+/** Bo góc đủ làm pill: bán kính ≥ nửa chiều cao. */
+const isPill = (locator: Locator) =>
+  locator.evaluate(
+    (el) => parseFloat(getComputedStyle(el).borderTopLeftRadius) >= el.getBoundingClientRect().height / 2,
+  );
+/** Hairline `shadow-card` (`0 0 0 1px var(--border)`). */
+const hairline = (color: string) => new RegExp(`${color.replace(/[()]/g, '\\$&')} 0px 0px 0px 1px`);
+const numeric = (locator: Locator) => locator.evaluate((el) => getComputedStyle(el).fontVariantNumeric);
+const allChips = (page: Page) => page.locator('[data-slot="order-filter-chip"]');
+const chipRow = (page: Page) => page.locator('[data-slot="order-filter-chips"]');
+
+/** Vòng focus chung: 3px, cách 3px, màu `ring` của nền. */
+async function expectRing(target: Locator, ring: string) {
+  await expect(target).toHaveCSS('outline-style', 'solid');
+  await expect(target).toHaveCSS('outline-width', '3px');
+  await expect(target).toHaveCSS('outline-offset', '3px');
+  await expect(target).toHaveCSS('outline-color', ring);
+}
+
+/**
+ * Tab qua mọi chip từ chip đầu tới chip cuối, rồi Shift+Tab ngược về chip đầu (WebKit chỉ Tab qua nút khi giữ Option):
+ * chip đang focus mang vòng chung; hộp vòng (chip nới 6px mỗi phía) nằm trọn trong khung cuộn của hàng chip (không bị cắt
+ * trên, dưới, trái, phải) và không chạm chip bên cạnh. Trả `scrollLeft` của hàng sau lượt xuôi (> 0: có chip phải cuộn mới
+ * thấy) và sau lượt ngược (nhỏ hơn: hàng đã cuộn ngược, mép trái được thử).
+ */
+async function tabThroughChips(
+  page: Page,
+  browserName: string,
+  ring: string,
+): Promise<{ forward: number; backward: number }> {
+  const alt = browserName === 'webkit' ? 'Alt+' : '';
+  const chips = allChips(page);
+  const count = await chips.count();
+  const expectClear = async (i: number, pass: string) => {
+    const chip = chips.nth(i);
+    await expect(chip).toBeFocused();
+    await expectRing(chip, ring);
+    const m = await chip.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const f = el.parentElement!.getBoundingClientRect();
+      return {
+        chip: { left: r.left, right: r.right, top: r.top, bottom: r.bottom },
+        frame: { left: f.left, right: f.right, top: f.top, bottom: f.bottom },
+        prev: el.previousElementSibling?.getBoundingClientRect().right ?? null,
+        next: el.nextElementSibling?.getBoundingClientRect().left ?? null,
+      };
+    });
+    const note = `${pass}, chip ${i + 1}`;
+    expect(m.chip.left - 6, `${note}: vòng không bị cắt bên trái`).toBeGreaterThanOrEqual(m.frame.left - 0.5);
+    expect(m.chip.right + 6, `${note}: vòng không bị cắt bên phải`).toBeLessThanOrEqual(m.frame.right + 0.5);
+    expect(m.chip.top - 6, `${note}: vòng không bị cắt ở trên`).toBeGreaterThanOrEqual(m.frame.top - 0.5);
+    expect(m.chip.bottom + 6, `${note}: vòng không bị cắt ở dưới`).toBeLessThanOrEqual(m.frame.bottom + 0.5);
+    if (m.prev !== null) expect(m.chip.left - 6, `${note}: vòng không chạm chip trước`).toBeGreaterThan(m.prev);
+    if (m.next !== null) expect(m.chip.right + 6, `${note}: vòng không chạm chip sau`).toBeLessThan(m.next);
+  };
+  const scrollLeft = () => chipRow(page).evaluate((el) => el.scrollLeft);
+
+  await chips.first().focus();
+  await page.keyboard.press(`${alt}Shift+Tab`);
+  await page.keyboard.press(`${alt}Tab`);
+  for (let i = 0; i < count; i += 1) {
+    if (i > 0) await page.keyboard.press(`${alt}Tab`);
+    await expectClear(i, 'Tab');
+  }
+  const forward = await scrollLeft();
+  for (let i = count - 2; i >= 0; i -= 1) {
+    await page.keyboard.press(`${alt}Shift+Tab`);
+    await expectClear(i, 'Shift+Tab');
+  }
+  return { forward, backward: await scrollLeft() };
+}
+
+/** `button-secondary` cao 44 của hàng công cụ: nền `surface`, viền 1px `border`, pill, không bóng. */
+async function expectToolbarSecondary(button: Locator, look: Look) {
+  expect((await box(button)).height).toBeCloseTo(44, 0);
+  await expect(button).toHaveCSS('background-color', look.surface);
+  await expect(button).toHaveCSS('border-top-width', '1px');
+  await expect(button).toHaveCSS('border-top-color', look.border);
+  await expect(button).toHaveCSS('box-shadow', 'none');
+  expect(await isPill(button)).toBe(true);
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  const look = LOOK[scheme];
+
+  test.describe(`Story 12.10 (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    test('bảng (1280): card surface bo 24 hairline; tiêu đề caption-strong muted không nền; hàng ngăn viền 1px border; ô body-sm 400; Mã code-sm 13px mono; số tiền phải tabular; badge tone theo trạng thái; review-line caption warning', async ({
+      page,
+    }) => {
+      await page.setViewportSize(WIDE);
+      await page.clock.install({ time: NOW });
+      await openApi(page);
+      await page.goto(ordersTab);
+      await expect(rows(page)).toHaveCount(5);
+
+      const card = page.locator('[data-slot="orders-tab"]');
+      await expect(card).toHaveCSS('background-color', look.surface);
+      await expect(card).toHaveCSS('border-top-left-radius', '24px');
+      await expect(card).toHaveCSS('box-shadow', hairline(look.border));
+
+      await expect(table(page).getByRole('columnheader')).toHaveText([
+        'Mã Đơn',
+        'Người mua',
+        'Vé',
+        'Số tiền',
+        'Trạng thái',
+        'Thời gian',
+      ]);
+      for (const head of await table(page).getByRole('columnheader').all()) {
+        await expect(head).toHaveCSS('font-size', '12px');
+        await expect(head).toHaveCSS('line-height', '16px');
+        await expect(head).toHaveCSS('font-weight', '600');
+        await expect(head).toHaveCSS('color', look.muted);
+        await expect(head).toHaveCSS('background-color', TRANSPARENT);
+      }
+      const headRow = table(page).locator('thead tr');
+      await expect(headRow).toHaveCSS('background-color', TRANSPARENT);
+      await expect(headRow).toHaveCSS('border-bottom-width', '1px');
+      await expect(headRow).toHaveCSS('border-bottom-color', look.border);
+      for (const index of [0, 1, 2, 3]) {
+        await expect(rows(page).nth(index)).toHaveCSS('border-bottom-width', '1px');
+        await expect(rows(page).nth(index)).toHaveCSS('border-bottom-color', look.border);
+        await expect(rows(page).nth(index)).toHaveCSS('background-color', TRANSPARENT);
+      }
+
+      const cells = rows(page).nth(0).getByRole('cell');
+      for (const index of [2, 5]) {
+        await expect(cells.nth(index)).toHaveCSS('font-size', '14px');
+        await expect(cells.nth(index)).toHaveCSS('line-height', '22px');
+        await expect(cells.nth(index)).toHaveCSS('font-weight', '400');
+      }
+      // Tên Người mua giữ nhãn đậm của chỗ gọi; email, SĐT `body-sm` muted.
+      await expect(cells.nth(1).getByText('Nguyễn Văn Minh', { exact: true })).toHaveCSS('font-weight', '600');
+      for (const line of ['minh.nguyen@vidu.vn', '0912 345 678']) {
+        await expect(cells.nth(1).getByText(line, { exact: true })).toHaveCSS('font-size', '14px');
+        await expect(cells.nth(1).getByText(line, { exact: true })).toHaveCSS('color', look.muted);
+      }
+
+      const code = cells.nth(0).getByRole('button', { name: 'TK8F3Q2AXM' });
+      await expect(code).toHaveAttribute('aria-haspopup', 'dialog');
+      await expect(code).toHaveClass(/font-mono/);
+      await expect(code).toHaveCSS('font-size', '13px');
+      await expect(code).toHaveCSS('font-weight', '500');
+      expect(await code.evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(/monospace/);
+      expect(await numeric(code)).toContain('tabular-nums');
+
+      await expect(cells.nth(3)).toHaveText('700.000đ');
+      await expect(cells.nth(3)).toHaveCSS('text-align', 'right');
+      expect(await numeric(cells.nth(3))).toContain('tabular-nums');
+      await expect(table(page).getByRole('columnheader', { name: 'Số tiền' })).toHaveCSS('text-align', 'right');
+
+      // Tone badge theo `ORDER_STATUS_BADGE`: Đã thanh toán success, Cần xử lý danger, Hết hạn neutral.
+      const badgeOf = (index: number) => rows(page).nth(index).locator('[data-slot="status-badge"]');
+      await expect(badgeOf(0)).toHaveAttribute('data-tone', 'success');
+      await expect(badgeOf(1)).toHaveAttribute('data-tone', 'danger');
+      await expect(badgeOf(4)).toHaveAttribute('data-tone', 'neutral');
+
+      const lines = table(page).locator('[data-slot="review-line"]');
+      await expect(lines).toHaveText(['Lệch số tiền · nhận 250.000đ / Đơn 300.000đ', 'Thanh toán trùng']);
+      for (const line of await lines.all()) {
+        await expect(line).toHaveCSS('font-size', '12px');
+        await expect(line).toHaveCSS('line-height', '18px');
+        await expect(line).toHaveCSS('font-weight', '500');
+        await expect(line).toHaveCSS('color', look.warning);
+      }
+      // Dòng phụ nằm dưới badge.
+      const badgeBox = await box(badgeOf(1));
+      expect((await box(lines.nth(0))).y).toBeGreaterThanOrEqual(badgeBox.y + badgeBox.height);
+    });
+
+    test('chip (1280): pill 40, padding 0 10, label, cách nhau 8; tắt sunken chữ text; bật nền chọn 700 có tích 16 trước nhãn; pill số 20, caption-strong tabular (0 trên chip tắt nét 400, trên chip bật giữ đậm)', async ({
+      page,
+    }) => {
+      await page.setViewportSize(WIDE);
+      await openApi(page);
+      await page.goto(`${ordersTab}&trangThai=cho-thanh-toan`);
+      await expect(chip(page, 'Chờ thanh toán')).toHaveAttribute('aria-pressed', 'true');
+      const counts = page.locator('[data-slot="order-filter-chip-count"]');
+      await expect(counts).toHaveText(['5', '3', '0', '2', '1', '0', '0']);
+
+      const chips = allChips(page);
+      await expect(chips).toHaveCount(7);
+      for (const [index, item] of (await chips.all()).entries()) {
+        const itemBox = await box(item);
+        expect(itemBox.height, `chip ${index + 1} cao 40`).toBeCloseTo(40, 0);
+        expect(await isPill(item)).toBe(true);
+        await expect(item).toHaveCSS('padding-left', '10px');
+        await expect(item).toHaveCSS('padding-right', '10px');
+        await expect(item).toHaveCSS('font-size', '14px');
+        if (index > 0) {
+          const before = await box(chips.nth(index - 1));
+          if (Math.abs(before.y - itemBox.y) < 1) expect(itemBox.x - (before.x + before.width)).toBeCloseTo(8, 0);
+        }
+      }
+
+      const off = chip(page, 'Đã thanh toán');
+      await expect(off).toHaveAttribute('aria-pressed', 'false');
+      await expect(off).toHaveCSS('background-color', look.sunken);
+      await expect(off).toHaveCSS('color', look.text);
+      await expect(off).toHaveCSS('font-weight', '600');
+      await expect(off.locator('svg')).toHaveCount(0);
+
+      const on = chip(page, 'Chờ thanh toán');
+      await expect(on).toHaveCSS('background-color', look.selected);
+      await expect(on).toHaveCSS('color', look.selectedText);
+      await expect(on).toHaveCSS('font-weight', '700');
+      const check = on.locator('svg');
+      await expect(check).toHaveAttribute('aria-hidden', 'true');
+      const checkBox = await box(check);
+      expect(checkBox.width).toBeCloseTo(16, 0);
+      expect(checkBox.height).toBeCloseTo(16, 0);
+      const labelBox = await box(on.locator('[data-slot="order-filter-chip-label"]'));
+      expect(checkBox.x + checkBox.width).toBeLessThanOrEqual(labelBox.x);
+
+      const countOf = (item: Locator) => item.locator('[data-slot="order-filter-chip-count"]');
+      const offCount = countOf(off);
+      const offCountBox = await box(offCount);
+      expect(offCountBox.height).toBeCloseTo(20, 0);
+      expect(offCountBox.width).toBeGreaterThanOrEqual(20 - 0.5);
+      expect(await isPill(offCount)).toBe(true);
+      await expect(offCount).toHaveCSS('padding-left', '6px');
+      await expect(offCount).toHaveCSS('padding-right', '6px');
+      await expect(offCount).toHaveCSS('font-size', '12px');
+      await expect(offCount).toHaveCSS('font-weight', '600');
+      await expect(offCount).toHaveCSS('background-color', look.surface);
+      await expect(offCount).toHaveCSS('color', look.muted);
+      expect(await numeric(offCount)).toContain('tabular-nums');
+      // Số 0 trên chip tắt: nét 400.
+      await expect(countOf(chip(page, 'Đã hủy'))).toHaveText('0');
+      await expect(countOf(chip(page, 'Đã hủy'))).toHaveCSS('font-weight', '400');
+      // Trên chip bật (kể cả số 0): nền và chữ của chip chọn, giữ đậm.
+      const onCount = countOf(on);
+      await expect(onCount).toHaveText('0');
+      await expect(onCount).toHaveCSS('background-color', look.countSelected);
+      await expect(onCount).toHaveCSS('color', look.countSelectedText);
+      await expect(onCount).toHaveCSS('font-weight', '600');
+      expect((await box(onCount)).height).toBeCloseTo(20, 0);
+    });
+
+    test('chip dưới md (390, 320): một hàng cuộn ngang tới mép card, cao 44; Tab tới mọi chip rồi Shift+Tab ngược về đầu, vòng focus không bị cắt và không chạm chip bên cạnh; trang không cuộn ngang', async ({
+      page,
+      browserName,
+    }) => {
+      await page.setViewportSize(PHONE);
+      await openApi(page);
+      await page.goto(ordersTab);
+      await expect(cards(page)).toHaveCount(5);
+      for (const size of [PHONE, NARROW]) {
+        await page.setViewportSize(size);
+        await chipRow(page).evaluate((el) => el.scrollTo({ left: 0 }));
+        const row = chipRow(page);
+        await expect(row).toHaveCSS('flex-wrap', 'nowrap');
+        await expect(row).toHaveCSS('overflow-x', 'auto');
+        const frame = await box(row);
+        const card = await box(page.locator('[data-slot="orders-tab"]'));
+        expect(frame.x, `${size.width}: hàng chip chạy tới mép trái card`).toBeCloseTo(card.x, 0);
+        expect(frame.x + frame.width, `${size.width}: tới mép phải card`).toBeCloseTo(card.x + card.width, 0);
+        expect(await row.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+        for (const item of await allChips(page).all()) expect((await box(item)).height).toBeCloseTo(44, 0);
+        const scrolled = await tabThroughChips(page, browserName, look.ring);
+        expect(scrolled.forward, `${size.width}: chip cuối phải cuộn mới thấy`).toBeGreaterThan(0);
+        expect(scrolled.backward, `${size.width}: Shift+Tab cuộn hàng ngược về đầu`).toBeLessThan(scrolled.forward);
+        expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+      }
+    });
+
+    test('hàng công cụ (1280): ô tìm 44 có kính lúp, "Xóa ô tìm" khi có chữ; "Tìm", "Xuất CSV" button-secondary 44; "Bỏ lọc" button-ghost 44 chỉ khi đang lọc; Tab qua chip, ô tìm, nút theo thứ tự như code', async ({
+      page,
+      browserName,
+    }) => {
+      await page.setViewportSize(WIDE);
+      await openApi(page);
+      await page.goto(ordersTab);
+      await expect(rows(page)).toHaveCount(5);
+
+      const input = searchBox(page);
+      expect((await box(input)).height).toBeCloseTo(44, 0);
+      await expect(input).toHaveCSS('background-color', look.surface);
+      await expect(input).toHaveCSS('border-top-color', look.inputBorder);
+      await expect(input).toHaveCSS('font-size', '16px');
+      const lens = page.locator('[data-slot="order-search"] svg').first();
+      await expect(lens).toHaveAttribute('aria-hidden', 'true');
+      const lensBox = await box(lens);
+      const inputBox = await box(input);
+      expect(lensBox.x).toBeGreaterThan(inputBox.x);
+      expect(lensBox.x + lensBox.width).toBeLessThan(inputBox.x + 44);
+      await expect(page.getByRole('button', { name: 'Xóa ô tìm' })).toHaveCount(0);
+      await input.fill('TK8F3Q2AXM');
+      const clear = page.getByRole('button', { name: 'Xóa ô tìm' });
+      await expect(clear).toBeVisible();
+      expect((await box(clear)).width).toBeCloseTo(44, 0);
+
+      await expectToolbarSecondary(page.getByRole('button', { name: 'Tìm', exact: true }), look);
+      await expectToolbarSecondary(page.locator('[data-slot="orders-export-csv"]'), look);
+      await expect(page.locator('[data-slot="orders-clear-filters"]')).toHaveCount(0);
+
+      await chip(page, 'Đã thanh toán').click();
+      const reset = page.locator('[data-slot="orders-clear-filters"]');
+      await expect(reset).toHaveText('Bỏ lọc');
+      expect((await box(reset)).height).toBeCloseTo(44, 0);
+      await expect(reset).toHaveCSS('background-color', TRANSPARENT);
+      await expect(reset).toHaveCSS('color', look.text);
+      expect(await isPill(reset)).toBe(true);
+
+      // Thứ tự Tab như code: chip cuối → ô tìm → "Xóa ô tìm" → "Tìm" → "Bỏ lọc" → "Xuất CSV".
+      const alt = browserName === 'webkit' ? 'Alt+' : '';
+      const order = [
+        chip(page, 'Đã hoàn tay'),
+        input,
+        clear,
+        page.getByRole('button', { name: 'Tìm', exact: true }),
+        reset,
+        page.locator('[data-slot="orders-export-csv"]'),
+      ];
+      await order[0]!.focus();
+      for (const target of order.slice(1)) {
+        await page.keyboard.press(`${alt}Tab`);
+        await expect(target).toBeFocused();
+      }
+    });
+
+    test('chân bảng (1280, trang giữa): hairline, padding 12×20; range body-sm muted; "Mỗi trang" caption muted + select 76×40 bo 12 viền input, 16px, chevron 16 muted; nút trang tròn 40 cách 8, trang đang xem nền chọn 700; "…" rộng 24 muted aria-hidden; vòng focus không chạm nút bên cạnh', async ({
+      page,
+      browserName,
+    }) => {
+      await page.setViewportSize(WIDE);
+      await openApi(page, { orders: NINETY_FIVE });
+      await page.goto(`${ordersTab}&moiTrang=10&trang=5`);
+      await expect(rows(page)).toHaveCount(10);
+      const foot = pager(page);
+      await expect(foot.locator('li')).toHaveText(['', '1', '…', '4', '5', '6', '…', '10', 'Trang 5/10', '']);
+
+      await expect(foot).toHaveCSS('border-top-width', '1px');
+      await expect(foot).toHaveCSS('border-top-color', look.border);
+      for (const side of ['top', 'bottom']) await expect(foot).toHaveCSS(`padding-${side}`, '12px');
+      for (const side of ['left', 'right']) await expect(foot).toHaveCSS(`padding-${side}`, '20px');
+
+      const range = foot.locator('[data-slot="pagination-range"]');
+      await expect(range).toHaveText('Hiển thị 41–50 trong 95 Đơn');
+      await expect(range).toHaveCSS('font-size', '14px');
+      await expect(range).toHaveCSS('font-weight', '400');
+      await expect(range).toHaveCSS('color', look.muted);
+      expect(await numeric(range)).toContain('tabular-nums');
+
+      const label = foot.getByText('Mỗi trang', { exact: true });
+      await expect(label).toHaveCSS('font-size', '12px');
+      await expect(label).toHaveCSS('line-height', '18px');
+      await expect(label).toHaveCSS('font-weight', '500');
+      await expect(label).toHaveCSS('color', look.muted);
+      const size = foot.getByLabel('Mỗi trang');
+      await expect(size).toHaveAttribute('data-slot', 'pagination-size');
+      await expect(size.locator('option')).toHaveText(['10', '20', '50']);
+      await expect(size).toHaveValue('10');
+      const sizeBox = await box(size);
+      expect(sizeBox.width).toBeCloseTo(76, 0);
+      expect(sizeBox.height).toBeCloseTo(40, 0);
+      await expect(size).toHaveCSS('appearance', 'none');
+      await expect(size).toHaveCSS('background-color', look.surface);
+      await expect(size).toHaveCSS('border-top-width', '1px');
+      await expect(size).toHaveCSS('border-top-color', look.inputBorder);
+      await expect(size).toHaveCSS('border-top-left-radius', '12px');
+      await expect(size).toHaveCSS('font-size', '16px');
+      expect(await numeric(size)).toContain('tabular-nums');
+      expect((await box(label)).x + (await box(label)).width).toBeLessThanOrEqual(sizeBox.x);
+      const chevron = size.locator('xpath=following-sibling::*[local-name()="svg"]');
+      await expect(chevron).toHaveAttribute('aria-hidden', 'true');
+      await expect(chevron).toHaveCSS('pointer-events', 'none');
+      await expect(chevron).toHaveCSS('color', look.muted);
+      // `elementFromPoint` đo theo khung nhìn: cuộn chân bảng vào tầm nhìn rồi đo lại.
+      await size.scrollIntoViewIfNeeded();
+      const chevronBox = await box(chevron);
+      const shown = await box(size);
+      expect(chevronBox.width).toBeCloseTo(16, 0);
+      expect(chevronBox.x).toBeGreaterThan(shown.x + shown.width / 2);
+      expect(chevronBox.x + chevronBox.width).toBeLessThanOrEqual(shown.x + shown.width - 8);
+      expect(chevronBox.y + chevronBox.height / 2).toBeCloseTo(shown.y + shown.height / 2, 0);
+      // Chevron không nhận chuột: bấm lên nó là bấm ô chọn.
+      expect(
+        await page.evaluate(
+          ([x, y]) => (document.elementFromPoint(x!, y!) as HTMLElement | null)?.dataset.slot ?? null,
+          [chevronBox.x + chevronBox.width / 2, chevronBox.y + chevronBox.height / 2],
+        ),
+      ).toBe('pagination-size');
+
+      const buttons = foot.getByRole('button');
+      await expect(buttons).toHaveCount(7);
+      for (const button of await buttons.all()) {
+        const b = await box(button);
+        expect(b.width).toBeCloseTo(40, 0);
+        expect(b.height).toBeCloseTo(40, 0);
+        expect(await isPill(button)).toBe(true);
+        await expect(button).toHaveCSS('border-top-width', '1px');
+        await expect(button).toHaveCSS('font-size', '14px');
+        expect(await numeric(button)).toContain('tabular-nums');
+      }
+      const other = foot.getByRole('button', { name: 'Trang 4' });
+      await expect(other).toHaveCSS('background-color', look.surface);
+      await expect(other).toHaveCSS('border-top-color', look.border);
+      await expect(other).toHaveCSS('color', look.text);
+      await expect(other).toHaveCSS('font-weight', '600');
+      const current = foot.getByRole('button', { name: 'Trang 5' });
+      await expect(current).toHaveAttribute('aria-current', 'page');
+      await expect(current).toHaveCSS('background-color', look.selected);
+      await expect(current).toHaveCSS('border-top-color', look.selected);
+      await expect(current).toHaveCSS('color', look.selectedText);
+      await expect(current).toHaveCSS('font-weight', '700');
+      for (const name of ['Trang trước', 'Trang sau']) {
+        await expect(foot.getByRole('button', { name })).toBeEnabled();
+        await expect(foot.getByRole('button', { name })).toHaveCSS('opacity', '1');
+      }
+      // Nút cạnh nhau (không có "…" xen giữa) cách 8.
+      const items = foot.locator('li');
+      for (const [a, b] of [
+        [3, 4],
+        [4, 5],
+      ] as const) {
+        const left = await box(items.nth(a));
+        const right = await box(items.nth(b));
+        expect(right.x - (left.x + left.width)).toBeCloseTo(8, 0);
+      }
+      const gap = foot.locator('li[aria-hidden="true"]');
+      await expect(gap).toHaveCount(2);
+      expect((await box(gap.first())).width).toBeCloseTo(24, 0);
+      await expect(gap.first()).toHaveCSS('color', look.muted);
+
+      // Focus bằng bàn phím: vòng chung, hộp vòng không chạm nút bên cạnh.
+      const alt = browserName === 'webkit' ? 'Alt+' : '';
+      await other.focus();
+      await page.keyboard.press(`${alt}Shift+Tab`);
+      await page.keyboard.press(`${alt}Tab`);
+      await expect(other).toBeFocused();
+      await expectRing(other, look.ring);
+      await page.keyboard.press(`${alt}Tab`);
+      await expect(current).toBeFocused();
+      await expectRing(current, look.ring);
+      const four = await box(other);
+      const five = await box(current);
+      const six = await box(foot.getByRole('button', { name: 'Trang 6' }));
+      expect(five.x - 6).toBeGreaterThan(four.x + four.width);
+      expect(five.x + five.width + 6).toBeLessThan(six.x);
+
+      // Trang đầu: nút trước mờ .4, vẫn giữ chỗ 40.
+      await foot.getByRole('button', { name: 'Trang 1', exact: true }).click();
+      await expect(foot.getByRole('button', { name: 'Trang 1', exact: true })).toHaveAttribute('aria-current', 'page');
+      const previous = foot.getByRole('button', { name: 'Trang trước' });
+      await expect(previous).toBeDisabled();
+      await expect(previous).toHaveCSS('opacity', '0.4');
+      expect((await box(previous)).width).toBeCloseTo(40, 0);
+      // Trang cuối: nút sau như vậy.
+      await foot.getByRole('button', { name: 'Trang 10' }).click();
+      const next = foot.getByRole('button', { name: 'Trang sau' });
+      await expect(next).toBeDisabled();
+      await expect(next).toHaveCSS('opacity', '0.4');
+      expect((await box(next)).width).toBeCloseTo(40, 0);
+    });
+
+    test('số trang 4 chữ số (10.000 Đơn, 10 mỗi trang): nút "1.000" nở thành pill cao 40, chữ nằm trong viền; nút 1–3 chữ số (kể cả trang đang xem đậm) vẫn tròn 40×40', async ({
+      page,
+    }) => {
+      await page.setViewportSize(WIDE);
+      const many: Row[] = Array.from({ length: 10_000 }, (_, i) => ({
+        ...MANY[i % MANY.length]!,
+        code: `TK${String(i + 1).padStart(8, '0')}`,
+      }));
+      await openApi(page, { orders: many });
+      for (const current of [999, 1000]) {
+        await page.goto(`${ordersTab}&moiTrang=10&trang=${current}`);
+        await expect(rows(page)).toHaveCount(10);
+        const foot = pager(page);
+        await expect(foot.getByRole('button', { name: `Trang ${current}`, exact: true })).toHaveAttribute(
+          'aria-current',
+          'page',
+        );
+        const long = foot.getByRole('button', { name: 'Trang 1000', exact: true });
+        await expect(long).toHaveText('1.000');
+        const fit = await long.evaluate((el) => {
+          const b = el.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const t = range.getBoundingClientRect();
+          return { height: b.height, inside: t.left >= b.left + 1 && t.right <= b.right - 1, width: b.width };
+        });
+        expect(fit.height, `trang ${current}: "1.000" cao 40`).toBeCloseTo(40, 0);
+        expect(fit.inside, `trang ${current}: chữ "1.000" nằm trong viền`).toBe(true);
+        expect(fit.width).toBeGreaterThanOrEqual(40);
+        expect(await isPill(long)).toBe(true);
+        for (const name of ['Trang trước', 'Trang 1', 'Trang 996', 'Trang 997', 'Trang 998', 'Trang 999']) {
+          const button = foot.getByRole('button', { name, exact: true });
+          if ((await button.count()) === 0) continue;
+          const b = await box(button);
+          expect(b.width, `trang ${current}: ${name} rộng 40`).toBeCloseTo(40, 0);
+          expect(b.height, `trang ${current}: ${name} cao 40`).toBeCloseTo(40, 0);
+        }
+      }
+    });
+
+    test('dưới md (390): thẻ là nút mở Sheet; dòng phụ Cần xử lý caption warning; chân "Trang k/N" label tabular thay dãy số', async ({
+      page,
+    }) => {
+      await page.setViewportSize(PHONE);
+      await openApi(page, { orders: [...ORDERS, ...MANY] });
+      await page.goto(ordersTab);
+      await expect(cards(page)).toHaveCount(20);
+      const card = cards(page).nth(1);
+      await expect(card).toHaveRole('button');
+      await expect(card).toHaveAttribute('aria-haspopup', 'dialog');
+      const line = card.locator('[data-slot="review-line"]');
+      await expect(line).toHaveText('Lệch số tiền · nhận 250.000đ / Đơn 300.000đ');
+      await expect(line).toHaveCSS('font-size', '12px');
+      await expect(line).toHaveCSS('line-height', '18px');
+      await expect(line).toHaveCSS('color', look.warning);
+      await expect(card.getByText('TK5R8W1CAB', { exact: true })).toHaveClass(/font-mono/);
+
+      const counter = pager(page).locator('li').filter({ hasText: /^Trang \d+\/\d+$/ });
+      await expect(counter).toHaveText('Trang 1/3');
+      await expect(counter).toBeVisible();
+      await expect(counter).toHaveCSS('font-size', '14px');
+      await expect(counter).toHaveCSS('font-weight', '600');
+      expect(await numeric(counter)).toContain('tabular-nums');
+      await expect(pageButtons(page)).toHaveCount(0);
+
+      await card.click();
+      await expect(page.getByRole('dialog', { name: 'Đơn TK5R8W1CAB' })).toBeVisible();
+    });
+
+    test('trạng thái: chưa có Đơn ("Sao chép link" button-secondary), lọc không khớp ("Bỏ lọc" button-secondary), lỗi (banner danger + "Thử lại"): câu như code', async ({
+      page,
+    }) => {
+      await page.setViewportSize(WIDE);
+      const { state } = await openApi(page, { orders: [] });
+      await page.goto(ordersTab);
+      const empty = page.locator('[data-slot="empty-state"]');
+      await expect(empty).toContainText('Chưa có Đơn nào.');
+      await expect(empty).toContainText('Gửi link Sự kiện để bắt đầu bán.');
+      const copy = empty.getByRole('button', { name: 'Sao chép link' });
+      await expect(copy).toHaveCSS('background-color', look.surface);
+      await expect(copy).toHaveCSS('border-top-color', look.border);
+      await expect(empty.locator('[data-slot="empty-state-tile"]')).toHaveCSS('background-color', look.sunken);
+
+      state.orders = ORDERS;
+      await page.goto(`${ordersTab}&trangThai=da-hoan-tay`);
+      await expect(empty).toContainText('Không có Đơn nào khớp bộ lọc.');
+      const reset = empty.getByRole('button', { name: 'Bỏ lọc' });
+      await expect(reset).toHaveCSS('background-color', look.surface);
+      await expect(reset).toHaveCSS('border-top-color', look.border);
+
+      state.fail = 3;
+      await page.goto(`${ordersTab}&trangThai=het-han`);
+      const banner = page.locator('[data-slot="event-orders-error"] [data-slot="status-banner"]');
+      await expect(banner).toContainText('Chưa tải được danh sách Đơn', { timeout: 15_000 });
+      await expect(banner).toHaveAttribute('data-tone', 'danger');
+      await expect(banner.getByRole('button', { name: 'Thử lại' })).toBeVisible();
+    });
+
+    test.describe('chuột', () => {
+      test.use({ isMobile: false, hasTouch: false });
+      test.beforeEach(async ({ page }) => {
+        // Không chuyển màu: đo nền ngay khi hover, không đọc nhầm màu trước hover.
+        await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+      });
+
+      test('hover: hàng bảng không nền; chip tắt nền border (tối hover-dark), chip bật giữ màu; "Tìm", "Xuất CSV", nút trang nền hover; nút trước tắt giữ nền surface', async ({
+        page,
+      }) => {
+        await page.setViewportSize(WIDE);
+        await openApi(page, { orders: MANY });
+        await page.goto(ordersTab);
+        await expect(rows(page)).toHaveCount(20);
+        expect(await page.evaluate(() => matchMedia('(hover: hover)').matches)).toBe(true);
+
+        const row = rows(page).nth(1);
+        await row.getByRole('cell').nth(2).hover();
+        await expect(row).toHaveCSS('background-color', TRANSPARENT);
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+
+        const off = chip(page, 'Đã thanh toán');
+        await off.hover();
+        await expect(off).toHaveCSS('background-color', look.chipHover);
+        const on = chip(page, 'Tất cả');
+        await on.hover();
+        await expect(on).toHaveCSS('background-color', look.selected);
+
+        const secondaries = [
+          page.getByRole('button', { name: 'Tìm', exact: true }),
+          page.locator('[data-slot="orders-export-csv"]'),
+        ];
+        for (const button of secondaries) {
+          await button.hover();
+          await expect(button).toHaveCSS('background-color', look.hover);
+        }
+
+        const two = pager(page).getByRole('button', { name: 'Trang 2' });
+        await two.hover();
+        await expect(two).toHaveCSS('background-color', look.hover);
+        const previous = pager(page).getByRole('button', { name: 'Trang trước' });
+        await expect(previous).toBeDisabled();
+        await previous.hover({ force: true });
+        await expect(previous).toHaveCSS('background-color', look.surface);
+      });
+    });
+  });
+}
+
+// Story 12.14-a: mô tả của Sheet Đơn (`SheetDescription`, tên Người mua) đổi tên lớp `text-meta` → `text-body-sm`, giữ
+// 14/22/400 muted.
+const MUTED_1214A = { light: 'rgb(92, 94, 82)', dark: 'rgb(166, 170, 151)' } as const;
+
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`Story 12.14-a (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    test('Sheet Đơn: dòng mô tả (tên Người mua) body-sm 14/22/400 muted', async ({ page }) => {
+      await page.setViewportSize(DESKTOP);
+      await openApi(page);
+      await page.goto(ordersTab);
+      await rows(page).nth(2).getByRole('button', { name: 'TK7M2P9XAB' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Đơn TK7M2P9XAB' });
+      await expect(dialog).toBeVisible();
+      const description = sheet(page).locator('[data-slot="sheet-description"]');
+      await expect(description).toHaveText('Đỗ Thị Lan');
+      await expect(description).toHaveCSS('font-size', '14px');
+      await expect(description).toHaveCSS('line-height', '22px');
+      await expect(description).toHaveCSS('font-weight', '400');
+      await expect(description).toHaveCSS('color', MUTED_1214A[scheme]);
+    });
+  });
+}
+
+// Story 12.14-b: `forced-colors` (Chromium) ở tab Đơn. Nền chip bị ép về `Canvas` (trùng nền trang) nên mọi chip có
+// viền `CanvasText` 1px; chip bật và pill số của nó nền `Highlight` chữ `HighlightText`; trang đang xem của
+// `pagination` nền `Highlight` chữ `HighlightText`. Chế độ thường trước và sau như cũ.
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`Story 12.14-b (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    test('forced-colors: chip có viền CanvasText, chip bật và pill số nền Highlight chữ HighlightText; trang đang xem Highlight; chế độ thường như cũ', async ({
+      page,
+      browserName,
+    }) => {
+      test.skip(browserName !== 'chromium', 'forced-colors chỉ giả lập được trên Chromium');
+      await page.setViewportSize(WIDE);
+      await openApi(page, { orders: NINETY_FIVE });
+      await page.goto(`${ordersTab}&moiTrang=10&trang=5`);
+      await expect(rows(page)).toHaveCount(10);
+      const on = chip(page, 'Tất cả');
+      const off = chip(page, 'Đã thanh toán');
+      await expect(on).toHaveAttribute('aria-pressed', 'true');
+      await expect(off).toHaveAttribute('aria-pressed', 'false');
+      const onCount = on.locator('[data-slot="order-filter-chip-count"]');
+      const current = pager(page).getByRole('button', { name: 'Trang 5' });
+      const other = pager(page).getByRole('button', { name: 'Trang 4' });
+      await expect(current).toHaveAttribute('aria-current', 'page');
+      const targets = [on, off, onCount, current, other];
+      const snapshot = () => Promise.all(targets.map((target) => computed(target, PAINT_PROPS)));
+      const before = await snapshot();
+      // Chế độ thường: chip không viền.
+      expect(before[0]!['border-top-width']).toBe('0px');
+      expect(before[1]!['border-top-width']).toBe('0px');
+
+      await page.emulateMedia({ forcedColors: 'active' });
+      const highlight = await systemColor(page, 'Highlight');
+      const highlightText = await systemColor(page, 'HighlightText');
+      const canvasText = await systemColor(page, 'CanvasText');
+      for (const item of [on, off]) {
+        await expect(item).toHaveCSS('border-top-style', 'solid');
+        await expect(item).toHaveCSS('border-top-width', '1px');
+        await expect(item).toHaveCSS('border-top-color', canvasText);
+      }
+      for (const item of [on, onCount, current]) {
+        await expect(item).toHaveCSS('background-color', highlight);
+        await expect(item).toHaveCSS('color', highlightText);
+      }
+      for (const item of [off, other]) await expect(item).not.toHaveCSS('background-color', highlight);
+
+      await page.emulateMedia({ forcedColors: 'none' });
+      expect(await snapshot()).toEqual(before);
+    });
+  });
+}
+
+// Story 12.14-c: chuyển động ở tab Đơn. `Sheet` Đơn (< md, mở bằng thẻ): mở 250ms, đóng 200ms, lớp phủ 200ms, nội dung giữ
+// easing `ease-in-out` riêng; giảm chuyển động thì không animation. Hover chip lọc và nút trang, tab: transition 150ms
+// `ease-out` (`--default-transition-timing-function`), hover thì transition thật sự chạy (sự kiện `transitionrun`).
+const EASE_OUT_1214C = 'cubic-bezier(0, 0, 0.2, 1)';
+
+/**
+ * Theo dõi lúc Sheet đóng: khi nội dung đổi `data-state` sang `closed` (còn trong DOM cho animation ra), ghi tên và thời
+ * lượng animation của nội dung và lớp phủ, hoặc "gỡ" nếu phần tử đã rời DOM ngay lúc đó.
+ */
+async function watchSheetClose(page: Page): Promise<void> {
+  await sheet(page).evaluate((content) => {
+    const overlay = document.querySelector('[data-slot="sheet-overlay"]')!;
+    const record: (Record<string, string> | 'gỡ')[] = [];
+    new MutationObserver(() => {
+      if (content.getAttribute('data-state') !== 'closed' || record.length > 0) return;
+      for (const el of [content, overlay]) {
+        // Không animation ra thì Radix gỡ phần tử ngay trong lần commit đóng.
+        if (!el.isConnected) {
+          record.push('gỡ');
+          continue;
+        }
+        const style = getComputedStyle(el);
+        record.push({ name: style.animationName, duration: style.animationDuration });
+      }
+    }).observe(content, { attributes: true, attributeFilter: ['data-state'] });
+    Object.assign(window, { __sheetClose: record });
+  });
+}
+
+/** Hover `target`: transition 150ms `ease-out` bắt đầu chạy cho `property`. */
+async function expectHoverTransition1214c(page: Page, target: Locator, property: string) {
+  await expect(target).toHaveCSS('transition-timing-function', EASE_OUT_1214C);
+  await expect(target).toHaveCSS('transition-duration', '0.15s');
+  await target.evaluate((el) => {
+    const runs: string[] = [];
+    el.addEventListener('transitionrun', (event) => runs.push((event as TransitionEvent).propertyName));
+    Object.assign(window, { __runs: runs });
+  });
+  await target.hover();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __runs: string[] }).__runs)).toContain(property);
+  await page.mouse.move(0, 0);
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`Story 12.14-c (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    test('Sheet Đơn (390): mở 250ms, đóng 200ms, lớp phủ 200ms, nội dung ease-in-out; reduce: không animation, đóng là gỡ ngay', async ({
+      page,
+    }) => {
+      await page.setViewportSize(PHONE);
+      await openApi(page);
+      await page.goto(ordersTab);
+      await cards(page).nth(2).click();
+      await expect(page.getByRole('dialog', { name: 'Đơn TK7M2P9XAB' })).toBeVisible();
+      const overlay = page.locator('[data-slot="sheet-overlay"]');
+      await expect(sheet(page)).toHaveCSS('animation-name', 'enter');
+      await expect(sheet(page)).toHaveCSS('animation-duration', '0.25s');
+      await expect(sheet(page)).toHaveCSS('transition-timing-function', 'cubic-bezier(0.4, 0, 0.2, 1)');
+      await expect(overlay).toHaveCSS('animation-name', 'enter');
+      await expect(overlay).toHaveCSS('animation-duration', '0.2s');
+
+      await watchSheetClose(page);
+      await page.keyboard.press('Escape');
+      await expect(sheet(page)).toHaveCount(0);
+      expect(await page.evaluate(() => (window as unknown as { __sheetClose: unknown }).__sheetClose)).toEqual([
+        { name: 'exit', duration: '0.2s' },
+        { name: 'exit', duration: '0.2s' },
+      ]);
+
+      await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+      await cards(page).nth(2).click();
+      await expect(page.getByRole('dialog', { name: 'Đơn TK7M2P9XAB' })).toBeVisible();
+      await expect(sheet(page)).toHaveCSS('animation-name', 'none');
+      await expect(overlay).toHaveCSS('animation-name', 'none');
+      expect(await sheet(page).evaluate((el) => el.getAnimations().length)).toBe(0);
+      await watchSheetClose(page);
+      await page.keyboard.press('Escape');
+      await expect(sheet(page)).toHaveCount(0);
+      const closed = await page.evaluate(() => (window as unknown as { __sheetClose: unknown }).__sheetClose);
+      expect(closed).toEqual(['gỡ', 'gỡ']);
+    });
+
+    test.describe('chuột', () => {
+      test.use({ isMobile: false, hasTouch: false });
+
+      test('hover chip lọc tắt, nút trang: transition nền 150ms ease-out chạy; tab Sự kiện: transition màu 150ms ease-out', async ({
+        page,
+      }) => {
+        await page.setViewportSize(WIDE);
+        await openApi(page, { orders: NINETY_FIVE });
+        await page.goto(`${ordersTab}&moiTrang=10`);
+        await expect(rows(page)).toHaveCount(10);
+
+        await expectHoverTransition1214c(page, chip(page, 'Đã thanh toán'), 'background-color');
+        const nextPage = pager(page).getByRole('button', { name: 'Trang 2' });
+        await expectHoverTransition1214c(page, nextPage, 'background-color');
+        const tab = page.getByRole('tab', { name: 'Tổng quan' });
+        await expect(tab).toHaveAttribute('aria-selected', 'false');
+        await expect(tab).toHaveCSS('transition-timing-function', EASE_OUT_1214C);
+        await expect(tab).toHaveCSS('transition-duration', '0.15s');
+      });
+    });
+  });
+}

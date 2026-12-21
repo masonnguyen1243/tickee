@@ -38,7 +38,7 @@ function useHeadingFocus() {
 /** Cuối màn Thành công và màn đã kết thúc: Mã Đơn. */
 function OrderFooter({ code }: { code: string }) {
   return (
-    <p className="mt-section text-meta text-muted-foreground">
+    <p className="mt-section text-body-sm text-muted-foreground">
       Mã Đơn{' '}
       <span data-slot="order-code" className="font-bold text-foreground tabular-nums">
         {code}
@@ -91,10 +91,10 @@ function OrderEnded({ order, notice }: { order: BuyerOrderView; notice?: ReactNo
   return (
     <div className="flex flex-col pt-2" data-slot="order-ended">
       <Notice>{notice}</Notice>
-      <StageBlock aria-live="polite" className="flex flex-col items-center gap-1 py-5 text-center">
+      <StageBlock aria-live="polite" className="flex flex-col items-center gap-1 px-5 py-5 text-center">
         <Wordmark tone="stage" />
-        <p className="mt-3 text-meta text-stage-muted wrap-break-word">{order.event.name}</p>
-        <h1 ref={heading} tabIndex={-1} className="text-headline">
+        <p className="mt-3 text-body-sm text-stage-muted wrap-break-word">{order.event.name}</p>
+        <h1 ref={heading} tabIndex={-1} className="text-h2">
           Sự kiện đã kết thúc
         </h1>
       </StageBlock>
@@ -111,6 +111,8 @@ function OrderEnded({ order, notice }: { order: BuyerOrderView; notice?: ReactNo
  * - Vé đã hiện ở lần trước (`order.ticketsShown`): "Mã QR vé đã gửi tới email của bạn", không thẻ Vé nào;
  * - chưa đọc được Vé: banner "đang được chuẩn bị".
  * Stage có `aria-live="polite"` và focus `h1` lúc gắn. Reduced motion: hiện ngay, không trượt, không rung.
+ * Hình (DESIGN.md › `order-success-head`): `ink-block` căn giữa đệm 20, icon chanh 24px trong tròn 48px `ink-border`,
+ * tên Sự kiện và dòng email `body-sm` `ink-muted`, `<h1>` `h2`. Vé đầu đè 30px lên mép dưới khối (đáy chừa 46px).
  */
 function OrderReady({ order, tickets, celebrate, notice }: OrderSuccessProps) {
   const showing = tickets.length > 0;
@@ -127,20 +129,20 @@ function OrderReady({ order, tickets, celebrate, notice }: OrderSuccessProps) {
       <Notice>{notice}</Notice>
       <StageBlock
         aria-live="polite"
-        className={`flex flex-col items-center gap-1 pt-5 text-center ${showing ? 'pb-[46px]' : 'pb-5'}`}
+        className={`flex flex-col items-center gap-1 px-5 pt-5 text-center ${showing ? 'pb-[46px]' : 'pb-5'}`}
       >
         <Wordmark tone="stage" />
         <span
           aria-hidden="true"
-          className="mt-3 mb-1 inline-flex size-12 items-center justify-center rounded-full bg-stage-line text-primary"
+          className="mt-3 mb-1 inline-flex size-12 items-center justify-center rounded-full bg-stage-line text-ink-accent"
         >
           {inEmailOnly ? <Mail className="size-6" strokeWidth={2} /> : <Check className="size-6" strokeWidth={2.4} />}
         </span>
-        <p className="text-meta text-stage-muted wrap-break-word">{order.event.name}</p>
-        <h1 ref={heading} tabIndex={-1} className="text-headline">
+        <p className="text-body-sm text-stage-muted wrap-break-word">{order.event.name}</p>
+        <h1 ref={heading} tabIndex={-1} className="text-h2">
           {inEmailOnly ? 'Mã QR vé đã gửi tới email của bạn' : 'Vé của bạn đã sẵn sàng!'}
         </h1>
-        <p data-slot="order-success-email" className="mt-1 max-w-full text-meta text-stage-muted wrap-break-word">
+        <p data-slot="order-success-email" className="mt-1 max-w-full text-body-sm text-stage-muted wrap-break-word">
           {inEmailOnly
             ? `Mở email gửi tới ${order.buyer.email} để lấy Mã QR vé khi vào cổng.`
             : `Đã gửi Vé tới ${order.buyer.email}`}

@@ -29,20 +29,20 @@ function loadFonts(): Promise<[Buffer, Buffer]> {
   return fontsCache;
 }
 
-// Màu lấy từ token "Rạp tối" (globals.css): stage, stage-fallback, primary (coral), stage-foreground, stage-muted.
-const STAGE = '#1C1416';
-const STAGE_FALLBACK = '#2A1D20';
-const CORAL = '#FF4D6A';
-const FOREGROUND = '#FFF7F8';
-const MUTED = '#C9BDBF';
+// Màu lấy từ token "Mực & Chanh" (globals.css): ink, duotone-mid, ink-accent (chanh), ink-foreground, ink-muted.
+const STAGE = '#111209';
+const STAGE_FALLBACK = '#2A3410';
+const CORAL = '#C6F135';
+const FOREGROUND = '#F3F5EA';
+const MUTED = '#A6AA97';
 
 const GRADIENT = `radial-gradient(circle at 12% 8%, ${CORAL}99 0%, ${STAGE_FALLBACK}00 55%), linear-gradient(135deg, ${STAGE_FALLBACK} 0%, ${STAGE} 70%)`;
 /**
- * Lớp tối phủ trên ảnh Sự kiện: nhẹ ở trên (giữ wordmark đọc được), đậm nhanh từ giữa xuống dưới nơi có tên, giờ và BTC
- * (tên dài 3 dòng bắt đầu ở khoảng 40% chiều cao).
+ * Lớp mực (`ink`) phủ trên ảnh Sự kiện: nhẹ ở trên (giữ wordmark đọc được), đậm nhanh từ giữa xuống dưới nơi có tên,
+ * giờ và BTC (tên dài 3 dòng bắt đầu ở khoảng 40% chiều cao).
  */
 const SHADE =
-  'linear-gradient(180deg, rgba(28,20,22,0.5) 0%, rgba(28,20,22,0.15) 22%, rgba(28,20,22,0.72) 45%, rgba(28,20,22,0.94) 75%)';
+  'linear-gradient(180deg, rgba(17,18,9,0.5) 0%, rgba(17,18,9,0.15) 22%, rgba(17,18,9,0.72) 45%, rgba(17,18,9,0.94) 75%)';
 /** Bóng chữ khi nền là ảnh: giữ chữ đọc được trên vùng ảnh sáng. */
 const TEXT_SHADOW = '0 2px 16px rgba(0,0,0,0.55)';
 
@@ -132,7 +132,9 @@ async function backgroundOf(imageUrl: string | null): Promise<string | null> {
   }
 }
 
-/** Nội dung ảnh OG: tên, khoảng ngày-giờ, BTC trên ảnh Sự kiện (kèm lớp tối) hoặc nền stage gradient coral. */
+/**
+ * Nội dung ảnh OG: tên, khoảng ngày-giờ, BTC trên ảnh Sự kiện (kèm lớp mực) hoặc nền mực gradient chanh; icon chanh.
+ */
 function OgCard({ event, background }: { event: PublicEvent; background: string | null }) {
   return (
     <div
@@ -211,7 +213,7 @@ function OgCard({ event, background }: { event: PublicEvent; background: string 
 
 /**
  * Ảnh chia sẻ 1200×630 của `/e/{slug}`: tên, khoảng ngày-giờ, BTC trên ảnh Sự kiện (Story 4.8-b) phủ kín khung với lớp
- * tối phía dưới; không có ảnh, ảnh lỗi hay quá 3 giây → nền stage gradient coral như trước. Ảnh không bao giờ làm route
+ * mực phía dưới; không có ảnh, ảnh lỗi hay quá 3 giây → nền mực gradient chanh như trước. Ảnh không bao giờ làm route
  * trả 500: bản có ảnh được dựng trọn trước khi trả, dựng lỗi thì trả bản gradient.
  */
 export default async function OpenGraphImage({ params }: { params: Promise<{ slug: string }> }) {

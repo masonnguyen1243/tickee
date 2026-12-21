@@ -77,14 +77,14 @@ const activeEventsOf = (account: MemberAccountSummary) => account.events.filter(
 
 function EventLinks({ orgId, account }: { orgId: string; account: MemberAccountSummary }) {
   const events = activeEventsOf(account);
-  if (events.length === 0) return <span className="text-meta text-muted-foreground">Chưa gán Sự kiện nào</span>;
+  if (events.length === 0) return <span className="text-body-sm text-muted-foreground">Chưa gán Sự kiện nào</span>;
   return (
     <ul data-slot="member-account-events" className="flex min-w-0 flex-col gap-0.5">
       {events.map((event) => (
         <li key={event.id} className="min-w-0">
           <Link
             href={eventTabPath(orgId, event.id, 'thanh-vien')}
-            className="text-meta wrap-break-word text-brand-text underline-offset-4 hover:underline"
+            className="text-body-sm wrap-break-word text-brand-text underline-offset-4 hover:underline"
           >
             {event.name}
           </Link>
@@ -152,7 +152,7 @@ function NameLines({ account }: { account: MemberAccountSummary }) {
       <span data-slot="member-account-name" className="text-label wrap-break-word">
         {account.displayName}
       </span>
-      <span data-slot="member-account-last-sign-in" className="text-meta text-muted-foreground tabular-nums">
+      <span data-slot="member-account-last-sign-in" className="text-body-sm text-muted-foreground tabular-nums">
         {lastSignedInLine(account.lastSignedInAt)}
       </span>
     </span>
@@ -240,7 +240,7 @@ function ListSkeleton() {
   return (
     <div role="status" aria-busy="true" className="flex flex-col gap-stack">
       <span className="sr-only">Đang tải</span>
-      <div aria-hidden="true" className="h-24 animate-pulse rounded-lg bg-muted" />
+      <div aria-hidden="true" className="h-24 animate-pulse rounded-xl bg-muted" />
     </div>
   );
 }
@@ -370,7 +370,7 @@ export function MemberAccounts() {
           icon={UserPlus}
           title={NO_MEMBER_ACCOUNTS}
           action={
-            <Button type="button" onClick={openCreate}>
+            <Button type="button" variant="primary" size="sm" onClick={openCreate}>
               Tạo tài khoản
             </Button>
           }
@@ -410,10 +410,10 @@ export function MemberAccounts() {
   return (
     <div data-slot="member-accounts" className="flex min-w-0 flex-col gap-section pt-2">
       <PageHeading eyebrow={organization.name} title="Thành viên" />
-      <p data-slot="member-accounts-notice" className="text-meta text-muted-foreground">
+      <p data-slot="member-accounts-notice" className="text-body-sm text-muted-foreground">
         {MEMBER_ACCOUNT_NOTICE_LINE}
       </p>
-      <section aria-labelledby={`${ids}-title`} className="flex min-w-0 flex-col rounded-lg bg-card shadow-card">
+      <section aria-labelledby={`${ids}-title`} className="flex min-w-0 flex-col rounded-xl bg-card shadow-card">
         <div data-slot="member-accounts-toolbar" className="flex min-w-0 flex-col gap-3 border-b border-border p-card-padding md:p-5">
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
             <h2 id={`${ids}-title`} ref={listTitleRef} tabIndex={-1} className="text-title outline-none">
@@ -423,6 +423,7 @@ export function MemberAccounts() {
               <Button
                 ref={createButtonRef}
                 type="button"
+                variant="primary"
                 onClick={openCreate}
                 disabled={counter?.full}
                 aria-describedby={counter?.full ? fullId : undefined}
@@ -433,12 +434,12 @@ export function MemberAccounts() {
             ) : null}
           </div>
           {counter?.full ? (
-            <p id={fullId} data-slot="member-accounts-full" className="text-meta text-warning-text">
+            <p id={fullId} data-slot="member-accounts-full" className="text-body-sm text-warning-text">
               {MEMBER_ACCOUNT_LIMIT_MESSAGE}
             </p>
           ) : null}
           {list.data?.prefix ? (
-            <p data-slot="member-accounts-prefix" className="text-meta text-muted-foreground">
+            <p data-slot="member-accounts-prefix" className="text-body-sm text-muted-foreground">
               Tiền tố tên đăng nhập: <span className="font-mono text-code">{list.data.prefix}</span> (không đổi được)
             </p>
           ) : null}
@@ -446,7 +447,7 @@ export function MemberAccounts() {
             <p
               data-slot="member-accounts-counter"
               data-warning={counter.warning}
-              className={cn('text-meta tabular-nums', counter.warning ? 'text-warning-text' : 'text-muted-foreground')}
+              className={cn('text-body-sm tabular-nums', counter.warning ? 'text-warning-text' : 'text-muted-foreground')}
             >
               {counter.text}
               {counter.warning && !counter.full ? ` · ${MEMBER_ACCOUNTS_NEAR_LIMIT}` : null}
@@ -467,14 +468,19 @@ export function MemberAccounts() {
                   autoComplete="off"
                 />
               </div>
-              <div role="group" aria-label="Lọc theo trạng thái" data-slot="member-accounts-filter" className="flex flex-wrap gap-1">
+              {/*
+                Chip cách nhau 8px để vòng focus (ra ngoài 6px) không đè chip bên cạnh (Story 12.14-b). `forced-colors`: chip
+                bật (`primary`, không viền) nền `Highlight` chữ `HighlightText`; chip tắt (`secondary`) đã có viền.
+              */}
+              <div role="group" aria-label="Lọc theo trạng thái" data-slot="member-accounts-filter" className="flex flex-wrap gap-2">
                 {MEMBER_ACCOUNT_FILTERS.map((option) => (
                   <Button
                     key={option.value}
                     type="button"
                     size="sm"
-                    variant={filter === option.value ? 'primary-on-light' : 'secondary'}
+                    variant={filter === option.value ? 'primary' : 'secondary'}
                     aria-pressed={filter === option.value}
+                    className={cn(filter === option.value && 'forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]')}
                     onClick={() => setFilter(option.value)}
                   >
                     {option.label}

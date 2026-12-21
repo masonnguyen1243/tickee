@@ -200,8 +200,8 @@ export function EventReportForm({ slug }: { slug: string }) {
 
   return (
     <form noValidate onSubmit={onSubmit} aria-label="Báo cáo Sự kiện" data-slot="event-report-form" className="flex flex-col gap-section">
-      <section className="flex min-w-0 flex-col gap-section rounded-lg bg-card p-card-padding text-card-foreground shadow-card">
-        <p className="text-meta text-muted-foreground">
+      <section className="flex min-w-0 flex-col gap-section rounded-xl bg-card p-card-padding text-card-foreground shadow-card">
+        <p className="text-body-sm text-muted-foreground">
           Dấu <span className="text-danger-text">*</span> là câu bắt buộc.
         </p>
         {/* Đang gửi: khóa lý do và mô tả (giữ nguyên giá trị) để không có chỉnh sửa nào bị mất khi kết quả thay form. */}
@@ -244,7 +244,7 @@ export function EventReportForm({ slug }: { slug: string }) {
             aria-invalid={errors.description ? true : undefined}
             aria-describedby={`${descriptionHintId} ${descriptionErrorId}`}
           />
-          <p id={descriptionHintId} className="text-meta text-muted-foreground tabular-nums">
+          <p id={descriptionHintId} className="text-caption text-muted-foreground tabular-nums">
             {otherReason
               ? `Bắt buộc ít nhất ${EVENT_REPORT_OTHER_DESCRIPTION_MIN} ký tự, tối đa ${MAX_LABEL} ký tự`
               : `Không bắt buộc, tối đa ${MAX_LABEL} ký tự`}{' '}
@@ -258,7 +258,7 @@ export function EventReportForm({ slug }: { slug: string }) {
           ref={submitErrorRef}
           role="alert"
           data-slot="event-report-submit-error"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-danger-subtle p-card-padding text-danger-text"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-danger-subtle p-card-padding text-danger-text"
         >
           <p className="min-w-0 text-label">{submitError.message}</p>
           {submitError.retry ? (
@@ -268,7 +268,7 @@ export function EventReportForm({ slug }: { slug: string }) {
           ) : null}
         </div>
       ) : null}
-      <Button type="submit" loading={busy} className="w-full sm:w-auto sm:self-start">
+      <Button type="submit" variant="primary" loading={busy} className="w-full sm:w-auto sm:self-start">
         Gửi báo cáo
       </Button>
     </form>

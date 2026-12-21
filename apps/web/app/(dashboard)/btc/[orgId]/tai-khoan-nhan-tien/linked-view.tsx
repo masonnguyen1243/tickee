@@ -46,13 +46,13 @@ function VaCode({ value }: { value: string }) {
   };
   return (
     <div className="flex min-w-0 items-center gap-1" data-slot="payout-account-va">
-      <span className="shrink-0 text-meta text-muted-foreground">Mã VA</span>
-      <code className="min-w-0 rounded-md bg-muted px-2 py-0.5 font-mono text-meta break-all text-foreground">{value}</code>
+      <span className="shrink-0 text-body-sm text-muted-foreground">Mã VA</span>
+      <code className="min-w-0 rounded-xs bg-muted px-2 py-0.5 font-mono text-body-sm break-all text-foreground">{value}</code>
       <Button
         type="button"
         variant="ghost"
         size="icon"
-        className="size-8 shrink-0"
+        className="shrink-0"
         aria-label={copied ? 'Đã sao chép mã VA' : `Sao chép mã VA ${value}`}
         onClick={() => void copy()}
       >
@@ -77,7 +77,7 @@ function AccountRow({
   return (
     <li
       className={cn(
-        'flex flex-col gap-3 rounded-lg border p-4 sm:flex-row sm:items-start sm:justify-between sm:gap-4',
+        'flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-start sm:justify-between sm:gap-4',
         account.isDefault ? 'border-foreground/25 bg-muted/40' : 'border-border',
       )}
       data-slot="payout-account-row"
@@ -88,7 +88,7 @@ function AccountRow({
         <div className="flex min-w-0 items-start gap-3">
         <span
           aria-hidden="true"
-          className="flex size-11 shrink-0 items-center justify-center rounded-md bg-muted text-label font-bold text-muted-foreground"
+          className="flex size-11 shrink-0 items-center justify-center rounded-sm bg-muted text-label font-bold text-muted-foreground"
         >
           {bankInitials(account)}
         </span>
@@ -106,7 +106,7 @@ function AccountRow({
             <span className="text-muted-foreground uppercase">{account.accountName}</span>
           </p>
           {account.isDefault ? (
-            <p className="text-meta text-muted-foreground">Đơn mới nhận tiền vào tài khoản này.</p>
+            <p className="text-body-sm text-muted-foreground">Đơn mới nhận tiền vào tài khoản này.</p>
           ) : null}
         </div>
         </div>
@@ -313,12 +313,12 @@ export function LinkedView({
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
             <h2 className="text-title">Tài khoản nhận tiền</h2>
             {accounts.length > 0 ? (
-              <p className="text-meta text-muted-foreground" data-slot="payout-account-count" aria-live="polite">
+              <p className="text-body-sm text-muted-foreground" data-slot="payout-account-count" aria-live="polite">
                 {isFiltering(activeFilter) ? `${visible.length} / ${accounts.length} tài khoản` : `${accounts.length} tài khoản`}
               </p>
             ) : null}
           </div>
-          <p className="text-meta text-muted-foreground">
+          <p className="text-body-sm text-muted-foreground">
             Đơn mới nhận tiền vào tài khoản mặc định (trừ Sự kiện đã chọn tài khoản riêng). Tickee không giữ tiền của
             BTC.
           </p>
@@ -331,7 +331,7 @@ export function LinkedView({
           <>
             {filterable ? <AccountFilters accounts={accounts} filter={filter} onChange={setFilter} /> : null}
             {visible.length === 0 ? (
-              <div className="flex flex-col items-start gap-2 rounded-lg border border-dashed border-border p-4" data-slot="payout-account-no-match">
+              <div className="flex flex-col items-start gap-2 rounded-xl border border-dashed border-border p-4" data-slot="payout-account-no-match">
                 <p className="text-body">Không có tài khoản nào khớp bộ lọc.</p>
                 <Button type="button" variant="link" size="sm" onClick={() => setFilter(NO_FILTER)}>
                   Bỏ lọc

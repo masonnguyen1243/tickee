@@ -708,3 +708,94 @@ test('320px: Sheet không cuộn ngang; tên dài bị cắt, nút "Check-in" n�
   const rowBox = (await rows(page).first().boundingBox())!;
   expect(rowBox.x + rowBox.width).toBeLessThanOrEqual(320);
 });
+
+// Story 12.6 (DESIGN.md › Soát vé › manual-lookup): Sheet tối như Màn quét ở cả hai theme của app. `SheetContent` portal
+// ra `body` nên tự mang `data-theme="dark"`: nền `surface-dark`, chữ `text-dark`, viền `ink-border`; lớp phủ `scrim`
+// (đen 60%, như nhau mọi chế độ). "Check-in" là `button-primary` bản tối (`brand-dark`, chữ `on-brand`).
+for (const scheme of ['light', 'dark'] as const) {
+  test(`Story 12.6 (${scheme}): Tra tay là Sheet tối; tên title, meta caption ink-muted; "Check-in" brand-dark chữ on-brand cao 44; hàng đã check-in không nút; không QR, không màu sáng của app`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await openScanScreen(page, { lookup: () => lookupResult([ticket(1), ticket(2, { checkedIn: true })]) });
+    await openLookup(page);
+    const content = sheet(page);
+    await expect(content).toHaveAttribute('data-slot', 'manual-lookup');
+    await expect(content).toHaveAttribute('data-theme', 'dark');
+    await expect(content).toHaveCSS('background-color', 'rgb(21, 23, 15)');
+    await expect(content).toHaveCSS('color', 'rgb(243, 245, 234)');
+    await expect(content).toHaveCSS('border-top-width', '1px');
+    await expect(content).toHaveCSS('border-top-color', 'rgb(43, 46, 34)');
+    await expect(page.locator('[data-slot="sheet-overlay"]')).toHaveCSS('background-color', 'rgba(11, 12, 8, 0.6)');
+
+    // Ô tìm tự focus, nhãn như code; dòng nhắc body-sm.
+    await expect(input(page)).toBeFocused();
+    await expect(content.getByText(LABEL, { exact: true })).toHaveCSS('color', 'rgb(243, 245, 234)');
+    await input(page).fill('0912');
+    await expect(content.locator('[data-slot="manual-lookup-hint"]')).toHaveCSS('font-size', '14px');
+
+    await input(page).fill('0912345678');
+    await expect(rows(page)).toHaveCount(2);
+    await expect(content.locator('[data-slot="manual-lookup-count"]')).toHaveCSS('font-size', '14px');
+    const [open, done] = [rows(page).nth(0), rows(page).nth(1)];
+    const name = open.locator('[data-slot="manual-lookup-name"]');
+    await expect(name).toHaveCSS('font-size', '18px');
+    await expect(name).toHaveCSS('font-weight', '700');
+    const meta = open.locator('[data-slot="manual-lookup-meta"]');
+    await expect(meta).toHaveText('Đôi nam · Vé 1/3');
+    await expect(meta).toHaveCSS('font-size', '12px');
+    await expect(meta).toHaveCSS('color', 'rgb(166, 170, 151)');
+
+    const button = checkInButton(open);
+    await expect(button).toHaveCSS('background-color', 'rgb(210, 255, 63)');
+    await expect(button).toHaveCSS('color', 'rgb(17, 18, 9)');
+    expect(Math.round((await button.boundingBox())!.height)).toBe(44);
+    await expect(done).toHaveAttribute('data-checked-in', 'true');
+    await expect(checkInButton(done)).toHaveCount(0);
+    // Không hiện Mã QR vé.
+    await expect(content.locator('img, canvas')).toHaveCount(0);
+
+    // Không phần tử nào của Sheet mang nền, chữ hay viền của bề mặt sáng của app (`page`, `surface`, `sunken`; `muted`,
+    // `brand-text`; `border`, kể cả hairline `box-shadow` của `shadow-card`).
+    const light = await content.evaluate((el) => {
+      const backgrounds = ['rgb(245, 245, 240)', 'rgb(255, 255, 255)', 'rgb(234, 234, 226)'];
+      const texts = ['rgb(92, 94, 82)', 'rgb(74, 102, 0)'];
+      const found: string[] = [];
+      for (const node of [el, ...el.querySelectorAll('*')]) {
+        const style = getComputedStyle(node);
+        const name = `${node.tagName.toLowerCase()}[${node.getAttribute('data-slot') ?? ''}]`;
+        if (backgrounds.includes(style.backgroundColor)) found.push(`${name} background ${style.backgroundColor}`);
+        if (texts.includes(style.color)) found.push(`${name} color ${style.color}`);
+        for (const side of ['top', 'right', 'bottom', 'left']) {
+          const width = style.getPropertyValue(`border-${side}-width`);
+          if (width !== '0px' && style.getPropertyValue(`border-${side}-color`) === 'rgb(220, 221, 210)') {
+            found.push(`${name} border-${side}`);
+          }
+        }
+        if (style.boxShadow.includes('rgb(220, 221, 210)')) found.push(`${name} box-shadow ${style.boxShadow}`);
+      }
+      return found;
+    });
+    expect(light).toEqual([]);
+  });
+}
+
+// Story 12.14-b: nút "Check-in" trong kết quả Tra tay đo lại chiều cao: 44 (`size={null}` `h-11` giữ như code), đủ vùng
+// chạm (SC 2.5.8 ≥ 24).
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`Story 12.14-b (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    test('nút "Check-in" của Tra tay cao 44', async ({ page }) => {
+      await openScanScreen(page, { lookup: () => lookupResult([ticket(1)]) });
+      await openLookup(page);
+      await input(page).fill('0912345678');
+      await expect(rows(page)).toHaveCount(1);
+      const button = checkInButton(rows(page).first());
+      await expect(button).toBeVisible();
+      expect(Math.round((await button.boundingBox())!.height)).toBe(44);
+    });
+  });
+}

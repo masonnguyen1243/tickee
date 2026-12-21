@@ -30,12 +30,12 @@ function ScanScreenCard({ eventId, owner }: { eventId: string; owner: boolean })
     <section
       aria-labelledby={titleId}
       data-slot="scan-screen-card"
-      className="flex min-w-0 flex-col gap-stack rounded-lg bg-card p-card-padding shadow-card"
+      className="flex min-w-0 flex-col gap-stack rounded-xl bg-card p-card-padding shadow-card"
     >
       <h2 id={titleId} className="text-title">
         Màn quét
       </h2>
-      <p className="text-meta text-muted-foreground">
+      <p className="text-body-sm text-muted-foreground">
         {owner
           ? 'Quét Mã QR vé của khách tại cổng. Owner mở được Màn quét mà không cần được gán.'
           : 'Quét Mã QR vé của khách tại cổng.'}

@@ -68,8 +68,17 @@ export function AccountMenu() {
     if (pathname === LOGIN_PATH || pathname === REGISTER_PATH || pathname === FORGOT_PASSWORD_PATH) return null;
     const query = searchParams.toString();
     const here = `${pathname}${query ? `?${query}` : ''}`;
+    // `button-secondary` sm (DESIGN.md › `site-header`), vẫn là link. Nút mở menu khi đã đăng nhập giữ `ghost`.
+    // Trong thanh mực (`data-surface="ink"`: topbar Dashboard, Quản trị) `button-secondary` là mảng trắng lạc khối, nên
+    // đổi sang kiểu `button-outline` trên mực (Story 12.14-b): nền trong, viền 1.5px và chữ `foreground` của khối
+    // (`ink-foreground`), hover `accent` của khối (`ink-border`). Header sáng (Landing, trang công khai) giữ `secondary`.
     return (
-      <Button asChild variant="ghost" size="sm">
+      <Button
+        asChild
+        variant="secondary"
+        size="sm"
+        className="in-data-[surface=ink]:border-[1.5px] in-data-[surface=ink]:border-foreground in-data-[surface=ink]:bg-transparent in-data-[surface=ink]:text-foreground in-data-[surface=ink]:hover:bg-accent in-data-[surface=ink]:hover:text-accent-foreground"
+      >
         <Link href={withReturnTo(LOGIN_PATH, here)}>Đăng nhập</Link>
       </Button>
     );

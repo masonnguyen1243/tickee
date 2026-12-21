@@ -669,3 +669,182 @@ test('320px: ô ảnh có ảnh không cuộn ngang', async ({ page }) => {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Story 12.11: ô "Ảnh bìa" ở wizard bước 1 theo "Mực & Chanh" (DESIGN.md › Wizard tạo, thiết lập Sự kiện; thang
+// `rounded`): ảnh gốc, không `duotone-image`, không `filter`; khung bo `rounded.lg`; "Đổi ảnh" `button-secondary` sm,
+// "Gỡ ảnh" `button-ghost` sm; chưa có ảnh thì khung nền `sunken`. Giá trị đọc từ trình duyệt, đối chiếu DESIGN.md.
+// ---------------------------------------------------------------------------------------------------------------
+
+for (const [scheme, look] of [
+  [
+    'light',
+    { surface: 'rgb(255, 255, 255)', sunken: 'rgb(234, 234, 226)', text: 'rgb(17, 18, 9)', border: 'rgb(220, 221, 210)' },
+  ],
+  ['dark', { surface: 'rgb(21, 23, 15)', sunken: 'rgb(7, 8, 5)', text: 'rgb(243, 245, 234)', border: 'rgb(43, 46, 34)' }],
+] as const) {
+  test(`Story 12.11 (${scheme}): wizard bước 1, ô ảnh bìa đã có ảnh: ảnh gốc không duotone, không filter; khung 16:9 bo 20; "Đổi ảnh" button-secondary sm, "Gỡ ảnh" button-ghost sm; gỡ ảnh thì khung nền sunken`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await openApi(page, { event: { status: 'draft', imageKey: OLD_KEY } });
+    await mockImageStorage(page, { objects: [OLD_KEY] });
+    await page.goto(`${base}/su-kien/${EVENT_ID}/thiet-lap`);
+    await expect(preview(page)).toHaveAttribute('src', eventImageUrl(OLD_KEY));
+    await expectLoaded(preview(page));
+
+    const frame = picker(page).locator('[data-slot="event-image-preview"]');
+    await expect(frame).not.toHaveClass(/duotone-image/);
+    await expect(frame).toHaveCSS('border-top-left-radius', '20px');
+    await expect(frame).toHaveCSS('overflow', 'hidden');
+    const box = (await frame.boundingBox())!;
+    expect(Math.abs(box.width / box.height - 16 / 9)).toBeLessThan(0.02);
+    // Không lớp phủ duotone (`::before`, `::after`) trên khung.
+    for (const pseudo of ['::before', '::after']) {
+      expect(await frame.evaluate((el, p) => getComputedStyle(el, p).content, pseudo)).toMatch(/^(none|normal)$/);
+    }
+    await expect(preview(page)).toHaveCSS('filter', 'none');
+    await expect(preview(page)).toHaveCSS('mix-blend-mode', 'normal');
+    await expect(preview(page)).toHaveCSS('opacity', '1');
+    await expect(preview(page)).toHaveCSS('object-fit', 'cover');
+
+    const isPill = (el: HTMLElement) =>
+      parseFloat(getComputedStyle(el).borderTopLeftRadius) >= el.getBoundingClientRect().height / 2;
+    await expect(chooseButton(page)).toHaveText('Đổi ảnh');
+    await expect(chooseButton(page)).toHaveCSS('background-color', look.surface);
+    await expect(chooseButton(page)).toHaveCSS('border-top-width', '1px');
+    await expect(chooseButton(page)).toHaveCSS('border-top-color', look.border);
+    await expect(chooseButton(page)).toHaveCSS('height', '40px');
+    expect(await chooseButton(page).evaluate(isPill)).toBe(true);
+    await expect(removeButton(page)).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(removeButton(page)).toHaveCSS('color', look.text);
+    await expect(removeButton(page)).toHaveCSS('height', '40px');
+    expect(await removeButton(page).evaluate(isPill)).toBe(true);
+
+    await removeButton(page).click();
+    await expect(preview(page)).toHaveCount(0);
+    await expect(picker(page)).toContainText('Chưa có ảnh bìa');
+    await expect(frame).toHaveCSS('background-color', look.sunken);
+    await expect(chooseButton(page)).toHaveText('Chọn ảnh');
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Story 12.12: ảnh bìa `event-card` ở lưới Sự kiện của BTC qua `duotone-image` (DESIGN.md › duotone-image; tạm, chờ N7):
+// `<img>` nằm trong khung duotone (nền `duotone-highlight`, hai lớp phủ), `img` xám hóa; badge và nút tắt vẽ trên lớp duotone. Không
+// ảnh hoặc ảnh lỗi: `event-card-placeholder` như code, không duotone. Giá trị đọc từ trình duyệt.
+// ---------------------------------------------------------------------------------------------------------------
+
+/** `duotone-highlight` #C6F135, dùng chung hai chế độ. */
+const DUOTONE_HIGHLIGHT = 'rgb(198, 241, 53)';
+const gridCard = (page: Page) => page.locator('[data-slot="event-card"]');
+const gridImage = (page: Page) => gridCard(page).locator('[data-slot="event-card-image"]');
+const gridPlaceholder = (page: Page) => gridCard(page).locator('[data-slot="event-card-placeholder"]');
+
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`Story 12.12 (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.setViewportSize({ width: 1280, height: 900 });
+    });
+
+    test('lưới: thẻ bo 24 cắt góc; ảnh trong khung duotone-image (nền highlight, hai lớp phủ, không bo riêng), img có filter, giữ object-cover 16:9; badge và nút tắt vẽ trên lớp duotone (thứ tự vẽ theo cấu trúc)', async ({
+      page,
+    }) => {
+      await openApi(page, { event: { imageKey: OLD_KEY } });
+      await mockImageStorage(page, { objects: [OLD_KEY] });
+      await page.goto(base);
+      await expectLoaded(gridImage(page));
+      await expect(gridPlaceholder(page)).toHaveCount(0);
+
+      await expect(gridCard(page)).toHaveCSS('border-top-left-radius', '24px');
+      await expect(gridCard(page)).toHaveCSS('overflow', 'hidden');
+
+      const frame = gridImage(page).locator('xpath=..');
+      await expect(frame).toHaveClass(/duotone-image/);
+      await expect(frame).toHaveCSS('display', 'block');
+      await expect(frame).toHaveCSS('position', 'relative');
+      await expect(frame).toHaveCSS('isolation', 'isolate');
+      await expect(frame).toHaveCSS('border-top-left-radius', '0px');
+      await expect(frame).toHaveCSS('background-color', DUOTONE_HIGHLIGHT);
+      for (const pseudo of ['::before', '::after']) {
+        expect(await frame.evaluate((el, p) => getComputedStyle(el, p).content, pseudo)).not.toMatch(/^(none|normal)$/);
+      }
+
+      const image = gridImage(page);
+      expect(await image.evaluate((el) => getComputedStyle(el).filter)).not.toBe('none');
+      expect(await image.evaluate((el) => getComputedStyle(el).filter)).toContain('grayscale');
+      await expect(image).toHaveCSS('mix-blend-mode', 'multiply');
+      await expect(image).toHaveCSS('object-fit', 'cover');
+      const imageBox = (await image.boundingBox())!;
+      expect(Math.abs(imageBox.width / imageBox.height - 16 / 9)).toBeLessThan(0.02);
+      // Khung bọc sát ảnh: không thêm khoảng trống dưới ảnh.
+      expect(Math.abs((await frame.boundingBox())!.height - imageBox.height)).toBeLessThan(1);
+
+      // Thứ tự vẽ (cấu trúc, không dựa `elementFromPoint` vì `::before`/`::after` của khung là `pointer-events: none`): khung
+      // là stacking context `isolate` + `relative`, `z-index: auto`; badge và khối nút tắt `absolute`, `z-index: auto`, đứng
+      // sau khung trong DOM; giữa chúng và tổ tiên chung không có phần tử nào tạo stacking context đảo thứ tự đó.
+      await expect(frame).toHaveCSS('z-index', 'auto');
+      const badge = gridCard(page).locator('[data-slot="status-badge"]');
+      await expect(badge).toBeVisible();
+      const shortcuts = page.locator('[data-slot="event-card-shortcuts"]');
+      await expect(shortcuts.locator('button, a')).toHaveCount(2);
+      for (const top of [badge, shortcuts]) {
+        await expect(top).toHaveCSS('position', 'absolute');
+        await expect(top).toHaveCSS('z-index', 'auto');
+        const order = await top.evaluate((el) => {
+          const frameEl = document.querySelector('[data-slot="event-card"] .duotone-image')!;
+          const createsContext = (node: Element) => {
+            const cs = getComputedStyle(node);
+            const parent = node.parentElement ? getComputedStyle(node.parentElement).display : '';
+            const flexOrGridItem = /flex|grid/.test(parent);
+            return (
+              ((cs.position !== 'static' || flexOrGridItem) && cs.zIndex !== 'auto') ||
+              cs.position === 'fixed' ||
+              cs.position === 'sticky' ||
+              Number(cs.opacity) < 1 ||
+              cs.transform !== 'none' ||
+              cs.filter !== 'none' ||
+              cs.isolation === 'isolate' ||
+              cs.mixBlendMode !== 'normal' ||
+              /paint|layout|strict|content/.test(cs.contain) ||
+              cs.willChange !== 'auto'
+            );
+          };
+          let common = frameEl.parentElement!;
+          while (!common.contains(el)) common = common.parentElement!;
+          const between = (from: Element) => {
+            const chain: Element[] = [];
+            for (let node = from.parentElement; node && node !== common; node = node.parentElement) chain.push(node);
+            return chain;
+          };
+          return {
+            after: Boolean(frameEl.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING),
+            inverting: [...between(frameEl), ...between(el)].filter(createsContext).map((node) => node.outerHTML.slice(0, 80)),
+          };
+        });
+        expect(order.after).toBe(true);
+        expect(order.inverting).toEqual([]);
+      }
+    });
+
+    test('lưới: không ảnh và ảnh lỗi → event-card-placeholder như code, không nằm trong duotone-image', async ({ page }) => {
+      await openApi(page, { event: {} });
+      await mockImageStorage(page);
+      await page.goto(base);
+      await expect(gridPlaceholder(page)).toBeVisible();
+      expect(await gridPlaceholder(page).evaluate((el) => el.closest('.duotone-image') === null)).toBe(true);
+      await expect(gridCard(page).locator('.duotone-image')).toHaveCount(0);
+      await expect(gridCard(page)).toHaveCSS('border-top-left-radius', '24px');
+
+      // Key không có trên storage giả: GET trả 404.
+      await openApi(page, { event: { imageKey: eventImageKey(404) } });
+      await page.goto(base);
+      await expect(gridPlaceholder(page)).toBeVisible();
+      await expect(gridImage(page)).toHaveCount(0);
+      expect(await gridPlaceholder(page).evaluate((el) => el.closest('.duotone-image') === null)).toBe(true);
+      await expect(gridCard(page).locator('.duotone-image')).toHaveCount(0);
+    });
+  });
+}

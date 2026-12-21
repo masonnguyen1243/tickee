@@ -153,7 +153,7 @@ export function CancelEventSection({
     <section
       aria-labelledby={titleId}
       data-slot="cancel-event"
-      className="flex min-w-0 flex-col gap-stack rounded-lg bg-card p-card-padding shadow-card"
+      className="flex min-w-0 flex-col gap-stack rounded-xl bg-card p-card-padding shadow-card"
     >
       <h2 id={titleId} className="text-title">
         Hủy Sự kiện
@@ -178,7 +178,7 @@ export function CancelEventSection({
           Hủy Sự kiện
         </Button>
         {disabledReason ? (
-          <p id={disabledId} data-slot="cancel-event-disabled" className="text-meta text-muted-foreground">
+          <p id={disabledId} data-slot="cancel-event-disabled" className="text-body-sm text-muted-foreground">
             {disabledReason}
           </p>
         ) : null}
@@ -224,7 +224,7 @@ export function CancelEventSection({
             onChange={(e) => setTyped(e.target.value)}
             aria-describedby={hintId}
           />
-          <p id={hintId} data-slot="cancel-event-name-hint" className="text-meta text-muted-foreground wrap-break-word">
+          <p id={hintId} data-slot="cancel-event-name-hint" className="text-body-sm text-muted-foreground wrap-break-word">
             {matches ? 'Tên Sự kiện đã khớp.' : `Gõ đúng "${event.name}" để bật nút Hủy Sự kiện.`}
           </p>
         </div>

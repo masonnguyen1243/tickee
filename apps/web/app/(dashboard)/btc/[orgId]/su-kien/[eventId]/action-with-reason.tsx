@@ -22,7 +22,7 @@ export function ActionWithReason({
     <div className={cn('flex min-w-0 flex-col items-start gap-1', className)}>
       {children(reason ? reasonId : undefined)}
       {reason ? (
-        <p id={reasonId} className="text-meta text-muted-foreground">
+        <p id={reasonId} className="text-body-sm text-muted-foreground">
           {reason}
         </p>
       ) : null}

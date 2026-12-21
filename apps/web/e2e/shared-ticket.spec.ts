@@ -59,6 +59,8 @@ async function mockShared(page: Page, answer: (token: string) => Reply | 'abort'
 }
 
 const card = (page: Page) => page.locator('[data-slot="ticket-card"]');
+/** Badge trạng thái Vé: ngay trên thẻ, ngoài vỏ (spec 12.5, Quyết định 2). */
+const statusBadge = (page: Page) => page.locator('[data-slot="shared-ticket"] [data-slot="status-badge"]');
 const emptyState = (page: Page) => page.locator('[data-slot="empty-state"]');
 
 async function expectNotFound(page: Page): Promise<void> {
@@ -100,8 +102,8 @@ test.describe('trang Vé được chia sẻ /xem-ve', () => {
     await expect(ticket.locator('[data-slot="ticket-card-position"]')).toHaveText('· Vé 1/2');
     await expect(ticket).toContainText('Chủ nhật, 15/11/2099 · 07:00');
     await expect(ticket.locator('[data-slot="ticket-card-venue"]')).toHaveText('Hồ Hoàn Kiếm, Hà Nội');
-    await expect(ticket.locator('[data-slot="status-badge"]')).toHaveText('Hợp lệ');
-    await expect(ticket.locator('[data-slot="status-badge"]')).toHaveAttribute('data-tone', 'success');
+    await expect(statusBadge(page)).toHaveText('Hợp lệ');
+    await expect(statusBadge(page)).toHaveAttribute('data-tone', 'success');
     await expect(ticket.locator('[data-slot="ticket-card-holder"]')).toHaveCount(0);
     await expect(ticket).not.toContainText('Người mua');
     await expect(page.locator('main')).not.toContainText(HOLDER);
@@ -144,13 +146,13 @@ test.describe('trang Vé được chia sẻ /xem-ve', () => {
     expect((await wakeLock()).requests).toBe(0);
   });
 
-  test('Vé đã check-in → QR mờ .25 + badge "Đã check-in"', async ({ page }) => {
+  test('Vé đã check-in → QR mờ .18 + badge "Đã check-in"', async ({ page }) => {
     await mockShared(page, () => ({ status: 200, body: { ...VIEW, status: 'checked_in', venue: null } }));
     await page.goto(`/xem-ve#${shareToken(1)}`);
     const ticket = card(page);
-    await expect(ticket.locator('[data-slot="status-badge"]')).toHaveText('Đã check-in');
-    await expect(ticket.locator('[data-slot="status-badge"]')).toHaveAttribute('data-tone', 'neutral');
-    await expect(ticket.locator('[data-slot="qr-plate"]')).toHaveCSS('opacity', '0.25');
+    await expect(statusBadge(page)).toHaveText('Đã check-in');
+    await expect(statusBadge(page)).toHaveAttribute('data-tone', 'neutral');
+    await expect(ticket.locator('[data-slot="qr-plate"]')).toHaveCSS('opacity', '0.18');
     await expect(ticket.getByRole('img', { name: `Mã QR vé 1 trên 2, ${TIER}, đã check-in` })).toBeVisible();
     await expect(ticket.locator('[data-slot="ticket-card-venue"]')).toHaveCount(0);
   });
@@ -209,3 +211,187 @@ test.describe('trang Vé được chia sẻ /xem-ve', () => {
     expect(overflow).toBeLessThanOrEqual(0);
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Story 12.5: `ticket-card` theo "Mực & Chanh" ở `/xem-ve` (DESIGN.md › Thanh toán & Vé), ở cả sáng và tối
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Màu theo chế độ (globals.css): `ink` (khối mực; tối là `ink-dark`), `inkAccent` (chanh trên mực), `inkForeground`. */
+const PALETTE = {
+  light: { ink: 'rgb(17, 18, 9)', inkAccent: 'rgb(198, 241, 53)', inkForeground: 'rgb(243, 245, 234)' },
+  dark: { ink: 'rgb(21, 23, 15)', inkAccent: 'rgb(210, 255, 63)', inkForeground: 'rgb(243, 245, 234)' },
+} as const;
+
+/** Cuống mực của thẻ: con trực tiếp của vỏ mang `data-surface="ink"`. */
+const stubOf = (page: Page) => card(page).locator('> [data-surface="ink"]');
+
+for (const scheme of ['light', 'dark'] as const) {
+  const c = PALETTE[scheme];
+
+  test.describe(`Story 12.5 (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await mockIdentityApi(page);
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    test('Vé hợp lệ: vỏ bo 28; cuống mực có eyebrow chanh; tên không " — " một khối; badge ngay trên thẻ, ngoài vỏ; không tem', async ({
+      page,
+    }) => {
+      await mockShared(page, () => ({ status: 200, body: VIEW }));
+      await page.goto(`/xem-ve#${shareToken(1)}`);
+      const ticket = card(page);
+      await expect(ticket).toHaveCount(1);
+      await expect(ticket).toHaveCSS('border-top-left-radius', '28px');
+
+      const stub = stubOf(page);
+      await expect(stub).toHaveCSS('background-color', c.ink);
+      await expect(stub).toHaveCSS('filter', 'none');
+      await expect(stub).toHaveCSS('border-top-left-radius', '28px');
+      await expect(stub).toHaveCSS('border-bottom-left-radius', '0px');
+      const eyebrow = stub.getByText('Chủ nhật, 15/11/2099 · 07:00', { exact: true });
+      await expect(eyebrow).toHaveCSS('color', c.inkAccent);
+      await expect(eyebrow).toHaveCSS('text-transform', 'uppercase');
+      // Tên không có " — ": một khối, không có phần mảnh.
+      const title = stub.locator('p').filter({ hasText: EVENT_NAME });
+      await expect(title).toHaveCSS('font-size', '34px');
+      await expect(title).toHaveCSS('color', c.inkForeground);
+      await expect(title.locator('span')).toHaveCount(0);
+      await expect(stub.locator('[data-slot="ticket-card-venue"]')).toHaveText('Hồ Hoàn Kiếm, Hà Nội');
+
+      // Badge nằm ngoài vỏ, ngay trên thẻ.
+      await expect(ticket.locator('[data-slot="status-badge"]')).toHaveCount(0);
+      const badgeBox = (await statusBadge(page).boundingBox())!;
+      const cardBox = (await ticket.boundingBox())!;
+      expect(badgeBox.y + badgeBox.height).toBeLessThanOrEqual(cardBox.y);
+      expect(cardBox.y - (badgeBox.y + badgeBox.height)).toBeLessThanOrEqual(16);
+      await expect(ticket.getByText('Đã check-in')).toHaveCount(0);
+      await expect(ticket.locator('[data-slot="ticket-card-tear"]')).toHaveCount(1);
+    });
+
+    test('Vé đã check-in: cuống saturate(.2); tấm QR mờ .18; tem "Đã check-in" aria-hidden, pill mực chữ chanh, xoay −8° giữa tấm', async ({
+      page,
+    }) => {
+      await mockShared(page, () => ({ status: 200, body: { ...VIEW, status: 'checked_in' } }));
+      await page.goto(`/xem-ve#${shareToken(1)}`);
+      const ticket = card(page);
+      await expect(ticket).toHaveAttribute('data-status', 'checked_in');
+      await expect(stubOf(page)).toHaveCSS('background-color', c.ink);
+      await expect(stubOf(page)).toHaveCSS('filter', /saturate\((0\.2|20%)\)/);
+
+      const plate = ticket.locator('[data-slot="qr-plate"]');
+      await expect(plate).toHaveCSS('opacity', '0.18');
+      await expect(plate).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+      await expect(ticket.getByRole('img', { name: `Mã QR vé 1 trên 2, ${TIER}, đã check-in` })).toBeVisible();
+
+      // Tem là anh em của tấm (không mờ theo tấm), chỉ trang trí: badge đã nói trạng thái.
+      const stamp = ticket.getByText('Đã check-in', { exact: true });
+      await expect(stamp).toHaveCount(1);
+      await expect(stamp).toHaveAttribute('aria-hidden', 'true');
+      await expect(plate.getByText('Đã check-in')).toHaveCount(0);
+      await expect(stamp).toHaveCSS('opacity', '1');
+      await expect(stamp).toHaveCSS('background-color', c.ink);
+      await expect(stamp).toHaveCSS('color', c.inkAccent);
+      await expect(stamp).toHaveCSS('font-size', '22px');
+      await expect(stamp).toHaveCSS('rotate', '-8deg');
+      await expect(stamp).toHaveCSS('animation-name', 'none');
+      const stampBox = (await stamp.boundingBox())!;
+      const plateBox = (await plate.boundingBox())!;
+      expect(Math.abs(stampBox.x + stampBox.width / 2 - (plateBox.x + plateBox.width / 2))).toBeLessThanOrEqual(1);
+      expect(Math.abs(stampBox.y + stampBox.height / 2 - (plateBox.y + plateBox.height / 2))).toBeLessThanOrEqual(1);
+      await expect(statusBadge(page)).toHaveText('Đã check-in');
+    });
+
+    test('Vé đã hủy: không bao giờ có thẻ Vé trên /xem-ve (api 404; dữ liệu cancelled/qr null bị schema từ chối) → empty-state, không ticket-card-tear', async ({
+      page,
+    }) => {
+      // `SharedTicketView` chỉ nhận `valid`/`checked_in` và luôn có `qr`: Vé đã hủy không tới được nhánh thẻ ở trang này.
+      await mockShared(page, () => ({ status: 200, body: { ...VIEW, status: 'cancelled', qr: null } }));
+      await page.goto(`/xem-ve#${shareToken(1)}`);
+      await expect(emptyState(page)).toContainText('Không tìm thấy Vé');
+      await expect(card(page)).toHaveCount(0);
+      await expect(page.locator('[data-slot="ticket-card-tear"]')).toHaveCount(0);
+      await expect(page.locator('[data-slot="qr-plate"]')).toHaveCount(0);
+    });
+
+    test('đang tải: skeleton theo hình thẻ (pill chỗ badge, vỏ bo 28 hairline, khối cuống, dòng nhãn + tấm QR 228px) trước khi có dữ liệu', async ({
+      page,
+    }) => {
+      let release: () => void = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await page.route('**/v1/shared-tickets/*', async (route) => {
+        if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+        await gate;
+        return reply(route, { status: 200, body: VIEW });
+      });
+      await page.goto(`/xem-ve#${shareToken(1)}`);
+      const loading = page.locator('[role="status"][aria-busy="true"]');
+      await expect(loading).toContainText('Đang tải Vé');
+      const skeleton = loading.locator('[data-slot="skeleton"]');
+      await expect(skeleton).toHaveAttribute('aria-hidden', 'true');
+      await expect(skeleton).toHaveCSS('border-top-left-radius', '28px');
+      await expect(skeleton).toHaveCSS('box-shadow', /0px 0px 0px 1px/);
+      // Chỗ badge trạng thái: pill 24px `aria-hidden` ngay trên vỏ.
+      const badge = loading.locator('> div').first();
+      await expect(badge).toHaveAttribute('aria-hidden', 'true');
+      await expect(badge).not.toHaveAttribute('data-slot', 'skeleton');
+      await expect(badge).toHaveCSS('animation-name', /pulse/);
+      const badgeBox = (await badge.boundingBox())!;
+      expect(badgeBox.height).toBe(24);
+      expect(badgeBox.y + badgeBox.height).toBeLessThanOrEqual((await skeleton.boundingBox())!.y);
+
+      const [stub, zone] = await skeleton.locator('> div').all();
+      await expect(stub!).toHaveCSS('border-top-left-radius', '28px');
+      await expect(stub!).toHaveCSS('border-bottom-left-radius', '0px');
+      // Vùng QR: dòng nhãn (cao 20 như `label`) rồi tấm QR 228px.
+      const [label, plateBlock] = await zone!.locator('> div').all();
+      const labelBox = (await label!.boundingBox())!;
+      expect(labelBox.height).toBe(20);
+      const plate = (await plateBlock!.boundingBox())!;
+      expect([plate.width, plate.height]).toEqual([228, 228]);
+      expect(plate.y).toBeGreaterThan(labelBox.y + labelBox.height);
+      await expect(card(page)).toHaveCount(0);
+
+      release();
+      await expect(card(page)).toHaveCount(1);
+      await expect(loading).toHaveCount(0);
+    });
+
+    test('320px: không cuộn ngang (lỗ bấm nằm trong lề trang); QR đen trên tấm trắng', async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 640 });
+      await mockShared(page, () => ({ status: 200, body: { ...VIEW, status: 'checked_in' } }));
+      await page.goto(`/xem-ve#${shareToken(1)}`);
+      await expect(card(page)).toHaveCount(1);
+      await expect(card(page).locator('[data-slot="qr-plate"]')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+      const notches = card(page).locator('[data-slot="ticket-card-tear"] > span');
+      await expect(notches).toHaveCount(2);
+      for (const notch of await notches.all()) {
+        const box = (await notch.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(320);
+      }
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(overflow).toBeLessThanOrEqual(0);
+    });
+  });
+}
+
+// Story 12.14-c (Quyết định 3): tên Sự kiện trên thẻ vé `display-xs` 34px, line-height 38 (trước 34): tên hai dòng không
+// để dấu chồng dòng dưới chạm chân chữ dòng trên.
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`Story 12.14-c (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await mockIdentityApi(page);
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    test('thẻ vé: tên Sự kiện display-xs 34px, line-height 38px', async ({ page }) => {
+      await mockShared(page, () => ({ status: 200, body: VIEW }));
+      await page.goto(`/xem-ve#${shareToken(1)}`);
+      const title = stubOf(page).locator('p').filter({ hasText: EVENT_NAME });
+      await expect(title).toHaveCSS('font-size', '34px');
+      await expect(title).toHaveCSS('line-height', '38px');
+    });
+  });
+}

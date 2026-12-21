@@ -37,11 +37,11 @@ export function DeadLetterTable({
   return (
     <div className="flex flex-col gap-stack">
       {total > jobs.length ? (
-        <p data-slot="dead-letter-truncated" className="text-meta text-muted-foreground">
+        <p data-slot="dead-letter-truncated" className="text-body-sm text-muted-foreground">
           Đang hiện {jobs.length}/{total} job mới nhất
         </p>
       ) : null}
-      <div className="rounded-lg bg-card px-card-padding shadow-card">
+      <div className="rounded-xl bg-card px-card-padding shadow-card">
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
@@ -66,9 +66,9 @@ export function DeadLetterTable({
                       <span className="text-muted-foreground">Không rõ queue gốc</span>
                     )}
                     {/* Id job dead-letter: id mà email cảnh báo nêu. */}
-                    <span className="font-mono text-meta text-muted-foreground tabular-nums">{job.id}</span>
+                    <span className="font-mono text-body-sm text-muted-foreground tabular-nums">{job.id}</span>
                     {job.sourceJobId ? (
-                      <span data-slot="dead-letter-source-job" className="text-meta text-muted-foreground">
+                      <span data-slot="dead-letter-source-job" className="text-body-sm text-muted-foreground">
                         Job gốc: <span className="font-mono tabular-nums">{job.sourceJobId}</span>
                       </span>
                     ) : null}
@@ -83,12 +83,13 @@ export function DeadLetterTable({
                   {job.reason ?? <span className="text-muted-foreground">Không có</span>}
                 </TableCell>
                 <TableCell className="max-w-80 min-w-48 align-top whitespace-normal">
-                  <code className="font-mono text-meta break-all">{job.payload}</code>
+                  <code className="font-mono text-body-sm break-all">{job.payload}</code>
                 </TableCell>
                 <TableCell className="text-right align-top">
                   {isRequeueable(job) ? (
                     <Button
                       type="button"
+                      variant="primary"
                       size="sm"
                       aria-label={`Requeue job ${job.id} vào ${job.sourceQueue}`}
                       onClick={() => onRequeue(job)}
@@ -96,7 +97,7 @@ export function DeadLetterTable({
                       Requeue
                     </Button>
                   ) : (
-                    <span className="text-meta text-muted-foreground">Không requeue được</span>
+                    <span className="text-body-sm text-muted-foreground">Không requeue được</span>
                   )}
                 </TableCell>
               </TableRow>

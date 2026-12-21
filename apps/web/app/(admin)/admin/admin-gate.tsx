@@ -29,7 +29,7 @@ export function AdminLoading() {
   return (
     <div role="status" aria-busy="true" className="flex flex-col gap-stack">
       <span className="sr-only">Đang tải</span>
-      <div aria-hidden="true" className="h-40 animate-pulse rounded-lg bg-muted" />
+      <div aria-hidden="true" className="h-40 animate-pulse rounded-xl bg-muted" />
     </div>
   );
 }

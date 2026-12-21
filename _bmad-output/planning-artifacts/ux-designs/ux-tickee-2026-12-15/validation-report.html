@@ -1,0 +1,1236 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>UX Design Validation: Tickee</title>
+<style>
+  :root {
+    --bg: #fafaf9;
+    --surface: #ffffff;
+    --border: #e7e5e4;
+    --text: #1c1917;
+    --muted: #78716c;
+
+    --verdict-strong: #16a34a;
+    --verdict-adequate: #65a30d;
+    --verdict-thin: #d97706;
+    --verdict-broken: #dc2626;
+
+    --sev-low: #64748b;
+    --sev-medium: #ca8a04;
+    --sev-high: #ea580c;
+    --sev-critical: #dc2626;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+    font-size: 15px;
+  }
+  .container { max-width: 960px; margin: 0 auto; padding: 32px 24px 64px; }
+
+  header.report-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 24px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 24px;
+  }
+  .title h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
+  .title .subtitle { color: var(--muted); font-size: 13px; margin-top: 4px; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+
+  .synthesis {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--muted);
+    border-radius: 8px;
+    padding: 18px 22px;
+    margin-bottom: 24px;
+    font-size: 15.5px;
+  }
+  .synthesis p { margin: 0 0 10px; }
+  .synthesis p:last-child { margin-bottom: 0; }
+
+  .dimension-summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 10px;
+    margin-bottom: 24px;
+  }
+  .dim-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+  }
+  .dim-card .dim-name { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  .dim-card .dim-verdict { font-size: 14px; font-weight: 600; }
+
+  section.dimension, section.reviewer-section { margin-bottom: 14px; }
+  section.dimension details, section.reviewer-section details {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  section summary {
+    padding: 14px 20px;
+    cursor: pointer;
+    user-select: none;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  section summary::-webkit-details-marker { display: none; }
+  section summary::before {
+    content: "▸";
+    display: inline-block;
+    color: var(--muted);
+    transition: transform 0.15s ease;
+  }
+  section details[open] summary::before { transform: rotate(90deg); }
+  section summary h2 {
+    display: inline;
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.005em;
+    flex: 1;
+  }
+  .verdict-pill {
+    font-size: 11px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: white;
+  }
+  .verdict-strong { background: var(--verdict-strong); }
+  .verdict-adequate { background: var(--verdict-adequate); }
+  .verdict-thin { background: var(--verdict-thin); }
+  .verdict-broken { background: var(--verdict-broken); }
+
+  .dim-body { padding: 4px 20px 18px; }
+  .dim-judgment { color: var(--text); font-size: 14.5px; }
+  .dim-judgment p { margin: 0 0 10px; }
+
+  .findings-list { padding: 0 20px 4px; }
+  article.finding {
+    padding: 14px 0;
+    border-top: 1px solid var(--border);
+  }
+  article.finding:first-child { border-top: none; }
+  article.finding header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+  }
+  .badge {
+    font-size: 10.5px;
+    padding: 3px 8px;
+    border-radius: 4px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    line-height: 1.4;
+  }
+  .badge-sev-low { background: rgba(100, 116, 139, 0.12); color: var(--sev-low); }
+  .badge-sev-medium { background: rgba(202, 138, 4, 0.14); color: var(--sev-medium); }
+  .badge-sev-high { background: rgba(234, 88, 12, 0.14); color: var(--sev-high); }
+  .badge-sev-critical { background: rgba(220, 38, 38, 0.14); color: var(--sev-critical); }
+  .finding-title { margin: 0; font-size: 15px; font-weight: 500; flex: 1; min-width: 200px; }
+  .finding-location { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px; color: var(--muted); }
+  .finding-note, .finding-fix { margin-top: 6px; font-size: 14px; }
+  .finding-fix strong { color: var(--muted); font-weight: 500; }
+
+  .reviewer-source {
+    font-size: 12px;
+    color: var(--muted);
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+
+  .mechanical {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px 20px;
+    margin-top: 24px;
+    font-size: 14px;
+  }
+  .mechanical h3 { margin: 0 0 10px; font-size: 14px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .mechanical ul { margin: 0; padding-left: 20px; }
+  .mechanical li { margin-bottom: 4px; color: var(--text); }
+
+  footer.report-footer {
+    margin-top: 40px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--muted);
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  footer .meta { display: flex; gap: 24px; flex-wrap: wrap; }
+
+  /* additions for this report: inline code, nested lists, cross-reviewer notes */
+  code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.88em; background: rgba(120, 113, 108, 0.10); padding: 0 4px; border-radius: 3px; }
+  .finding-note ul, .finding-fix ul { margin: 4px 0 0; padding-left: 20px; }
+  .finding-note li, .finding-fix li { margin-bottom: 2px; }
+  .finding-xref { margin-top: 6px; font-size: 13.5px; color: var(--muted); }
+  .sev-counts { font-size: 13px; color: var(--muted); margin: -12px 0 20px; }
+</style>
+</head>
+<body>
+  <div class="container">
+
+    <header class="report-header">
+      <div class="title">
+        <h1>Tickee — UX Design Validation Report</h1>
+        <div class="subtitle">_bmad-output/planning-artifacts/ux-designs/ux-tickee-2026-12-15/</div>
+      </div>
+    </header>
+
+    <div class="synthesis">
+      <p>Về mặt cơ học, cặp spine rất sạch: 130 tham chiếu <code>{…}</code> trong DESIGN và 39 trong EXPERIENCE đều trỏ tới token có thật, mọi màu đều có hex, mọi component trong DESIGN đều có dòng hành vi ở EXPERIENCE, mọi <code>sources</code> và anchor sang EXP-cũ đều mở được, và 38 câu chữ EXPERIENCE trích dẫn đều có nguyên văn trong <code>apps/web</code>. Tuy vậy, cặp spine <strong>chưa đủ an toàn để giao story-dev làm lượt chỉ-giao-diện</strong>, vì ba lý do: DESIGN.Components vẫn tả bốn phần tử mà ràng buộc cấm (số dư Token, "Quét vé" ở sidebar, nút Chia sẻ ở header, tag loại Sự kiện) — EXPERIENCE chặn cả bốn, nhưng DESIGN không đánh dấu gì; <code>ALREADY</code> màu hổ phách được viết như quy tắc chính, mà muốn làm được thì phải sửa <code>scan-view.ts</code>, unit test và điều kiện e2e, đồng thời trái FR-27 của PRD; và một số token component ở chế độ tối ra chanh trên chanh (1:1). Rubric kết luận: sửa xong 5 finding high thì có thể Finalize.</p>
+      <p>Reviewer accessibility (WCAG 2.2 AA, tính lại mọi tỉ lệ từ hex) dời vạch Finalize lên. Bảng token lõi vẫn vững — chữ thân, muted, ô-liu, badge, pastel và khối mực đạt AA ở cả hai chế độ, mọi số spine tự ghi đều đúng — nhưng lỗi nằm ở những cặp spine không kiểm, chỗ các bề mặt ghép với nhau. Finding chanh-trên-chanh của rubric hóa ra nặng hơn: trên <code>purchase-bar</code> tối, vòng focus <code>focus-dark</code> so với nền <code>brand-dark</code> là <strong>1.00:1</strong>, nên người dùng bàn phím không thấy focus trên "Mua" và "Gửi Đơn" — lối duy nhất để mua (gộp với finding của rubric thành một mục critical). Bốn high mới: chữ cuống vé trên ảnh duotone <code>.55</code> chỉ còn 1.58–3.41:1 ngay ở màn cao trào Thành công <code>shown</code>; ba màu Soát vé gần như trùng nhau với người mù màu đỏ-lục (1.03–1.23) trong khi Flow 3 dựa vào "liếc màu"; <code>ink-block</code> không có khối biến CSS có phạm vi, nên control shadcn trong khối mực thừa hưởng <code>--muted-foreground</code> và <code>--ring</code> khoảng 2.85:1 (spine còn tự ghi <code>muted</code> cho landing-hero và landing-stat); mục chọn của segmented control 7 · 30 · 90 ngày chỉ 1.21:1. Hầu hết các fix là token và biến CSS có phạm vi, nằm gọn trong lượt chỉ-giao-diện. Hai chỗ phải chốt cùng nhau: màu Soát vé (Q1 — rubric đòi giữ đỏ theo FR-27, accessibility đòi kênh liếc chính là độ sáng và hoa văn) và Q9 (rubric đòi giữ chuyển động Landing đã chốt, accessibility đòi bỏ hoặc cho dừng <code>product-demo</code> tự chuyển tab). Vạch mới: 1 critical và 8 high phải sửa trước khi builder bắt đầu. Tổng sau khi gộp trùng giữa hai reviewer: 1 critical · 8 high · 31 medium · 32 low.</p>
+    </div>
+
+    <div class="dimension-summary">
+      <div class="dim-card">
+        <div class="dim-name">Flow coverage</div>
+        <div class="dim-verdict" style="color: var(--verdict-adequate)">adequate</div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-name">Token completeness</div>
+        <div class="dim-verdict" style="color: var(--verdict-adequate)">adequate</div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-name">Component coverage</div>
+        <div class="dim-verdict" style="color: var(--verdict-adequate)">adequate</div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-name">State coverage</div>
+        <div class="dim-verdict" style="color: var(--verdict-adequate)">adequate</div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-name">Visual reference coverage</div>
+        <div class="dim-verdict" style="color: var(--verdict-adequate)">adequate</div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-name">Bloat &amp; overspecification</div>
+        <div class="dim-verdict" style="color: var(--verdict-adequate)">adequate</div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-name">Inheritance discipline</div>
+        <div class="dim-verdict" style="color: var(--verdict-thin)">thin</div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-name">Shape fit</div>
+        <div class="dim-verdict" style="color: var(--verdict-strong)">strong</div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-name">Ràng buộc chỉ-giao-diện (kiểm tra bổ sung)</div>
+        <div class="dim-verdict" style="color: var(--verdict-thin)">thin</div>
+      </div>
+    </div>
+
+    <section class="dimension">
+      <details>
+        <summary>
+          <h2>Flow coverage</h2>
+          <span class="verdict-pill verdict-adequate">adequate</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>Đã đối chiếu UJ-1…UJ-3 (PRD §2.3), FR-33 (Should), năm quyết định của spec 01/12 và hai bề mặt mới (Tổng quan BTC, Đơn hàng BTC). Flow 1 viết đầy đủ: Minh, 8 bước, cao trào ở bước 7, 10 nhánh lỗi. Flow 2–4 là bản tóm tắt cộng link sang EXP-cũ; cả ba có nhân vật, bước đánh số và cao trào.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Cao trào Flow 3 đi trước Q1: "màu khác dừng lại" thay cho "đỏ thì dừng lại"</h3>
+              <span class="finding-location">EXPERIENCE › Key Flows › Flow 3, bước 6 và Delta giao diện, L380–383</span>
+            </header>
+            <div class="finding-note">Câu cao trào bị viết lại thành "xanh cho vào, màu khác dừng lại", và phần Delta coi "Đã check-in" hổ phách là mặc định. PRD UJ-3 ghi "xanh thì cho vào, đỏ thì dừng lại"; FR-27 và FR-28 ghi "Vé đã check-in: báo đỏ". Câu chữ của Flow 3 đang đi trước Q1 khi Q1 chưa được duyệt.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Giữ câu cao trào theo PRD và chuyển nhánh hổ phách thành "nếu Q1 được duyệt" (gốc vấn đề ở mục Ràng buộc chỉ-giao-diện).</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Tổng quan BTC và Đơn hàng BTC không có Key Flow (J1, J2)</h3>
+              <span class="finding-location">EXPERIENCE › Key Flows L369; Open items J1, J2</span>
+            </header>
+            <div class="finding-note">Đây là quyết định 3 của spec 01/12 và là hai bề mặt dày dữ liệu nhất trong lượt này, lại chưa có mock, nên story-dev chỉ có bảng component để dựng.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Xin người dùng kể J1/J2 trước khi chia story. Nếu không kể được, ghi rõ rằng với lượt chỉ-giao-diện thì IA, State Patterns và <code>stat-card</code>/<code>data-table</code> là hợp đồng duy nhất.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Flow 2 bước 2 vẫn tả luồng Tingee cũ (Client ID, Secret Token, URL IPN)</h3>
+              <span class="finding-location">EXPERIENCE › Flow 2, L358</span>
+            </header>
+            <div class="finding-note">Biết là sai mà vẫn để: code từ PR #134 là liên kết ngân hàng qua cửa sổ ngân hàng (Q11). Phần Delta giao diện của Flow 2 cũng bỏ qua màn Tài khoản nhận tiền.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Viết lại bước 2 theo code, hoặc ghi ngay tại bước: "dựng theo code hiện có, không theo câu này".</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Flow 3 và Flow 4 không liệt kê nhánh lỗi còn hiệu lực</h3>
+              <span class="finding-location">EXPERIENCE › Flow 3, Flow 4</span>
+            </header>
+            <div class="finding-note">Nhánh lỗi của Flow 3 và Flow 4 không có dòng nào trong file này; Flow 4 hoàn toàn không có nhánh lỗi. EXP-cũ, nơi được trỏ tới, vẫn còn hành vi đã gỡ.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Thêm một dòng cho mỗi flow, liệt kê các nhánh lỗi kế thừa còn hiệu lực (ví dụ Flow 4: Đơn đang chờ khi hủy, OQ #8).</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="dimension">
+      <details>
+        <summary>
+          <h2>Token completeness</h2>
+          <span class="verdict-pill verdict-adequate">adequate</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>Đã trích frontmatter DESIGN: 80 khóa <code>colors</code> (đều là hex; 3 màu có alpha 8 chữ số), 28 <code>typography</code>, 28 <code>spacing</code>, 7 <code>rounded</code>, 61 <code>components</code>. 130 tham chiếu <code>{…}</code> duy nhất trong DESIGN và 39 trong EXPERIENCE, không cái nào treo; không có khóa <code>-dark</code> mồ côi; 16 màu không có cặp <code>-dark</code> được phủ bằng quy tắc "khóa không có cặp dùng chung hai chế độ" (L17). Bảng tương phản đã phủ 16 cặp chịu lực.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">Thiếu khóa <code>*-dark</code> cấp component: chanh trên chanh ở chế độ tối</h3>
+              <span class="finding-location">DESIGN frontmatter L201, L202, L217, L223</span>
+            </header>
+            <div class="finding-note">Theo quy tắc tự thay <code>-dark</code> (L167, L416), các khóa này ra chanh trên chanh hoặc biến mất. Prose có ghi "tổng mực", "số mực", nhưng code bám theo frontmatter.
+              <ul>
+                <li><code>purchase-bar.total-color</code> ra <code>ink-accent-dark</code> #D2FF3F trên <code>background-dark</code> = <code>brand-dark</code> #D2FF3F, tức 1:1: tổng tiền trên thanh mua biến mất ở chế độ tối.</li>
+                <li><code>wizard-stepper.current-foreground</code> cũng ra 1:1 trên <code>brand-dark</code>.</li>
+                <li><code>quantity-stepper.increment-foreground</code> ra #D2FF3F trên <code>increment-dark</code> = <code>text-dark</code> #F3F5EA, khoảng 1.05:1.</li>
+                <li><code>dashboard-sidebar.count</code> ra <code>ink-dark</code> trên <code>surface-dark</code> (cùng #15170F), nên pill biến mất.</li>
+              </ul></div>
+            <div class="finding-xref">↔ Cùng gốc với finding critical của reviewer accessibility (vòng focus <code>focus-dark</code> trên <code>brand-dark</code> 1.00:1). Bản Markdown gộp hai finding thành một mục critical.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Thêm <code>total-color-dark: '{colors.on-brand}'</code>, <code>current-foreground-dark: '{colors.on-brand}'</code>, <code>increment-foreground-dark: '{colors.page-dark}'</code> và <code>count-dark</code> (kèm viền <code>{colors.ink-border}</code>).</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Cỡ chữ trong prose nằm ngoài thang token</h3>
+              <span class="finding-location">DESIGN L481, L518, L530, L554, L562, L564, L565</span>
+            </header>
+            <div class="finding-note">Code sẽ thành giá trị tùy ý kiểu <code>text-[13px]</code>:
+              <ul>
+                <li>breadcrumb 13px (L518)</li>
+                <li>đoạn dẫn landing 18/1.6 (L554)</li>
+                <li>đơn vị <code>display-light</code> 24px và 28px (L530, L564)</li>
+                <li>số landing-steps "Bricolage 300 64px" (L562)</li>
+                <li>số stepper "16px 600" (L481)</li>
+                <li><code>button-ink</code> "cao 60px" ở <code>landing-cta</code> (L565), lệch với <code>control-height-lg</code> 56px</li>
+              </ul></div>
+            <div class="finding-fix"><strong>Fix:</strong> Thêm token (<code>breadcrumb</code>, <code>lead</code>, <code>figure-unit</code>, <code>step-number</code>), hoặc gán về token có sẵn (<code>caption</code>, <code>body-sm</code>, <code>{spacing.control-height-lg}</code>).</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title"><code>scanner-screen.background</code> ra <code>ink-dark</code> chứ không phải <code>ink</code>; câu "trùng giá trị" sai</h3>
+              <span class="finding-location">DESIGN L209, L505</span>
+            </header>
+            <div class="finding-note"><code>scanner-screen.background: '{colors.ink}'</code> cộng với <code>data-theme="dark"</code> cục bộ và quy tắc tự thay <code>-dark</code> sẽ ra <code>ink-dark</code> #15170F, không phải #111209. Câu "token tối trùng giá trị với token mực" cũng sai: <code>surface-dark</code> #15170F ≠ <code>ink</code> #111209, và <code>brand-dark</code> #D2FF3F ≠ <code>ink-accent</code> #C6F135.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Chốt một giá trị (ví dụ ghi rõ <code>background-dark: '{colors.ink}'</code>) và bỏ câu "trùng giá trị".</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Bảng tương phản thiếu các cặp tối và cặp suy ra</h3>
+              <span class="finding-location">DESIGN › Colors, L312–330</span>
+            </header>
+            <div class="finding-note">Thiếu các cặp:
+              <ul>
+                <li><code>page-dark</code> trên <code>text-dark</code> (<code>button-ink</code> ở chế độ tối)</li>
+                <li><code>chart-bar-dark</code> trên <code>surface-dark</code> (để chứng minh "cột không cần mép")</li>
+                <li><code>success</code>, <code>danger</code>, <code>warning</code> làm chữ trơn trên <code>surface</code> (dòng so kỳ trước, số lệch, caption cảnh báo)</li>
+                <li><code>ink-muted</code> trên <code>ink-dark</code>; <code>muted-dark</code> trên <code>page-dark</code></li>
+              </ul></div>
+            <div class="finding-xref">↔ Reviewer accessibility đã tính sẵn các cặp này (đều đạt) trong <code>review-a11y.md</code> › Contrast table; có thể chép số sang.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Thêm các dòng này.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Tên trùng giữa các nhóm token: <code>qr-plate</code>, <code>purchase-bar</code></h3>
+              <span class="finding-location">DESIGN frontmatter</span>
+            </header>
+            <div class="finding-note"><code>qr-plate</code> có ở colors, spacing và components; <code>purchase-bar</code> có ở spacing và components. Đúng theo đường dẫn, nhưng sẽ đụng nhau khi phẳng hóa thành biến CSS.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Đổi tên spacing thành <code>qr-plate-size</code>, <code>purchase-bar-height</code>.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">13 token còn <code>[ASSUMPTION]</code>, gồm cả token chịu lực</h3>
+              <span class="finding-location">DESIGN Open items 1–6</span>
+            </header>
+            <div class="finding-note">Trong đó có các token chịu lực <code>scan-*</code>, <code>input-border</code> và <code>scan-result</code>.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Người dùng xác nhận trước Finalize.</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="dimension">
+      <details>
+        <summary>
+          <h2>Component coverage</h2>
+          <span class="verdict-pill verdict-adequate">adequate</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>Đã đối chiếu 61 component ở frontmatter và khoảng 12 component chỉ có ở prose (page-heading, checkin-progress, nav-badge, skeleton, checkbox, pagination, landing-marquee, landing-steps, product-demo, footer…) với các dòng của EXPERIENCE › Component Patterns. Chiều DESIGN → EXPERIENCE đủ hết. Chiều ngược lại có thiếu.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Trạng thái <code>RECENT</code> không có component hay token nào trong DESIGN</h3>
+              <span class="finding-location">EXPERIENCE › Check-in tại cổng; N2</span>
+            </header>
+            <div class="finding-note">"Bạn vừa check-in Vé này" là trạng thái có thật trong code (<code>tone: 'neutral'</code> ở <code>lib/checkin/scan-view.ts</code>), nhưng DESIGN không có gì cho nó. EXPERIENCE tự chế lớp phủ <code>{colors.ink-foreground}</code> dưới dạng <code>[ASSUMPTION]</code>.</div>
+            <div class="finding-xref">↔ Khi thêm, xét luôn đề xuất nền <code>RECENT</code> của reviewer accessibility (finding low "Nháy toàn màn khi quét").</div>
+            <div class="finding-fix"><strong>Fix:</strong> Thêm <code>scan-result-recent</code> vào frontmatter và § Soát vé.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Hàng công cụ danh sách Đơn thiếu spec hình: <code>filter-chip</code>, <code>pagination</code></h3>
+              <span class="finding-location">DESIGN L460; EXPERIENCE <code>data-table</code> L154; N10</span>
+            </header>
+            <div class="finding-note">EXPERIENCE đã có hành vi đầy đủ: chip trạng thái kèm số và dấu tích, ô chọn "Mỗi trang", phân trang 7 ô và "Trang 2/7". DESIGN chỉ có đúng một dòng "<code>pagination</code> dùng <code>button-secondary</code> sm" và không có component chip nào.</div>
+            <div class="finding-xref">↔ Reviewer accessibility cũng nêu (finding low "Trang hiện tại trong phân trang chỉ có <code>aria-current</code>"). Bản Markdown gộp thành một mục.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Thêm <code>filter-chip</code> và <code>pagination</code> (cả frontmatter lẫn prose).</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Component nêu ở EXPERIENCE/IA nhưng không có spec hình</h3>
+              <span class="finding-location">EXPERIENCE L170, L206; IA</span>
+            </header>
+            <div class="finding-note">Các component sau không có dòng nào trong DESIGN:
+              <ul>
+                <li><code>member-accounts</code>, <code>member-account-form</code>, <code>event-members</code></li>
+                <li>nút chọn (radio) của Checkout</li>
+                <li>menu tài khoản, nút đổi giao diện</li>
+                <li>Sheet chi tiết Đơn</li>
+              </ul></div>
+            <div class="finding-fix"><strong>Fix:</strong> Mỗi component thêm một dòng, hoặc ghi rõ "chỉ restyle qua token, không có spec riêng".</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Component chỉ có ở prose không có mục frontmatter</h3>
+              <span class="finding-location">DESIGN § Components</span>
+            </header>
+            <div class="finding-note">Code không có token để bám.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Thêm mục frontmatter cho page-heading, nav-badge, checkin-progress, landing-steps, product-demo, skeleton, checkbox.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Nhiều dòng EXPERIENCE chỉ ghi "Kế thừa"</h3>
+              <span class="finding-location">EXPERIENCE L142, L177, L206</span>
+            </header>
+            <div class="finding-note">button-secondary, button-destructive, text-link, otp-input, popover-menu, tooltip, checkbox, recipient-trust-block, page-heading, checkin-progress: người đọc phải mở thêm EXP-cũ. Mô hình kế thừa cho phép như vậy.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Tùy chọn; có thể dán một cụm quy tắc chính.</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="dimension">
+      <details>
+        <summary>
+          <h2>State coverage</h2>
+          <span class="verdict-pill verdict-adequate">adequate</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>Đã đi qua 27 dòng IA, đối chiếu với State Patterns (Toàn cục 3, Người mua 14, Dashboard 9, Soát vé 4), bảng Check-in và phần kế thừa từ EXP-cũ. Các bề mặt mới của 01/12 được phủ kỹ: Tổng quan BTC (tải, lỗi, trống, khoảng không bán, không phải Owner), Đơn hàng BTC, Checkout, Trang Đơn (không mã, mã sai, chờ thanh toán, <code>shown</code>, <code>email</code>, <code>pending</code>).</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Trang Đơn thiếu cách thể hiện cho "Đang kiểm tra" và "Đã hủy"</h3>
+              <span class="finding-location">EXPERIENCE IA L89; State Patterns</span>
+            </header>
+            <div class="finding-note">IA có dòng "Trang Đơn · Hết hạn, Đang kiểm tra, Đã hủy, Đã kết thúc", nhưng State Patterns chỉ có cách thể hiện mới cho Hết hạn và Đã kết thúc. Story-dev không biết dùng <code>ink-block</code> hay <code>status-banner</code>, tone nào, icon nào. Còn thiếu:
+              <ul>
+                <li>"Đang kiểm tra" (FR-21, lệch tiền)</li>
+                <li>"Đã hủy" (Đơn bị hủy, Sự kiện hủy, Đã hoàn tay)</li>
+              </ul></div>
+            <div class="finding-fix"><strong>Fix:</strong> Thêm hai dòng vào bảng "Trang Sự kiện, Checkout, Trang Đơn".</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Khoảng 10 bề mặt chưa có mock và không có chỉ dẫn bố cục</h3>
+              <span class="finding-location">EXPERIENCE IA L91–104; DESIGN › Layout &amp; Spacing</span>
+            </header>
+            <div class="finding-note">DESIGN › Layout &amp; Spacing chỉ phủ Người mua, khung Dashboard, Landing và Soát vé. Các bề mặt chỉ có danh sách component:
+              <ul>
+                <li>Đăng nhập, Quên mật khẩu (OTP), Đăng ký, Đồng ý dữ liệu, Nhận quyền Owner</li>
+                <li>wizard Tạo và Thiết lập Sự kiện</li>
+                <li>Thành viên, Tài khoản nhận tiền, Cần xử lý</li>
+                <li>Quét vé (chọn Sự kiện), Quản trị Tingee</li>
+              </ul></div>
+            <div class="finding-fix"><strong>Fix:</strong> Thêm vào DESIGN › Layout một mục "Trang form và trang công cụ tiết chế": khung, độ rộng tối đa, vị trí page-heading, card.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">"Không tìm thấy Sự kiện" và "Báo cáo Sự kiện" không có dòng trạng thái</h3>
+              <span class="finding-location">EXPERIENCE IA L81–82</span>
+            </header>
+            <div class="finding-note">Báo cáo còn vướng chỗ Người mua không có tài khoản mà code vẫn đòi đăng nhập (OQ #10).</div>
+            <div class="finding-fix"><strong>Fix:</strong> Thêm dòng, hoặc ghi "kế thừa EXP-cũ, chỉ đổi token".</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Màn quét: lỗi mạng/5xx và dialog mất quyền chưa tả trên nền mực</h3>
+              <span class="finding-location">EXPERIENCE L189; Flow 3 bước 7</span>
+            </header>
+            <div class="finding-note">Khi lỗi mạng hoặc 5xx lúc quét, spine ghi "không hiện phủ màu" — vậy hiện gì? Dialog mất quyền khi Sự kiện kết thúc cũng chưa được tả.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Thêm một dòng vào § State Patterns › Soát vé.</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="dimension">
+      <details>
+        <summary>
+          <h2>Visual reference coverage</h2>
+          <span class="verdict-pill verdict-adequate">adequate</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>Tệp tham chiếu: <code>.working/</code> có color-themes-1.html, direction-bento.html, direction-ink.html, direction-poster.html, reference-weeztix.md, type-specimens-1.html; <code>imports/</code> có logo-icon.svg. Cả 7 tệp đều được link inline từ DESIGN và ghi rõ minh họa gì: <code>#vD</code> và <code>#p1</code> mở được; direction-ink được dẫn tới từng mock (1, 2a–2c, 3a–3c, 4a–4c), các nhãn này có thật trong caption; Bento và Poster được ghi là đã loại. Câu "spine thắng" có một lần ở DESIGN và hai lần ở EXPERIENCE. Không có tệp tham chiếu nào bị bỏ rơi.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Chỉ có một bộ mock; 18/27 dòng IA chưa có mock, gồm toàn bộ phần chịu lực</h3>
+              <span class="finding-location">EXPERIENCE IA cột Mock; L475</span>
+            </header>
+            <div class="finding-note">Các bề mặt chịu lực chưa có mock nào. Ngoài ra mock 3a–3c, một phần mock 1, 2c và 4a vẽ tính năng đã gỡ (danh sách xung đột dài 18 mục).
+              <ul>
+                <li>Checkout</li>
+                <li>Trang Đơn (Chờ thanh toán; Thành công <code>shown</code> và <code>email</code>, tức cao trào Flow 1)</li>
+                <li>Màn quét và bốn lớp phủ</li>
+                <li>Tổng quan BTC, Đơn hàng BTC</li>
+              </ul></div>
+            <div class="finding-fix"><strong>Fix:</strong> Trước khi nâng lên <code>mockups/</code>, dựng key-screen cho Trang Đơn (chờ, <code>shown</code>, <code>email</code>), Checkout, Màn quét cùng các lớp phủ, Tổng quan BTC và Đơn hàng BTC.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Link tới direction-ink.html không có anchor</h3>
+              <span class="finding-location">DESIGN L367, L469, L484, L495, L515, L550</span>
+            </header>
+            <div class="finding-note">Mã mock chỉ nằm trong caption.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Khi nâng lên, thêm <code>id="m2c"</code>… và link thẳng tới <code>#m2c</code>.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Đường dẫn <code>.working/…</code> sẽ gãy khi nâng; <code>reconcile-weeztix.md</code> không được link</h3>
+              <span class="finding-location">Cả hai spine; <code>sources</code></span>
+            </header>
+            <div class="finding-note">Đường dẫn <code>.working/…</code> trong cả hai spine và trong <code>sources</code> sẽ gãy khi nâng lên <code>mockups/</code>. <code>reconcile-weeztix.md</code> ở gốc workspace không được spine nào link.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Cập nhật đường dẫn cùng lúc nâng; link reconcile từ EXPERIENCE › Inspiration, hoặc chuyển nó vào <code>.working/</code>.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Câu "spine thắng" lặp hai lần trong EXPERIENCE</h3>
+              <span class="finding-location">EXPERIENCE L24, L47</span>
+            </header>
+            <div class="finding-note">Một lần ở L24 và một lần trong blockquote L47.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Giữ một chỗ.</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="dimension">
+      <details>
+        <summary>
+          <h2>Bloat &amp; overspecification</h2>
+          <span class="verdict-pill verdict-adequate">adequate</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>Giọng prose của EXPERIENCE trung tính; giọng biên tập của DESIGN gọn và gắn với quyết định. Rủi ro chính là dung lượng (EXPERIENCE khoảng 72KB) và kiểu viết mệnh lệnh cho hành vi đã có sẵn.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">EXPERIENCE chép hành vi code đang chạy bằng giọng mệnh lệnh, không gắn nhãn</h3>
+              <span class="finding-location">EXPERIENCE <code>segmented-control</code> L153, <code>data-table</code> L154, Form Checkout L170, <code>stat-card</code> L200</span>
+            </header>
+            <div class="finding-note">Nhiều dòng không gắn nhãn "Kế thừa" hay "Delta". Với ràng buộc chỉ-giao-diện, story-dev có thể hiểu các câu này là tiêu chí nghiệm thu cần làm, hoặc cần "sửa cho khớp". Các chi tiết bị chép lại:
+              <ul>
+                <li>tham số URL <code>?trangThai=&amp;suKien=…</code>, <code>history.replaceState</code></li>
+                <li>chu kỳ tải lại 30 và 60 giây</li>
+                <li><code>Idempotency-Key</code></li>
+                <li><code>localStorage</code> <code>tickee:order-access</code> (20 Đơn)</li>
+              </ul></div>
+            <div class="finding-fix"><strong>Fix:</strong> Gắn nhãn từng quy tắc "[code hiện có — chỉ giữ]" hoặc "[delta giao diện]", hoặc gom phần chép lại vào một phụ lục "Hành vi đang chạy (tham chiếu, không sửa)".</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">DESIGN ghi số px ở chỗ đã có token</h3>
+              <span class="finding-location">DESIGN L365, L452, L517</span>
+            </header>
+            <div class="finding-note">"khoảng cách 24px" (= <code>{spacing.section}</code>), "mục menu cao 40px" (= <code>{spacing.icon-button}</code>), "padding ngang 24".</div>
+            <div class="finding-fix"><strong>Fix:</strong> Dẫn token.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Open items phình to</h3>
+              <span class="finding-location">EXPERIENCE L420–479; DESIGN L601–613</span>
+            </header>
+            <div class="finding-note">Các mục đã xử lý vẫn còn (N1, N4, N12 gạch ngang; Q6, Q8 đã đóng). Danh sách A trùng với DESIGN Open items. 18 xung đột mock dồn trong một đoạn văn.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Chuyển mục đã xử lý sang memlog; đổi danh sách xung đột mock thành bảng.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">§ Ràng buộc kế thừa chép lại PRD, Architecture và các SCP</h3>
+              <span class="finding-location">EXPERIENCE L58–69</span>
+            </header>
+            <div class="finding-note">AD-6, chi tiết Tài khoản Thành viên 09/12 và 11/12 được chép lại dù không gắn với delta giao diện nào.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Giữ link và một dòng tóm tắt.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Ràng buộc triển khai được chép ở ba nơi</h3>
+              <span class="finding-location">DESIGN L233, L599; EXPERIENCE L41–47</span>
+            </header>
+            <div class="finding-note">DESIGN Brand &amp; Style, dòng cuối Do's and Don'ts và EXPERIENCE § Ràng buộc. Lần sửa sau dễ làm ba bản lệch nhau.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Để bản gốc ở EXPERIENCE; DESIGN chỉ link tới.</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="dimension">
+      <details open>
+        <summary>
+          <h2>Inheritance discipline</h2>
+          <span class="verdict-pill verdict-thin">thin</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>Tất cả <code>sources</code> (5 trong EXPERIENCE, 7 trong DESIGN) và 15 anchor <code>#…</code> sang EXP-cũ đều mở được. EXPERIENCE dẫn token đúng tên DESIGN. Các lần đổi tên component (<code>stage-block</code> → <code>ink-block</code>, <code>scan-result-*</code>) đều có ghi lại. Vấn đề nằm ở chỗ nguồn này mâu thuẫn với nguồn kia.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Spine không tuyên bố thắng PRD dù PRD đã cũ so với hành vi 01/12</h3>
+              <span class="finding-location">EXPERIENCE § Ràng buộc kế thừa; L26; Q8</span>
+            </header>
+            <div class="finding-note">Spine chỉ tuyên bố thắng EXP-cũ. Người đọc đối chiếu PRD (<code>sources[0]</code>) sẽ gặp mâu thuẫn ở khắp nơi:
+              <ul>
+                <li>Glossary: "Người mua — Tài khoản Tickee đặt Đơn"</li>
+                <li>FR-3 Đăng nhập khi mua; FR-22 Vé của tôi; FR-25 Social Ticket Card; FR-37 Closed Beta</li>
+                <li>UJ-1 bước 2 và đoạn kết; UJ-2 bước 2</li>
+              </ul></div>
+            <div class="finding-fix"><strong>Fix:</strong> Thêm một dòng "spec 01/12 và code thắng PRD ở FR-3, FR-22, FR-25, FR-37, UJ-1 bước 2 và đoạn kết, glossary Người mua / Vé của tôi / Closed Beta", rồi mở correct-course cho PRD.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">DESIGN và EXPERIENCE mâu thuẫn về vị trí nút trong <code>payment-summary</code></h3>
+              <span class="finding-location">DESIGN L492; EXPERIENCE L176; Q5</span>
+            </header>
+            <div class="finding-note">DESIGN đặt <code>button-primary</code> sang Tingee bên trong khối mực. EXPERIENCE giữ thứ tự EXP-cũ, nút nằm dưới <code>recipient-trust-block</code>, nhưng Q5 lại vẫn ghi là "câu hỏi mở".</div>
+            <div class="finding-fix"><strong>Fix:</strong> Chốt Q5, rồi sửa DESIGN cho khớp.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Tham chiếu chéo đã cũ ở dòng <code>segmented-control</code></h3>
+              <span class="finding-location">EXPERIENCE L153; DESIGN L534</span>
+            </header>
+            <div class="finding-note">Dòng này vẫn ghi "không nằm trong card biểu đồ như DESIGN <code>revenue-chart</code> tả (N12)", trong khi DESIGN đã chuyển segmented-control ra cạnh page-heading.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Xóa vế này.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title"><code>landing-header.primary</code> vẫn giữ chỗ cho CTA header đã bỏ</h3>
+              <span class="finding-location">DESIGN L225, L552</span>
+            </header>
+            <div class="finding-note">Frontmatter <code>landing-header.primary: '{components.button-ink}'</code> vẫn còn (Q10), trong khi prose ghi không có CTA.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Bỏ khóa này.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Lệch từ vựng với glossary và Voice and Tone</h3>
+              <span class="finding-location">DESIGN L337, L442, L479; EXPERIENCE L117–118</span>
+            </header>
+            <div class="finding-note">Ba chỗ lệch:
+              <ul>
+                <li>DESIGN viết "mã Vé"; glossary chỉ có "Mã QR vé".</li>
+                <li>Tone accent của <code>status-badge</code> gắn với "Đang diễn ra", không phải trạng thái Sự kiện nào trong PRD.</li>
+                <li>Định dạng ngày "16.12" (DESIGN) và ví dụ "Sài Gòn 20.12" ở cột Nên của Voice and Tone, trong khi cột Không nên cấm đúng định dạng "20.12".</li>
+              </ul></div>
+            <div class="finding-fix"><strong>Fix:</strong> Sửa cho khớp glossary và helper ngày.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Tên flow rút gọn so với tên UJ trong PRD</h3>
+              <span class="finding-location">EXPERIENCE › Key Flows</span>
+            </header>
+            <div class="finding-note">Ví dụ UJ-1 thiếu vế "…và nhận Vé ngay trên điện thoại". Mã UJ vẫn còn nên vẫn truy được.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Tùy chọn: dùng nguyên văn.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Quy tắc xoay sticker lệch giữa DESIGN và EXPERIENCE A10</h3>
+              <span class="finding-location">DESIGN L388, L598; EXPERIENCE L282</span>
+            </header>
+            <div class="finding-note">DESIGN cho xoay "ở bề mặt Người mua và Landing", mà Người mua bao gồm cả Checkout và Trang Đơn. EXPERIENCE A10 loại trừ Checkout và Trang Đơn.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Sửa DESIGN theo A10.</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="dimension">
+      <details>
+        <summary>
+          <h2>Shape fit</h2>
+          <span class="verdict-pill verdict-strong">strong</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>DESIGN đi đúng thứ tự chuẩn: Brand &amp; Style → Colors → Typography → Layout &amp; Spacing → Elevation &amp; Depth → Shapes → Components → Do's and Don'ts. EXPERIENCE có đủ 8 mục mặc định và hai mục bắt buộc-khi-áp-dụng: Inspiration &amp; Anti-patterns (có Weeztix và các hướng đã loại) và Responsive &amp; Platform (vì sản phẩm đa bề mặt). Các mục tự thêm đều xứng đáng: Ràng buộc triển khai, Ràng buộc kế thừa, Niềm tin khi thanh toán, Check-in tại cổng.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Open items và Chuyển động lồng sai mục trong DESIGN</h3>
+              <span class="finding-location">DESIGN L568, L601</span>
+            </header>
+            <div class="finding-note">"### Open items" nằm bên trong "## Do's and Don'ts", "### Chuyển động" nằm bên trong "## Components". Ai trích riêng hai mục đó sẽ nhận thêm nội dung không phải quy tắc.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Tách Open items thành mục cuối riêng (hoặc chuyển vào memlog); chuyển Chuyển động sang Elevation &amp; Depth hoặc một mục cuối riêng.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Câu hỏi chặn việc dựng vẫn mở (Q1, Q5, Q9, Q10)</h3>
+              <span class="finding-location">EXPERIENCE › Open items</span>
+            </header>
+            <div class="finding-note">Spine sắp Finalize mà các câu này chưa chốt.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Chốt các câu này trước <code>status: final</code>, hoặc ghi rõ mặc định "giữ như code" ngay tại từng dòng.</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="dimension">
+      <details open>
+        <summary>
+          <h2>Ràng buộc chỉ-giao-diện (kiểm tra bổ sung)</h2>
+          <span class="verdict-pill verdict-thin">thin</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>Kiểm tra bổ sung của rubric. Ràng buộc được nêu rõ, đặt ở chỗ dễ thấy và nhất quán giữa ba nơi (DESIGN L233, DESIGN L599, EXPERIENCE L41–56 kèm 6 hệ quả cho builder); danh sách cấm cụ thể. Tuy vậy, khi rà cả hai spine tìm câu nào đòi đổi logic, dữ liệu hay điều hướng rồi đối chiếu với code (<code>lib/organizer/nav.ts</code>, <code>lib/checkin/scan-view.ts</code>, <code>e2e/checkin-scan.spec.ts</code>, <code>lib/theme.ts</code>, <code>app/(landing)/</code>), vẫn còn chỗ lọt — bốn trong số đó là high.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">DESIGN ra lệnh dựng nút "Quét vé" ở sidebar và số dư Token ở topbar</h3>
+              <span class="finding-location">DESIGN › Components › Dashboard BTC, L519, L525</span>
+            </header>
+            <div class="finding-note">Hệ quả 4 và danh sách cấm chặn cả hai. Chỉ có EXPERIENCE (Q2, Q3) nói "không"; DESIGN không có dấu gì.
+              <ul>
+                <li><code>dashboard-sidebar</code>: "Dưới nav: <code>button-ink</code> 'Quét vé' toàn chiều rộng". <code>NAV_SECTIONS</code> chỉ đặt <code>scan</code> ở <code>placements: ['tab']</code>.</li>
+                <li><code>dashboard-topbar</code>: "Phải: số dư Token muted". Cần fetch mới, và giao diện Token đã gỡ 01/12.</li>
+              </ul></div>
+            <div class="finding-fix"><strong>Fix:</strong> Xóa khỏi DESIGN, hoặc ghi ngay tại chỗ "KHÔNG DỰNG — Q2/Q3".</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">DESIGN ra lệnh thêm tag loại Sự kiện và nút Chia sẻ ở header Người mua</h3>
+              <span class="finding-location">DESIGN L468, L471</span>
+            </header>
+            <div class="finding-note">Hai thứ này cũng bị ràng buộc chặn:
+              <ul>
+                <li><code>event-hero</code>: "Tag loại Sự kiện trên ảnh". Cần trường mới trong contracts và DB (Q4).</li>
+                <li><code>site-header</code>: "nút icon … (Chia sẻ, đổi giao diện)". Thêm hành động mới vào header (N6).</li>
+              </ul></div>
+            <div class="finding-fix"><strong>Fix:</strong> Như trên: xóa khỏi DESIGN, hoặc ghi ngay tại chỗ "KHÔNG DỰNG — Q4/N6".</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title"><code>ALREADY</code> hổ phách được viết làm quy tắc chính: phải sửa logic, unit test và điều kiện e2e</h3>
+              <span class="finding-location">EXPERIENCE § Check-in tại cổng L316, L320, Flow 3 Delta; DESIGN Colors, Components L507–510, Do's and Don'ts</span>
+            </header>
+            <div class="finding-note">Câu dự phòng "nếu Q1 không được duyệt" chỉ là một dòng đuôi (L320). Hổ phách còn trái PRD FR-27 và FR-28 ("Vé đã check-in: báo đỏ"). Muốn làm hổ phách thì phải:
+              <ul>
+                <li>đổi <code>ScanTone</code> trong <code>lib/checkin/scan-view.ts</code> (hiện <code>ALREADY</code> là <code>'danger'</code>)</li>
+                <li>sửa <code>test/scan-view.test.ts</code></li>
+                <li>đổi <strong>điều kiện e2e</strong> <code>e2e/checkin-scan.spec.ts:376</code> (<code>toHaveAttribute('data-tone', 'danger')</code>, test tên "đỏ: 'Đã check-in…'"). Việc này bị cấm nguyên văn.</li>
+              </ul></div>
+            <div class="finding-xref">↔ Liên quan finding high của accessibility về ba màu Soát vé: dù chốt đỏ hay hổ phách, kênh liếc chính vẫn phải là độ sáng và hoa văn.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Đưa đỏ (kiểu <code>scan-result-invalid</code>) thành mặc định đã chốt trong bảng. Chuyển hổ phách (cả icon riêng, nếu cần thêm trường vào <code>ScanView</code>) sang Q1 như một yêu cầu đổi PRD.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">EXPERIENCE ra lệnh gỡ chuyển động Landing đã chốt 14/12 khi Q9 còn mở</h3>
+              <span class="finding-location">EXPERIENCE L214, L218, L285; DESIGN L576</span>
+            </header>
+            <div class="finding-note">Chính Q9 ghi đó là hành vi EXP-cũ đã chốt ngày 14/12. Như vậy spine đang yêu cầu đổi "hành vi đã chốt" khi câu hỏi còn mở:
+              <ul>
+                <li><code>landing-marquee</code>: "bỏ bản lặp và chạy vòng". Bản chốt là chạy vòng, rê chuột thì dừng.</li>
+                <li>Hiện dần khi cuộn: "<strong>Gỡ</strong>".</li>
+                <li>Interaction Primitives thêm hai thứ này vào danh sách Cấm.</li>
+              </ul></div>
+            <div class="finding-xref">↔ Reviewer accessibility kéo Q9 theo chiều ngược lại (<code>product-demo</code> tự chuyển tab, SC 2.2.2) — chốt Q9 phải xét cả hai.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Đổi hai dòng này thành "chờ Q9 — giữ như code".</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">theme-color riêng cho Màn quét cần thêm logic phía client</h3>
+              <span class="finding-location">EXPERIENCE L418; DESIGN L310</span>
+            </header>
+            <div class="finding-note">Responsive &amp; Platform ghi "<code>theme-color</code> … Màn quét theo <code>{colors.ink}</code>" (A4). Hiện <code>lib/theme.ts</code> đặt meta bằng JS theo theme đã chọn. Muốn có màu riêng cho Màn quét thì phải thêm hook hoặc effect, hoặc khai metadata riêng cho route, tức là chạm vùng cấm.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Chỉ đổi giá trị <code>THEME_CONFIG.themeColors</code>; chuyển phần theme-color của Màn quét sang câu hỏi mở.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Bốn thuật ngữ của ràng buộc còn mơ hồ</h3>
+              <span class="finding-location">EXPERIENCE § Ràng buộc triển khai</span>
+            </header>
+            <div class="finding-note">Story-dev có thể tự biện minh ở bốn chỗ:
+              <ul>
+                <li>"route": là cấu trúc URL, hay mọi tệp trong <code>app/</code>? Muốn đặt <code>data-theme</code> thì bắt buộc phải sửa layout <code>(checkin)</code>.</li>
+                <li>Unit test: không có quy tắc, chỉ có quy tắc cho e2e, trong khi Q1 đã ngầm cho sửa unit test.</li>
+                <li>Tệp <code>lib/</code> thuần hiển thị hoặc cấu hình (<code>scan-view.ts</code>, <code>theme.ts</code>) có tính là "component thuần hiển thị" không?</li>
+                <li>"Hành vi đã chốt" có gồm chuyển động không?</li>
+              </ul></div>
+            <div class="finding-fix"><strong>Fix:</strong> Thêm định nghĩa:
+              <ul>
+                <li>route = đường dẫn, redirect, guard</li>
+                <li>được sửa: JSX và <code>className</code> trong <code>app/**</code> và <code>components/**</code>, <code>globals.css</code>, <code>app/icon.svg</code>, giá trị <code>THEME_CONFIG</code></li>
+                <li>unit test theo cùng quy tắc với e2e</li>
+                <li>chuyển động có trong EXP-cũ là hành vi</li>
+              </ul></div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Hai kẽ hở nhỏ: câu chữ được đổi và "Đang diễn ra"</h3>
+              <span class="finding-location">EXPERIENCE L52; DESIGN L442</span>
+            </header>
+            <div class="finding-note">
+              <ul>
+                <li>Hệ quả 2 ghi "Câu chữ giữ như code, trừ khi spine ghi đổi", nhưng spine không có danh sách câu chữ nào được đổi.</li>
+                <li>DESIGN gắn tone accent của <code>status-badge</code> với "Đang diễn ra", gợi ý phải suy ra một trạng thái mới, tức là logic.</li>
+              </ul></div>
+            <div class="finding-fix"><strong>Fix:</strong> Ghi rõ "lượt này không đổi câu chữ nào", và bỏ "Đang diễn ra" khỏi DESIGN.</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="reviewer-section">
+      <details>
+        <summary>
+          <h2>Accessibility review</h2>
+          <span class="reviewer-source">review-a11y.md</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>Phạm vi: <code>DESIGN.md</code>, <code>EXPERIENCE.md</code>, <code>.memlog.md</code> (ux-tickee-2026-12-15), đối chiếu <code>.working/direction-ink.html</code> và code hiện có trong <code>apps/web</code> (stepper, <code>scan-result-overlay</code>, <code>qr-plate</code>, <code>revenue-chart</code>, <code>product-demo</code>, <code>globals.css</code>) ở những chỗ spine ghi "kế thừa". Chuẩn: WCAG 2.2 AA. Mọi tỉ lệ tính lại từ hex bằng công thức độ chói tương đối WCAG 2.x; không lấy số spine ghi. Mọi con số spine tự ghi trong DESIGN › Colors đều khớp khi tính lại; lỗi nằm ở <strong>các cặp spine không kiểm</strong>.</p>
+            <p><strong>Chưa đạt để dựng.</strong> Bảng token lõi ổn: chữ thân, muted, ô-liu, badge trạng thái, pastel và khối mực đều đạt AA ở cả hai chế độ, các số spine ghi đều đúng. Lỗi nằm ở chỗ các bề mặt ghép với nhau: vòng focus trên khối chanh ở chế độ tối là <strong>1.00:1</strong> (nút "Mua" và "Gửi Đơn"); chữ cuống vé đặt trên ảnh duotone <code>.55</code> chỉ còn <strong>1.58–3.41:1</strong>; ba màu Soát vé gần như trùng nhau với người mù màu đỏ-lục, trong khi Flow 3 dựa hẳn vào "liếc màu"; mục đang chọn của segmented control và sidebar dưới 1.4.11. Cần sửa 1 critical và 4 high trước khi builder bắt đầu, các mục medium sửa trong cùng lượt token.</p>
+            <p>Reviewer này đếm 1 critical · 4 high · 15 medium · 10 low. Bảng tương phản đầy đủ (khoảng 150 cặp, gồm mô phỏng mù màu và các giá trị đề xuất) nằm trong <code>review-a11y.md</code> › Contrast table.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-critical">critical</span>
+              <h3 class="finding-title">Vòng focus vô hình trên khối chanh ở chế độ tối</h3>
+              <span class="finding-location">DESIGN › frontmatter <code>focus-ring</code>, § Elevation &amp; Depth "Vòng focus", § Components › purchase-bar; EXPERIENCE › Accessibility Floor, A3/N3; SC 2.4.7, 1.4.11</span>
+            </header>
+            <div class="finding-note">Ở chế độ tối <code>purchase-bar</code> đảo thành khối <code>brand-dark</code>, mà <code>--ring</code> = <code>focus-dark</code> cũng là <code>#D2FF3F</code>, nên vòng focus so với nền là <strong>1.00:1</strong>, so với <code>button-ink</code> tối (#F3F5EA) khoảng 1.1:1. Người dùng bàn phím ở chế độ tối không thấy focus trên "Mua" (Trang Sự kiện) và "Gửi Đơn"/"Đăng ký" (Checkout), mà đây là lối duy nhất để mua. DESIGN <code>components.focus-ring</code> chỉ có <code>color</code> và <code>on-ink</code>, không có biến thể trên chanh. Màu <code>on-brand</code> cho vòng focus mới chỉ có ở EXPERIENCE dưới dạng giả định (A3/N3), nên builder đọc DESIGN sẽ dựng ra 1:1.</div>
+            <div class="finding-xref">↔ Cùng gốc với finding high của rubric (Token completeness — thiếu khóa <code>*-dark</code> cấp component, tổng tiền và stepper 1:1 trên <code>brand-dark</code>). Bản Markdown gộp hai finding thành một mục critical.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Thêm <code>colors.focus-on-brand: '#111209'</code> (dùng chung hai chế độ; so với <code>brand</code> 14.39, <code>brand-dark</code> 16.26, <code>button-ink</code> tối 17.10) và <code>focus-ring.on-brand: '{colors.focus-on-brand}'</code>. Gắn token vào bề mặt bằng biến CSS có phạm vi, không để builder tự chọn từng chỗ: <code>[data-surface="brand"] { --ring: var(--focus-on-brand) }</code>. <code>purchase-bar</code> đặt <code>data-surface="ink"</code> ở chế độ sáng và <code>"brand"</code> ở chế độ tối. <code>landing-cta</code> và <code>ticket-ready-bar</code> luôn là <code>"brand"</code>. Thêm vào bảng "Tương phản đã kiểm" dòng <code>focus-dark</code> trên <code>brand-dark</code> = 1.00, đánh dấu <strong>Cấm</strong>.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">Chữ cuống vé nằm trên ảnh duotone <code>opacity .55</code> không đạt tương phản</h3>
+              <span class="finding-location">DESIGN › Components › Thanh toán &amp; Vé › ticket-card ("Cuống: … ảnh duotone nền <code>opacity .55</code>"); SC 1.4.3</span>
+            </header>
+            <div class="finding-note">Vùng sáng (chanh) của ảnh, phủ 55% lên mực, ra khoảng <code>#758D21</code>. Trên nền đó, nhãn caption viết hoa <code>ink-muted</code> chỉ còn <strong>1.58:1</strong>, eyebrow chanh 12px <strong>2.87:1</strong>, giá trị meta <code>ink-foreground</code> (body-sm) <strong>3.41:1</strong>; ở chế độ tối là 3.33:1. Ảnh thật nào có mảng sáng cũng sẽ rơi vào vùng này. Màn bị ảnh hưởng là màn cao trào Thành công <code>shown</code> (Mã QR vé chỉ hiện một lần), nơi mọi Người mua đọc tên, Hạng vé, "Vé k/N" và giờ, nhiều khi ngoài trời.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Ảnh dưới chữ để <code>opacity ≤ .15</code>. Khi đó ở vùng sáng nhất: <code>ink-muted</code> 5.55, <code>ink-foreground</code> 12.0, chanh 10.1. Cách khác: chỉ cho ảnh vào một dải không có chữ, phủ gradient <code>ink</code> 0→100% trước vùng chữ. Thêm dòng "chữ trên ảnh trong khối mực" vào bảng kiểm.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">Ba màu Soát vé sập vào nhau với người mù màu, trong khi luồng quét dựa vào "liếc màu"</h3>
+              <span class="finding-location">DESIGN › Colors "Soát vé", § Components › scan-result-*; EXPERIENCE › Check-in tại cổng, Flow 3 Delta, Accessibility Floor "Soát vé không chỉ dựa vào màu"; SC 1.4.1, 1.4.11</span>
+            </header>
+            <div class="finding-note">Mô phỏng Machado (mức 1.0): người mù màu lục thấy <code>scan-valid</code> là #C5BA8F và <code>scan-invalid</code> là #B2A87E, chênh độ chói <strong>1.23:1</strong>, tức cùng một màu kaki. Người mù màu đỏ thấy <code>scan-valid</code> và <code>scan-used</code> chênh <strong>1.03:1</strong>. Kể cả với mắt thường, độ chói ba nền chỉ cách nhau 1.13–1.68. Flow 3 bước 6 viết "Lan chỉ liếc: xanh cho vào, màu khác dừng lại", và khoảng 6–8% CTV nam sẽ không làm được như vậy. Icon, tiêu đề và âm thanh giúp spine đạt 1.4.1 trên giấy, nhưng ý đồ "đọc từ xa" thì không còn.</div>
+            <div class="finding-xref">↔ Liên quan hai finding của rubric: <code>ALREADY</code> hổ phách (Ràng buộc chỉ-giao-diện, high) và câu cao trào Flow 3 (Flow coverage, medium). Chốt Q1 phải xét cả ba.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Mã hóa "cho vào" và "dừng lại" bằng <strong>độ sáng và hoa văn</strong> chứ không chỉ bằng màu. <code>scan-result-valid</code> giữ nền sáng trơn. <code>scan-result-used</code> và <code>scan-result-invalid</code> thêm sọc chéo 45° (<code>{colors.scan-foreground}</code> alpha 14%, bước 24px) phủ toàn màn, hoặc đổi sang nền <code>ink</code> có dải màu trạng thái dày 24px ở mép trên và dưới, tiêu đề tô màu trạng thái (<code>scan-used</code> trên mực 11.57, <code>scan-invalid</code> 6.89). Icon tăng lên 128px. Ghi rõ trong spine: "kênh liếc chính là sáng/sọc + hình icon; màu là kênh phụ".</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">Khối mực không có cơ chế đổi biến CSS, và spine tự ghi sai token trên mực</h3>
+              <span class="finding-location">DESIGN › Components › Landing › landing-hero, landing-stat; § Dùng chung › ink-block; EXPERIENCE › Component Patterns › focus-ring; SC 1.4.3, 1.4.11</span>
+            </header>
+            <div class="finding-note">shadcn mặc định dùng <code>--muted-foreground</code> = <code>muted</code> #5C5E52, trên mực chỉ <strong>2.85:1</strong>. <code>--ring</code> ô-liu trên mực là <strong>2.86:1</strong>. <code>text-link</code> ô-liu trên mực cũng 2.86:1. Spine lại ghi đúng những cặp sai này: <code>landing-hero</code> "Đoạn dẫn 18/1.6 <strong>muted</strong>" và <code>landing-stat</code> "mô tả body-sm <strong>muted</strong>" đều nằm trong <code>ink-block</code> (mock dùng <code>--blkMu</code>, tức <code>ink-muted</code>, nhưng spine thắng mock). Các control shadcn đặt trong khối mực ("Chia sẻ", "Tra tay", nút trong <code>toast</code>, avatar topbar) sẽ thừa hưởng biến của <code>:root</code>. Màn quét có giải pháp riêng (<code>data-theme="dark"</code> cục bộ), các khối mực còn lại thì chưa có.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Sửa hai dòng trên thành <code>{colors.ink-muted}</code>. Thêm vào <code>ink-block</code> một khối biến có phạm vi: <code>[data-surface="ink"] { --foreground: var(--ink-foreground); --muted-foreground: var(--ink-muted); --border: var(--ink-border); --ring: var(--focus-on-ink); --brand-text: var(--ink-accent) }</code>. Mọi component trong § "Khối mực" (hero, <code>purchase-bar</code> sáng, cuống vé, <code>payment-summary</code>, topbar, <code>stat-card-revenue</code>, <code>toast</code> sáng, <code>tooltip</code>, <code>bottom-tab-bar</code>, <code>reassurance-line</code>, <code>landing-*</code>) đều mang thuộc tính này.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">Segmented control "7 · 30 · 90 ngày" không cho thấy mục đang chọn</h3>
+              <span class="finding-location">DESIGN › frontmatter <code>segmented-control</code>, § Dùng chung › segmented-control; EXPERIENCE › Component Patterns › segmented-control; SC 1.4.11, 1.4.1, 2.5.8</span>
+            </header>
+            <div class="finding-note">Mục chọn là <code>surface</code> trên track <code>sunken</code>, chỉ <strong>1.21:1</strong> (tối: <code>surface-dark</code> trên <code>sunken-dark</code> <strong>1.11:1</strong>). Chỉ báo không-màu còn lại là "chữ đậm", mà <code>caption-strong</code> vốn đã 600, lên 700 ở 12px gần như không thấy. Control này đổi khoảng thời gian cho cả trang (KPI, biểu đồ, bán chạy, Đơn gần đây), nên đọc nhầm khoảng là đọc nhầm doanh thu. Segmented control cũng chưa có token chiều cao.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Mục chọn ở chế độ sáng nền <code>{colors.ink}</code> chữ <code>{colors.ink-foreground}</code> (17.10), ở chế độ tối nền <code>{colors.brand-dark}</code> chữ <code>{colors.on-brand}</code>. Nếu muốn giữ nền surface thì thêm viền 1.5px <code>{colors.text}</code> cộng icon tích 12px. Thêm <code>segmented-control.height: 36px</code>, mỗi mục tối thiểu 44px ngang. Áp cùng quy tắc cho <code>product-demo</code>, vì nó cũng dùng <code>segmented-control</code>.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Mục đang chọn ở sidebar dựa vào nền chanh 1.31:1 trên trắng</h3>
+              <span class="finding-location">DESIGN › Dashboard › dashboard-sidebar; SC 1.4.11</span>
+            </header>
+            <div class="finding-note">Ngoài nền đó chỉ còn chữ 500→700 và <code>aria-current</code>; người nhìn kém hoặc mù màu khó tìm "đang ở trang nào".</div>
+            <div class="finding-fix"><strong>Fix:</strong> Mục chọn thêm viền trong 1.5px <code>{colors.text}</code> hoặc vạch mực 3px ở mép trái pill, icon đổi sang ô tròn mực glyph chanh. Chế độ tối giữ nguyên (chanh trên <code>surface-dark</code> 15.6).</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Biểu đồ: chuỗi so sánh không phân biệt được, cột tối không có mép</h3>
+              <span class="finding-location">DESIGN › frontmatter <code>chart-bar-muted*</code>, § Dashboard › revenue-chart ("Chế độ tối: cột không cần mép", "so sánh dùng <code>chart-bar-muted</code> có mép"); SC 1.4.11, 1.4.1</span>
+            </header>
+            <div class="finding-note"><code>chart-bar</code> so với <code>chart-bar-muted</code> chỉ <strong>1.08:1</strong>, và <code>chart-bar-muted</code> so với <code>surface</code> 1.21. Ở chế độ tối, spine ghi "cột không cần mép", trong khi <code>chart-bar-muted-dark</code> trên <code>surface-dark</code> chỉ <strong>1.89:1</strong>. Tooltip tối (#2B2E22) trên <code>surface-dark</code> 1.31, không có viền.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Chuỗi so sánh vẽ bằng cột <strong>rỗng</strong> viền 2px <code>{colors.chart-axis}</code> hoặc gạch chéo 45°, kèm chú giải bằng chữ. Đổi <code>chart-bar-muted-dark</code> → <code>#6E8226</code> (4.21 trên <code>surface-dark</code>, 3.71 so với <code>chart-bar-dark</code>). Tooltip tối thêm viền 1px <code>{colors.input-border-dark}</code> (3.45).</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Biểu đồ không dùng được bằng bàn phím với người nhìn được</h3>
+              <span class="finding-location">EXPERIENCE › Dashboard › revenue-chart ("Kế thừa nguyên hành vi 14/12"); SC 2.1.1, 1.4.13</span>
+            </header>
+            <div class="finding-note">Code hiện có đặt vùng vẽ <code>aria-hidden</code> và chỉ phản hồi con trỏ hay chạm; bảng dữ liệu <code>sr-only</code> thì người nhìn được lại không thấy. Người chỉ dùng bàn phím không đọc được doanh thu từng ngày.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Vùng vẽ nhận một tab stop (<code>role="group"</code>, <code>aria-label</code>), dùng ←/→ để chuyển cột đang trỏ, tooltip hiện theo focus và Esc đóng được. Nếu không thì thêm nút <code>button-secondary</code> sm "Xem dạng bảng" để hiện bảng thật.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Lớp phủ kết quả quét: ngữ nghĩa cho trình đọc màn hình và màu focus chưa định nghĩa</h3>
+              <span class="finding-location">DESIGN › Soát vé › scan-result-overlay; EXPERIENCE › Soát vé, Check-in tại cổng; SC 4.1.2, 4.1.3, 2.4.7, 1.4.11</span>
+            </header>
+            <div class="finding-note">Code hiện có dùng <code>role="alert"</code>, đồng thời <code>autoFocus</code> nút "Chạm để quét tiếp". Khi focus đổi, VoiceOver và TalkBack thường đọc nút và nuốt mất lời báo ("Đã check-in lúc 07:42 · bởi Hùng"). Lớp phủ không có <code>aria-modal</code>, nên nội dung phía sau vẫn đọc được. Màn quét đặt <code>data-theme="dark"</code> nên <code>--ring</code> = chanh, mà chanh trên <code>scan-used</code> chỉ <strong>1.24:1</strong>, trên <code>scan-invalid</code> <strong>2.09:1</strong>.</div>
+            <div class="finding-fix"><strong>Fix:</strong> <code>ALREADY</code> và <code>INVALID</code> dùng <code>role="alertdialog"</code> <code>aria-modal="true"</code>, <code>aria-labelledby</code> trỏ tới tiêu đề, <code>aria-describedby</code> trỏ tới dòng chi tiết, rồi mới focus nút. <code>OK</code> và <code>RECENT</code> giữ <code>role="alert"</code> và không lấy focus. Thêm token <code>focus-on-scan: '{colors.scan-foreground}'</code> (6.89–11.57) cho mọi control nằm trên lớp phủ màu.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Thông tin của lượt quét <code>OK</code> và <code>RECENT</code> chỉ hiện 1,5 giây rồi mất</h3>
+              <span class="finding-location">EXPERIENCE › Check-in tại cổng, bảng kết quả ("tự đóng 1.500ms"); SC 2.2.1</span>
+            </header>
+            <div class="finding-note">Tên, "Vé k/N" và Hạng vé chỉ có trên lớp phủ. EXP-cũ viết "không chứa thông tin chỉ có ở đó", nhưng điều đó sai: số check-in vẫn còn, còn tên và Hạng vé thì mất. CTV đọc chậm hay nhìn kém không có cách xem lại.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Thêm dòng cố định "Vừa quét: {tên} · Vé k/N · {Hạng vé} · HH:MM" ở nửa dưới Màn quét. Dòng này chỉ hiển thị dữ liệu đã có trong state, nằm trong phạm vi lớp giao diện, và không đặt <code>aria-live</code> vì lớp phủ đã đọc rồi.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title"><code>product-demo</code> tự chuyển tab mỗi 6 giây mà không có nút tạm dừng</h3>
+              <span class="finding-location">EXPERIENCE › Landing › product-demo, Interaction Primitives › Cấm; Q9; SC 2.2.2</span>
+            </header>
+            <div class="finding-note">Dừng khi hover hay focus không dùng được trên cảm ứng, và cũng không phải cơ chế bền vững. Nội dung tabpanel đổi ngay lúc người dùng trình đọc màn hình đang đọc. Hành vi này mâu thuẫn với danh sách Cấm ("carousel tự chạy", "animation lặp"). Code hiện có không có nút dừng (<code>DEMO_AUTOPLAY_MS = 6000</code>).</div>
+            <div class="finding-xref">↔ Kéo Q9 theo chiều ngược với finding high của rubric (Ràng buộc chỉ-giao-diện: không gỡ chuyển động Landing đã chốt khi Q9 còn mở). Chốt Q9 phải xét cả hai.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Bỏ tự chuyển (khuyến nghị, và khớp với "không animation lặp"). Nếu giữ: thêm nút "Tạm dừng"/"Tiếp tục" ≥ 32px, nằm <strong>trước</strong> tablist trong thứ tự focus; không bao giờ tự chuyển khi focus đang ở trong tablist hoặc panel.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Không reflow ở 320px hay 400%, và gãy khi giãn khoảng chữ</h3>
+              <span class="finding-location">DESIGN › frontmatter <code>typography</code>, <code>spacing.purchase-bar</code>, <code>components.tag</code>/<code>status-badge</code>/<code>button-*</code>; § Typography "Vai trò"; EXPERIENCE › Responsive &amp; Platform; SC 1.4.10, 1.4.12, 1.4.4</span>
+            </header>
+            <div class="finding-note">
+              <ul>
+                <li><code>purchase-bar</code> ở 320px có khoảng 268px dùng được, nhưng tổng <code>total</code> 28px "1.500.000đ" (~168px) cộng nút cao 52px (~140px) đã vượt.</li>
+                <li><code>display-stat</code> 112px, "1.200+" ≈ 400px, mà spine chỉ thu <code>display</code> về <code>display-sm</code> (giả định) và không nói rõ <code>display-stat</code>.</li>
+                <li><code>display-sm</code> 44px với tên tiếng Anh dài (≈ 23px/ký tự) tràn khoảng 260px của hero.</li>
+                <li>Nhiều token khóa <code>height</code> cố định: <code>purchase-bar</code> 80, <code>tag</code> 26, <code>status-badge</code> 24, nút 48/38/52; mock còn đặt <code>white-space: nowrap</code>. Khi ép line-height 1.5 và letter-spacing .12em (1.4.12), chữ bị cắt hoặc tràn: riêng <code>purchase-bar</code> cần khoảng 88px.</li>
+              </ul></div>
+            <div class="finding-fix"><strong>Fix:</strong> 
+              <ul>
+                <li>Đổi mọi <code>height</code> của component thành <code>min-height</code>; bỏ <code>nowrap</code> ở badge, tag và nút.</li>
+                <li><code>purchase-bar</code> dưới 360px xếp hai hàng (tổng ở trên, nút rộng hết).</li>
+                <li><code>total</code> = <code>clamp(20px, 7vw, 28px)</code>.</li>
+                <li><code>display-stat</code> dưới <code>md</code> → 56px, ghi rõ "mọi token <code>display*</code> dưới <code>md</code> ≤ 44px".</li>
+                <li>Tiêu đề tên Sự kiện thêm <code>overflow-wrap: anywhere</code>.</li>
+                <li>Token cỡ chữ ghi bằng rem.</li>
+              </ul></div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Dấu tiếng Việt va nhau vì line-height 1.0 và tracking âm</h3>
+              <span class="finding-location">DESIGN › Typography › Quy tắc "Dấu tiếng Việt", frontmatter <code>display*</code>, <code>wordmark</code>, <code>stamp</code>; SC 1.4.8 (tham khảo), 1.4.12</span>
+            </header>
+            <div class="finding-note">Tiêu đề hero luôn có ít nhất hai dòng (phần mảnh bắt buộc xuống dòng). Ở <code>display-*</code> line-height 1.0, dấu chồng của dòng dưới (Ẩ, Ở, Ữ, Ặ) đè lên dấu nặng hoặc phần chân chữ của dòng trên (ạ, ộ, ụ, g, y). Tracking −0.045em (display-sm/xs) và −0.06em (display-stat) làm dấu móc và ngã dính sang chữ bên cạnh. Mock còn đặt <code>overflow:hidden</code> ở <code>.ticket</code>, <code>.duo</code> và <code>.ld-hero</code>, đều là tổ tiên của tiêu đề, nên quy tắc "không <code>overflow: hidden</code> khung tiêu đề" chưa đủ.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Line-height <code>display-xl</code>/<code>display</code> ≥ 1.05, <code>display-sm</code>/<code>display-xs</code> ≥ 1.1. Letter-spacing ≥ −0.03em cho <code>display-sm</code>/<code>display-xs</code> (tên Sự kiện do BTC nhập), giữ −0.04em trở xuống chỉ cho số. Tổ tiên có <code>overflow:hidden</code> phải chừa padding-top ≥ 0.3em. Thêm chuỗi kiểm thử "Ổ Ẩ Ỗ Ữ Ặ Ự / ạ ộ ụ ỵ" xếp hai dòng vào <code>/ui-kit</code>.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Vòng focus bị cắt trong vùng cuộn và vùng <code>overflow:hidden</code></h3>
+              <span class="finding-location">DESIGN › § Elevation &amp; Depth "Vòng focus"; EXPERIENCE › data-table "một hàng cuộn ngang"; SC 2.4.7, 2.4.11</span>
+            </header>
+            <div class="finding-note">Vòng 3px lệch 3px vẽ ra ngoài phần tử 6px. Hàng chip lọc cuộn ngang dưới <code>md</code> (<code>overflow-x:auto</code> kéo theo <code>overflow-y</code> cũng bị cắt), bảng cuộn ngang, sidebar cuộn dọc, và các khối bo góc dùng <code>overflow:hidden</code> đều cắt mất vòng ở các mép.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Thêm <code>focus-ring.inset: { offset: -3px }</code> cho control nằm sát mép vùng cuộn, hoặc cho container cuộn <code>padding: 6px</code> cộng <code>scroll-padding</code> tương ứng. Ghi quy tắc: "không đặt control focus được trong vùng <code>overflow:hidden</code> mà không chừa ≥ 6px".</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Thanh dính và toast có thể che phần tử đang focus</h3>
+              <span class="finding-location">EXPERIENCE › Accessibility Floor "Vòng focus … Không bị thanh dính che"; DESIGN › Layout "Cơ chế chừa đáy"; SC 2.4.11</span>
+            </header>
+            <div class="finding-note">
+              <ul>
+                <li>Công thức spine <code>scroll-padding-bottom</code> = <code>purchase-bar</code> + <code>block-inset-mobile</code> + safe-area = 90px: nhỏ hơn code (<code>--purchase-bar-clearance</code> = bar + 20px) và chưa cộng 6px của vòng focus.</li>
+                <li>Spine không có <code>scroll-padding-top</code> cho <code>dashboard-topbar</code> (nếu dính) và <code>offline-banner</code> (dính).</li>
+                <li>Toast Sonner ở đáy màn mobile đè lên <code>purchase-bar</code> ("Mua", "Gửi Đơn") trong 4 giây.</li>
+              </ul></div>
+            <div class="finding-fix"><strong>Fix:</strong> 
+              <ul>
+                <li>Clearance = <code>{spacing.purchase-bar}</code> + <code>{spacing.block-inset-mobile}</code> + 16px + safe-area, tức giữ +20 như code.</li>
+                <li><code>scroll-padding-top: {spacing.topbar-height}</code> khi topbar dính.</li>
+                <li>Trên trang có <code>purchase-bar</code> dưới <code>lg</code>, toast đặt <code>top-center</code>.</li>
+              </ul></div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Toast mang thông tin quyết định rồi chuyển trang ngay</h3>
+              <span class="finding-location">EXPERIENCE › Người mua › Form Checkout mục 4; Flow 1 nhánh lỗi; <code>toast</code> "thời gian giữ như code"; SC 2.2.1, 4.1.3</span>
+            </header>
+            <div class="finding-note">"Hạng vé Đôi nam vừa hết. Bạn chọn lại nhé." đưa về Trang Sự kiện; "Email này đang có Đơn chờ…" mở Trang Đơn. Sonner mặc định tự đóng sau 4 giây, chuyển trang làm trình đọc màn hình dễ mất lời báo, người đọc chậm không kịp.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Toast lỗi hoặc cảnh báo kéo dài ≥ 8 giây (hoặc <code>Infinity</code> nếu có nút hành động). Trang đích lặp lại câu đó trong <code>status-banner</code> (lấy từ state điều hướng đã có), <code>h1</code> hoặc banner nhận focus.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Lời nhắc "Mã QR vé chỉ hiện trên trang này một lần" đặt sau mọi thẻ Vé</h3>
+              <span class="finding-location">EXPERIENCE › Thanh toán &amp; Vé › ticket-card; State Patterns › Thành công <code>shown</code>; SC 1.3.2, 3.3.2 (tinh thần)</span>
+            </header>
+            <div class="finding-note">Người dùng trình đọc màn hình và người phóng to đọc qua N thẻ rồi mới gặp câu này, nên dễ rời trang trước. Safari iOS còn có thể tự tải lại tab nền, làm mất QR.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Chỉ đổi bố cục, giữ nguyên câu chữ: đưa câu nhắc lên ngay dưới <code>ticket-ready-bar</code>, trước <code>&lt;ol aria-label="Vé của bạn"&gt;</code>, và gắn <code>aria-describedby</code> từ <code>h1</code> sang câu này, để lần focus đầu đọc luôn.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Đơn hàng BTC tự tải lại mỗi 30 giây mà không có cách dừng</h3>
+              <span class="finding-location">EXPERIENCE › data-table mục 5; SC 2.2.2, 2.4.3</span>
+            </header>
+            <div class="finding-note">Hàng có thể đổi vị trí ngay dưới focus, focus có thể rơi về <code>body</code> khi danh sách render lại.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Khi focus hay hover đang trong bảng, hoặc <code>sheet</code> chi tiết đang mở, thì hoãn áp dữ liệu mới và hiện nút "Có N Đơn mới · Cập nhật" (<code>aria-live="polite"</code>, một lần). Key hàng giữ ổn định theo mã Đơn.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Chế độ tương phản cao của Windows (forced colors) xóa phần lớn hình ảnh</h3>
+              <span class="finding-location">DESIGN › § Elevation (<code>--elevation-card</code> = <code>0 0 0 1px</code>), § Components › duotone-image, revenue-chart; SC 1.4.11, 1.4.1</span>
+            </header>
+            <div class="finding-note">
+              <ul>
+                <li><code>box-shadow</code> bị xóa: <code>--elevation-card</code> (hairline của mọi thẻ) và mép cột biểu đồ (<code>inset 0 2px 0</code>) mất theo.</li>
+                <li><code>background-color</code> bị ép về <code>Canvas</code>: cột biểu đồ (div nền) biến mất; pill chọn của sidebar, segmented và bottom-tab mất chỉ báo; khối mực, chanh và <code>purchase-bar</code> mất ranh giới.</li>
+                <li><code>&lt;img&gt;</code> duotone dùng <code>mix-blend-mode: multiply</code> trên <code>Canvas</code> đen nên ra đen hoàn toàn.</li>
+              </ul></div>
+            <div class="finding-fix"><strong>Fix:</strong> Thêm mục "Forced colors" vào DESIGN:
+              <ul>
+                <li>Pill, khối, thẻ và badge có <code>border: 1px solid transparent</code>.</li>
+                <li>Mục chọn và <code>aria-pressed</code> dùng <code>Highlight</code>/<code>HighlightText</code>.</li>
+                <li>Cột biểu đồ <code>forced-color-adjust: none</code> (đã kiểm) hoặc <code>background: CanvasText</code>.</li>
+                <li><code>.duotone img { mix-blend-mode: normal; filter: none }</code> trong <code>@media (forced-colors: active)</code>.</li>
+              </ul></div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Nhiều control chưa có token vùng chạm</h3>
+              <span class="finding-location">EXPERIENCE › data-table, Accessibility Floor "Vùng chạm"; DESIGN › input checkbox 20px; SC 2.5.8</span>
+            </header>
+            <div class="finding-note">Chip lọc trạng thái (N10), nút "Xóa ô tìm", ô số trang và "…", segmented, checkbox 20px, "Bỏ chọn" của câu hỏi chọn, nút hành động Sonner (~24px). Dashboard được dùng trên điện thoại ngay tại sự kiện.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Thêm <code>filter-chip: { height: 32px, radius: full, selected: ink/ink-foreground + icon tích }</code>, <code>icon-button-sm: 32px</code> cho "Xóa ô tìm", checkbox có nhãn bọc và vùng chạm ≥ 24px, nút hành động toast <code>min-height: 32px</code>.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Trạng thái tắt dùng <code>opacity .4</code></h3>
+              <span class="finding-location">DESIGN › Nút ("disabled <code>opacity .4</code>"); EXPERIENCE › purchase-bar</span>
+            </header>
+            <div class="finding-note">Nhãn nút chính tắt trên thanh mực còn 3.18:1, trên <code>page</code> 2.37:1, trên thanh chanh tối 2.66:1. Control tắt được miễn 1.4.3, nhưng spine đòi "không disable thiếu lý do", và lý do ("Chọn vé để tiếp tục") phải đọc được.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Nút tắt trên mực dùng nền <code>{colors.ink-border}</code>, chữ <code>{colors.ink-muted}</code> (5.81). Câu lý do là chữ thường ≥ 4.5:1, không phải nhãn bị làm mờ.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Ở chế độ tối, dialog, sheet, popover và toast không có ranh giới</h3>
+              <span class="finding-location">DESIGN › § Elevation ("Dialog và Sheet nằm trên scrim, không bóng"); <code>toast.background-dark</code></span>
+            </header>
+            <div class="finding-note"><code>surface-dark</code> trên <code>page-dark</code>, dù đã có scrim, chỉ 1.09:1, lại không bóng và không viền, nên không thấy modal kết thúc ở đâu.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Ở chế độ tối thêm viền 1px <code>{colors.ink-border}</code> (giống khối mực tối), hoặc <code>{colors.input-border-dark}</code> (3.45) cho dialog và sheet.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Nháy toàn màn khi quét: hiện đạt 2.3.1 nhưng chưa ghi thành ràng buộc</h3>
+              <span class="finding-location">EXPERIENCE › Interaction Primitives ("giữ fade 150ms"); Check-in tại cổng; SC 2.3.1</span>
+            </header>
+            <div class="finding-note">Mỗi lượt quét đổi toàn màn từ mực (L≈0.006) sang nền sáng (L 0.33–0.90). Khóa quét cộng bỏ qua mã lặp 2 giây trong code giữ tần số ≤ 1 nháy/giây, và #FF6B81 không phải "đỏ bão hòa" theo định nghĩa WCAG. Nền <code>RECENT</code> gần trắng (#F3F5EA) là cú chói nhất trong bóng tối.</div>
+            <div class="finding-xref">↔ Liên quan finding medium của rubric (Component coverage: <code>RECENT</code> chưa có component hay token trong DESIGN). Nên chốt nền <code>RECENT</code> khi thêm <code>scan-result-recent</code>.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Ghi vào spine "giữa hai lớp phủ luôn có ≥ 400ms nền mực; không bao giờ quá 2 lớp phủ mỗi giây". Cân nhắc cho <code>RECENT</code> dùng nền <code>{colors.ink-border}</code> chữ <code>{colors.ink-foreground}</code> (12.57) thay cho nền trắng.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Vùng lặng của QR sát ngưỡng</h3>
+              <span class="finding-location">DESIGN › frontmatter <code>qr-plate</code>, <code>qr-plate-padding</code>; § ticket-card</span>
+            </header>
+            <div class="finding-note">DESIGN ghi tấm 224px, đệm 14px, nên ảnh còn 196px, nhỏ hơn code (ảnh 200px cộng đệm). Với <code>margin: 1</code> module, vùng lặng chỉ khoảng 3–4 module. Ở chế độ tối, quanh tấm là nền tối nên phần dư trắng không còn bù được.</div>
+            <div class="finding-fix"><strong>Fix:</strong> <code>qr-plate</code> ≥ 232px (ảnh ≥ 200 như code), <code>qr-plate-padding: 16px</code>, QR <code>margin: 2</code>. Ghi alt "Mã QR vé k/N · {Hạng vé}".</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Duotone xóa nội dung ảnh, và chưa có quy tắc alt</h3>
+              <span class="finding-location">DESIGN › duotone-image; EXPERIENCE › duotone-image; SC 1.1.1, 1.4.5 (tham khảo)</span>
+            </header>
+            <div class="finding-note">Poster BTC thường có chữ (giờ, lineup); qua grayscale, multiply và halftone, chữ đó gần như không đọc được với người nhìn kém. Spine chỉ ghi "<code>alt</code> … giữ nguyên".</div>
+            <div class="finding-fix"><strong>Fix:</strong> Ảnh bìa đã có tiêu đề ngay cạnh thì để <code>alt=""</code>. Ghi nguyên tắc "mọi thông tin của Sự kiện phải có bằng chữ trong Giới thiệu". Đưa "chạm để xem ảnh gốc" vào Open items.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Chữ 11–12px mang thông tin chính</h3>
+              <span class="finding-location">DESIGN › frontmatter <code>eyebrow</code>, <code>caption*</code>; § ticket-card</span>
+            </header>
+            <div class="finding-note">Eyebrow ngày giờ của Sự kiện chỉ 12px, viết hoa, tracking .09em: chữ hoa có dấu ở cỡ này khó đọc. Nhãn cuống vé trong mock 11px. Badge và header bảng 12px.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Eyebrow ngày giờ 13px, tracking .06em. Nhãn trên cuống ≥ 12px. Không viết hoa câu dài hơn 4 từ.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Thẻ Sự kiện ví dụ trên Landing nằm ngoài thứ tự Tab nhưng vẫn trong cây truy cập</h3>
+              <span class="finding-location">EXPERIENCE › Landing › event-card (Landing); Accessibility Floor "Ngoài thứ tự Tab"</span>
+            </header>
+            <div class="finding-note">Trình đọc màn hình đọc "Còn 70 vé" như một Sự kiện thật.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Bọc trong <code>section</code> có heading "Ví dụ trang bán vé"; mỗi thẻ thêm tiền tố <code>sr-only</code> "Ví dụ:".</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title"><code>ticket-ready-bar</code> và các khối Thành công bị đọc hai lần</h3>
+              <span class="finding-location">EXPERIENCE › ticket-ready-bar; State Patterns ("Cả ba trạng thái Thành công … <code>aria-live="polite"</code>, <code>h1</code> nhận focus")</span>
+            </header>
+            <div class="finding-note">Cùng một khối vừa có <code>h1</code> nhận focus vừa có <code>aria-live="polite"</code>, nên lời báo bị đọc hai lần.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Chỉ chọn một cách: focus <code>h1</code> (<code>tabindex="-1"</code>, ẩn outline khi focus bằng code) và bỏ <code>aria-live</code> ở khối đó.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title"><code>input-border</code> trên <code>sunken</code> chỉ 2.84:1</h3>
+              <span class="finding-location">DESIGN › Colors ("ô nhập dùng <code>input-border</code> (≥ 3:1)"); SC 1.4.11</span>
+            </header>
+            <div class="finding-note">Xảy ra nếu ô nhập đặt trên nền <code>sunken</code> (hàng công cụ, track).</div>
+            <div class="finding-fix"><strong>Fix:</strong> Ghi "ô nhập luôn nền <code>surface</code>", hoặc đổi <code>input-border</code> → <code>#787B6D</code> (3.58 trên <code>sunken</code>, 4.33 trên <code>surface</code>, 3.96 trên <code>page</code>).</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Trang hiện tại trong phân trang chỉ có <code>aria-current</code>, chưa có kiểu hình</h3>
+              <span class="finding-location">DESIGN › data-table ("<code>pagination</code> dùng <code>button-secondary</code> sm"); EXPERIENCE › data-table mục 3; SC 1.4.11, 1.3.1</span>
+            </header>
+            <div class="finding-note"><code>pagination</code> dùng <code>button-secondary</code> sm cho mọi ô số.</div>
+            <div class="finding-xref">↔ Trùng với finding medium của rubric (Component coverage — thiếu spec hình <code>filter-chip</code>, <code>pagination</code>). Bản Markdown gộp thành một mục.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Ô trang hiện tại nền <code>{colors.ink}</code> chữ <code>{colors.ink-foreground}</code> (tối: <code>brand-dark</code> chữ <code>on-brand</code>), viết vào DESIGN cùng <code>filter-chip</code> (N10).</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <div class="mechanical">
+      <h3>Mechanical notes</h3>
+      <ul>
+        <li><strong>Sources:</strong> tất cả đều mở được (<code>../../prds/…/prd.md</code>, <code>../ux-tickee-2026-10-27/{DESIGN,EXPERIENCE}.md</code>, <code>../../architecture/…/ARCHITECTURE-SPINE.md</code>, <code>../../../implementation-artifacts/spec-mua-ve-khong-dang-nhap-…md</code> và 7 tệp trong <code>.working/</code> và <code>imports/</code>). 15 anchor sang EXP-cũ đều khớp slug heading; hai anchor <code>#vD</code> và <code>#p1</code> có thật.</li>
+        <li><strong>Token:</strong> DESIGN có 130 tham chiếu duy nhất, EXPERIENCE có 39; không cái nào treo. Số thực tế là 80 khóa màu, 28 typography, 28 spacing, 7 rounded, 61 components; con số trong memlog ("50 color, 29 typography, 63 component") đã cũ. Thang spacing ghi "4px của Tailwind giữ nguyên", nhưng có nhiều token lẻ: <code>stack</code> 10, <code>block-inset-mobile</code> 10, <code>grid-gap</code> 14, <code>stepper-button</code> 34, <code>control-height-sm</code> 38, <code>nav-item-height</code> 42.</li>
+        <li><strong>Đồng bộ code:</strong> 38 câu chữ mà State Patterns và Flow 1 trích dẫn đều có nguyên văn trong <code>apps/web</code>. Các chu kỳ 30 và 60 giây, <code>?ngay=</code>/<code>replaceState</code> và <code>RECENT</code> → <code>neutral</code> đều có trong code: các quy tắc hành vi là mô tả code, không phải việc mới; chỉ thiếu nhãn để người đọc nhận ra (xem Bloat &amp; overspecification).</li>
+        <li><strong>Tên:</strong> việc đổi tên <code>stage-block</code> → <code>ink-block</code>, <code>button-primary-on-light</code> → <code>button-ink</code>, <code>scan-result-success/danger</code> → <code>valid/used/invalid</code> và <code>needs-action-card</code> → <code>stat-card</code> đều có ghi lại. Trong EXPERIENCE, <code>landing-marquee</code>, <code>product-demo</code>, <code>page-heading</code> lúc có backtick, lúc không (chỉ là chuyện trình bày).</li>
+        <li><strong>Frontmatter:</strong> cả hai file có đủ <code>title</code>, <code>status: draft</code>, <code>created</code>, <code>updated</code>, <code>sources</code>, <code>name</code>; DESIGN có thêm <code>description</code>. Không có Mermaid.</li>
+        <li><strong>Mock:</strong> direction-ink.html có caption "1 · Landing…", "2a…2c", "3a…3c", "4a…4c", nhưng không có <code>id</code>. Vẫn còn 6 chỗ "Closed Beta" trong mock; spine đã liệt kê chúng ở danh sách xung đột.</li>
+        <li><strong>Tương phản (reviewer accessibility):</strong> mọi tỉ lệ spine tự ghi trong DESIGN › Colors đều khớp khi tính lại từ hex; lỗi chỉ nằm ở các cặp chưa kiểm.</li>
+      </ul>
+    </div>
+
+    <footer class="report-footer">
+      <div class="meta">
+        <span>DESIGN: _bmad-output/planning-artifacts/ux-designs/ux-tickee-2026-12-15/DESIGN.md</span>
+        <span>EXPERIENCE: _bmad-output/planning-artifacts/ux-designs/ux-tickee-2026-12-15/EXPERIENCE.md</span>
+        <span>Rubric: _bmad-output/planning-artifacts/ux-designs/ux-tickee-2026-12-15/review-rubric.md</span>
+        <span>Accessibility: _bmad-output/planning-artifacts/ux-designs/ux-tickee-2026-12-15/review-a11y.md</span>
+        <span>Markdown twin: _bmad-output/planning-artifacts/ux-designs/ux-tickee-2026-12-15/validation-report.md</span>
+        <span>Generated: 2026-12-15T11:36:05+07:00</span>
+      </div>
+    </footer>
+  </div>
+</body>
+</html>

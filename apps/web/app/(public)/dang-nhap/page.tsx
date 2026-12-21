@@ -21,7 +21,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
   return (
     <div className="flex flex-col gap-section pt-2">
       <div className="flex flex-col gap-2">
-        <h1 className="text-headline">Đăng nhập</h1>
+        <h1 className="text-h2">Đăng nhập</h1>
         <p className="text-body text-muted-foreground">Nhập số điện thoại, email hoặc tên đăng nhập và mật khẩu.</p>
       </div>
       <LoginForm returnTo={returnTo} passwordWasReset={reset === '1'} accountDisabled={reason === SIGN_IN_REASON_DISABLED}

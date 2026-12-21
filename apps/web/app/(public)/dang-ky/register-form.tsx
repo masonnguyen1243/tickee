@@ -242,11 +242,11 @@ export function RegisterForm() {
 
       {bannerMessage ? <StatusBanner role="alert" tone="danger" title="Chưa đăng ký được" description={bannerMessage} /> : null}
 
-      <Button type="submit" className="w-full" loading={pending}>
+      <Button type="submit" variant="primary" className="w-full" loading={pending}>
         Đăng ký
       </Button>
 
-      <p className="text-meta text-muted-foreground">
+      <p className="text-body-sm text-muted-foreground">
         Đã có tài khoản?{' '}
         <Link href={LOGIN_PATH} className="text-label text-brand-text underline underline-offset-4">
           Đăng nhập

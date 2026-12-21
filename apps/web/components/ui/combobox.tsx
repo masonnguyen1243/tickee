@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils';
  * tìm và `listbox`; `aria-controls` của nút do `PopoverTrigger` gắn vào nội dung đang mở. Tìm theo `label` và `keywords`
  * (vd. tên hiển thị hoặc tên đăng nhập), không phân biệt dấu và chữ hoa (`comboboxFilter`). Bàn phím: Enter/Space/↓ mở,
  * ↑/↓ di chuyển, Enter chọn, Esc đóng và trả focus về nút. Mỗi mục có chữ phụ (`detail`, `hint`) và badge tùy chọn.
+ * Nút trông như `Input`: viền `input`, khi focus viền `ring` (Story 12.14-b), vòng focus chung.
  */
 
 export type ComboboxOption = {
@@ -75,7 +76,7 @@ export function Combobox({
           disabled={disabled}
           data-slot="combobox-trigger"
           className={cn(
-            'flex h-control-height w-full min-w-0 items-center justify-between gap-2 rounded-md border border-transparent bg-muted px-3 text-left text-body text-foreground disabled:cursor-not-allowed disabled:opacity-45 aria-invalid:border-danger-text',
+            'flex h-control-height w-full min-w-0 items-center justify-between gap-2 rounded-sm border border-input bg-card px-3.5 text-left text-body text-foreground focus:border-ring disabled:cursor-not-allowed disabled:bg-muted aria-invalid:border-danger-text',
             className,
           )}
         >
@@ -111,10 +112,10 @@ export function Combobox({
                     {option.badge}
                   </span>
                   {option.detail ? (
-                    <span className="min-w-0 font-mono text-meta break-all text-muted-foreground">{option.detail}</span>
+                    <span className="min-w-0 font-mono text-body-sm break-all text-muted-foreground">{option.detail}</span>
                   ) : null}
                   {option.hint ? (
-                    <span data-slot="combobox-option-hint" className="text-meta wrap-break-word text-muted-foreground">
+                    <span data-slot="combobox-option-hint" className="text-body-sm wrap-break-word text-muted-foreground">
                       {option.hint}
                     </span>
                   ) : null}

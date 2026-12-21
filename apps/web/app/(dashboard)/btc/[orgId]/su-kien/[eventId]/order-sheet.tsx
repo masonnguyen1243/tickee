@@ -140,7 +140,7 @@ function OrderDetailView({ orgId, eventId, detail }: { orgId: string; eventId: s
                   <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <StatusBadge tone={tBadge.tone}>{tBadge.label}</StatusBadge>
                     {ticket.checkedInAt !== null && ticket.status === 'valid' ? (
-                      <time dateTime={ticket.checkedInAt} className="text-meta text-muted-foreground tabular-nums">
+                      <time dateTime={ticket.checkedInAt} className="text-body-sm text-muted-foreground tabular-nums">
                         lúc {formatVnDateTime(ticket.checkedInAt)}
                       </time>
                     ) : null}
@@ -158,7 +158,7 @@ function OrderDetailView({ orgId, eventId, detail }: { orgId: string; eventId: s
             <span className="tabular-nums">
               <span data-slot="order-amount-total">{amount.total}</span>
               {amount.received ? (
-                <span data-slot="order-amount-received" className="block text-meta text-muted-foreground">
+                <span data-slot="order-amount-received" className="block text-body-sm text-muted-foreground">
                   {amount.received}
                 </span>
               ) : null}

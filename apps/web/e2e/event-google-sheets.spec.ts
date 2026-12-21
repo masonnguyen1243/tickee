@@ -467,3 +467,37 @@ for (const width of [375, 320]) {
     expect(overflow).toBeLessThanOrEqual(0);
   });
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Story 12.12: thẻ "Google Sheets" ở tab Cài đặt Sự kiện theo "Mực & Chanh" (mục hoãn của 12.11): thẻ nền surface, bo `rounded.xl`
+// (24px), hairline. Giá trị đọc từ trình duyệt.
+// ---------------------------------------------------------------------------------------------------------------
+
+const CARD_1212 = {
+  light: { surface: 'rgb(255, 255, 255)', border: 'rgb(220, 221, 210)' },
+  dark: { surface: 'rgb(21, 23, 15)', border: 'rgb(43, 46, 34)' },
+} as const;
+/** Thẻ của tab Sự kiện: nền surface, bo 24, hairline `border`. */
+async function expectCard1212(card: ReturnType<Page['locator']>, scheme: keyof typeof CARD_1212) {
+  await expect(card).toBeVisible();
+  await expect(card).toHaveCSS('background-color', CARD_1212[scheme].surface);
+  await expect(card).toHaveCSS('border-top-left-radius', '24px');
+  await expect(card).toHaveCSS(
+    'box-shadow',
+    new RegExp(`${CARD_1212[scheme].border.replace(/[()]/g, '\\$&')} 0px 0px 0px 1px`),
+  );
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`Story 12.12 (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    test('tab Cài đặt: thẻ "Google Sheets" surface bo 24 hairline', async ({ page }) => {
+      await openApi(page);
+      await page.goto(settings);
+      await expectCard1212(section(page), scheme);
+    });
+  });
+}

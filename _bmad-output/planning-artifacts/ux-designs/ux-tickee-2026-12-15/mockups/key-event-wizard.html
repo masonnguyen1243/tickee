@@ -1,0 +1,750 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tickee · Key screen · Wizard tạo Sự kiện</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,200..800&family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap&subset=vietnamese" rel="stylesheet">
+<style>
+/* =====================================================================
+   KEY SCREEN · Wizard tạo / thiết lập Sự kiện
+   /btc/{orgId}/su-kien/tao (bước 1, Sự kiện mới) → /btc/{orgId}/su-kien/{eventId}/thiet-lap?buoc=2 (bước 2–4)
+   Owner (events.create; thiet-lap cần khối `setup`). Spine là hợp đồng; file này chỉ minh họa.
+
+   Spine governing this mock:
+   - DESIGN.md › Brand & Style (bảng bề mặt: Dashboard BTC tiết chế, mực chỉ ở dashboard-topbar;
+     Ràng buộc triển khai; "code thắng chữ/cấu trúc/dữ liệu, spine thắng restyle")
+   - DESIGN.md › Colors (ánh xạ shadcn --primary/--ring; Tương phản: tone trên -bg, muted trên sunken,
+     input-border ≥ 3:1, "ink-accent-dark trên brand-dark (số bước hiện tại) 1.00 Cấm → on-brand 16.26" = C1/N3)
+   - DESIGN.md › Typography (h1 trộn đậm–mảnh, label, caption, caption-strong, eyebrow, tabular-nums)
+   - DESIGN.md › Layout & Spacing › Dashboard và Quản trị; Elevation & Depth (hairline, vòng focus 3px/3px);
+     Shapes (pill cho thứ bấm được, input 12, card 24, ảnh trong khối 20)
+   - DESIGN.md › Components › Quy tắc chế độ tối (wizard-stepper.current-foreground-dark);
+     Dùng chung: Nút (button-ink, button-secondary, button-ghost, disabled .4), input (lỗi = viền + dòng
+     caption có icon bát giác), empty tile; Dashboard: dashboard-topbar, dashboard-sidebar,
+     organization-switcher, bottom-tab-bar, page-heading, wizard-stepper
+   - EXPERIENCE.md › Information Architecture (hàng "Tạo, Thiết lập Sự kiện"; Điều hướng NAV_SECTIONS);
+     Component Patterns: wizard-stepper, input, button-ink, button-secondary, duotone-image ("Ô chọn ảnh
+     hiện ảnh gốc"), dialog; Key Flows › Flow 2 bước 3; Responsive & Platform (Dashboard < md);
+     Accessibility Floor (vòng focus theo data-surface, vùng chạm)
+   Copy/structure source (apps/web/…):
+   - app/(dashboard)/btc/[orgId]/su-kien/event-wizard.tsx (WIZARD_STEPS, Lưu nháp / Tiếp / Quay lại)
+   - app/(dashboard)/btc/[orgId]/su-kien/tao/page.tsx, tao/create-event.tsx,
+     [eventId]/thiet-lap/page.tsx (?buoc=1–4), [eventId]/thiet-lap/event-setup.tsx
+   - app/(dashboard)/btc/[orgId]/su-kien/event-info-form.tsx (nhãn, gợi ý, câu lỗi),
+     components/tickee/event-image-picker.tsx, components/tickee/field-error.tsx
+   - app/(dashboard)/btc/[orgId]/su-kien/ticket-types-editor.tsx (saleWindowText), order-limit-field.tsx
+   - app/(dashboard)/btc/[orgId]/su-kien/purchase-form-editor.tsx, components/tickee/purchase-form-preview.tsx
+   - components/tickee/wizard-stepper.tsx, page-heading.tsx, components/ui/button.tsx (default variant
+     'primary-on-light' → button-ink), lib/organizer/nav.ts (NAV_SECTIONS, activeSection)
+   - packages/contracts/src/event.ts (formatEventDateTime, MAX_TICKETS_PER_ORDER_*), money.ts (formatVnd)
+   Every hex below is a DESIGN.md frontmatter token.
+   ===================================================================== */
+:root{
+  --brand:#C6F135; --brand-dark:#D2FF3F; --on-brand:#111209;
+  --ink:#111209; --ink-foreground:#F3F5EA; --ink-muted:#A6AA97; --ink-border:#2B2E22; --ink-accent:#C6F135;
+  --focus-on-ink:#C6F135;
+  /* theme-scoped (sáng mặc định) */
+  --bg:#F5F5F0; --sf:#FFFFFF; --sk:#EAEAE2; --tx:#111209; --tx2:#5C5E52; --bd:#DCDDD2; --ib:#898C7D;
+  --ring:#4A6600; --link:#4A6600; --hov:#EAEAE2;
+  --ok:#126B33; --okb:#DEEAE2; --da:#C21F3A; --dab:#F6E0E3;
+  --btn-ink-bg:#111209; --btn-ink-fg:#C6F135;          /* button-ink */
+  --step-cur:#111209; --step-cur-fg:#C6F135;           /* wizard-stepper.current / current-foreground */
+  --nav-on:#C6F135; --nav-on-fg:#111209;
+  --font-display:'Bricolage Grotesque','Be Vietnam Pro',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --font-sans:'Be Vietnam Pro',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --font-mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace;
+}
+/* [data-theme='dark'] — giá trị *-dark của DESIGN.md */
+.D{
+  --bg:#0B0C08; --sf:#15170F; --sk:#070805; --tx:#F3F5EA; --tx2:#A6AA97; --bd:#2B2E22; --ib:#6A6E60;
+  --ring:#D2FF3F; --link:#D2FF3F; --hov:#2B2E22;
+  --ok:#5BD68A; --okb:#24412A; --da:#FF6B81; --dab:#482928;
+  --btn-ink-bg:#F3F5EA; --btn-ink-fg:#0B0C08;          /* button-ink tối: nền text-dark, chữ page-dark */
+  --step-cur:#D2FF3F; --step-cur-fg:#111209;           /* current-dark brand-dark + current-foreground-dark on-brand (16.26) */
+  --nav-on:#D2FF3F; --nav-on-fg:#111209;
+}
+[data-surface="ink"]{--ring:var(--focus-on-ink)}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:var(--font-sans);background:#EAEAE2;color:#111209;-webkit-font-smoothing:antialiased;padding:48px 40px 96px;min-width:1560px;line-height:1.5}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:inherit}
+a{color:inherit}
+ol,ul{list-style:none}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.ic{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
+.ic.s16{width:16px;height:16px}
+.num{font-variant-numeric:tabular-nums}
+
+/* ---------- doc chrome ---------- */
+.doc{max-width:1280px;margin-bottom:40px}
+.doc .k{font:700 12px/16px var(--font-sans);letter-spacing:.09em;text-transform:uppercase;color:#5C5E52}
+.doc h1{font:800 64px/66px var(--font-display);letter-spacing:-.035em;margin:10px 0 16px}
+.doc h1 .lt{font-weight:300}
+.doc p{font:400 16px/26px var(--font-sans);max-width:980px}
+.doc p + p{margin-top:8px;font-size:14px;line-height:22px;color:#5C5E52}
+.doc code,figcaption code{font:500 13px/18px var(--font-mono);letter-spacing:.02em}
+.fig{display:flex;flex-direction:column;gap:14px;margin-top:56px}
+.fig:first-of-type{margin-top:0}
+figcaption{max-width:1280px}
+figcaption b{display:block;font:700 18px/24px var(--font-sans);letter-spacing:-.015em}
+figcaption span{display:block;font:400 14px/22px var(--font-sans);color:#5C5E52;margin-top:4px;max-width:1000px}
+.pair{display:flex;gap:40px;align-items:flex-start;margin-top:56px}
+.pair .fig{margin-top:0}
+
+/* ---------- browser frame ---------- */
+.browser{width:1280px;border-radius:28px;overflow:hidden;border:1px solid #DCDDD2;background:#FFFFFF}
+.bbar{height:44px;background:#EAEAE2;display:flex;align-items:center;gap:8px;padding:0 18px;border-bottom:1px solid #DCDDD2}
+.bbar i{width:11px;height:11px;border-radius:50%;background:#DCDDD2;display:block}
+.bbar .url{margin-left:18px;background:#FFFFFF;border-radius:9999px;padding:5px 16px;font:500 12px/18px var(--font-sans);color:#5C5E52;width:640px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ---------- dashboard shell (như key-btc-overview, bỏ breadcrumb theo A7) ---------- */
+.db{display:grid;grid-template-columns:248px 1fr;grid-template-rows:60px auto;background:var(--bg);color:var(--tx)}
+.tb{grid-column:1/-1;height:60px;background:var(--ink);color:var(--ink-foreground);display:flex;align-items:center;justify-content:space-between;padding:0 24px}
+.logo{display:inline-flex;align-items:center;gap:8px;font:800 24px/24px var(--font-display);letter-spacing:-.04em;text-decoration:none;color:var(--ink-foreground)}
+.logo svg{width:30px;height:30px;fill:var(--ink-accent);display:block}
+.tb-r{display:flex;align-items:center;gap:4px;min-width:0}
+.acct{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 12px;border-radius:9999px;font:500 14px/20px var(--font-sans);color:var(--ink-foreground);min-width:0}
+.acct span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.theme{width:40px;height:40px;border-radius:9999px;border:1px solid var(--ink-border);display:grid;place-items:center;color:var(--ink-foreground);flex:none}
+.side{background:var(--sf);border-right:1px solid var(--bd);padding:18px 14px}
+.sw{display:flex;align-items:center;gap:10px;width:100%;border:1px solid var(--bd);border-radius:20px;padding:10px 12px}
+.sw .lg{width:34px;height:34px;flex:none;border-radius:12px;background:var(--sk);display:grid;place-items:center;font:700 14px/20px var(--font-sans)}
+.sw .nm{flex:1;min-width:0}
+.sw .nm b{display:block;font:600 14px/20px var(--font-sans)}
+.sw .nm small{display:block;font:500 12px/18px var(--font-sans);color:var(--tx2)}
+.sw .ic{color:var(--tx2)}
+.nav{margin-top:18px;display:flex;flex-direction:column;gap:2px}
+.nav a{display:flex;align-items:center;gap:10px;height:42px;padding:0 14px;border-radius:9999px;font:500 14px/22px var(--font-sans);text-decoration:none;color:var(--tx)}
+.nav a .ic{color:var(--tx2)}
+.nav a[aria-current="page"]{background:var(--nav-on);color:var(--nav-on-fg);font-weight:700}
+.nav a[aria-current="page"] .ic{color:var(--nav-on-fg)}
+.main{padding:24px 32px 40px;min-width:0}
+.wrap{display:flex;flex-direction:column;gap:24px;padding-top:8px;min-width:0}
+
+/* page-heading: eyebrow muted + h1 có phần mảnh */
+.ph .eb{font:700 12px/16px var(--font-sans);letter-spacing:.09em;text-transform:uppercase;color:var(--tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ph h1{font:700 40px/44px var(--font-display);letter-spacing:-.03em;margin-top:4px;overflow-wrap:break-word}
+.ph h1 .lt{font-weight:300}
+
+/* ---------- wizard ---------- */
+.wiz{display:flex;flex-direction:column;gap:24px;min-width:0}
+/* wizard-stepper ≥ md: vòng 28px + nhãn caption-strong, nối bằng hairline */
+.stp ol{display:flex;align-items:center;gap:12px}
+.stp li{display:flex;align-items:center;gap:8px;min-width:0}
+.stp .n{width:28px;height:28px;border-radius:9999px;display:grid;place-items:center;flex:none;font:600 14px/20px var(--font-sans);font-variant-numeric:tabular-nums}
+.stp li[data-state="current"] .n{background:var(--step-cur);color:var(--step-cur-fg)}
+.stp li[data-state="done"] .n{background:var(--okb);color:var(--ok)}
+.stp li[data-state="upcoming"] .n{background:var(--sk);color:var(--tx2)}
+.stp .t{font:600 12px/16px var(--font-sans);color:var(--tx2);white-space:nowrap}
+.stp li[data-state="current"] .t{color:var(--tx)}
+.stp .ln{width:40px;height:1px;background:var(--bd);flex:none}
+/* wizard-stepper < md (code): một dòng "Bước k/4 · Tên bước" */
+.stp-m{font:600 14px/20px var(--font-sans);color:var(--tx)}
+
+/* cards */
+.card{background:var(--sf);border-radius:24px;padding:20px;box-shadow:0 0 0 1px var(--bd);min-width:0}
+.card h2,.card h3{font:700 18px/24px var(--font-sans);letter-spacing:-.015em}
+.col24{display:flex;flex-direction:column;gap:24px}
+.col10{display:flex;flex-direction:column;gap:10px}
+.hd{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+
+/* text roles */
+.cap{font:500 12px/18px var(--font-sans);letter-spacing:.01em;color:var(--tx2)}           /* caption: chú thích, gợi ý */
+.meta{font:400 14px/22px var(--font-sans);color:var(--tx2)}                               /* body-sm: meta */
+.lbl{display:flex;align-items:flex-start;gap:4px;font:600 14px/20px var(--font-sans);color:var(--tx)}
+.req{color:var(--da)}
+.ferr{display:flex;align-items:flex-start;gap:6px;font:500 12px/18px var(--font-sans);letter-spacing:.01em;color:var(--da)}
+.ferr .ic{width:16px;height:16px;margin-top:1px}
+
+/* input (Input, Textarea) */
+.inp{height:48px;border-radius:12px;border:1px solid var(--ib);background:var(--sf);padding:0 14px;font:400 16px/26px var(--font-sans);display:flex;align-items:center;gap:10px;color:var(--tx);min-width:0}
+.inp .v{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.inp .ic{color:var(--tx2)}
+.inp.ph{color:var(--tx2)}
+.inp.err{border-color:var(--da)}
+.inp.w24{width:96px;flex:none}
+.ta{height:auto;align-items:flex-start;padding:11px 14px;white-space:normal}
+.ta.r5{min-height:152px}
+.ta.r4{min-height:126px}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+fieldset{border:0;min-width:0}
+legend{font:600 14px/20px var(--font-sans);margin-bottom:10px}   /* legend nằm ngoài flex của fieldset: margin thay gap */
+
+/* event-image-picker · ô trống (16:9, ảnh trong khối bo 20) */
+.pick{aspect-ratio:16/9;width:100%;border-radius:20px;background:var(--sk);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:var(--tx2);font:400 14px/22px var(--font-sans)}
+.pick .ic{width:32px;height:32px;stroke-width:1.5}
+
+/* buttons (pill) */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:48px;padding:0 24px;border-radius:9999px;font:600 15px/20px var(--font-sans);white-space:nowrap;flex:none}
+.btn.sm{height:38px;padding:0 16px;font-size:14px}
+.btn .ic{width:16px;height:16px}
+.btn-ink{background:var(--btn-ink-bg);color:var(--btn-ink-fg)}
+.btn-sec{background:var(--sf);color:var(--tx);border:1px solid var(--bd)}
+.btn-ghost{background:transparent;color:var(--tx)}
+.btn[disabled]{opacity:.4;cursor:default}
+.fv{outline:3px solid var(--ring);outline-offset:3px}
+.acts{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.acts .r{margin-left:auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:10px}
+
+/* list rows (Hạng vé, câu hỏi, trường mặc định) */
+.rows>li{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--bd)}
+.rows>li:first-child{border-top:0}
+.rows .info{flex:1 1 192px;min-width:0;display:flex;flex-direction:column;gap:4px}
+.rows .nm{font:600 16px/26px var(--font-sans);overflow-wrap:break-word}
+.rows .pr{font:400 16px/26px var(--font-sans);font-variant-numeric:tabular-nums}
+.rows .bt{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.rows .bt.nos{flex:none}
+.defs>li{align-items:flex-start}
+.defs .ic{margin-top:4px;color:var(--tx2)}
+/* grids của từng bước (code) */
+.grid-tt{display:grid;grid-template-columns:minmax(0,1fr) 288px;gap:24px;align-items:start}
+.grid-pf{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,352px);gap:24px;align-items:start}
+/* radio xem trước (disabled) */
+.radios{display:flex;flex-direction:column;gap:4px}
+.radio{min-height:44px;display:flex;align-items:center;gap:12px;font:400 16px/26px var(--font-sans);color:var(--tx)}
+.radio i{width:20px;height:20px;border-radius:50%;border:1.5px solid var(--ib);background:var(--sk);flex:0 0 20px}
+
+/* ---------- phone (< md) ---------- */
+.phone{width:390px;border-radius:52px;overflow:hidden;position:relative;box-shadow:0 0 0 10px #111209,0 0 0 11px #2B2E22;background:var(--bg);color:var(--tx);flex:none}
+.sbar{height:46px;display:flex;justify-content:space-between;align-items:center;padding:0 30px 0 34px;font:600 15px/1 var(--font-sans);font-variant-numeric:tabular-nums;background:var(--ink);color:var(--ink-foreground)}
+.sbar .r{display:flex;gap:6px;align-items:center}
+.sig{display:flex;gap:2px;align-items:flex-end;height:12px}.sig i{display:block;width:3px;background:currentColor;border-radius:1px}
+.sig i:nth-child(1){height:4px}.sig i:nth-child(2){height:6px}.sig i:nth-child(3){height:9px}.sig i:nth-child(4){height:12px}
+.bat{width:24px;height:12px;border:1.5px solid currentColor;border-radius:4px;position:relative}.bat:after{content:"";position:absolute;inset:1.5px 6px 1.5px 1.5px;background:currentColor;border-radius:1.5px}
+.phone .tb{padding:0 16px}
+.phone .acct{max-width:200px;padding:0 10px}
+.phone .main{padding:24px 16px 24px}
+.phone .grid-tt{grid-template-columns:minmax(0,1fr)}
+.tabbar{background:var(--ink);color:var(--ink-muted);padding-bottom:34px;position:relative}
+.tabbar ul{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));height:64px}
+.tabbar a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;height:100%;text-decoration:none;font:500 12px/16px var(--font-sans);color:var(--ink-muted)}
+.tabbar .pill{position:relative;display:grid;place-items:center;width:52px;height:30px;border-radius:9999px}
+.tabbar .ic{width:24px;height:24px}
+.tabbar a[aria-current="page"]{color:var(--ink-accent);font-weight:600}
+.tabbar a[aria-current="page"] .pill{background:var(--ink-accent);color:var(--ink)}
+.home{position:absolute;bottom:8px;left:50%;width:134px;height:5px;border-radius:3px;background:var(--ink-foreground);transform:translateX(-50%)}
+
+/* ---------- dark crop ---------- */
+.dk{width:1032px;background:var(--bg);color:var(--tx);border:1px solid var(--bd);border-radius:28px;padding:32px;display:flex;flex-direction:column;gap:24px}
+.chk{margin-top:14px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;max-width:1032px}
+.chk div{background:#FFFFFF;border-radius:16px;box-shadow:0 0 0 1px #DCDDD2;padding:12px 14px;display:flex;align-items:center;gap:12px}
+.chk .sw2{width:28px;height:28px;border-radius:9999px;display:grid;place-items:center;flex:none;font:600 14px/20px var(--font-sans)}
+.chk p{font:500 12px/18px var(--font-sans);letter-spacing:.01em;color:#5C5E52}
+.chk p b{display:block;font:600 14px/20px var(--font-sans);letter-spacing:0;color:#111209}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-logo" viewBox="0 0 64 64"><path fill-rule="evenodd" d="M12 14H38a5 5 0 0 0 10 0H52a6 6 0 0 1 6 6V44a6 6 0 0 1-6 6H48a5 5 0 0 0-10 0H12a6 6 0 0 1-6-6V20a6 6 0 0 1 6-6ZM41.5 20.5a1.5 1.5 0 0 1 3 0v1a1.5 1.5 0 0 1-3 0ZM41.5 27.5a1.5 1.5 0 0 1 3 0v1a1.5 1.5 0 0 1-3 0ZM41.5 34.5a1.5 1.5 0 0 1 3 0v1a1.5 1.5 0 0 1-3 0ZM41.5 41.5a1.5 1.5 0 0 1 3 0v1a1.5 1.5 0 0 1-3 0Z"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><path d="M17.925 20.056a6 6 0 0 0-11.851.001"/><circle cx="12" cy="11" r="4"/><circle cx="12" cy="12" r="10"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></symbol>
+  <symbol id="i-updown" viewBox="0 0 24 24"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><path d="M8 2v3"/><path d="M16 2v3"/><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M8 13h.01"/><path d="M12 13h.01"/><path d="M16 13h.01"/><path d="M8 17h.01"/><path d="M12 17h.01"/><path d="M16 17h.01"/></symbol>
+  <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M13 16H8"/><path d="M14 8H8"/><path d="M16 12H8"/><path d="M4 3a1 1 0 0 1 1-1 1.3 1.3 0 0 1 .7.2l.933.6a1.3 1.3 0 0 0 1.4 0l.934-.6a1.3 1.3 0 0 1 1.4 0l.933.6a1.3 1.3 0 0 0 1.4 0l.933-.6a1.3 1.3 0 0 1 1.4 0l.934.6a1.3 1.3 0 0 0 1.4 0l.933-.6A1.3 1.3 0 0 1 19 2a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1 1.3 1.3 0 0 1-.7-.2l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.934.6a1.3 1.3 0 0 1-1.4 0l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-1.4 0l-.934-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-.7.2 1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/></symbol>
+  <symbol id="i-bank" viewBox="0 0 24 24"><path d="M10 18v-7"/><path d="M11.119 2.205a2 2 0 0 1 1.762 0l7.84 3.846A.5.5 0 0 1 20.5 7h-17a.5.5 0 0 1-.22-.949z"/><path d="M14 18v-7"/><path d="M18 18v-7"/><path d="M3 22h18"/><path d="M6 18v-7"/></symbol>
+  <symbol id="i-scan" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-octagon" viewBox="0 0 24 24"><path d="M12 16h.01"/><path d="M12 8v4"/><path d="M15.312 2a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586l-4.688-4.688A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2z"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+  <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></symbol>
+  <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></symbol>
+</svg>
+
+<header class="doc">
+  <p class="k">Key screen · Dashboard BTC · /btc/{orgId}/su-kien/tao → /su-kien/{eventId}/thiet-lap · Owner</p>
+  <h1>Wizard tạo Sự kiện <span class="lt">— 4 bước</span></h1>
+  <p>Flow 2 bước 3: anh Tuấn (Owner, CLB ABC) tạo “Giải Pickleball CLB ABC — Mùa đông 2026” trên laptop. Bốn bước đúng thứ tự <code>WIZARD_STEPS</code> của code: Thông tin → Hạng vé → Form mua → Xem trước &amp; mở bán. Bề mặt tiết chế: mực chỉ ở topbar; chanh ở mục sidebar đang chọn và số của bước hiện tại (trên vòng mực). Nút “Tiếp”, “Thêm Hạng vé”, “Thêm câu hỏi” dùng biến thể mặc định <code>primary-on-light</code> của code, nên theo quy tắc đổi tên thành <code>button-ink</code> (mực, chữ chanh); wizard không có nút chanh.</p>
+  <p>Cấu trúc, nhãn, câu gợi ý và câu lỗi lấy nguyên từ <code>event-wizard.tsx</code>, <code>event-info-form.tsx</code>, <code>event-image-picker.tsx</code>, <code>ticket-types-editor.tsx</code>, <code>order-limit-field.tsx</code>, <code>purchase-form-editor.tsx</code>, <code>purchase-form-preview.tsx</code>, <code>wizard-stepper.tsx</code>. Không breadcrumb (A7), không “Quét vé” ở sidebar (Q2), không số dư Token (Q3). Dữ liệu mẫu khớp key-checkout / key-order-success: Đơn nam 300.000đ, Đôi nam 500.000đ, câu “Trình độ”. Hôm nay 15/12/2026.</p>
+</header>
+
+<!-- ============================================================== -->
+<!-- 1 · Desktop 1280 · Sáng · Bước 1 Thông tin · lỗi tại ô          -->
+<!-- ============================================================== -->
+<figure class="fig">
+  <figcaption><b>1 · Desktop 1280 · Sáng — Bước 1 “Thông tin”, lỗi tại ô “Kết thúc”</b><span>Sự kiện mới (<code>su-kien/tao</code>), h1 “Tạo Sự kiện”. Bấm “Tiếp” khi giờ kết thúc trước giờ bắt đầu → kiểm phía web, ở lại bước 1, lỗi tại ô: viền <code>danger</code> + dòng caption có icon bát giác “Giờ kết thúc phải sau giờ bắt đầu.” (<code>role="alert"</code>). Stepper: bước 1 hiện tại (vòng mực, số chanh 14.39), bước 2–4 sắp tới (sunken, số muted 5.46). Ở bước 1 code không thể có bước “xong” (<code>done = index &lt; current</code>); trạng thái xong ở khung 2, 3, 5. Ô ảnh bìa chưa có ảnh: ô 16:9 sunken bo 20 + “Chọn ảnh”; khi có ảnh, ô hiện ảnh gốc (EXPERIENCE › <code>duotone-image</code>), không duotone. Không “Quay lại” ở bước 1.</span></figcaption>
+  <div class="browser">
+    <div class="bbar"><i></i><i></i><i></i><span class="url">tickee.vn/btc/8c1e4a2f-6b3d-4e7a-9f21-3c5d7e9a1b40/su-kien/tao</span></div>
+    <div class="db">
+      <header class="tb" data-surface="ink">
+        <a class="logo" href="#" aria-label="Tickee — Trang chủ"><svg aria-hidden="true"><use href="#i-logo"/></svg><span>tickee</span></a>
+        <div class="tb-r">
+          <button class="acct" type="button" aria-label="Tài khoản: tuan.nguyen@clbabc.vn"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg><span>tuan.nguyen@clbabc.vn</span></button>
+          <button class="theme" type="button"><svg class="ic" aria-hidden="true"><use href="#i-moon"/></svg><span class="sr-only">Chuyển sang giao diện tối</span></button>
+        </div>
+      </header>
+      <div class="side" data-slot="dashboard-sidebar">
+        <button class="sw" type="button" aria-label="CLB ABC, Owner. Đổi BTC"><span class="lg" aria-hidden="true">C</span><span class="nm"><b>CLB ABC</b><small>Owner</small></span><svg class="ic s16" aria-hidden="true"><use href="#i-updown"/></svg></button>
+        <nav aria-label="Điều hướng BTC">
+          <ul class="nav">
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-chart"/></svg>Tổng quan</a></li>
+            <li><a href="#" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-cal"/></svg>Sự kiện</a></li>
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-receipt"/></svg>Đơn hàng</a></li>
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-inbox"/></svg>Cần xử lý</a></li>
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg>Thành viên</a></li>
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-bank"/></svg>Tài khoản nhận tiền</a></li>
+          </ul>
+        </nav>
+      </div>
+      <main class="main" id="noi-dung">
+        <div class="wrap">
+          <div class="ph"><p class="eb">CLB ABC</p><h1>Tạo Sự kiện</h1></div>
+
+          <form class="wiz" novalidate data-slot="event-wizard">
+            <nav class="stp" aria-label="Các bước thiết lập Sự kiện" data-slot="wizard-stepper">
+              <ol>
+                <li data-state="current" aria-current="step"><span class="n" aria-hidden="true">1</span><span class="t">Thông tin</span><span class="ln" aria-hidden="true"></span></li>
+                <li data-state="upcoming"><span class="n" aria-hidden="true">2</span><span class="t">Hạng vé</span><span class="ln" aria-hidden="true"></span></li>
+                <li data-state="upcoming"><span class="n" aria-hidden="true">3</span><span class="t">Form mua</span><span class="ln" aria-hidden="true"></span></li>
+                <li data-state="upcoming"><span class="n" aria-hidden="true">4</span><span class="t">Xem trước &amp; mở bán</span></li>
+              </ol>
+            </nav>
+
+            <div class="card col24" data-slot="event-info-form">
+              <h2>Thông tin Sự kiện</h2>
+              <div class="col10">
+                <label class="lbl" for="f1-name">Tên Sự kiện</label>
+                <div class="inp" id="f1-name"><span class="v">Giải Pickleball CLB ABC — Mùa đông 2026</span></div>
+              </div>
+
+              <div class="col10" role="group" aria-labelledby="f1-img" data-slot="event-image-picker">
+                <p class="lbl" id="f1-img">Ảnh bìa</p>
+                <p class="cap">JPEG, PNG hoặc WebP, tối đa 5 MB. Nên dùng ảnh ngang 16:9.</p>
+                <div class="pick" data-slot="event-image-preview"><svg class="ic" aria-hidden="true"><use href="#i-image"/></svg>Chưa có ảnh bìa</div>
+                <div class="acts"><button class="btn sm btn-sec" type="button">Chọn ảnh</button></div>
+              </div>
+
+              <fieldset class="col10">
+                <legend>Thời gian</legend>
+                <p class="cap">Giờ Việt Nam (GMT+7).</p>
+                <div class="g2">
+                  <div class="col10">
+                    <label class="lbl" for="f1-start">Bắt đầu</label>
+                    <div class="inp num" id="f1-start"><span class="v">27/12/2026 07:00</span><svg class="ic" aria-hidden="true"><use href="#i-cal"/></svg></div>
+                  </div>
+                  <div class="col10">
+                    <label class="lbl" for="f1-end">Kết thúc</label>
+                    <div class="inp err num" id="f1-end" aria-invalid="true" aria-describedby="f1-end-error"><span class="v">26/12/2026 17:00</span><svg class="ic" aria-hidden="true"><use href="#i-cal"/></svg></div>
+                    <p class="ferr" id="f1-end-error" role="alert"><svg class="ic" aria-hidden="true"><use href="#i-octagon"/></svg><span>Giờ kết thúc phải sau giờ bắt đầu.</span></p>
+                  </div>
+                </div>
+              </fieldset>
+
+              <div class="col10">
+                <label class="lbl" for="f1-venue">Địa điểm (không bắt buộc)</label>
+                <div class="inp" id="f1-venue"><span class="v">Nhà thi đấu Cầu Giấy, Hà Nội</span></div>
+              </div>
+
+              <div class="col10">
+                <label class="lbl" for="f1-desc">Mô tả (không bắt buộc)</label>
+                <div class="inp ta r5" id="f1-desc">Giải mở rộng mùa đông của CLB ABC, hai nội dung Đơn nam và Đôi nam. Thi đấu vòng bảng buổi sáng, loại trực tiếp buổi chiều. Ban tổ chức chuẩn bị bóng thi đấu và nước uống.</div>
+              </div>
+
+              <div class="col10">
+                <label class="lbl" for="f1-refund">Chính sách hoàn vé</label>
+                <p class="cap" id="f1-refund-hint">Cần có để mở bán. Lưu nháp thì để trống được.</p>
+                <div class="inp ta r4 ph" id="f1-refund">vd. Hoàn 100% nếu hủy trước ngày diễn ra 7 ngày.</div>
+              </div>
+            </div>
+
+            <div class="acts">
+              <div class="r">
+                <button class="btn btn-sec" type="button">Lưu nháp</button>
+                <button class="btn btn-ink" type="submit">Tiếp</button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </main>
+    </div>
+  </div>
+</figure>
+
+<!-- ============================================================== -->
+<!-- 2 · Desktop 1280 · Sáng · Bước 2 Hạng vé                         -->
+<!-- ============================================================== -->
+<figure class="fig">
+  <figcaption><b>2 · Desktop 1280 · Sáng — Bước 2 “Hạng vé”: 2 Hạng vé, một Hạng chưa tới giờ mở bán</b><span>Lưu lần đầu xong, URL chuyển sang <code>thiet-lap?buoc=2</code>, h1 là tên Sự kiện (phần mảnh “— Mùa đông 2026”). Stepper: “Thông tin” xong (nền <code>success-bg</code>, tích <code>success</code> 5.34, sr-only “(đã xong)”), “Hạng vé” hiện tại, 3–4 sắp tới. Lưới code <code>1fr 18rem</code>: thẻ “Hạng vé” + thẻ “Giới hạn Vé/Đơn”. Hàng Hạng vé như code: tên, “giá · số suất”, dòng giờ bán (<code>saleWindowText</code>). “Đôi nam” mở bán 19/12 (sau hôm nay): code chỉ nói bằng dòng giờ bán, không badge “Chưa mở bán” trong trình sửa. “Thêm Hạng vé” là <code>button-ink</code> sm, đang <code>:focus-visible</code> (vòng ô-liu <code>focus</code> 3px lệch 3px, 6.58 trên surface). Hành động: “Quay lại” <code>button-ghost</code> trái; “Lưu nháp” <code>button-secondary</code>, “Tiếp” <code>button-ink</code> phải.</span></figcaption>
+  <div class="browser">
+    <div class="bbar"><i></i><i></i><i></i><span class="url">tickee.vn/btc/8c1e4a2f-6b3d-4e7a-9f21-3c5d7e9a1b40/su-kien/e41b7c09-2d5a-4f3e-8b61-0a9c2d4e7f13/thiet-lap?buoc=2</span></div>
+    <div class="db">
+      <header class="tb" data-surface="ink">
+        <a class="logo" href="#" aria-label="Tickee — Trang chủ"><svg aria-hidden="true"><use href="#i-logo"/></svg><span>tickee</span></a>
+        <div class="tb-r">
+          <button class="acct" type="button" aria-label="Tài khoản: tuan.nguyen@clbabc.vn"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg><span>tuan.nguyen@clbabc.vn</span></button>
+          <button class="theme" type="button"><svg class="ic" aria-hidden="true"><use href="#i-moon"/></svg><span class="sr-only">Chuyển sang giao diện tối</span></button>
+        </div>
+      </header>
+      <div class="side">
+        <button class="sw" type="button" aria-label="CLB ABC, Owner. Đổi BTC"><span class="lg" aria-hidden="true">C</span><span class="nm"><b>CLB ABC</b><small>Owner</small></span><svg class="ic s16" aria-hidden="true"><use href="#i-updown"/></svg></button>
+        <nav aria-label="Điều hướng BTC">
+          <ul class="nav">
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-chart"/></svg>Tổng quan</a></li>
+            <li><a href="#" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-cal"/></svg>Sự kiện</a></li>
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-receipt"/></svg>Đơn hàng</a></li>
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-inbox"/></svg>Cần xử lý</a></li>
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg>Thành viên</a></li>
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-bank"/></svg>Tài khoản nhận tiền</a></li>
+          </ul>
+        </nav>
+      </div>
+      <main class="main">
+        <div class="wrap">
+          <div class="ph"><p class="eb">CLB ABC</p><h1>Giải Pickleball CLB ABC <span class="lt">— Mùa đông 2026</span></h1></div>
+
+          <form class="wiz" novalidate data-slot="event-wizard">
+            <nav class="stp" aria-label="Các bước thiết lập Sự kiện">
+              <ol>
+                <li data-state="done"><span class="n" aria-hidden="true"><svg class="ic s16"><use href="#i-check"/></svg></span><span class="t">Thông tin<span class="sr-only"> (đã xong)</span></span><span class="ln" aria-hidden="true"></span></li>
+                <li data-state="current" aria-current="step"><span class="n" aria-hidden="true">2</span><span class="t">Hạng vé</span><span class="ln" aria-hidden="true"></span></li>
+                <li data-state="upcoming"><span class="n" aria-hidden="true">3</span><span class="t">Form mua</span><span class="ln" aria-hidden="true"></span></li>
+                <li data-state="upcoming"><span class="n" aria-hidden="true">4</span><span class="t">Xem trước &amp; mở bán</span></li>
+              </ol>
+            </nav>
+
+            <div class="grid-tt" data-slot="ticket-types-editor">
+              <section class="card col10" aria-labelledby="f2-tt">
+                <div class="hd">
+                  <h2 id="f2-tt">Hạng vé</h2>
+                  <button class="btn sm btn-ink fv" type="button">Thêm Hạng vé</button>
+                </div>
+                <ul class="rows">
+                  <li data-slot="ticket-type-row">
+                    <div class="info">
+                      <span class="nm">Đơn nam</span>
+                      <span class="pr"><span>300.000đ</span> · <span>64 suất</span></span>
+                      <span class="meta num">Bán từ khi mở bán đến khi Sự kiện kết thúc</span>
+                    </div>
+                    <div class="bt nos">
+                      <button class="btn sm btn-sec" type="button" aria-label="Sửa Đơn nam">Sửa</button>
+                      <button class="btn sm btn-sec" type="button" aria-label="Xóa Đơn nam">Xóa</button>
+                    </div>
+                  </li>
+                  <li data-slot="ticket-type-row">
+                    <div class="info">
+                      <span class="nm">Đôi nam</span>
+                      <span class="pr"><span>500.000đ</span> · <span>32 suất</span></span>
+                      <span class="meta num">Bán từ Thứ bảy, 19/12/2026 · 08:00 đến Thứ năm, 24/12/2026 · 22:00</span>
+                    </div>
+                    <div class="bt nos">
+                      <button class="btn sm btn-sec" type="button" aria-label="Sửa Đôi nam">Sửa</button>
+                      <button class="btn sm btn-sec" type="button" aria-label="Xóa Đôi nam">Xóa</button>
+                    </div>
+                  </li>
+                </ul>
+              </section>
+
+              <section class="card col10" aria-labelledby="f2-lim" data-slot="order-limit">
+                <h3 id="f2-lim">Giới hạn Vé/Đơn</h3>
+                <label class="lbl" for="f2-limit">Số Vé tối đa mỗi Đơn</label>
+                <div class="acts" style="flex-wrap:nowrap;align-items:flex-start">
+                  <div class="inp w24 num" id="f2-limit"><span class="v">10</span></div>
+                  <button class="btn btn-sec" type="button">Lưu</button>
+                </div>
+                <p class="cap">Từ 1 đến 50 Vé, mặc định 10.</p>
+              </section>
+            </div>
+
+            <div class="acts">
+              <button class="btn btn-ghost" type="button">Quay lại</button>
+              <div class="r">
+                <button class="btn btn-sec" type="button">Lưu nháp</button>
+                <button class="btn btn-ink" type="submit">Tiếp</button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </main>
+    </div>
+  </div>
+</figure>
+
+<!-- ============================================================== -->
+<!-- 3 · Desktop 1280 · Sáng · Bước 3 Form mua                        -->
+<!-- ============================================================== -->
+<figure class="fig">
+  <figcaption><b>3 · Desktop 1280 · Sáng — Bước 3 “Form mua” (câu hỏi của Người mua)</b><span>Lưới code <code>1fr 22rem</code>: trái “Trường mặc định” (khóa, chỉ đọc) + “Câu hỏi riêng”; phải “Xem trước”. Câu “Trình độ” bắt buộc, “Lựa chọn (chọn một)”, ba phương án. Một câu nên “Lên” và “Xuống” đều tắt (<code>opacity .4</code>). “Thêm câu hỏi” là <code>button-ink</code> sm; mỗi câu lưu qua Dialog nên “Tiếp” không lưu thêm. Stepper: 1–2 xong, 3 hiện tại, 4 sắp tới. URL vẫn <code>?buoc=2</code>: trang <code>thiet-lap</code> giữ bước trong state, không ghi lại query. Lưu ý: ba trường mặc định và bản xem trước theo code của trình sửa (“Tên”, “Số điện thoại · Chỉ hỏi nếu tài khoản chưa có”, “Email · Tự điền từ tài khoản…”) khác form Checkout thật (Họ tên, SĐT, Email, Giới tính, Tuổi, không đăng nhập).</span></figcaption>
+  <div class="browser">
+    <div class="bbar"><i></i><i></i><i></i><span class="url">tickee.vn/btc/8c1e4a2f-6b3d-4e7a-9f21-3c5d7e9a1b40/su-kien/e41b7c09-2d5a-4f3e-8b61-0a9c2d4e7f13/thiet-lap?buoc=2</span></div>
+    <div class="db">
+      <header class="tb" data-surface="ink">
+        <a class="logo" href="#" aria-label="Tickee — Trang chủ"><svg aria-hidden="true"><use href="#i-logo"/></svg><span>tickee</span></a>
+        <div class="tb-r">
+          <button class="acct" type="button" aria-label="Tài khoản: tuan.nguyen@clbabc.vn"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg><span>tuan.nguyen@clbabc.vn</span></button>
+          <button class="theme" type="button"><svg class="ic" aria-hidden="true"><use href="#i-moon"/></svg><span class="sr-only">Chuyển sang giao diện tối</span></button>
+        </div>
+      </header>
+      <div class="side">
+        <button class="sw" type="button" aria-label="CLB ABC, Owner. Đổi BTC"><span class="lg" aria-hidden="true">C</span><span class="nm"><b>CLB ABC</b><small>Owner</small></span><svg class="ic s16" aria-hidden="true"><use href="#i-updown"/></svg></button>
+        <nav aria-label="Điều hướng BTC">
+          <ul class="nav">
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-chart"/></svg>Tổng quan</a></li>
+            <li><a href="#" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-cal"/></svg>Sự kiện</a></li>
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-receipt"/></svg>Đơn hàng</a></li>
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-inbox"/></svg>Cần xử lý</a></li>
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg>Thành viên</a></li>
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-bank"/></svg>Tài khoản nhận tiền</a></li>
+          </ul>
+        </nav>
+      </div>
+      <main class="main">
+        <div class="wrap">
+          <div class="ph"><p class="eb">CLB ABC</p><h1>Giải Pickleball CLB ABC <span class="lt">— Mùa đông 2026</span></h1></div>
+
+          <form class="wiz" novalidate data-slot="event-wizard">
+            <nav class="stp" aria-label="Các bước thiết lập Sự kiện">
+              <ol>
+                <li data-state="done"><span class="n" aria-hidden="true"><svg class="ic s16"><use href="#i-check"/></svg></span><span class="t">Thông tin<span class="sr-only"> (đã xong)</span></span><span class="ln" aria-hidden="true"></span></li>
+                <li data-state="done"><span class="n" aria-hidden="true"><svg class="ic s16"><use href="#i-check"/></svg></span><span class="t">Hạng vé<span class="sr-only"> (đã xong)</span></span><span class="ln" aria-hidden="true"></span></li>
+                <li data-state="current" aria-current="step"><span class="n" aria-hidden="true">3</span><span class="t">Form mua</span><span class="ln" aria-hidden="true"></span></li>
+                <li data-state="upcoming"><span class="n" aria-hidden="true">4</span><span class="t">Xem trước &amp; mở bán</span></li>
+              </ol>
+            </nav>
+
+            <div class="grid-pf" data-slot="purchase-form-editor">
+              <div class="col24">
+                <section class="card col10" aria-labelledby="f3-def" data-slot="purchase-form-defaults">
+                  <h2 id="f3-def">Trường mặc định</h2>
+                  <p class="meta">Luôn có trong form mua, không sửa được.</p>
+                  <ul class="rows defs">
+                    <li><svg class="ic s16" aria-hidden="true"><use href="#i-lock"/></svg><div class="info"><span class="nm">Tên</span><span class="meta">Bắt buộc</span></div></li>
+                    <li><svg class="ic s16" aria-hidden="true"><use href="#i-lock"/></svg><div class="info"><span class="nm">Số điện thoại</span><span class="meta">Chỉ hỏi nếu tài khoản chưa có</span></div></li>
+                    <li><svg class="ic s16" aria-hidden="true"><use href="#i-lock"/></svg><div class="info"><span class="nm">Email</span><span class="meta">Tự điền từ tài khoản, không sửa được</span></div></li>
+                  </ul>
+                </section>
+
+                <section class="card col10" aria-labelledby="f3-q">
+                  <div class="hd">
+                    <h2 id="f3-q">Câu hỏi riêng</h2>
+                    <button class="btn sm btn-ink" type="button">Thêm câu hỏi</button>
+                  </div>
+                  <ul class="rows">
+                    <li data-slot="form-question-row">
+                      <div class="info">
+                        <span class="nm" data-slot="form-question-label">Trình độ<span class="req" aria-hidden="true">*</span><span class="sr-only">(bắt buộc)</span></span>
+                        <span class="meta">Lựa chọn (chọn một) · Bắt buộc</span>
+                        <span class="meta">Mới chơi · Trung bình · Khá trở lên</span>
+                      </div>
+                      <div class="bt">
+                        <button class="btn sm btn-sec" type="button" aria-label="Lên Trình độ" disabled><svg class="ic" aria-hidden="true"><use href="#i-arrow-up"/></svg>Lên</button>
+                        <button class="btn sm btn-sec" type="button" aria-label="Xuống Trình độ" disabled><svg class="ic" aria-hidden="true"><use href="#i-arrow-down"/></svg>Xuống</button>
+                        <button class="btn sm btn-sec" type="button" aria-label="Sửa Trình độ">Sửa</button>
+                        <button class="btn sm btn-sec" type="button" aria-label="Xóa Trình độ">Xóa</button>
+                      </div>
+                    </li>
+                  </ul>
+                </section>
+              </div>
+
+              <section class="card col10" aria-labelledby="f3-pv" data-slot="purchase-form-preview-card">
+                <h2 id="f3-pv">Xem trước</h2>
+                <p class="meta">Người mua thấy form này khi đặt vé.</p>
+                <div class="col24" data-slot="purchase-form-preview">
+                  <p class="meta">Dấu <span class="req">*</span> là câu bắt buộc.</p>
+                  <div class="col10"><span class="lbl">Tên<span class="req" aria-hidden="true">*</span></span><div class="inp ph"><span class="v">vd. Nguyễn Văn An</span></div></div>
+                  <div class="col10"><span class="lbl">Số điện thoại<span class="req" aria-hidden="true">*</span></span><p class="cap">Chỉ hỏi nếu tài khoản chưa có</p><div class="inp ph num"><span class="v">vd. 0912 345 678</span></div></div>
+                  <div class="col10"><span class="lbl">Email</span><p class="cap">Tự điền từ tài khoản, không sửa được</p><div class="inp ph"><span class="v">Email của tài khoản</span></div></div>
+                  <fieldset class="col10">
+                    <legend class="lbl">Trình độ<span class="req" aria-hidden="true">*</span></legend>
+                    <div class="radios">
+                      <span class="radio"><i></i>Mới chơi</span>
+                      <span class="radio"><i></i>Trung bình</span>
+                      <span class="radio"><i></i>Khá trở lên</span>
+                    </div>
+                  </fieldset>
+                </div>
+              </section>
+            </div>
+
+            <div class="acts">
+              <button class="btn btn-ghost" type="button">Quay lại</button>
+              <div class="r">
+                <button class="btn btn-sec" type="button">Lưu nháp</button>
+                <button class="btn btn-ink" type="submit">Tiếp</button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </main>
+    </div>
+  </div>
+</figure>
+
+<div class="pair">
+  <!-- ============================================================== -->
+  <!-- 4 · Mobile 390 · Bước 2 Hạng vé                                  -->
+  <!-- ============================================================== -->
+  <figure class="fig" style="width:390px">
+    <figcaption><b>4 · Mobile 390 · Sáng — Bước 2 “Hạng vé”</b><span>Dưới <code>md</code> stepper của code thu thành một dòng nhãn “Bước 2/4 · Hạng vé” (<code>aria-current="step"</code>), không vòng tròn. Lưới thành một cột: “Giới hạn Vé/Đơn” xuống dưới thẻ Hạng vé; nút “Sửa”/“Xóa” xuống dòng dưới thông tin. Hàng hành động vẫn một hàng (Quay lại · Lưu nháp · Tiếp). Topbar mực, <code>bottom-tab-bar</code> mực (Sự kiện đang chọn). Ảnh chụp dài: thanh tab thật dính đáy màn.</span></figcaption>
+    <div class="phone">
+      <div class="sbar"><span>20:14</span><span class="r"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+      <header class="tb" data-surface="ink">
+        <a class="logo" href="#" aria-label="Tickee — Trang chủ"><svg aria-hidden="true"><use href="#i-logo"/></svg><span>tickee</span></a>
+        <div class="tb-r">
+          <button class="acct" type="button" aria-label="Tài khoản: tuan.nguyen@clbabc.vn"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg><span>tuan.nguyen@clbabc.vn</span></button>
+          <button class="theme" type="button"><svg class="ic" aria-hidden="true"><use href="#i-moon"/></svg><span class="sr-only">Chuyển sang giao diện tối</span></button>
+        </div>
+      </header>
+      <main class="main">
+        <div class="wrap">
+          <div class="ph"><p class="eb">CLB ABC</p><h1>Giải Pickleball CLB ABC <span class="lt">— Mùa đông 2026</span></h1></div>
+          <form class="wiz" novalidate>
+            <nav class="stp" aria-label="Các bước thiết lập Sự kiện"><p class="stp-m" aria-current="step">Bước 2/4 · Hạng vé</p></nav>
+            <div class="grid-tt">
+              <section class="card col10" aria-labelledby="f4-tt">
+                <div class="hd">
+                  <h2 id="f4-tt">Hạng vé</h2>
+                  <button class="btn sm btn-ink" type="button">Thêm Hạng vé</button>
+                </div>
+                <ul class="rows">
+                  <li>
+                    <div class="info">
+                      <span class="nm">Đơn nam</span>
+                      <span class="pr">300.000đ · 64 suất</span>
+                      <span class="meta num">Bán từ khi mở bán đến khi Sự kiện kết thúc</span>
+                    </div>
+                    <div class="bt nos">
+                      <button class="btn sm btn-sec" type="button" aria-label="Sửa Đơn nam">Sửa</button>
+                      <button class="btn sm btn-sec" type="button" aria-label="Xóa Đơn nam">Xóa</button>
+                    </div>
+                  </li>
+                  <li>
+                    <div class="info">
+                      <span class="nm">Đôi nam</span>
+                      <span class="pr">500.000đ · 32 suất</span>
+                      <span class="meta num">Bán từ Thứ bảy, 19/12/2026 · 08:00 đến Thứ năm, 24/12/2026 · 22:00</span>
+                    </div>
+                    <div class="bt nos">
+                      <button class="btn sm btn-sec" type="button" aria-label="Sửa Đôi nam">Sửa</button>
+                      <button class="btn sm btn-sec" type="button" aria-label="Xóa Đôi nam">Xóa</button>
+                    </div>
+                  </li>
+                </ul>
+              </section>
+              <section class="card col10" aria-labelledby="f4-lim">
+                <h3 id="f4-lim">Giới hạn Vé/Đơn</h3>
+                <label class="lbl" for="f4-limit">Số Vé tối đa mỗi Đơn</label>
+                <div class="acts" style="flex-wrap:nowrap;align-items:flex-start">
+                  <div class="inp w24 num" id="f4-limit"><span class="v">10</span></div>
+                  <button class="btn btn-sec" type="button">Lưu</button>
+                </div>
+                <p class="cap">Từ 1 đến 50 Vé, mặc định 10.</p>
+              </section>
+            </div>
+            <div class="acts">
+              <button class="btn btn-ghost" type="button">Quay lại</button>
+              <div class="r">
+                <button class="btn btn-sec" type="button">Lưu nháp</button>
+                <button class="btn btn-ink" type="submit">Tiếp</button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </main>
+      <nav class="tabbar" aria-label="Điều hướng BTC">
+        <ul>
+          <li><a href="#" aria-current="page"><span class="pill"><svg class="ic" aria-hidden="true"><use href="#i-cal"/></svg></span>Sự kiện</a></li>
+          <li><a href="#"><span class="pill"><svg class="ic" aria-hidden="true"><use href="#i-inbox"/></svg></span>Cần xử lý</a></li>
+          <li><a href="#"><span class="pill"><svg class="ic" aria-hidden="true"><use href="#i-scan"/></svg></span>Quét vé</a></li>
+          <li><a href="#" aria-haspopup="dialog"><span class="pill"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></span>Thêm</a></li>
+        </ul>
+        <span class="home" aria-hidden="true"></span>
+      </nav>
+    </div>
+  </figure>
+
+  <!-- ============================================================== -->
+  <!-- 5 · Tối · stepper + bước 3 Form mua                              -->
+  <!-- ============================================================== -->
+  <figure class="fig" style="width:1032px">
+    <figcaption><b>5 · Chế độ tối — stepper + bước 3 “Form mua” (vùng nội dung)</b><span>Bước hiện tại: vòng <code>brand-dark</code> #D2FF3F, số <code>on-brand</code> #111209 (16.26) theo khóa <code>wizard-stepper.current-foreground-dark</code>, không để <code>ink-accent</code> tự thay ra chanh trên chanh (1.00, cấm; C1/N3). Code hiện tô vòng bằng <code>bg-btn-on-light</code> (tối = nền sáng <code>text-dark</code>, số <code>page-dark</code>), không phải chanh: cần lớp riêng cho stepper. Bước xong: <code>success-bg-dark</code> + tích <code>success-dark</code> (6.13). Sắp tới: <code>sunken-dark</code> + số <code>muted-dark</code> (8.43). <code>button-ink</code> tối đảo sáng (“Thêm câu hỏi”, “Tiếp”); “Tiếp” đang focus: vòng <code>focus-dark</code> 3px lệch 3px trên <code>page-dark</code>.</span></figcaption>
+    <div class="dk D" data-theme="dark">
+      <div class="ph"><p class="eb">CLB ABC</p><h1>Giải Pickleball CLB ABC <span class="lt">— Mùa đông 2026</span></h1></div>
+      <form class="wiz" novalidate>
+        <nav class="stp" aria-label="Các bước thiết lập Sự kiện">
+          <ol>
+            <li data-state="done"><span class="n" aria-hidden="true"><svg class="ic s16"><use href="#i-check"/></svg></span><span class="t">Thông tin<span class="sr-only"> (đã xong)</span></span><span class="ln" aria-hidden="true"></span></li>
+            <li data-state="done"><span class="n" aria-hidden="true"><svg class="ic s16"><use href="#i-check"/></svg></span><span class="t">Hạng vé<span class="sr-only"> (đã xong)</span></span><span class="ln" aria-hidden="true"></span></li>
+            <li data-state="current" aria-current="step"><span class="n" aria-hidden="true">3</span><span class="t">Form mua</span><span class="ln" aria-hidden="true"></span></li>
+            <li data-state="upcoming"><span class="n" aria-hidden="true">4</span><span class="t">Xem trước &amp; mở bán</span></li>
+          </ol>
+        </nav>
+
+        <div class="grid-pf">
+          <div class="col24">
+            <section class="card col10" aria-labelledby="f5-def">
+              <h2 id="f5-def">Trường mặc định</h2>
+              <p class="meta">Luôn có trong form mua, không sửa được.</p>
+              <ul class="rows defs">
+                <li><svg class="ic s16" aria-hidden="true"><use href="#i-lock"/></svg><div class="info"><span class="nm">Tên</span><span class="meta">Bắt buộc</span></div></li>
+                <li><svg class="ic s16" aria-hidden="true"><use href="#i-lock"/></svg><div class="info"><span class="nm">Số điện thoại</span><span class="meta">Chỉ hỏi nếu tài khoản chưa có</span></div></li>
+                <li><svg class="ic s16" aria-hidden="true"><use href="#i-lock"/></svg><div class="info"><span class="nm">Email</span><span class="meta">Tự điền từ tài khoản, không sửa được</span></div></li>
+              </ul>
+            </section>
+            <section class="card col10" aria-labelledby="f5-q">
+              <div class="hd">
+                <h2 id="f5-q">Câu hỏi riêng</h2>
+                <button class="btn sm btn-ink" type="button">Thêm câu hỏi</button>
+              </div>
+              <ul class="rows">
+                <li>
+                  <div class="info">
+                    <span class="nm">Trình độ<span class="req" aria-hidden="true">*</span><span class="sr-only">(bắt buộc)</span></span>
+                    <span class="meta">Lựa chọn (chọn một) · Bắt buộc</span>
+                    <span class="meta">Mới chơi · Trung bình · Khá trở lên</span>
+                  </div>
+                  <div class="bt">
+                    <button class="btn sm btn-sec" type="button" aria-label="Lên Trình độ" disabled><svg class="ic" aria-hidden="true"><use href="#i-arrow-up"/></svg>Lên</button>
+                    <button class="btn sm btn-sec" type="button" aria-label="Xuống Trình độ" disabled><svg class="ic" aria-hidden="true"><use href="#i-arrow-down"/></svg>Xuống</button>
+                    <button class="btn sm btn-sec" type="button" aria-label="Sửa Trình độ">Sửa</button>
+                    <button class="btn sm btn-sec" type="button" aria-label="Xóa Trình độ">Xóa</button>
+                  </div>
+                </li>
+              </ul>
+            </section>
+          </div>
+          <section class="card col10" aria-labelledby="f5-pv">
+            <h2 id="f5-pv">Xem trước</h2>
+            <p class="meta">Người mua thấy form này khi đặt vé.</p>
+            <div class="col24">
+              <p class="meta">Dấu <span class="req">*</span> là câu bắt buộc.</p>
+              <div class="col10"><span class="lbl">Tên<span class="req" aria-hidden="true">*</span></span><div class="inp ph"><span class="v">vd. Nguyễn Văn An</span></div></div>
+              <div class="col10"><span class="lbl">Số điện thoại<span class="req" aria-hidden="true">*</span></span><p class="cap">Chỉ hỏi nếu tài khoản chưa có</p><div class="inp ph num"><span class="v">vd. 0912 345 678</span></div></div>
+              <div class="col10"><span class="lbl">Email</span><p class="cap">Tự điền từ tài khoản, không sửa được</p><div class="inp ph"><span class="v">Email của tài khoản</span></div></div>
+              <fieldset class="col10">
+                <legend class="lbl">Trình độ<span class="req" aria-hidden="true">*</span></legend>
+                <div class="radios">
+                  <span class="radio"><i></i>Mới chơi</span>
+                  <span class="radio"><i></i>Trung bình</span>
+                  <span class="radio"><i></i>Khá trở lên</span>
+                </div>
+              </fieldset>
+            </div>
+          </section>
+        </div>
+
+        <div class="acts">
+          <button class="btn btn-ghost" type="button">Quay lại</button>
+          <div class="r">
+            <button class="btn btn-sec" type="button">Lưu nháp</button>
+            <button class="btn btn-ink fv" type="submit">Tiếp</button>
+          </div>
+        </div>
+      </form>
+    </div>
+    <div class="chk" aria-label="Tương phản số bước (DESIGN › Colors)">
+      <div><span class="sw2" style="background:#111209;color:#C6F135">3</span><p><b>Sáng · hiện tại</b>ink-accent trên ink · 14.39</p></div>
+      <div><span class="sw2" style="background:#D2FF3F;color:#111209">3</span><p><b>Tối · hiện tại</b>on-brand trên brand-dark · 16.26</p></div>
+      <div><span class="sw2" style="background:#D2FF3F;color:#D2FF3F;box-shadow:0 0 0 1px #DCDDD2">3</span><p><b>Cấm · tự thay -dark</b>ink-accent-dark trên brand-dark · 1.00</p></div>
+    </div>
+  </figure>
+</div>
+
+</body>
+</html>

@@ -12,9 +12,9 @@ type CountdownChipProps = {
   /** Đồng hồ về 0 mà Đơn đã có link vẫn chờ: "Đang xác nhận thanh toán" thay cho số giây (không dọa "Hết hạn"). */
   confirming?: boolean;
   /**
-   * Nền đặt chip: `stage` (mặc định, màn thanh toán: chữ coral `primary`, vùng `aria-live` đọc mốc 5 phút / 1 phút) hoặc
-   * `light` (`order-card` trên nền sáng của "Vé của tôi", Story 3.9: chữ `brand-text`, không có vùng `aria-live` — một
-   * danh sách nhiều thẻ không đọc mốc của từng thẻ).
+   * Nền đặt chip: `stage` (mặc định, màn thanh toán trên khối mực: viền và chữ chanh `ink-accent`, vùng `aria-live` đọc
+   * mốc 5 phút / 1 phút) hoặc `light` (`order-card` trên nền sáng của "Vé của tôi", Story 3.9: viền và chữ mực `text`,
+   * không có vùng `aria-live` — một danh sách nhiều thẻ không đọc mốc của từng thẻ).
    */
   surface?: 'stage' | 'light';
   className?: string;
@@ -26,10 +26,11 @@ const MILESTONE_TEXT: Record<number, string> = {
 };
 
 /**
- * `countdown-chip` (DESIGN.md › payment-summary, order-card): "Giữ chỗ còn mm:ss" chữ thương hiệu, viền coral 50%, bo
- * tròn, số tabular. Coral (`primary`) chỉ trên stage; trên nền sáng (`surface="light"`) dùng `brand-text` (đạt AA). Không
- * đổi sang đỏ, không nhấp nháy khi sắp hết. Chip là `timer` (không đọc mỗi giây); trên stage, một vùng
- * `aria-live="polite"` riêng chỉ đọc ở mốc 5 phút và 1 phút còn lại (EXPERIENCE › Accessibility Floor).
+ * `countdown-chip` (DESIGN.md › Components › Dùng chung): "Giữ chỗ còn mm:ss", viền 1.5px, bo tròn, chữ `label`, số
+ * tabular. Trên mực (`surface="stage"`) viền và chữ chanh `ink-accent`; trên nền sáng (`surface="light"`) viền và chữ mực
+ * `text`. Giá trị `stage`/`light` của `data-surface` không trùng khối `ink`/`brand` của `globals.css`. Không đổi sang đỏ,
+ * không nhấp nháy khi sắp hết. Chip là `timer` (không đọc mỗi giây); trên stage, một vùng `aria-live="polite"` riêng chỉ
+ * đọc ở mốc 5 phút và 1 phút còn lại (EXPERIENCE › Accessibility Floor).
  */
 export function CountdownChip({ seconds, confirming = false, surface = 'stage', className }: CountdownChipProps) {
   const announce = surface === 'stage';
@@ -50,8 +51,8 @@ export function CountdownChip({ seconds, confirming = false, surface = 'stage', 
         data-state={confirming ? 'confirming' : 'counting'}
         data-surface={surface}
         className={cn(
-          'inline-flex items-center rounded-full border border-brand-border px-3 py-1 text-label tabular-nums',
-          surface === 'stage' ? 'text-primary' : 'text-brand-text',
+          'inline-flex items-center rounded-full border-[1.5px] px-3 py-1 text-label tabular-nums',
+          surface === 'stage' ? 'border-ink-accent text-ink-accent' : 'border-foreground text-foreground',
           className,
         )}
       >

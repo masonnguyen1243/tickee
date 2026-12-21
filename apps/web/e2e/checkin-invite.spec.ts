@@ -324,7 +324,9 @@ test('"Gán soát vé": ô chọn chỉ hiện tên hiển thị và tên đăng
   await expect(row.locator('[data-slot="checker-accepted"]')).toHaveText('Gán lúc 09:00 24/11/2026');
   await expect(row.locator('[data-slot="status-badge"]')).toHaveText('Đang hoạt động');
 
-  // Bằng bàn phím: Enter mở, gõ tìm, Enter chọn.
+  // Bằng bàn phím: Enter mở, gõ tìm, Enter chọn. Chờ popover lần chọn trước đóng hẳn: từ 12.2, click "Gán soát vé" ở
+  // 375px cuộn trang (scroll-padding của tab bar), và WebKit có lúc chưa gỡ popover cũ khi Enter mở lại ô chọn.
+  await expect(page.locator('[data-slot="combobox-content"]')).toHaveCount(0);
   await checkerPicker(page).focus();
   await page.keyboard.press('Enter');
   await page.keyboard.type('dung');
@@ -626,7 +628,7 @@ test('"Thu hồi": Dialog nêu hậu quả, nút destructive; "Hủy" không g�
   await expect(checkerRows(page).locator('[data-slot="checker-name"]')).toHaveText(['Trần Thị Bình', 'cuong.le@vidu.vn']);
 });
 
-test('"Khôi phục": Dialog xác nhận thường (primary-on-light); xác nhận → toast, hàng "Đang hoạt động" + "Thu hồi"', async ({
+test('"Khôi phục": Dialog xác nhận thường (primary); xác nhận → toast, hàng "Đang hoạt động" + "Thu hồi"', async ({
   page,
 }) => {
   const { calls } = await openApi(page, { checkers: [BINH, CUONG] });
@@ -636,7 +638,7 @@ test('"Khôi phục": Dialog xác nhận thường (primary-on-light); xác nh�
   await expect(dialog.getByRole('heading', { name: RESTORE_TITLE })).toBeVisible();
   await expect(dialog.getByText(RESTORE_CONSEQUENCES, { exact: true })).toBeVisible();
   const confirm = dialog.getByRole('button', { name: 'Khôi phục', exact: true });
-  await expect(confirm).toHaveClass(/bg-btn-on-light/);
+  await expect(confirm).toHaveClass(/bg-primary/);
   await confirm.click();
   await expect(page.getByText('Đã khôi phục quyền soát vé cho cuong.le@vidu.vn.')).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -816,7 +818,7 @@ const TIERS = [tier(1, 'Vé thường', 30, 50), tier(2, 'Vé VIP', 11, 16), tie
 const NOW = new Date('2026-11-25T10:04:00+07:00');
 const STALE_LABEL = /^Cập nhật lúc 10:04:\d{2}$/;
 
-test('checkin-progress: stat-card "Check-in" k/N + thanh (stage-line/brand) + "Cập nhật liên tục"; mỗi Hạng vé một hàng theo thứ tự api trên card sáng (thanh text, dark: brand); Hạng vé chưa có Vé → 0/0, thanh rỗng; ARIA đọc được tên và k trên N', async ({
+test('checkin-progress: stat-card "Check-in" k/N + thanh (rãnh sunken, phần đầy mực) + "Cập nhật liên tục"; mỗi Hạng vé một hàng theo thứ tự api trên card sáng (thanh text, dark: brand); Hạng vé chưa có Vé → 0/0, thanh rỗng; ARIA đọc được tên và k trên N', async ({
   page,
 }) => {
   await openApi(page, { checkin: progressBody(TIERS) });
@@ -830,7 +832,7 @@ test('checkin-progress: stat-card "Check-in" k/N + thanh (stage-line/brand) + "C
   await expect(totalBar(page)).toHaveAccessibleName('Tổng đã check-in');
   await expect(totalBar(page)).toHaveAttribute('aria-valuetext', '41 trên 66 Vé đã check-in');
   expect(await fillRatio(totalBar(page))).toBeCloseTo(41 / 66, 1);
-  expect(await colorsOf(totalBar(page))).toEqual({ track: 'rgb(42, 32, 35)', fill: 'rgb(255, 77, 106)' });
+  expect(await colorsOf(totalBar(page))).toEqual({ track: 'rgb(234, 234, 226)', fill: 'rgb(17, 18, 9)' });
 
   await expect(progressRows(page).locator('[data-slot="checkin-progress-name"]')).toHaveText(['Vé thường', 'Vé VIP', 'Vé mời']);
   await expect(progressRows(page).locator('[data-slot="checkin-progress-count"]')).toHaveText(['30/50', '11/16', '0/0']);
@@ -841,7 +843,7 @@ test('checkin-progress: stat-card "Check-in" k/N + thanh (stage-line/brand) + "C
   await expect(vip).toHaveAttribute('aria-valuetext', '11 trên 16 Vé đã check-in');
   expect(await fillRatio(vip)).toBeCloseTo(11 / 16, 1);
   // Light: nền surface-sunken, phần đầy text.
-  expect(await colorsOf(vip)).toEqual({ track: 'rgb(240, 235, 234)', fill: 'rgb(28, 25, 23)' });
+  expect(await colorsOf(vip)).toEqual({ track: 'rgb(234, 234, 226)', fill: 'rgb(17, 18, 9)' });
   // Hạng vé chưa có Vé hợp lệ: "0/0", thanh rỗng (không chia cho 0).
   const empty = progress(page).getByRole('progressbar', { name: 'Vé mời' });
   await expect(empty).toHaveAttribute('aria-valuemax', '0');
@@ -854,7 +856,7 @@ test('checkin-progress: stat-card "Check-in" k/N + thanh (stage-line/brand) + "C
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.reload();
   await expect(progressValue(page)).toHaveText('41/66');
-  expect((await colorsOf(progress(page).getByRole('progressbar', { name: 'Vé VIP' }))).fill).toBe('rgb(255, 77, 106)');
+  expect((await colorsOf(progress(page).getByRole('progressbar', { name: 'Vé VIP' }))).fill).toBe('rgb(210, 255, 63)');
 });
 
 test('checkin-progress: Sự kiện chưa có Vé nào → "0/0", thanh rỗng', async ({ page }) => {
@@ -1016,3 +1018,150 @@ test('320px: tên Hạng vé dài xuống dòng, không cuộn ngang, "k/N" nằ
   expect(count.x).toBeGreaterThanOrEqual(name.x + name.width);
   await expect(row.locator('[data-slot="checkin-progress-count"]')).toHaveText('1234/5678');
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Story 12.12: các thẻ tab Check-in ("Màn quét", "CTV soát vé") theo "Mực & Chanh" (mục hoãn của 12.11): thẻ nền surface, bo `rounded.xl`
+// (24px), hairline. Giá trị đọc từ trình duyệt.
+// ---------------------------------------------------------------------------------------------------------------
+
+const CARD_1212 = {
+  light: { surface: 'rgb(255, 255, 255)', border: 'rgb(220, 221, 210)' },
+  dark: { surface: 'rgb(21, 23, 15)', border: 'rgb(43, 46, 34)' },
+} as const;
+/** Thẻ của tab Sự kiện: nền surface, bo 24, hairline `border`. */
+async function expectCard1212(card: ReturnType<Page['locator']>, scheme: keyof typeof CARD_1212) {
+  await expect(card).toBeVisible();
+  await expect(card).toHaveCSS('background-color', CARD_1212[scheme].surface);
+  await expect(card).toHaveCSS('border-top-left-radius', '24px');
+  await expect(card).toHaveCSS(
+    'box-shadow',
+    new RegExp(`${CARD_1212[scheme].border.replace(/[()]/g, '\\$&')} 0px 0px 0px 1px`),
+  );
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`Story 12.12 (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    test('tab Check-in: thẻ "Màn quét" và "CTV soát vé" surface bo 24 hairline; câu dẫn body-sm', async ({ page }) => {
+      await openApi(page);
+      await page.goto(checkinTab);
+      await expectCard1212(scanCard(page), scheme);
+      await expect(scanCard(page).locator('p').first()).toHaveCSS('font-size', '14px');
+      await expectCard1212(checkerList(page), scheme);
+      await expect(checkerList(page).locator('p').first()).toHaveCSS('font-size', '14px');
+    });
+  });
+}
+
+// Story 12.14-c: `Dialog` thu hồi lời mời mở và đóng 200ms (nội dung và lớp phủ), giảm chuyển động thì không animation.
+// Khung chờ của `checkin-progress` cùng hình với khối đã tải: ô đầu cao bằng `stat-card` thật (154: luôn có dòng chú
+// thích), bo 24, cách khối Hạng vé `stack` 10 như bố cục thật.
+type Motion1214c = { name: string; duration: string };
+
+/**
+ * Ghi tên và thời lượng animation của nội dung và lớp phủ `Dialog` lúc nội dung chuyển `data-state` sang `closed`, hoặc
+ * "gỡ" nếu phần tử đã rời DOM ngay lúc đó.
+ */
+async function watchDialogClose(page: Page): Promise<void> {
+  await page.locator('[data-slot="dialog-content"]').evaluate((content) => {
+    const overlay = document.querySelector('[data-slot="dialog-overlay"]')!;
+    const record: (Motion1214c | 'gỡ')[] = [];
+    new MutationObserver(() => {
+      if (content.getAttribute('data-state') !== 'closed' || record.length > 0) return;
+      for (const el of [content, overlay]) {
+        // Không animation ra thì Radix gỡ phần tử ngay trong lần commit đóng.
+        if (!el.isConnected) {
+          record.push('gỡ');
+          continue;
+        }
+        const style = getComputedStyle(el);
+        record.push({ name: style.animationName, duration: style.animationDuration });
+      }
+    }).observe(content, { attributes: true, attributeFilter: ['data-state'] });
+    Object.assign(window, { __dialogClose: record });
+  });
+}
+
+const dialogClose = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __dialogClose: (Motion1214c | 'gỡ')[] }).__dialogClose);
+
+/** Hộp (làm tròn) và bo góc trên trái của phần tử. */
+const shape1214c = (locator: ReturnType<Page['locator']>) =>
+  locator.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return {
+      top: Math.round(r.top),
+      bottom: Math.round(r.bottom),
+      height: Math.round(r.height),
+      radius: getComputedStyle(el).borderTopLeftRadius,
+    };
+  });
+
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`Story 12.14-c (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    test('Dialog "Thu hồi": mở và đóng 200ms (nội dung, lớp phủ); reduce: không animation, đóng là gỡ ngay', async ({ page }) => {
+      await openApi(page, { checkers: [BINH, CUONG] });
+      await page.goto(checkinTab);
+      const content = page.locator('[data-slot="dialog-content"]');
+      const overlay = page.locator('[data-slot="dialog-overlay"]');
+
+      for (const reduce of [false, true]) {
+        await page.emulateMedia({ colorScheme: scheme, reducedMotion: reduce ? 'reduce' : 'no-preference' });
+        await rowOf(page, 'Trần Thị Bình').getByRole('button', { name: 'Thu hồi' }).click();
+        await expect(page.getByRole('dialog').getByRole('heading', { name: REVOKE_TITLE })).toBeVisible();
+        const open = reduce ? { name: 'none', duration: '0s' } : { name: 'enter', duration: '0.2s' };
+        for (const el of [content, overlay]) {
+          await expect(el).toHaveCSS('animation-name', open.name);
+          await expect(el).toHaveCSS('animation-duration', open.duration);
+        }
+        await watchDialogClose(page);
+        await page.getByRole('dialog').getByRole('button', { name: 'Hủy' }).click();
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        const close = reduce ? 'gỡ' : { name: 'exit', duration: '0.2s' };
+        expect(await dialogClose(page), reduce ? 'reduce' : 'thường').toEqual([close, close]);
+      }
+    });
+
+    test('khung chờ checkin-progress: ô đầu cao bằng stat-card thật (154), bo 24, cách khối Hạng vé 10 như khi đã tải', async ({
+      page,
+    }) => {
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      await openApi(page, { checkin: progressBody(TIERS) });
+      await page.route(
+        (url) => url.pathname.endsWith(checkinApi),
+        async (route) => {
+          await held;
+          await route.fallback();
+        },
+      );
+      await page.goto(checkinTab);
+      const skeleton = progress(page).locator('[data-slot="checkin-progress-skeleton"]');
+      await expect(skeleton).toBeVisible();
+      const cells = skeleton.locator('[data-slot="skeleton"]');
+      await expect(cells).toHaveCount(2);
+      const [first, second] = [await shape1214c(cells.nth(0)), await shape1214c(cells.nth(1))];
+      release();
+
+      const card = progress(page).locator('[data-slot="stat-card"]');
+      await expect(progressValue(page)).toHaveText('41/66');
+      const real = await shape1214c(card);
+      const types = await shape1214c(progress(page).locator('[data-slot="checkin-progress-types"]'));
+      expect(real.height).toBe(154);
+      expect(first).toMatchObject({ height: real.height, radius: '24px' });
+      expect(real.radius).toBe('24px');
+      expect(second.radius).toBe(types.radius);
+      expect(second.top - first.bottom).toBe(10);
+      expect(types.top - real.bottom).toBe(10);
+      // Cùng chỗ: ô đầu đứng đúng chỗ thẻ thật.
+      expect(first.top).toBe(real.top);
+    });
+  });
+}

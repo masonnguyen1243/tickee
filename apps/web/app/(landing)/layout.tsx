@@ -1,22 +1,17 @@
 import type { ReactNode } from 'react';
 
-import { SiteHeader } from '@/components/tickee/site-header';
+import { LandingHeaderBar } from './landing-header-bar';
 
 /**
- * Landing BTC (`/`): khung rộng hơn cột 480px của các trang công khai khác (đăng nhập, đồng ý, bảo mật).
- * Header là thanh nổi bo tròn (14/12/2026): viên `card` có bóng mềm, dính đỉnh khi cuộn, nền phía sau mờ đi; nút tài
- * khoản và nút sáng/tối bo tròn, nền `muted` để tách khỏi thanh.
+ * Landing BTC (`/`): khung rộng hơn cột 480px của các trang công khai khác (đăng nhập, đồng ý, bảo mật), tối đa
+ * `content-max-landing` 1280, lề `gutter-mobile` rồi 32px từ `md`. Header dính đỉnh là `LandingHeaderBar`
+ * (`landing-header`, Story 12.7; tách component ở Story 12.15-b).
  */
 export default function LandingLayout({ children }: { children: ReactNode }) {
   return (
     <div className="scrollbar-balance">
       <div className="mx-auto w-full max-w-content-max-landing px-gutter-mobile md:px-8">
-        <div
-          data-slot="landing-header-bar"
-          className="sticky top-3 z-40 mt-3 mb-4 rounded-full bg-card/85 pr-2 pl-5 text-card-foreground shadow-card ring-1 ring-black/5 backdrop-blur-md supports-[backdrop-filter]:bg-card/75 dark:ring-white/10 [&_header]:min-h-14 [&_header]:py-2 [&_header_button]:rounded-full [&_header_button]:bg-muted [&_header_button:hover]:bg-accent"
-        >
-          <SiteHeader compact />
-        </div>
+        <LandingHeaderBar />
         <main className="pb-section">{children}</main>
       </div>
     </div>

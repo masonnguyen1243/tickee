@@ -1,5 +1,5 @@
 import { ErrorCode, eventReportPath, formatEventTimeRange, EventStatus, type PublicEvent } from '@tickee/contracts';
-import { Building2, Flag } from 'lucide-react';
+import { Flag } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -55,10 +55,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
+/** Thẻ "Giới thiệu", "Chính sách hoàn vé" (DESIGN.md: surface, hairline, `rounded.xl`, tiêu đề `h3`). */
 function TextSection({ id, heading, text }: { id?: string; heading: string; text: string }) {
   return (
-    <section id={id} className="flex flex-col gap-2">
-      <h2 className="text-title">{heading}</h2>
+    <section id={id} className="flex flex-col gap-2 rounded-xl bg-card p-card-padding text-card-foreground shadow-card">
+      <h2 className="text-h3">{heading}</h2>
       <p className="whitespace-pre-line text-body">{text}</p>
     </section>
   );
@@ -75,7 +76,7 @@ function ReportLink({ slug }: { slug: string }) {
       <Link
         href={eventReportPath(slug)}
         prefetch={false}
-        className="inline-flex min-h-11 items-center gap-1.5 text-meta text-muted-foreground underline underline-offset-4 hover:text-foreground"
+        className="inline-flex min-h-11 items-center gap-1.5 text-body-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
       >
         <Flag aria-hidden="true" className="size-4 shrink-0" />
         Báo cáo Sự kiện
@@ -86,8 +87,9 @@ function ReportLink({ slug }: { slug: string }) {
 
 /**
  * Trang Sự kiện công khai `/e/{slug}` (Story 2.11-b). Phần tĩnh SSR, cache 30 giây; trạng thái bán và số vé tải ở
- * trình duyệt (`ticket-tiers.tsx`). Mobile: hero, BTC, banner, Hạng vé, mô tả, link "Báo cáo Sự kiện", `purchase-bar`
- * nổi dính đáy. ≥ `lg`: 2 cột, Hạng vé và `purchase-bar` dính bên phải (Story 3.1); mô tả và link báo cáo ở cột trái.
+ * trình duyệt (`ticket-tiers.tsx`). Mobile: hero (kèm hàng BTC), banner, Hạng vé, mô tả, link "Báo cáo Sự kiện",
+ * `purchase-bar` nổi dính đáy. ≥ `lg`: lưới `1fr` + `buy-panel-width` (420px), cách 24px; panel Hạng vé và
+ * `purchase-bar` dính bên phải (Story 3.1); mô tả và link báo cáo ở cột trái.
  */
 export default async function PublicEventPage({ params }: Props) {
   const { slug } = await params;
@@ -96,7 +98,7 @@ export default async function PublicEventPage({ params }: Props) {
   return (
     <div
       data-layout="wide"
-      className="flex flex-col gap-section lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:grid-rows-[auto_1fr] lg:gap-x-8"
+      className="flex flex-col gap-section lg:grid lg:grid-cols-[minmax(0,1fr)_var(--spacing-buy-panel-width)] lg:grid-rows-[auto_1fr] lg:gap-x-6"
     >
       <div className="flex min-w-0 flex-col gap-section lg:col-start-1 lg:row-start-1">
         <EventHero
@@ -105,14 +107,8 @@ export default async function PublicEventPage({ params }: Props) {
           endsAt={event.endsAt}
           venue={event.venue}
           imageUrl={event.imageUrl}
+          organizationName={event.organizationName}
         />
-        <p data-slot="event-organizer" className="flex min-w-0 items-center gap-2 text-label">
-          <Building2 aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
-          <span className="min-w-0">
-            <span className="text-muted-foreground">Tổ chức bởi </span>
-            {event.organizationName}
-          </span>
-        </p>
         <SaleStatusBanner slug={slug} />
       </div>
       <aside aria-label="Hạng vé" className="min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1">

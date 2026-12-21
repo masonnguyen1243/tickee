@@ -18,7 +18,7 @@ function Screen({
   return (
     <div className="flex flex-col gap-2 px-gutter-mobile pt-4">
       <Icon aria-hidden="true" strokeWidth={1.5} className="size-icon-button text-muted-foreground" />
-      <h1 className="text-headline wrap-break-word">{title}</h1>
+      <h1 className="text-h2 wrap-break-word">{title}</h1>
       {description ? <p className="text-body text-muted-foreground">{description}</p> : null}
       {children}
     </div>

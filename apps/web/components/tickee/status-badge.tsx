@@ -9,13 +9,22 @@ type StatusBadgeProps = {
   className?: string;
 };
 
+/**
+ * `status-badge` (DESIGN.md › Components › Dùng chung): pill cao ≥ 24px, chữ `caption-strong`, chấm 6px `currentColor`
+ * trước chữ. Màu theo tone (`tone.ts`), ở tối tự dùng bản `-dark`. Luôn có chữ: chấm chỉ trang trí (`aria-hidden`).
+ */
 export function StatusBadge({ tone, children, className }: StatusBadgeProps) {
   return (
     <span
       data-slot="status-badge"
       data-tone={tone}
-      className={cn('inline-flex items-center rounded-full px-2.5 py-0.5 text-label', toneClasses[tone], className)}
+      className={cn(
+        'inline-flex min-h-6 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-caption-strong',
+        toneClasses[tone],
+        className,
+      )}
     >
+      <span aria-hidden="true" data-slot="status-badge-dot" className="size-1.5 shrink-0 rounded-full bg-current" />
       {children}
     </span>
   );

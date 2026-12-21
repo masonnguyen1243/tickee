@@ -57,7 +57,7 @@ import { useInvitationClock } from '@/lib/organizer/use-invitation-clock';
  * gửi được email." kèm "Gửi lại", hoặc "Đang chờ nhận" khi email đã gửi).
  */
 
-const cardClass = 'flex min-w-0 flex-col gap-stack rounded-lg bg-card p-card-padding shadow-card';
+const cardClass = 'flex min-w-0 flex-col gap-stack rounded-xl bg-card p-card-padding shadow-card';
 
 type Banner = Extract<TransferInviteFailure, { at: 'banner' }>;
 
@@ -245,7 +245,7 @@ export function OwnershipTransferSection() {
       <h2 id={titleId} className="text-title">
         Chuyển quyền Owner
       </h2>
-      <p className="text-meta text-muted-foreground">{TRANSFER_SECTION_DESCRIPTION}</p>
+      <p className="text-body-sm text-muted-foreground">{TRANSFER_SECTION_DESCRIPTION}</p>
 
       {pending.isPending ? (
         <Skeleton className="h-12 w-full" />
@@ -263,7 +263,7 @@ export function OwnershipTransferSection() {
       ) : pendingView ? (
         <div
           data-slot="ownership-transfer-pending"
-          className="flex min-w-0 flex-col gap-2 rounded-md bg-muted p-3 sm:flex-row sm:items-center"
+          className="flex min-w-0 flex-col gap-2 rounded-lg bg-muted p-3 sm:flex-row sm:items-center"
         >
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <p
@@ -277,7 +277,7 @@ export function OwnershipTransferSection() {
             <p data-slot="ownership-transfer-email" className="text-body break-all">
               {pendingView.email}
             </p>
-            <p data-slot="ownership-transfer-expires" className="text-meta text-muted-foreground">
+            <p data-slot="ownership-transfer-expires" className="text-body-sm text-muted-foreground">
               {pendingView.expires}
             </p>
           </div>
@@ -325,7 +325,7 @@ export function OwnershipTransferSection() {
           <FieldError id={emailErrorId} message={emailError} />
         </div>
         {transfer ? (
-          <p className="text-meta text-muted-foreground">Mời người khác thì lời mời đang chờ bị hủy.</p>
+          <p className="text-body-sm text-muted-foreground">Mời người khác thì lời mời đang chờ bị hủy.</p>
         ) : null}
         {banner ? <StatusBanner tone={banner.tone} title={banner.title} description={banner.message} /> : null}
         <Button type="submit" variant="secondary" className="self-start">
@@ -367,7 +367,7 @@ export function OwnershipTransferSection() {
             aria-invalid={nameError ? true : undefined}
             aria-describedby={nameHintId}
           />
-          <p id={nameHintId} className="text-meta break-words text-muted-foreground">
+          <p id={nameHintId} className="text-body-sm break-words text-muted-foreground">
             {nameError ?? nameConfirmHint(typed, organization.name)}
           </p>
         </div>

@@ -34,13 +34,13 @@ export function StatusBanner({ tone, title, description, action, onDismiss, clas
       role={role}
       data-slot="status-banner"
       data-tone={tone}
-      className={cn('flex items-start gap-3 rounded-md p-card-padding', toneClasses[tone], className)}
+      className={cn('flex items-start gap-3 rounded-lg p-card-padding', toneClasses[tone], className)}
     >
       <Icon aria-hidden="true" data-slot="status-banner-icon" className="mt-px size-5 shrink-0" />
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
         <div className="min-w-0 flex-1 basis-48">
           <p className="text-label">{title}</p>
-          {description ? <p className="text-meta">{description}</p> : null}
+          {description ? <p className="text-body-sm">{description}</p> : null}
         </div>
         {action ? <div className="shrink-0 [&_[data-slot=button]]:text-current">{action}</div> : null}
       </div>

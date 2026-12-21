@@ -40,20 +40,25 @@ import { AssignedEventList } from '../assigned-events';
 import { eventSaleBadge } from './su-kien/event-status';
 import { useOrigin } from './su-kien/public-event-link';
 
-/** Ảnh bìa 16:9 của `event-card` (lưới, 14/12/2026): ảnh Sự kiện; không có ảnh hoặc ảnh tải lỗi → ô nền thay thế. */
+/**
+ * Ảnh bìa 16:9 của `event-card` (lưới, 14/12/2026): ảnh Sự kiện trong khung `duotone-image` (Story 12.12, tạm chờ N7;
+ * `rounded-none` vì thẻ đã bo và cắt); không có ảnh hoặc ảnh tải lỗi → ô nền thay thế, không duotone.
+ */
 function EventCover({ imageUrl }: { imageUrl: string | null }) {
   const [brokenUrl, setBrokenUrl] = useState<string | null>(null);
   if (imageUrl && imageUrl !== brokenUrl) {
     return (
-      <img
-        src={imageUrl}
-        alt=""
-        loading="lazy"
-        decoding="async"
-        data-slot="event-card-image"
-        className="aspect-video w-full bg-muted object-cover"
-        onError={() => setBrokenUrl(imageUrl)}
-      />
+      <span className="duotone-image block rounded-none">
+        <img
+          src={imageUrl}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          data-slot="event-card-image"
+          className="aspect-video w-full bg-stage object-cover"
+          onError={() => setBrokenUrl(imageUrl)}
+        />
+      </span>
     );
   }
   return (
@@ -67,9 +72,16 @@ function EventCover({ imageUrl }: { imageUrl: string | null }) {
   );
 }
 
+/**
+ * Nút tắt trên ảnh bìa. Ảnh duotone có cả vùng mực lẫn vùng chanh, nên vòng focus chung (`--ring`, cách nút 3px) có chỗ
+ * dưới 3:1 so với ảnh. Khi `:focus-visible`, dải nền `card` 3px lấp khe giữa nút và vòng (vòng hai màu, WCAG C40): ở mọi
+ * vùng ảnh, ít nhất cạnh trong của vòng nằm trên dải (sáng 6.58, tối 15.60). Hết focus thì `shadow-card` quay lại.
+ * `forced-colors` ép `box-shadow: none` nên mất dải: vòng sát nút (lệch 0), nền nút đã bị ép về `Canvas`.
+ */
 const SHORTCUT_CLASS =
-  'flex size-10 items-center justify-center rounded-md bg-card/90 text-foreground shadow-card backdrop-blur-sm ' +
-  'transition-colors hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring';
+  'flex size-10 items-center justify-center rounded-full bg-card/90 text-foreground shadow-card backdrop-blur-sm ' +
+  'transition-colors hover:bg-card focus-visible:shadow-[0_0_0_3px_var(--card)] ' +
+  'forced-colors:focus-visible:outline-offset-0';
 
 /** Lối tắt trên ảnh bìa (Sự kiện không còn nháp): sao chép link bán vé, mở trang công khai ở tab mới. */
 function EventShortcuts({ event }: { event: EventSummary }) {
@@ -106,7 +118,7 @@ function EventShortcuts({ event }: { event: EventSummary }) {
 function EventCardTime({ startsAt, endsAt }: { startsAt: string; endsAt: string }) {
   const { start, end } = eventCardDate(startsAt, endsAt);
   return (
-    <span data-slot="event-card-time" className="flex min-w-0 items-start gap-1 text-meta text-muted-foreground tabular-nums">
+    <span data-slot="event-card-time" className="flex min-w-0 items-start gap-1 text-body-sm text-muted-foreground tabular-nums">
       <CalendarClock aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
       {end ? (
         <>
@@ -135,7 +147,7 @@ function EventSales({ sales }: { sales: EventSalesSummary }) {
         valueText={`${sales.sold} trên ${sales.capacity} Vé đã bán`}
       />
       <span className="flex items-baseline justify-between gap-2">
-        <span className="text-meta text-muted-foreground tabular-nums">
+        <span className="text-body-sm text-muted-foreground tabular-nums">
           Đã bán <span className="font-semibold text-foreground">{sales.sold}</span>/{sales.capacity} Vé
         </span>
         <span className="text-label font-semibold tabular-nums">{formatVnd(sales.revenue)}</span>
@@ -149,7 +161,7 @@ function EventSales({ sales }: { sales: EventSalesSummary }) {
  * Sự kiện. Thân thẻ: đếm ngược (Sự kiện chưa kết thúc), tên, khoảng giờ bắt đầu – kết thúc, địa điểm, rồi đã bán/sức chứa và doanh thu khi
  * có. Lối tắt nằm ngoài link (không lồng phần tử tương tác). Nhãn trạng thái bán lấy từ `sale` của api (Story 4.2-c).
  */
-function EventCard({
+export function EventCard({
   orgId,
   event,
   sale,
@@ -168,7 +180,7 @@ function EventCard({
       <Link
         href={eventPath(orgId, event.id)}
         data-slot="event-card"
-        className="flex h-full min-w-0 flex-col overflow-hidden rounded-lg bg-card shadow-card transition-[filter] active:brightness-95"
+        className="flex h-full min-w-0 flex-col overflow-hidden rounded-xl bg-card shadow-card transition-[filter] active:brightness-95"
       >
         <span className="relative block">
           <EventCover imageUrl={event.imageUrl} />
@@ -178,14 +190,20 @@ function EventCard({
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-1 p-card-padding">
           {countdown ? (
-            <span data-slot="event-card-countdown" className="text-meta font-semibold text-brand-text">
+            <span data-slot="event-card-countdown" className="text-body-sm font-semibold text-brand-text">
               {countdown}
             </span>
           ) : null}
-          <span className="line-clamp-2 text-title">{event.name}</span>
+          {/*
+           * `pt-1 -mt-1` (Story 12.14-c): `line-clamp` cắt theo hộp đệm, line-height 28 của `h3` không đủ chỗ cho dấu chồng
+           * trên chữ hoa (Ẩ, Ẫ); đệm trên 4px giữ dấu, margin âm cùng cỡ giữ vị trí chữ và chiều cao thẻ.
+           */}
+          <span data-slot="event-card-name" className="-mt-1 line-clamp-2 pt-1 text-h3">
+            {event.name}
+          </span>
           <EventCardTime startsAt={event.startsAt} endsAt={event.endsAt} />
           {event.venue ? (
-            <span data-slot="event-card-venue" className="flex min-w-0 items-center gap-1 text-meta text-muted-foreground">
+            <span data-slot="event-card-venue" className="flex min-w-0 items-center gap-1 text-body-sm text-muted-foreground">
               <MapPin aria-hidden="true" className="size-3.5 shrink-0" />
               <span className="truncate">{event.venue}</span>
             </span>
@@ -193,7 +211,7 @@ function EventCard({
           {sales && !draft ? (
             <EventSales sales={sales} />
           ) : draft ? (
-            <span className="mt-auto pt-3 text-meta text-muted-foreground">Chưa mở bán</span>
+            <span className="mt-auto pt-3 text-body-sm text-muted-foreground">Chưa mở bán</span>
           ) : null}
         </span>
       </Link>
@@ -207,7 +225,7 @@ function EventListSkeleton() {
     <div role="status" aria-busy="true" className="grid gap-stack sm:grid-cols-2 lg:grid-cols-3">
       <span className="sr-only">Đang tải</span>
       {[0, 1].map((n) => (
-        <div key={n} aria-hidden="true" className="h-72 animate-pulse rounded-lg bg-muted" />
+        <div key={n} aria-hidden="true" className="h-72 animate-pulse rounded-xl bg-muted" />
       ))}
     </div>
   );
@@ -227,8 +245,9 @@ function useOrganizationLocked(orgId: string): boolean {
 }
 
 /**
- * "Tạo Sự kiện": link tới wizard; BTC bị khóa → nút tắt, lý do ngay dưới (nối bằng `aria-describedby`).
- * `size`: `sm` ở đầu danh sách (kèm icon), mặc định ở `empty-state`.
+ * "Tạo Sự kiện": link tới wizard; BTC bị khóa → nút tắt, lý do ngay dưới (nối bằng `aria-describedby`). Nút luôn
+ * `primary` cỡ `sm` (cả ở `empty-state`, AC 12.3). `size="sm"`: đặt ở đầu danh sách (kèm icon `Plus`, căn phải từ `sm`);
+ * bỏ trống: trong `empty-state` (không icon, căn giữa).
  */
 function CreateEventAction({ href, locked, size }: { href: string; locked: boolean; size?: 'sm' }) {
   const reasonId = useId();
@@ -240,7 +259,7 @@ function CreateEventAction({ href, locked, size }: { href: string; locked: boole
   );
   if (!locked) {
     return (
-      <Button asChild variant="primary-on-light" size={size}>
+      <Button asChild variant="primary" size="sm">
         <Link href={href}>{content}</Link>
       </Button>
     );
@@ -250,10 +269,10 @@ function CreateEventAction({ href, locked, size }: { href: string; locked: boole
       className={`flex min-w-0 flex-col gap-1 ${size === 'sm' ? 'items-start sm:items-end sm:text-right' : 'items-center'}`}
       data-slot="create-event-locked"
     >
-      <Button type="button" variant="primary-on-light" size={size} disabled aria-describedby={reasonId}>
+      <Button type="button" variant="primary" size="sm" disabled aria-describedby={reasonId}>
         {content}
       </Button>
-      <p id={reasonId} className="text-meta text-muted-foreground">
+      <p id={reasonId} className="text-body-sm text-muted-foreground">
         {ORGANIZATION_LOCKED_REASON}
       </p>
     </div>
@@ -286,7 +305,7 @@ function EventGroupSection({
         <h2 id={headingId} className={cn('text-title', collapsible && 'text-muted-foreground')}>
           {group.title}
         </h2>
-        <span className="rounded-full bg-muted px-2 text-meta text-muted-foreground tabular-nums">
+        <span className="rounded-full bg-muted px-2 text-body-sm text-muted-foreground tabular-nums">
           <span className="sr-only">: </span>
           {group.events.length}
         </span>
@@ -366,7 +385,7 @@ function EventListSection() {
         icon={CalendarDays}
         title="Chưa có Sự kiện nào."
         description="Sự kiện bạn tạo sẽ hiện ở đây."
-        className="rounded-lg bg-card px-card-padding shadow-card"
+        className="rounded-xl bg-card px-card-padding shadow-card"
         action={<CreateEventAction href={createHref} locked={locked} />}
       />
     );

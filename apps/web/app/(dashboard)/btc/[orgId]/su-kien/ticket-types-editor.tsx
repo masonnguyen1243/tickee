@@ -60,9 +60,9 @@ function TicketTypeRow({
           {' · '}
           <span data-slot="ticket-type-capacity">{t.capacity.toLocaleString('vi-VN')} suất</span>
         </span>
-        <span className="text-meta text-muted-foreground tabular-nums">{saleWindowText(t)}</span>
+        <span className="text-body-sm text-muted-foreground tabular-nums">{saleWindowText(t)}</span>
         {committed > 0 ? (
-          <span className="text-meta text-muted-foreground tabular-nums">
+          <span className="text-body-sm text-muted-foreground tabular-nums">
             Đã bán {t.sold} · Đang giữ chỗ {t.held}
           </span>
         ) : null}
@@ -85,7 +85,7 @@ function ListSkeleton() {
   return (
     <div role="status" aria-busy="true" className="flex flex-col gap-stack">
       <span className="sr-only">Đang tải</span>
-      <div aria-hidden="true" className="h-24 animate-pulse rounded-lg bg-muted" />
+      <div aria-hidden="true" className="h-24 animate-pulse rounded-xl bg-muted" />
     </div>
   );
 }
@@ -163,7 +163,7 @@ export function TicketTypesEditor({ orgId, event }: { orgId: string; event: Even
       {readOnlyReason ? <StatusBanner tone="neutral" title={readOnlyReason} className="lg:col-span-2" /> : null}
       <section
         aria-labelledby={titleId}
-        className="flex min-w-0 flex-col gap-stack rounded-lg bg-card p-card-padding shadow-card"
+        className="flex min-w-0 flex-col gap-stack rounded-xl bg-card p-card-padding shadow-card"
       >
         <div className="flex flex-wrap items-center justify-between gap-stack">
           <h2 id={titleId} className="text-title">
@@ -173,7 +173,7 @@ export function TicketTypesEditor({ orgId, event }: { orgId: string; event: Even
             <Button
               id={`${titleId}-add`}
               type="button"
-              variant="primary-on-light"
+              variant="primary"
               size="sm"
               onClick={() => setEditing({ kind: 'new' })}
             >

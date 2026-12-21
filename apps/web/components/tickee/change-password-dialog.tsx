@@ -106,7 +106,7 @@ function ChangePasswordForm({ onDone, onCancel }: { onDone: () => void; onCancel
       />
       <FieldError id={formErrorId} message={errors.form} />
       <DialogFooter>
-        <Button type="submit" className="w-full" loading={change.isPending || change.isSuccess}>
+        <Button type="submit" variant="primary" className="w-full" loading={change.isPending || change.isSuccess}>
           Đổi mật khẩu
         </Button>
         <Button type="button" variant="secondary" className="w-full" onClick={onCancel}>

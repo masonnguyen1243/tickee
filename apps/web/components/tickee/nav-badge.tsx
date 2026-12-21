@@ -2,9 +2,10 @@ import { navBadgeLabel } from '@/lib/organizer/nav';
 import { cn } from '@/lib/utils';
 
 /**
- * Badge số của mục điều hướng (Story 4.3, DESIGN.md › bottom-tab-bar: nền `brand`, chữ `on-brand`; chỉ trên nền tối của
- * sidebar và tab bar). 0 hoặc chưa tải → không render; trên 99 → "99+". `aria-hidden`: số đã nằm trong tên truy cập của
- * mục (`navAccessibleName`).
+ * Badge số của mục điều hướng (Story 4.3). Nền mặc định chanh `brand`, chữ `on-brand`: badge của `bottom-tab-bar` (khối
+ * mực). Sidebar nền sáng (Story 12.8, DESIGN.md › `dashboard-sidebar.count`) đổi màu qua `className` ở
+ * `dashboard-sidebar.tsx`: pill mực chữ chanh, tối nền `hover-dark` viền `input-border-dark`. 0 hoặc chưa tải → không
+ * render; trên 99 → "99+". `aria-hidden`: số đã nằm trong tên truy cập của mục (`navAccessibleName`).
  */
 export function NavBadge({ count, className }: { count: number | undefined; className?: string }) {
   const label = navBadgeLabel(count);

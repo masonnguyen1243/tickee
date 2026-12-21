@@ -37,7 +37,7 @@ export function RemovedFromOrganizationDialog({
           <DialogDescription>Bạn không còn quyền ở BTC này.</DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <Button type="button" className="w-full" loading={leaving} onClick={onConfirm}>
+          <Button type="button" variant="primary" className="w-full" loading={leaving} onClick={onConfirm}>
             Đồng ý
           </Button>
         </DialogFooter>

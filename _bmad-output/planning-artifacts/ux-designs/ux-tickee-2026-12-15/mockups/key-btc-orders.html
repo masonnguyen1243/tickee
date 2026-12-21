@@ -1,0 +1,908 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tickee · Key screen · Đơn hàng BTC</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,200..800&family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap&subset=vietnamese" rel="stylesheet">
+<style>
+/* =====================================================================
+   KEY SCREEN · Đơn hàng BTC — /btc/{orgId}/don-hang (Owner, org_reports.view)
+   Spine governing this mock (spine is the contract; this file only illustrates):
+   - DESIGN.md › Brand & Style (Dashboard BTC: mực đúng hai chỗ; ở trang này chỉ dashboard-topbar;
+     chanh chỉ ở mục sidebar đang chọn; mục chọn tối = chanh)
+   - DESIGN.md › Colors (Biến có phạm vi [data-surface="ink"]; Tương phản: segmented-control mục chọn,
+     tone trên -bg, input-border ≥ 3:1, pill đếm sidebar tối)
+   - DESIGN.md › Layout & Spacing › Dashboard và Quản trị ("Dưới md: bảng chuyển thành danh sách thẻ");
+     Shapes (pill cho thứ bấm được, input 12px, card 24px); Elevation & Depth (focus-ring 3px / offset 3px)
+   - DESIGN.md › Components › Dùng chung: data-table (+ pagination = button-secondary sm), status-badge,
+     segmented-control, tag, input, popover-menu, empty-state, button-secondary, button-ghost;
+     Dashboard BTC: dashboard-topbar, dashboard-sidebar, organization-switcher, bottom-tab-bar, page-heading
+   - EXPERIENCE.md › Information Architecture (Đơn hàng BTC; Điều hướng dashboard theo NAV_SECTIONS)
+   - EXPERIENCE.md › Component Patterns: data-table (Danh sách Đơn 1–5, PR #133), status-badge, empty-state
+   - EXPERIENCE.md › State Patterns (Đơn hàng BTC · trống / lọc không khớp); Responsive & Platform (Dashboard:
+     bảng thành thẻ, chip cuộn ngang, "Trang 2/7" dưới sm); Open items N10 (chip + Mỗi trang), J2, A7
+   Copy/structure source: apps/web/app/(dashboard)/btc/[orgId]/don-hang/page.tsx, organization-orders.tsx;
+   su-kien/[eventId]/orders-toolbar.tsx (FilterChips, SearchForm, ClearFiltersButton), orders-table.tsx,
+   orders-results.tsx, orders-tab.tsx; components/tickee/pagination.tsx, empty-state.tsx, page-heading.tsx,
+   status-badge.tsx, dashboard-shell.tsx, dashboard-sidebar.tsx, bottom-tab-bar.tsx, theme-toggle.tsx;
+   lib/reporting/pagination.ts (pageItems, pageRangeLabel, PAGE_SIZES 10·20·50), orders.ts (ORDER_FILTER_CHIPS,
+   ORDERS_SEARCH_*, orderTimeLines), overview.ts (ORDER_STATUS_BADGE, reviewItemLine), dashboard.ts
+   (suKien, isOrgOrdersFiltered); packages/contracts order.ts (ORDER_STATUS_LABEL, ORDER_CODE_PATTERN),
+   payment.ts (REVIEW_TYPE_LABEL), event-orders.ts (eventOrderItemsText, displayBuyerPhone 4-3-3), money.ts.
+   N10 (chưa có component DESIGN): .chip = filter-chip dựng từ segmented-control (màu mục chọn) + tag (pill
+   đứng riêng, nền track sunken); .sizew = ô "Mỗi trang" dựng từ input (native <select>, không popover-menu);
+   .pg = nút trang theo data-table › pagination (button-secondary sm), trang đang xem = mục chọn segmented-control.
+   Every hex below is a DESIGN.md frontmatter token.
+   ===================================================================== */
+:root{
+  --brand:#C6F135; --brand-dark:#D2FF3F; --on-brand:#111209; --brand-text:#4A6600;
+  --page:#F5F5F0; --surface:#FFFFFF; --sunken:#EAEAE2; --text:#111209; --muted:#5C5E52; --border:#DCDDD2;
+  --ink:#111209; --ink-foreground:#F3F5EA; --ink-muted:#A6AA97; --ink-border:#2B2E22; --ink-accent:#C6F135;
+  --focus-on-ink:#C6F135;
+  /* theme-scoped (light defaults) */
+  --bg:#F5F5F0; --sf:#FFFFFF; --sk:#EAEAE2; --tx:#111209; --tx2:#5C5E52; --bd:#DCDDD2; --ib:#898C7D; --link:#4A6600;
+  --ring:#4A6600;
+  --ok:#126B33; --okb:#DEEAE2; --wa:#915A00; --wab:#F0E8DB; --da:#C21F3A; --dab:#F6E0E3;
+  /* mục đang chọn (segmented-control): chip bật, trang đang xem */
+  --sel:#111209; --sel-tx:#F3F5EA; --sel-n:#2B2E22; --sel-n-tx:#F3F5EA;
+  --chip-hov:#DCDDD2;      /* hover = colors.hover trùng sunken (#EAEAE2) nên chip dùng border */
+  --nav-on:#C6F135;
+  --cnt:#111209; --cnt-tx:#C6F135; --cnt-bd:0;
+  --tb:#111209; --tb-bd:0; --logo:#C6F135;
+  --font-display:'Bricolage Grotesque','Be Vietnam Pro',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --font-sans:'Be Vietnam Pro',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --font-mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace;
+}
+/* [data-theme='dark'] — giá trị *-dark của DESIGN.md */
+.D{
+  --bg:#0B0C08; --sf:#15170F; --sk:#070805; --tx:#F3F5EA; --tx2:#A6AA97; --bd:#2B2E22; --ib:#6A6E60; --link:#D2FF3F;
+  --ring:#D2FF3F;
+  --ok:#5BD68A; --okb:#24412A; --wa:#F5C451; --wab:#463D1E; --da:#FF6B81; --dab:#482928;
+  --sel:#D2FF3F; --sel-tx:#111209; --sel-n:#111209; --sel-n-tx:#D2FF3F;
+  --chip-hov:#2B2E22;
+  --nav-on:#D2FF3F;
+  --cnt:#2B2E22; --cnt-tx:#D2FF3F; --cnt-bd:1px solid #6A6E60;
+  --tb:#15170F; --tb-bd:1px solid #2B2E22; --logo:#D2FF3F;
+}
+[data-surface="ink"]{--ring:var(--focus-on-ink)}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:var(--font-sans);background:var(--sunken);color:var(--text);-webkit-font-smoothing:antialiased;padding:48px 40px 96px;min-width:1360px;line-height:1.5}
+button,select,input{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:inherit}
+a{color:inherit}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.ic{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
+.ic.s16{width:16px;height:16px}
+
+/* ---------- doc chrome ---------- */
+.doc{max-width:1280px;margin-bottom:40px}
+.doc .k{font:700 12px/16px var(--font-sans);letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+.doc h1{font:800 64px/66px var(--font-display);letter-spacing:-.035em;margin:10px 0 16px}
+.doc h1 .lt{font-weight:300}
+.doc p{font:400 16px/26px var(--font-sans);max-width:960px}
+.doc p + p{margin-top:8px;font-size:14px;line-height:22px;color:var(--muted)}
+.doc code,figcaption code{font:500 13px/18px var(--font-mono);letter-spacing:.02em}
+.fig{display:flex;flex-direction:column;gap:14px;margin-top:56px}
+.fig:first-of-type{margin-top:0}
+figcaption{max-width:1280px}
+figcaption b{display:block;font:700 18px/24px var(--font-sans);letter-spacing:-.015em}
+figcaption span{display:block;font:400 14px/22px var(--font-sans);color:var(--muted);margin-top:4px;max-width:1000px}
+.pair{display:flex;gap:48px;align-items:flex-start;margin-top:56px}
+.pair .fig{margin-top:0}
+
+/* ---------- browser frame ---------- */
+.browser{width:1280px;border-radius:28px;overflow:hidden;border:1px solid var(--border);background:var(--surface)}
+.bbar{height:44px;background:var(--sunken);display:flex;align-items:center;gap:8px;padding:0 18px;border-bottom:1px solid var(--border)}
+.bbar i{width:11px;height:11px;border-radius:50%;background:var(--border);display:block}
+.bbar .url{margin-left:18px;background:var(--surface);border-radius:9999px;padding:5px 16px;font:500 12px/18px var(--font-sans);color:var(--muted);width:940px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ---------- dashboard shell (như key-btc-overview; không breadcrumb — A7) ---------- */
+.db{display:grid;grid-template-columns:248px 1fr;grid-template-rows:60px auto;background:var(--bg);color:var(--tx)}
+/* dashboard-topbar: khối mực duy nhất của trang */
+.tb{grid-column:1/-1;height:60px;background:var(--tb);border-bottom:var(--tb-bd);color:var(--ink-foreground);display:flex;align-items:center;justify-content:space-between;padding:0 24px}
+.logo{display:inline-flex;align-items:center;gap:8px;font:800 24px/24px var(--font-display);letter-spacing:-.04em;text-decoration:none;color:var(--ink-foreground)}
+.logo svg{width:30px;height:30px;fill:var(--logo);display:block}
+.tb-r{display:flex;align-items:center;gap:4px;min-width:0}
+.acct{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 12px;border-radius:9999px;font:500 14px/20px var(--font-sans);color:var(--ink-foreground);min-width:0}
+.acct span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.theme{width:40px;height:40px;border-radius:9999px;border:1px solid var(--ink-border);display:grid;place-items:center;color:var(--ink-foreground);flex:none}
+/* dashboard-sidebar */
+.side{background:var(--sf);border-right:1px solid var(--bd);padding:18px 14px}
+.sw{display:flex;align-items:center;gap:10px;width:100%;border:1px solid var(--bd);border-radius:20px;padding:10px 12px}
+.sw .lg{width:34px;height:34px;flex:none;border-radius:12px;background:var(--sk);display:grid;place-items:center;font:700 14px/20px var(--font-sans)}
+.sw .nm{flex:1;min-width:0}
+.sw .nm b{display:block;font:600 14px/20px var(--font-sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sw .nm small{display:block;font:500 12px/18px var(--font-sans);color:var(--tx2)}
+.sw .ic{color:var(--tx2)}
+.nav{margin-top:18px;list-style:none;display:flex;flex-direction:column;gap:2px}
+.nav a{display:flex;align-items:center;gap:10px;height:42px;padding:0 14px;border-radius:9999px;font:500 14px/22px var(--font-sans);text-decoration:none;color:var(--tx)}
+.nav a .ic{color:var(--tx2)}
+.nav a[aria-current="page"]{background:var(--nav-on);color:var(--on-brand);font-weight:700}
+.nav a[aria-current="page"] .ic{color:var(--on-brand)}
+.nav .cnt{margin-left:auto;min-width:22px;height:20px;padding:0 7px;border-radius:9999px;background:var(--cnt);border:var(--cnt-bd);color:var(--cnt-tx);font:600 12px/18px var(--font-sans);text-align:center;font-variant-numeric:tabular-nums;display:grid;place-items:center}
+/* content */
+.main{padding:24px 32px 40px;min-width:0}
+.wrap{display:flex;flex-direction:column;gap:24px;padding-top:8px;min-width:0}
+.ph .eb{font:700 12px/16px var(--font-sans);letter-spacing:.09em;text-transform:uppercase;color:var(--tx2)}
+.ph h1{font:700 40px/44px var(--font-display);letter-spacing:-.03em;margin-top:4px}
+.card{background:var(--sf);border:1px solid var(--bd);border-radius:24px;min-width:0}
+
+/* ---------- Đơn hàng: một khung card (hàng công cụ · danh sách · chân phân trang) ---------- */
+.ol{display:flex;flex-direction:column;overflow:hidden}
+.tools{display:flex;flex-direction:column;gap:12px;padding:20px;border-bottom:1px solid var(--bd);min-width:0}
+/* filter-chip (N10): pill, nền track sunken; bật = mục chọn segmented-control + dấu tích; gap 8 ≥ vòng focus 3+3 */
+.chips{display:flex;flex-wrap:wrap;gap:8px;min-width:0}
+.chip{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 10px;border-radius:9999px;background:var(--sk);color:var(--tx);font:600 14px/20px var(--font-sans);white-space:nowrap;flex:none}
+.chip .ic{width:16px;height:16px}
+.chip .n{min-width:20px;height:20px;padding:0 6px;border-radius:9999px;background:var(--sf);color:var(--tx2);font:600 12px/20px var(--font-sans);text-align:center;font-variant-numeric:tabular-nums}
+.chip .n.z{font-weight:400}
+.chip[aria-pressed="true"]{background:var(--sel);color:var(--sel-tx);font-weight:700}
+.chip[aria-pressed="true"] .n{background:var(--sel-n);color:var(--sel-n-tx);font-weight:600}
+.chip.hov{background:var(--chip-hov)}
+/* hàng ô tìm · ô chọn Sự kiện · Bỏ lọc */
+.r2{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.sform{display:flex;gap:8px;flex:1;max-width:448px;min-width:0}
+.inp{position:relative;flex:1;min-width:0}
+.inp > .ic{position:absolute;left:12px;top:12px;color:var(--tx2);pointer-events:none}
+.field{display:block;width:100%;height:44px;border:1px solid var(--ib);border-radius:12px;background:var(--sf);color:var(--tx);font:400 16px/26px var(--font-sans);padding:0 12px 0 40px;appearance:none;-webkit-appearance:none;outline:none;cursor:text}
+.field::placeholder{color:var(--tx2);opacity:1}
+.field.has-x{padding-right:44px}
+.xbtn{position:absolute;right:0;top:0;width:44px;height:44px;display:grid;place-items:center;color:var(--tx2)}
+.selw{position:relative;width:256px;flex:none;min-width:0}
+.selw select{display:block;width:100%;height:44px;border:1px solid var(--ib);border-radius:12px;background:var(--sf);color:var(--tx);font:400 16px/26px var(--font-sans);padding:0 40px 0 12px;appearance:none;-webkit-appearance:none;outline:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.selw > .ic{position:absolute;right:12px;top:12px;color:var(--tx2);pointer-events:none}
+.btn-sec{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:0 16px;border-radius:9999px;background:var(--sf);border:1px solid var(--bd);font:600 15px/20px var(--font-sans);color:var(--tx);text-decoration:none;white-space:nowrap;flex:none}
+.btn-sec.sm{height:38px;font-size:14px}
+.ghost{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 12px;border-radius:9999px;font:600 15px/20px var(--font-sans);color:var(--tx);white-space:nowrap;flex:none}
+.ghost .ic{width:16px;height:16px}
+.ml{margin-left:auto}
+/* data-table */
+.list{padding:8px 20px}
+.tbl{width:100%;border-collapse:collapse;table-layout:fixed}
+.tbl th{height:40px;padding:0 8px;text-align:left;vertical-align:middle;font:600 12px/16px var(--font-sans);color:var(--tx2);border-bottom:1px solid var(--bd);white-space:nowrap}
+.tbl td{padding:10px 8px;vertical-align:top;font:400 14px/22px var(--font-sans);border-bottom:1px solid var(--bd)}
+.tbl tbody tr:last-child td{border-bottom:0}
+.tbl .r{text-align:right}
+.oc{font:500 13px/22px var(--font-mono);letter-spacing:.02em;color:var(--tx)}
+.st{display:flex;flex-direction:column;min-width:0}
+.st b{font:600 14px/20px var(--font-sans);overflow-wrap:anywhere}
+.st span{font:500 12px/18px var(--font-sans);letter-spacing:.01em;color:var(--tx2);font-variant-numeric:tabular-nums}
+.st .em{word-break:break-all}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sl{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.rv{font:500 12px/18px var(--font-sans);letter-spacing:.01em;color:var(--wa)}
+.tm{color:var(--tx2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.tm span{display:block}
+/* status-badge */
+.badge{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:9999px;font:600 12px/16px var(--font-sans);white-space:nowrap}
+.badge:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.b-ok{color:var(--ok);background:var(--okb)}.b-wa{color:var(--wa);background:var(--wab)}.b-da{color:var(--da);background:var(--dab)}.b-ne{color:var(--tx2);background:var(--sk)}
+/* pagination: nút = button-secondary sm (pill), trang đang xem = mục chọn segmented-control; "Mỗi trang" = input */
+.pager{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 20px;border-top:1px solid var(--bd)}
+.range{font:500 12px/18px var(--font-sans);letter-spacing:.01em;color:var(--tx2);font-variant-numeric:tabular-nums}
+.pr{display:flex;align-items:center;gap:8px 20px;flex-wrap:wrap;justify-content:flex-end}
+.size{display:flex;align-items:center;gap:8px}
+.size label{font:500 12px/18px var(--font-sans);letter-spacing:.01em;color:var(--tx2)}
+.sizew{position:relative}
+.sizew select{display:block;height:40px;width:76px;padding:0 32px 0 12px;border:1px solid var(--ib);border-radius:12px;background:var(--sf);color:var(--tx);font:400 16px/26px var(--font-sans);font-variant-numeric:tabular-nums;appearance:none;-webkit-appearance:none;outline:none}
+.sizew .ic{position:absolute;right:10px;top:12px;width:16px;height:16px;color:var(--tx2);pointer-events:none}
+.pages{display:flex;align-items:center;gap:8px;list-style:none}
+.pg{width:40px;height:40px;border-radius:9999px;background:var(--sf);border:1px solid var(--bd);display:grid;place-items:center;font:600 14px/20px var(--font-sans);color:var(--tx);font-variant-numeric:tabular-nums;text-align:center}
+.pg[aria-current="page"]{background:var(--sel);border-color:var(--sel);color:var(--sel-tx);font-weight:700}
+.pg:disabled{opacity:.4;cursor:default}
+.pages .gap{width:24px;text-align:center;font:600 14px/20px var(--font-sans);color:var(--tx2)}
+.pages .cur-m{padding:0 8px;font:600 14px/20px var(--font-sans);font-variant-numeric:tabular-nums;white-space:nowrap}
+/* focus-visible (giả lập): focus-ring 3px, offset 3px, màu --ring của bề mặt */
+.fv{outline:3px solid var(--ring);outline-offset:3px;position:relative;z-index:1}
+/* empty-state */
+.empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:40px 20px 48px}
+.empty .tile{width:84px;height:84px;border-radius:28px;background:var(--sk);display:grid;place-items:center;color:var(--tx2);margin-bottom:6px}
+.empty .tile .ic{width:40px;height:40px;stroke-width:1.5}
+.empty h2{font:700 18px/24px var(--font-sans);letter-spacing:-.015em}
+.empty p{font:400 14px/22px var(--font-sans);color:var(--tx2);max-width:340px}
+.empty .btn-sec{margin-top:8px}
+
+/* ---------- crop (frame 2) ---------- */
+.crop{width:1032px;background:var(--bg);border:1px solid var(--border);border-radius:28px;padding:32px;color:var(--tx)}
+.crop .card{border-radius:24px}
+.crop .fade{height:44px;border-top:1px solid var(--bd);padding:0 20px;display:flex;align-items:center;font:500 12px/18px var(--font-sans);color:var(--tx2)}
+
+/* ---------- phone (mobile < md) ---------- */
+.phone{width:390px;border-radius:52px;overflow:hidden;position:relative;box-shadow:0 0 0 10px var(--ink),0 0 0 11px var(--ink-border);background:var(--bg);color:var(--tx);flex:none}
+.sbar{height:46px;display:flex;justify-content:space-between;align-items:center;padding:0 30px 0 34px;font:600 15px/1 var(--font-sans);font-variant-numeric:tabular-nums;background:var(--ink);color:var(--ink-foreground)}
+.sbar .r{display:flex;gap:6px;align-items:center}
+.sig{display:flex;gap:2px;align-items:flex-end;height:12px}.sig i{display:block;width:3px;background:currentColor;border-radius:1px}
+.sig i:nth-child(1){height:4px}.sig i:nth-child(2){height:6px}.sig i:nth-child(3){height:9px}.sig i:nth-child(4){height:12px}
+.bat{width:24px;height:12px;border:1.5px solid currentColor;border-radius:4px;position:relative}.bat:after{content:"";position:absolute;inset:1.5px 6px 1.5px 1.5px;background:currentColor;border-radius:1.5px}
+.phone .tb{padding:0 16px}
+.phone .acct{max-width:200px;padding:0 10px}
+.phone .main{padding:24px 16px 0}
+.phone .tools{padding:20px}
+.phone .chips{flex-wrap:nowrap;overflow:hidden;margin:0 -20px;padding:0 20px}
+.phone .chip{min-height:44px}
+.phone .r2{flex-direction:column;align-items:stretch}
+.phone .sform{max-width:none;flex:none}
+.phone .selw{width:100%}
+.phone .ml{margin-left:0;align-self:flex-start}
+.phone .pager{flex-direction:column;align-items:stretch;gap:12px}
+.phone .pr{justify-content:space-between;gap:8px 12px}
+.phone .card.cont{border-top:0;border-top-left-radius:0;border-top-right-radius:0}
+/* data-table dưới md: danh sách thẻ, mỗi thẻ là một nút mở Sheet */
+.mlist{list-style:none;padding:8px 20px}
+.mlist li + li{border-top:1px solid var(--bd)}
+.mcard{display:flex;width:100%;justify-content:space-between;align-items:flex-start;gap:10px;padding:10px 0;text-align:left}
+.mcard .l{display:flex;flex-direction:column;gap:2px;min-width:0}
+.mcard .l b{font:600 14px/20px var(--font-sans);overflow-wrap:anywhere}
+.mcard .l > span{font:500 12px/18px var(--font-sans);letter-spacing:.01em;color:var(--tx2);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.mcard .l > span.em{word-break:break-all}
+.mcard .l > span.rv{color:var(--wa)}
+.mcard code{font:500 13px/18px var(--font-mono);letter-spacing:.02em}
+.mcard .rr{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none}
+.mcard .amt{font:600 14px/20px var(--font-sans);font-variant-numeric:tabular-nums}
+/* bottom-tab-bar */
+.tabbar{position:absolute;left:0;right:0;bottom:0;background:var(--ink);color:var(--ink-muted);padding-bottom:34px}
+.tabbar ul{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));height:64px;list-style:none}
+.tabbar a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;height:100%;text-decoration:none;font:500 12px/16px var(--font-sans);color:var(--ink-muted)}
+.tabbar .pill{position:relative;display:grid;place-items:center;width:52px;height:30px;border-radius:9999px}
+.tabbar .ic{width:24px;height:24px}
+.tabbar a[aria-current="page"]{color:var(--ink-accent);font-weight:600}
+.tabbar a[aria-current="page"] .pill{background:var(--ink-accent);color:var(--ink)}
+.tabbar .nb{position:absolute;top:-3px;left:31px;min-width:18px;height:18px;padding:0 4px;border-radius:9999px;background:var(--brand);color:var(--on-brand);font:600 12px/18px var(--font-sans);text-align:center;font-variant-numeric:tabular-nums}
+.home{position:absolute;bottom:8px;left:50%;width:134px;height:5px;border-radius:3px;background:var(--ink-foreground);transform:translateX(-50%)}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-logo" viewBox="0 0 64 64"><path fill-rule="evenodd" d="M12 14H38a5 5 0 0 0 10 0H52a6 6 0 0 1 6 6V44a6 6 0 0 1-6 6H48a5 5 0 0 0-10 0H12a6 6 0 0 1-6-6V20a6 6 0 0 1 6-6ZM41.5 20.5a1.5 1.5 0 0 1 3 0v1a1.5 1.5 0 0 1-3 0ZM41.5 27.5a1.5 1.5 0 0 1 3 0v1a1.5 1.5 0 0 1-3 0ZM41.5 34.5a1.5 1.5 0 0 1 3 0v1a1.5 1.5 0 0 1-3 0ZM41.5 41.5a1.5 1.5 0 0 1 3 0v1a1.5 1.5 0 0 1-3 0Z"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><path d="M17.925 20.056a6 6 0 0 0-11.851.001"/><circle cx="12" cy="11" r="4"/><circle cx="12" cy="12" r="10"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
+  <symbol id="i-updown" viewBox="0 0 24 24"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><path d="M8 2v3"/><path d="M16 2v3"/><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M8 13h.01"/><path d="M12 13h.01"/><path d="M16 13h.01"/><path d="M8 17h.01"/><path d="M12 17h.01"/><path d="M16 17h.01"/></symbol>
+  <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M13 16H8"/><path d="M14 8H8"/><path d="M16 12H8"/><path d="M4 3a1 1 0 0 1 1-1 1.3 1.3 0 0 1 .7.2l.933.6a1.3 1.3 0 0 0 1.4 0l.934-.6a1.3 1.3 0 0 1 1.4 0l.933.6a1.3 1.3 0 0 0 1.4 0l.933-.6a1.3 1.3 0 0 1 1.4 0l.934.6a1.3 1.3 0 0 0 1.4 0l.933-.6A1.3 1.3 0 0 1 19 2a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1 1.3 1.3 0 0 1-.7-.2l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.934.6a1.3 1.3 0 0 1-1.4 0l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-1.4 0l-.934-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-.7.2 1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/></symbol>
+  <symbol id="i-bank" viewBox="0 0 24 24"><path d="M10 18v-7"/><path d="M11.119 2.205a2 2 0 0 1 1.762 0l7.84 3.846A.5.5 0 0 1 20.5 7h-17a.5.5 0 0 1-.22-.949z"/><path d="M14 18v-7"/><path d="M18 18v-7"/><path d="M3 22h18"/><path d="M6 18v-7"/></symbol>
+  <symbol id="i-scan" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.34-4.34"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-filterx" viewBox="0 0 24 24"><path d="M13.013 3H2l8 9.46V19l4 2v-8.54l.9-1.055"/><path d="m22 3-5 5"/><path d="m17 3 5 5"/></symbol>
+  <symbol id="i-chl" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+  <symbol id="i-chr" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-chd" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-searchx" viewBox="0 0 24 24"><path d="m13.5 8.5-5 5"/><path d="m8.5 8.5 5 5"/><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+</svg>
+
+<header class="doc">
+  <p class="k">Key screen · Dashboard BTC · /btc/{orgId}/don-hang · Owner</p>
+  <h1>Đơn hàng BTC <span class="lt">— lọc, tìm, phân trang</span></h1>
+  <p>Một khung card như code: hàng công cụ (chip trạng thái kèm số Đơn, ô tìm “Mã Đơn, email hoặc SĐT”, ô chọn Sự kiện, “Bỏ lọc”), bảng từ <code>md</code> hoặc danh sách thẻ dưới <code>md</code>, chân phân trang theo số trang. Bộ lọc và trang nằm trên URL (<code>?trangThai=&amp;suKien=&amp;tim=&amp;trang=&amp;moiTrang=</code>). Không nút ở page-heading, không Xuất CSV, không thao tác Cần xử lý ở trang này. Tab Đơn của Sự kiện dùng chung hàng công cụ và chân phân trang; khác: không có ô chọn Sự kiện, thêm “Xuất CSV”, cột “Vé” thay “Sự kiện · Vé”, trống thì “Gửi link Sự kiện để bắt đầu bán.” + “Sao chép link”.</p>
+  <p>N10: chip lọc và ô “Mỗi trang” chưa có component trong DESIGN. Mock dựng chip từ <code>segmented-control</code> (nền track <code>sunken</code>, mục chọn mực / tối chanh) + <code>tag</code> (pill đứng riêng); ô “Mỗi trang” từ <code>input</code> (native <code>&lt;select&gt;</code> như code, không phải <code>popover-menu</code>); nút trang theo <code>data-table › pagination</code> = <code>button-secondary</code> sm, trang đang xem như mục chọn của <code>segmented-control</code>. Khung dashboard như <a href="key-btc-overview.html">key-btc-overview</a> nhưng bỏ breadcrumb (A7). Dữ liệu mẫu: CLB ABC (anh Tuấn, Owner), hôm nay 15/12.</p>
+</header>
+
+<!-- ============================================================== -->
+<!-- 1 · Desktop 1280 · Sáng · lọc theo Sự kiện, trang 2/13          -->
+<!-- ============================================================== -->
+<figure class="fig">
+  <figcaption><b>1 · Desktop 1280 · Sáng — lọc theo Sự kiện, trang 2/13, Mỗi trang 10</b><span>URL <code>?suKien=…&amp;trang=2&amp;moiTrang=10</code>. Chip “Tất cả” bật: nền mực chữ sáng + dấu tích (không chỉ màu), <code>aria-pressed</code>; số trên chip theo ô tìm + Sự kiện, không theo chip. “Bỏ lọc” (<code>button-ghost</code>) chỉ hiện khi đang lọc. Hàng Cần xử lý: badge danger + dòng loại “Lệch số tiền · nhận 250.000đ / Đơn 300.000đ”; hàng Đã thanh toán còn mục mở: “Thanh toán trùng”. Chỉ Mã Đơn bấm được (mở Sheet); hàng không có hover. Chân: “Hiển thị 11–20 trong 128 Đơn” · Mỗi trang 10 · trước, 1 2 3 4 5 … 13, sau; trang 2 <code>aria-current="page"</code>.</span></figcaption>
+  <div class="browser">
+    <div class="bbar"><i></i><i></i><i></i><span class="url">tickee.vn/btc/8c1e4a2f-6b3d-4e7a-9f21-3c5d7e9a1b40/don-hang?suKien=3f9a6c1e-2b7d-4c58-9e04-7a1d5b8c2f63&amp;trang=2&amp;moiTrang=10</span></div>
+    <div class="db">
+      <header class="tb" data-surface="ink">
+        <a class="logo" href="#" aria-label="Tickee — Trang chủ"><svg aria-hidden="true"><use href="#i-logo"/></svg><span>tickee</span></a>
+        <div class="tb-r">
+          <button class="acct" type="button" aria-label="Tài khoản: tuan.nguyen@clbabc.vn"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg><span>tuan.nguyen@clbabc.vn</span></button>
+          <button class="theme" type="button"><svg class="ic" aria-hidden="true"><use href="#i-moon"/></svg><span class="sr-only">Chuyển sang giao diện tối</span></button>
+        </div>
+      </header>
+      <div class="side" data-slot="dashboard-sidebar">
+        <button class="sw" type="button" aria-label="CLB ABC, Owner. Đổi BTC"><span class="lg" aria-hidden="true">C</span><span class="nm"><b>CLB ABC</b><small>Owner</small></span><svg class="ic s16" aria-hidden="true"><use href="#i-updown"/></svg></button>
+        <nav aria-label="Điều hướng BTC">
+          <ul class="nav">
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-chart"/></svg>Tổng quan</a></li>
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-cal"/></svg>Sự kiện</a></li>
+            <li><a href="#" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-receipt"/></svg>Đơn hàng</a></li>
+            <li><a href="#" aria-label="Cần xử lý, 3 mục"><svg class="ic" aria-hidden="true"><use href="#i-inbox"/></svg>Cần xử lý<span class="cnt" aria-hidden="true">3</span></a></li>
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg>Thành viên</a></li>
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-bank"/></svg>Tài khoản nhận tiền</a></li>
+          </ul>
+        </nav>
+      </div>
+      <main class="main" id="noi-dung">
+        <div class="wrap" data-slot="organization-orders-page">
+          <div class="ph"><p class="eb">CLB ABC</p><h1>Đơn hàng</h1></div>
+          <section class="card ol" aria-label="Đơn của BTC">
+            <div class="tools" data-slot="organization-orders-toolbar">
+              <div class="chips" role="group" aria-label="Lọc theo trạng thái" data-slot="order-filter-chips">
+                <button class="chip" type="button" aria-pressed="true"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Tất cả <span class="n">128</span></button>
+                <button class="chip" type="button" aria-pressed="false">Đã thanh toán <span class="n">97</span></button>
+                <button class="chip" type="button" aria-pressed="false">Chờ thanh toán <span class="n">2</span></button>
+                <button class="chip" type="button" aria-pressed="false">Cần xử lý <span class="n">2</span></button>
+                <button class="chip" type="button" aria-pressed="false">Hết hạn <span class="n">22</span></button>
+                <button class="chip" type="button" aria-pressed="false">Đã hủy <span class="n">4</span></button>
+                <button class="chip" type="button" aria-pressed="false">Đã hoàn tay <span class="n">1</span></button>
+              </div>
+              <div class="r2">
+                <form class="sform" role="search" data-slot="order-search">
+                  <label class="sr-only" for="q1">Tìm Đơn</label>
+                  <div class="inp"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input class="field" id="q1" type="text" placeholder="Mã Đơn, email hoặc SĐT"></div>
+                  <button class="btn-sec" type="submit">Tìm</button>
+                </form>
+                <div class="selw" data-slot="order-event-filter">
+                  <label class="sr-only" for="e1">Sự kiện</label>
+                  <select id="e1"><option>Tất cả Sự kiện</option><option selected>Giải Pickleball Mở rộng CLB ABC</option><option>Đêm giao lưu cuối năm CLB ABC</option><option>Workshop kỹ thuật Pickleball cơ bản</option></select>
+                  <svg class="ic" aria-hidden="true"><use href="#i-chd"/></svg>
+                </div>
+                <button class="ghost ml" type="button" data-slot="orders-clear-filters"><svg class="ic" aria-hidden="true"><use href="#i-filterx"/></svg>Bỏ lọc</button>
+              </div>
+            </div>
+            <section class="list" aria-label="Danh sách Đơn" data-slot="organization-orders">
+              <table class="tbl" data-slot="organization-orders-table">
+                <colgroup><col style="width:104px"><col style="width:200px"><col style="width:200px"><col style="width:96px"><col style="width:140px"><col style="width:188px"></colgroup>
+                <thead><tr><th>Mã Đơn</th><th>Người mua</th><th>Sự kiện · Vé</th><th class="r">Số tiền</th><th>Trạng thái</th><th>Thời gian</th></tr></thead>
+                <tbody>
+                  <tr>
+                    <td><button class="oc" type="button" aria-haspopup="dialog">TKQ3V8N2HD</button></td>
+                    <td><span class="st"><b>Phan Thị Ngọc Anh</b><span class="em">ngocanh.phan@gmail.com</span><span>0912 345 678</span></span></td>
+                    <td><span class="st"><b>Giải Pickleball Mở rộng CLB ABC</b><span>2 × Đôi nữ</span></span></td>
+                    <td class="num">600.000đ</td>
+                    <td><span class="sl"><span class="badge b-ok">Đã thanh toán</span></span></td>
+                    <td class="tm"><span>Tạo 13/12 · 21:48</span><span>Thanh toán 13/12 · 21:50</span></td>
+                  </tr>
+                  <tr>
+                    <td><button class="oc" type="button" aria-haspopup="dialog">TK8F4W1RZA</button></td>
+                    <td><span class="st"><b>Hồ Thanh Tùng</b><span class="em">tung.hothanh@gmail.com</span><span>0907 553 218</span></span></td>
+                    <td><span class="st"><b>Giải Pickleball Mở rộng CLB ABC</b><span>1 × Đôi nam nữ</span></span></td>
+                    <td class="num">300.000đ</td>
+                    <td><span class="sl"><span class="badge b-da">Cần xử lý</span><span class="rv">Lệch số tiền · nhận 250.000đ / Đơn 300.000đ</span></span></td>
+                    <td class="tm"><span>Tạo 13/12 · 20:15</span></td>
+                  </tr>
+                  <tr>
+                    <td><button class="oc" type="button" aria-haspopup="dialog">TKC7M5P9WE</button></td>
+                    <td><span class="st"><b>Trịnh Bảo Châu</b><span class="em">baochau.trinh@gmail.com</span><span>0905 118 902</span></span></td>
+                    <td><span class="st"><b>Giải Pickleball Mở rộng CLB ABC</b><span>3 × Khán giả</span></span></td>
+                    <td class="num">150.000đ</td>
+                    <td><span class="sl"><span class="badge b-ne">Hết hạn</span></span></td>
+                    <td class="tm"><span>Tạo 13/12 · 19:02</span></td>
+                  </tr>
+                  <tr>
+                    <td><button class="oc" type="button" aria-haspopup="dialog">TK2N6X4TJB</button></td>
+                    <td><span class="st"><b>Đặng Quốc Việt</b><span class="em">viet.dangquoc@yahoo.com</span><span>0938 456 017</span></span></td>
+                    <td><span class="st"><b>Giải Pickleball Mở rộng CLB ABC</b><span>2 × Đôi nam</span></span></td>
+                    <td class="num">600.000đ</td>
+                    <td><span class="sl"><span class="badge b-ok">Đã thanh toán</span><span class="rv">Thanh toán trùng</span></span></td>
+                    <td class="tm"><span>Tạo 13/12 · 17:30</span><span>Thanh toán 13/12 · 17:31</span></td>
+                  </tr>
+                  <tr>
+                    <td><button class="oc" type="button" aria-haspopup="dialog">TKR9H3K7SA</button></td>
+                    <td><span class="st"><b>Ngô Minh Khoa</b><span class="em">khoa.ngo@gmail.com</span><span>0976 334 581</span></span></td>
+                    <td><span class="st"><b>Giải Pickleball Mở rộng CLB ABC</b><span>1 × Đôi nam</span></span></td>
+                    <td class="num">300.000đ</td>
+                    <td><span class="sl"><span class="badge b-ok">Đã thanh toán</span></span></td>
+                    <td class="tm"><span>Tạo 13/12 · 15:12</span><span>Thanh toán 13/12 · 15:14</span></td>
+                  </tr>
+                  <tr>
+                    <td><button class="oc" type="button" aria-haspopup="dialog">TKW5D2Y8NF</button></td>
+                    <td><span class="st"><b>Bùi Thanh Hương</b><span class="em">huong.bui@gmail.com</span><span>0909 871 236</span></span></td>
+                    <td><span class="st"><b>Giải Pickleball Mở rộng CLB ABC</b><span>1 × Đôi nữ, 2 × Khán giả</span></span></td>
+                    <td class="num">400.000đ</td>
+                    <td><span class="sl"><span class="badge b-ne">Hết hạn</span></span></td>
+                    <td class="tm"><span>Tạo 13/12 · 14:58</span></td>
+                  </tr>
+                  <tr>
+                    <td><button class="oc" type="button" aria-haspopup="dialog">TK4B8E6QGM</button></td>
+                    <td><span class="st"><b>Vũ Hải Đăng</b><span class="em">dang.vuhai@gmail.com</span><span>0918 602 774</span></span></td>
+                    <td><span class="st"><b>Giải Pickleball Mở rộng CLB ABC</b><span>2 × Đôi nam nữ</span></span></td>
+                    <td class="num">600.000đ</td>
+                    <td><span class="sl"><span class="badge b-ok">Đã thanh toán</span></span></td>
+                    <td class="tm"><span>Tạo 13/12 · 11:20</span><span>Thanh toán 13/12 · 11:21</span></td>
+                  </tr>
+                  <tr>
+                    <td><button class="oc" type="button" aria-haspopup="dialog">TKJ7T2C5VX</button></td>
+                    <td><span class="st"><b>Lâm Gia Bảo</b><span class="em">giabao.lam@icloud.com</span><span>0961 245 389</span></span></td>
+                    <td><span class="st"><b>Giải Pickleball Mở rộng CLB ABC</b><span>1 × Khán giả</span></span></td>
+                    <td class="num">50.000đ</td>
+                    <td><span class="sl"><span class="badge b-ok">Đã thanh toán</span></span></td>
+                    <td class="tm"><span>Tạo 13/12 · 09:47</span><span>Thanh toán 13/12 · 09:48</span></td>
+                  </tr>
+                  <tr>
+                    <td><button class="oc" type="button" aria-haspopup="dialog">TKP6Z3A9KD</button></td>
+                    <td><span class="st"><b>Mai Phương Thảo</b><span class="em">thao.maiphuong@gmail.com</span><span>0935 778 120</span></span></td>
+                    <td><span class="st"><b>Giải Pickleball Mở rộng CLB ABC</b><span>2 × Đôi nữ</span></span></td>
+                    <td class="num">600.000đ</td>
+                    <td><span class="sl"><span class="badge b-ne">Đã hoàn tay</span></span></td>
+                    <td class="tm"><span>Tạo 12/12 · 22:31</span><span>Thanh toán 12/12 · 22:33</span></td>
+                  </tr>
+                  <tr>
+                    <td><button class="oc" type="button" aria-haspopup="dialog">TKE2X8M4RH</button></td>
+                    <td><span class="st"><b>Tạ Đức Anh</b><span class="em">ducanh.ta@gmail.com</span><span>0983 019 457</span></span></td>
+                    <td><span class="st"><b>Giải Pickleball Mở rộng CLB ABC</b><span>1 × Đôi nam</span></span></td>
+                    <td class="num">300.000đ</td>
+                    <td><span class="sl"><span class="badge b-ok">Đã thanh toán</span></span></td>
+                    <td class="tm"><span>Tạo 12/12 · 21:05</span><span>Thanh toán 12/12 · 21:06</span></td>
+                  </tr>
+                </tbody>
+              </table>
+            </section>
+            <div class="pager" data-slot="organization-orders-pager">
+              <p class="range" data-slot="pagination-range">Hiển thị 11–20 trong 128 Đơn</p>
+              <div class="pr">
+                <div class="size"><label for="s1">Mỗi trang</label><span class="sizew"><select id="s1" data-slot="pagination-size"><option selected>10</option><option>20</option><option>50</option></select><svg class="ic" aria-hidden="true"><use href="#i-chd"/></svg></span></div>
+                <nav aria-label="Phân trang Đơn">
+                  <ul class="pages">
+                    <li><button class="pg" type="button" aria-label="Trang trước"><svg class="ic" aria-hidden="true"><use href="#i-chl"/></svg></button></li>
+                    <li><button class="pg" type="button" aria-label="Trang 1">1</button></li>
+                    <li><button class="pg" type="button" aria-label="Trang 2" aria-current="page">2</button></li>
+                    <li><button class="pg" type="button" aria-label="Trang 3">3</button></li>
+                    <li><button class="pg" type="button" aria-label="Trang 4">4</button></li>
+                    <li><button class="pg" type="button" aria-label="Trang 5">5</button></li>
+                    <li class="gap" aria-hidden="true">…</li>
+                    <li><button class="pg" type="button" aria-label="Trang 13">13</button></li>
+                    <li><button class="pg" type="button" aria-label="Trang sau"><svg class="ic" aria-hidden="true"><use href="#i-chr"/></svg></button></li>
+                  </ul>
+                </nav>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+</figure>
+
+<!-- ============================================================== -->
+<!-- 2 · Focus bàn phím: chip lọc · nút trang                         -->
+<!-- ============================================================== -->
+<figure class="fig">
+  <figcaption><b>2a · Focus bàn phím trên chip lọc “Cần xử lý” (chưa bật)</b><span>Thứ tự Tab: 7 chip → ô tìm → “Tìm” → ô chọn Sự kiện → “Bỏ lọc” → từng Mã Đơn → “Mỗi trang” → trước · số trang · sau. Vòng <code>focus-ring</code> 3px, offset 3px, <code>{colors.focus}</code> ô-liu (6.58 trên surface) chỉ khi <code>:focus-visible</code>. Khoảng giữa chip 8px để vòng (3 + 3px) không đè chip bên cạnh; code đang <code>gap-1</code> (4px). Space/Enter bật chip, về trang 1.</span></figcaption>
+  <div class="crop">
+    <section class="card ol" aria-label="Đơn của BTC">
+      <div class="tools">
+        <div class="chips" role="group" aria-label="Lọc theo trạng thái">
+          <button class="chip" type="button" aria-pressed="true"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Tất cả <span class="n">128</span></button>
+          <button class="chip" type="button" aria-pressed="false">Đã thanh toán <span class="n">97</span></button>
+          <button class="chip" type="button" aria-pressed="false">Chờ thanh toán <span class="n">2</span></button>
+          <button class="chip fv" type="button" aria-pressed="false">Cần xử lý <span class="n">2</span></button>
+          <button class="chip" type="button" aria-pressed="false">Hết hạn <span class="n">22</span></button>
+          <button class="chip" type="button" aria-pressed="false">Đã hủy <span class="n">4</span></button>
+          <button class="chip" type="button" aria-pressed="false">Đã hoàn tay <span class="n">1</span></button>
+        </div>
+        <div class="r2">
+          <form class="sform" role="search">
+            <label class="sr-only" for="q2">Tìm Đơn</label>
+            <div class="inp"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input class="field" id="q2" type="text" placeholder="Mã Đơn, email hoặc SĐT"></div>
+            <button class="btn-sec" type="submit">Tìm</button>
+          </form>
+          <div class="selw">
+            <label class="sr-only" for="e2">Sự kiện</label>
+            <select id="e2"><option selected>Giải Pickleball Mở rộng CLB ABC</option></select>
+            <svg class="ic" aria-hidden="true"><use href="#i-chd"/></svg>
+          </div>
+          <button class="ghost ml" type="button"><svg class="ic" aria-hidden="true"><use href="#i-filterx"/></svg>Bỏ lọc</button>
+        </div>
+      </div>
+      <div class="fade" aria-hidden="true">… bảng như khung 1</div>
+    </section>
+  </div>
+</figure>
+
+<figure class="fig" style="margin-top:32px">
+  <figcaption><b>2b · Focus bàn phím trên nút “Trang 3”</b><span>Cùng vòng 3px / 3px; khoảng giữa nút trang 8px (code <code>gap-1</code>). Trang đang xem (2) là nền mực chữ sáng như mục chọn của <code>segmented-control</code>, không chỉ bằng màu: <code>aria-current="page"</code>, chữ 700. Nút trước/sau ở đầu/cuối tắt (<code>opacity .4</code>) nhưng giữ chỗ. Bấm trang mới: danh sách cũ mờ (<code>aria-busy</code>), xong thì focus về đầu “Danh sách Đơn”.</span></figcaption>
+  <div class="crop">
+    <section class="card ol" aria-label="Đơn của BTC">
+      <div class="fade" aria-hidden="true" style="border-top:0">… bảng như khung 1</div>
+      <div class="pager">
+        <p class="range">Hiển thị 11–20 trong 128 Đơn</p>
+        <div class="pr">
+          <div class="size"><label for="s2">Mỗi trang</label><span class="sizew"><select id="s2"><option selected>10</option><option>20</option><option>50</option></select><svg class="ic" aria-hidden="true"><use href="#i-chd"/></svg></span></div>
+          <nav aria-label="Phân trang Đơn">
+            <ul class="pages">
+              <li><button class="pg" type="button" aria-label="Trang trước"><svg class="ic" aria-hidden="true"><use href="#i-chl"/></svg></button></li>
+              <li><button class="pg" type="button" aria-label="Trang 1">1</button></li>
+              <li><button class="pg" type="button" aria-label="Trang 2" aria-current="page">2</button></li>
+              <li><button class="pg fv" type="button" aria-label="Trang 3">3</button></li>
+              <li><button class="pg" type="button" aria-label="Trang 4">4</button></li>
+              <li><button class="pg" type="button" aria-label="Trang 5">5</button></li>
+              <li class="gap" aria-hidden="true">…</li>
+              <li><button class="pg" type="button" aria-label="Trang 13">13</button></li>
+              <li><button class="pg" type="button" aria-label="Trang sau"><svg class="ic" aria-hidden="true"><use href="#i-chr"/></svg></button></li>
+            </ul>
+          </nav>
+        </div>
+      </div>
+    </section>
+  </div>
+</figure>
+
+<!-- ============================================================== -->
+<!-- 3 · Mobile 390 · danh sách thẻ                                   -->
+<!-- ============================================================== -->
+<div class="pair">
+  <figure class="fig" style="width:390px">
+    <figcaption><b>3a · Mobile 390 — đầu trang</b><span>Dưới <code>md</code>: chip là một hàng cuộn ngang (cao 44px, tràn tới mép card); ô tìm, ô chọn Sự kiện, “Bỏ lọc” xếp dọc. Bảng thành danh sách thẻ: mỗi thẻ là <em>một nút</em> mở Sheet (tên, Sự kiện, <code>mã · Vé</code>, email, <code>SĐT · giờ</code>, dòng loại Cần xử lý; phải là số tiền + badge). Đơn hàng nằm trong Sheet “Thêm” nên “Thêm” mang <code>aria-current</code>.</span></figcaption>
+    <div class="phone" style="height:1260px">
+      <div class="sbar"><span>19:10</span><span class="r"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+      <header class="tb" data-surface="ink">
+        <a class="logo" href="#" aria-label="Tickee — Trang chủ"><svg aria-hidden="true"><use href="#i-logo"/></svg><span>tickee</span></a>
+        <div class="tb-r">
+          <button class="acct" type="button" aria-label="Tài khoản: tuan.nguyen@clbabc.vn"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg><span>tuan.nguyen@clbabc.vn</span></button>
+          <button class="theme" type="button"><svg class="ic" aria-hidden="true"><use href="#i-moon"/></svg><span class="sr-only">Chuyển sang giao diện tối</span></button>
+        </div>
+      </header>
+      <main class="main">
+        <div class="wrap">
+          <div class="ph"><p class="eb">CLB ABC</p><h1>Đơn hàng</h1></div>
+          <section class="card ol" aria-label="Đơn của BTC">
+            <div class="tools">
+              <div class="chips" role="group" aria-label="Lọc theo trạng thái">
+                <button class="chip" type="button" aria-pressed="true"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Tất cả <span class="n">128</span></button>
+                <button class="chip" type="button" aria-pressed="false">Đã thanh toán <span class="n">97</span></button>
+                <button class="chip" type="button" aria-pressed="false">Chờ thanh toán <span class="n">2</span></button>
+                <button class="chip" type="button" aria-pressed="false">Cần xử lý <span class="n">2</span></button>
+                <button class="chip" type="button" aria-pressed="false">Hết hạn <span class="n">22</span></button>
+              </div>
+              <div class="r2">
+                <form class="sform" role="search">
+                  <label class="sr-only" for="q3">Tìm Đơn</label>
+                  <div class="inp"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input class="field" id="q3" type="text" placeholder="Mã Đơn, email hoặc SĐT"></div>
+                  <button class="btn-sec" type="submit">Tìm</button>
+                </form>
+                <div class="selw">
+                  <label class="sr-only" for="e3">Sự kiện</label>
+                  <select id="e3"><option selected>Giải Pickleball Mở rộng CLB ABC</option></select>
+                  <svg class="ic" aria-hidden="true"><use href="#i-chd"/></svg>
+                </div>
+                <button class="ghost ml" type="button"><svg class="ic" aria-hidden="true"><use href="#i-filterx"/></svg>Bỏ lọc</button>
+              </div>
+            </div>
+            <ul class="mlist" data-slot="organization-orders-list">
+              <li><button class="mcard" type="button" aria-haspopup="dialog">
+                <span class="l"><b>Phan Thị Ngọc Anh</b><span>Giải Pickleball Mở rộng CLB ABC</span><span><code>TKQ3V8N2HD</code> · 2 × Đôi nữ</span><span class="em">ngocanh.phan@gmail.com</span><span>0912 345 678 · Tạo 13/12 · 21:48 · Thanh toán 13/12 · 21:50</span></span>
+                <span class="rr"><span class="amt">600.000đ</span><span class="badge b-ok">Đã thanh toán</span></span>
+              </button></li>
+              <li><button class="mcard" type="button" aria-haspopup="dialog">
+                <span class="l"><b>Hồ Thanh Tùng</b><span>Giải Pickleball Mở rộng CLB ABC</span><span><code>TK8F4W1RZA</code> · 1 × Đôi nam nữ</span><span class="em">tung.hothanh@gmail.com</span><span>0907 553 218 · Tạo 13/12 · 20:15</span><span class="rv">Lệch số tiền · nhận 250.000đ / Đơn 300.000đ</span></span>
+                <span class="rr"><span class="amt">300.000đ</span><span class="badge b-da">Cần xử lý</span></span>
+              </button></li>
+              <li><button class="mcard" type="button" aria-haspopup="dialog">
+                <span class="l"><b>Trịnh Bảo Châu</b><span>Giải Pickleball Mở rộng CLB ABC</span><span><code>TKC7M5P9WE</code> · 3 × Khán giả</span><span class="em">baochau.trinh@gmail.com</span><span>0905 118 902 · Tạo 13/12 · 19:02</span></span>
+                <span class="rr"><span class="amt">150.000đ</span><span class="badge b-ne">Hết hạn</span></span>
+              </button></li>
+              <li><button class="mcard" type="button" aria-haspopup="dialog">
+                <span class="l"><b>Đặng Quốc Việt</b><span>Giải Pickleball Mở rộng CLB ABC</span><span><code>TK2N6X4TJB</code> · 2 × Đôi nam</span><span class="em">viet.dangquoc@yahoo.com</span><span>0938 456 017 · Tạo 13/12 · 17:30 · Thanh toán 13/12 · 17:31</span><span class="rv">Thanh toán trùng</span></span>
+                <span class="rr"><span class="amt">600.000đ</span><span class="badge b-ok">Đã thanh toán</span></span>
+              </button></li>
+              <li><button class="mcard" type="button" aria-haspopup="dialog">
+                <span class="l"><b>Ngô Minh Khoa</b><span>Giải Pickleball Mở rộng CLB ABC</span><span><code>TKR9H3K7SA</code> · 1 × Đôi nam</span><span class="em">khoa.ngo@gmail.com</span><span>0976 334 581 · Tạo 13/12 · 15:12 · Thanh toán 13/12 · 15:14</span></span>
+                <span class="rr"><span class="amt">300.000đ</span><span class="badge b-ok">Đã thanh toán</span></span>
+              </button></li>
+            </ul>
+          </section>
+        </div>
+      </main>
+      <nav class="tabbar" aria-label="Điều hướng BTC">
+        <ul>
+          <li><a href="#"><span class="pill"><svg class="ic" aria-hidden="true"><use href="#i-cal"/></svg></span>Sự kiện</a></li>
+          <li><a href="#" aria-label="Cần xử lý, 3 mục"><span class="pill"><svg class="ic" aria-hidden="true"><use href="#i-inbox"/></svg><span class="nb" aria-hidden="true">3</span></span>Cần xử lý</a></li>
+          <li><a href="#"><span class="pill"><svg class="ic" aria-hidden="true"><use href="#i-scan"/></svg></span>Quét vé</a></li>
+          <li><a href="#" aria-current="page" aria-haspopup="dialog"><span class="pill"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></span>Thêm</a></li>
+        </ul>
+        <span class="home" aria-hidden="true"></span>
+      </nav>
+    </div>
+  </figure>
+
+  <figure class="fig" style="width:390px">
+    <figcaption><b>3b · Mobile 390 — cuộn tới cuối danh sách</b><span>Header dính đỉnh khi cuộn (như code). Chân phân trang dưới <code>sm</code>: nhãn “Hiển thị 11–20 trong 128 Đơn” một dòng; dưới là “Mỗi trang” bên trái, trước · “Trang 2/13” · sau bên phải (dãy số ẩn). Nội dung chừa đáy bằng <code>tab-bar-height</code> + safe-area + <code>section</code> để tab bar không che chân phân trang.</span></figcaption>
+    <div class="phone" style="height:1260px">
+      <div class="sbar"><span>19:11</span><span class="r"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+      <header class="tb" data-surface="ink">
+        <a class="logo" href="#" aria-label="Tickee — Trang chủ"><svg aria-hidden="true"><use href="#i-logo"/></svg><span>tickee</span></a>
+        <div class="tb-r">
+          <button class="acct" type="button" aria-label="Tài khoản: tuan.nguyen@clbabc.vn"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg><span>tuan.nguyen@clbabc.vn</span></button>
+          <button class="theme" type="button"><svg class="ic" aria-hidden="true"><use href="#i-moon"/></svg><span class="sr-only">Chuyển sang giao diện tối</span></button>
+        </div>
+      </header>
+      <main class="main" style="padding-top:0">
+        <section class="card ol cont" aria-label="Đơn của BTC">
+          <ul class="mlist" style="padding-top:0">
+            <li><button class="mcard" type="button" aria-haspopup="dialog">
+              <span class="l"><b>Bùi Thanh Hương</b><span>Giải Pickleball Mở rộng CLB ABC</span><span><code>TKW5D2Y8NF</code> · 1 × Đôi nữ, 2 × Khán giả</span><span class="em">huong.bui@gmail.com</span><span>0909 871 236 · Tạo 13/12 · 14:58</span></span>
+              <span class="rr"><span class="amt">400.000đ</span><span class="badge b-ne">Hết hạn</span></span>
+            </button></li>
+            <li><button class="mcard" type="button" aria-haspopup="dialog">
+              <span class="l"><b>Vũ Hải Đăng</b><span>Giải Pickleball Mở rộng CLB ABC</span><span><code>TK4B8E6QGM</code> · 2 × Đôi nam nữ</span><span class="em">dang.vuhai@gmail.com</span><span>0918 602 774 · Tạo 13/12 · 11:20 · Thanh toán 13/12 · 11:21</span></span>
+              <span class="rr"><span class="amt">600.000đ</span><span class="badge b-ok">Đã thanh toán</span></span>
+            </button></li>
+            <li><button class="mcard" type="button" aria-haspopup="dialog">
+              <span class="l"><b>Lâm Gia Bảo</b><span>Giải Pickleball Mở rộng CLB ABC</span><span><code>TKJ7T2C5VX</code> · 1 × Khán giả</span><span class="em">giabao.lam@icloud.com</span><span>0961 245 389 · Tạo 13/12 · 09:47 · Thanh toán 13/12 · 09:48</span></span>
+              <span class="rr"><span class="amt">50.000đ</span><span class="badge b-ok">Đã thanh toán</span></span>
+            </button></li>
+            <li><button class="mcard" type="button" aria-haspopup="dialog">
+              <span class="l"><b>Mai Phương Thảo</b><span>Giải Pickleball Mở rộng CLB ABC</span><span><code>TKP6Z3A9KD</code> · 2 × Đôi nữ</span><span class="em">thao.maiphuong@gmail.com</span><span>0935 778 120 · Tạo 12/12 · 22:31 · Thanh toán 12/12 · 22:33</span></span>
+              <span class="rr"><span class="amt">600.000đ</span><span class="badge b-ne">Đã hoàn tay</span></span>
+            </button></li>
+            <li><button class="mcard" type="button" aria-haspopup="dialog">
+              <span class="l"><b>Tạ Đức Anh</b><span>Giải Pickleball Mở rộng CLB ABC</span><span><code>TKE2X8M4RH</code> · 1 × Đôi nam</span><span class="em">ducanh.ta@gmail.com</span><span>0983 019 457 · Tạo 12/12 · 21:05 · Thanh toán 12/12 · 21:06</span></span>
+              <span class="rr"><span class="amt">300.000đ</span><span class="badge b-ok">Đã thanh toán</span></span>
+            </button></li>
+          </ul>
+          <div class="pager">
+            <p class="range">Hiển thị 11–20 trong 128 Đơn</p>
+            <div class="pr">
+              <div class="size"><label for="s3">Mỗi trang</label><span class="sizew"><select id="s3"><option selected>10</option><option>20</option><option>50</option></select><svg class="ic" aria-hidden="true"><use href="#i-chd"/></svg></span></div>
+              <nav aria-label="Phân trang Đơn">
+                <ul class="pages">
+                  <li><button class="pg" type="button" aria-label="Trang trước"><svg class="ic" aria-hidden="true"><use href="#i-chl"/></svg></button></li>
+                  <li class="cur-m">Trang 2/13</li>
+                  <li><button class="pg" type="button" aria-label="Trang sau"><svg class="ic" aria-hidden="true"><use href="#i-chr"/></svg></button></li>
+                </ul>
+              </nav>
+            </div>
+          </div>
+        </section>
+      </main>
+      <nav class="tabbar" aria-label="Điều hướng BTC">
+        <ul>
+          <li><a href="#"><span class="pill"><svg class="ic" aria-hidden="true"><use href="#i-cal"/></svg></span>Sự kiện</a></li>
+          <li><a href="#" aria-label="Cần xử lý, 3 mục"><span class="pill"><svg class="ic" aria-hidden="true"><use href="#i-inbox"/></svg><span class="nb" aria-hidden="true">3</span></span>Cần xử lý</a></li>
+          <li><a href="#"><span class="pill"><svg class="ic" aria-hidden="true"><use href="#i-scan"/></svg></span>Quét vé</a></li>
+          <li><a href="#" aria-current="page" aria-haspopup="dialog"><span class="pill"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></span>Thêm</a></li>
+        </ul>
+        <span class="home" aria-hidden="true"></span>
+      </nav>
+    </div>
+  </figure>
+</div>
+
+<!-- ============================================================== -->
+<!-- 4a · Lọc không khớp                                              -->
+<!-- ============================================================== -->
+<figure class="fig">
+  <figcaption><b>4a · Lọc không khớp — Sự kiện “Workshop…” + chip “Đã hoàn tay”</b><span>URL <code>?trangThai=da-hoan-tay&amp;suKien=…</code>. Chip bật có số 0 vẫn đậm; chip 0 chưa bật chữ thường. <code>empty-state</code> “Không có Đơn nào khớp bộ lọc.” (icon <code>SearchX</code>, không mô tả) + “Bỏ lọc” <code>button-secondary</code>; “Bỏ lọc” ghost ở hàng công cụ vẫn còn (hai nút cùng việc, như code). <code>total</code> = 0 nên không có chân phân trang.</span></figcaption>
+  <div class="browser">
+    <div class="bbar"><i></i><i></i><i></i><span class="url">tickee.vn/btc/8c1e4a2f-6b3d-4e7a-9f21-3c5d7e9a1b40/don-hang?trangThai=da-hoan-tay&amp;suKien=6d2e8b4a-91c3-4f7e-8a5d-0c6b3e9f1a27</span></div>
+    <div class="db">
+      <header class="tb" data-surface="ink">
+        <a class="logo" href="#" aria-label="Tickee — Trang chủ"><svg aria-hidden="true"><use href="#i-logo"/></svg><span>tickee</span></a>
+        <div class="tb-r">
+          <button class="acct" type="button" aria-label="Tài khoản: tuan.nguyen@clbabc.vn"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg><span>tuan.nguyen@clbabc.vn</span></button>
+          <button class="theme" type="button"><svg class="ic" aria-hidden="true"><use href="#i-moon"/></svg><span class="sr-only">Chuyển sang giao diện tối</span></button>
+        </div>
+      </header>
+      <div class="side">
+        <button class="sw" type="button" aria-label="CLB ABC, Owner. Đổi BTC"><span class="lg" aria-hidden="true">C</span><span class="nm"><b>CLB ABC</b><small>Owner</small></span><svg class="ic s16" aria-hidden="true"><use href="#i-updown"/></svg></button>
+        <nav aria-label="Điều hướng BTC">
+          <ul class="nav">
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-chart"/></svg>Tổng quan</a></li>
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-cal"/></svg>Sự kiện</a></li>
+            <li><a href="#" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-receipt"/></svg>Đơn hàng</a></li>
+            <li><a href="#" aria-label="Cần xử lý, 3 mục"><svg class="ic" aria-hidden="true"><use href="#i-inbox"/></svg>Cần xử lý<span class="cnt" aria-hidden="true">3</span></a></li>
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg>Thành viên</a></li>
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-bank"/></svg>Tài khoản nhận tiền</a></li>
+          </ul>
+        </nav>
+      </div>
+      <main class="main">
+        <div class="wrap">
+          <div class="ph"><p class="eb">CLB ABC</p><h1>Đơn hàng</h1></div>
+          <section class="card ol" aria-label="Đơn của BTC">
+            <div class="tools">
+              <div class="chips" role="group" aria-label="Lọc theo trạng thái">
+                <button class="chip" type="button" aria-pressed="false">Tất cả <span class="n">41</span></button>
+                <button class="chip" type="button" aria-pressed="false">Đã thanh toán <span class="n">33</span></button>
+                <button class="chip" type="button" aria-pressed="false">Chờ thanh toán <span class="n z">0</span></button>
+                <button class="chip" type="button" aria-pressed="false">Cần xử lý <span class="n z">0</span></button>
+                <button class="chip" type="button" aria-pressed="false">Hết hạn <span class="n">7</span></button>
+                <button class="chip" type="button" aria-pressed="false">Đã hủy <span class="n">1</span></button>
+                <button class="chip" type="button" aria-pressed="true"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Đã hoàn tay <span class="n">0</span></button>
+              </div>
+              <div class="r2">
+                <form class="sform" role="search">
+                  <label class="sr-only" for="q4">Tìm Đơn</label>
+                  <div class="inp"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input class="field" id="q4" type="text" placeholder="Mã Đơn, email hoặc SĐT"></div>
+                  <button class="btn-sec" type="submit">Tìm</button>
+                </form>
+                <div class="selw">
+                  <label class="sr-only" for="e4">Sự kiện</label>
+                  <select id="e4"><option selected>Workshop kỹ thuật Pickleball cơ bản</option></select>
+                  <svg class="ic" aria-hidden="true"><use href="#i-chd"/></svg>
+                </div>
+                <button class="ghost ml" type="button"><svg class="ic" aria-hidden="true"><use href="#i-filterx"/></svg>Bỏ lọc</button>
+              </div>
+            </div>
+            <div class="empty" data-slot="empty-state">
+              <span class="tile" aria-hidden="true"><svg class="ic"><use href="#i-searchx"/></svg></span>
+              <h2>Không có Đơn nào khớp bộ lọc.</h2>
+              <button class="btn-sec" type="button">Bỏ lọc</button>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+</figure>
+
+<!-- ============================================================== -->
+<!-- 4b · BTC mới — chưa có Đơn                                       -->
+<!-- ============================================================== -->
+<figure class="fig">
+  <figcaption><b>4b · BTC mới — chưa có Đơn (không lọc)</b><span>URL không tham số. Hàng công cụ vẫn hiện, mọi chip “0” (chip bật “Tất cả” đậm). <code>empty-state</code> “Chưa có Đơn nào.” + “Đơn mua vé của khách ở mọi Sự kiện sẽ hiện ở đây.” (icon <code>ReceiptText</code>) + “Xem Sự kiện” <code>button-secondary</code> (link sang Sự kiện). Không “Bỏ lọc”, không chân phân trang; pill đếm “Cần xử lý” ẩn khi 0.</span></figcaption>
+  <div class="browser">
+    <div class="bbar"><i></i><i></i><i></i><span class="url">tickee.vn/btc/8c1e4a2f-6b3d-4e7a-9f21-3c5d7e9a1b40/don-hang</span></div>
+    <div class="db">
+      <header class="tb" data-surface="ink">
+        <a class="logo" href="#" aria-label="Tickee — Trang chủ"><svg aria-hidden="true"><use href="#i-logo"/></svg><span>tickee</span></a>
+        <div class="tb-r">
+          <button class="acct" type="button" aria-label="Tài khoản: tuan.nguyen@clbabc.vn"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg><span>tuan.nguyen@clbabc.vn</span></button>
+          <button class="theme" type="button"><svg class="ic" aria-hidden="true"><use href="#i-moon"/></svg><span class="sr-only">Chuyển sang giao diện tối</span></button>
+        </div>
+      </header>
+      <div class="side">
+        <button class="sw" type="button" aria-label="CLB ABC, Owner. Đổi BTC"><span class="lg" aria-hidden="true">C</span><span class="nm"><b>CLB ABC</b><small>Owner</small></span><svg class="ic s16" aria-hidden="true"><use href="#i-updown"/></svg></button>
+        <nav aria-label="Điều hướng BTC">
+          <ul class="nav">
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-chart"/></svg>Tổng quan</a></li>
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-cal"/></svg>Sự kiện</a></li>
+            <li><a href="#" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-receipt"/></svg>Đơn hàng</a></li>
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-inbox"/></svg>Cần xử lý</a></li>
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg>Thành viên</a></li>
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-bank"/></svg>Tài khoản nhận tiền</a></li>
+          </ul>
+        </nav>
+      </div>
+      <main class="main">
+        <div class="wrap">
+          <div class="ph"><p class="eb">CLB ABC</p><h1>Đơn hàng</h1></div>
+          <section class="card ol" aria-label="Đơn của BTC">
+            <div class="tools">
+              <div class="chips" role="group" aria-label="Lọc theo trạng thái">
+                <button class="chip" type="button" aria-pressed="true"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Tất cả <span class="n">0</span></button>
+                <button class="chip" type="button" aria-pressed="false">Đã thanh toán <span class="n z">0</span></button>
+                <button class="chip" type="button" aria-pressed="false">Chờ thanh toán <span class="n z">0</span></button>
+                <button class="chip" type="button" aria-pressed="false">Cần xử lý <span class="n z">0</span></button>
+                <button class="chip" type="button" aria-pressed="false">Hết hạn <span class="n z">0</span></button>
+                <button class="chip" type="button" aria-pressed="false">Đã hủy <span class="n z">0</span></button>
+                <button class="chip" type="button" aria-pressed="false">Đã hoàn tay <span class="n z">0</span></button>
+              </div>
+              <div class="r2">
+                <form class="sform" role="search">
+                  <label class="sr-only" for="q5">Tìm Đơn</label>
+                  <div class="inp"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input class="field" id="q5" type="text" placeholder="Mã Đơn, email hoặc SĐT"></div>
+                  <button class="btn-sec" type="submit">Tìm</button>
+                </form>
+                <div class="selw">
+                  <label class="sr-only" for="e5">Sự kiện</label>
+                  <select id="e5"><option selected>Tất cả Sự kiện</option></select>
+                  <svg class="ic" aria-hidden="true"><use href="#i-chd"/></svg>
+                </div>
+              </div>
+            </div>
+            <div class="empty" data-slot="empty-state">
+              <span class="tile" aria-hidden="true"><svg class="ic"><use href="#i-receipt"/></svg></span>
+              <h2>Chưa có Đơn nào.</h2>
+              <p>Đơn mua vé của khách ở mọi Sự kiện sẽ hiện ở đây.</p>
+              <a class="btn-sec" href="#">Xem Sự kiện</a>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+</figure>
+
+<!-- ============================================================== -->
+<!-- 5 · Desktop 1280 · Tối · tìm theo email                          -->
+<!-- ============================================================== -->
+<figure class="fig">
+  <figcaption><b>5 · Desktop 1280 · Tối — tìm theo email, 3 Đơn ở ba Sự kiện</b><span>URL <code>?tim=thuha.tran%40gmail.com</code>. Topbar <code>ink-dark</code> + viền <code>ink-border</code>; mục sidebar chọn <code>brand-dark</code> chữ <code>on-brand</code>; pill đếm <code>hover-dark</code> viền <code>input-border-dark</code> chữ chanh. Chip bật và trang đang xem: <code>brand-dark</code> chữ <code>on-brand</code> (16.26; so với track <code>sunken-dark</code> 17.32), pill số trên chip bật <code>on-brand</code> chữ chanh. Ô tìm có chữ → nút “Xóa ô tìm” (X). Badge tone tối: warning / success / neutral. Một trang: trước và sau đều tắt.</span></figcaption>
+  <div class="browser">
+    <div class="bbar"><i></i><i></i><i></i><span class="url">tickee.vn/btc/8c1e4a2f-6b3d-4e7a-9f21-3c5d7e9a1b40/don-hang?tim=thuha.tran%40gmail.com</span></div>
+    <div class="db D" data-theme="dark">
+      <header class="tb" data-surface="ink">
+        <a class="logo" href="#" aria-label="Tickee — Trang chủ"><svg aria-hidden="true"><use href="#i-logo"/></svg><span>tickee</span></a>
+        <div class="tb-r">
+          <button class="acct" type="button" aria-label="Tài khoản: tuan.nguyen@clbabc.vn"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg><span>tuan.nguyen@clbabc.vn</span></button>
+          <button class="theme" type="button"><svg class="ic" aria-hidden="true"><use href="#i-sun"/></svg><span class="sr-only">Chuyển sang giao diện sáng</span></button>
+        </div>
+      </header>
+      <div class="side">
+        <button class="sw" type="button" aria-label="CLB ABC, Owner. Đổi BTC"><span class="lg" aria-hidden="true">C</span><span class="nm"><b>CLB ABC</b><small>Owner</small></span><svg class="ic s16" aria-hidden="true"><use href="#i-updown"/></svg></button>
+        <nav aria-label="Điều hướng BTC">
+          <ul class="nav">
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-chart"/></svg>Tổng quan</a></li>
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-cal"/></svg>Sự kiện</a></li>
+            <li><a href="#" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-receipt"/></svg>Đơn hàng</a></li>
+            <li><a href="#" aria-label="Cần xử lý, 3 mục"><svg class="ic" aria-hidden="true"><use href="#i-inbox"/></svg>Cần xử lý<span class="cnt" aria-hidden="true">3</span></a></li>
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg>Thành viên</a></li>
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-bank"/></svg>Tài khoản nhận tiền</a></li>
+          </ul>
+        </nav>
+      </div>
+      <main class="main">
+        <div class="wrap">
+          <div class="ph"><p class="eb">CLB ABC</p><h1>Đơn hàng</h1></div>
+          <section class="card ol" aria-label="Đơn của BTC">
+            <div class="tools">
+              <div class="chips" role="group" aria-label="Lọc theo trạng thái">
+                <button class="chip" type="button" aria-pressed="true"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Tất cả <span class="n">3</span></button>
+                <button class="chip" type="button" aria-pressed="false">Đã thanh toán <span class="n">1</span></button>
+                <button class="chip" type="button" aria-pressed="false">Chờ thanh toán <span class="n">1</span></button>
+                <button class="chip" type="button" aria-pressed="false">Cần xử lý <span class="n z">0</span></button>
+                <button class="chip" type="button" aria-pressed="false">Hết hạn <span class="n">1</span></button>
+                <button class="chip" type="button" aria-pressed="false">Đã hủy <span class="n z">0</span></button>
+                <button class="chip" type="button" aria-pressed="false">Đã hoàn tay <span class="n z">0</span></button>
+              </div>
+              <div class="r2">
+                <form class="sform" role="search">
+                  <label class="sr-only" for="q6">Tìm Đơn</label>
+                  <div class="inp"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input class="field has-x" id="q6" type="text" value="thuha.tran@gmail.com" placeholder="Mã Đơn, email hoặc SĐT"><button class="xbtn" type="button" aria-label="Xóa ô tìm"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+                  <button class="btn-sec" type="submit">Tìm</button>
+                </form>
+                <div class="selw">
+                  <label class="sr-only" for="e6">Sự kiện</label>
+                  <select id="e6"><option selected>Tất cả Sự kiện</option></select>
+                  <svg class="ic" aria-hidden="true"><use href="#i-chd"/></svg>
+                </div>
+                <button class="ghost ml" type="button"><svg class="ic" aria-hidden="true"><use href="#i-filterx"/></svg>Bỏ lọc</button>
+              </div>
+            </div>
+            <section class="list" aria-label="Danh sách Đơn">
+              <table class="tbl">
+                <colgroup><col style="width:104px"><col style="width:200px"><col style="width:200px"><col style="width:96px"><col style="width:140px"><col style="width:188px"></colgroup>
+                <thead><tr><th>Mã Đơn</th><th>Người mua</th><th>Sự kiện · Vé</th><th class="r">Số tiền</th><th>Trạng thái</th><th>Thời gian</th></tr></thead>
+                <tbody>
+                  <tr>
+                    <td><button class="oc" type="button" aria-haspopup="dialog">TKH4N8W2CD</button></td>
+                    <td><span class="st"><b>Trần Thu Hà</b><span class="em">thuha.tran@gmail.com</span><span>0914 662 803</span></span></td>
+                    <td><span class="st"><b>Đêm giao lưu cuối năm CLB ABC</b><span>3 × Vé thường</span></span></td>
+                    <td class="num">450.000đ</td>
+                    <td><span class="sl"><span class="badge b-wa">Chờ thanh toán</span></span></td>
+                    <td class="tm"><span>Tạo 18:47</span></td>
+                  </tr>
+                  <tr>
+                    <td><button class="oc" type="button" aria-haspopup="dialog">TKM3R7B5XF</button></td>
+                    <td><span class="st"><b>Trần Thu Hà</b><span class="em">thuha.tran@gmail.com</span><span>0914 662 803</span></span></td>
+                    <td><span class="st"><b>Giải Pickleball Mở rộng CLB ABC</b><span>1 × Khán giả</span></span></td>
+                    <td class="num">50.000đ</td>
+                    <td><span class="sl"><span class="badge b-ok">Đã thanh toán</span></span></td>
+                    <td class="tm"><span>Tạo 10/12 · 20:12</span><span>Thanh toán 10/12 · 20:13</span></td>
+                  </tr>
+                  <tr>
+                    <td><button class="oc" type="button" aria-haspopup="dialog">TKS8D4G6PA</button></td>
+                    <td><span class="st"><b>Trần Thu Hà</b><span class="em">thuha.tran@gmail.com</span><span>0914 662 803</span></span></td>
+                    <td><span class="st"><b>Workshop kỹ thuật Pickleball cơ bản</b><span>1 × Học viên</span></span></td>
+                    <td class="num">200.000đ</td>
+                    <td><span class="sl"><span class="badge b-ne">Hết hạn</span></span></td>
+                    <td class="tm"><span>Tạo 02/12 · 09:30</span></td>
+                  </tr>
+                </tbody>
+              </table>
+            </section>
+            <div class="pager">
+              <p class="range">Hiển thị 1–3 trong 3 Đơn</p>
+              <div class="pr">
+                <div class="size"><label for="s6">Mỗi trang</label><span class="sizew"><select id="s6"><option>10</option><option selected>20</option><option>50</option></select><svg class="ic" aria-hidden="true"><use href="#i-chd"/></svg></span></div>
+                <nav aria-label="Phân trang Đơn">
+                  <ul class="pages">
+                    <li><button class="pg" type="button" aria-label="Trang trước" disabled><svg class="ic" aria-hidden="true"><use href="#i-chl"/></svg></button></li>
+                    <li><button class="pg" type="button" aria-label="Trang 1" aria-current="page">1</button></li>
+                    <li><button class="pg" type="button" aria-label="Trang sau" disabled><svg class="ic" aria-hidden="true"><use href="#i-chr"/></svg></button></li>
+                  </ul>
+                </nav>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+</figure>
+
+</body>
+</html>

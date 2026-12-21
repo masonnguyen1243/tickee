@@ -798,3 +798,211 @@ test('Story 11.4: gán khi Sự kiện vừa kết thúc ở server → 409 EVEN
   expect(assignPosts(calls)).toHaveLength(1);
   expect(state.members).toEqual([]);
 });
+
+// Story 12.2, Quyết định 5: dải tab có cuộn ngang nên cắt phần tràn; đệm 6px (`p-1.5`) đủ cho vòng focus 3px cách 3px.
+test('Story 12.2: focus bằng bàn phím vào tab, vòng 3px không bị dải tab cắt (tab cách mép dải ≥ 6px trên và dưới)', async ({
+  page,
+  browserName,
+}) => {
+  await openApi(page);
+  await page.goto(membersTab);
+  const list = page.getByRole('tablist', { name: 'Mục của Sự kiện' });
+  const active = list.getByRole('tab', { name: 'Thành viên' });
+  // Lùi một bước rồi Tab lại để focus là `:focus-visible`. WebKit chỉ Tab qua nút khi giữ Option.
+  const alt = browserName === 'webkit' ? 'Alt+' : '';
+  await active.focus();
+  await page.keyboard.press(`${alt}Shift+Tab`);
+  await page.keyboard.press(`${alt}Tab`);
+  await expect(active).toBeFocused();
+  await expect(active).toHaveCSS('outline-style', 'solid');
+  await expect(active).toHaveCSS('outline-width', '3px');
+  await expect(active).toHaveCSS('outline-offset', '3px');
+
+  const tab = (await active.boundingBox())!;
+  const strip = (await list.boundingBox())!;
+  expect(tab.y - strip.y).toBeGreaterThanOrEqual(6);
+  expect(strip.y + strip.height - (tab.y + tab.height)).toBeGreaterThanOrEqual(6);
+});
+
+// Story 12.3 (tab gạch chân): dải trong suốt, đường chia 1px `border` ở đáy dải; tab đang chọn chữ 700 `foreground` và
+// vạch 4px bo trên đè lên đường chia (sáng `ink`, tối `ink-accent-dark`); tab khác chữ `body-sm` 500 muted, cao ≥ 40px.
+for (const [scheme, text, muted, divider, indicator] of [
+  ['light', 'rgb(17, 18, 9)', 'rgb(92, 94, 82)', 'rgb(220, 221, 210)', 'rgb(17, 18, 9)'],
+  ['dark', 'rgb(243, 245, 234)', 'rgb(166, 170, 151)', 'rgb(43, 46, 34)', 'rgb(210, 255, 63)'],
+] as const) {
+  test(`Story 12.3 (${scheme}): tab gạch chân, vạch 4px của tab đang chọn đè đường chia 1px ở đáy dải`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await openApi(page);
+    await page.goto(membersTab);
+    const list = page.getByRole('tablist', { name: 'Mục của Sự kiện' });
+    const active = list.getByRole('tab', { name: 'Thành viên' });
+    const other = list.getByRole('tab', { name: 'Tổng quan' });
+    await expect(active).toHaveAttribute('aria-selected', 'true');
+
+    await expect(list).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    // Tailwind chèn thêm các lớp bóng trong suốt rỗng trước bóng của lớp tiện ích.
+    expect(await list.evaluate((el) => getComputedStyle(el).boxShadow)).toContain(`${divider} 0px -1px 0px 0px inset`);
+
+    await expect(active).toHaveCSS('font-weight', '700');
+    await expect(active).toHaveCSS('color', text);
+    await expect(active).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(other).toHaveCSS('font-weight', '500');
+    await expect(other).toHaveCSS('font-size', '14px');
+    await expect(other).toHaveCSS('color', muted);
+    expect((await other.boundingBox())!.height).toBeGreaterThanOrEqual(40);
+    await expect(active).toHaveCSS('transition-duration', '0.15s');
+
+    const bar = (tab: typeof active) =>
+      tab.evaluate((el) => {
+        const after = getComputedStyle(el, '::after');
+        return {
+          height: after.height,
+          bottom: after.bottom,
+          color: after.backgroundColor,
+          radius: after.borderTopLeftRadius,
+        };
+      });
+    expect(await bar(active)).toEqual({ height: '4px', bottom: '-6px', color: indicator, radius: '4px' });
+    expect((await bar(other)).color).toBe('rgba(0, 0, 0, 0)');
+
+    // Mép dưới vạch trùng đáy dải (đường chia nằm ở 1px cuối của dải).
+    // Vạch thò xuống 6px dưới tab.
+    const indicatorBottom = await active.evaluate((el) => el.getBoundingClientRect().bottom + 6);
+    const strip = (await list.boundingBox())!;
+    expect(Math.abs(indicatorBottom - (strip.y + strip.height))).toBeLessThanOrEqual(1);
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Story 12.12: các thẻ tab Thành viên của Sự kiện (danh sách, trống, form gán, BTC chưa có tài khoản) theo "Mực & Chanh" (mục hoãn của 12.11): thẻ nền surface, bo `rounded.xl`
+// (24px), hairline. Giá trị đọc từ trình duyệt.
+// ---------------------------------------------------------------------------------------------------------------
+
+const CARD_1212 = {
+  light: { surface: 'rgb(255, 255, 255)', border: 'rgb(220, 221, 210)' },
+  dark: { surface: 'rgb(21, 23, 15)', border: 'rgb(43, 46, 34)' },
+} as const;
+/** Thẻ của tab Sự kiện: nền surface, bo 24, hairline `border`. */
+async function expectCard1212(card: ReturnType<Page['locator']>, scheme: keyof typeof CARD_1212) {
+  await expect(card).toBeVisible();
+  await expect(card).toHaveCSS('background-color', CARD_1212[scheme].surface);
+  await expect(card).toHaveCSS('border-top-left-radius', '24px');
+  await expect(card).toHaveCSS(
+    'box-shadow',
+    new RegExp(`${CARD_1212[scheme].border.replace(/[()]/g, '\\$&')} 0px 0px 0px 1px`),
+  );
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`Story 12.12 (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    test('tab Thành viên: thẻ trống, danh sách, form gán và "chưa có Tài khoản Thành viên" surface bo 24 hairline; tên người giữ body như code', async ({
+      page,
+    }) => {
+      await openApi(page);
+      await page.goto(membersTab);
+      await expectCard1212(page.locator('[data-slot="event-members-empty"]'), scheme);
+      await expectCard1212(assignCard(page), scheme);
+
+      await openApi(page, { members: [BINH] });
+      await page.goto(membersTab);
+      await expectCard1212(page.locator('[data-slot="event-member-list"]'), scheme);
+      await expect(memberRows(page)).toHaveCount(1);
+      await expect(memberRows(page).first().getByText(BINH.displayName!, { exact: true })).toHaveCSS('font-size', '16px');
+
+      await openApi(page, { accounts: [], members: [CUONG] });
+      await page.goto(membersTab);
+      await expectCard1212(page.locator('[data-slot="member-assign-no-accounts"]'), scheme);
+    });
+  });
+}
+
+// Story 12.14-a, Quyết định 1: `cn()` gộp token spacing, `Button` `link` chỉ bỏ cao ở cỡ `sm`; link "Tạo Tài khoản
+// Thành viên" (cỡ mặc định) vẫn cao 48 (`control-height`), không đệm ngang, như trước khi sửa `cn()`.
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`Story 12.14-a (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    test('link "Tạo Tài khoản Thành viên" cỡ mặc định trong empty-state cao 48, không đệm ngang', async ({ page }) => {
+      await openApi(page, { accounts: [] });
+      await page.goto(membersTab);
+      const inEmpty = page.locator('[data-slot="event-members-empty"]').getByRole('link', { name: 'Tạo Tài khoản Thành viên' });
+      await expect(inEmpty).toBeVisible();
+      expect(Math.round((await inEmpty.boundingBox())!.height)).toBe(48);
+      await expect(inEmpty).toHaveCSS('padding-left', '0px');
+      await expect(inEmpty).toHaveCSS('padding-right', '0px');
+    });
+
+    test('link "Tạo Tài khoản Thành viên" ở chỗ form gán (còn dòng cũ) cũng cao 48, không đệm ngang', async ({ page }) => {
+      await openApi(page, { accounts: [], members: [CUONG] });
+      await page.goto(membersTab);
+      const inForm = page.locator('[data-slot="member-assign-no-accounts"]').getByRole('link', { name: 'Tạo Tài khoản Thành viên' });
+      await expect(inForm).toBeVisible();
+      expect(Math.round((await inForm.boundingBox())!.height)).toBe(48);
+      await expect(inForm).toHaveCSS('padding-left', '0px');
+    });
+  });
+}
+
+// Story 12.14-b: `Combobox` thật của form gán (`member-assign-form.tsx`). Nút mở đổi viền sang `ring` khi focus như
+// `Input`; mở danh sách thì ô tìm focus, khung bọc ô tìm có vòng 3px `--ring` lệch −3px (nằm trong gốc `Command`, vốn cắt
+// vòng ngoài). Màu đọc từ trình duyệt.
+const LOOK_1214B = {
+  light: { ring: 'rgb(74, 102, 0)', inputBorder: 'rgb(137, 140, 125)' },
+  dark: { ring: 'rgb(210, 255, 63)', inputBorder: 'rgb(106, 110, 96)' },
+} as const;
+
+for (const scheme of ['light', 'dark'] as const) {
+  const look = LOOK_1214B[scheme];
+
+  test.describe(`Story 12.14-b (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    test('Combobox chọn Tài khoản Thành viên: focus nút mở thì viền ring; mở danh sách: khung bọc ô tìm có vòng 3px --ring lệch −3px', async ({
+      page,
+      browserName,
+    }) => {
+      await openApi(page, { accounts: [AN, BINH_ACCOUNT, CHI, account(4)] });
+      await page.goto(membersTab);
+      const trigger = accountPicker(page);
+      await expect(trigger).toHaveCSS('border-top-color', look.inputBorder);
+      const alt = browserName === 'webkit' ? 'Alt+' : '';
+      await trigger.focus();
+      await page.keyboard.press(`${alt}Shift+Tab`);
+      await page.keyboard.press(`${alt}Tab`);
+      await expect(trigger).toBeFocused();
+      for (const side of ['top', 'right', 'bottom', 'left']) {
+        await expect(trigger).toHaveCSS(`border-${side}-color`, look.ring);
+      }
+      await expect(trigger).toHaveCSS('outline-width', '3px');
+      await expect(trigger).toHaveCSS('outline-offset', '3px');
+
+      await page.keyboard.press('Enter');
+      const search = page.getByRole('combobox', { name: 'Tìm theo tên hoặc tên đăng nhập' });
+      await expect(search).toBeFocused();
+      const wrapper = page.locator('[data-slot="command-input-wrapper"]');
+      await expect(search).toHaveCSS('outline-style', 'none');
+      await expect(wrapper).toHaveCSS('outline-style', 'solid');
+      await expect(wrapper).toHaveCSS('outline-width', '3px');
+      await expect(wrapper).toHaveCSS('outline-offset', '-3px');
+      await expect(wrapper).toHaveCSS('outline-color', look.ring);
+      // Vòng nằm trong gốc `Command` (cắt phần tràn).
+      const inner = (await wrapper.boundingBox())!;
+      const outer = (await page.locator('[data-slot="command"]').boundingBox())!;
+      expect(Math.round(inner.x)).toBeGreaterThanOrEqual(Math.round(outer.x));
+      expect(Math.round(inner.y)).toBeGreaterThanOrEqual(Math.round(outer.y));
+      expect(Math.round(inner.x + inner.width)).toBeLessThanOrEqual(Math.round(outer.x + outer.width));
+      await page.keyboard.press('Escape');
+      await expect(trigger).toBeFocused();
+    });
+  });
+}

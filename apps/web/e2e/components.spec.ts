@@ -28,15 +28,18 @@ test('nút loading: spinner, aria-busy, giữ độ rộng, bỏ qua bấm lặp
 test('badge và banner luôn có chữ; icon banner khác hình theo tone', async ({ page }) => {
   await page.goto('/ui-kit');
 
-  const badges = page.locator('[data-slot="status-badge"]');
+  const badges = page.getByRole('region', { name: 'Huy hiệu trạng thái' }).locator('[data-slot="status-badge"]');
   await expect(badges).toHaveCount(4);
   for (const text of await badges.allInnerTexts()) expect(text.trim()).not.toBe('');
 
-  const banners = page.locator('[data-slot="status-banner"]');
+  const bannerRegion = page.getByRole('region', { name: 'Banner trạng thái' });
+  const banners = bannerRegion.locator('[data-slot="status-banner"]');
   await expect(banners).toHaveCount(4);
+  // Story 12.3: bo `rounded.lg`.
+  await expect(banners.first()).toHaveCSS('border-top-left-radius', '20px');
   for (const text of await banners.allInnerTexts()) expect(text.trim()).not.toBe('');
 
-  const iconClasses = await page
+  const iconClasses = await bannerRegion
     .locator('[data-slot="status-banner-icon"]')
     .evaluateAll((icons) =>
       icons.map((icon) => [...icon.classList].find((c) => c.startsWith('lucide-') && c !== 'lucide-icon') ?? ''),

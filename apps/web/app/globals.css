@@ -2,11 +2,15 @@
 @import 'tw-animate-css';
 
 /*
- * Hệ thống giao diện "Rạp tối" — giá trị lấy đúng DESIGN.md (frontmatter, § Colors, § Elevation & Depth).
- * Light/dark theo `data-theme` trên <html> (đổi 02/11/2026: có nút chuyển giao diện ở header). Script inline trong
- * <head> (lib/theme.ts) đặt "light" hoặc "dark" trước lần vẽ đầu: lựa chọn đã lưu, chưa chọn thì theo hệ thống.
- * Không có JS thì sáng. Biến thể `dark:` của Tailwind cũng theo `data-theme`.
- * Coral `--primary` chỉ đặt trên nền tối (stage, bar, dark mode); chữ thương hiệu trên nền sáng dùng `--brand-text`.
+ * Hệ thống giao diện "Mực & Chanh" (spine 15/12/2026, `ux-designs/ux-tickee-2026-12-15/DESIGN.md`): giá trị lấy
+ * đúng frontmatter (`colors`, `typography`, `rounded`, `spacing`) và § Colors, § Elevation & Depth. Thay toàn bộ bộ
+ * "Rạp tối". Light/dark theo `data-theme` trên <html> (nút chuyển giao diện ở header). Script inline trong <head>
+ * (lib/theme.ts) đặt "light" hoặc "dark" trước lần vẽ đầu: lựa chọn đã lưu, chưa chọn thì theo hệ thống. Không có JS
+ * thì sáng. Biến thể `dark:` của Tailwind cũng theo `data-theme`. Đổi theme là đổi màu ngay, không có transition: lúc
+ * đổi, `lib/theme.ts` (`sync()`) tạm tắt mọi transition trong một khung (Story 12.14-c, Quyết định 1).
+ * `:root` mang giá trị sáng; `[data-theme='dark']` mang bản `-dark` của khóa có cặp. Khóa không có cặp dùng chung.
+ * Chanh `--primary` / `--ink-accent` chỉ làm nền (nút, mục chọn, cột biểu đồ) hoặc chữ trên mực; chữ thương hiệu trên
+ * nền sáng dùng ô-liu `--brand-text`. Tên biến của bộ cũ giữ nguyên (`--stage*`, `--bar`, `--btn-on-light-*`…).
  */
 
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
@@ -14,103 +18,248 @@
 :root {
   --radius: 12px;
 
-  /* shadcn — light */
-  --background: #F7F3F2; /* = THEME_CONFIG.themeColors.light (lib/theme.ts, meta theme-color) */
-  --foreground: #1C1917;
-  --card: #FFFFFF;
-  --card-foreground: #1C1917;
+  /* shadcn — sáng (DESIGN.md › Colors › Ánh xạ biến shadcn) */
+  --background: #F5F5F0; /* page; = THEME_CONFIG.themeColors.light (lib/theme.ts, meta theme-color) */
+  --foreground: #111209; /* text */
+  --card: #FFFFFF; /* surface */
+  --card-foreground: #111209;
   --popover: #FFFFFF;
-  --popover-foreground: #1C1917;
-  --primary: #FF4D6A;
-  --primary-foreground: #1F0A10;
-  --secondary: #F0EBEA;
-  --secondary-foreground: #1C1917;
-  --muted: #F0EBEA;
-  --muted-foreground: #5C5552;
-  --accent: #F0EBEA;
-  --accent-foreground: #1C1917;
-  --destructive: #B42318;
-  --destructive-foreground: #FFFFFF;
-  --border: #EFE8E7;
-  --input: #EFE8E7;
-  --ring: #CF2147;
+  --popover-foreground: #111209;
+  --primary: #C6F135; /* brand */
+  --primary-foreground: #111209; /* on-brand, dùng chung hai chế độ */
+  --secondary: #EAEAE2; /* sunken */
+  --secondary-foreground: #111209;
+  --muted: #EAEAE2; /* sunken */
+  --muted-foreground: #5C5E52; /* muted */
+  --accent: #EAEAE2; /* hover: nền hover của shadcn */
+  --accent-foreground: #111209;
+  --destructive: #C21F3A; /* danger */
+  --destructive-foreground: #FFFFFF; /* on-danger */
+  --border: #DCDDD2; /* border: chỉ trang trí */
+  --input: #898C7D; /* input-border: viền ô nhập ≥ 3:1, tách khỏi --border */
+  --ring: #4A6600; /* focus */
 
-  /* Tickee — sân khấu (giống nhau hai chế độ) */
-  --stage: #1C1416;
-  --stage-foreground: #FFF7F8;
-  --stage-muted: #C9BDBF;
-  --stage-line: #2A2023;
-  --bar: #141012;
-  --stage-fallback: #2A1D20;
-  --brand-border: #FF4D6A80;
+  /* Tickee — khối mực (`ink-block`; tên "stage" của bộ cũ giữ nguyên) */
+  --stage: #111209; /* ink */
+  --stage-foreground: #F3F5EA; /* ink-foreground, dùng chung */
+  --stage-muted: #A6AA97; /* ink-muted, dùng chung */
+  --stage-line: #2B2E22; /* ink-border, dùng chung */
+  --bar: #111209; /* ink */
+  --stage-fallback: #2A3410; /* duotone-mid */
+  --ink-accent: #C6F135; /* ink-accent: chanh trên mực */
+  --brand-border: #C6F135; /* ink-accent */
 
-  /* Tickee — chữ thương hiệu */
-  --brand-text: #CF2147;
+  /* Tickee — chữ thương hiệu trên nền sáng (ô-liu); ở tối là chanh */
+  --brand-text: #4A6600;
 
-  /* Tickee — trạng thái */
-  --success-text: #3F5F4F;
-  --success-subtle: #E8EFEA;
-  --warning-text: #7A5320;
-  --warning-subtle: #F5EDDC;
-  --danger-text: #8F3F3F;
-  --danger-subtle: #F5E6E4;
-  --neutral-text: #5C5552;
-  --neutral-subtle: #F0EBEA;
+  /* Tickee — vòng focus trên khối mực / khối chanh (lấy qua `data-surface`) */
+  --focus-on-ink: #C6F135;
+  --focus-on-brand: #111209; /* dùng chung */
+
+  /* Tickee — nền hover, lớp phủ Dialog/Sheet (dùng chung) */
+  --hover: #EAEAE2;
+  --scrim: #0B0C0899;
+
+  /* Tickee — ảnh duotone (dùng chung) */
+  --duotone-shadow: #111209;
+  --duotone-mid: #2A3410;
+  --duotone-highlight: #C6F135;
+  --halftone-dot: #1112098C;
+
+  /* Tickee — trạng thái: chỉ badge, banner, chữ trạng thái, nút phá hủy */
+  --success-text: #126B33; /* success */
+  --success-subtle: #DEEAE2; /* success-bg */
+  --warning-text: #915A00; /* warning */
+  --warning-subtle: #F0E8DB; /* warning-bg */
+  --danger-text: #C21F3A; /* danger */
+  --danger-subtle: #F6E0E3; /* danger-bg */
+  --neutral-text: #5C5E52; /* muted */
+  --neutral-subtle: #EAEAE2; /* sunken */
+
+  /*
+   * Tickee — bản tối của tone, dùng chung hai chế độ: cho bề mặt luôn tối dù trang đang sáng. `offline-banner` (Màn quét
+   * luôn tối) và icon lỗi của toast (khối mực). Nguồn duy nhất của hex: `[data-theme='dark']` trỏ `--destructive`,
+   * `--warning-*`, `--danger-text` về các biến này.
+   */
+  --warning-bg-dark: #463D1E; /* warning-bg-dark */
+  --warning-dark: #F5C451; /* warning-dark */
+  --danger-dark: #FF6B81; /* danger-dark */
+
+  /* Tickee — pastel: CHỈ cho `tag` */
+  --pastel-lime: #ECFBC0;
+  --pastel-pink: #FFD9EC;
+  --pastel-sky: #D6E8FF;
+  --pastel-peach: #FFE6C2;
+  --pastel-lilac: #E7DEFF;
 
   /* Tickee — kết quả quét, QR (giống nhau hai chế độ) */
-  --scan-success: #4A6B5A;
-  --scan-danger: #8F3F3F;
-  --scan-foreground: #FFFFFF;
+  --scan-success: #5BD68A; /* scan-valid */
+  --scan-danger: #A8122C; /* scan-invalid */
+  --scan-foreground: #111209; /* chữ trên scan-valid */
+  --scan-danger-foreground: #FFFFFF; /* on-scan-invalid */
+  --scan-stripe: #11120959;
+  --scan-aim-dim: #00000047;
   --qr-module: #000000;
   --qr-plate: #FFFFFF;
 
-  /* button-primary-on-light: nền stage ở light, thành button-primary ở dark */
-  --btn-on-light-bg: var(--stage);
-  --btn-on-light-fg: var(--stage-foreground);
+  /*
+   * Tickee — nền Màn quét = ink, không đổi theo theme (DESIGN.md › Soát vé › scanner-screen). Không có bản trong
+   * `[data-theme='dark']`: layout `(checkin)` mang `data-theme="dark"` cục bộ, dưới đó `--stage` / `--bar` thành
+   * `ink-dark` #15170F, nên nền Màn quét cần biến riêng (validation-report: `scanner-screen.background`).
+   */
+  --scanner-screen: #111209; /* ink */
 
-  /* Elevation: bóng mềm ấm, không viền (light) */
-  --elevation-card: 0 1px 2px rgba(60, 20, 30, 0.06), 0 8px 24px rgba(60, 20, 30, 0.08);
+  /* Tickee — biểu đồ doanh thu */
+  --chart-bar: #C6F135;
+  --chart-bar-edge: #111209; /* dùng chung */
+  --chart-bar-muted: #E3EFB8;
+  --chart-axis: #111209;
+  --chart-grid: #DCDDD2;
+  --chart-band: #1112090D;
+  --chart-tooltip: #111209;
+
+  /* button-primary-on-light mang giá trị `button-ink`: nền mực chữ chanh ở sáng, nền sáng chữ mực ở tối */
+  --btn-on-light-bg: #111209; /* ink */
+  --btn-on-light-fg: #C6F135; /* ink-accent */
+
+  /*
+   * Elevation: phẳng, hairline 1px `--border` ở cả hai chế độ (không bóng). Giữ tên biến của bộ cũ cho chỗ đọc trực tiếp;
+   * `var(--border)` ở đây tính tại <html>. `shadow-card` không đọc biến này mà khai cùng giá trị trong `@theme inline`,
+   * để viền tính theo từng phần tử (phạm vi `data-theme` / `data-surface` lồng bên trong lấy `--border` của phạm vi đó).
+   */
+  --elevation-card: 0 0 0 1px var(--border);
 
   /* Thanh cuộn, ô nhập native theo theme đang dùng. */
   color-scheme: light;
 }
 
-/* Dark: chỉ khai báo ở đây. */
+/* Dark: chỉ khai báo khóa có cặp `-dark`. */
 [data-theme='dark'] {
-  --background: #0B0809; /* = THEME_CONFIG.themeColors.dark (lib/theme.ts, meta theme-color) */
-  --foreground: #F5F2F2;
-  --card: #1C1416;
-  --card-foreground: #F5F2F2;
-  --popover: #1C1416;
-  --popover-foreground: #F5F2F2;
-  --secondary: #2A2023;
-  --secondary-foreground: #F5F2F2;
-  --muted: #2A2023;
-  --muted-foreground: #A8A29E;
-  --accent: #2A2023;
-  --accent-foreground: #F5F2F2;
-  --border: #2A2023;
-  --input: #2A2023;
-  --ring: #FF4D6A;
+  --background: #0B0C08; /* page-dark; = THEME_CONFIG.themeColors.dark (lib/theme.ts, meta theme-color) */
+  --foreground: #F3F5EA; /* text-dark */
+  --card: #15170F; /* surface-dark */
+  --card-foreground: #F3F5EA;
+  --popover: #15170F;
+  --popover-foreground: #F3F5EA;
+  --primary: #D2FF3F; /* brand-dark */
+  --secondary: #070805; /* sunken-dark */
+  --secondary-foreground: #F3F5EA;
+  --muted: #070805; /* sunken-dark */
+  --muted-foreground: #A6AA97; /* muted-dark */
+  --accent: #2B2E22; /* hover-dark */
+  --accent-foreground: #F3F5EA;
+  --destructive: var(--danger-dark);
+  --destructive-foreground: #111209; /* on-danger-dark */
+  --border: #2B2E22; /* border-dark */
+  --input: #6A6E60; /* input-border-dark */
+  --ring: #D2FF3F; /* focus-dark */
 
-  --brand-text: #FF4D6A;
+  --stage: #15170F; /* ink-dark: khối mực tối = surface tối + viền ink-border */
+  --bar: #15170F; /* ink-dark */
+  --ink-accent: #D2FF3F; /* ink-accent-dark */
+  --brand-border: #D2FF3F; /* ink-accent-dark */
 
-  --success-text: #A3C4B2;
-  --success-subtle: #1A2621;
-  --warning-text: #E3C590;
-  --warning-subtle: #2A2318;
-  --danger-text: #E0A3A0;
-  --danger-subtle: #2E1B1B;
-  --neutral-text: #C9BDBF;
-  --neutral-subtle: #2A2023;
+  --brand-text: #D2FF3F; /* brand-text-dark */
 
-  --btn-on-light-bg: var(--primary);
-  --btn-on-light-fg: var(--primary-foreground);
+  --focus-on-ink: #D2FF3F; /* focus-on-ink-dark */
 
-  /* Dark: bỏ bóng, thay bằng vòng 1px stage-line */
-  --elevation-card: 0 0 0 1px var(--stage-line);
+  --hover: #2B2E22; /* hover-dark */
+
+  --success-text: #5BD68A;
+  --success-subtle: #24412A;
+  --warning-text: var(--warning-dark);
+  --warning-subtle: var(--warning-bg-dark);
+  --danger-text: var(--danger-dark);
+  --danger-subtle: #482928;
+  --neutral-text: #A6AA97; /* muted-dark */
+  --neutral-subtle: #070805; /* sunken-dark */
+
+  --pastel-lime: #2A3410;
+  --pastel-pink: #3A1A2C;
+  --pastel-sky: #142640;
+  --pastel-peach: #3A2A12;
+  --pastel-lilac: #241D40;
+
+  --chart-bar: #D2FF3F;
+  --chart-bar-muted: #3E4A15;
+  --chart-axis: #F3F5EA;
+  --chart-grid: #2B2E22;
+  --chart-band: #F3F5EA0D;
+  --chart-tooltip: #2B2E22;
+
+  --btn-on-light-bg: #F3F5EA; /* text-dark */
+  --btn-on-light-fg: #0B0C08; /* page-dark */
 
   color-scheme: dark;
+}
+
+/*
+ * Biến có phạm vi theo bề mặt (DESIGN.md › Colors › Biến có phạm vi theo bề mặt): khối mực hay chanh mang `data-surface`,
+ * control shadcn bên trong tự lấy chữ, chữ phụ, viền và vòng focus đúng nền. Thuộc tính chỉ phục vụ trình bày: CSS chọn
+ * theo nó, JS không đọc theme. Giá trị tối của `--bar` không đổi: `ink-dark`, cùng `--stage` (từ Story 12.8 chỉ còn
+ * `purchase-bar` dùng `--bar`; `bottom-tab-bar` nền `stage`, `organization-switcher` nền sáng không dùng biến này).
+ * Phần tử sáng đặt trong khối mực (thẻ mini Landing) dùng token không bị phạm vi: `card-foreground`, `neutral-text`,
+ * `chart-grid`.
+ */
+
+/* Khối mực: `ink-block` (`stage-block.tsx`, gồm hero Landing và khối số liệu Landing), `reassurance-line`,
+   `dashboard-header-bar` (topbar Dashboard), `platform-admin-header-bar` (topbar Quản trị, Story 12.13; cả hai dựng bằng
+   `components/tickee/ink-topbar.tsx`), `bottom-tab-bar`, tooltip, khung `product-demo`; `purchase-bar` ở chế độ
+   sáng (`ink-brand`). Mỗi cột `landing-stat` nằm trong một khối mực chung (Story 12.7) nhưng vẫn mang
+   `data-surface="ink"` (móc kiểm, cùng biến với khối nên vô hại). Toast chọn bằng `[data-sonner-toast]`: Sonner không
+   chuyển thuộc tính tùy ý xuống phần tử toast nên không gắn được `data-surface`. */
+[data-surface='ink'],
+[data-surface='ink-brand'],
+[data-sonner-toast] {
+  --foreground: var(--stage-foreground); /* ink-foreground: 17.10 trên ink, 16.41 trên ink-dark */
+  --muted-foreground: var(--stage-muted); /* ink-muted: 7.91 / 7.59 (muted mặc định chỉ 2.85: cấm) */
+  --border: var(--stage-line); /* ink-border, trang trí */
+  --brand-text: var(--ink-accent); /* chanh: 14.39 / 15.60 (ô-liu 2.86: cấm) */
+  --ring: var(--focus-on-ink); /* 14.39 / 15.60 */
+  --accent: var(--stage-line); /* nền hover của button-ghost / button-outline trên mực; chữ ink-foreground 12.57 */
+  --accent-foreground: var(--stage-foreground);
+}
+
+/* Khối chanh: `landing-cta`; `purchase-bar` ở chế độ tối. */
+[data-surface='brand'],
+[data-theme='dark'] [data-surface='ink-brand'] {
+  --foreground: var(--primary-foreground); /* on-brand: 14.39 trên brand, 16.26 trên brand-dark */
+  --muted-foreground: var(--primary-foreground); /* trên chanh không có chữ nhạt; phân cấp bằng cỡ và độ đậm */
+  --border: var(--primary-foreground);
+  --brand-text: var(--primary-foreground);
+  --ring: var(--focus-on-brand); /* 14.39 / 16.26; 17.10 so với button-ink tối */
+}
+
+/*
+ * `purchase-bar` ở chế độ tối đảo thành khối chanh: nền `brand-dark` lấy từ `--primary` (DESIGN.md › Biến có phạm vi
+ * theo bề mặt). Rule riêng, đặt ngoài `@layer` để thắng `bg-bar` (lớp tiện ích) của component; không đổi giá trị tối của
+ * `--bar` (vẫn `ink-dark`, cùng `--stage`; từ Story 12.8 `organization-switcher` không còn dùng biến này và
+ * `bottom-tab-bar` nền `stage`). Thanh "Hết vé" không có nút nên chỉ đổi nền và chữ.
+ */
+[data-theme='dark'] [data-surface='ink-brand'] {
+  background-color: var(--primary);
+}
+
+/*
+ * Lớp phủ "dừng lại" của Soát vé (`scan-result-overlay` tone `danger`). Lớp phủ portal ra `body`, nằm ngoài
+ * `data-theme="dark"` của layout `(checkin)`, nên gốc lớp phủ tự mang `data-theme="dark"` và thêm thuộc tính này. Vòng
+ * focus là `focus-on-ink`, dưới phạm vi tối là `focus-on-ink-dark`. Dưới phạm vi tối đó `--ring` mặc định (`focus-dark`)
+ * đã cùng giá trị với `focus-on-ink-dark`, nên rule trông thừa; vẫn giữ để vòng buộc rõ vào `focus-on-ink` như DESIGN.md
+ * (`[data-surface="scan-stop"] { --ring: var(--focus-on-ink); }`), phòng khi `focus-dark` đổi khác về sau.
+ */
+[data-surface='scan-stop'] {
+  --ring: var(--focus-on-ink); /* chanh 5.75 trên scan-invalid, 8.71 trên sọc (tính với #C6F135; bản tối sáng hơn) */
+}
+
+/*
+ * Màn quét (`(checkin)`, DESIGN.md › Soát vé › scanner-screen): nền `ink` phủ cả phần ngoài cột 480px và vùng kéo quá
+ * (overscroll), ở mọi theme của trang. `<main>` của `ScannerScreen` (`app/(checkin)/scanner-screen.tsx`) mang
+ * `data-slot="scanner-screen"`. Rule đặt ngoài `@layer` để thắng nền `body` của `@layer base` (theo theme của trang); nền
+ * `body` lan ra canvas vì `<html>` không có nền. Bản mẫu trong một mục của `/ui-kit` (`[data-kit-key]`, Story 12.15-b)
+ * không sơn `body`: trang kit giữ nền theo theme.
+ */
+body:has([data-slot='scanner-screen']:not([data-kit-key] *)) {
+  background-color: var(--scanner-screen);
 }
 
 @theme inline {
@@ -140,8 +289,17 @@
   --color-stage-line: var(--stage-line);
   --color-stage-fallback: var(--stage-fallback);
   --color-bar: var(--bar);
+  --color-ink-accent: var(--ink-accent);
   --color-brand-border: var(--brand-border);
   --color-brand-text: var(--brand-text);
+  --color-focus-on-ink: var(--focus-on-ink);
+  --color-focus-on-brand: var(--focus-on-brand);
+  --color-hover: var(--hover);
+  --color-scrim: var(--scrim);
+  --color-duotone-shadow: var(--duotone-shadow);
+  --color-duotone-mid: var(--duotone-mid);
+  --color-duotone-highlight: var(--duotone-highlight);
+  --color-halftone-dot: var(--halftone-dot);
   --color-success-text: var(--success-text);
   --color-success-subtle: var(--success-subtle);
   --color-warning-text: var(--warning-text);
@@ -150,91 +308,217 @@
   --color-danger-subtle: var(--danger-subtle);
   --color-neutral-text: var(--neutral-text);
   --color-neutral-subtle: var(--neutral-subtle);
+  --color-warning-bg-dark: var(--warning-bg-dark);
+  --color-warning-dark: var(--warning-dark);
+  --color-danger-dark: var(--danger-dark);
+  --color-pastel-lime: var(--pastel-lime);
+  --color-pastel-pink: var(--pastel-pink);
+  --color-pastel-sky: var(--pastel-sky);
+  --color-pastel-peach: var(--pastel-peach);
+  --color-pastel-lilac: var(--pastel-lilac);
   --color-scan-success: var(--scan-success);
   --color-scan-danger: var(--scan-danger);
   --color-scan-foreground: var(--scan-foreground);
+  --color-scan-danger-foreground: var(--scan-danger-foreground);
+  --color-scan-stripe: var(--scan-stripe);
+  --color-scan-aim-dim: var(--scan-aim-dim);
+  --color-scanner-screen: var(--scanner-screen);
   --color-qr-module: var(--qr-module);
   --color-qr-plate: var(--qr-plate);
+  --color-chart-bar: var(--chart-bar);
+  --color-chart-bar-edge: var(--chart-bar-edge);
+  --color-chart-bar-muted: var(--chart-bar-muted);
+  --color-chart-axis: var(--chart-axis);
+  --color-chart-grid: var(--chart-grid);
+  --color-chart-band: var(--chart-band);
+  --color-chart-tooltip: var(--chart-tooltip);
   --color-btn-on-light: var(--btn-on-light-bg);
   --color-btn-on-light-foreground: var(--btn-on-light-fg);
 
-  --shadow-card: var(--elevation-card);
+  /* = `--elevation-card`, viết thẳng để `var(--border)` tính tại phần tử mang `shadow-card`, không tại <html>. */
+  --shadow-card: 0 0 0 1px var(--border);
 }
 
 @theme {
-  /* `--font-sans` do next/font (Be Vietnam Pro) đặt trên <html>; giá trị dưới chỉ là fallback. */
+  /*
+   * `--font-sans` (Be Vietnam Pro) và `--font-display` (Bricolage Grotesque) do next/font đặt trên <html>; giá trị dưới
+   * chỉ là fallback. Mã Đơn dùng monospace hệ thống.
+   */
   --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 
-  /* Typography — DESIGN.md frontmatter `typography` */
-  --text-display: 40px;
-  --text-display--line-height: 1.1;
-  --text-display--letter-spacing: -0.02em;
-  --text-display--font-weight: 700;
-  --text-headline: 24px;
-  --text-headline--line-height: 1.2;
-  --text-headline--letter-spacing: -0.02em;
-  --text-headline--font-weight: 700;
-  --text-title: 17px;
-  --text-title--line-height: 1.3;
+  /*
+   * Chuyển động hover, nhấn (DESIGN.md › Chuyển động: 120–150ms `ease-out`): easing mặc định của mọi lớp `transition-*`
+   * là `ease-out` của Tailwind (`--ease-out`), thay `ease-in-out` (`cubic-bezier(0.4, 0, 0.2, 1)`) của Tailwind; thời
+   * lượng mặc định giữ 150ms. Chỗ đặt easing riêng (`ease-in-out` của `Sheet`, `ease-out` của `Button`, đường cong của
+   * Landing) giữ nguyên; animation của tw-animate (Sheet, Dialog, popover, dropdown, tooltip) đọc `--tw-ease`, không đọc
+   * biến này (Story 12.14-c).
+   */
+  --default-transition-timing-function: cubic-bezier(0, 0, 0.2, 1);
+
+  /*
+   * Typography — DESIGN.md frontmatter `typography` (28 token; `display-light` không có cỡ nên chỉ là `@utility` bên
+   * dưới). Line-height là tỉ lệ không đơn vị `calc(lh / cỡ)`: ra đúng số px ở cỡ của token, co theo khi phần tử con đổi
+   * cỡ. Họ font, `tabular-nums` / `lining-nums` và cỡ display dưới `md` nằm ở các `@utility text-*` cùng tên.
+   *
+   * Dấu tiếng Việt ở display (DESIGN.md › Typography › Dấu tiếng Việt; Story 12.14-c, Quyết định 3): `display` 64/68,
+   * `display-sm` 44/48, `display-xs` 34/38. Ở 1.0, dấu chồng trên chữ hoa của dòng dưới (Ẩ, Ở) chạm chân chữ dòng trên
+   * (g, y, dấu nặng). `display-xl` và `display-stat` giữ 1.0: chỉ chứa số, hoặc chưa dùng cho chữ có dấu.
+   */
+  --text-display-xl: 96px;
+  --text-display-xl--line-height: calc(96 / 96);
+  --text-display-xl--letter-spacing: -0.04em;
+  --text-display-xl--font-weight: 800;
+  --text-display: 64px;
+  --text-display--line-height: calc(68 / 64);
+  --text-display--letter-spacing: -0.035em;
+  --text-display--font-weight: 800;
+  --text-display-sm: 44px;
+  --text-display-sm--line-height: calc(48 / 44);
+  --text-display-sm--letter-spacing: -0.045em;
+  --text-display-sm--font-weight: 800;
+  --text-display-xs: 34px;
+  --text-display-xs--line-height: calc(38 / 34);
+  --text-display-xs--letter-spacing: -0.045em;
+  --text-display-xs--font-weight: 800;
+  --text-display-stat: 112px;
+  --text-display-stat--line-height: calc(112 / 112);
+  --text-display-stat--letter-spacing: -0.06em;
+  --text-display-stat--font-weight: 800;
+  --text-wordmark: 24px;
+  --text-wordmark--line-height: calc(24 / 24);
+  --text-wordmark--letter-spacing: -0.04em;
+  --text-wordmark--font-weight: 800;
+  --text-h1: 40px;
+  --text-h1--line-height: calc(44 / 40);
+  --text-h1--letter-spacing: -0.03em;
+  --text-h1--font-weight: 700;
+  --text-h2: 28px;
+  --text-h2--line-height: calc(34 / 28);
+  --text-h2--letter-spacing: -0.02em;
+  --text-h2--font-weight: 700;
+  --text-h3: 20px;
+  --text-h3--line-height: calc(28 / 20);
+  --text-h3--letter-spacing: -0.01em;
+  --text-h3--font-weight: 600;
+  --text-title: 18px;
+  --text-title--line-height: calc(24 / 18);
+  --text-title--letter-spacing: -0.015em;
   --text-title--font-weight: 700;
-  --text-body: 15px;
-  --text-body--line-height: 1.5;
+  --text-body: 16px;
+  --text-body--line-height: calc(26 / 16);
+  --text-body--letter-spacing: 0em;
   --text-body--font-weight: 400;
-  --text-input: 16px;
-  --text-input--line-height: 1.4;
-  --text-input--font-weight: 400;
-  --text-label: 14px;
-  --text-label--line-height: 1.4;
-  --text-label--font-weight: 500;
-  --text-meta: 13px;
-  --text-meta--line-height: 1.45;
-  --text-meta--font-weight: 400;
-  --text-eyebrow: 13px;
-  --text-eyebrow--line-height: 1.3;
+  --text-body-sm: 14px;
+  --text-body-sm--line-height: calc(22 / 14);
+  --text-body-sm--letter-spacing: 0em;
+  --text-body-sm--font-weight: 400;
+  --text-caption: 12px;
+  --text-caption--line-height: calc(18 / 12);
+  --text-caption--letter-spacing: 0.01em;
+  --text-caption--font-weight: 500;
+  --text-caption-strong: 12px;
+  --text-caption-strong--line-height: calc(16 / 12);
+  --text-caption-strong--letter-spacing: 0em;
+  --text-caption-strong--font-weight: 600;
+  /* eyebrow không ép `uppercase`: chữ hoa do từng bề mặt đặt bằng `text-transform` (12.4–12.13). */
+  --text-eyebrow: 12px;
+  --text-eyebrow--line-height: calc(16 / 12);
+  --text-eyebrow--letter-spacing: 0.09em;
   --text-eyebrow--font-weight: 700;
-  --text-button: 16px;
-  --text-button--line-height: 1;
-  --text-button--font-weight: 700;
-  --text-amount: 34px;
-  --text-amount--line-height: 1.1;
-  --text-amount--letter-spacing: -0.02em;
-  --text-amount--font-weight: 700;
-  --text-total: 19px;
-  --text-total--line-height: 1.2;
-  --text-total--font-weight: 700;
-  --text-scan-result: 32px;
-  --text-scan-result--line-height: 1.15;
-  --text-scan-result--font-weight: 700;
-  --text-scan-detail: 20px;
-  --text-scan-detail--line-height: 1.35;
-  --text-scan-detail--font-weight: 500;
-  /* code: dùng kèm `font-mono tabular-nums` */
+  --text-label: 14px;
+  --text-label--line-height: calc(20 / 14);
+  --text-label--letter-spacing: 0em;
+  --text-label--font-weight: 600;
+  --text-button: 15px;
+  --text-button--line-height: calc(20 / 15);
+  --text-button--letter-spacing: 0em;
+  --text-button--font-weight: 600;
+  --text-button-sm: 14px;
+  --text-button-sm--line-height: calc(20 / 14);
+  --text-button-sm--letter-spacing: 0em;
+  --text-button-sm--font-weight: 600;
+  --text-price: 26px;
+  --text-price--line-height: calc(28 / 26);
+  --text-price--letter-spacing: -0.03em;
+  --text-price--font-weight: 800;
+  --text-total: 28px;
+  --text-total--line-height: calc(30 / 28);
+  --text-total--letter-spacing: -0.03em;
+  --text-total--font-weight: 800;
+  --text-figure: 36px;
+  --text-figure--line-height: calc(40 / 36);
+  --text-figure--letter-spacing: -0.04em;
+  --text-figure--font-weight: 800;
+  --text-figure-lg: 44px;
+  --text-figure-lg--line-height: calc(48 / 44);
+  --text-figure-lg--letter-spacing: -0.04em;
+  --text-figure-lg--font-weight: 800;
+  --text-stamp: 22px;
+  --text-stamp--line-height: calc(24 / 22);
+  --text-stamp--letter-spacing: -0.02em;
+  --text-stamp--font-weight: 800;
   --text-code: 15px;
-  --text-code--font-weight: 500;
-  --text-code--letter-spacing: 0.04em;
+  --text-code--line-height: calc(20 / 15);
+  --text-code--letter-spacing: 0.08em;
+  --text-code--font-weight: 600;
+  --text-code-sm: 13px;
+  --text-code-sm--line-height: calc(18 / 13);
+  --text-code-sm--letter-spacing: 0.02em;
+  --text-code-sm--font-weight: 500;
+  /*
+   * `scan-result` 40/44, cỡ lỏng `clamp(32px, 10vw, 40px)` (DESIGN.md › Soát vé › scan-result-overlay): 39px ở màn
+   * 390px, 32px ở 320px, 40px từ 400px. Line-height giữ tỉ lệ 44/40.
+   */
+  --text-scan-result: clamp(32px, 10vw, 40px);
+  --text-scan-result--line-height: calc(44 / 40);
+  --text-scan-result--letter-spacing: -0.035em;
+  --text-scan-result--font-weight: 800;
+  --text-scan-detail: 20px;
+  --text-scan-detail--line-height: calc(28 / 20);
+  --text-scan-detail--letter-spacing: 0em;
+  --text-scan-detail--font-weight: 500;
 
-  /* Rounded — DESIGN.md frontmatter `rounded` */
-  --radius-sm: 10px;
-  --radius-md: 12px;
-  --radius-lg: 18px;
-  --radius-xl: 20px;
+  /* Rounded — DESIGN.md frontmatter `rounded` (`full` là `rounded-full` sẵn có của Tailwind) */
+  --radius-xs: 8px;
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 20px;
+  --radius-xl: 24px;
+  --radius-2xl: 28px;
 
-  /* Spacing có tên — thang 4px của Tailwind giữ nguyên */
+  /* Spacing có tên — DESIGN.md frontmatter `spacing`; thang 4px của Tailwind giữ nguyên */
   --spacing-gutter-mobile: 16px;
-  --spacing-card-padding: 14px;
+  --spacing-gutter-desktop: 32px;
+  --spacing-block-inset-mobile: 10px;
+  --spacing-block-padding-desktop: 56px;
+  --spacing-card-padding: 20px;
+  --spacing-card-padding-sm: 16px;
   --spacing-stack: 10px;
+  --spacing-grid-gap: 14px;
+  --spacing-grid-gap-wide: 16px;
   --spacing-section: 24px;
-  --spacing-control-height: 50px;
+  --spacing-section-landing: 40px;
+  --spacing-control-height: 48px;
+  --spacing-control-height-sm: 40px;
+  --spacing-control-height-toolbar: 44px;
+  --spacing-control-height-lg: 56px;
+  --spacing-control-height-bar: 52px;
   --spacing-stepper-button: 34px;
-  --spacing-tab-bar-height: 64px;
-  --spacing-sidebar-width: 256px;
-  --spacing-content-max-buyer: 480px;
-  --spacing-content-max-landing: 1120px;
   --spacing-icon-button: 40px;
-  --spacing-qr-plate-padding: 12px;
-  /* purchase-bar: nút `control-height` + đệm 10px trên dưới. */
-  --spacing-purchase-bar: 70px;
+  --spacing-nav-item-height: 42px;
+  --spacing-topbar-height: 60px;
+  --spacing-sidebar-width: 248px;
+  --spacing-tab-bar-height: 64px;
+  /* purchase-bar: nút `control-height-bar` (52) + đệm 14px trên dưới. */
+  --spacing-purchase-bar: 80px;
+  --spacing-buy-panel-width: 420px;
+  --spacing-content-max-landing: 1280px;
+  --spacing-content-max-buyer: 480px;
+  --spacing-qr-plate: 224px;
+  --spacing-qr-plate-padding: 14px;
+  --spacing-ticket-notch: 28px;
 
   /*
    * Màn "Thành công" (EXPERIENCE.md › Thanh toán & Trang Đơn): thẻ Vé trượt lên từ sân khấu tối. Reduced motion: quy
@@ -255,6 +539,175 @@
 }
 
 /*
+ * Display dưới `md` (DESIGN.md › Typography › Vai trò, `[ASSUMPTION]`): `display-xl`, `display`, `display-stat` lấy cỡ,
+ * line-height và letter-spacing của `display-sm`. Đặt lại biến theme thay vì thêm `@media` vào `@utility text-*`: rule
+ * cỡ chữ do theme sinh ra đứng sau rule của `@utility` cùng tên nên sẽ đè `@media` đó. `display-xs` (34px) giữ nguyên:
+ * "thu về" 44 sẽ làm nó to ra. Bản có tiền tố (`md:text-display`) chỉ áp từ `md`, nơi biến mang giá trị gốc.
+ */
+@media (width < 48rem) {
+  :root {
+    /*
+     * `display-xl` và `display-stat` giữ line-height 1.0 ở cỡ 44 (Story 12.14-c, Quyết định 3: chỉ chứa số hoặc không
+     * dùng cho chữ có dấu); `display` theo line-height 48 của `display-sm`.
+     */
+    --text-display-xl: var(--text-display-sm);
+    --text-display-xl--line-height: calc(44 / 44);
+    --text-display-xl--letter-spacing: var(--text-display-sm--letter-spacing);
+    --text-display: var(--text-display-sm);
+    --text-display--line-height: var(--text-display-sm--line-height);
+    --text-display--letter-spacing: var(--text-display-sm--letter-spacing);
+    --text-display-stat: var(--text-display-sm);
+    --text-display-stat--line-height: calc(44 / 44);
+    --text-display-stat--letter-spacing: var(--text-display-sm--letter-spacing);
+  }
+}
+
+/*
+ * Họ font theo token (DESIGN.md › Typography): `--text-*` của Tailwind không mang font-family, nên mỗi token Bricolage
+ * có thêm `@utility` cùng tên; cùng một class nhận cả cỡ chữ (theme) lẫn họ font, kể cả bản có tiền tố (`md:text-h1`).
+ * `font-sans` ghi rõ trên phần tử vẫn thắng. Bricolage: display, heading, giá, số liệu, tem, wordmark, tiêu đề kết quả
+ * quét. Be Vietnam Pro (font của `body`): thân chữ, nhãn, nút, bảng, form. `tabular-nums` cho tiền, số, mã; KPI thêm
+ * `lining-nums`.
+ */
+@utility text-display-xl {
+  font-family: var(--font-display);
+  font-optical-sizing: auto;
+}
+
+@utility text-display {
+  font-family: var(--font-display);
+  font-optical-sizing: auto;
+}
+
+@utility text-display-sm {
+  font-family: var(--font-display);
+  font-optical-sizing: auto;
+}
+
+@utility text-display-xs {
+  font-family: var(--font-display);
+  font-optical-sizing: auto;
+}
+
+@utility text-display-stat {
+  font-family: var(--font-display);
+  font-optical-sizing: auto;
+  @apply tabular-nums lining-nums;
+}
+
+/* Phần mảnh trộn trong tiêu đề (`<span>` trong heading), giữ cỡ của token đi cùng. */
+@utility text-display-light {
+  font-family: var(--font-display);
+  font-optical-sizing: auto;
+  font-weight: 300;
+}
+
+@utility text-wordmark {
+  font-family: var(--font-display);
+  font-optical-sizing: auto;
+}
+
+@utility text-h1 {
+  font-family: var(--font-display);
+  font-optical-sizing: auto;
+}
+
+@utility text-h2 {
+  font-family: var(--font-display);
+  font-optical-sizing: auto;
+}
+
+@utility text-h3 {
+  font-family: var(--font-display);
+  font-optical-sizing: auto;
+}
+
+@utility text-price {
+  font-family: var(--font-display);
+  font-optical-sizing: auto;
+  @apply tabular-nums;
+}
+
+@utility text-total {
+  font-family: var(--font-display);
+  font-optical-sizing: auto;
+  @apply tabular-nums;
+}
+
+@utility text-figure {
+  font-family: var(--font-display);
+  font-optical-sizing: auto;
+  @apply tabular-nums lining-nums;
+}
+
+@utility text-figure-lg {
+  font-family: var(--font-display);
+  font-optical-sizing: auto;
+  @apply tabular-nums lining-nums;
+}
+
+/*
+ * Số trên thẻ số liệu co theo bề rộng thẻ (Story 12.9, Quyết định 2): như `text-figure` / `text-figure-lg` nhưng cỡ là
+ * `clamp(28px, k·cqi, cỡ token)`, một dòng. Khung thẻ là container (`@container`), nên `cqi` tính theo bề rộng nội dung
+ * thẻ, không theo màn hình; thẻ đủ rộng giữ cỡ token, thẻ hẹp co dần tới sàn 28px. `white-space: nowrap` chặn
+ * `overflow-wrap: break-word` của `body` cắt số giữa chừng. Line-height token là tỉ lệ nên co theo cỡ. Không đo chữ bằng
+ * JS, không đổi chuỗi: số dài hơn chuỗi mẫu dưới đây, ở sàn 28px, có thể lấn vào padding của thẻ.
+ *
+ * Chọn k (Bricolage Grotesque 800, tracking −0.04em, `tabular-nums lining-nums`; đo bằng `Range`, Chromium và WebKit
+ * như nhau). Chữ ở cỡ s rộng s × w(s) em; trục `opsz` làm chữ nhỏ rộng hơn theo em, nên lấy w ở sàn 28px (lớn nhất). Với
+ * C là bề rộng nội dung thẻ, cỡ k·C/100 vừa một dòng khi k ≤ 100 / w(28). Chọn k dưới giới hạn khoảng 4–5% để chừa chỗ
+ * cho bộ dựng chữ, hinting khác (WebKit trên Linux CI) hay font dự phòng trước khi web font tải xong:
+ * - `figure-fit`, chuỗi mẫu dài nhất "123.456": w(28) = 3.694em (36px: 3.665em) → giới hạn 27.07. Chọn 26 (chừa 4%).
+ *   Thẻ đạt trần 36px khi C ≥ 36 / 0.26 ≈ 139px (Tổng quan BTC 1280: thẻ hẹp nhất C ≈ 189px).
+ * - `figure-lg-fit`, chuỗi mẫu dài nhất "1.250.000.000đ": w(28) = 7.035em (44px: 6.920em) → giới hạn 14.21. Chọn 13.5
+ *   (chừa 5%). Ô Doanh thu đạt trần 44px khi C ≥ 44 / 0.135 ≈ 326px (Tổng quan BTC 1280: C ≈ 437px).
+ *
+ * Tên không bắt đầu bằng `text-`: tailwind-merge (`lib/utils.ts`) coi lớp `text-<tên lạ>` là màu chữ và gộp mất khi cùng
+ * lời gọi `cn()` có `text-<màu>`; `figure-fit` không trùng nhóm nào nên qua `cn()` an toàn.
+ */
+@utility figure-fit {
+  font-family: var(--font-display);
+  font-optical-sizing: auto;
+  font-size: clamp(28px, 26cqi, var(--text-figure));
+  line-height: var(--text-figure--line-height);
+  letter-spacing: var(--text-figure--letter-spacing);
+  font-weight: var(--text-figure--font-weight);
+  white-space: nowrap;
+  @apply tabular-nums lining-nums;
+}
+
+@utility figure-lg-fit {
+  font-family: var(--font-display);
+  font-optical-sizing: auto;
+  font-size: clamp(28px, 13.5cqi, var(--text-figure-lg));
+  line-height: var(--text-figure-lg--line-height);
+  letter-spacing: var(--text-figure-lg--letter-spacing);
+  font-weight: var(--text-figure-lg--font-weight);
+  white-space: nowrap;
+  @apply tabular-nums lining-nums;
+}
+
+@utility text-stamp {
+  font-family: var(--font-display);
+  font-optical-sizing: auto;
+}
+
+@utility text-scan-result {
+  font-family: var(--font-display);
+  font-optical-sizing: auto;
+}
+
+@utility text-code {
+  font-family: var(--font-mono);
+  @apply tabular-nums;
+}
+
+@utility text-code-sm {
+  font-family: var(--font-mono);
+  @apply tabular-nums;
+}
+
+/*
  * purchase-bar nổi dính đáy (< lg, DESIGN.md › purchase-bar): thanh cao `purchase-bar`, cách đáy 10px + safe-area.
  * Trang có thanh chừa đáy bằng chừng đó cộng 10px, và `scroll-padding-bottom` cùng giá trị để phần tử được focus bằng
  * bàn phím luôn cuộn lên trên thanh (WCAG 2.4.11). ≥ lg thanh nằm trong luồng nên không cần.
@@ -271,6 +724,67 @@
   body:has([data-slot='purchase-bar']) {
     padding-bottom: var(--purchase-bar-clearance);
   }
+}
+
+/*
+ * `bottom-tab-bar` cố định ở đáy Dashboard dưới `md` (cao `tab-bar-height` + safe-area): phần tử được focus bằng bàn phím
+ * cuộn lên trên thanh (WCAG 2.4.11). Thêm 6px cho vòng focus (dày 3px, cách 3px) tràn dưới phần tử, để cả vòng nằm trên
+ * thanh. Khoảng chừa đáy của nội dung do layout Dashboard đặt sẵn.
+ */
+@media (width < 48rem) {
+  html:has([data-slot='bottom-tab-bar']) {
+    scroll-padding-bottom: calc(var(--spacing-tab-bar-height) + env(safe-area-inset-bottom) + 6px);
+  }
+}
+
+/*
+ * Header Landing dính đỉnh (`landing-header-bar`, cao `[&_header]:min-h-21` ở `app/(landing)/landing-header-bar.tsx`:
+ * 84px ở cỡ chữ gốc 16px): phần tử được focus bằng bàn phím (Shift+Tab khi cuộn lên) cuộn xuống dưới thanh (WCAG
+ * 2.4.11). Cùng đơn vị với `min-h-21` (`--spacing`, theo rem) để vẫn khớp khi trình duyệt đặt cỡ chữ gốc lớn hơn. Thêm
+ * 6px cho vòng focus (dày 3px, cách 3px) tràn trên phần tử, để cả vòng nằm dưới thanh.
+ */
+html:has([data-slot='landing-header-bar']) {
+  scroll-padding-top: calc(var(--spacing) * 21 + 6px);
+}
+
+/*
+ * Topbar Dashboard dính đỉnh (`dashboard-header-bar`, Story 12.8, đặt ở `components/tickee/dashboard-shell.tsx`): phần
+ * `header` cao `[&_header]:min-h-15` (lớp ở `components/tickee/ink-topbar.tsx` từ Story 12.13; 60px ở cỡ chữ gốc 16px)
+ * cộng viền dưới 1px có ở cả hai chế độ (sáng trong suốt, tối `ink-border`), nên thanh cao
+ * `calc(var(--spacing) * 15 + 1px)`, cũng là mép dính của sidebar. Phần tử được focus bằng bàn phím (Shift+Tab khi cuộn
+ * lên) cuộn xuống dưới thanh (WCAG 2.4.11). Cùng đơn vị `--spacing` (theo rem) để vẫn khớp khi trình duyệt đặt cỡ chữ
+ * gốc lớn hơn. Thêm 6px cho vòng focus (dày 3px, cách 3px) tràn trên phần tử, để cả vòng nằm dưới thanh: 67px ở cỡ gốc
+ * 16px.
+ */
+html:has([data-slot='dashboard-header-bar']) {
+  scroll-padding-top: calc(var(--spacing) * 15 + 1px + 6px);
+}
+
+/*
+ * Khóa cuộn của Radix (menu tài khoản, Dialog, Sheet; `react-remove-scroll-bar`) trên máy có thanh cuộn cổ điển: `body`
+ * mang `data-scroll-locked`, ẩn thanh cuộn và bù `margin-right` bằng bề rộng thanh (biến `--removed-body-scroll-bar-size`
+ * đặt trên `body`), nên nội dung đứng yên nhưng dải thanh cuộn cũ lộ màu nền trang ở mép phải. Thanh mực Dashboard và
+ * Quản trị (`InkTopbar`) tràn qua dải đó bằng `margin-right` âm, và đệm phải thêm đúng chừng đó để nội dung thanh đứng
+ * yên (Story 12.14-c). Đệm gốc của thanh lấy theo `className` ở nơi gọi: Dashboard `px-gutter-mobile md:px-6`
+ * (`dashboard-shell.tsx`), Quản trị không đệm (`app/(admin)/layout.tsx`, cột thanh do `scrollbar-balance` bên trong
+ * căn). Thanh cuộn nổi (mobile, macOS mặc định) không chiếm chỗ: biến bằng 0, không đổi gì.
+ */
+body[data-scroll-locked] :is([data-slot='dashboard-header-bar'], [data-slot='platform-admin-header-bar']) {
+  margin-right: calc(-1 * var(--removed-body-scroll-bar-size, 0px));
+}
+
+body[data-scroll-locked] [data-slot='dashboard-header-bar'] {
+  padding-right: calc(var(--spacing-gutter-mobile) + var(--removed-body-scroll-bar-size, 0px));
+}
+
+@media (width >= 48rem) {
+  body[data-scroll-locked] [data-slot='dashboard-header-bar'] {
+    padding-right: calc(var(--spacing) * 6 + var(--removed-body-scroll-bar-size, 0px));
+  }
+}
+
+body[data-scroll-locked] [data-slot='platform-admin-header-bar'] {
+  padding-right: var(--removed-body-scroll-bar-size, 0px);
 }
 
 @layer base {
@@ -295,19 +809,196 @@
     overflow-wrap: break-word;
   }
 
-  /* WCAG 2.2 AA: focus ring 2px `--ring`, offset 2px, chỉ khi focus bằng bàn phím. */
-  :focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
+  /*
+   * Vòng focus `components.focus-ring` (WCAG 2.2 AA): outline 3px, cách 3px, chỉ khi `:focus-visible` (bấm chuột không
+   * hiện). Màu là `--ring` của bề mặt: nền sáng `focus` (tối `focus-dark`); khối mực `focus-on-ink`; khối chanh
+   * `focus-on-brand` (khối `data-surface` ở trên). Nút chanh trên nền thường lấy vòng của nền; ở tối vòng cùng màu nút
+   * nhưng lệch 3px nên đứng trên dải nền.
+   *
+   * Màu vòng đặt sẵn cho mọi phần tử, cả khi chưa focus (Story 12.14-b): `transition-colors` của Tailwind chuyển cả
+   * `outline-color`, nên nếu chỉ `:focus-visible` mới đặt màu thì 150ms đầu vòng đi từ `currentColor` (màu chữ) sang
+   * `--ring`. Màu đã là `--ring` từ trước thì lúc focus không có gì để chuyển. Vòng chỉ hiện khi có `outline-style`.
+   */
+  * {
+    outline-color: var(--ring);
   }
 
-  /* Ô nhập 16px để Safari iOS không tự zoom. */
+  :focus-visible {
+    outline: 3px solid var(--ring);
+    outline-offset: 3px;
+  }
+
+  /* Ô nhập `body` 16px để Safari iOS không tự zoom. */
   input,
   select,
   textarea {
-    font-size: var(--text-input);
-    line-height: var(--text-input--line-height);
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
   }
+}
+
+/*
+ * Lớp dùng chung của Story 12.3, đặt trong `@layer components` để class tiện ích ở nơi gọi (`absolute`, `mt-0.5`,
+ * `cursor-*`…) vẫn thắng. Màu lấy từ biến nên tự đổi theo theme và theo `data-surface`.
+ */
+@layer components {
+  /*
+   * `radio-filter` (DESIGN.md › Components › Dashboard BTC & Quản trị Tingee): vòng 20px vẽ bằng CSS trên radio native
+   * (`appearance: none`) trong `fieldset` của Dashboard và Quản trị. Vẫn là `<input type="radio">`: phím mũi tên, nhãn
+   * và vòng focus chung (`:focus-visible` ở base) giữ như code. Chưa chọn: viền 1.5px `input-border`, nền `surface`. Chọn:
+   * viền 2px `text` + chấm 10px `text`. Hai kiểu tắt phân biệt bằng `data-slot` có sẵn của `fieldset`:
+   *   - mặc định, gồm đối tượng "Đang bị khóa" của `fieldset[data-slot='lock-target']`: viền `border`, nền `sunken`;
+   *   - xem trước Form mua (`fieldset[data-slot='purchase-form-field']`): viền `input-border`, nền `sunken`, không mờ.
+   * Nhãn giữ màu chữ ở cả hai kiểu. Radio của Checkout và form báo cáo của Người mua không dùng lớp này.
+   */
+  .radio-filter {
+    appearance: none;
+    flex-shrink: 0;
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    border: 1.5px solid var(--input);
+    border-radius: 9999px;
+    background-color: var(--card);
+    cursor: pointer;
+  }
+
+  .radio-filter:checked {
+    border-width: 2px;
+    border-color: var(--foreground);
+    /* Chấm 10px (bán kính 5px) ở tâm vùng nền 16px (20 − 2 × 2). */
+    background-image: radial-gradient(circle, var(--foreground) 4.5px, transparent 5.5px);
+    background-repeat: no-repeat;
+  }
+
+  .radio-filter:disabled {
+    background-color: var(--muted);
+    cursor: not-allowed;
+  }
+
+  .radio-filter:disabled:not(:checked) {
+    border-color: var(--border);
+  }
+
+  fieldset[data-slot='purchase-form-field'] .radio-filter:disabled:not(:checked) {
+    border-color: var(--input);
+  }
+
+  /*
+   * `duotone-image` (DESIGN.md › Components › Dùng chung): CSS thuần trên khung bọc `<img>` đang có, không tải thêm ảnh.
+   * Khung nền chanh `duotone-highlight`; `<img>` xám hóa rồi `multiply` lên chanh; `::before` mực `duotone-shadow`
+   * `lighten` nâng vùng đen lên mực; `::after` halftone `halftone-dot` ô 5×5px `multiply`. Không có `<img>` (chưa có ảnh,
+   * hoặc nơi gọi đã bỏ `<img>` khi ảnh lỗi): gradient `duotone-mid` → mực + halftone, bố cục không đổi. Không đặt chữ
+   * lên ảnh duotone. `isolation` giữ phép trộn trong khung; hai lớp phủ `z-index: 1` để nằm trên cả `<img>` định vị.
+   */
+  .duotone-image {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    border-radius: var(--radius-lg);
+    background-color: var(--duotone-highlight);
+  }
+
+  .duotone-image img {
+    filter: grayscale(1) contrast(1.1);
+    mix-blend-mode: multiply;
+  }
+
+  .duotone-image::before,
+  .duotone-image::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+  }
+
+  .duotone-image::before {
+    background-color: var(--duotone-shadow);
+    mix-blend-mode: lighten;
+  }
+
+  .duotone-image::after {
+    background-image: radial-gradient(var(--halftone-dot) 1px, transparent 1.6px);
+    background-size: 5px 5px;
+    mix-blend-mode: multiply;
+  }
+
+  .duotone-image:not(:has(img)) {
+    background-image: linear-gradient(160deg, var(--duotone-mid), var(--stage) 70%);
+  }
+
+  .duotone-image:not(:has(img))::before {
+    content: none;
+  }
+
+  /*
+   * Chế độ tương phản cao: trình duyệt tự tô màu hệ thống; bỏ phép trộn, bộ lọc và lớp phủ, radio về hình native, khối
+   * mực và chanh có mép. Mục đang chọn (`Highlight`), vạch tab và chip có viền đặt bằng biến thể `forced-colors:` ở từng
+   * component (Story 12.14-b).
+   */
+  @media (forced-colors: active) {
+    .radio-filter {
+      appearance: auto;
+    }
+
+    .duotone-image img {
+      filter: none;
+      mix-blend-mode: normal;
+    }
+
+    .duotone-image::before,
+    .duotone-image::after {
+      content: none;
+    }
+
+    /*
+     * Khối mực, khối chanh (`data-surface`, Story 12.14-b): nền bị ép về `Canvas` như nền trang nên khối mất mép. Vẽ
+     * mép `CanvasText` 1px nằm trong khối (outline lệch −1px: không đổi cỡ, theo bo góc). Không vẽ khi chính khối đang
+     * `:focus-visible` (vòng focus chung thắng), và bỏ các cột `landing-stat` (cùng khối mực chung của Landing, không
+     * phải khối riêng). Chỉ trong `forced-colors: active`; chế độ thường không đổi.
+     */
+    :is([data-surface='ink'], [data-surface='brand'], [data-surface='ink-brand']):not(
+        [data-slot='landing-stat'],
+        :focus-visible
+      ) {
+      outline: 1px solid CanvasText;
+      outline-offset: -1px;
+    }
+  }
+}
+
+/*
+ * toast (Sonner; DESIGN.md › Components › toast): khối mực nhỏ. Nền, chữ, viền và bo góc là biến `--normal-*`,
+ * `--border-radius` ở `components/ui/sonner.tsx`; chữ phụ và vòng focus lấy từ khối mực (`[data-sonner-toast]` nằm trong
+ * selector khối mực ở trên). CSS của Sonner chèn lúc chạy, sau stylesheet này, nên mỗi rule thêm `[data-sonner-toaster]`
+ * để thắng bằng độ ưu tiên. Giảm chuyển động: rule cuối file tắt mọi transition.
+ */
+[data-sonner-toaster] [data-sonner-toast][data-styled='true'] {
+  box-shadow: none; /* phẳng, không bóng (DESIGN.md › Elevation & Depth) */
+  transition-duration: 200ms; /* hiện trong 200ms (DESIGN.md › Chuyển động) */
+}
+
+/* Sonner bỏ `outline` và dùng bóng làm vòng focus: vẽ lại vòng chung, lấy `--ring` của khối mực (`focus-on-ink`). */
+[data-sonner-toaster] [data-sonner-toast][data-styled='true']:focus-visible {
+  outline: 3px solid var(--ring);
+  outline-offset: -6px; /* vòng nằm trong toast, trên nền mực (vòng chanh trên nền sáng chỉ 1.2:1) */
+}
+
+[data-sonner-toaster] [data-sonner-toast][data-styled='true'] :is([data-button], [data-close-button]):focus-visible {
+  outline: 3px solid var(--ring);
+  outline-offset: 3px;
+  box-shadow: none;
+}
+
+/* Mô tả: chữ phụ `ink-muted` (Sonner tô #3F3F3F ở sáng, gần như mất trên mực). */
+[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-description] {
+  color: var(--muted-foreground);
+}
+
+/* Icon lỗi `danger-dark` ở cả hai chế độ: toast luôn là khối mực. */
+[data-sonner-toaster] [data-sonner-toast][data-type='error'] [data-icon] {
+  color: var(--danger-dark);
 }
 
 /*
@@ -327,8 +1018,9 @@
  * `prefers-reduced-motion: no-preference`; giảm chuyển động (hay trình duyệt không hỗ trợ) thì mọi thứ hiện ngay, dải
  * loại sự kiện thành hàng tĩnh xuống dòng, khung demo không tự chuyển. `--delay` đặt độ trễ từng phần tử.
  */
+/* Ô QR minh họa: ô mực trên tấm `qr-plate`. */
 .landing-qr {
-  background: repeating-conic-gradient(var(--stage) 0 25%, #fff 0 50%) 0 0 / 8px 8px;
+  background: repeating-conic-gradient(var(--stage) 0 25%, var(--qr-plate) 0 50%) 0 0 / 8px 8px;
 }
 
 .landing-glow::before {
@@ -352,9 +1044,10 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  /* Khung mặt nạ quanh dòng tiêu đề đệm 0.25em dưới (page.tsx): bắt đầu thấp thêm 0.25em để chữ ẩn hẳn ở khung đầu. */
   .landing-rise {
     display: inline-block;
-    transform: translateY(105%);
+    transform: translateY(calc(105% + 0.25em));
     animation: landing-rise 800ms cubic-bezier(0.2, 0.7, 0.2, 1) var(--delay, 0ms) forwards;
   }
 
@@ -390,8 +1083,9 @@
     animation-play-state: paused;
   }
 
+  /* Bản lặp hiện như `tag` gốc: `inline-flex` của tag thành `flex` trong dải flex, nên nhãn vẫn căn giữa theo chiều dọc. */
   .landing-marquee-dup {
-    display: block;
+    display: flex;
   }
 
   [data-reveal] {
@@ -420,6 +1114,10 @@
     animation: landing-blink 1s steps(1) infinite;
   }
 
+  /*
+   * Vạch quét của khung demo "Soát vé": phẳng, không glow (DESIGN.md › Do's and Don'ts: không bóng, không glow; Story
+   * 12.14-c, Quyết định 2 bỏ `box-shadow: 0 0 12px var(--primary)`). Chuyển động quét giữ nguyên như code (Q9).
+   */
   .landing-sweep::after {
     content: '';
     position: absolute;
@@ -427,7 +1125,6 @@
     right: 10px;
     height: 2px;
     background: var(--primary);
-    box-shadow: 0 0 12px var(--primary);
     animation: landing-sweep 1.6s ease-in-out infinite alternate;
   }
 

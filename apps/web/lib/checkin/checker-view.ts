@@ -68,7 +68,7 @@ export type CheckerRowView = {
   /** Tên đăng nhập (đơn cách) của Tài khoản Thành viên; `null` với Tài khoản Tickee cũ. */
   username: string | null;
   /**
-   * Dòng `text-meta` dưới tên: email, không có email thì số điện thoại; `null` khi dòng chính đã là liên hệ (không có
+   * Dòng `text-body-sm` dưới tên: email, không có email thì số điện thoại; `null` khi dòng chính đã là liên hệ (không có
    * tên) hoặc tài khoản không còn.
    */
   contact: string | null;

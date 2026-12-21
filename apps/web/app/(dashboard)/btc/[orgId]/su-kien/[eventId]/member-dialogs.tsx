@@ -244,13 +244,13 @@ function EditPermissionsFlow({
           lock={permissionLockOf(phase, member.permissions)}
         />
         {permissions.length > 0 && losesEventEdit(member.permissions, permissions) ? (
-          <p data-slot="member-loses-edit" className="text-meta text-muted-foreground">
+          <p data-slot="member-loses-edit" className="text-body-sm text-muted-foreground">
             {LOSES_EDIT_NOTE}
           </p>
         ) : null}
         {failure ? <StatusBanner tone="danger" title="Chưa lưu được quyền" description={messageOf(failure)} /> : null}
         <DialogFooter>
-          <Button type="submit" className="w-full" loading={mutation.isPending}>
+          <Button type="submit" variant="primary" className="w-full" loading={mutation.isPending}>
             Lưu quyền
           </Button>
           <Button type="button" variant="secondary" className="w-full" disabled={mutation.isPending} onClick={onClose}>

@@ -346,7 +346,7 @@ export function RefundSection({
           aria-labelledby={headingId}
           aria-busy={query.isPlaceholderData || undefined}
           data-slot="refunds-list"
-          className="flex min-w-0 flex-col gap-stack rounded-lg bg-card p-card-padding shadow-card"
+          className="flex min-w-0 flex-col gap-stack rounded-xl bg-card p-card-padding shadow-card"
         >
           <h2 id={headingId} ref={listHeading} tabIndex={-1} className="text-title outline-none">
             {REFUNDS_LIST_TITLE}
@@ -361,10 +361,10 @@ export function RefundSection({
               >
                 <div className="flex min-w-0 flex-col gap-0.5">
                   <p className="text-label wrap-break-word">{order.buyerName}</p>
-                  <p className="text-meta text-muted-foreground tabular-nums">
+                  <p className="text-body-sm text-muted-foreground tabular-nums">
                     <span className="font-mono">{order.code}</span> · {displayBuyerPhone(order.buyerPhone)}
                   </p>
-                  <p className="text-meta break-all text-muted-foreground">{order.buyerEmail}</p>
+                  <p className="text-body-sm break-all text-muted-foreground">{order.buyerEmail}</p>
                 </div>
                 <ul className="flex flex-col gap-2">
                   {order.lines.map((line) => {
@@ -376,7 +376,7 @@ export function RefundSection({
                         key={refundLineKey(line)}
                         data-slot="refund-line"
                         data-line-kind={line.kind}
-                        className="flex flex-wrap items-center justify-between gap-x-stack gap-y-2 rounded-md bg-muted p-3"
+                        className="flex flex-wrap items-center justify-between gap-x-stack gap-y-2 rounded-lg bg-muted p-3"
                       >
                         <p id={lineId} className="min-w-0 text-body wrap-break-word tabular-nums">
                           {refundLineText(line, now)}
@@ -420,7 +420,7 @@ export function RefundSection({
                   {REFUNDS_PREV_PAGE}
                 </Button>
               ) : null}
-              <span className="text-meta text-muted-foreground tabular-nums">{refundsPageLabel(cursors.length + 1)}</span>
+              <span className="text-body-sm text-muted-foreground tabular-nums">{refundsPageLabel(cursors.length + 1)}</span>
               {data.nextCursor !== null ? (
                 <Button type="button" variant="secondary" onClick={() => goTo([...cursors, data.nextCursor!])}>
                   {REFUNDS_NEXT_PAGE}

@@ -39,7 +39,7 @@ const ACCOUNT_GONE = 'Tài khoản này không còn được liên kết. Chọn
 const labelOf = (account: { bankBin?: string; bankName: string; accountLast4: string }) =>
   `${bankDisplayName(account)} •••• ${account.accountLast4}`;
 
-const sectionClass = 'flex min-w-0 flex-col gap-stack rounded-lg bg-card p-card-padding shadow-card';
+const sectionClass = 'flex min-w-0 flex-col gap-stack rounded-xl bg-card p-card-padding shadow-card';
 
 /** `canManage`: người xem chọn được tài khoản nhận tiền của Sự kiện (khối `payout` của `eventViewOf`: chỉ Owner). */
 type PayoutAccountProps = { orgId: string; event: EventDetail; canManage: boolean };
@@ -71,7 +71,7 @@ function ReadOnlyLine({ account }: { account: NonNullable<EventDetail['payoutAcc
       <h2 id={titleId} className="text-title">
         {TITLE}
       </h2>
-      <p className="text-meta text-muted-foreground">{DESCRIPTION}</p>
+      <p className="text-body-sm text-muted-foreground">{DESCRIPTION}</p>
       <p className="text-body tabular-nums" data-slot="event-payout-account-readonly">
         {labelOf(account)}
       </p>
@@ -146,7 +146,7 @@ function OwnerPicker({ orgId, event }: { orgId: string; event: EventDetail }) {
           checked={selected === value}
           disabled={save.isPending}
           onChange={() => choose(value)}
-          className="size-5 shrink-0 cursor-pointer accent-btn-on-light disabled:cursor-not-allowed"
+          className="radio-filter"
         />
         <span className="min-w-0 flex-1">{children}</span>
       </label>
@@ -158,7 +158,7 @@ function OwnerPicker({ orgId, event }: { orgId: string; event: EventDetail }) {
       <h2 id={titleId} className="text-title">
         {TITLE}
       </h2>
-      <p className="text-meta text-muted-foreground">{DESCRIPTION}</p>
+      <p className="text-body-sm text-muted-foreground">{DESCRIPTION}</p>
       {unlinked ? <StatusBanner tone="warning" title={UNLINKED} /> : null}
       <ul className="flex flex-col divide-y divide-border" role="radiogroup" aria-labelledby={titleId}>
         {option('default', null, <span className="block text-body">{defaultLabel}</span>)}
@@ -168,9 +168,9 @@ function OwnerPicker({ orgId, event }: { orgId: string; event: EventDetail }) {
             account.id,
             <>
               <span className="block text-label">{labelOf(account)}</span>
-              <span className="block text-meta break-words text-muted-foreground uppercase">{account.accountName}</span>
+              <span className="block text-body-sm break-words text-muted-foreground uppercase">{account.accountName}</span>
               {/* Mã VA phân biệt các tài khoản cùng ngân hàng, cùng số cuối (liên kết một tài khoản ngân hàng nhiều lần). */}
-              <span className="block text-meta break-all text-muted-foreground" data-slot="event-payout-account-va">
+              <span className="block text-body-sm break-all text-muted-foreground" data-slot="event-payout-account-va">
                 Mã VA <span className="font-mono text-foreground">{account.vaAccountNumber}</span>
               </span>
             </>,
@@ -186,6 +186,7 @@ function OwnerPicker({ orgId, event }: { orgId: string; event: EventDetail }) {
       ) : null}
       <Button
         type="button"
+        variant="primary"
         className="self-start"
         disabled={!dirty}
         loading={save.isPending}
