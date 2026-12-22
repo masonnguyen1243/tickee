@@ -30,7 +30,7 @@ let ownerB: Awaited<ReturnType<typeof signUp>>;
 let orgId: string;
 let orgB: string;
 
-const draft = { name: 'Giải chạy Hà Nội 2026', startsAt: '2026-11-16T07:00:00+07:00', endsAt: '2026-11-16T17:00:00+07:00' };
+const draft = { name: 'Giải chạy Hà Nội 2026', startsAt: '2099-11-16T07:00:00+07:00', endsAt: '2099-11-16T17:00:00+07:00' };
 const paid = (overrides: Record<string, unknown> = {}) => ({ name: 'Đơn nam', price: 300_000, capacity: 32, ...overrides });
 const free = (capacity: number, overrides: Record<string, unknown> = {}) => ({ name: 'Miễn phí', price: 0, capacity, ...overrides });
 
@@ -116,11 +116,11 @@ describe('tạo Hạng vé', () => {
     const event = await newEvent();
     const ticketType = await created(
       event.id,
-      paid({ saleStartsAt: '2026-11-01T01:00:00Z', saleEndsAt: '2026-11-15T22:00:00+07:00', description: ' Áo size M ' }),
+      paid({ saleStartsAt: '2099-11-01T01:00:00Z', saleEndsAt: '2099-11-15T22:00:00+07:00', description: ' Áo size M ' }),
     );
     expect(ticketType).toMatchObject({
-      saleStartsAt: '2026-11-01T08:00:00+07:00',
-      saleEndsAt: '2026-11-15T22:00:00+07:00',
+      saleStartsAt: '2099-11-01T08:00:00+07:00',
+      saleEndsAt: '2099-11-15T22:00:00+07:00',
       description: 'Áo size M',
     });
   });
@@ -138,7 +138,7 @@ describe('tạo Hạng vé', () => {
 
   it('giờ đóng ≤ giờ mở → 400 tại saleEndsAt; số suất 0 → 400 tại capacity', async () => {
     const event = await newEvent();
-    const start = '2026-11-10T08:00:00+07:00';
+    const start = '2099-11-10T08:00:00+07:00';
     const res = await create(event.id, paid({ saleStartsAt: start, saleEndsAt: start })).expect(400);
     expect(issuePaths(res.body)).toEqual(['saleEndsAt']);
     const zero = await create(event.id, paid({ capacity: 0 })).expect(400);
@@ -240,8 +240,8 @@ describe('sửa Hạng vé', () => {
 
   it('gửi lại y nguyên → 200, không audit', async () => {
     const event = await newEvent();
-    const ticketType = await created(event.id, paid({ saleStartsAt: '2026-11-01T08:00:00+07:00' }));
-    await patch(event.id, ticketType.id, paid({ saleStartsAt: '2026-11-01T01:00:00Z' })).expect(200);
+    const ticketType = await created(event.id, paid({ saleStartsAt: '2099-11-01T08:00:00+07:00' }));
+    await patch(event.id, ticketType.id, paid({ saleStartsAt: '2099-11-01T01:00:00Z' })).expect(200);
     expect(await audits('ticket_type', ticketType.id)).toHaveLength(1);
   });
 
@@ -538,13 +538,13 @@ describe('Sự kiện không còn nháp và trần suất miễn phí (E2-3)', (
       // Hạng vé có phí tạo lúc nháp: BTC từng đủ điều kiện rồi mất (vd. hủy hết tài khoản); `sellability` tạm ngừng bán.
       const { event, types } = await eventWith('published', [paid({ capacity: 40 })]);
       const id = types[0]!.id;
-      const edited = paid({ name: 'Đổi tên', capacity: 30, price: 250_000, saleEndsAt: '2026-11-15T22:00:00+07:00' });
+      const edited = paid({ name: 'Đổi tên', capacity: 30, price: 250_000, saleEndsAt: '2099-11-15T22:00:00+07:00' });
       const res = await edit(event.id, id, edited).expect(200);
       expect(TicketTypeDetail.parse(res.body)).toMatchObject({
         name: 'Đổi tên',
         capacity: 30,
         price: 250_000,
-        saleEndsAt: '2026-11-15T22:00:00+07:00',
+        saleEndsAt: '2099-11-15T22:00:00+07:00',
       });
       await added(event.id, free(30));
       const zero = await edit(event.id, id, { ...edited, price: 0 }).expect(200);
