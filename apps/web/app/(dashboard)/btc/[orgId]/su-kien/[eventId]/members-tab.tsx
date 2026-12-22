@@ -27,7 +27,7 @@ import { MemberRow } from './member-row';
  * `Dialog` (`member-dialogs.tsx`). Mọi thao tác xong thì tải lại danh sách (không tải lại trang).
  */
 
-const cardClass = 'flex min-w-0 flex-col gap-stack rounded-lg bg-card p-card-padding shadow-card';
+const cardClass = 'flex min-w-0 flex-col gap-stack rounded-xl bg-card p-card-padding shadow-card';
 
 /** Trang Thành viên cấp BTC (tạo Tài khoản Thành viên). */
 export const memberAccountsPath = (orgId: string) => `/btc/${orgId}/thanh-vien`;

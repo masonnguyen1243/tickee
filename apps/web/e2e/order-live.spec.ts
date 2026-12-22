@@ -596,6 +596,10 @@ test.describe('Màn theo buyerStatus', () => {
       }
       const ended = page.locator('[data-slot="order-ended"]');
       await expect(ended.locator('[data-slot="stage-block"]')).toContainText('Giải chạy Hồ Gươm mùa thu 2026');
+      // Khối đầu đệm 20px cả bốn phía (Story 12.5, như `py-5` của code; không để `p-gutter-mobile` 16px của StageBlock thắng).
+      for (const side of ['top', 'right', 'bottom', 'left']) {
+        await expect(ended.locator('[data-slot="stage-block"]')).toHaveCSS(`padding-${side}`, '20px');
+      }
       await expect(ended.locator('[data-slot="order-ended-note"]')).toHaveCount(0);
       await expect(qrImages(page)).toHaveCount(0);
       await expect(page.locator('[data-slot="ticket-card"]')).toHaveCount(0);
@@ -843,3 +847,31 @@ test.describe('Lần tải lại lỗi khi đã có dữ liệu (Story 7.1-b)', 
     await expect(line.getByRole('button', { name: 'Thử lại' })).toBeVisible();
   });
 });
+
+// Story 12.14-a: khối liên hệ BTC (`organizer-contact` biến thể `card`) trên Trang Đơn là thẻ, bo `rounded.xl` 24 (DESIGN.md
+// › Shapes), nền surface như code; tiêu đề "Liên hệ BTC" đổi tên lớp `text-meta` → `text-body-sm`, giữ 14/22/400.
+const SURFACE_1214A = { light: 'rgb(255, 255, 255)', dark: 'rgb(21, 23, 15)' } as const;
+
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`Story 12.14-a (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    test('Đơn đang xem xét: khối liên hệ BTC bo 24 nền surface; tiêu đề "Liên hệ BTC" 14/22/400', async ({ page }) => {
+      const api = await mockOrderApi(page);
+      api.state.order = order({ buyerStatus: 'under_review' });
+      await page.goto(ORDER_PATH);
+      await expectContact(page);
+      const card = contact(page);
+      await expect(card).toHaveCount(1);
+      await expect(card).toHaveCSS('border-top-left-radius', '24px');
+      await expect(card).toHaveCSS('border-bottom-right-radius', '24px');
+      await expect(card).toHaveCSS('background-color', SURFACE_1214A[scheme]);
+      const title = card.getByRole('heading', { name: 'Liên hệ BTC' });
+      await expect(title).toHaveCSS('font-size', '14px');
+      await expect(title).toHaveCSS('line-height', '22px');
+      await expect(title).toHaveCSS('font-weight', '400');
+    });
+  });
+}

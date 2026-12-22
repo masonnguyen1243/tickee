@@ -22,7 +22,7 @@ import { useCurrentOrganization } from '@/components/tickee/current-organization
 import { EmptyState } from '@/components/tickee/empty-state';
 import { PageHeading } from '@/components/tickee/page-heading';
 import { ProgressBar } from '@/components/tickee/progress-bar';
-import { StatCard } from '@/components/tickee/stat-card';
+import { StatCard, statCardClasses } from '@/components/tickee/stat-card';
 import { StatusBadge } from '@/components/tickee/status-badge';
 import { StatusBanner } from '@/components/tickee/status-banner';
 import { Button } from '@/components/ui/button';
@@ -50,14 +50,19 @@ import { cn } from '@/lib/utils';
 
 import { RevenueChart } from './revenue-chart';
 
-/** Nút chọn khoảng thời gian: nhóm nút bật/tắt (`aria-pressed`), khoảng đang chọn đậm (không chỉ dựa vào màu). */
-function RangePicker({ value, onSelect }: { value: DashboardRange; onSelect: (days: DashboardRange) => void }) {
+/**
+ * Nút chọn khoảng thời gian (`segmented-control`, DESIGN.md): nhóm nút bật/tắt (`aria-pressed`) trên track `sunken` cao
+ * 36, mục rộng ≥ 44 `caption-strong`. Khoảng đang chọn là khối nền mực chữ `ink-foreground` (tối: chanh `brand-dark`
+ * chữ `on-brand`), không bóng. Cùng hình mục với tab của `product-demo` (Story 12.7). `forced-colors`: mục chọn nền
+ * `Highlight` chữ `HighlightText` (Story 12.14-b).
+ */
+export function RangePicker({ value, onSelect }: { value: DashboardRange; onSelect: (days: DashboardRange) => void }) {
   return (
     <div
       role="group"
       aria-label="Khoảng thời gian"
       data-slot="dashboard-range"
-      className="inline-flex rounded-full bg-muted p-1"
+      className="inline-flex h-9 items-center rounded-full bg-muted px-[3px]"
     >
       {DASHBOARD_RANGES.map((days) => {
         const active = days === value;
@@ -68,8 +73,10 @@ function RangePicker({ value, onSelect }: { value: DashboardRange; onSelect: (da
             aria-pressed={active}
             onClick={() => onSelect(days)}
             className={cn(
-              'min-h-9 cursor-pointer rounded-full px-4 text-label transition-colors',
-              active ? 'bg-card font-bold text-foreground shadow-card' : 'text-muted-foreground hover:text-foreground',
+              'inline-flex min-h-7.5 min-w-11 cursor-pointer items-center justify-center rounded-full px-3 text-caption-strong transition-colors',
+              active
+                ? 'bg-stage text-stage-foreground dark:bg-primary dark:text-primary-foreground forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]'
+                : 'text-muted-foreground hover:text-foreground',
             )}
           >
             {dashboardRangeLabel(days)}
@@ -80,7 +87,10 @@ function RangePicker({ value, onSelect }: { value: DashboardRange; onSelect: (da
   );
 }
 
-/** "+12% so với kỳ trước": mũi tên + chữ (chiều không chỉ thể hiện bằng màu). `onStage`: nằm trên nền tối. */
+/**
+ * "+12% so với kỳ trước": mũi tên + chữ (chiều không chỉ thể hiện bằng màu). Trên thẻ sáng: tăng `success`, giảm
+ * `danger`, "0%" muted. `onStage`: nằm trên ô Doanh thu (khối mực), luôn `ink-foreground`.
+ */
 function ChangeLine({ change, onStage = false }: { change: DashboardChange | null; onStage?: boolean }) {
   if (!change) return <span>Chưa có số liệu kỳ trước</span>;
   const Icon = change.direction === 'up' ? ArrowUpRight : change.direction === 'down' ? ArrowDownRight : Minus;
@@ -102,7 +112,7 @@ function ChangeLine({ change, onStage = false }: { change: DashboardChange | nul
   );
 }
 
-/** Thẻ số liệu phụ trên `card` sáng: nhãn, giá trị, dòng phụ. */
+/** Thẻ số liệu phụ, khung `stat-card` sáng (`statCardClasses`): nhãn, giá trị, thanh tiến độ nếu có, chân thẻ. */
 function MetricCard({
   label,
   value,
@@ -117,13 +127,13 @@ function MetricCard({
   slot: string;
 }) {
   return (
-    <section data-slot={slot} className="flex min-w-0 flex-col gap-1 rounded-lg bg-card p-card-padding shadow-card">
-      <p className="text-label text-muted-foreground">{label}</p>
-      <p data-slot="metric-value" className="text-headline tabular-nums">
+    <section data-slot={slot} className={statCardClasses.root}>
+      <p className={statCardClasses.label}>{label}</p>
+      <p data-slot="metric-value" className={statCardClasses.value}>
         {value}
       </p>
       {meter ? <div className="py-1.5">{meter}</div> : null}
-      <p className="text-meta text-muted-foreground">{caption}</p>
+      <p className={statCardClasses.caption}>{caption}</p>
     </section>
   );
 }
@@ -134,7 +144,7 @@ function Panel({ title, action, slot, children }: { title: string; action?: Reac
     <section
       aria-labelledby={id}
       data-slot={slot}
-      className="flex min-w-0 flex-col gap-stack rounded-lg bg-card p-card-padding shadow-card"
+      className="flex min-w-0 flex-col gap-stack rounded-xl bg-card p-card-padding shadow-card"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id={id} className="text-title">
@@ -147,7 +157,8 @@ function Panel({ title, action, slot, children }: { title: string; action?: Reac
   );
 }
 
-const linkClass = 'text-label font-bold underline underline-offset-4';
+/** `text-link` (DESIGN.md): chữ `brand-text` `label`, gạch chân; không mũi tên. */
+const linkClass = 'text-label text-brand-text underline underline-offset-4';
 
 /** "Sự kiện bán chạy": tên (link sang Sự kiện), thanh tỉ lệ theo Sự kiện đứng đầu, tiền và số Vé. */
 function TopEvents({ orgId, events }: { orgId: string; events: readonly DashboardTopEvent[] }) {
@@ -172,7 +183,7 @@ function TopEvents({ orgId, events }: { orgId: string; events: readonly Dashboar
             label={event.name}
             valueText={`${formatVnd(event.revenue)}, ${event.paidOrders} Đơn, ${event.ticketsSold} Vé`}
           />
-          <p className="text-meta text-muted-foreground tabular-nums">
+          <p className="text-caption text-muted-foreground tabular-nums">
             {event.paidOrders} Đơn · {ticketCountLabel(event.ticketsSold)}
           </p>
         </li>
@@ -193,7 +204,7 @@ function RecentOrders({ orders }: { orders: readonly DashboardRecentOrder[] }) {
           <li key={order.code} data-slot="dashboard-recent-order" className="flex items-start justify-between gap-stack py-2.5">
             <span className="flex min-w-0 flex-col gap-0.5">
               <span className="text-label wrap-break-word">{order.buyerName}</span>
-              <span className="text-meta wrap-break-word text-muted-foreground tabular-nums">
+              <span className="text-caption wrap-break-word text-muted-foreground tabular-nums">
                 <span className="font-mono">{order.code}</span> · {order.eventName} · {ticketCountLabel(order.ticketCount)} ·{' '}
                 {orderTimeLabel(order.createdAt, now)}
               </span>
@@ -213,12 +224,12 @@ function DashboardSkeleton() {
   return (
     <div role="status" aria-busy="true" data-slot="dashboard-skeleton" className="flex flex-col gap-section">
       <span className="sr-only">Đang tải số liệu</span>
-      <div className="grid grid-cols-2 gap-stack lg:grid-cols-4">
-        <Skeleton className="col-span-2 h-32" />
-        <Skeleton className="h-32" />
-        <Skeleton className="h-32" />
+      <div className="grid grid-cols-2 gap-grid-gap lg:grid-cols-4">
+        <Skeleton className="col-span-2 min-h-[150px] rounded-xl" />
+        <Skeleton className="min-h-[150px] rounded-xl" />
+        <Skeleton className="min-h-[150px] rounded-xl" />
       </div>
-      <Skeleton className="h-72" />
+      <Skeleton className="h-72 rounded-xl" />
     </div>
   );
 }
@@ -239,8 +250,9 @@ function DashboardBody({ orgId, data }: { orgId: string; data: OrganizationDashb
 
   return (
     <div className="flex min-w-0 flex-col gap-section">
-      <div className="grid min-w-0 grid-cols-2 gap-stack lg:grid-cols-4">
+      <div className="grid min-w-0 grid-cols-2 gap-grid-gap lg:grid-cols-4">
         <StatCard
+          variant="revenue"
           className="col-span-2"
           label="Doanh thu"
           value={formatVnd(totals.revenue)}
@@ -260,7 +272,7 @@ function DashboardBody({ orgId, data }: { orgId: string; data: OrganizationDashb
         />
       </div>
 
-      <div className="grid min-w-0 grid-cols-1 gap-stack sm:grid-cols-3">
+      <div className="grid min-w-0 grid-cols-1 gap-grid-gap sm:grid-cols-3">
         <MetricCard
           slot="metric-checkin"
           label="Tỉ lệ check-in"
@@ -281,7 +293,7 @@ function DashboardBody({ orgId, data }: { orgId: string; data: OrganizationDashb
           label="Đơn chờ thanh toán"
           value={data.pendingOrders.toLocaleString('vi-VN')}
           caption={
-            <Link href={`${ordersPath}?${ORG_ORDERS_STATUS_PARAM}=${ORDER_FILTER_SLUG.pending}`} className="underline underline-offset-4">
+            <Link href={`${ordersPath}?${ORG_ORDERS_STATUS_PARAM}=${ORDER_FILTER_SLUG.pending}`} className={linkClass}>
               Xem các Đơn này
             </Link>
           }
@@ -295,7 +307,7 @@ function DashboardBody({ orgId, data }: { orgId: string; data: OrganizationDashb
               openReviews > 0 ? (
                 <Link
                   href={organizationSectionPath(orgId, OrganizationSection.REVIEW_QUEUE)}
-                  className="font-bold text-danger-text underline underline-offset-4"
+                  className="text-label font-bold text-danger-text underline underline-offset-4"
                 >
                   Xử lý ngay
                 </Link>
@@ -312,7 +324,7 @@ function DashboardBody({ orgId, data }: { orgId: string; data: OrganizationDashb
           icon={ChartColumn}
           title="Chưa có số liệu bán vé."
           description="Khi có Đơn đầu tiên, doanh thu và biểu đồ sẽ hiện ở đây."
-          className="rounded-lg bg-card px-card-padding shadow-card"
+          className="rounded-xl bg-card px-card-padding shadow-card"
           action={
             <Button asChild variant="secondary">
               <Link href={organizationSectionPath(orgId, OrganizationSection.EVENTS)}>Xem Sự kiện</Link>
@@ -324,7 +336,7 @@ function DashboardBody({ orgId, data }: { orgId: string; data: OrganizationDashb
           <Panel title="Doanh thu theo ngày" slot="dashboard-revenue">
             <RevenueChart days={data.daily} />
           </Panel>
-          <div className="grid min-w-0 grid-cols-1 gap-stack lg:grid-cols-2">
+          <div className="grid min-w-0 grid-cols-1 gap-grid-gap lg:grid-cols-2">
             <Panel title="Sự kiện bán chạy" slot="dashboard-top-events">
               <TopEvents orgId={orgId} events={data.topEvents} />
             </Panel>

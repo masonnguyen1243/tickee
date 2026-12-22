@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tickee · Key screen · Tổng quan BTC</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,200..800&family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap&subset=vietnamese" rel="stylesheet">
+<style>
+/* =====================================================================
+   KEY SCREEN · Tổng quan BTC — /btc/{orgId}/tong-quan (Owner, org_reports.view)
+   Spine governing this mock (spine is the contract; this file only illustrates):
+   - DESIGN.md › Brand & Style (Dashboard BTC: mực đúng hai chỗ — dashboard-topbar, stat-card-revenue;
+     chanh chỉ ở mục đang chọn, nút chính, cột biểu đồ)
+   - DESIGN.md › Colors (Biểu đồ; Biến có phạm vi [data-surface="ink"]; Tương phản: segmented-control,
+     pill đếm sidebar, chart-bar cần mép)
+   - DESIGN.md › Layout & Spacing › Dashboard và Quản trị; Shapes; Elevation & Depth
+   - DESIGN.md › Components › Dashboard BTC: dashboard-topbar, dashboard-sidebar, organization-switcher,
+     bottom-tab-bar, page-heading, stat-card, stat-card-revenue, revenue-chart;
+     Dùng chung: segmented-control, status-badge, progress-bar, empty-state, text-link, button-secondary
+   - EXPERIENCE.md › Information Architecture (Tổng quan BTC; Điều hướng dashboard theo NAV_SECTIONS)
+   - EXPERIENCE.md › Component Patterns: segmented-control (7 · 30 · 90 ngày, ?ngay=), stat-card
+     (Tổng quan BTC; dòng so kỳ trước: Mới / Chưa có số liệu kỳ trước), stat-card-revenue, revenue-chart,
+     progress-bar, dashboard-topbar, dashboard-sidebar, bottom-tab-bar, page-heading
+   - EXPERIENCE.md › State Patterns › Dashboard BTC (Tổng quan BTC · BTC chưa có Đơn)
+   - EXPERIENCE.md › Responsive & Platform (Dashboard); Open items A7 (breadcrumb), A9, N5, Q2, Q3
+   Copy/structure source: apps/web/app/(dashboard)/btc/[orgId]/tong-quan/organization-dashboard.tsx,
+   revenue-chart.tsx, lib/reporting/dashboard.ts, lib/reporting/overview.ts, lib/organizer/nav.ts (NAV_SECTIONS),
+   components/tickee/site-header.tsx, account-menu.tsx, organization-switcher.tsx, bottom-tab-bar.tsx
+   Every hex below is a DESIGN.md token.
+   ===================================================================== */
+:root{
+  --brand:#C6F135; --brand-dark:#D2FF3F; --on-brand:#111209; --brand-text:#4A6600;
+  --page:#F5F5F0; --surface:#FFFFFF; --sunken:#EAEAE2; --text:#111209; --muted:#5C5E52; --border:#DCDDD2;
+  --ink:#111209; --ink-foreground:#F3F5EA; --ink-muted:#A6AA97; --ink-border:#2B2E22; --ink-accent:#C6F135;
+  --chart-bar:#C6F135; --chart-bar-edge:#111209; --chart-axis:#111209; --chart-grid:#DCDDD2; --chart-band:#1112090D; --chart-tooltip:#111209;
+  --focus-on-ink:#C6F135;
+  /* theme-scoped (light defaults) */
+  --bg:#F5F5F0; --sf:#FFFFFF; --sk:#EAEAE2; --tx:#111209; --tx2:#5C5E52; --bd:#DCDDD2; --link:#4A6600;
+  --ok:#126B33; --okb:#DEEAE2; --wa:#915A00; --wab:#F0E8DB; --da:#C21F3A; --dab:#F6E0E3;
+  --blk:#111209; --blk-bd:0; --blk-tx:#F3F5EA; --blk-mu:#A6AA97; --blk-acc:#C6F135;
+  --prog:#111209; --seg-on:#111209; --seg-on-tx:#F3F5EA;
+  --font-display:'Bricolage Grotesque','Be Vietnam Pro',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --font-sans:'Be Vietnam Pro',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --font-mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace;
+}
+/* [data-theme='dark'] — giá trị *-dark của DESIGN.md */
+.D{
+  --bg:#0B0C08; --sf:#15170F; --sk:#070805; --tx:#F3F5EA; --tx2:#A6AA97; --bd:#2B2E22; --link:#D2FF3F;
+  --ok:#5BD68A; --okb:#24412A; --wa:#F5C451; --wab:#463D1E; --da:#FF6B81; --dab:#482928;
+  --blk:#15170F; --blk-bd:1px solid #2B2E22; --blk-acc:#D2FF3F;
+  --prog:#D2FF3F; --seg-on:#D2FF3F; --seg-on-tx:#111209;
+}
+[data-surface="ink"]{--ring:var(--focus-on-ink)}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:var(--font-sans);background:var(--sunken);color:var(--text);-webkit-font-smoothing:antialiased;padding:48px 40px 96px;min-width:1360px;line-height:1.5}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:inherit}
+a{color:inherit}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.ic{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
+.ic.s16{width:16px;height:16px}
+
+/* ---------- doc chrome ---------- */
+.doc{max-width:1280px;margin-bottom:40px}
+.doc .k{font:700 12px/16px var(--font-sans);letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+.doc h1{font:800 64px/66px var(--font-display);letter-spacing:-.035em;margin:10px 0 16px}
+.doc h1 .lt{font-weight:300}
+.doc p{font:400 16px/26px var(--font-sans);max-width:940px}
+.doc p + p{margin-top:8px;font-size:14px;line-height:22px;color:var(--muted)}
+.fig{display:flex;flex-direction:column;gap:14px;margin-top:56px}
+.fig:first-of-type{margin-top:0}
+figcaption{max-width:1280px}
+figcaption b{display:block;font:700 18px/24px var(--font-sans);letter-spacing:-.015em}
+figcaption span{display:block;font:400 14px/22px var(--font-sans);color:var(--muted);margin-top:4px;max-width:960px}
+figcaption code{font:500 13px/18px var(--font-mono);letter-spacing:.02em}
+.pair{display:flex;gap:48px;align-items:flex-start;margin-top:56px}
+.pair .fig{margin-top:0}
+
+/* ---------- browser frame ---------- */
+.browser{width:1280px;border-radius:28px;overflow:hidden;border:1px solid var(--border);background:var(--surface)}
+.bbar{height:44px;background:var(--sunken);display:flex;align-items:center;gap:8px;padding:0 18px;border-bottom:1px solid var(--border)}
+.bbar i{width:11px;height:11px;border-radius:50%;background:var(--border);display:block}
+.bbar .url{margin-left:18px;background:var(--surface);border-radius:9999px;padding:5px 16px;font:500 12px/18px var(--font-sans);color:var(--muted);width:560px}
+
+/* ---------- dashboard frame ---------- */
+.db{display:grid;grid-template-columns:248px 1fr;grid-template-rows:60px auto;background:var(--bg);color:var(--tx)}
+/* dashboard-topbar: khối mực #1 */
+.tb{grid-column:1/-1;height:60px;background:var(--ink);color:var(--ink-foreground);display:flex;align-items:center;justify-content:space-between;padding:0 24px}
+.tb-l{display:flex;align-items:center;min-width:0}
+.logo{display:inline-flex;align-items:center;gap:8px;font:800 24px/24px var(--font-display);letter-spacing:-.04em;text-decoration:none;color:var(--ink-foreground)}
+.logo svg{width:30px;height:30px;fill:var(--ink-accent);display:block}
+.crumb{margin-left:28px;font:400 13px/18px var(--font-sans);color:var(--ink-muted);white-space:nowrap}
+.crumb b{color:var(--ink-foreground);font-weight:600}
+.tb-r{display:flex;align-items:center;gap:4px;min-width:0}
+.acct{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 12px;border-radius:9999px;font:500 14px/20px var(--font-sans);color:var(--ink-foreground);min-width:0}
+.acct span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.theme{width:40px;height:40px;border-radius:9999px;border:1px solid var(--ink-border);display:grid;place-items:center;color:var(--ink-foreground);flex:none}
+/* dashboard-sidebar */
+.side{background:var(--sf);border-right:1px solid var(--bd);padding:18px 14px}
+.sw{display:flex;align-items:center;gap:10px;width:100%;border:1px solid var(--bd);border-radius:20px;padding:10px 12px}
+.sw .lg{width:34px;height:34px;flex:none;border-radius:12px;background:var(--sk);display:grid;place-items:center;font:700 14px/20px var(--font-sans)}
+.sw .nm{flex:1;min-width:0}
+.sw .nm b{display:block;font:600 14px/20px var(--font-sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sw .nm small{display:block;font:500 12px/18px var(--font-sans);color:var(--tx2)}
+.sw .ic{color:var(--tx2)}
+.nav{margin-top:18px;list-style:none;display:flex;flex-direction:column;gap:2px}
+.nav a{display:flex;align-items:center;gap:10px;height:42px;padding:0 14px;border-radius:9999px;font:500 14px/22px var(--font-sans);text-decoration:none;color:var(--tx)}
+.nav a .ic{color:var(--tx2)}
+.nav a[aria-current="page"]{background:var(--brand);color:var(--on-brand);font-weight:700}
+.nav a[aria-current="page"] .ic{color:var(--on-brand)}
+.nav .cnt{margin-left:auto;min-width:22px;height:20px;padding:0 7px;border-radius:9999px;background:var(--ink);color:var(--ink-accent);font:600 12px/20px var(--font-sans);text-align:center;font-variant-numeric:tabular-nums}
+/* content */
+.main{padding:24px 32px 40px;min-width:0}
+.wrap{display:flex;flex-direction:column;gap:24px;padding-top:8px;min-width:0}
+.ph{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:10px}
+.ph .eb{font:700 12px/16px var(--font-sans);letter-spacing:.09em;text-transform:uppercase;color:var(--tx2)}
+.ph h1{font:700 40px/44px var(--font-display);letter-spacing:-.03em;margin-top:4px}
+/* segmented-control: chọn = nền mực chữ sáng (tối: nền chanh chữ mực) */
+.seg{display:inline-flex;background:var(--sk);border-radius:9999px;padding:4px}
+.seg button{height:36px;min-width:44px;padding:0 16px;border-radius:9999px;font:600 12px/16px var(--font-sans);color:var(--tx2);font-variant-numeric:tabular-nums}
+.seg button[aria-pressed="true"]{background:var(--seg-on);color:var(--seg-on-tx);font-weight:700}
+/* KPI: hàng 1 = lưới 4 cột, Doanh thu chiếm 2 (theo code); hàng 2 = lưới 3 cột */
+.k1{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.k2{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.card{background:var(--sf);border:1px solid var(--bd);border-radius:24px;padding:20px;min-width:0}
+.stat{display:flex;flex-direction:column;gap:4px;min-height:150px}
+.stat .lb{font:400 14px/22px var(--font-sans);color:var(--tx2)}
+.stat .val{font:800 36px/40px var(--font-display);letter-spacing:-.04em;font-variant-numeric:tabular-nums lining-nums}
+.stat .ft{margin-top:auto;font:500 12px/18px var(--font-sans);letter-spacing:.01em;color:var(--tx2)}
+/* stat-card-revenue: khối mực #2 */
+.rev{grid-column:span 2;background:var(--blk);color:var(--blk-tx);border:var(--blk-bd)}
+.rev .lb,.rev .ft{color:var(--blk-mu)}
+.rev .val{font-size:44px;line-height:48px;color:var(--blk-acc)}
+.chg{display:inline-flex;flex-wrap:wrap;align-items:center;gap:0 4px}
+.chg .d{display:inline-flex;align-items:center;font-weight:700}
+.up{color:var(--ok)} .down{color:var(--da)} .flat{color:var(--tx2)}
+.rev .chg .d{color:var(--blk-tx)}
+.prog{height:8px;border-radius:9999px;background:var(--sk);overflow:hidden;margin:6px 0}
+.prog i{display:block;height:100%;border-radius:9999px;background:var(--prog)}
+.tlink{font:600 14px/20px var(--font-sans);color:var(--link);text-decoration:underline;text-underline-offset:3px}
+.dlink{font:700 14px/20px var(--font-sans);color:var(--da);text-decoration:underline;text-underline-offset:3px}
+/* panels */
+.panel{display:flex;flex-direction:column;gap:10px}
+.panel-h{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.panel h2{font:700 18px/24px var(--font-sans);letter-spacing:-.015em}
+.hint{font:500 12px/18px var(--font-sans);letter-spacing:.01em;color:var(--tx2)}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+/* revenue-chart */
+.chart{display:flex;gap:8px;min-width:0}
+.yax{width:40px;flex:none;height:230px;display:flex;flex-direction:column;justify-content:space-between;text-align:right;font:500 12px/18px var(--font-sans);color:var(--tx2);font-variant-numeric:tabular-nums}
+.yax span:first-child{transform:translateY(-50%)} .yax span:last-child{transform:translateY(50%)}
+.pc{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.plot{position:relative;height:230px;display:flex;align-items:flex-end;gap:2px;border-bottom:1.5px solid var(--chart-axis)}
+.gl{position:absolute;left:0;right:0;border-top:1px dashed var(--chart-grid)}
+.gl.t{top:0}.gl.m{top:50%}
+.slot{position:relative;flex:1;min-width:0;height:100%;display:flex;align-items:flex-end;justify-content:center}
+.bar{position:relative;width:100%;max-width:20px;border-radius:8px 8px 0 0;background:var(--chart-bar);box-shadow:inset 0 2px 0 var(--chart-bar-edge)}
+.slot.on:before{content:"";position:absolute;inset:0;border-radius:8px;background:var(--chart-band)}
+.slot.on .bar{box-shadow:inset 0 0 0 2px var(--chart-bar-edge)}
+.tip{position:absolute;z-index:2;background:var(--chart-tooltip);color:var(--ink-foreground);border-radius:16px;padding:10px 14px;white-space:nowrap;display:flex;flex-direction:column;min-width:144px}
+.tip .dt,.tip .m{font:500 12px/18px var(--font-sans);color:var(--ink-muted);font-variant-numeric:tabular-nums}
+.tip .v{font:600 20px/28px var(--font-display);letter-spacing:-.01em;color:var(--ink-accent);font-variant-numeric:tabular-nums}
+.xax{position:relative;height:16px;font:500 12px/16px var(--font-sans);color:var(--tx2);font-variant-numeric:tabular-nums}
+.xax span{position:absolute;top:0;transform:translateX(-50%);white-space:nowrap}
+.xax span.f{left:0;transform:none}.xax span.l{right:0;transform:none}
+.xax span.on{color:var(--tx);font-weight:700}
+/* Sự kiện bán chạy */
+.top{list-style:none;display:flex;flex-direction:column;gap:10px}
+.top li{display:flex;flex-direction:column;gap:6px}
+.top .row{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.top .row a{font:600 14px/20px var(--font-sans);text-decoration:none;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top .row span{font:600 14px/20px var(--font-sans);font-variant-numeric:tabular-nums;flex:none}
+.top .prog{margin:0}
+.meta{font:500 12px/18px var(--font-sans);letter-spacing:.01em;color:var(--tx2);font-variant-numeric:tabular-nums}
+/* Đơn gần đây */
+.rec{list-style:none}
+.rec li{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:10px 0;border-top:1px solid var(--bd)}
+.rec li:first-child{border-top:0;padding-top:0}
+.rec .l{display:flex;flex-direction:column;gap:2px;min-width:0}
+.rec .n{font:600 14px/20px var(--font-sans)}
+.rec code{font:500 13px/18px var(--font-mono);letter-spacing:.02em}
+.rec .r{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none}
+.rec .amt{font:600 14px/20px var(--font-sans);font-variant-numeric:tabular-nums}
+.badge{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:9999px;font:600 12px/16px var(--font-sans);white-space:nowrap}
+.badge:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.b-ok{color:var(--ok);background:var(--okb)}.b-wa{color:var(--wa);background:var(--wab)}.b-da{color:var(--da);background:var(--dab)}.b-ne{color:var(--tx2);background:var(--sk)}
+/* empty-state */
+.empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:40px 20px}
+.empty .tile{width:84px;height:84px;border-radius:28px;background:var(--sk);display:grid;place-items:center;color:var(--tx2);margin-bottom:6px}
+.empty .tile .ic{width:40px;height:40px;stroke-width:1.5}
+.empty h2{font:700 18px/24px var(--font-sans);letter-spacing:-.015em}
+.empty p{font:400 14px/22px var(--font-sans);color:var(--tx2);max-width:340px}
+.btn-sec{display:inline-flex;align-items:center;height:38px;padding:0 16px;border-radius:9999px;background:var(--sf);border:1px solid var(--bd);font:600 14px/20px var(--font-sans);color:var(--tx);text-decoration:none;margin-top:8px}
+
+/* ---------- phone (mobile < md) ---------- */
+.phone{width:390px;height:1600px;border-radius:52px;overflow:hidden;position:relative;box-shadow:0 0 0 10px var(--ink),0 0 0 11px var(--ink-border);background:var(--bg);color:var(--tx);flex:none}
+.sbar{height:46px;display:flex;justify-content:space-between;align-items:center;padding:0 30px 0 34px;font:600 15px/1 var(--font-sans);font-variant-numeric:tabular-nums;background:var(--ink);color:var(--ink-foreground)}
+.sbar .r{display:flex;gap:6px;align-items:center}
+.sig{display:flex;gap:2px;align-items:flex-end;height:12px}.sig i{display:block;width:3px;background:currentColor;border-radius:1px}
+.sig i:nth-child(1){height:4px}.sig i:nth-child(2){height:6px}.sig i:nth-child(3){height:9px}.sig i:nth-child(4){height:12px}
+.bat{width:24px;height:12px;border:1.5px solid currentColor;border-radius:4px;position:relative}.bat:after{content:"";position:absolute;inset:1.5px 6px 1.5px 1.5px;background:currentColor;border-radius:1.5px}
+.phone .tb{padding:0 16px}
+.phone .acct{max-width:200px;padding:0 10px}
+.phone .main{padding:24px 16px 0}
+.phone .k1{grid-template-columns:repeat(2,minmax(0,1fr))}
+.phone .k2{grid-template-columns:minmax(0,1fr)}
+.phone .stat .val{font-size:34px}
+.phone .rev .val{font-size:44px}
+/* bottom-tab-bar: mực, mục chọn có pill chanh sau icon mực */
+.tabbar{position:absolute;left:0;right:0;bottom:0;background:var(--ink);color:var(--ink-muted);padding-bottom:34px}
+.tabbar ul{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));height:64px;list-style:none}
+.tabbar a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;height:100%;text-decoration:none;font:500 12px/16px var(--font-sans);color:var(--ink-muted)}
+.tabbar .pill{position:relative;display:grid;place-items:center;width:52px;height:30px;border-radius:9999px}
+.tabbar .ic{width:24px;height:24px}
+.tabbar a[aria-current="page"]{color:var(--ink-accent);font-weight:600}
+.tabbar a[aria-current="page"] .pill{background:var(--ink-accent);color:var(--ink)}
+.tabbar .nb{position:absolute;top:-3px;left:31px;min-width:18px;height:18px;padding:0 4px;border-radius:9999px;background:var(--brand);color:var(--on-brand);font:600 12px/18px var(--font-sans);text-align:center;font-variant-numeric:tabular-nums}
+.home{position:absolute;bottom:8px;left:50%;width:134px;height:5px;border-radius:3px;background:var(--ink-foreground);transform:translateX(-50%)}
+
+/* ---------- dark KPI frame ---------- */
+.dk{width:842px;background:var(--bg);color:var(--tx);border:1px solid var(--bd);border-radius:28px;padding:28px;display:flex;flex-direction:column;gap:24px}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-logo" viewBox="0 0 64 64"><path fill-rule="evenodd" d="M12 14H38a5 5 0 0 0 10 0H52a6 6 0 0 1 6 6V44a6 6 0 0 1-6 6H48a5 5 0 0 0-10 0H12a6 6 0 0 1-6-6V20a6 6 0 0 1 6-6ZM41.5 20.5a1.5 1.5 0 0 1 3 0v1a1.5 1.5 0 0 1-3 0ZM41.5 27.5a1.5 1.5 0 0 1 3 0v1a1.5 1.5 0 0 1-3 0ZM41.5 34.5a1.5 1.5 0 0 1 3 0v1a1.5 1.5 0 0 1-3 0ZM41.5 41.5a1.5 1.5 0 0 1 3 0v1a1.5 1.5 0 0 1-3 0Z"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><path d="M17.925 20.056a6 6 0 0 0-11.851.001"/><circle cx="12" cy="11" r="4"/><circle cx="12" cy="12" r="10"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></symbol>
+  <symbol id="i-updown" viewBox="0 0 24 24"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><path d="M8 2v3"/><path d="M16 2v3"/><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M8 13h.01"/><path d="M12 13h.01"/><path d="M16 13h.01"/><path d="M8 17h.01"/><path d="M12 17h.01"/><path d="M16 17h.01"/></symbol>
+  <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M13 16H8"/><path d="M14 8H8"/><path d="M16 12H8"/><path d="M4 3a1 1 0 0 1 1-1 1.3 1.3 0 0 1 .7.2l.933.6a1.3 1.3 0 0 0 1.4 0l.934-.6a1.3 1.3 0 0 1 1.4 0l.933.6a1.3 1.3 0 0 0 1.4 0l.933-.6a1.3 1.3 0 0 1 1.4 0l.934.6a1.3 1.3 0 0 0 1.4 0l.933-.6A1.3 1.3 0 0 1 19 2a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1 1.3 1.3 0 0 1-.7-.2l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.934.6a1.3 1.3 0 0 1-1.4 0l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-1.4 0l-.934-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-.7.2 1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/></symbol>
+  <symbol id="i-bank" viewBox="0 0 24 24"><path d="M10 18v-7"/><path d="M11.119 2.205a2 2 0 0 1 1.762 0l7.84 3.846A.5.5 0 0 1 20.5 7h-17a.5.5 0 0 1-.22-.949z"/><path d="M14 18v-7"/><path d="M18 18v-7"/><path d="M3 22h18"/><path d="M6 18v-7"/></symbol>
+  <symbol id="i-scan" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m7 7 10 10"/><path d="M17 7v10H7"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+</svg>
+
+<header class="doc">
+  <p class="k">Key screen · Dashboard BTC · /btc/{orgId}/tong-quan · Owner</p>
+  <h1>Tổng quan BTC <span class="lt">— 7 · 30 · 90 ngày</span></h1>
+  <p>Bề mặt tiết chế: nền sáng trung tính, khối mực đúng hai chỗ (topbar, thẻ Doanh thu), chanh chỉ ở mục sidebar đang chọn và cột biểu đồ (có mép mực). Khoảng thời gian nằm cạnh page-heading và áp cho cả trang; trên URL là <code>?ngay=7</code> hoặc <code>?ngay=90</code>, 30 ngày không ghi.</p>
+  <p>Cấu trúc, câu chữ, nhãn và tone badge lấy từ <code>organization-dashboard.tsx</code>, <code>revenue-chart.tsx</code>, <code>lib/reporting/dashboard.ts</code>, <code>lib/reporting/overview.ts</code>, <code>NAV_SECTIONS</code>. Không có số dư Token (Q3), không có “Quét vé” ở sidebar (Q2). Dữ liệu mẫu: CLB ABC (anh Tuấn, Owner).</p>
+</header>
+
+<!-- ============================================================== -->
+<!-- 1 · Desktop 1280 · Sáng · 30 ngày                                -->
+<!-- ============================================================== -->
+<figure class="fig">
+  <figcaption><b>1 · Desktop 1280 · Sáng — 30 ngày (mặc định, URL không có ?ngay)</b><span>Topbar mực + sidebar trắng, “Tổng quan” là pill chanh chữ mực 700 + <code>aria-current</code>. Hàng KPI: Doanh thu (mực, số chanh, so kỳ trước luôn <code>ink-foreground</code>), Đơn đã thanh toán ↗, Vé đã bán ↘; hàng 2: Tỉ lệ check-in, Đơn chờ thanh toán, Cần xử lý. Biểu đồ 30 cột, đang trỏ 09/12 (viền mực 2px, dải <code>chart-band</code>, tooltip mực). Dưới: Sự kiện bán chạy · Đơn gần đây.</span></figcaption>
+  <div class="browser">
+    <div class="bbar"><i></i><i></i><i></i><span class="url">tickee.vn/btc/8c1e4a2f-6b3d-4e7a-9f21-3c5d7e9a1b40/tong-quan</span></div>
+    <div class="db">
+      <header class="tb" data-surface="ink">
+        <div class="tb-l">
+          <a class="logo" href="#" aria-label="Tickee — Trang chủ"><svg aria-hidden="true"><use href="#i-logo"/></svg><span>tickee</span></a>
+          <span class="crumb">CLB ABC / <b>Tổng quan</b></span>
+        </div>
+        <div class="tb-r">
+          <button class="acct" type="button" aria-label="Tài khoản: tuan.nguyen@clbabc.vn"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg><span>tuan.nguyen@clbabc.vn</span></button>
+          <button class="theme" type="button"><svg class="ic" aria-hidden="true"><use href="#i-moon"/></svg><span class="sr-only">Chuyển sang giao diện tối</span></button>
+        </div>
+      </header>
+      <div class="side" data-slot="dashboard-sidebar">
+        <button class="sw" type="button" aria-label="CLB ABC, Owner. Đổi BTC"><span class="lg" aria-hidden="true">C</span><span class="nm"><b>CLB ABC</b><small>Owner</small></span><svg class="ic s16" aria-hidden="true"><use href="#i-updown"/></svg></button>
+        <nav aria-label="Điều hướng BTC">
+          <ul class="nav">
+            <li><a href="#" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-chart"/></svg>Tổng quan</a></li>
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-cal"/></svg>Sự kiện</a></li>
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-receipt"/></svg>Đơn hàng</a></li>
+            <li><a href="#" aria-label="Cần xử lý, 2 mục"><svg class="ic" aria-hidden="true"><use href="#i-inbox"/></svg>Cần xử lý<span class="cnt" aria-hidden="true">2</span></a></li>
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg>Thành viên</a></li>
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-bank"/></svg>Tài khoản nhận tiền</a></li>
+          </ul>
+        </nav>
+      </div>
+      <main class="main" id="noi-dung">
+        <div class="wrap" data-slot="organization-dashboard">
+          <div class="ph">
+            <div><p class="eb">CLB ABC</p><h1>Tổng quan</h1></div>
+            <div class="seg" role="group" aria-label="Khoảng thời gian" data-slot="dashboard-range">
+              <button type="button" aria-pressed="false">7 ngày</button><button type="button" aria-pressed="true">30 ngày</button><button type="button" aria-pressed="false">90 ngày</button>
+            </div>
+          </div>
+
+          <div class="k1">
+            <section class="card stat rev" data-surface="ink" data-slot="stat-card">
+              <p class="lb">Doanh thu</p>
+              <p class="val">48.250.000đ</p>
+              <p class="ft"><span class="chg"><span class="d" data-direction="up"><svg class="ic s16" aria-hidden="true"><use href="#i-up"/></svg>+18%</span><span>so với kỳ trước</span></span></p>
+            </section>
+            <section class="card stat" data-slot="metric-paid-orders">
+              <p class="lb">Đơn đã thanh toán</p>
+              <p class="val">112</p>
+              <p class="ft"><span class="chg"><span class="d up"><svg class="ic s16" aria-hidden="true"><use href="#i-up"/></svg>+9%</span><span>so với kỳ trước</span></span></p>
+            </section>
+            <section class="card stat" data-slot="metric-tickets">
+              <p class="lb">Vé đã bán</p>
+              <p class="val">216</p>
+              <p class="ft"><span class="chg"><span class="d down"><svg class="ic s16" aria-hidden="true"><use href="#i-down"/></svg>−3%</span><span>so với kỳ trước</span></span></p>
+            </section>
+          </div>
+
+          <div class="k2">
+            <section class="card stat" data-slot="metric-checkin">
+              <p class="lb">Tỉ lệ check-in</p>
+              <p class="val">38%</p>
+              <div class="prog" role="progressbar" aria-label="Tỉ lệ check-in" aria-valuenow="211" aria-valuemax="556" aria-valuetext="211 trên 556 Vé đã check-in"><i style="width:38%"></i></div>
+              <p class="ft">211/556 Vé · mọi Sự kiện</p>
+            </section>
+            <section class="card stat" data-slot="metric-pending">
+              <p class="lb">Đơn chờ thanh toán</p>
+              <p class="val">3</p>
+              <p class="ft"><a class="tlink" href="#">Xem các Đơn này</a></p>
+            </section>
+            <section class="card stat" data-slot="metric-review">
+              <p class="lb">Cần xử lý</p>
+              <p class="val">2</p>
+              <p class="ft"><a class="dlink" href="#">Xử lý ngay</a></p>
+            </section>
+          </div>
+
+          <section class="card panel" aria-labelledby="p1-rev" data-slot="dashboard-revenue">
+            <div class="panel-h"><h2 id="p1-rev">Doanh thu theo ngày</h2></div>
+            <figure class="chart-fig" data-slot="revenue-chart">
+              <p class="hint" aria-hidden="true">Rê chuột hoặc chạm vào cột để xem từng ngày.</p>
+              <div class="chart" aria-hidden="true" style="margin-top:12px">
+                <div class="yax"><span>5 tr</span><span>2,5 tr</span><span>0</span></div>
+                <div class="pc">
+                  <div class="plot" data-slot="revenue-chart-plot">
+                    <span class="gl t"></span><span class="gl m"></span>
+                    <span class="slot"></span>
+                    <span class="slot"><span class="bar" style="height:12%"></span></span>
+                    <span class="slot"><span class="bar" style="height:6%"></span></span>
+                    <span class="slot"></span>
+                    <span class="slot"><span class="bar" style="height:24%"></span></span>
+                    <span class="slot"><span class="bar" style="height:18%"></span></span>
+                    <span class="slot"><span class="bar" style="height:42%"></span></span>
+                    <span class="slot"><span class="bar" style="height:30%"></span></span>
+                    <span class="slot"><span class="bar" style="height:9%"></span></span>
+                    <span class="slot"></span>
+                    <span class="slot"><span class="bar" style="height:15%"></span></span>
+                    <span class="slot"><span class="bar" style="height:36%"></span></span>
+                    <span class="slot"><span class="bar" style="height:48%"></span></span>
+                    <span class="slot"><span class="bar" style="height:63%"></span></span>
+                    <span class="slot"><span class="bar" style="height:33%"></span></span>
+                    <span class="slot"><span class="bar" style="height:12%"></span></span>
+                    <span class="slot"><span class="bar" style="height:21%"></span></span>
+                    <span class="slot"><span class="bar" style="height:45%"></span></span>
+                    <span class="slot"><span class="bar" style="height:27%"></span></span>
+                    <span class="slot"><span class="bar" style="height:18%"></span></span>
+                    <span class="slot"><span class="bar" style="height:78%"></span></span>
+                    <span class="slot"><span class="bar" style="height:24%"></span></span>
+                    <span class="slot"><span class="bar" style="height:36%"></span></span>
+                    <span class="slot on" data-active="true"><span class="bar" style="height:93%"></span></span>
+                    <span class="slot"><span class="bar" style="height:54%"></span></span>
+                    <span class="slot"><span class="bar" style="height:72%"></span></span>
+                    <span class="slot"><span class="bar" style="height:45%"></span></span>
+                    <span class="slot"><span class="bar" style="height:57%"></span></span>
+                    <span class="slot"><span class="bar" style="height:30%"></span></span>
+                    <span class="slot"><span class="bar" style="height:17%"></span></span>
+                    <div class="tip" data-slot="revenue-chart-tooltip" data-state="open" style="left:calc(78.333% - 14px);top:62px;transform:translate(-100%,-50%)">
+                      <span class="dt">09/12</span><span class="v">4.650.000đ</span><span class="m">12 Đơn · 19 Vé</span>
+                    </div>
+                  </div>
+                  <div class="xax">
+                    <span class="f">16/11</span><span style="left:21.667%">22/11</span><span style="left:41.667%">28/11</span><span style="left:58.333%">03/12</span><span class="on" style="left:78.333%">09/12</span><span class="l">15/12</span>
+                  </div>
+                </div>
+              </div>
+            </figure>
+          </section>
+
+          <div class="g2">
+            <section class="card panel" aria-labelledby="p1-top" data-slot="dashboard-top-events">
+              <div class="panel-h"><h2 id="p1-top">Sự kiện bán chạy</h2></div>
+              <ol class="top">
+                <li data-slot="top-event">
+                  <div class="row"><a href="#">Giải Pickleball Mở rộng CLB ABC</a><span>27.600.000đ</span></div>
+                  <div class="prog" role="progressbar" aria-label="Giải Pickleball Mở rộng CLB ABC" aria-valuetext="27.600.000đ, 64 Đơn, 92 Vé"><i style="width:100%"></i></div>
+                  <p class="meta">64 Đơn · 92 Vé</p>
+                </li>
+                <li data-slot="top-event">
+                  <div class="row"><a href="#">Đêm giao lưu cuối năm CLB ABC</a><span>12.450.000đ</span></div>
+                  <div class="prog" role="progressbar" aria-label="Đêm giao lưu cuối năm CLB ABC" aria-valuetext="12.450.000đ, 30 Đơn, 83 Vé"><i style="width:45.1%"></i></div>
+                  <p class="meta">30 Đơn · 83 Vé</p>
+                </li>
+                <li data-slot="top-event">
+                  <div class="row"><a href="#">Workshop kỹ thuật Pickleball cơ bản</a><span>8.200.000đ</span></div>
+                  <div class="prog" role="progressbar" aria-label="Workshop kỹ thuật Pickleball cơ bản" aria-valuetext="8.200.000đ, 18 Đơn, 41 Vé"><i style="width:29.7%"></i></div>
+                  <p class="meta">18 Đơn · 41 Vé</p>
+                </li>
+              </ol>
+            </section>
+            <section class="card panel" aria-labelledby="p1-rec" data-slot="dashboard-recent-orders">
+              <div class="panel-h"><h2 id="p1-rec">Đơn gần đây</h2><a class="tlink" href="#">Xem tất cả Đơn</a></div>
+              <ul class="rec">
+                <li data-slot="dashboard-recent-order"><span class="l"><span class="n">Nguyễn Văn Minh</span><span class="meta"><code>TK7M2Q9XRB</code> · Giải Pickleball Mở rộng CLB ABC · 2 Vé · 19:02</span></span><span class="r"><span class="amt">600.000đ</span><span class="badge b-ok">Đã thanh toán</span></span></li>
+                <li data-slot="dashboard-recent-order"><span class="l"><span class="n">Trần Thu Hà</span><span class="meta"><code>TKH4N8W2CD</code> · Đêm giao lưu cuối năm CLB ABC · 3 Vé · 18:47</span></span><span class="r"><span class="amt">450.000đ</span><span class="badge b-wa">Chờ thanh toán</span></span></li>
+                <li data-slot="dashboard-recent-order"><span class="l"><span class="n">Lê Hoàng Nam</span><span class="meta"><code>TK3J6N4DKM</code> · Giải Pickleball Mở rộng CLB ABC · 1 Vé · 18:15</span></span><span class="r"><span class="amt">300.000đ</span><span class="badge b-da">Cần xử lý</span></span></li>
+                <li data-slot="dashboard-recent-order"><span class="l"><span class="n">Phạm Quốc Bảo</span><span class="meta"><code>TKP2C6Z9GA</code> · Workshop kỹ thuật Pickleball cơ bản · 2 Vé · 16:40</span></span><span class="r"><span class="amt">400.000đ</span><span class="badge b-ok">Đã thanh toán</span></span></li>
+                <li data-slot="dashboard-recent-order"><span class="l"><span class="n">Võ Minh Thư</span><span class="meta"><code>TK9B2X7EVS</code> · Đêm giao lưu cuối năm CLB ABC · 1 Vé · 14/12 · 22:10</span></span><span class="r"><span class="amt">150.000đ</span><span class="badge b-ne">Hết hạn</span></span></li>
+                <li data-slot="dashboard-recent-order"><span class="l"><span class="n">Đỗ Gia Huy</span><span class="meta"><code>TK5R8W1CQT</code> · Giải Pickleball Mở rộng CLB ABC · 2 Vé · 14/12 · 20:31</span></span><span class="r"><span class="amt">600.000đ</span><span class="badge b-ok">Đã thanh toán</span></span></li>
+              </ul>
+            </section>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+</figure>
+
+<!-- ============================================================== -->
+<!-- 2 · BTC mới — chưa có Đơn                                        -->
+<!-- ============================================================== -->
+<figure class="fig">
+  <figcaption><b>2 · BTC mới — chưa có Đơn (empty state)</b><span>Kỳ này và kỳ trước đều không có Đơn Đã thanh toán, không có Đơn gần đây. Hàng KPI <em>vẫn hiện</em> với “0đ”, “0”; dòng so kỳ trước là “Chưa có số liệu kỳ trước” không mũi tên (<code>dashboardChange</code> trả <code>null</code>); “Tỉ lệ check-in” là “—”; “Cần xử lý” 0 → “Không có gì cần xử lý”. Biểu đồ, Sự kiện bán chạy, Đơn gần đây thay bằng một <code>empty-state</code> + “Xem Sự kiện” (<code>button-secondary</code>). Pill đếm “Cần xử lý” ẩn khi 0.</span></figcaption>
+  <div class="browser">
+    <div class="bbar"><i></i><i></i><i></i><span class="url">tickee.vn/btc/8c1e4a2f-6b3d-4e7a-9f21-3c5d7e9a1b40/tong-quan</span></div>
+    <div class="db">
+      <header class="tb" data-surface="ink">
+        <div class="tb-l">
+          <a class="logo" href="#" aria-label="Tickee — Trang chủ"><svg aria-hidden="true"><use href="#i-logo"/></svg><span>tickee</span></a>
+          <span class="crumb">CLB ABC / <b>Tổng quan</b></span>
+        </div>
+        <div class="tb-r">
+          <button class="acct" type="button" aria-label="Tài khoản: tuan.nguyen@clbabc.vn"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg><span>tuan.nguyen@clbabc.vn</span></button>
+          <button class="theme" type="button"><svg class="ic" aria-hidden="true"><use href="#i-moon"/></svg><span class="sr-only">Chuyển sang giao diện tối</span></button>
+        </div>
+      </header>
+      <div class="side" data-slot="dashboard-sidebar">
+        <button class="sw" type="button" aria-label="CLB ABC, Owner. Đổi BTC"><span class="lg" aria-hidden="true">C</span><span class="nm"><b>CLB ABC</b><small>Owner</small></span><svg class="ic s16" aria-hidden="true"><use href="#i-updown"/></svg></button>
+        <nav aria-label="Điều hướng BTC">
+          <ul class="nav">
+            <li><a href="#" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-chart"/></svg>Tổng quan</a></li>
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-cal"/></svg>Sự kiện</a></li>
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-receipt"/></svg>Đơn hàng</a></li>
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-inbox"/></svg>Cần xử lý</a></li>
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg>Thành viên</a></li>
+            <li><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-bank"/></svg>Tài khoản nhận tiền</a></li>
+          </ul>
+        </nav>
+      </div>
+      <main class="main" id="noi-dung-2">
+        <div class="wrap" data-slot="organization-dashboard">
+          <div class="ph">
+            <div><p class="eb">CLB ABC</p><h1>Tổng quan</h1></div>
+            <div class="seg" role="group" aria-label="Khoảng thời gian">
+              <button type="button" aria-pressed="false">7 ngày</button><button type="button" aria-pressed="true">30 ngày</button><button type="button" aria-pressed="false">90 ngày</button>
+            </div>
+          </div>
+          <div class="k1">
+            <section class="card stat rev" data-surface="ink">
+              <p class="lb">Doanh thu</p>
+              <p class="val">0đ</p>
+              <p class="ft"><span>Chưa có số liệu kỳ trước</span></p>
+            </section>
+            <section class="card stat">
+              <p class="lb">Đơn đã thanh toán</p>
+              <p class="val">0</p>
+              <p class="ft"><span>Chưa có số liệu kỳ trước</span></p>
+            </section>
+            <section class="card stat">
+              <p class="lb">Vé đã bán</p>
+              <p class="val">0</p>
+              <p class="ft"><span>Chưa có số liệu kỳ trước</span></p>
+            </section>
+          </div>
+          <div class="k2">
+            <section class="card stat">
+              <p class="lb">Tỉ lệ check-in</p>
+              <p class="val">—</p>
+              <div class="prog" role="progressbar" aria-label="Tỉ lệ check-in" aria-valuenow="0" aria-valuemax="0" aria-valuetext="0 trên 0 Vé đã check-in"><i style="width:0"></i></div>
+              <p class="ft">0/0 Vé · mọi Sự kiện</p>
+            </section>
+            <section class="card stat">
+              <p class="lb">Đơn chờ thanh toán</p>
+              <p class="val">0</p>
+              <p class="ft"><a class="tlink" href="#">Xem các Đơn này</a></p>
+            </section>
+            <section class="card stat">
+              <p class="lb">Cần xử lý</p>
+              <p class="val">0</p>
+              <p class="ft">Không có gì cần xử lý</p>
+            </section>
+          </div>
+          <div class="card empty" data-slot="empty-state">
+            <span class="tile" aria-hidden="true"><svg class="ic"><use href="#i-chart"/></svg></span>
+            <h2>Chưa có số liệu bán vé.</h2>
+            <p>Khi có Đơn đầu tiên, doanh thu và biểu đồ sẽ hiện ở đây.</p>
+            <a class="btn-sec" href="#">Xem Sự kiện</a>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+</figure>
+
+<div class="pair">
+  <!-- ============================================================== -->
+  <!-- 3 · Mobile 390 · ?ngay=7                                         -->
+  <!-- ============================================================== -->
+  <figure class="fig" style="width:390px">
+    <figcaption><b>3 · Mobile 390 — <code>?ngay=7</code></b><span>Dưới <code>md</code>: topbar mực, không sidebar; <code>bottom-tab-bar</code> mực theo <code>NAV_SECTIONS</code> (Sự kiện · Cần xử lý · Quét vé · Thêm). Tổng quan nằm trong Sheet “Thêm”, nên “Thêm” mang <code>aria-current</code>. Đủ ba chiều so kỳ trước: ↗ +48% (trên mực), “0%” gạch ngang muted, ↘ −6%. Khung cao để thấy tới hết biểu đồ; Sự kiện bán chạy và Đơn gần đây xếp dọc tiếp phía dưới (như khung 1), nội dung chừa đáy bằng <code>tab-bar-height</code> + safe-area.</span></figcaption>
+    <div class="phone">
+      <div class="sbar"><span>19:10</span><span class="r"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+      <header class="tb" data-surface="ink">
+        <a class="logo" href="#" aria-label="Tickee — Trang chủ"><svg aria-hidden="true"><use href="#i-logo"/></svg><span>tickee</span></a>
+        <div class="tb-r">
+          <button class="acct" type="button" aria-label="Tài khoản: tuan.nguyen@clbabc.vn"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg><span>tuan.nguyen@clbabc.vn</span></button>
+          <button class="theme" type="button"><svg class="ic" aria-hidden="true"><use href="#i-moon"/></svg><span class="sr-only">Chuyển sang giao diện tối</span></button>
+        </div>
+      </header>
+      <main class="main">
+        <div class="wrap">
+          <div class="ph">
+            <div><p class="eb">CLB ABC</p><h1>Tổng quan</h1></div>
+            <div class="seg" role="group" aria-label="Khoảng thời gian">
+              <button type="button" aria-pressed="true">7 ngày</button><button type="button" aria-pressed="false">30 ngày</button><button type="button" aria-pressed="false">90 ngày</button>
+            </div>
+          </div>
+          <div class="k1">
+            <section class="card stat rev" data-surface="ink">
+              <p class="lb">Doanh thu</p>
+              <p class="val">18.400.000đ</p>
+              <p class="ft"><span class="chg"><span class="d"><svg class="ic s16" aria-hidden="true"><use href="#i-up"/></svg>+48%</span><span>so với kỳ trước</span></span></p>
+            </section>
+            <section class="card stat">
+              <p class="lb">Đơn đã thanh toán</p>
+              <p class="val">41</p>
+              <p class="ft"><span class="chg"><span class="d flat"><svg class="ic s16" aria-hidden="true"><use href="#i-minus"/></svg>0%</span><span>so với kỳ trước</span></span></p>
+            </section>
+            <section class="card stat">
+              <p class="lb">Vé đã bán</p>
+              <p class="val">63</p>
+              <p class="ft"><span class="chg"><span class="d down"><svg class="ic s16" aria-hidden="true"><use href="#i-down"/></svg>−6%</span><span>so với kỳ trước</span></span></p>
+            </section>
+          </div>
+          <div class="k2">
+            <section class="card stat">
+              <p class="lb">Tỉ lệ check-in</p>
+              <p class="val">38%</p>
+              <div class="prog" role="progressbar" aria-label="Tỉ lệ check-in" aria-valuetext="211 trên 556 Vé đã check-in"><i style="width:38%"></i></div>
+              <p class="ft">211/556 Vé · mọi Sự kiện</p>
+            </section>
+            <section class="card stat">
+              <p class="lb">Đơn chờ thanh toán</p>
+              <p class="val">3</p>
+              <p class="ft"><a class="tlink" href="#">Xem các Đơn này</a></p>
+            </section>
+            <section class="card stat">
+              <p class="lb">Cần xử lý</p>
+              <p class="val">2</p>
+              <p class="ft"><a class="dlink" href="#">Xử lý ngay</a></p>
+            </section>
+          </div>
+          <section class="card panel" aria-labelledby="p3-rev">
+            <div class="panel-h"><h2 id="p3-rev">Doanh thu theo ngày</h2></div>
+            <figure>
+              <p class="hint" aria-hidden="true">Rê chuột hoặc chạm vào cột để xem từng ngày.</p>
+              <div class="chart" aria-hidden="true" style="margin-top:12px">
+                <div class="yax"><span>5 tr</span><span>2,5 tr</span><span>0</span></div>
+                <div class="pc">
+                  <div class="plot">
+                    <span class="gl t"></span><span class="gl m"></span>
+                    <span class="slot"><span class="bar" style="height:93%"></span></span>
+                    <span class="slot"><span class="bar" style="height:54%"></span></span>
+                    <span class="slot"><span class="bar" style="height:72%"></span></span>
+                    <span class="slot"><span class="bar" style="height:45%"></span></span>
+                    <span class="slot"><span class="bar" style="height:57%"></span></span>
+                    <span class="slot"><span class="bar" style="height:30%"></span></span>
+                    <span class="slot"><span class="bar" style="height:17%"></span></span>
+                  </div>
+                  <div class="xax">
+                    <span class="f">09/12</span><span style="left:21.43%">10/12</span><span style="left:35.71%">11/12</span><span style="left:64.29%">13/12</span><span style="left:78.57%">14/12</span><span class="l">15/12</span>
+                  </div>
+                </div>
+              </div>
+            </figure>
+          </section>
+        </div>
+      </main>
+      <nav class="tabbar" aria-label="Điều hướng BTC">
+        <ul>
+          <li><a href="#"><span class="pill"><svg class="ic" aria-hidden="true"><use href="#i-cal"/></svg></span>Sự kiện</a></li>
+          <li><a href="#" aria-label="Cần xử lý, 2 mục"><span class="pill"><svg class="ic" aria-hidden="true"><use href="#i-inbox"/></svg><span class="nb" aria-hidden="true">2</span></span>Cần xử lý</a></li>
+          <li><a href="#"><span class="pill"><svg class="ic" aria-hidden="true"><use href="#i-scan"/></svg></span>Quét vé</a></li>
+          <li><a href="#" aria-current="page" aria-haspopup="dialog"><span class="pill"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></span>Thêm</a></li>
+        </ul>
+        <span class="home" aria-hidden="true"></span>
+      </nav>
+    </div>
+  </figure>
+
+  <!-- ============================================================== -->
+  <!-- 4 · Tối · hàng KPI · ?ngay=90                                     -->
+  <!-- ============================================================== -->
+  <figure class="fig" style="width:842px">
+    <figcaption><b>4 · Chế độ tối — hàng KPI, <code>?ngay=90</code></b><span>Segmented: mục chọn nền <code>brand-dark</code> chữ <code>on-brand</code> (17.32 so với track). Doanh thu: surface tối + viền <code>ink-border</code>, số <code>ink-accent-dark</code>. Kỳ trước = 0 mà kỳ này &gt; 0 → “Mới” (↗). Thanh check-in đầy chanh; link <code>brand-text-dark</code>; “Xử lý ngay” <code>danger-dark</code>.</span></figcaption>
+    <div class="dk D" data-theme="dark">
+      <div class="ph">
+        <div><p class="eb">CLB ABC</p><h1>Tổng quan</h1></div>
+        <div class="seg" role="group" aria-label="Khoảng thời gian">
+          <button type="button" aria-pressed="false">7 ngày</button><button type="button" aria-pressed="false">30 ngày</button><button type="button" aria-pressed="true">90 ngày</button>
+        </div>
+      </div>
+      <div class="k1">
+        <section class="card stat rev" data-surface="ink">
+          <p class="lb">Doanh thu</p>
+          <p class="val">112.600.000đ</p>
+          <p class="ft"><span class="chg"><span class="d"><svg class="ic s16" aria-hidden="true"><use href="#i-up"/></svg>Mới</span><span>so với kỳ trước</span></span></p>
+        </section>
+        <section class="card stat">
+          <p class="lb">Đơn đã thanh toán</p>
+          <p class="val">270</p>
+          <p class="ft"><span class="chg"><span class="d up"><svg class="ic s16" aria-hidden="true"><use href="#i-up"/></svg>Mới</span><span>so với kỳ trước</span></span></p>
+        </section>
+        <section class="card stat">
+          <p class="lb">Vé đã bán</p>
+          <p class="val">556</p>
+          <p class="ft"><span class="chg"><span class="d up"><svg class="ic s16" aria-hidden="true"><use href="#i-up"/></svg>Mới</span><span>so với kỳ trước</span></span></p>
+        </section>
+      </div>
+      <div class="k2">
+        <section class="card stat">
+          <p class="lb">Tỉ lệ check-in</p>
+          <p class="val">38%</p>
+          <div class="prog" role="progressbar" aria-label="Tỉ lệ check-in" aria-valuetext="211 trên 556 Vé đã check-in"><i style="width:38%"></i></div>
+          <p class="ft">211/556 Vé · mọi Sự kiện</p>
+        </section>
+        <section class="card stat">
+          <p class="lb">Đơn chờ thanh toán</p>
+          <p class="val">3</p>
+          <p class="ft"><a class="tlink" href="#">Xem các Đơn này</a></p>
+        </section>
+        <section class="card stat">
+          <p class="lb">Cần xử lý</p>
+          <p class="val">2</p>
+          <p class="ft"><a class="dlink" href="#">Xử lý ngay</a></p>
+        </section>
+      </div>
+    </div>
+  </figure>
+</div>
+
+</body>
+</html>

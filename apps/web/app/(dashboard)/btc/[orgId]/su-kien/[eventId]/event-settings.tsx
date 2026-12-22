@@ -242,7 +242,7 @@ function InfoForm({ orgId, event }: { orgId: string; event: EventDetail }) {
                   />
                 ) : null}
                 <div className="flex justify-end">
-                  <Button type="submit" loading={busy}>
+                  <Button type="submit" variant="primary" loading={busy}>
                     Lưu thay đổi
                   </Button>
                 </div>
@@ -442,7 +442,7 @@ function StatusActions({ orgId, event, titleId }: { orgId: string; event: EventD
         <div className="flex flex-col gap-stack">
           <p className="text-body">{END_HINT}</p>
           {endReason ? (
-            <p id={reasonId} className="text-meta text-muted-foreground">
+            <p id={reasonId} className="text-body-sm text-muted-foreground">
               {endReason}
             </p>
           ) : null}
@@ -472,7 +472,7 @@ function StatusActions({ orgId, event, titleId }: { orgId: string; event: EventD
     <section
       aria-labelledby={titleId}
       data-slot="event-status-actions"
-      className="flex min-w-0 flex-col gap-stack rounded-lg bg-card p-card-padding shadow-card"
+      className="flex min-w-0 flex-col gap-stack rounded-xl bg-card p-card-padding shadow-card"
     >
       <h2 id={titleId} tabIndex={-1} className="text-title">
         Trạng thái bán

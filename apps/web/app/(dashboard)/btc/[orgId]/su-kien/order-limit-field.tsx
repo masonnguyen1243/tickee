@@ -111,7 +111,7 @@ export function OrderLimitField({ orgId, event }: { orgId: string; event: EventD
     <section
       aria-labelledby={`${ids}-title`}
       data-slot="order-limit"
-      className="flex min-w-0 flex-col gap-stack rounded-lg bg-card p-card-padding shadow-card"
+      className="flex min-w-0 flex-col gap-stack rounded-xl bg-card p-card-padding shadow-card"
     >
       <h3 id={`${ids}-title`} className="text-title">
         Giới hạn Vé/Đơn
@@ -147,13 +147,13 @@ export function OrderLimitField({ orgId, event }: { orgId: string; event: EventD
             Lưu
           </Button>
           {readOnly ? (
-            <p id={reasonId} data-slot="order-limit-read-only" className="text-meta text-muted-foreground">
+            <p id={reasonId} data-slot="order-limit-read-only" className="text-body-sm text-muted-foreground">
               {readOnlyReason}
             </p>
           ) : null}
         </div>
       </div>
-      <p id={hintId} className="text-meta text-muted-foreground">
+      <p id={hintId} className="text-body-sm text-muted-foreground">
         Từ {MAX_TICKETS_PER_ORDER_MIN} đến {MAX_TICKETS_PER_ORDER_MAX} Vé, mặc định {MAX_TICKETS_PER_ORDER_DEFAULT}.
       </p>
       <FieldError id={errorId} message={error} />

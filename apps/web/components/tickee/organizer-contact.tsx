@@ -30,11 +30,11 @@ export function OrganizerContact({ organizer, headingLevel = 2, variant = 'card'
       data-slot="organizer-contact"
       className={cn(
         'flex flex-col gap-1',
-        variant === 'card' && 'rounded-lg bg-card p-card-padding text-card-foreground shadow-card',
+        variant === 'card' && 'rounded-xl bg-card p-card-padding text-card-foreground shadow-card',
         className,
       )}
     >
-      <Heading id={headingId} className="text-meta text-muted-foreground">
+      <Heading id={headingId} className="text-body-sm text-muted-foreground">
         Liên hệ BTC
       </Heading>
       <p data-slot="organizer-contact-name" className="text-label font-bold wrap-break-word">

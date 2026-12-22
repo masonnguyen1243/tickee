@@ -26,7 +26,7 @@ export function TextField({ id, label, value, onChange, hint, error, ...props }:
     <div className="flex flex-col gap-stack">
       <Label htmlFor={id}>{label}</Label>
       {hint ? (
-        <p id={hintId} className="text-meta text-muted-foreground">
+        <p id={hintId} className="text-body-sm text-muted-foreground">
           {hint}
         </p>
       ) : null}

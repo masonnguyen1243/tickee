@@ -56,13 +56,13 @@ export function EventImagePicker({
         Ảnh bìa
       </p>
       {readOnly ? null : (
-        <p id={hintId} className="text-meta text-muted-foreground">
+        <p id={hintId} className="text-body-sm text-muted-foreground">
           JPEG, PNG hoặc WebP, tối đa 5 MB. Nên dùng ảnh ngang 16:9.
         </p>
       )}
       <div
         data-slot="event-image-preview"
-        className="flex aspect-[16/9] w-full items-center justify-center overflow-hidden rounded-md bg-muted"
+        className="flex aspect-[16/9] w-full items-center justify-center overflow-hidden rounded-lg bg-muted"
       >
         {shown ? (
           <img
@@ -73,7 +73,7 @@ export function EventImagePicker({
             onError={() => setBrokenUrl(shown)}
           />
         ) : (
-          <span className="flex flex-col items-center gap-2 text-meta text-muted-foreground" data-slot="event-image-empty">
+          <span className="flex flex-col items-center gap-2 text-body-sm text-muted-foreground" data-slot="event-image-empty">
             <ImageIcon aria-hidden="true" strokeWidth={1.5} className="size-8" />
             Chưa có ảnh bìa
           </span>

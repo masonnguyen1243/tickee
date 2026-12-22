@@ -75,7 +75,7 @@ function TextField({
     <div className="flex min-w-0 flex-col gap-stack" data-slot="purchase-form-field">
       <FieldLabel htmlFor={id} label={label} required={required} />
       {note ? (
-        <p id={noteId} className="text-meta text-muted-foreground">
+        <p id={noteId} className="text-body-sm text-muted-foreground">
           {note}
         </p>
       ) : null}
@@ -102,10 +102,11 @@ function ChoiceField({ id, question }: { id: string; question: FormQuestion }) {
       <legend className="mb-stack flex items-start gap-1 text-label">
         <FieldLabel label={question.label} required={question.required} />
       </legend>
-      <div className="flex min-w-0 flex-col gap-1">
+      <div className="flex min-w-0 flex-col gap-2">
         {question.options.map((option) => (
           <label key={option.id} className="flex min-h-11 min-w-0 items-center gap-3 text-body">
-            <input type="radio" name={id} value={option.id} disabled className="size-5 shrink-0" />
+            {/* `radio-filter` › Xem trước: viền `input-border` nền `sunken`, nhãn không mờ (`globals.css`). */}
+            <input type="radio" name={id} value={option.id} disabled className="radio-filter" />
             <span className="min-w-0 wrap-break-word">{option.label}</span>
           </label>
         ))}
@@ -125,7 +126,7 @@ export function PurchaseFormPreview({
   const ids = useId();
   return (
     <div data-slot="purchase-form-preview" className={cn('flex min-w-0 flex-col gap-section', className)}>
-      <p className="text-meta text-muted-foreground">
+      <p className="text-body-sm text-muted-foreground">
         Dấu <span className="text-danger-text">*</span> là câu bắt buộc.
       </p>
       {PURCHASE_FORM_DEFAULT_FIELDS.map((field) => (

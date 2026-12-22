@@ -5,7 +5,10 @@ import { LOGO_CORAL, LOGO_MARK_PATH, LOGO_MARK_VIEWBOX, LOGO_STAGE } from '@/lib
 export const size = { width: 180, height: 180 };
 export const contentType = 'image/png';
 
-/** Icon "Thêm vào màn hình chính" (iOS, manifest): biểu tượng vé coral trên nền stage; iOS tự bo góc. */
+/**
+ * Icon "Thêm vào màn hình chính" (iOS, manifest): biểu tượng vé chanh trên nền mực (DESIGN.md › Brand & Style); iOS tự
+ * bo góc.
+ */
 export default function AppleIcon() {
   return new ImageResponse(
     (

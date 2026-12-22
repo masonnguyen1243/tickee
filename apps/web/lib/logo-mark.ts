@@ -12,7 +12,11 @@ const PERFORATION = [21, 28, 35, 42].map((y) => `M41.5 ${y - 0.5}a1.5 1.5 0 0 1 
 /** Path đầy đủ (vé + đường xé), vẽ với `fill-rule="evenodd"`. */
 export const LOGO_MARK_PATH = `${TICKET}${PERFORATION}`;
 
-/** Coral trên nền tối; trên nền sáng dùng `brand-text` (DESIGN.md › Colors). */
-export const LOGO_CORAL = '#FF4D6A';
-export const LOGO_BRAND_TEXT = '#CF2147';
-export const LOGO_STAGE = '#1C1416';
+/**
+ * Màu logo "Mực & Chanh" (DESIGN.md › Brand & Style; tên hằng của bộ cũ giữ nguyên). `LOGO_CORAL`: icon chanh
+ * `ink-accent`, chỉ đặt trên mực (`LOGO_STAGE` = `ink`), không bao giờ trên nền sáng. Trên nền sáng logo là mực
+ * `LOGO_BRAND_TEXT` (`text`).
+ */
+export const LOGO_CORAL = '#C6F135';
+export const LOGO_BRAND_TEXT = '#111209';
+export const LOGO_STAGE = '#111209';

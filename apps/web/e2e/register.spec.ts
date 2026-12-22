@@ -306,3 +306,33 @@ test('nút hiện/ẩn mật khẩu: tên truy cập đổi theo trạng thái',
   await expect(page.getByRole('button', { name: 'Ẩn mật khẩu' })).toHaveCount(1);
   await expect(repeatField(page)).toHaveAttribute('type', 'password');
 });
+
+// Story 12.14-a: alias `text-meta` đổi tên thành `text-body-sm` (cùng giá trị 14/22/400) ở gợi ý dưới nhãn `TextField` và
+// quy tắc mật khẩu; màu muted như trước.
+const MUTED_1214A = { light: 'rgb(92, 94, 82)', dark: 'rgb(166, 170, 151)' } as const;
+
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`Story 12.14-a (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    test('gợi ý email (TextField) và quy tắc mật khẩu: body-sm 14/22/400 muted', async ({ page }) => {
+      await mockIdentityApi(page);
+      await page.goto('/dang-ky');
+      const lines = [
+        page.getByText('Nên nhập email để tự lấy lại mật khẩu.', { exact: true }),
+        page.getByText('Mật khẩu mới cần:', { exact: true }),
+        ...(await page.locator('[data-rule]').all()),
+      ];
+      expect(lines.length).toBeGreaterThanOrEqual(5);
+      for (const line of lines) {
+        await expect(line).toBeVisible();
+        await expect(line).toHaveCSS('font-size', '14px');
+        await expect(line).toHaveCSS('line-height', '22px');
+        await expect(line).toHaveCSS('font-weight', '400');
+        await expect(line).toHaveCSS('color', MUTED_1214A[scheme]);
+      }
+    });
+  });
+}

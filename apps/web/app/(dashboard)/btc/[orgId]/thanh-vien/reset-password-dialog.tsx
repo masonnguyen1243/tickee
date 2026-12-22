@@ -158,7 +158,7 @@ function ResetFlow({
         />
         {failure ? <StatusBanner tone="danger" title={failure} /> : null}
         <DialogFooter>
-          <Button type="submit" className="w-full" loading={reset.isPending}>
+          <Button type="submit" variant="primary" className="w-full" loading={reset.isPending}>
             Đặt lại mật khẩu
           </Button>
         </DialogFooter>

@@ -16,19 +16,22 @@ type QuantityStepperProps = {
 };
 
 /**
- * Nút trong stepper: 34px, `rounded-sm`. Chạm trần/đáy thì mờ .45 và `aria-disabled` (không `disabled`): nút vẫn giữ
- * focus khi vừa bấm tới giới hạn, bàn phím không bị đẩy ra khỏi stepper.
+ * Nút trong stepper: tròn `stepper-button` 34px, nền `surface`. "+" còn tăng được là `button-ink` qua `--btn-on-light-*`:
+ * sáng nền mực glyph chanh, tối nền `text-dark` glyph `page-dark` (không để glyph chanh trên nền sáng). Chạm trần/đáy:
+ * mất nền đậm, glyph muted, và `aria-disabled` (không `disabled`): nút vẫn giữ focus khi vừa bấm tới giới hạn, bàn phím
+ * không bị đẩy ra khỏi stepper. Không transition màu: đổi giao diện là đổi màu ngay.
  */
 const stepButton = (enabled: boolean, increment: boolean) =>
   cn(
-    'inline-flex size-stepper-button shrink-0 cursor-pointer items-center justify-center rounded-sm transition-opacity',
-    increment && enabled ? 'bg-stage text-primary active:brightness-92' : 'text-foreground',
-    !enabled && 'cursor-default opacity-45',
+    'inline-flex size-stepper-button shrink-0 cursor-pointer items-center justify-center rounded-full bg-card text-foreground',
+    increment && enabled && 'bg-btn-on-light text-btn-on-light-foreground active:brightness-92',
+    // Chế độ tương phản cao bỏ màu tác giả: nút tắt lấy màu hệ thống `GrayText` để vẫn khác nút bật.
+    !enabled && 'cursor-default text-muted-foreground forced-colors:text-[color:GrayText]',
   );
 
 /**
- * `quantity-stepper` (DESIGN.md): vỏ `surface-sunken` bo `md` đệm 3px; "−" · số (đậm, tabular) · "+". "+" đang bật nền
- * stage, icon coral. Số mới được đọc cho trình đọc màn hình (`aria-live`).
+ * `quantity-stepper` (DESIGN.md › Người mua): track pill `sunken` đệm 4px; "−" · số (`body` 600, tabular) · "+". Số mới
+ * được đọc cho trình đọc màn hình (`aria-live`).
  */
 export function QuantityStepper({ label, value, max, onChange, incrementDescribedBy }: QuantityStepperProps) {
   const canDecrease = value > 0;
@@ -38,7 +41,7 @@ export function QuantityStepper({ label, value, max, onChange, incrementDescribe
       role="group"
       aria-label={`Số vé ${label}`}
       data-slot="quantity-stepper"
-      className="inline-flex shrink-0 items-center gap-1 rounded-md bg-muted p-[3px]"
+      className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted p-1"
     >
       <button
         type="button"
@@ -53,7 +56,7 @@ export function QuantityStepper({ label, value, max, onChange, incrementDescribe
         data-slot="quantity-stepper-value"
         aria-live="polite"
         aria-atomic="true"
-        className="min-w-6 text-center text-label font-bold tabular-nums"
+        className="min-w-6 text-center text-body font-semibold tabular-nums"
       >
         {value}
       </span>

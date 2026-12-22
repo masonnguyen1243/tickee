@@ -68,10 +68,10 @@ type OpenDialog =
 
 const EYEBROW = 'Quản trị Tingee · Báo cáo';
 
-function Row({ label, children }: { label: string; children: ReactNode }) {
+export function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <dt className="text-meta text-muted-foreground">{label}</dt>
+      <dt className="text-body-sm text-muted-foreground">{label}</dt>
       <dd className="text-body wrap-break-word">{children}</dd>
     </div>
   );
@@ -83,13 +83,13 @@ function LockInfo({ lock }: { lock: LockState | null }) {
   return (
     <span className="flex flex-col items-start gap-1" data-slot="lock-state">
       <StatusBadge tone="danger">{LOCKED_LABEL}</StatusBadge>
-      <span className="text-meta tabular-nums">Khóa lúc {formatVnDateTime(lock.lockedAt)}</span>
+      <span className="text-body-sm tabular-nums">Khóa lúc {formatVnDateTime(lock.lockedAt)}</span>
       <span className="wrap-break-word whitespace-pre-line">Lý do: {lock.reason}</span>
     </span>
   );
 }
 
-function Card({
+export function Card({
   title,
   slot,
   children,
@@ -103,7 +103,7 @@ function Card({
     <section
       aria-labelledby={titleId}
       data-slot={slot}
-      className="flex min-w-0 flex-col gap-stack rounded-lg bg-card p-card-padding shadow-card"
+      className="flex min-w-0 flex-col gap-stack rounded-xl bg-card p-card-padding shadow-card"
     >
       <h2 id={titleId} className="text-title">
         {title}
@@ -335,9 +335,9 @@ export function EventReportDetail({ eventId }: { eventId: string }) {
             icon={CalendarX}
             title="Không tìm thấy Sự kiện này."
             description="Sự kiện không tồn tại hoặc chưa mở bán."
-            className="rounded-lg bg-card px-card-padding shadow-card"
+            className="rounded-xl bg-card px-card-padding shadow-card"
             action={
-              <Button asChild variant="primary-on-light">
+              <Button asChild variant="primary" size="sm">
                 <Link href={ADMIN_EVENT_REPORTS_TAB_PATH}>Về danh sách báo cáo</Link>
               </Button>
             }
@@ -364,7 +364,7 @@ export function EventReportDetail({ eventId }: { eventId: string }) {
       body = <AdminLoading />;
     }
     return (
-      <div className="flex flex-col gap-section pt-2">
+      <div className="flex flex-col gap-section">
         <BackLink />
         {body}
       </div>
@@ -379,19 +379,19 @@ export function EventReportDetail({ eventId }: { eventId: string }) {
   const dialogProps = { pending, failure, onClose: closeDialog, onCloseAutoFocus: returnFocus };
 
   return (
-    <div className="flex min-w-0 flex-col gap-section pt-2" data-slot="event-report-detail">
+    <div className="flex min-w-0 flex-col gap-section" data-slot="event-report-detail">
       <BackLink />
       <PageHeading eyebrow={EYEBROW} title={event.name} titleRef={titleRef} />
 
       <section
         aria-label="Xử lý báo cáo"
         data-slot="event-report-actions"
-        className="flex min-w-0 flex-wrap items-start justify-between gap-stack rounded-lg bg-card p-card-padding shadow-card"
+        className="flex min-w-0 flex-wrap items-start justify-between gap-stack rounded-xl bg-card p-card-padding shadow-card"
       >
         <div className="flex min-w-0 flex-col items-start gap-1">
-          <p className="text-meta text-muted-foreground">Trạng thái xử lý</p>
+          <p className="text-body-sm text-muted-foreground">Trạng thái xử lý</p>
           <StatusBadge tone={statusBadge.tone}>{statusBadge.label}</StatusBadge>
-          <p className="text-meta text-muted-foreground tabular-nums" data-slot="event-report-open-count">
+          <p className="text-body-sm text-muted-foreground tabular-nums" data-slot="event-report-open-count">
             {openCount} báo cáo chờ xử lý / {reports.length} báo cáo
           </p>
         </div>
@@ -417,7 +417,7 @@ export function EventReportDetail({ eventId }: { eventId: string }) {
               Khóa
             </Button>
             {nothingToLock ? (
-              <p id={nothingToLockId} className="text-meta text-muted-foreground">
+              <p id={nothingToLockId} className="text-body-sm text-muted-foreground">
                 {NOTHING_TO_LOCK}
               </p>
             ) : null}
@@ -445,7 +445,7 @@ export function EventReportDetail({ eventId }: { eventId: string }) {
                 href={publicPath}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="break-all text-brand-text underline-offset-4 hover:underline"
+                className="break-all text-label text-brand-text underline underline-offset-3"
               >
                 {publicPath}
                 <span className="sr-only"> (mở tab mới)</span>

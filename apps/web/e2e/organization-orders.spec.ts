@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
 import { apiError, me, mockIdentityApi, type Call, type Reply } from './identity-mock';
@@ -702,3 +702,358 @@ test.describe('empty-state và lỗi', () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 });
+
+// Story 12.2: bỏ vòng 2px tự đặt ở ô chọn Sự kiện; quy tắc `:focus-visible` chung vẽ vòng 3px cách 3px màu `focus`.
+test('Story 12.2: focus bằng bàn phím vào ô chọn Sự kiện → vòng focus chung 3px, cách 3px, #4A6600', async ({
+  page,
+  browserName,
+}) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await openApi(page);
+  await page.goto(ordersPage);
+  const select = eventSelect(page);
+  await expect(select).toBeVisible();
+  // Lùi một bước rồi Tab lại để focus là `:focus-visible`. WebKit chỉ Tab qua nút và link khi giữ Option.
+  const alt = browserName === 'webkit' ? 'Alt+' : '';
+  await select.focus();
+  await page.keyboard.press(`${alt}Shift+Tab`);
+  await page.keyboard.press(`${alt}Tab`);
+  await expect(select).toBeFocused();
+  await expect(select).toHaveCSS('outline-style', 'solid');
+  await expect(select).toHaveCSS('outline-width', '3px');
+  await expect(select).toHaveCSS('outline-offset', '3px');
+  await expect(select).toHaveCSS('outline-color', 'rgb(74, 102, 0)');
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Story 12.10: mục "Đơn hàng" theo "Mực & Chanh" (DESIGN.md › data-table, filter-chip, pagination, page-size-select,
+// button-secondary, button-ghost, input, page-heading). Giá trị đọc từ trình duyệt, đối chiếu frontmatter `colors`.
+// ---------------------------------------------------------------------------------------------------------------
+
+const LOOK = {
+  light: {
+    surface: 'rgb(255, 255, 255)',
+    sunken: 'rgb(234, 234, 226)',
+    text: 'rgb(17, 18, 9)',
+    muted: 'rgb(92, 94, 82)',
+    border: 'rgb(220, 221, 210)',
+    hover: 'rgb(234, 234, 226)',
+    inputBorder: 'rgb(137, 140, 125)',
+    warning: 'rgb(145, 90, 0)',
+    ring: 'rgb(74, 102, 0)',
+    selected: 'rgb(17, 18, 9)',
+    selectedText: 'rgb(243, 245, 234)',
+    countSelected: 'rgb(43, 46, 34)',
+    chipHover: 'rgb(220, 221, 210)',
+  },
+  dark: {
+    surface: 'rgb(21, 23, 15)',
+    sunken: 'rgb(7, 8, 5)',
+    text: 'rgb(243, 245, 234)',
+    muted: 'rgb(166, 170, 151)',
+    border: 'rgb(43, 46, 34)',
+    hover: 'rgb(43, 46, 34)',
+    inputBorder: 'rgb(106, 110, 96)',
+    warning: 'rgb(245, 196, 81)',
+    ring: 'rgb(210, 255, 63)',
+    selected: 'rgb(210, 255, 63)',
+    selectedText: 'rgb(17, 18, 9)',
+    countSelected: 'rgb(17, 18, 9)',
+    chipHover: 'rgb(43, 46, 34)',
+  },
+} as const;
+const TRANSPARENT = 'rgba(0, 0, 0, 0)';
+const PHONE = { width: 390, height: 844 };
+const NARROW = { width: 320, height: 640 };
+
+const box = async (locator: Locator) => (await locator.boundingBox())!;
+const isPill = (locator: Locator) =>
+  locator.evaluate(
+    (el) => parseFloat(getComputedStyle(el).borderTopLeftRadius) >= el.getBoundingClientRect().height / 2,
+  );
+const hairline = (color: string) => new RegExp(`${color.replace(/[()]/g, '\\$&')} 0px 0px 0px 1px`);
+const numeric = (locator: Locator) => locator.evaluate((el) => getComputedStyle(el).fontVariantNumeric);
+const ordersCard = (page: Page) => page.getByRole('region', { name: 'Đơn của BTC' });
+const allChips = (page: Page) => page.locator('[data-slot="order-filter-chip"]');
+const chipRow = (page: Page) => page.locator('[data-slot="order-filter-chips"]');
+
+async function expectRing(target: Locator, ring: string) {
+  await expect(target).toHaveCSS('outline-style', 'solid');
+  await expect(target).toHaveCSS('outline-width', '3px');
+  await expect(target).toHaveCSS('outline-offset', '3px');
+  await expect(target).toHaveCSS('outline-color', ring);
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  const look = LOOK[scheme];
+
+  test.describe(`Story 12.10 (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    test('1280: page-heading eyebrow tên BTC, không nút; card surface bo 24 hairline; bảng: tiêu đề caption-strong muted không nền, hàng viền border, ô body-sm, Mã code-sm mono, số tiền phải tabular; dòng phụ Cần xử lý caption warning dưới badge', async ({
+      page,
+    }) => {
+      await page.setViewportSize(DESKTOP);
+      await page.clock.install({ time: NOW });
+      await openApi(page);
+      await page.goto(ordersPage);
+      await expect(rows(page)).toHaveCount(5);
+
+      const heading = page.locator('[data-slot="organization-orders-page"] > div').first();
+      await expect(heading.locator('p')).toHaveText(ORG_NAME);
+      await expect(heading.locator('p')).toHaveCSS('color', look.muted);
+      await expect(heading.getByRole('heading', { level: 1 })).toHaveText('Đơn hàng');
+      await expect(heading.getByRole('button')).toHaveCount(0);
+      await expect(heading.getByRole('link')).toHaveCount(0);
+
+      const card = ordersCard(page);
+      await expect(card).toHaveCSS('background-color', look.surface);
+      await expect(card).toHaveCSS('border-top-left-radius', '24px');
+      await expect(card).toHaveCSS('box-shadow', hairline(look.border));
+
+      for (const head of await table(page).getByRole('columnheader').all()) {
+        await expect(head).toHaveCSS('font-size', '12px');
+        await expect(head).toHaveCSS('line-height', '16px');
+        await expect(head).toHaveCSS('font-weight', '600');
+        await expect(head).toHaveCSS('color', look.muted);
+        await expect(head).toHaveCSS('background-color', TRANSPARENT);
+      }
+      await expect(table(page).locator('thead tr')).toHaveCSS('background-color', TRANSPARENT);
+      for (const index of [0, 1, 2, 3]) {
+        await expect(rows(page).nth(index)).toHaveCSS('border-bottom-width', '1px');
+        await expect(rows(page).nth(index)).toHaveCSS('border-bottom-color', look.border);
+      }
+      const cells = rows(page).nth(0).getByRole('cell');
+      await expect(cells.nth(5)).toHaveCSS('font-size', '14px');
+      await expect(cells.nth(5)).toHaveCSS('line-height', '22px');
+      await expect(cells.nth(5)).toHaveCSS('font-weight', '400');
+      // Tên Sự kiện trong ô "Sự kiện · Vé" và dòng Vé: `body-sm`.
+      await expect(cells.nth(2).getByText('2 × VIP, 1 × Thường', { exact: true })).toHaveCSS('font-size', '14px');
+
+      const code = cells.nth(0).getByRole('button', { name: 'TK8F3Q2AXM' });
+      await expect(code).toHaveClass(/font-mono/);
+      await expect(code).toHaveCSS('font-size', '13px');
+      expect(await code.evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(/monospace/);
+      await expect(cells.nth(3)).toHaveCSS('text-align', 'right');
+      expect(await numeric(cells.nth(3))).toContain('tabular-nums');
+
+      const statusCell = rows(page).nth(3).getByRole('cell').nth(4);
+      const badge = statusCell.locator('[data-slot="status-badge"]');
+      await expect(badge).toHaveAttribute('data-tone', 'success');
+      const line = statusCell.getByText('Thanh toán trùng', { exact: true });
+      await expect(line).toHaveCSS('font-size', '12px');
+      await expect(line).toHaveCSS('line-height', '18px');
+      await expect(line).toHaveCSS('color', look.warning);
+      expect((await box(line)).y).toBeGreaterThanOrEqual((await box(badge)).y + (await box(badge)).height);
+    });
+
+    test('hàng công cụ (1280): chip 40 cách 8, bật nền chọn có tích; ô tìm 44; "Tìm" button-secondary 44; ô "Tất cả Sự kiện" native 44 × 256 như input, vòng focus chung; "Bỏ lọc" button-ghost 44 chỉ khi đang lọc', async ({
+      page,
+      browserName,
+    }) => {
+      await page.setViewportSize(DESKTOP);
+      await openApi(page);
+      await page.goto(ordersPage);
+      await expect(rows(page)).toHaveCount(5);
+
+      for (const item of await allChips(page).all()) expect((await box(item)).height).toBeCloseTo(40, 0);
+      const first = await box(allChips(page).nth(0));
+      const second = await box(allChips(page).nth(1));
+      expect(second.x - (first.x + first.width)).toBeCloseTo(8, 0);
+      const on = chip(page, 'Tất cả');
+      await expect(on).toHaveCSS('background-color', look.selected);
+      await expect(on).toHaveCSS('color', look.selectedText);
+      await expect(on).toHaveCSS('font-weight', '700');
+      await expect(on.locator('svg')).toHaveCount(1);
+      const onCount = on.locator('[data-slot="order-filter-chip-count"]');
+      await expect(onCount).toHaveCSS('background-color', look.countSelected);
+      const off = chip(page, 'Hết hạn');
+      await expect(off).toHaveCSS('background-color', look.sunken);
+      await expect(off).toHaveCSS('color', look.text);
+      await expect(off.locator('[data-slot="order-filter-chip-count"]')).toHaveText('0');
+      await expect(off.locator('[data-slot="order-filter-chip-count"]')).toHaveCSS('font-weight', '400');
+
+      expect((await box(searchBox(page))).height).toBeCloseTo(44, 0);
+      await expect(page.locator('[data-slot="order-search"] svg').first()).toHaveAttribute('aria-hidden', 'true');
+      const find = page.getByRole('button', { name: 'Tìm', exact: true });
+      expect((await box(find)).height).toBeCloseTo(44, 0);
+      await expect(find).toHaveCSS('background-color', look.surface);
+      await expect(find).toHaveCSS('border-top-width', '1px');
+      await expect(find).toHaveCSS('border-top-color', look.border);
+      await expect(find).toHaveCSS('box-shadow', 'none');
+      expect(await isPill(find)).toBe(true);
+
+      const select = eventSelect(page);
+      const selectBox = await box(select);
+      expect(selectBox.height).toBeCloseTo(44, 0);
+      expect(selectBox.width).toBeCloseTo(256, 0);
+      await expect(select).toHaveCSS('background-color', look.surface);
+      await expect(select).toHaveCSS('border-top-color', look.inputBorder);
+      // Ô chọn giữ như code (`appearance` mặc định): Safari iOS vẽ menulist native với bo 5px riêng, nên chỉ đo bo ở Chromium.
+      if (browserName === 'chromium') await expect(select).toHaveCSS('border-top-left-radius', '12px');
+      await expect(select).toHaveCSS('font-size', '16px');
+      const alt = browserName === 'webkit' ? 'Alt+' : '';
+      await select.focus();
+      await page.keyboard.press(`${alt}Shift+Tab`);
+      await page.keyboard.press(`${alt}Tab`);
+      await expect(select).toBeFocused();
+      await expectRing(select, look.ring);
+
+      await expect(page.getByRole('button', { name: 'Bỏ lọc' })).toHaveCount(0);
+      await select.selectOption(EVENT_B);
+      const reset = page.getByRole('button', { name: 'Bỏ lọc' });
+      expect((await box(reset)).height).toBeCloseTo(44, 0);
+      await expect(reset).toHaveCSS('background-color', TRANSPARENT);
+      // Vị trí như code: sau ô chọn Sự kiện, cùng hàng.
+      expect((await box(reset)).x).toBeGreaterThan(selectBox.x + selectBox.width);
+      expect((await box(reset)).y).toBeCloseTo(selectBox.y, 0);
+    });
+
+    test('chip dưới md (390, 320): hàng cuộn ngang tới mép card, chip 44; Tab tới mọi chip, vòng focus không bị cắt, không chạm chip bên cạnh; trang không cuộn ngang', async ({
+      page,
+      browserName,
+    }) => {
+      await page.setViewportSize(PHONE);
+      await openApi(page);
+      await page.goto(ordersPage);
+      await expect(cards(page)).toHaveCount(5);
+      const alt = browserName === 'webkit' ? 'Alt+' : '';
+      for (const size of [PHONE, NARROW]) {
+        await page.setViewportSize(size);
+        await chipRow(page).evaluate((el) => el.scrollTo({ left: 0 }));
+        const frame = await box(chipRow(page));
+        const card = await box(ordersCard(page));
+        expect(frame.x).toBeCloseTo(card.x, 0);
+        expect(frame.x + frame.width).toBeCloseTo(card.x + card.width, 0);
+        const count = await allChips(page).count();
+        await allChips(page).first().focus();
+        await page.keyboard.press(`${alt}Shift+Tab`);
+        await page.keyboard.press(`${alt}Tab`);
+        for (let i = 0; i < count; i += 1) {
+          if (i > 0) await page.keyboard.press(`${alt}Tab`);
+          const item = allChips(page).nth(i);
+          await expect(item).toBeFocused();
+          await expectRing(item, look.ring);
+          expect((await box(item)).height).toBeCloseTo(44, 0);
+          const m = await item.evaluate((el) => {
+            const r = el.getBoundingClientRect();
+            const f = el.parentElement!.getBoundingClientRect();
+            return {
+              inside:
+                r.left - 6 >= f.left - 0.5 &&
+                r.right + 6 <= f.right + 0.5 &&
+                r.top - 6 >= f.top - 0.5 &&
+                r.bottom + 6 <= f.bottom + 0.5,
+              clearOfPrev: (el.previousElementSibling?.getBoundingClientRect().right ?? -Infinity) < r.left - 6,
+              clearOfNext: (el.nextElementSibling?.getBoundingClientRect().left ?? Infinity) > r.right + 6,
+            };
+          });
+          expect(m, `${size.width}: chip ${i + 1}`).toEqual({ inside: true, clearOfPrev: true, clearOfNext: true });
+        }
+        expect(await chipRow(page).evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+        expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+      }
+    });
+
+    test('dưới md (390): thẻ là nút mở Sheet; dòng phụ Cần xử lý caption warning; chân bảng "Trang k/N"', async ({ page }) => {
+      await page.setViewportSize(PHONE);
+      await openApi(page, { orders: [...ORDERS, ...MANY] });
+      await page.goto(ordersPage);
+      await expect(cards(page)).toHaveCount(20);
+      const card = cards(page).nth(3);
+      await expect(card).toHaveRole('button');
+      const line = card.getByText('Thanh toán trùng', { exact: true });
+      await expect(line).toHaveCSS('font-size', '12px');
+      await expect(line).toHaveCSS('color', look.warning);
+      const counter = pager(page).locator('li').filter({ hasText: /^Trang \d+\/\d+$/ });
+      await expect(counter).toHaveText('Trang 1/3');
+      await expect(counter).toHaveCSS('font-weight', '600');
+      expect(await numeric(counter)).toContain('tabular-nums');
+      await card.click();
+      await expect(page.getByRole('dialog', { name: 'Đơn TK9B2X7EAB' })).toBeVisible();
+    });
+
+    test('chân bảng (1280): hairline, padding 12×20; "Mỗi trang" 76×40 viền input; trang đang xem nền chọn 700; nút khác surface viền border', async ({
+      page,
+    }) => {
+      await page.setViewportSize(DESKTOP);
+      await openApi(page, { orders: MANY });
+      await page.goto(`${ordersPage}?trang=2`);
+      await expect(rows(page)).toHaveCount(20);
+      const foot = pager(page);
+      await expect(foot).toHaveCSS('border-top-color', look.border);
+      await expect(foot).toHaveCSS('padding-top', '12px');
+      await expect(foot).toHaveCSS('padding-left', '20px');
+      const size = foot.getByLabel('Mỗi trang');
+      expect((await box(size)).width).toBeCloseTo(76, 0);
+      expect((await box(size)).height).toBeCloseTo(40, 0);
+      await expect(size).toHaveCSS('border-top-color', look.inputBorder);
+      const current = foot.getByRole('button', { name: 'Trang 2' });
+      await expect(current).toHaveCSS('background-color', look.selected);
+      await expect(current).toHaveCSS('color', look.selectedText);
+      await expect(current).toHaveCSS('font-weight', '700');
+      const other = foot.getByRole('button', { name: 'Trang 3' });
+      await expect(other).toHaveCSS('background-color', look.surface);
+      await expect(other).toHaveCSS('border-top-color', look.border);
+      expect(await isPill(other)).toBe(true);
+      expect((await box(other)).x - ((await box(current)).x + (await box(current)).width)).toBeCloseTo(8, 0);
+    });
+
+    test('trạng thái: chưa có Đơn ("Xem Sự kiện" button-secondary); không khớp ("Bỏ lọc" button-secondary); lỗi (banner danger + "Thử lại")', async ({
+      page,
+    }) => {
+      await page.setViewportSize(DESKTOP);
+      const { state } = await openApi(page, { orders: [] });
+      await page.goto(ordersPage);
+      const empty = page.locator('[data-slot="empty-state"]');
+      await expect(empty).toContainText('Chưa có Đơn nào.');
+      await expect(empty).toContainText('Đơn mua vé của khách ở mọi Sự kiện sẽ hiện ở đây.');
+      const events = empty.getByRole('link', { name: 'Xem Sự kiện' });
+      await expect(events).toHaveCSS('background-color', look.surface);
+      await expect(events).toHaveCSS('border-top-color', look.border);
+
+      state.orders = ORDERS;
+      await page.goto(`${ordersPage}?trangThai=da-hoan-tay`);
+      await expect(empty).toContainText('Không có Đơn nào khớp bộ lọc.');
+      const reset = empty.getByRole('button', { name: 'Bỏ lọc' });
+      await expect(reset).toHaveCSS('background-color', look.surface);
+      await expect(reset).toHaveCSS('border-top-color', look.border);
+
+      state.fail = 3;
+      await page.goto(`${ordersPage}?trangThai=het-han`);
+      const banner = page.locator('[data-slot="organization-orders-page"] [data-slot="status-banner"]');
+      await expect(banner).toContainText('Chưa tải được danh sách Đơn', { timeout: 10_000 });
+      await expect(banner).toHaveAttribute('data-tone', 'danger');
+      await expect(banner.getByRole('button', { name: 'Thử lại' })).toBeVisible();
+    });
+
+    test.describe('chuột', () => {
+      test.use({ isMobile: false, hasTouch: false });
+      test.beforeEach(async ({ page }) => {
+        // Không chuyển màu: đo nền ngay khi hover, không đọc nhầm màu trước hover.
+        await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+      });
+
+      test('hover: hàng bảng không nền; chip tắt nền border; "Tìm" và nút trang nền hover', async ({ page }) => {
+        await page.setViewportSize(DESKTOP);
+        await openApi(page, { orders: MANY });
+        await page.goto(ordersPage);
+        await expect(rows(page)).toHaveCount(20);
+        const row = rows(page).nth(2);
+        await row.getByRole('cell').nth(5).hover();
+        await expect(row).toHaveCSS('background-color', TRANSPARENT);
+        const off = chip(page, 'Chờ thanh toán');
+        await off.hover();
+        await expect(off).toHaveCSS('background-color', look.chipHover);
+        const find = page.getByRole('button', { name: 'Tìm', exact: true });
+        await find.hover();
+        await expect(find).toHaveCSS('background-color', look.hover);
+        const two = pager(page).getByRole('button', { name: 'Trang 2' });
+        await two.hover();
+        await expect(two).toHaveCSS('background-color', look.hover);
+      });
+    });
+  });
+}

@@ -12,6 +12,7 @@ import {
   type Reply,
 } from './identity-mock';
 import {
+  emptyOverview,
   eventMembership,
   memberships,
   mockOrganizerApi,
@@ -1300,3 +1301,214 @@ test('Story 11.4, quyền chỉ Soát vé hết ở mốc kết thúc (ân hạn
   await expect(dialog.getByRole('heading', { name: `Quyền của bạn ở Sự kiện ${EVENT_NAME} đã hết hạn.` })).toBeVisible();
   await expect(page.getByRole('heading', { name: /Bạn không còn quyền ở Sự kiện/ })).toHaveCount(0);
 });
+
+test('Story 12.9, Check-in đọc từ Tổng quan (Sự kiện đã hủy, bộ manager): thẻ tổng là stat-card sáng, thanh tổng tone card (rãnh sunken, phần đầy mực), không khối mực', async ({
+  page,
+}) => {
+  const { failures } = await openApi(
+    page,
+    world([eventMembership(EVENT_ID, MANAGER, { eventName: EVENT_NAME, status: 'cancelled' })]),
+  );
+  await page.goto(eventUrl('check-in'));
+  const block = page.locator('[data-slot="checkin-progress"][data-source="overview"]');
+  await expect(block).toBeVisible();
+  const card = block.locator('[data-slot="stat-card"]');
+  await expect(card).toHaveCount(1);
+  await expect(card).not.toHaveAttribute('data-surface', 'ink');
+  await expect(card).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(card).toHaveCSS('border-top-width', '1px');
+  const bar = card.getByRole('progressbar', { name: 'Tổng đã check-in' });
+  await expect(bar).toHaveAttribute('data-tone', 'card');
+  await expect(bar).toHaveCSS('background-color', 'rgb(234, 234, 226)');
+  await expect(bar.locator('[data-slot="progress-bar-fill"]')).toHaveCSS('background-color', 'rgb(17, 18, 9)');
+  await expect(page.locator('main [data-surface="ink"]')).toHaveCount(0);
+  expect(failures).toEqual([]);
+});
+
+// Story 12.15-b: `CheckinOverviewProgress` dựng `CheckinProgressState` từ Tổng quan; hai ca dưới đọc số và lỗi của khối.
+test('Story 12.15-b, Check-in đọc từ Tổng quan: thẻ tổng hiện đúng số của Tổng quan ("12/40"), chú thích "Cập nhật liên tục"', async ({
+  page,
+}) => {
+  const state = world([eventMembership(EVENT_ID, MANAGER, { eventName: EVENT_NAME, status: 'cancelled' })]);
+  state.extra[`GET /orgs/${ORG_ID}/events/${EVENT_ID}/overview`] = () => ({
+    status: 200,
+    body: { ...emptyOverview(), checkin: { checkedInCount: 12, validTicketCount: 40 } },
+  });
+  const { failures } = await openApi(page, state);
+  await page.goto(eventUrl('check-in'));
+  const block = page.locator('[data-slot="checkin-progress"][data-source="overview"]');
+  await expect(block.locator('[data-slot="stat-card-value"]')).toHaveText('12/40');
+  await expect(block.locator('[data-slot="checkin-progress-caption"]')).toHaveText('Cập nhật liên tục');
+  await expect(block.locator('[data-slot="checkin-progress-error"]')).toHaveCount(0);
+  expect(failures).toEqual([]);
+});
+
+test('Story 12.15-b, Check-in đọc từ Tổng quan: Tổng quan lỗi 5xx ngay lần tải đầu → banner lỗi có "Thử lại", không thẻ tổng', async ({
+  page,
+}) => {
+  const state = world([eventMembership(EVENT_ID, MANAGER, { eventName: EVENT_NAME, status: 'cancelled' })]);
+  state.extra[`GET /orgs/${ORG_ID}/events/${EVENT_ID}/overview`] = () => apiError(500, 'INTERNAL_ERROR');
+  await openApi(page, state);
+  await page.goto(eventUrl('check-in'));
+  const block = page.locator('[data-slot="checkin-progress"][data-source="overview"]');
+  // Lỗi 5xx được thử lại 2 lần trước khi báo.
+  const error = block.locator('[data-slot="checkin-progress-error"]');
+  await expect(error).toContainText('Chưa tải được số liệu check-in', { timeout: 15_000 });
+  await expect(error.getByRole('button', { name: 'Thử lại' })).toBeVisible();
+  await expect(block.locator('[data-slot="stat-card"]')).toHaveCount(0);
+  await expect(block.locator('[data-slot="checkin-progress-skeleton"]')).toHaveCount(0);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Story 12.12: `assigned-event-card` theo "Mực & Chanh" (thẻ surface bo `rounded.xl`, tên `h3`). Quyết định B
+// (20/12/2026): dòng ngày đổi sang `brand-text`, là dòng màu nhấn duy nhất của thẻ; bộ quyền giữ `body-sm` muted.
+// ---------------------------------------------------------------------------------------------------------------
+
+const LOOK_1212 = {
+  light: { surface: 'rgb(255, 255, 255)', muted: 'rgb(92, 94, 82)', border: 'rgb(220, 221, 210)', brandText: 'rgb(74, 102, 0)' },
+  dark: { surface: 'rgb(21, 23, 15)', muted: 'rgb(166, 170, 151)', border: 'rgb(43, 46, 34)', brandText: 'rgb(210, 255, 63)' },
+} as const;
+
+for (const scheme of ['light', 'dark'] as const) {
+  const look = LOOK_1212[scheme];
+
+  test.describe(`Story 12.12 (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    for (const size of [DESKTOP, { width: 390, height: 844 }]) {
+      test(`/btc của Thành viên (${size.width}): thẻ surface bo 24 hairline; tên h3 20/28 600; ngày body-sm brand-text tabular là dòng màu nhấn duy nhất; bộ quyền body-sm muted`, async ({
+        page,
+      }) => {
+        await page.setViewportSize(size);
+        await openApi(
+          page,
+          world([
+            eventMembership(EVENT_ID, MANAGER, { eventName: EVENT_NAME }),
+            eventMembership(SECOND_EVENT_ID, SCANNER, {
+              eventName: 'Giao lưu cờ chớp',
+              organizationId: OTHER_ORG_ID,
+              organizationName: OTHER_ORG_NAME,
+            }),
+          ]),
+        );
+        await page.goto('/btc');
+        const cards = page.locator('[data-slot="assigned-event-card"]');
+        await expect(cards).toHaveCount(2);
+        for (const item of await cards.all()) {
+          await expect(item).toHaveCSS('background-color', look.surface);
+          await expect(item).toHaveCSS('border-top-left-radius', '24px');
+          await expect(item).toHaveCSS('box-shadow', new RegExp(`${look.border.replace(/[()]/g, '\\$&')} 0px 0px 0px 1px`));
+          const name = item.locator('[data-slot="assigned-event-name"]');
+          await expect(name).toHaveCSS('font-size', '20px');
+          await expect(name).toHaveCSS('line-height', '28px');
+          await expect(name).toHaveCSS('font-weight', '600');
+          const date = item.locator('[data-slot="assigned-event-name"] + span');
+          await expect(date).toHaveCSS('font-size', '14px');
+          await expect(date).toHaveCSS('color', look.brandText);
+          expect(await date.evaluate((el) => getComputedStyle(el).fontVariantNumeric)).toContain('tabular-nums');
+          const permissions = item.locator('[data-slot="assigned-event-permissions"]');
+          await expect(permissions).toHaveCSS('font-size', '14px');
+          await expect(permissions).toHaveCSS('color', look.muted);
+          const accented = await item.evaluate(
+            (el, wanted) =>
+              [...el.querySelectorAll('*')].filter(
+                (node) =>
+                  [...node.childNodes].some((c) => c.nodeType === Node.TEXT_NODE && c.textContent!.trim() !== '') &&
+                  getComputedStyle(node).color === wanted,
+              ).length,
+            look.brandText,
+          );
+          expect(accented).toBe(1);
+        }
+        await noOverflow(page);
+      });
+    }
+
+    test('/btc của Thành viên: dòng ngày brand-text chỉ khi Sự kiện còn chạy (published, hidden, chưa kết thúc); đã kết thúc, đã hủy, nháp → muted', async ({
+      page,
+    }) => {
+      await page.setViewportSize(DESKTOP);
+      const live = { published: 'Giải đang mở bán', hidden: 'Giải đang ẩn' } as const;
+      const quiet = { ended: 'Giải đã kết thúc', cancelled: 'Giải đã hủy', draft: 'Giải còn nháp' } as const;
+      const id = (n: number) => `019a3b2c-0b0${n}-7abc-8def-0123456789ab`;
+      await openApi(
+        page,
+        world([
+          eventMembership(id(1), MANAGER, { eventName: live.published }),
+          eventMembership(id(2), MANAGER, { eventName: live.hidden, status: 'hidden' }),
+          eventMembership(id(3), MANAGER, { eventName: quiet.ended, ended: true }),
+          eventMembership(id(4), MANAGER, { eventName: quiet.cancelled, status: 'cancelled' }),
+          eventMembership(id(5), MANAGER, { eventName: quiet.draft, status: 'draft' }),
+        ]),
+      );
+      await page.goto('/btc');
+      const date = (name: string) =>
+        page
+          .locator('[data-slot="assigned-event-card"]')
+          .filter({ has: page.getByText(name, { exact: true }) })
+          .locator('[data-slot="assigned-event-name"] + span');
+      for (const name of Object.values(live)) await expect(date(name), name).toHaveCSS('color', look.brandText);
+      for (const name of Object.values(quiet)) {
+        await expect(date(name), name).toHaveCSS('color', look.muted);
+        await expect(date(name), name).toHaveCSS('font-size', '14px');
+      }
+    });
+
+    test('"Không tìm thấy Sự kiện này." (Sự kiện không được giao, BTC lạ): empty-state trong thẻ surface bo 24 hairline như thẻ không quyền', async ({
+      page,
+    }) => {
+      await page.setViewportSize(DESKTOP);
+      await openApi(page, world([eventMembership(EVENT_ID, SCANNER, { eventName: EVENT_NAME })]));
+      const state = page.locator('[data-slot="empty-state"]');
+      for (const url of [eventUrl(undefined, UNASSIGNED_EVENT_ID), eventUrl('don', EVENT_ID, OTHER_ORG_ID)]) {
+        await page.goto(url);
+        await expect(state).toContainText(EVENT_NOT_FOUND);
+        await expect(state).toHaveCSS('background-color', look.surface);
+        await expect(state).toHaveCSS('border-top-left-radius', '24px');
+        await expect(state).toHaveCSS('box-shadow', new RegExp(`${look.border.replace(/[()]/g, '\\$&')} 0px 0px 0px 1px`));
+      }
+    });
+  });
+}
+
+// Story 12.14-a: ô icon lịch của `assigned-event-card` (chỉ hiện từ `sm`, 640px) là ô nhỏ, bo `rounded.sm` 12 như ô logo
+// BTC (DESIGN.md › Shapes), nền sunken như code; dưới `sm` ô vẫn ẩn.
+const SUNKEN_1214A = { light: 'rgb(234, 234, 226)', dark: 'rgb(7, 8, 5)' } as const;
+
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`Story 12.14-a (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    test('/btc của Thành viên: ô icon thẻ được giao 56×56 bo 12 nền sunken từ 640px; dưới 640px ẩn', async ({ page }) => {
+      await page.setViewportSize({ width: 640, height: 844 });
+      await openApi(
+        page,
+        world([
+          eventMembership(EVENT_ID, MANAGER, { eventName: EVENT_NAME }),
+          eventMembership(SECOND_EVENT_ID, SCANNER, {
+            eventName: 'Giao lưu cờ chớp',
+            organizationId: OTHER_ORG_ID,
+            organizationName: OTHER_ORG_NAME,
+          }),
+        ]),
+      );
+      await page.goto('/btc');
+      const cards = page.locator('[data-slot="assigned-event-card"]');
+      await expect(cards).toHaveCount(2);
+      const tile = cards.first().locator('> span[aria-hidden="true"]');
+      await expect(tile).toBeVisible();
+      await expect(tile).toHaveCSS('border-top-left-radius', '12px');
+      await expect(tile).toHaveCSS('border-bottom-right-radius', '12px');
+      await expect(tile).toHaveCSS('background-color', SUNKEN_1214A[scheme]);
+      const b = (await tile.boundingBox())!;
+      expect([Math.round(b.width), Math.round(b.height)]).toEqual([56, 56]);
+
+      await page.setViewportSize({ width: 639, height: 844 });
+      await expect(tile).toBeHidden();
+    });
+  });
+}

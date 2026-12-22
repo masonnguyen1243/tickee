@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tickee · Key screen · Checkout</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,300..800&family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* =====================================================================
+   KEY SCREEN · Checkout (+ Trang Đơn chờ thanh toán) · Tickee "Mực & Chanh"
+   Mock minh họa; spine thắng. Hex chỉ lấy từ DESIGN.md › frontmatter colors.
+   Spine điều chỉnh màn này:
+   - DESIGN › Colors (token sáng/tối; Biến có phạm vi theo bề mặt [data-surface="ink"|"ink-brand"|"brand"];
+     Tương phản đã kiểm: focus-on-brand so với brand-dark, ink-accent-dark trên brand-dark = cấm)
+   - DESIGN › Typography (body 16 cho input; total; figure-lg; code; tabular-nums)
+   - DESIGN › Layout & Spacing (Người mua một cột, content-max-buyer 480, block-inset-mobile 10, purchase-bar 80)
+   - DESIGN › Elevation & Depth (hairline thay bóng; Vòng focus 3px/3px theo data-surface)
+   - DESIGN › Shapes (khối 28 · thẻ 24 · input 12 · pill)
+   - DESIGN › Components › Dùng chung: input, button-primary, button-ink, button-secondary, text-link, ink-block, status-banner
+   - DESIGN › Components › Người mua: site-header, purchase-bar
+   - DESIGN › Components › Thanh toán & Vé: payment-summary, recipient-trust-block, reassurance-line, countdown-chip
+   - EXPERIENCE › Component Patterns › Dùng chung (focus-ring, input), Người mua (purchase-bar, Form Checkout),
+     Thanh toán & Vé (payment-summary Q5, recipient-trust-block, reassurance-line), countdown-chip
+   - EXPERIENCE › State Patterns › Trang Sự kiện, Checkout, Trang Đơn (Chờ thanh toán, Chờ lâu)
+   - EXPERIENCE › Niềm tin khi thanh toán · Accessibility Floor (Vòng focus) · Voice and Tone
+   - EXPERIENCE › Key Flows › Flow 1 bước 3–6
+   Code (chuỗi, trường, trạng thái): app/(buyer)/e/[slug]/checkout/page.tsx, checkout-order-form.tsx,
+   lib/order/checkout-form.ts, components/tickee/{purchase-bar,field-error,recipient-trust-block,reassurance-line,countdown-chip}.tsx,
+   app/(buyer)/orders/[code]/{order-payment,order-view}.tsx
+   ===================================================================== */
+*{box-sizing:border-box;margin:0;padding:0}
+ul,ol{list-style:none}
+body{font-family:'Be Vietnam Pro',system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;background:#EAEAE2;color:#111209;-webkit-font-smoothing:antialiased;padding:48px 40px 96px;min-width:1360px}
+.dsp{font-family:'Bricolage Grotesque','Be Vietnam Pro',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-optical-sizing:auto}
+.num{font-variant-numeric:tabular-nums lining-nums}
+.mono{font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace}
+.lt{font-weight:300}
+.b7{font-weight:700}
+.center{text-align:center}
+
+/* ---------- tài liệu (ngoài khung máy) ---------- */
+.doc{max-width:1280px;margin-bottom:8px}
+.doc .k{font-size:12px;line-height:16px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:#5C5E52}
+.doc h1{font-size:64px;line-height:66px;font-weight:800;letter-spacing:-.035em;margin:10px 0 14px}
+.doc p{font-size:16px;line-height:26px;max-width:960px}
+.doc code,.sec-p code,figcaption code{font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace;font-size:13px;background:#FFFFFF;border:1px solid #DCDDD2;border-radius:8px;padding:0 5px}
+.sec{margin-top:56px}
+.sec-h{display:flex;align-items:baseline;gap:14px;margin-bottom:8px}
+.sec-h .n{font-weight:800;font-size:15px;line-height:20px;background:#111209;color:#C6F135;border-radius:9999px;padding:4px 12px}
+.sec-h h2{font-size:28px;line-height:34px;font-weight:700;letter-spacing:-.02em}
+.sec-p{font-size:14px;line-height:22px;color:#5C5E52;max-width:1000px;margin-bottom:28px}
+.row{display:flex;gap:56px;align-items:flex-start;flex-wrap:wrap}
+figure{flex:0 0 auto}
+figcaption{font-size:14px;line-height:20px;font-weight:600;margin-bottom:22px;max-width:400px}
+figcaption small{display:block;font-size:12px;line-height:18px;font-weight:500;color:#5C5E52;margin-top:4px}
+
+/* ---------- token theo chế độ (DESIGN › Colors; khóa -dark ở .D) ---------- */
+.L{--page:#F5F5F0;--surface:#FFFFFF;--sunken:#EAEAE2;--text:#111209;--muted:#5C5E52;--border:#DCDDD2;--input-border:#898C7D;--ring:#4A6600;
+   --brand:#C6F135;--on-brand:#111209;--brand-text:#4A6600;--logo:#111209;
+   --ink:#111209;--ink-fg:#F3F5EA;--ink-muted:#A6AA97;--ink-border:#2B2E22;--ink-accent:#C6F135;--ink-edge:#111209;--focus-on-ink:#C6F135;
+   --danger:#C21F3A;--btn-ink-bg:#111209;--btn-ink-fg:#C6F135}
+.D{--page:#0B0C08;--surface:#15170F;--sunken:#070805;--text:#F3F5EA;--muted:#A6AA97;--border:#2B2E22;--input-border:#6A6E60;--ring:#D2FF3F;
+   --brand:#D2FF3F;--on-brand:#111209;--brand-text:#D2FF3F;--logo:#D2FF3F;
+   --ink:#15170F;--ink-fg:#F3F5EA;--ink-muted:#A6AA97;--ink-border:#2B2E22;--ink-accent:#D2FF3F;--ink-edge:#2B2E22;--focus-on-ink:#D2FF3F;
+   --danger:#FF6B81;--btn-ink-bg:#F3F5EA;--btn-ink-fg:#0B0C08}
+.L,.D{background:var(--page);color:var(--text)}
+
+/* ---------- biến có phạm vi theo bề mặt (DESIGN › Colors › Biến có phạm vi) ---------- */
+[data-surface="ink"],[data-surface="ink-brand"]{--muted:var(--ink-muted);--brand-text:var(--ink-accent);--ring:var(--focus-on-ink);--logo:var(--ink-accent);background:var(--ink);color:var(--ink-fg);border:1px solid var(--ink-edge)}
+[data-surface="brand"],.D [data-surface="ink-brand"]{--muted:#111209;--brand-text:#111209;--ring:#111209;background:var(--brand);color:var(--on-brand);border:0}
+.focus{outline:3px solid var(--ring);outline-offset:3px}
+
+/* ---------- typography (DESIGN › frontmatter typography) ---------- */
+.t-h2{font-size:28px;line-height:34px;font-weight:700;letter-spacing:-.02em}
+.t-title{font-size:18px;line-height:24px;font-weight:700;letter-spacing:-.015em}
+.t-body{font-size:16px;line-height:26px;font-weight:400}
+.t-bsm{font-size:14px;line-height:22px;font-weight:400}
+.t-cap{font-size:12px;line-height:18px;font-weight:500;letter-spacing:.01em}
+.t-eyebrow{font-size:12px;line-height:16px;font-weight:700;letter-spacing:.09em;text-transform:uppercase}
+.t-label{font-size:14px;line-height:20px;font-weight:600}
+.t-total{font-size:28px;line-height:30px;font-weight:800;letter-spacing:-.03em}
+.t-figlg{font-size:44px;line-height:48px;font-weight:800;letter-spacing:-.04em}
+.t-dxs{font-size:34px;line-height:34px;font-weight:800;letter-spacing:-.045em}
+.t-code{font-size:15px;line-height:20px;font-weight:600;letter-spacing:.08em}
+.muted{color:var(--muted)}
+
+/* ---------- khung máy ---------- */
+.phone{width:390px;border-radius:52px;overflow:hidden;position:relative;box-shadow:0 0 0 10px #111209,0 0 0 11px #2B2E22}
+.phone.fixed{height:844px}
+.sbar{height:46px;display:flex;justify-content:space-between;align-items:center;padding:0 30px 0 34px;font-size:15px;font-weight:600}
+.sbar .r{display:flex;gap:6px;align-items:center;font-size:12px}
+.sbar .bat{width:24px;height:12px;border:1.5px solid currentColor;border-radius:4px;position:relative}
+.sbar .bat:after{content:"";position:absolute;inset:1.5px 5px 1.5px 1.5px;background:currentColor;border-radius:1.5px}
+.home{position:absolute;bottom:8px;left:50%;width:134px;height:5px;border-radius:9999px;background:var(--text);transform:translateX(-50%)}
+.browser{width:1280px;border-radius:28px;overflow:hidden;box-shadow:0 0 0 1px #DCDDD2}
+.bbar{height:44px;background:#EAEAE2;display:flex;align-items:center;gap:8px;padding:0 18px;border-bottom:1px solid #DCDDD2}
+.bbar i{width:11px;height:11px;border-radius:50%;background:#DCDDD2;display:block}
+.bbar .url{margin-left:18px;background:#FFFFFF;border-radius:9999px;padding:5px 16px;font-size:12px;line-height:18px;color:#5C5E52;width:520px}
+
+/* ---------- icon (lucide, currentColor) ---------- */
+.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:0 0 auto;display:block}
+
+/* ---------- khung Người mua: một cột, tối đa content-max-buyer ---------- */
+.col{padding:0 16px}
+.col.desk{max-width:480px;margin:0 auto}
+.hdr{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:72px;padding:16px 0}
+.hdr .r{display:flex;align-items:center;gap:4px}
+.wm{display:inline-flex;align-items:center;gap:8px;font-family:'Bricolage Grotesque','Be Vietnam Pro',system-ui,sans-serif;font-size:24px;line-height:24px;font-weight:800;letter-spacing:-.04em;color:inherit}
+.wm svg{width:30px;height:30px;color:var(--logo);display:block}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:48px;padding:0 24px;border-radius:9999px;font-size:15px;line-height:20px;font-weight:600;white-space:nowrap}
+.btn.sm{height:38px;padding:0 16px;font-size:14px}
+.btn.full{width:100%}
+.btn-primary{background:var(--brand);color:var(--on-brand)}
+.btn-ink{background:var(--btn-ink-bg);color:var(--btn-ink-fg)}
+.btn-secondary{background:var(--surface);color:var(--text);border:1px solid var(--border)}
+.icon-btn{width:40px;height:40px;border-radius:9999px;border:1px solid var(--border);display:grid;place-items:center;color:var(--text)}
+.icon-btn .i{width:18px;height:18px}
+.link{color:var(--brand-text);font-size:14px;line-height:20px;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.card{background:var(--surface);border-radius:24px;padding:20px;box-shadow:0 0 0 1px var(--border)}
+.pt2{padding-top:8px}
+.stack-sec{display:flex;flex-direction:column;gap:24px}
+.stack{display:flex;flex-direction:column;gap:10px}
+.hgroup{display:flex;flex-direction:column;gap:4px}
+
+/* tóm tắt Đơn (thẻ sáng, như code) */
+.sum-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.sum-line{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:12px 0}
+.sum-line+.sum-line{border-top:1px solid var(--border)}
+.sum-line>div{display:flex;flex-direction:column;gap:2px;min-width:0}
+.sum-foot{display:flex;align-items:baseline;justify-content:space-between;gap:12px;border-top:1px solid var(--border);padding-top:12px}
+
+/* form Checkout */
+.form{display:flex;flex-direction:column;gap:24px}
+.field{display:flex;flex-direction:column;gap:10px;min-width:0}
+.lbl{display:flex;align-items:flex-start;gap:4px;font-size:14px;line-height:20px;font-weight:600}
+.req{color:var(--danger)}
+.inp{height:48px;border-radius:12px;border:1px solid var(--input-border);background:var(--surface);padding:0 14px;font-size:16px;line-height:26px;display:flex;align-items:center;color:var(--text)}
+.inp.ph{color:var(--muted)}
+.inp.err{border-color:var(--danger)}
+.inp.narrow{max-width:128px}
+.caret{display:inline-block;width:2px;height:22px;background:var(--text);margin-left:1px}
+.note{font-size:12px;line-height:18px;font-weight:500;letter-spacing:.01em;color:var(--muted)}
+.ferr{display:flex;align-items:flex-start;gap:6px;font-size:12px;line-height:18px;font-weight:500;letter-spacing:.01em;color:var(--danger)}
+.ferr .i{width:16px;height:16px;margin-top:1px}
+.radios{display:flex;flex-wrap:wrap;column-gap:24px;row-gap:4px}
+.radios.v{flex-direction:column}
+.radio{min-height:44px;display:flex;align-items:center;gap:12px;font-size:16px;line-height:26px}
+.radio i{width:20px;height:20px;border-radius:50%;border:1.5px solid var(--input-border);flex:0 0 20px;display:grid;place-items:center}
+.radio.on i{border:2px solid var(--text)}
+.radio.on i:after{content:"";width:10px;height:10px;border-radius:50%;background:var(--text)}
+.dnote{margin-top:10px}
+.dnote u{color:var(--text);text-underline-offset:4px}
+
+/* purchase-bar (data-surface="ink-brand": mực ở sáng, chanh ở tối) */
+.pbar{position:absolute;left:10px;right:10px;bottom:44px;min-height:80px;border-radius:28px;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:10px 10px 10px 18px}
+.pbar.static{position:static;margin-top:10px}
+.pbar .cap{font-size:12px;line-height:18px;font-weight:500;letter-spacing:.01em;color:var(--muted)}
+.pbar .tot{color:var(--ink-accent)}
+.D .pbar .tot{color:var(--on-brand)}
+.pbar .act{height:52px;width:140px;padding:0 20px;font-size:15px;background:var(--brand);color:var(--on-brand)}
+.D .pbar .act{background:var(--btn-ink-bg);color:var(--btn-ink-fg)}
+.clear-bar{padding-bottom:164px}
+
+/* khối mực chung (ink-block) */
+.inkb{border-radius:28px;padding:20px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px}
+.inkb .ic{margin:12px 0 4px;width:48px;height:48px;border-radius:50%;background:var(--ink-border);color:var(--ink-accent);display:grid;place-items:center}
+.inkb .ic .i{width:24px;height:24px}
+.inkb h1{color:var(--ink-fg)}
+
+/* payment-summary, recipient-trust-block, reassurance-line, countdown-chip */
+.pay .amt{color:var(--ink-accent)}
+.pay{gap:8px}
+.chip{display:inline-flex;align-items:center;border:1.5px solid var(--ink-accent);color:var(--ink-accent);border-radius:9999px;padding:4px 12px;font-size:14px;line-height:20px;font-weight:600}
+.pay .code{color:var(--ink-fg)}
+.trust .top{display:flex;align-items:center;gap:12px}
+.trust .tile{width:40px;height:40px;border-radius:12px;background:var(--ink);color:var(--ink-accent);display:grid;place-items:center;flex:0 0 40px}
+.trust .top p{font-size:18px;line-height:24px;font-weight:500;letter-spacing:-.015em}
+.trust .top strong{font-weight:700}
+.trust dl{margin-top:12px;border-top:1px solid var(--border)}
+.trust dl div{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:8px 0}
+.trust dl div+div{border-top:1px solid var(--border)}
+.trust dl div:last-child{padding-bottom:0}
+.trust dd{font-size:14px;line-height:20px;font-weight:600;text-align:right}
+.reas{border-radius:24px;padding:14px;display:flex;align-items:flex-start;gap:10px;font-size:14px;line-height:22px;font-weight:500}
+.reas .i{color:var(--ink-accent);margin-top:1px}
+
+/* ticket-ready-bar (data-surface="brand") */
+.ready{border-radius:9999px;padding:12px 24px 12px 12px;display:flex;align-items:center;gap:12px}
+.ready .ic{width:40px;height:40px;border-radius:50%;background:var(--on-brand);color:var(--brand);display:grid;place-items:center;flex:0 0 40px}
+.ready .ic .i{stroke-width:2.6}
+
+/* ticket-card: cuống mực + răng cưa + lỗ bấm + vùng QR */
+.tickets{display:flex;flex-direction:column;gap:10px;margin-top:24px}
+.tk{position:relative;border-radius:28px;overflow:hidden;background:var(--surface);box-shadow:0 0 0 1px var(--border)}
+.tk .stub{position:relative;border:0;padding:18px 20px 20px}
+.D .tk .stub{border-bottom:1px solid var(--ink-border)}
+.tk .stub .img{position:absolute;inset:0;opacity:.15;background-image:radial-gradient(#1112098C 1px,transparent 1.6px),linear-gradient(160deg,#2A3410,#111209 70%);background-size:5px 5px,100% 100%}
+.tk .stub .tx{position:relative}
+.tk .eb{color:var(--ink-accent)}
+.tk .ttl{margin:8px 0 12px;color:var(--ink-fg)}
+.tk .ttl .lt{display:block}
+.tk .tier{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:8px}
+.tk .meta{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;margin-top:12px}
+.tk .meta div{grid-column:1/-1}
+.tk .meta dt{font-size:12px;line-height:18px;font-weight:500;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-muted)}
+.tk .meta dd{font-size:14px;line-height:20px;font-weight:600;color:var(--ink-fg)}
+.perf{position:relative;height:0}
+.perf:before{content:"";position:absolute;left:22px;right:22px;top:-1px;border-top:2px dashed var(--border)}
+.perf .n{position:absolute;top:-14px;width:28px;height:28px;border-radius:50%;background:var(--page)}
+.perf .n.l{left:-14px}
+.perf .n.r{right:-14px}
+.qrz{display:flex;flex-direction:column;align-items:center;gap:10px;padding:22px 20px 20px}
+.qrp{background:#FFFFFF;border-radius:20px;padding:14px;width:228px;height:228px}
+.qrp svg{width:200px;height:200px;display:block;shape-rendering:crispEdges}
+
+/* status-banner (neutral) + chân Mã Đơn */
+.banner{display:flex;align-items:flex-start;gap:12px;border-radius:20px;padding:20px;background:var(--sunken);color:var(--muted)}
+.banner .i{margin-top:0}
+.mt24{margin-top:24px}
+.ocode{margin-top:24px;font-size:14px;line-height:22px;color:var(--muted)}
+.ocode b{color:var(--text);font-weight:700}
+.mock-note{margin-top:14px;font-size:12px;line-height:18px;font-weight:500;color:#5C5E52;max-width:400px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="logo" viewBox="0 0 64 64"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M12 14H38a5 5 0 0 0 10 0H52a6 6 0 0 1 6 6V44a6 6 0 0 1-6 6H48a5 5 0 0 0-10 0H12a6 6 0 0 1-6-6V20a6 6 0 0 1 6-6ZM41.5 20.5a1.5 1.5 0 0 1 3 0v1a1.5 1.5 0 0 1-3 0ZM41.5 27.5a1.5 1.5 0 0 1 3 0v1a1.5 1.5 0 0 1-3 0ZM41.5 34.5a1.5 1.5 0 0 1 3 0v1a1.5 1.5 0 0 1-3 0ZM41.5 41.5a1.5 1.5 0 0 1 3 0v1a1.5 1.5 0 0 1-3 0Z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-mail" viewBox="0 0 24 24"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-octagon" viewBox="0 0 24 24"><path d="M12 16h.01"/><path d="M12 8v4"/><path d="M15.312 2a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586l-4.688-4.688A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2z"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
+  
+</svg>
+
+<header class="doc">
+  <div class="k">Tickee · Key screen · Finalize · 15.12.2026</div>
+  <h1 class="dsp">Checkout <span class="lt">— Gửi Đơn</span></h1>
+  <p>Mock minh họa; spine (DESIGN.md, EXPERIENCE.md) là hợp đồng. Mọi chuỗi chữ, trường, trạng thái và nút lấy từ code: <code>app/(buyer)/e/[slug]/checkout/*</code>, <code>lib/order/checkout-form.ts</code>, <code>components/tickee/purchase-bar.tsx</code>. Nội dung theo Flow 1: Minh mua 1 Đơn nam + 1 Đôi nam của CLB ABC, không đăng nhập. Checkout trong code không có khối mực: tên Sự kiện là một dòng phụ, "Vé đã chọn" là thẻ sáng; khối mực duy nhất là <code>purchase-bar</code>. Ba component tin cậy thanh toán (<code>payment-summary</code>, <code>recipient-trust-block</code>, <code>reassurance-line</code>) nằm ở bước kế tiếp trong code, Trang Đơn chờ thanh toán (mục 03).</p>
+</header>
+
+<!-- ======================================================= 01 CHECKOUT MOBILE -->
+<section class="sec">
+  <div class="sec-h"><span class="n dsp">01</span><h2 class="dsp">Checkout · Mobile 390</h2></div>
+  <p class="sec-p">Một cột, thứ tự cố định như code: Tóm tắt Đơn → Thông tin người mua (Họ tên · Số điện thoại · Email · Giới tính · Tuổi · câu hỏi của BTC) → dòng Chính sách dữ liệu → <code>purchase-bar</code> nổi đáy cách mép 10px. Bản sáng: lỗi tại trường (viền danger + dòng caption có icon bát giác) ở Số điện thoại sau khi rời ô; vòng focus ô-liu 3px lệch 3px ở Email. Bản tối: thanh mua đảo thành khối chanh, nút "Gửi Đơn" là <code>button-ink</code> tối, vòng focus mực <code>focus-on-brand</code>.</p>
+  <div class="row">
+
+    <!-- C1 · mobile light -->
+    <figure>
+      <figcaption>C1 · Checkout · Mobile 390 · Sáng (ảnh chụp dài)<small>Số điện thoại lỗi "Số điện thoại chưa đúng (vd. 0912 345 678)." · Email đang focus · Giới tính, Tuổi, Trình độ chưa điền · thanh mua mực, tổng chanh</small></figcaption>
+      <div class="phone L">
+        <div class="sbar"><span>9:41</span><span class="r">5G <span class="bat"></span></span></div>
+        <div class="col clear-bar">
+          <header class="hdr">
+            <span class="wm"><svg viewBox="0 0 64 64"><use href="#logo"/></svg>tickee</span>
+            <span class="r"><span class="btn sm btn-secondary">Đăng nhập</span><span class="icon-btn" aria-label="Chuyển sang giao diện tối"><svg class="i" viewBox="0 0 24 24"><use href="#i-moon"/></svg></span></span>
+          </header>
+          <main class="stack-sec pt2">
+            <div class="hgroup">
+              <p class="t-bsm muted">Giải Pickleball CLB ABC — Mùa đông 2026</p>
+              <h1 class="dsp t-h2">Tóm tắt Đơn</h1>
+            </div>
+            <section class="card">
+              <div class="sum-head"><h2 class="t-title">Vé đã chọn</h2><span class="link">Sửa lựa chọn</span></div>
+              <ul>
+                <li class="sum-line"><div><p class="t-label b7">Đơn nam</p><p class="t-bsm muted num">1 × 300.000đ</p></div><span class="t-label b7 num">300.000đ</span></li>
+                <li class="sum-line"><div><p class="t-label b7">Đôi nam</p><p class="t-bsm muted num">1 × 500.000đ</p></div><span class="t-label b7 num">500.000đ</span></li>
+              </ul>
+              <div class="sum-foot"><span class="t-bsm muted num">Tổng · 2 vé</span><span class="dsp t-total num">800.000đ</span></div>
+            </section>
+            <div>
+              <section class="card form">
+                <div class="hgroup">
+                  <h2 class="t-title">Thông tin người mua</h2>
+                  <p class="t-bsm muted">Thông tin trong form sẽ được chia sẻ cho CLB ABC.</p>
+                  <p class="t-bsm muted">Dấu <span class="req">*</span> là câu bắt buộc. Không cần đăng nhập để mua vé.</p>
+                </div>
+                <div class="field"><span class="lbl">Họ tên<span class="req">*</span></span><div class="inp">Nguyễn Văn Minh</div></div>
+                <div class="field">
+                  <span class="lbl">Số điện thoại<span class="req">*</span></span>
+                  <div class="inp err num" aria-invalid="true">091234</div>
+                  <p class="note">vd. 0912 345 678</p>
+                  <p class="ferr" role="alert"><svg class="i" viewBox="0 0 24 24"><use href="#i-octagon"/></svg><span>Số điện thoại chưa đúng (vd. 0912 345 678).</span></p>
+                </div>
+                <div class="field">
+                  <span class="lbl">Email<span class="req">*</span></span>
+                  <div class="inp focus">minh.nv@example.com<span class="caret"></span></div>
+                  <p class="note">Vé và Mã QR vé sẽ gửi về email này.</p>
+                </div>
+                <div class="field">
+                  <span class="lbl">Giới tính<span class="req">*</span></span>
+                  <div class="radios"><span class="radio"><i></i>Nam</span><span class="radio"><i></i>Nữ</span><span class="radio"><i></i>Khác</span></div>
+                </div>
+                <div class="field"><span class="lbl">Tuổi<span class="req">*</span></span><div class="inp narrow ph num">1–120</div></div>
+                <div class="field">
+                  <span class="lbl">Trình độ<span class="req">*</span></span>
+                  <div class="radios v"><span class="radio"><i></i>Mới chơi</span><span class="radio"><i></i>Trung bình</span><span class="radio"><i></i>Khá trở lên</span></div>
+                </div>
+              </section>
+              <p class="dnote t-bsm muted">Khi gửi Đơn, bạn đồng ý để Tickee và CLB ABC xử lý thông tin trên theo <u>Chính sách dữ liệu</u>.</p>
+            </div>
+          </main>
+        </div>
+        <div class="pbar" data-surface="ink-brand">
+          <div><p class="cap num">Tổng · 2 vé</p><p class="dsp t-total tot num">800.000đ</p></div>
+          <span class="btn act">Gửi Đơn</span>
+        </div>
+        <div class="home"></div>
+      </div>
+    </figure>
+
+    <!-- C2 · mobile dark, focus on action -->
+    <figure>
+      <figcaption>C2 · Checkout · Mobile 390 · Tối (cuộn tới cuối form)<small>Form đã điền đủ · <code>purchase-bar</code> đảo thành khối chanh <code>brand-dark</code>, chữ và tổng <code>on-brand</code> · "Gửi Đơn" là <code>button-ink</code> tối (nền <code>text-dark</code>, chữ <code>page-dark</code>) · vòng focus <code>focus-on-brand</code> #111209 3px lệch 3px (16.26 so với thanh, 17.10 so với nút)</small></figcaption>
+      <div class="phone fixed D">
+        <div class="sbar"><span>9:42</span><span class="r">5G <span class="bat"></span></span></div>
+        <div style="position:absolute;top:46px;left:0;right:0;bottom:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end">
+          <div class="col clear-bar">
+            <div>
+              <section class="card form">
+                <div class="hgroup">
+                  <h2 class="t-title">Thông tin người mua</h2>
+                  <p class="t-bsm muted">Thông tin trong form sẽ được chia sẻ cho CLB ABC.</p>
+                  <p class="t-bsm muted">Dấu <span class="req">*</span> là câu bắt buộc. Không cần đăng nhập để mua vé.</p>
+                </div>
+                <div class="field"><span class="lbl">Họ tên<span class="req">*</span></span><div class="inp">Nguyễn Văn Minh</div></div>
+                <div class="field"><span class="lbl">Số điện thoại<span class="req">*</span></span><div class="inp num">0912345678</div><p class="note">vd. 0912 345 678</p></div>
+                <div class="field"><span class="lbl">Email<span class="req">*</span></span><div class="inp">minh.nv@example.com</div><p class="note">Vé và Mã QR vé sẽ gửi về email này.</p></div>
+                <div class="field">
+                  <span class="lbl">Giới tính<span class="req">*</span></span>
+                  <div class="radios"><span class="radio on"><i></i>Nam</span><span class="radio"><i></i>Nữ</span><span class="radio"><i></i>Khác</span></div>
+                </div>
+                <div class="field"><span class="lbl">Tuổi<span class="req">*</span></span><div class="inp narrow num">29</div></div>
+                <div class="field">
+                  <span class="lbl">Trình độ<span class="req">*</span></span>
+                  <div class="radios v"><span class="radio"><i></i>Mới chơi</span><span class="radio on"><i></i>Trung bình</span><span class="radio"><i></i>Khá trở lên</span></div>
+                </div>
+              </section>
+              <p class="dnote t-bsm muted">Khi gửi Đơn, bạn đồng ý để Tickee và CLB ABC xử lý thông tin trên theo <u>Chính sách dữ liệu</u>.</p>
+            </div>
+          </div>
+        </div>
+        <div class="pbar" data-surface="ink-brand">
+          <div><p class="cap num">Tổng · 2 vé</p><p class="dsp t-total tot num">800.000đ</p></div>
+          <span class="btn act focus">Gửi Đơn</span>
+        </div>
+        <div class="home"></div>
+      </div>
+    </figure>
+  </div>
+</section>
+
+<!-- ======================================================= 02 CHECKOUT DESKTOP -->
+<section class="sec">
+  <div class="sec-h"><span class="n dsp">02</span><h2 class="dsp">Checkout · Desktop 1280</h2></div>
+  <p class="sec-p">Layout Người mua giữ một cột căn giữa tối đa <code>content-max-buyer</code> 480px ở mọi cỡ màn (header nằm trong cột). Từ <code>lg</code>, <code>purchase-bar</code> nằm tĩnh trong luồng ngay dưới dòng Chính sách dữ liệu, không nổi đáy. Cùng thời điểm với C1: Số điện thoại lỗi, Email đang focus.</p>
+  <figure>
+    <figcaption>C3 · Checkout · Desktop 1280 · Sáng<small>Một cột 480 · thanh mua tĩnh · vòng focus ô-liu trên nền sáng; trên thanh mực là <code>focus-on-ink</code></small></figcaption>
+    <div class="browser L">
+      <div class="bbar"><i></i><i></i><i></i><span class="url">tickee.vn/e/giai-pickleball-clb-abc/checkout?items=…</span></div>
+      <div class="col desk" style="padding-bottom:40px">
+        <header class="hdr">
+          <span class="wm"><svg viewBox="0 0 64 64"><use href="#logo"/></svg>tickee</span>
+          <span class="r"><span class="btn sm btn-secondary">Đăng nhập</span><span class="icon-btn" aria-label="Chuyển sang giao diện tối"><svg class="i" viewBox="0 0 24 24"><use href="#i-moon"/></svg></span></span>
+        </header>
+        <main class="stack-sec pt2">
+          <div class="hgroup">
+            <p class="t-bsm muted">Giải Pickleball CLB ABC — Mùa đông 2026</p>
+            <h1 class="dsp t-h2">Tóm tắt Đơn</h1>
+          </div>
+          <section class="card">
+            <div class="sum-head"><h2 class="t-title">Vé đã chọn</h2><span class="link">Sửa lựa chọn</span></div>
+            <ul>
+              <li class="sum-line"><div><p class="t-label b7">Đơn nam</p><p class="t-bsm muted num">1 × 300.000đ</p></div><span class="t-label b7 num">300.000đ</span></li>
+              <li class="sum-line"><div><p class="t-label b7">Đôi nam</p><p class="t-bsm muted num">1 × 500.000đ</p></div><span class="t-label b7 num">500.000đ</span></li>
+            </ul>
+            <div class="sum-foot"><span class="t-bsm muted num">Tổng · 2 vé</span><span class="dsp t-total num">800.000đ</span></div>
+          </section>
+          <div>
+            <section class="card form">
+              <div class="hgroup">
+                <h2 class="t-title">Thông tin người mua</h2>
+                <p class="t-bsm muted">Thông tin trong form sẽ được chia sẻ cho CLB ABC.</p>
+                <p class="t-bsm muted">Dấu <span class="req">*</span> là câu bắt buộc. Không cần đăng nhập để mua vé.</p>
+              </div>
+              <div class="field"><span class="lbl">Họ tên<span class="req">*</span></span><div class="inp">Nguyễn Văn Minh</div></div>
+              <div class="field">
+                <span class="lbl">Số điện thoại<span class="req">*</span></span>
+                <div class="inp err num" aria-invalid="true">091234</div>
+                <p class="note">vd. 0912 345 678</p>
+                <p class="ferr" role="alert"><svg class="i" viewBox="0 0 24 24"><use href="#i-octagon"/></svg><span>Số điện thoại chưa đúng (vd. 0912 345 678).</span></p>
+              </div>
+              <div class="field">
+                <span class="lbl">Email<span class="req">*</span></span>
+                <div class="inp focus">minh.nv@example.com<span class="caret"></span></div>
+                <p class="note">Vé và Mã QR vé sẽ gửi về email này.</p>
+              </div>
+              <div class="field">
+                <span class="lbl">Giới tính<span class="req">*</span></span>
+                <div class="radios"><span class="radio"><i></i>Nam</span><span class="radio"><i></i>Nữ</span><span class="radio"><i></i>Khác</span></div>
+              </div>
+              <div class="field"><span class="lbl">Tuổi<span class="req">*</span></span><div class="inp narrow ph num">1–120</div></div>
+              <div class="field">
+                <span class="lbl">Trình độ<span class="req">*</span></span>
+                <div class="radios v"><span class="radio"><i></i>Mới chơi</span><span class="radio"><i></i>Trung bình</span><span class="radio"><i></i>Khá trở lên</span></div>
+              </div>
+            </section>
+            <p class="dnote t-bsm muted">Khi gửi Đơn, bạn đồng ý để Tickee và CLB ABC xử lý thông tin trên theo <u>Chính sách dữ liệu</u>.</p>
+            <div class="pbar static" data-surface="ink-brand">
+              <div><p class="cap num">Tổng · 2 vé</p><p class="dsp t-total tot num">800.000đ</p></div>
+              <span class="btn act">Gửi Đơn</span>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  </figure>
+</section>
+
+<!-- ======================================================= 03 TRANG ĐƠN CHỜ THANH TOÁN -->
+<section class="sec">
+  <div class="sec-h"><span class="n dsp">03</span><h2 class="dsp">Sau "Gửi Đơn" · Trang Đơn chờ thanh toán</h2></div>
+  <p class="sec-p">Bước 5–6 của Flow 1, nơi code đặt ba component tin cậy thanh toán. Thứ tự giữ như code (<code>order-payment.tsx</code>, EXPERIENCE Q5): tên Sự kiện → <code>payment-summary</code> mực (số tiền chanh, <code>countdown-chip</code>, Mã Đơn) → <code>recipient-trust-block</code> → "Chính sách hoàn vé" → dòng trạng thái → "Thanh toán" (redirect toàn trang sang Tingee) → "Tickee không giữ tiền của bạn" → thẻ "Vé đã đặt". Trạng thái vẽ: đã chờ quá 2 phút, <code>reassurance-line</code> thay dòng chờ; hai khối mực cách nhau bằng <code>recipient-trust-block</code>.</p>
+  <figure>
+    <figcaption>P1 · Trang Đơn · Chờ thanh toán, đã chờ lâu · Mobile 390 · Sáng (ảnh chụp dài)<small>"Thanh toán" là <code>button-ink</code> (code dùng biến thể <code>primary-on-light</code>), nằm dưới khối người nhận, không trong khối mực · đồng hồ chanh trên mực, không đỏ</small></figcaption>
+    <div class="phone L">
+      <div class="sbar"><span>9:45</span><span class="r">5G <span class="bat"></span></span></div>
+      <div class="col" style="padding-bottom:48px">
+        <header class="hdr">
+          <span class="wm"><svg viewBox="0 0 64 64"><use href="#logo"/></svg>tickee</span>
+          <span class="r"><span class="btn sm btn-secondary">Đăng nhập</span><span class="icon-btn" aria-label="Chuyển sang giao diện tối"><svg class="i" viewBox="0 0 24 24"><use href="#i-moon"/></svg></span></span>
+        </header>
+        <main class="stack-sec pt2">
+          <div class="stack">
+            <h1 class="t-title">Giải Pickleball CLB ABC — Mùa đông 2026</h1>
+            <section class="inkb pay" data-surface="ink">
+              <p class="t-label muted">Số tiền cần trả</p>
+              <p class="dsp t-figlg amt num">800.000đ</p>
+              <span class="chip num" role="timer">Giữ chỗ còn 11:42</span>
+              <p class="t-bsm muted">Mã Đơn <span class="mono t-code code num">TK7QM4R2XB</span></p>
+            </section>
+            <section class="card trust" aria-label="Người nhận tiền">
+              <div class="top">
+                <span class="tile" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><use href="#i-shield"/></svg></span>
+                <p>Tiền chuyển thẳng cho <strong>CLB ABC</strong></p>
+              </div>
+              <dl>
+                <div><dt class="t-bsm muted">Chủ tài khoản</dt><dd>NGUYEN VAN TUAN</dd></div>
+                <div><dt class="t-bsm muted">Ngân hàng</dt><dd>Vietcombank</dd></div>
+              </dl>
+            </section>
+            <span class="link" style="align-self:flex-start;padding:4px 0">Chính sách hoàn vé</span>
+            <p class="reas" data-surface="ink" aria-live="polite"><svg class="i" viewBox="0 0 24 24"><use href="#i-shield"/></svg><span>Nếu bạn đã chuyển, vé sẽ về trong vài phút — đừng chuyển lại.</span></p>
+            <span class="btn btn-ink full">Thanh toán</span>
+            <p class="t-bsm muted center">Tickee không giữ tiền của bạn</p>
+          </div>
+          <section class="card">
+            <h2 class="t-title">Vé đã đặt</h2>
+            <ul>
+              <li class="sum-line"><div><p class="t-label b7">Đơn nam</p><p class="t-bsm muted num">1 × 300.000đ</p></div><span class="t-label b7 num">300.000đ</span></li>
+              <li class="sum-line"><div><p class="t-label b7">Đôi nam</p><p class="t-bsm muted num">1 × 500.000đ</p></div><span class="t-label b7 num">500.000đ</span></li>
+            </ul>
+            <div class="sum-foot"><span class="t-bsm muted num">Tổng · 2 vé</span><span class="dsp t-total num">800.000đ</span></div>
+          </section>
+        </main>
+      </div>
+      <div class="home"></div>
+    </div>
+  </figure>
+</section>
+
+</body>
+</html>

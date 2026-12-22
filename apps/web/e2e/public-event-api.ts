@@ -42,6 +42,15 @@ export const TIER_FREE_ONLY_ID = '019a3b2c-0800-7abc-8def-000000000003';
 /** Sự kiện đã hủy (Story 7.3): trang công khai vẫn hiện, vẫn có link "Báo cáo Sự kiện" và báo cáo được. */
 export const SLUG_CANCELLED = 'giai-chay-da-huy-r7s8';
 
+/**
+ * Story 12.4: tên có " — " (tiêu đề hero trộn đậm–mảnh) và một Hạng vé giá 8 chữ số, để kiểm tổng "12.500.000đ" trong
+ * `purchase-bar` ở 320px (Trang Sự kiện và Checkout). Diễn ra năm 2099 như `SLUG_BUY`.
+ */
+export const SLUG_PRICEY = 'dem-nhac-moc-t1u2';
+export const PRICEY_EVENT_NAME = 'Đêm nhạc Mộc — Sài Gòn mùa đông';
+export const TIER_PRICEY_ID = '019a3b2c-0800-7abc-8def-000000000004';
+export const PRICEY_TIER_NAME = 'Vé hạng nhất';
+
 /** Giới hạn Vé/Đơn của mọi Sự kiện giả (Story 3.1). */
 export const MAX_TICKETS_PER_ORDER = 4;
 
@@ -105,6 +114,22 @@ const freeEvent = (slug: string) => ({
   ],
 });
 
+const priceyEvent = (slug: string) => ({
+  ...event(slug, 'published'),
+  ...FAR_FUTURE,
+  name: PRICEY_EVENT_NAME,
+  ticketTypes: [
+    {
+      id: TIER_PRICEY_ID,
+      name: PRICEY_TIER_NAME,
+      description: null,
+      price: 12_500_000,
+      saleStartsAt: null,
+      saleEndsAt: null,
+    },
+  ],
+});
+
 export const PUBLIC_EVENTS: Record<string, unknown> = {
   [SLUG_ON_SALE]: event(SLUG_ON_SALE, 'published'),
   [SLUG_HIDDEN]: event(SLUG_HIDDEN, 'hidden'),
@@ -114,6 +139,7 @@ export const PUBLIC_EVENTS: Record<string, unknown> = {
   [SLUG_BROKEN_IMAGE]: { ...event(SLUG_BROKEN_IMAGE, 'published'), imageUrl: imageUrl('missing.webp') },
   [SLUG_SLOW_IMAGE]: { ...event(SLUG_SLOW_IMAGE, 'published'), imageUrl: imageUrl('slow.webp') },
   [SLUG_CANCELLED]: { ...event(SLUG_CANCELLED, 'cancelled'), ...FAR_FUTURE, name: 'Giải chạy đã hủy' },
+  [SLUG_PRICEY]: priceyEvent(SLUG_PRICEY),
 };
 
 /** Ảnh WebP 320×180 một màu `SOLID_IMAGE_RGB`, dựng một lần khi cần. */

@@ -15,7 +15,10 @@ import { fetchMemberships, MEMBERSHIPS_QUERY_KEY } from '@/lib/organizer/api';
  * xuất). Tài khoản có nhiều hơn một Sự kiện được giao: chạm tên Sự kiện về trang "Sự kiện được giao" (`/btc`).
  */
 
-/** Tên Sự kiện ở đỉnh Màn quét; là link về "Sự kiện được giao" khi tài khoản được giao nhiều hơn một Sự kiện. */
+/**
+ * Tên Sự kiện ở đỉnh Màn quét (`text-h3`: kiểu chữ `h3`, phần tử vẫn là `h1`; DESIGN.md › Soát vé › scanner-screen); là
+ * link về "Sự kiện được giao" khi tài khoản được giao nhiều hơn một Sự kiện.
+ */
 export function CheckinEventTitle({ eventName }: { eventName: string }) {
   const me = useMe();
   // Chung khóa và điều kiện với `AccountMenu`: một lần tải.
@@ -25,16 +28,17 @@ export function CheckinEventTitle({ eventName }: { eventName: string }) {
     enabled: Boolean(me.data?.consentedAt),
   });
   const several = (memberships.data?.events.length ?? 0) > 1;
-  if (!several) return <h1 className="min-w-0 text-label wrap-break-word">{eventName}</h1>;
+  if (!several) return <h1 className="min-w-0 text-h3 wrap-break-word">{eventName}</h1>;
   return (
-    <h1 className="min-w-0 text-label wrap-break-word">
+    <h1 className="min-w-0 text-h3 wrap-break-word">
       <Link
         href={ORGANIZATIONS_PATH}
         data-slot="checkin-event-title-link"
         aria-label={`${eventName}. Về Sự kiện được giao`}
         className="inline-flex items-start gap-1 rounded-sm underline-offset-4 hover:underline"
       >
-        <ChevronLeft aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+        {/* Canh giữa dòng đầu của tiêu đề `text-h3` (cao 28px). */}
+        <ChevronLeft aria-hidden="true" className="mt-1 size-5 shrink-0" />
         <span>{eventName}</span>
       </Link>
     </h1>

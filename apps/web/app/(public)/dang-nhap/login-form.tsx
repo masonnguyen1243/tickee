@@ -157,7 +157,7 @@ export function LoginForm({
 
         <FieldError id={formErrorId} message={formError} />
 
-        <Button type="submit" className="w-full" loading={pending}>
+        <Button type="submit" variant="primary" className="w-full" loading={pending}>
           Đăng nhập
         </Button>
       </form>
@@ -169,7 +169,7 @@ export function LoginForm({
         >
           Quên mật khẩu
         </Link>
-        <p className="text-meta text-muted-foreground">
+        <p className="text-body-sm text-muted-foreground">
           Chưa có tài khoản?{' '}
           <Link href={REGISTER_PATH} className="text-label text-brand-text underline underline-offset-4">
             Đăng ký

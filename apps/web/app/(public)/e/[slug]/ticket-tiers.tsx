@@ -15,12 +15,11 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useId, useState, useTransition } from 'react';
 
 import { PurchaseBar } from '@/components/tickee/purchase-bar';
-import { QuantityStepper } from '@/components/tickee/quantity-stepper';
 import { StatusBanner } from '@/components/tickee/status-banner';
 import { Button } from '@/components/ui/button';
 import { newFunnelId, sendFunnelEvent } from '@/lib/event/funnel';
 import { availabilityQueryKey, fetchAvailability } from '@/lib/event/public-api';
-import { REFUND_POLICY_ANCHOR, saleBanner, tierStatusText } from '@/lib/event/public-sale';
+import { REFUND_POLICY_ANCHOR, saleBanner } from '@/lib/event/public-sale';
 import {
   clampSelection,
   EMPTY_SELECTION,
@@ -35,7 +34,8 @@ import {
   type PurchaseBarState,
   type Selection,
 } from '@/lib/event/selection';
-import { cn } from '@/lib/utils';
+
+import { TicketTierRow } from './ticket-tier-row';
 
 /**
  * Trạng thái bán + số vé còn, tải ở trình duyệt lúc mở trang và mỗi lần tab hiện lại (`visibilitychange`, qua focus
@@ -57,24 +57,6 @@ export function SaleStatusBanner({ slug }: { slug: string }) {
   const banner = data ? saleBanner(data) : null;
   if (!banner) return null;
   return <StatusBanner tone={banner.tone} title={banner.title} />;
-}
-
-function TierStatus({ tierId, availability }: { tierId: string; availability: EventAvailability | undefined }) {
-  if (!availability) {
-    return <span aria-hidden="true" data-slot="skeleton" className="block h-5 w-24 animate-pulse rounded-sm bg-muted" />;
-  }
-  const tier = availability.tiers.find((t) => t.ticketTypeId === tierId);
-  // Hạng vé mới thêm sau bản HTML đang cache: chưa có trạng thái, chỉ hiện giá.
-  if (!tier) return null;
-  const status = tierStatusText(tier);
-  return (
-    <span
-      data-slot="ticket-tier-status"
-      className={cn('text-meta tabular-nums', status.lowStock ? 'font-bold text-brand-text' : 'text-muted-foreground')}
-    >
-      {status.text}
-    </span>
-  );
 }
 
 /**
@@ -180,19 +162,17 @@ function TicketPicker({
   const orderLimitNoteId = useId();
 
   return (
-    <div className="flex flex-col gap-stack">
-      <section
-        aria-labelledby="ticket-tiers-heading"
-        aria-busy={loading}
-        className="flex flex-col gap-stack rounded-lg bg-card p-card-padding text-card-foreground shadow-card"
-      >
-        <h2 id="ticket-tiers-heading" className="text-title">
+    // Panel trắng chỉ từ `lg` (cột phải dính khi cuộn): đệm đặt ở khung bọc cả danh sách lẫn thanh mua, để thanh thẳng
+    // mép danh sách. Dưới `lg` không có panel: thẻ Hạng vé nằm trên nền trang, thanh mua nổi ở đáy.
+    <div className="flex flex-col gap-stack lg:rounded-xl lg:bg-card lg:p-card-padding lg:text-card-foreground lg:shadow-card">
+      <section aria-labelledby="ticket-tiers-heading" aria-busy={loading} className="flex flex-col gap-stack">
+        <h2 id="ticket-tiers-heading" className="text-h2">
           Hạng vé
         </h2>
         {loading ? <span className="sr-only">Đang tải số vé</span> : null}
         {failed ? (
           <div role="alert" className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-meta text-muted-foreground">Chưa tải được số vé.</p>
+            <p className="text-body-sm text-muted-foreground">Chưa tải được số vé.</p>
             <Button
               type="button"
               variant="link"
@@ -206,62 +186,27 @@ function TicketPicker({
             </Button>
           </div>
         ) : null}
-        {ticketTypes.length === 0 ? <p className="text-meta text-muted-foreground">Chưa có Hạng vé.</p> : null}
+        {ticketTypes.length === 0 ? <p className="text-body-sm text-muted-foreground">Chưa có Hạng vé.</p> : null}
         <ul className="flex flex-col gap-stack">
           {ticketTypes.map((ticketType) => {
             const tier = tierOf(ticketType.id);
-            const unavailable = tier ? !tierStatusText(tier).available : false;
-            const onSale = tier?.status === TierSaleStatus.ON_SALE;
-            // Đang tải: skeleton; lỗi hoặc Hạng vé chưa có trong số vé (thêm sau bản HTML đang cache): chỉ hiện giá.
-            const showStatus = !failed && (!known || tier !== undefined);
             return (
-              <li
+              <TicketTierRow
                 key={ticketType.id}
-                data-slot={unavailable ? 'ticket-tier-row-unavailable' : 'ticket-tier-row'}
-                className={cn(
-                  'flex min-w-0 items-center justify-between gap-3 rounded-md border p-card-padding',
-                  unavailable && 'border-dashed border-muted-foreground/40',
-                )}
-              >
-                <div className="flex min-w-0 flex-col gap-1">
-                  <h3 className={cn('min-w-0 text-label font-bold', unavailable && 'text-muted-foreground')}>
-                    {ticketType.name}
-                  </h3>
-                  {ticketType.description ? (
-                    <p className="whitespace-pre-line text-meta text-muted-foreground">{ticketType.description}</p>
-                  ) : null}
-                  <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-label">
-                    <span
-                      data-slot="ticket-tier-price"
-                      className={cn('font-bold tabular-nums', unavailable && 'text-muted-foreground')}
-                    >
-                      {priceLabel(ticketType.price)}
-                    </span>
-                    {showStatus ? (
-                      <>
-                        <span aria-hidden="true" className="text-muted-foreground">
-                          ·
-                        </span>
-                        <TierStatus tierId={ticketType.id} availability={known} />
-                      </>
-                    ) : null}
-                  </p>
-                </div>
-                {onSale ? (
-                  <QuantityStepper
-                    label={ticketType.name}
-                    value={selection.get(ticketType.id) ?? 0}
-                    max={plusCeiling(ticketType.id, selection, tier, maxTicketsPerOrder)}
-                    incrementDescribedBy={orderLimitNoteId}
-                    onChange={(quantity) => setSelection(setQuantity(selection, ticketType.id, quantity))}
-                  />
-                ) : null}
-              </li>
+                ticketType={ticketType}
+                tier={tier}
+                // Đang tải: skeleton; lỗi hoặc Hạng vé chưa có trong số vé (thêm sau bản HTML đang cache): chỉ hiện giá.
+                showStatus={!failed && (!known || tier !== undefined)}
+                quantity={selection.get(ticketType.id) ?? 0}
+                max={plusCeiling(ticketType.id, selection, tier, maxTicketsPerOrder)}
+                incrementDescribedBy={orderLimitNoteId}
+                onQuantityChange={(next) => setSelection(setQuantity(selection, ticketType.id, next))}
+              />
             );
           })}
         </ul>
         {anyOnSale ? (
-          <p id={orderLimitNoteId} data-slot="order-limit-note" className="text-meta text-muted-foreground">
+          <p id={orderLimitNoteId} data-slot="order-limit-note" className="text-body-sm text-muted-foreground">
             Tối đa {maxTicketsPerOrder} vé mỗi Đơn
             {hasRefundPolicy ? (
               <>

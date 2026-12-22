@@ -17,7 +17,11 @@ import { cn } from '@/lib/utils';
 
 type FilterableAccount = Parameters<typeof bankOptions>[0][number];
 
-/** Chip bật/tắt (`aria-pressed`): chip đang bật nền đậm và có dấu tích (không chỉ dựa vào màu), kèm số tài khoản. */
+/**
+ * Chip bật/tắt (`aria-pressed`), kèm số tài khoản: chip đang bật nền mực (`ink`) ở sáng, nền chanh (`brand-dark`) ở tối,
+ * và có dấu tích (không chỉ dựa vào màu). `forced-colors` (Story 12.14-b): chip có viền `CanvasText`; chip bật và pill số
+ * của nó nền `Highlight` chữ `HighlightText`.
+ */
 function Chip({ label, count, active, onClick }: { label: string; count: number; active: boolean; onClick: () => void }) {
   return (
     <button
@@ -26,16 +30,20 @@ function Chip({ label, count, active, onClick }: { label: string; count: number;
       data-slot="payout-filter-chip"
       onClick={onClick}
       className={cn(
-        'inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 text-label whitespace-nowrap transition-colors md:min-h-10',
-        active ? 'bg-foreground font-bold text-background' : 'bg-secondary text-secondary-foreground hover:brightness-95',
+        'inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-label md:min-h-10 whitespace-nowrap transition-colors forced-colors:border forced-colors:border-[CanvasText]',
+        active
+          ? 'bg-stage font-bold text-stage-foreground dark:bg-primary dark:text-primary-foreground forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]'
+          : 'bg-muted text-foreground hover:bg-border',
       )}
     >
       {active ? <Check aria-hidden="true" className="size-4" /> : null}
       <span>{label}</span>{' '}
       <span
         className={cn(
-          'min-w-5 rounded-full px-1.5 text-center text-meta font-bold tabular-nums',
-          active ? 'bg-background/20 text-background' : 'bg-card text-muted-foreground',
+          'inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-caption-strong tabular-nums',
+          active
+            ? 'bg-stage-line text-stage-foreground dark:bg-primary-foreground dark:text-primary forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]'
+            : 'bg-card text-muted-foreground',
           count === 0 && !active && 'font-normal',
         )}
       >
@@ -46,7 +54,7 @@ function Chip({ label, count, active, onClick }: { label: string; count: number;
 }
 
 const chipRowClass =
-  '-mx-card-padding flex min-w-0 gap-1.5 overflow-x-auto px-card-padding [scrollbar-width:none] md:mx-0 md:flex-wrap md:overflow-visible md:px-0 [&::-webkit-scrollbar]:hidden';
+  '-mx-card-padding -my-1.5 flex min-w-0 scroll-px-card-padding gap-2 overflow-x-auto px-card-padding py-1.5 [scrollbar-width:none] md:mx-0 md:flex-wrap md:overflow-visible md:px-0 [&::-webkit-scrollbar]:hidden';
 
 const STATUS_CHIPS: { status: PayoutAccountStatusFilter; label: string }[] = [
   { status: 'default', label: 'Mặc định' },
@@ -99,7 +107,7 @@ export function AccountFilters({
               variant="ghost"
               size="icon"
               aria-label="Xóa chữ đang tìm"
-              className="absolute top-1/2 right-1 size-9 -translate-y-1/2"
+              className="absolute top-1/2 right-1 -translate-y-1/2"
               onClick={() => onChange({ ...filter, query: '' })}
             >
               <X aria-hidden="true" className="size-4" />
@@ -111,7 +119,7 @@ export function AccountFilters({
             type="button"
             variant="ghost"
             data-slot="payout-clear-filters"
-            className="h-11 px-3"
+            className="h-control-height-toolbar! px-3"
             onClick={() => onChange(NO_FILTER)}
           >
             <FilterX aria-hidden="true" />

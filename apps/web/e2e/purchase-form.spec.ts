@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
 import { apiError, me, mockIdentityApi, type Call, type Handler, type Reply } from './identity-mock';
@@ -292,6 +292,13 @@ test('wizard bước 3: trường mặc định chỉ đọc; thêm "Trình đ�
   await expect(rows(page)).toHaveCount(1);
   await expect(rows(page).first()).toContainText('Trình độ');
   await expect(preview(page).getByRole('group', { name: /Trình độ/ }).getByRole('radio')).toHaveCount(3);
+  // Story 12.3: radio xem trước là `radio-filter` tắt kiểu Form mua: vòng 20px, viền `input-border`, nền `sunken`.
+  const option = preview(page).getByRole('group', { name: /Trình độ/ }).getByRole('radio').first();
+  await expect(option).toBeDisabled();
+  await expect(option).toHaveCSS('appearance', 'none');
+  await expect(option).toHaveCSS('width', '20px');
+  await expect(option).toHaveCSS('border-top-color', 'rgb(137, 140, 125)');
+  await expect(option).toHaveCSS('background-color', 'rgb(234, 234, 226)');
 });
 
 test('lỗi phương án: còn 1 phương án → lỗi tại danh sách; "Khá" và " khá " → lỗi tại ô trùng; không gọi api', async ({
@@ -778,3 +785,226 @@ test('thêm câu hỏi trên trang cũ (Sự kiện vừa bị khóa) → 409 EV
   await expect(dialog(page)).toHaveCount(0);
   expect(formWrites(calls)).toHaveLength(1);
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Story 12.11: bước "Form mua" của wizard và tab "Form mua" (bề mặt dùng chung) theo "Mực & Chanh" (DESIGN.md › Wizard
+// tạo, thiết lập Sự kiện, `radio-filter` › Xem trước, input, Nút, thang `rounded`). Chữ ba trường mặc định giữ như code
+// (N14). Giá trị đọc từ trình duyệt, đối chiếu frontmatter `colors` của DESIGN.md.
+// ---------------------------------------------------------------------------------------------------------------
+
+const FORM_LOOK = {
+  light: {
+    surface: 'rgb(255, 255, 255)',
+    sunken: 'rgb(234, 234, 226)',
+    text: 'rgb(17, 18, 9)',
+    muted: 'rgb(92, 94, 82)',
+    border: 'rgb(220, 221, 210)',
+    inputBorder: 'rgb(137, 140, 125)',
+    brand: 'rgb(198, 241, 53)',
+    onBrand: 'rgb(17, 18, 9)',
+  },
+  dark: {
+    surface: 'rgb(21, 23, 15)',
+    sunken: 'rgb(7, 8, 5)',
+    text: 'rgb(243, 245, 234)',
+    muted: 'rgb(166, 170, 151)',
+    border: 'rgb(43, 46, 34)',
+    inputBorder: 'rgb(106, 110, 96)',
+    brand: 'rgb(210, 255, 63)',
+    onBrand: 'rgb(17, 18, 9)',
+  },
+} as const;
+type FormLook = (typeof FORM_LOOK)[keyof typeof FORM_LOOK];
+
+const formPill = (locator: Locator) =>
+  locator.evaluate((el) => parseFloat(getComputedStyle(el).borderTopLeftRadius) >= el.getBoundingClientRect().height / 2);
+const formHairline = (color: string) => new RegExp(`${color.replace(/[()]/g, '\\$&')} 0px 0px 0px 1px`);
+const defaultsCard = (page: Page) => page.locator('[data-slot="purchase-form-defaults"]');
+const questionsCard = (page: Page) =>
+  page
+    .locator('[data-slot="purchase-form-editor"] section')
+    .filter({ has: page.getByRole('heading', { name: 'Câu hỏi riêng', exact: true }) });
+const previewCard = (page: Page) => page.locator('[data-slot="purchase-form-preview-card"]');
+
+/** Thẻ: nền `surface`, bo 24, hairline `border`, đệm 20; tiêu đề `title` 18/24 700. */
+async function expectFormCard(card: Locator, title: string, look: FormLook) {
+  await expect(card).toHaveCSS('background-color', look.surface);
+  await expect(card).toHaveCSS('border-top-left-radius', '24px');
+  await expect(card).toHaveCSS('box-shadow', formHairline(look.border));
+  await expect(card).toHaveCSS('padding-top', '20px');
+  await expect(card).toHaveCSS('padding-left', '20px');
+  const heading = card.getByRole('heading', { name: title, exact: true });
+  await expect(heading).toHaveCSS('font-size', '18px');
+  await expect(heading).toHaveCSS('line-height', '24px');
+  await expect(heading).toHaveCSS('font-weight', '700');
+}
+
+/** Chữ phụ `body-sm` 14/22 400 màu `muted`. */
+async function expectFormHint(text: Locator, look: FormLook) {
+  await expect(text).toHaveCSS('font-size', '14px');
+  await expect(text).toHaveCSS('line-height', '22px');
+  await expect(text).toHaveCSS('font-weight', '400');
+  await expect(text).toHaveCSS('color', look.muted);
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  const look = FORM_LOOK[scheme];
+
+  test.describe(`Story 12.11 (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    test('bước "Form mua" (1280): ba thẻ nền surface bo 24 hairline đệm 20, tiêu đề title, chữ phụ body-sm muted; "Thêm câu hỏi" button-primary sm; "Lên" ở câu đầu, "Xuống" ở câu cuối tắt opacity .4, nút còn lại opacity 1; ô xem trước như input, chỉ đọc, không vào thứ tự Tab; radio xem trước 20px viền input-border nền sunken không mờ; chữ ba trường mặc định như code', async ({
+      page,
+      browserName,
+    }) => {
+      await page.setViewportSize({ width: 1280, height: 900 });
+      const { calls } = await openApi(page, [level(0), club(1)]);
+      await page.goto(`${base}/thiet-lap?buoc=3`);
+      await expect(rows(page)).toHaveCount(2);
+
+      await expectFormCard(defaultsCard(page), 'Trường mặc định', look);
+      await expectFormCard(questionsCard(page), 'Câu hỏi riêng', look);
+      await expectFormCard(previewCard(page), 'Xem trước', look);
+      await expectFormHint(defaultsCard(page).getByText('Luôn có trong form mua, không sửa được.'), look);
+      await expectFormHint(previewCard(page).getByText('Người mua thấy form này khi đặt vé.'), look);
+      await expectFormHint(rows(page).nth(0).getByText('Lựa chọn (chọn một) · Bắt buộc'), look);
+      await expectFormHint(rows(page).nth(0).getByText('Mới chơi · Trung bình · Khá'), look);
+      await expectFormHint(preview(page).getByText(/là câu bắt buộc\.$/), look);
+
+      // Nút: "Thêm câu hỏi" `button-primary` sm; "Lên"/"Xuống"/"Sửa"/"Xóa" `button-secondary` sm.
+      const add = page.getByRole('button', { name: 'Thêm câu hỏi' });
+      await expect(add).toHaveCSS('background-color', look.brand);
+      await expect(add).toHaveCSS('color', look.onBrand);
+      await expect(add).toHaveCSS('height', '40px');
+      expect(await formPill(add)).toBe(true);
+      const disabledMoves = [
+        page.getByRole('button', { name: 'Lên Trình độ' }),
+        page.getByRole('button', { name: 'Xuống Câu lạc bộ' }),
+      ];
+      const enabledMoves = [
+        page.getByRole('button', { name: 'Xuống Trình độ' }),
+        page.getByRole('button', { name: 'Lên Câu lạc bộ' }),
+      ];
+      for (const button of [...disabledMoves, ...enabledMoves]) {
+        await expect(button).toHaveCSS('background-color', look.surface);
+        await expect(button).toHaveCSS('border-top-color', look.border);
+        await expect(button).toHaveCSS('height', '40px');
+        expect(await formPill(button)).toBe(true);
+      }
+      for (const button of disabledMoves) {
+        await expect(button).toBeDisabled();
+        await expect(button).toHaveCSS('opacity', '0.4');
+      }
+      for (const button of enabledMoves) {
+        await expect(button).toBeEnabled();
+        await expect(button).toHaveCSS('opacity', '1');
+      }
+      // "Sửa"/"Xóa" của hàng câu hỏi: `button-secondary` sm.
+      for (const label of ['Sửa Trình độ', 'Xóa Trình độ']) {
+        const button = page.getByRole('button', { name: label });
+        await expect(button).toHaveCSS('background-color', look.surface);
+        await expect(button).toHaveCSS('border-top-width', '1px');
+        await expect(button).toHaveCSS('border-top-color', look.border);
+        await expect(button).toHaveCSS('height', '40px');
+        expect(await formPill(button)).toBe(true);
+      }
+      // Hộp "Thêm câu hỏi": nút gửi "Thêm" `button-primary`, "Hủy" `button-secondary`; đóng không lưu.
+      await add.click();
+      const submit = dialog(page).getByRole('button', { name: 'Thêm', exact: true });
+      await expect(submit).toHaveAttribute('type', 'submit');
+      await expect(submit).toHaveCSS('background-color', look.brand);
+      await expect(submit).toHaveCSS('color', look.onBrand);
+      expect(await formPill(submit)).toBe(true);
+      const cancel = dialog(page).getByRole('button', { name: 'Hủy', exact: true });
+      await expect(cancel).toHaveCSS('background-color', look.surface);
+      await expect(cancel).toHaveCSS('border-top-width', '1px');
+      await expect(cancel).toHaveCSS('border-top-color', look.border);
+      expect(await formPill(cancel)).toBe(true);
+      await cancel.click();
+      await expect(dialog(page)).toHaveCount(0);
+      await expect(rows(page)).toHaveCount(2);
+      expect(writes(calls)).toEqual([]);
+
+      // Chữ ba trường mặc định giữ như code (N14), thứ tự trường như Người mua thấy.
+      expect(await fieldNames(previewFields(page))).toEqual(['Tên', 'Số điện thoại', 'Email', 'Trình độ', 'Câu lạc bộ']);
+      for (const note of ['Chỉ hỏi nếu tài khoản chưa có', 'Tự điền từ tài khoản, không sửa được']) {
+        await expectFormHint(preview(page).getByText(note, { exact: true }), look);
+      }
+
+      // Ô xem trước trông như `input`: nền `surface`, viền 1px `input-border`, bo 12, cao 48, chữ 16px; chỉ đọc, ngoài Tab.
+      for (const name of [/^Tên/, /^Số điện thoại/, /^Email/, /^Câu lạc bộ/]) {
+        const box = preview(page).getByRole('textbox', { name });
+        await expect(box).toHaveAttribute('readonly', '');
+        await expect(box).toHaveAttribute('tabindex', '-1');
+        await expect(box).toHaveCSS('background-color', look.surface);
+        await expect(box).toHaveCSS('border-top-width', '1px');
+        await expect(box).toHaveCSS('border-top-color', look.inputBorder);
+        await expect(box).toHaveCSS('border-top-left-radius', '12px');
+        await expect(box).toHaveCSS('height', '48px');
+        await expect(box).toHaveCSS('font-size', '16px');
+        await expect(box).toHaveCSS('opacity', '1');
+      }
+
+      // Radio xem trước (`radio-filter` › Xem trước): 20px, viền `input-border`, nền `sunken`, không mờ; nhãn màu chữ.
+      const group = preview(page).getByRole('group', { name: /Trình độ/ });
+      const radios = group.getByRole('radio');
+      await expect(radios).toHaveCount(3);
+      for (const radio of await radios.all()) {
+        await expect(radio).toBeDisabled();
+        await expect(radio).toHaveCSS('width', '20px');
+        await expect(radio).toHaveCSS('height', '20px');
+        await expect(radio).toHaveCSS('border-top-color', look.inputBorder);
+        await expect(radio).toHaveCSS('background-color', look.sunken);
+        await expect(radio).toHaveCSS('opacity', '1');
+      }
+      const option = group.getByText('Mới chơi', { exact: true });
+      await expect(option).toHaveCSS('color', look.text);
+      await expect(option).toHaveCSS('opacity', '1');
+      await expect(option).toHaveCSS('font-size', '16px');
+
+      // Không vào thứ tự Tab: từ nút cuối của danh sách câu hỏi, Tab bỏ qua cả thẻ xem trước tới "Quay lại" của wizard.
+      const alt = browserName === 'webkit' ? 'Alt+' : '';
+      const last = page.getByRole('button', { name: 'Xóa Câu lạc bộ' });
+      await last.focus();
+      await expect(last).toBeFocused();
+      await page.keyboard.press(`${alt}Tab`);
+      await expect(page.getByRole('button', { name: 'Quay lại' })).toBeFocused();
+    });
+
+    test('tab "Form mua" (bề mặt dùng chung; 390, 1280): đang tải thì khối tải bo 24 nền sunken; ba thẻ bo 24 đệm 20; không cuộn ngang', async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      await openApi(page, [level(0)]);
+      // Giữ phản hồi form: route đăng ký sau chạy trước, xong thì nhường cho API giả.
+      await page.route(`**/v1${formPath}`, async (route) => {
+        await held;
+        await route.fallback();
+      });
+      await page.goto(`${base}?tab=form-mua`);
+      const skeletons = page.locator(
+        '[data-slot="purchase-form-editor"] [role="status"][aria-busy="true"] > div[aria-hidden="true"]',
+      );
+      await expect(skeletons).toHaveCount(2);
+      for (const skeleton of await skeletons.all()) {
+        await expect(skeleton).toHaveCSS('border-top-left-radius', '24px');
+        await expect(skeleton).toHaveCSS('background-color', look.sunken);
+      }
+      release();
+      await expect(rows(page)).toHaveCount(1);
+      await page.unroute(`**/v1${formPath}`);
+
+      for (const width of [390, 1280]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expectFormCard(defaultsCard(page), 'Trường mặc định', look);
+        await expectFormCard(questionsCard(page), 'Câu hỏi riêng', look);
+        await expectFormCard(previewCard(page), 'Xem trước', look);
+        expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+      }
+    });
+  });
+}

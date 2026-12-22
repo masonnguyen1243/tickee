@@ -281,3 +281,35 @@ test('320px: màn xem trước (chưa đăng nhập, đã đăng nhập) và mà
   await expect(page.getByRole('button', { name: 'Đăng xuất' })).toBeVisible();
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 });
+
+// Story 12.14-a: khối đang tải của `/nhan-quyen-owner` (chờ xem trước) là thẻ, bo `rounded.xl` 24 (DESIGN.md › Shapes);
+// thanh tiêu đề đang tải giữ bo 16 như khối tải các trang khác (spec 12.11).
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`Story 12.14-a (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    test('đang chờ xem trước: khối lớn bo 24, thanh tiêu đề bo 16; xem trước về thì hiện tên BTC', async ({ page }) => {
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      await mockIdentityApi(page, { 'GET /identity/me': () => unauthenticated() });
+      await mockOrganizerApi(page, {
+        [`POST ${PREVIEW_PATH}`]: async () => {
+          await held;
+          return preview(null);
+        },
+      });
+      await page.goto(ACCEPT_URL);
+      const loading = page.locator('[role="status"][aria-busy="true"]').filter({ hasText: 'Đang tải' });
+      await expect(loading).toBeVisible();
+      const [title, block] = await loading.locator('div[aria-hidden="true"]').all();
+      await expect(title!).toHaveCSS('border-top-left-radius', '16px');
+      await expect(block!).toHaveCSS('border-top-left-radius', '24px');
+      await expect(block!).toHaveCSS('border-bottom-right-radius', '24px');
+      expect(Math.round((await block!.boundingBox())!.height)).toBe(96);
+      release();
+      await expect(page.getByRole('heading', { name: TITLE })).toBeVisible();
+    });
+  });
+}

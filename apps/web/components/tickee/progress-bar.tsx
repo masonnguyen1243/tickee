@@ -13,8 +13,9 @@ type ProgressBarProps = {
   /** Giá trị đọc cho trình đọc màn hình (`aria-valuetext`), vd. "3 trên 10 Vé đã check-in". */
   valueText?: string;
   /**
-   * `stage`: trên `stat-card` (nền `stage-line`, phần đầy `brand`); `card`: trên `card` sáng (nền `surface-sunken`, phần
-   * đầy `text` ở light mode / `brand` ở dark mode).
+   * `card`: trên nền sáng, gồm `stat-card`, card và ô bảng (rãnh `sunken`, phần đầy mực ở light mode / chanh `brand` ở
+   * dark mode; DESIGN.md › progress-bar). `stage`: chỉ dùng trong khối mực (`ink-block`; rãnh `stage-line`, phần đầy
+   * `brand`); từ Story 12.9 `stat-card` là thẻ sáng nên không còn chỗ gọi, giữ biến thể cho khối mực sau này.
    */
   tone: 'stage' | 'card';
   className?: string;

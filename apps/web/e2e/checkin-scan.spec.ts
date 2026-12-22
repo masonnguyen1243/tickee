@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 
 import { fakeCamera, recordScanSound, type CameraMode, type CameraSize } from './checkin-camera';
+import { cssColor, hex, over, pixel, ratio } from './contrast';
 import {
   eventAccessRevoked,
   EVENT_ACCESS_REVOKED_MESSAGE,
@@ -400,6 +401,38 @@ test('đỏ: "Đã check-in lúc HH:MM · bởi {người}" và "Vé không hợ
   await expect(overlay(page)).toHaveCount(0);
   expect((await sound()).unlocks).toBe(unlocksBeforeNext + 1);
   expect(scans(calls).map((b) => b.code)).toEqual([ticketCode(1), ticketCode(2)]);
+});
+
+// Story 12.1, AC thứ tự lớp, nửa "lớp phủ quét nằm trên toast" (`z-[70]` trên toast `60`; nửa "toast trên Sheet/Dialog"
+// ở `theme.spec.ts`). Toast lấy từ `?notice=` (`NoticeToast` ở layout gốc).
+test('Story 12.1: lớp phủ kết quả quét nằm trên toast', async ({ page }) => {
+  const { camera } = await openScanScreen(page, {
+    scan: () => scanResult({ outcome: 'invalid', reason: 'OTHER_EVENT' }),
+  });
+  await page.goto(`${SCAN_PATH}?notice=consent-declined`);
+  const toast = page.locator('[data-sonner-toast]');
+  await expect(toast).toContainText('Bạn cần đồng ý để dùng Tickee.');
+  // `NoticeToast` xóa tham số bằng `router.replace`; chờ xong để màn quét không dựng lại giữa chừng.
+  await expect(page).not.toHaveURL(/notice=/);
+
+  /** Phần tử trên cùng tại tâm toast. */
+  const topAtToast = () =>
+    page.evaluate(() => {
+      const rect = document.querySelector('[data-sonner-toast]')!.getBoundingClientRect();
+      const top = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      if (top?.closest('[data-slot="scan-result-overlay"]')) return 'scan-result-overlay';
+      return top?.closest('[data-sonner-toast]') ? 'toast' : (top?.tagName ?? null);
+    });
+  await expect.poll(topAtToast).toBe('toast');
+
+  // Con trỏ nằm trên toast thì Sonner dừng hẹn giờ tự đóng (4 giây), nên bật camera bằng bàn phím.
+  await toast.hover();
+  await enableButton(page).focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await camera.state()).live).toBe(1);
+  await camera.show(ticketCode(1));
+  await expect(overlay(page)).toHaveAttribute('data-tone', 'danger');
+  expect(await topAtToast()).toBe('scan-result-overlay');
 });
 
 test('hai mã khác nhau liên tiếp: không có request thứ hai khi request đầu chưa xong; mỗi request một scanId riêng', async ({
@@ -1147,3 +1180,653 @@ test.describe('320px: không cuộn ngang, nút đáy không bị che', () => {
     await expectReachable(page, page.getByRole('button', { name: 'Thử lại' }));
   });
 });
+
+// Story 12.3: `offline-banner` dùng hằng warning bản tối (Màn quét luôn tối) ở cả hai theme của trang, bo `rounded.lg`,
+// khung bọc dính đỉnh khi cuộn.
+for (const scheme of ['light', 'dark'] as const) {
+  test(`Story 12.3 (${scheme}): offline-banner nền warning-bg-dark, chữ warning-dark, bo 20px, dính đỉnh`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    const { camera } = await openScanScreen(page, { scan: () => scanResult(OK) });
+    await startCamera(page, camera);
+    await page.context().setOffline(true);
+    const banner = offlineBanner(page);
+    await expect(banner).toHaveText(OFFLINE_TEXT);
+    await expect(banner).toHaveCSS('background-color', 'rgb(70, 61, 30)');
+    await expect(banner).toHaveCSS('color', 'rgb(245, 196, 81)');
+    await expect(banner).toHaveCSS('border-top-left-radius', '20px');
+    const wrapper = banner.locator('..');
+    await expect(wrapper).toHaveCSS('position', 'sticky');
+    // Safe-area bằng 0 trong test.
+    await expect(wrapper).toHaveCSS('top', '0px');
+    // Nền trang che nội dung cuộn qua phần đệm.
+    await expect(wrapper).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await page.context().setOffline(false);
+    await expect(banner).toHaveCount(0);
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Story 12.6: Màn Soát vé theo "Mực & Chanh" (DESIGN.md › Soát vé), ở cả sáng và tối của app
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * Màu Màn quét (globals.css). Màn quét luôn tối nên mọi màu của nó giống nhau ở hai theme của app: `ink` (nền
+ * `scanner-screen`, chữ `scan-foreground`, `on-brand`), `inkForeground`, `inkMuted`, `brandDark` (`brand-dark` =
+ * `ink-accent-dark` = `focus-on-ink-dark`, phạm vi tối), `scanValid`, `scanInvalid`, `onScanInvalid`, `inkBorder`; dải
+ * `offline-banner` (`warningBgDark`, `warningDark`). Chỉ `popover` (menu thả của tài khoản, theo theme của app) đổi.
+ */
+const SCAN_SCREEN_COLORS = {
+  ink: 'rgb(17, 18, 9)',
+  inkForeground: 'rgb(243, 245, 234)',
+  inkMuted: 'rgb(166, 170, 151)',
+  inkBorder: 'rgb(43, 46, 34)',
+  brandDark: 'rgb(210, 255, 63)',
+  scanValid: 'rgb(91, 214, 138)',
+  scanInvalid: 'rgb(168, 18, 44)',
+  onScanInvalid: 'rgb(255, 255, 255)',
+  warningBgDark: 'rgb(70, 61, 30)',
+  warningDark: 'rgb(245, 196, 81)',
+  transparent: 'rgba(0, 0, 0, 0)',
+} as const;
+
+const PALETTE_12_6 = {
+  light: { ...SCAN_SCREEN_COLORS, popover: 'rgb(255, 255, 255)' },
+  dark: { ...SCAN_SCREEN_COLORS, popover: 'rgb(21, 23, 15)' },
+} as const;
+
+/**
+ * Màu của bề mặt sáng của app (`page`, `surface`, `sunken`/`hover` làm nền; `text`-trên-sáng không kiểm vì trùng `ink`;
+ * `muted`, `brand-text` làm chữ; `border` làm viền hay hairline `box-shadow` của `shadow-card`): không phần tử nào của Màn
+ * quét được mang (AC 12.6).
+ */
+const LIGHT_APP_BACKGROUNDS = ['rgb(245, 245, 240)', 'rgb(255, 255, 255)', 'rgb(234, 234, 226)'];
+const LIGHT_APP_TEXT = ['rgb(92, 94, 82)', 'rgb(74, 102, 0)'];
+const LIGHT_APP_BORDER = 'rgb(220, 221, 210)';
+
+/** Phần tử trong `root` (kể cả `root`) mang màu nền, chữ hay viền của bề mặt sáng của app. */
+const lightAppColorsIn = (root: Locator) =>
+  root.evaluate(
+    (el, [backgrounds, texts, border]) => {
+      const found: string[] = [];
+      for (const node of [el, ...el.querySelectorAll('*')]) {
+        const style = getComputedStyle(node);
+        const name = `${node.tagName.toLowerCase()}${node.getAttribute('data-slot') ? `[${node.getAttribute('data-slot')}]` : ''}`;
+        if ((backgrounds as string[]).includes(style.backgroundColor)) found.push(`${name} background ${style.backgroundColor}`);
+        if ((texts as string[]).includes(style.color)) found.push(`${name} color ${style.color}`);
+        for (const side of ['top', 'right', 'bottom', 'left']) {
+          const width = style.getPropertyValue(`border-${side}-width`);
+          if (width !== '0px' && style.getPropertyValue(`border-${side}-color`) === border) found.push(`${name} border-${side}`);
+        }
+        // Hairline vẽ bằng `box-shadow` (`shadow-card` = `0 0 0 1px var(--border)`).
+        if (style.boxShadow.includes(border as string)) found.push(`${name} box-shadow ${style.boxShadow}`);
+      }
+      return found;
+    },
+    [LIGHT_APP_BACKGROUNDS, LIGHT_APP_TEXT, LIGHT_APP_BORDER] as const,
+  );
+
+/**
+ * Màu nền vẽ tại điểm (x, y): nền của phần tử đầu tiên không trong suốt, đi từ phần tử trên cùng tại điểm đó lên; `<html>`
+ * không có nền thì nền `body` lan ra canvas. `inColumn`: điểm nằm trong cột `scanner-screen`.
+ */
+const backgroundAt = (page: Page, x: number, y: number) =>
+  page.evaluate(
+    ([px, py]) => {
+      const hit = document.elementFromPoint(px!, py!);
+      const inColumn = hit?.closest('[data-slot="scanner-screen"]') != null;
+      for (let el: Element | null = hit; el; el = el.parentElement) {
+        const color = getComputedStyle(el).backgroundColor;
+        if (color !== 'rgba(0, 0, 0, 0)') return { color, inColumn };
+      }
+      return { color: getComputedStyle(document.body).backgroundColor, inColumn };
+    },
+    [x, y],
+  );
+
+/**
+ * Bật camera bằng bàn phím (focus + Enter): không có lần bấm chuột nào, nên focus đặt bằng script sau đó (`autoFocus`
+ * của "Chạm để quét tiếp", `locator.focus()`) khớp `:focus-visible` và hiện vòng focus.
+ */
+async function startCameraByKeyboard(page: Page, camera: Awaited<ReturnType<typeof fakeCamera>>) {
+  await enableButton(page).focus();
+  await page.keyboard.press('Enter');
+  await expect(viewport(page)).toBeVisible();
+  await expect.poll(async () => (await camera.state()).live).toBe(1);
+}
+
+/** Nạp Bricolage (font của tiêu đề, nét 800) đủ glyph của `text`, để đo dòng bằng font thật. */
+async function loadDisplayFont(page: Page, text: string) {
+  await page
+    .getByRole('heading', { level: 1 })
+    .first()
+    .evaluate(async (heading, sample) => {
+      await document.fonts.load(`800 40px ${getComputedStyle(heading).fontFamily}`, sample);
+    }, text);
+}
+
+/** `top` (làm tròn) của từng hộp dòng mà đoạn đầu `prefix` của tiêu đề kết quả chiếm (`Range.getClientRects()`). */
+const titlePrefixTops = (page: Page, prefix: string) =>
+  overlay(page)
+    .locator('[data-slot="scan-result-title"]')
+    .evaluate((el, start) => {
+      const text = el.firstChild!;
+      if (!text.textContent!.startsWith(start)) throw new Error(`Tiêu đề không bắt đầu bằng "${start}"`);
+      const range = document.createRange();
+      range.setStart(text, 0);
+      range.setEnd(text, start.length);
+      return [...range.getClientRects()].map((rect) => rect.top);
+    }, prefix);
+
+/** Kích thước icon của lớp phủ (svg đầu tiên). */
+const overlayIconSize = async (page: Page) => {
+  const box = (await overlay(page).locator('svg').first().boundingBox())!;
+  return [Math.round(box.width), Math.round(box.height)];
+};
+
+for (const scheme of ['light', 'dark'] as const) {
+  const c = PALETTE_12_6[scheme];
+
+  test.describe(`Story 12.6 (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    test('Nền Màn quét 390px và 1280px: gốc data-theme="dark" nền ink phủ toàn màn (cả ngoài cột 480px), chữ ink-foreground; cột 480 căn giữa; theme của app giữ', async ({
+      page,
+    }) => {
+      await openScanScreen(page);
+      await expect(enableButton(page)).toBeVisible();
+      // Nút đổi giao diện vẫn đổi theme của app (`<html>`); Màn quét không theo.
+      await expect(page.locator('html')).toHaveAttribute('data-theme', scheme);
+      const screen = page.locator('[data-slot="scanner-screen"]');
+      await expect(screen).toHaveAttribute('data-theme', 'dark');
+      await expect(screen).toHaveJSProperty('tagName', 'MAIN');
+      await expect(screen).toHaveCSS('background-color', c.ink);
+      await expect(screen).toHaveCSS('color', c.inkForeground);
+      await expect(page.locator('body')).toHaveCSS('background-color', c.ink);
+
+      for (const width of [390, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        const column = Math.min(width, 480);
+        const box = (await screen.boundingBox())!;
+        expect(Math.round(box.width)).toBe(column);
+        expect(Math.round(box.x)).toBe((width - column) / 2);
+        // Mép trái, mép phải, góc trên, đáy màn: trong cột (390) hay ngoài cột (1280) đều là mực.
+        for (const [x, y] of [
+          [3, 3],
+          [3, 420],
+          [width - 3, 420],
+          [width - 3, 840],
+        ] as const) {
+          expect(await backgroundAt(page, x, y), `${width}px (${x}, ${y})`).toEqual({
+            color: c.ink,
+            inColumn: width === 390,
+          });
+        }
+      }
+    });
+
+    test('Màn trước camera ("Bật camera"): không màu sáng của app; tên Sự kiện text-h3 20px; heading ink-foreground, chữ phụ ink-muted; "Bật camera" brand-dark chữ on-brand, vòng focus chanh; "Tra tay" button-outline trên mực', async ({
+      page,
+    }) => {
+      await openScanScreen(page);
+      const screen = page.locator('[data-slot="scanner-screen"]');
+      await expect(enableButton(page)).toBeVisible();
+      expect(await lightAppColorsIn(screen)).toEqual([]);
+
+      const title = page.getByRole('heading', { level: 1, name: EVENT_NAME });
+      await expect(title).toHaveCSS('font-size', '20px');
+      await expect(title).toHaveCSS('font-weight', '600');
+      await expect(title).toHaveCSS('color', c.inkForeground);
+      const heading = page.getByRole('heading', { level: 2, name: 'Bật camera để quét Mã QR vé' });
+      await expect(heading).toHaveCSS('color', c.inkForeground);
+      await expect(screen.getByText(/Trình duyệt sẽ hỏi quyền dùng camera/)).toHaveCSS('color', c.inkMuted);
+
+      await expect(enableButton(page)).toHaveCSS('background-color', c.brandDark);
+      await expect(enableButton(page)).toHaveCSS('color', c.ink);
+      await enableButton(page).focus();
+      await expect(enableButton(page)).toHaveCSS('outline-color', c.brandDark);
+      await expect(enableButton(page)).toHaveCSS('outline-width', '3px');
+
+      await expect(manualLookup(page)).toHaveCSS('background-color', c.transparent);
+      await expect(manualLookup(page)).toHaveCSS('border-top-color', c.inkForeground);
+      // Viền khai 1.5px; Chromium làm tròn xuống px nguyên khi tính (1px), WebKit giữ 1.5px (như Story 12.3).
+      await expect(manualLookup(page)).toHaveClass(/(^|\s)border-\[1\.5px\](\s|$)/);
+      const lookupBorder = await manualLookup(page).evaluate((el) => parseFloat(getComputedStyle(el).borderTopWidth));
+      expect(lookupBorder).toBeGreaterThanOrEqual(1);
+      expect(lookupBorder).toBeLessThanOrEqual(1.5);
+      await expect(manualLookup(page)).toHaveCSS('color', c.inkForeground);
+    });
+
+    for (const [mode, label] of [
+      ['deny', 'Chưa được dùng camera'],
+      ['not-found', 'Không mở được camera'],
+    ] as const) {
+      test(`Màn trước camera (${label}): nền mực, không màu sáng của app; heading ink-foreground; "Thử lại" brand-dark chữ on-brand, vòng focus chanh`, async ({
+        page,
+      }) => {
+        await openScanScreen(page, { camera: mode });
+        await enableButton(page).focus();
+        await page.keyboard.press('Enter');
+        const heading = page.getByRole('heading', { level: 2, name: label });
+        await expect(heading).toBeVisible();
+        const screen = page.locator('[data-slot="scanner-screen"]');
+        await expect(screen).toHaveCSS('background-color', c.ink);
+        expect(await lightAppColorsIn(screen)).toEqual([]);
+        await expect(heading).toHaveCSS('color', c.inkForeground);
+
+        const retry = page.getByRole('button', { name: 'Thử lại' });
+        await expect(retry).toHaveCSS('background-color', c.brandDark);
+        await expect(retry).toHaveCSS('color', c.ink);
+        await retry.focus();
+        await expect(retry).toHaveCSS('outline-color', c.brandDark);
+        await expect(manualLookup(page)).toHaveCSS('border-top-color', c.inkForeground);
+
+        if (mode === 'deny') {
+          // Thẻ hướng dẫn: chữ body-sm ink-muted trên nền surface tối, hairline `shadow-card` màu ink-border.
+          const cards = page.locator('[data-slot="camera-help"] section');
+          await expect(cards).toHaveCount(2);
+          for (const card of await cards.all()) {
+            await expect(card).toHaveCSS('background-color', 'rgb(21, 23, 15)');
+            await expect(card).toHaveCSS('box-shadow', new RegExp(c.inkBorder.replace(/[()]/g, '\\$&')));
+          }
+          const help = page.locator('[data-slot="camera-help"] p');
+          await expect(help).toHaveCount(2);
+          for (const p of await help.all()) {
+            await expect(p).toHaveCSS('font-size', '14px');
+            await expect(p).toHaveCSS('color', c.inkMuted);
+          }
+        }
+      });
+    }
+
+    test('Màn trước camera (hết quyền): nền mực, không màu sáng của app; tiêu đề h2 28px ink-foreground, dòng phụ ink-muted', async ({
+      page,
+    }) => {
+      await openScanScreen(page, { event: eventEnded });
+      const heading = page.getByRole('heading', { level: 1, name: EVENT_ENDED_MESSAGE });
+      await expect(heading).toBeVisible();
+      const screen = page.locator('[data-slot="scanner-screen"]');
+      await expect(screen).toHaveCSS('background-color', c.ink);
+      expect(await lightAppColorsIn(screen)).toEqual([]);
+      await expect(heading).toHaveCSS('font-size', '28px');
+      await expect(heading).toHaveCSS('font-weight', '700');
+      await expect(heading).toHaveCSS('color', c.inkForeground);
+      await expect(page.getByText(EVENT_ENDED_NOTE, { exact: true })).toHaveCSS('color', c.inkMuted);
+    });
+
+    test('đang quét: header (tên text-h3 20px, "Đã check-in" caption ink-muted, số 28px tabular-nums); khung ngắm viền chanh 3px bo 24, ngoài khung đen 28%; camera nền ink; "Tra tay" button-outline ở nửa dưới; menu thả của tài khoản theo theme của app', async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      const { camera } = await openScanScreen(page);
+      await startCamera(page, camera);
+      const screen = page.locator('[data-slot="scanner-screen"]');
+      expect(await lightAppColorsIn(screen)).toEqual([]);
+
+      const title = viewport(page).getByRole('heading', { level: 1, name: EVENT_NAME });
+      await expect(title).toHaveCSS('font-size', '20px');
+      await expect(title).toHaveCSS('color', c.inkForeground);
+      const count = page.locator('[data-slot="scanner-count"]');
+      await expect(count).toHaveText('Đã check-in 3/10');
+      const [countLabel, countValue] = [count.locator('span').nth(0), count.locator('span').nth(1)];
+      await expect(countLabel).toHaveCSS('font-size', '12px');
+      await expect(countLabel).toHaveCSS('color', c.inkMuted);
+      await expect(countValue).toHaveCSS('font-size', '28px');
+      await expect(countValue).toHaveCSS('font-variant-numeric', 'tabular-nums');
+      await expect(countValue).toHaveCSS('color', c.inkForeground);
+
+      const cameraBox = page.locator('[data-slot="scanner-camera"]');
+      await expect(cameraBox).toHaveCSS('background-color', c.ink);
+      const frame = page.locator('[data-slot="scanner-frame"]');
+      for (const side of ['top', 'right', 'bottom', 'left']) {
+        await expect(frame).toHaveCSS(`border-${side}-width`, '3px');
+        await expect(frame).toHaveCSS(`border-${side}-color`, c.brandDark);
+      }
+      await expect(frame).toHaveCSS('border-top-left-radius', '24px');
+      await expect(frame).toHaveCSS('box-shadow', /rgba\(0, 0, 0, 0\.28\) 0px 0px 0px 9999px/);
+      const frameBox = (await frame.boundingBox())!;
+      expect(Math.abs(frameBox.width - frameBox.height)).toBeLessThan(1);
+
+      // "Tra tay": button-outline trên mực, ở nửa dưới màn (vùng ngón cái).
+      await expect(manualLookup(page)).toHaveCSS('background-color', c.transparent);
+      await expect(manualLookup(page)).toHaveCSS('border-top-color', c.inkForeground);
+      await expect(manualLookup(page)).toHaveCSS('color', c.inkForeground);
+      expect((await manualLookup(page).boundingBox())!.y).toBeGreaterThan(844 / 2);
+
+      // Menu thả của tài khoản (portal) theo theme của app như code (Quyết định 1).
+      await page.locator('[data-slot="checkin-account-menu"] button').click();
+      await expect(page.getByRole('menu')).toHaveCSS('background-color', c.popover);
+    });
+
+    test('nhiều Sự kiện được giao: tên Sự kiện là link text-h3 ink-foreground, chevron 20px canh dòng đầu', async ({ page }) => {
+      await openScanScreen(page, {
+        account: memberMe(),
+        assignedEvents: [
+          eventMembership(EVENT_ID, ['checkin.scan', 'checkin.lookup'], { eventName: EVENT_NAME }),
+          eventMembership('019a3b2c-0a02-7abc-8def-0123456789ab', ['orders.view'], { eventName: 'Sự kiện khác' }),
+        ],
+      });
+      const link = page.locator('[data-slot="checkin-event-title-link"]');
+      await expect(link).toHaveCSS('font-size', '20px');
+      await expect(link).toHaveCSS('color', c.inkForeground);
+      const chevron = (await link.locator('svg').boundingBox())!;
+      expect([Math.round(chevron.width), Math.round(chevron.height)]).toEqual([20, 20]);
+      // Chevron 20px giữa dòng đầu cao 28px: cách đỉnh link 4px.
+      expect(Math.round(chevron.y - (await link.boundingBox())!.y)).toBe(4);
+    });
+
+    test('mất mạng: offline-banner warning tối dính trên cùng, dải chứa banner nền ink; khung hiện "Camera tạm dừng · tự thử lại" body-sm', async ({
+      page,
+    }) => {
+      const { camera } = await openScanScreen(page, { scan: () => scanResult(OK) });
+      await startCamera(page, camera);
+      await page.context().setOffline(true);
+      const banner = offlineBanner(page);
+      await expect(banner).toHaveText(OFFLINE_TEXT);
+      await expect(banner).toHaveCSS('background-color', c.warningBgDark);
+      await expect(banner).toHaveCSS('color', c.warningDark);
+      const strip = banner.locator('..');
+      await expect(strip).toHaveCSS('position', 'sticky');
+      await expect(strip).toHaveCSS('background-color', c.ink);
+      await expect(statusLine(page)).toHaveText(PAUSED_TEXT);
+      await expect(statusLine(page)).toHaveCSS('font-size', '14px');
+      expect(await lightAppColorsIn(page.locator('[data-slot="scanner-screen"]'))).toEqual([]);
+      await page.context().setOffline(false);
+      await expect(banner).toHaveCount(0);
+    });
+
+    test('OK: gốc lớp phủ data-theme="dark", không scan-stop; nền scan-valid trơn, chữ và icon ink, CircleCheck 128px', async ({
+      page,
+    }) => {
+      const { camera } = await openScanScreen(page, { scan: () => scanResult(OK) });
+      await startCamera(page, camera);
+      await camera.show(ticketCode(1));
+      await expect(overlay(page)).toHaveAttribute('data-tone', 'success');
+      await expect(overlay(page)).toHaveAttribute('data-theme', 'dark');
+      await expect(overlay(page)).not.toHaveAttribute('data-surface');
+      await expect(overlay(page)).toHaveCSS('background-color', c.scanValid);
+      await expect(overlay(page)).toHaveCSS('background-image', 'none');
+      await expect(overlay(page)).toHaveCSS('color', c.ink);
+      await expect(overlay(page).locator('[data-slot="scan-result-title"]')).toHaveText('Thành công');
+      await expect(overlay(page).locator('[data-slot="scan-result-detail"]')).toHaveCSS('color', c.ink);
+      await expect(overlay(page).locator('svg').first()).toHaveCSS('color', c.ink);
+      expect(await overlayIconSize(page)).toEqual([128, 128]);
+      await expect(overlay(page)).toHaveCount(0, { timeout: 4000 });
+    });
+
+    test('RECENT: nền ink-foreground, chữ và icon ink, Info 128px; "Bạn vừa check-in Vé này"; tự đóng', async ({ page }) => {
+      const { camera } = await openScanScreen(page, { scan: () => scanResult({ outcome: 'recent' }) });
+      await startCamera(page, camera);
+      await camera.show(ticketCode(1));
+      await expect(overlay(page)).toHaveAttribute('data-tone', 'neutral');
+      await expect(overlay(page)).toHaveAttribute('data-theme', 'dark');
+      await expect(overlay(page)).not.toHaveAttribute('data-surface');
+      await expect(overlay(page)).toHaveCSS('background-color', c.inkForeground);
+      await expect(overlay(page)).toHaveCSS('background-image', 'none');
+      await expect(overlay(page)).toHaveCSS('color', c.ink);
+      await expect(overlay(page).locator('[data-slot="scan-result-title"]')).toHaveText('Bạn vừa check-in Vé này');
+      await expect(overlay(page).locator('svg').first()).toHaveCSS('color', c.ink);
+      expect(await overlayIconSize(page)).toEqual([128, 128]);
+      await expect(overlay(page)).toHaveCount(0, { timeout: 4000 });
+    });
+
+    test('INVALID và ALREADY: gốc data-theme="dark" + data-surface="scan-stop"; nền scan-invalid phủ sọc 45° bước 24px; chữ, icon, viền nút trắng; OctagonX 128px; "Chạm để quét tiếp" có focus, vòng chanh', async ({
+      page,
+    }) => {
+      const { camera } = await openScanScreen(page, {
+        scan: (request) => {
+          const { code } = request.postDataJSON() as ScanBody;
+          return code === ticketCode(1)
+            ? scanResult({ outcome: 'already', checkedInAt: '2026-11-25T00:42:00.000Z', checkedBy: { kind: 'name', name: 'Trần Hùng' } })
+            : scanResult({ outcome: 'invalid', reason: 'OTHER_EVENT' });
+        },
+      });
+      await startCameraByKeyboard(page, camera);
+      for (const [n, title, detail] of [
+        [1, 'Đã check-in', 'lúc 07:42 · bởi Trần Hùng'],
+        [2, 'Vé không hợp lệ', 'Vé của Sự kiện khác'],
+      ] as const) {
+        await camera.show(ticketCode(n));
+        await expect(overlay(page).locator('[data-slot="scan-result-title"]')).toHaveText(title);
+        await expect(overlay(page).locator('[data-slot="scan-result-detail"]')).toHaveText(detail);
+        await expect(overlay(page)).toHaveAttribute('data-tone', 'danger');
+        await expect(overlay(page)).toHaveAttribute('data-theme', 'dark');
+        await expect(overlay(page)).toHaveAttribute('data-surface', 'scan-stop');
+        await expect(overlay(page)).toHaveAttribute('role', 'alert');
+        await expect(overlay(page)).toHaveCSS('background-color', c.scanInvalid);
+        await expect(overlay(page)).toHaveCSS('background-image', /^repeating-linear-gradient\(45deg, .*24px\)$/);
+        await expect(overlay(page)).toHaveCSS('color', c.onScanInvalid);
+        await expect(overlay(page).locator('svg').first()).toHaveCSS('color', c.onScanInvalid);
+        expect(await overlayIconSize(page)).toEqual([128, 128]);
+
+        const next = overlay(page).getByRole('button', { name: 'Chạm để quét tiếp' });
+        await expect(next).toBeFocused();
+        await expect(next).toHaveCSS('color', c.onScanInvalid);
+        await expect(next).toHaveCSS('border-top-color', c.onScanInvalid);
+        await expect(next).toHaveCSS('outline-color', c.brandDark);
+        await expect(next).toHaveCSS('outline-width', '3px');
+        // Đóng bằng bàn phím: giữ focus bằng bàn phím cho lớp phủ kế.
+        await page.keyboard.press('Enter');
+        await expect(overlay(page)).toHaveCount(0);
+      }
+    });
+
+    test('Tiêu đề kết quả: clamp(32px, 10vw, 40px) (39 / 32 / 40px ở 390 / 320 / 1280), không gạch nối, không bẻ giữa từ; "Bạn vừa check-in" một dòng ở 390px', async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      let n = 0;
+      const { camera } = await openScanScreen(page, {
+        scan: () => (n++ === 0 ? scanResult({ outcome: 'recent' }) : scanResult({ outcome: 'invalid', reason: 'OTHER_EVENT' })),
+      });
+      await loadDisplayFont(page, 'Bạn vừa check-in Vé này');
+      await startCamera(page, camera);
+      await camera.show(ticketCode(1));
+      await expect(overlay(page)).toHaveAttribute('data-tone', 'neutral');
+      const title = overlay(page).locator('[data-slot="scan-result-title"]');
+      await expect(title).toHaveCSS('font-size', '39px');
+      await expect(title).toHaveCSS('hyphens', 'none');
+      await expect(title).toHaveCSS('overflow-wrap', 'normal');
+      const tops = await titlePrefixTops(page, 'Bạn vừa check-in');
+      expect(tops.length).toBeGreaterThan(0);
+      expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1);
+      await expect(overlay(page)).toHaveCount(0, { timeout: 4000 });
+
+      // Lớp phủ đỏ giữ tới khi chạm: đo cỡ ở ba bề rộng.
+      await camera.show(ticketCode(2));
+      await expect(overlay(page)).toHaveAttribute('data-tone', 'danger', { timeout: 5000 });
+      for (const [width, size] of [
+        [390, '39px'],
+        [320, '32px'],
+        [1280, '40px'],
+      ] as const) {
+        await page.setViewportSize({ width, height: 844 });
+        await expect(title, `${width}px`).toHaveCSS('font-size', size);
+      }
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Story 12.14-a: bo góc theo DESIGN.md › Shapes. Thẻ hướng dẫn cấp camera và khối đang tải của Màn quét là thẻ
+// (`rounded.xl` 24); nút "Chạm để quét tiếp" là nút nên là pill (`rounded.full`; 12.6 để lại cho 12.14). Thanh tiêu đề
+// đang tải giữ bo 16 (spec 12.11 đã quyết).
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Bo góc ≥ nửa cạnh ngắn: tròn hết. */
+const isPill1214a = (locator: Locator) =>
+  locator.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    return [style.borderTopLeftRadius, style.borderBottomRightRadius].every((v) => parseFloat(v) >= Math.min(r.width, r.height) / 2);
+  });
+
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`Story 12.14-a (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    test('camera bị chặn: hai thẻ hướng dẫn cấp camera bo 24', async ({ page }) => {
+      await openScanScreen(page, { camera: 'deny' });
+      await enableButton(page).click();
+      await expect(page.getByRole('heading', { level: 2, name: 'Chưa được dùng camera' })).toBeVisible();
+      const cards = page.locator('[data-slot="camera-help"] section');
+      await expect(cards).toHaveCount(2);
+      for (const card of await cards.all()) {
+        await expect(card).toHaveCSS('border-top-left-radius', '24px');
+        await expect(card).toHaveCSS('border-bottom-right-radius', '24px');
+      }
+    });
+
+    test('lớp kết quả "dừng lại": "Chạm để quét tiếp" tròn hết, cao 56, rộng hết cột', async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      const { camera } = await openScanScreen(page, { scan: () => scanResult({ outcome: 'invalid', reason: 'OTHER_EVENT' }) });
+      await startCamera(page, camera);
+      await camera.show(ticketCode(1));
+      await expect(overlay(page)).toHaveAttribute('data-tone', 'danger');
+      const next = overlay(page).getByRole('button', { name: 'Chạm để quét tiếp' });
+      await expect(next).toBeVisible();
+      const b = (await next.boundingBox())!;
+      expect(Math.round(b.height)).toBe(56);
+      expect(Math.round(b.width)).toBe(390 - 2 * 16);
+      expect(await isPill1214a(next)).toBe(true);
+    });
+
+    test('đang tải Sự kiện: khối lớn bo 24, thanh tiêu đề giữ bo 16', async ({ page }) => {
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      await openScanScreen(page, {
+        event: async () => {
+          await held;
+          return checkinEvent(EVENT_ID, EVENT_NAME, { checkedInCount: 3, validTicketCount: 10 });
+        },
+      });
+      const loading = page.locator('[role="status"][aria-busy="true"]').filter({ hasText: 'Đang tải' });
+      await expect(loading).toBeVisible();
+      const [title, block] = await loading.locator('div[aria-hidden="true"]').all();
+      await expect(title!).toHaveCSS('border-top-left-radius', '16px');
+      await expect(block!).toHaveCSS('border-top-left-radius', '24px');
+      await expect(block!).toHaveCSS('border-bottom-right-radius', '24px');
+      expect(Math.round((await block!.boundingBox())!.height)).toBe(96);
+      release();
+      await expect(enableButton(page)).toBeVisible();
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Story 12.14-b: dòng trạng thái ở đáy khung camera dùng token, không màu thô: chữ `stage-foreground` (#F3F5EA) trên
+// lớp `scrim` (#0B0C08 60%). Camera giả vẽ khung trắng (khung ngắm sáng nhất), nên đây là trường hợp xấu nhất: chữ so
+// với `scrim` trên trắng 4.70:1 (đen 50% cũ 3.98:1). Đo ở 320×480 và màn ngang 667×375; pill "Đang gửi…" cũng nền
+// `scrim`.
+// ---------------------------------------------------------------------------------------------------------------
+
+const STAGE_FOREGROUND_1214B = hex('#F3F5EA');
+const SCRIM_1214B = hex('#0B0C0899');
+const WHITE_1214B = { r: 255, g: 255, b: 255 };
+
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`Story 12.14-b (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    for (const size of [
+      { width: 320, height: 480 },
+      { width: 667, height: 375 },
+    ]) {
+      test(`${size.width}×${size.height}, offline, khung ngắm trắng: lớp tạm dừng nền scrim, chữ stage-foreground ≥ 4.5:1 trên trắng sau lớp phủ`, async ({
+        page,
+      }) => {
+        await page.setViewportSize(size);
+        const { camera } = await openScanScreen(page, { scan: () => scanResult(OK) });
+        await startCamera(page, camera);
+        await page.context().setOffline(true);
+        await expect(pausedCover(page)).toBeVisible();
+        await expect(statusLine(page)).toHaveText(PAUSED_TEXT);
+
+        expect(await cssColor(pausedCover(page), 'background-color')).toEqual(SCRIM_1214B);
+        const text = page.locator('[data-slot="scanner-paused-text"]');
+        const ink = await cssColor(text, 'color');
+        expect(ink).toEqual(STAGE_FOREGROUND_1214B);
+        // Trường hợp xấu nhất: `scrim` trên trắng (bỏ qua lớp tối ngoài khung ngắm, chỉ làm nền tối thêm).
+        const worst = over(SCRIM_1214B, WHITE_1214B);
+        expect(ratio(ink, worst)).toBe(4.7);
+
+        // Điểm ảnh thật ngay cạnh trái dòng chữ: khung trắng + lớp phủ. Chữ so với nó vẫn ≥ 4.5:1.
+        const t = (await text.boundingBox())!;
+        const frame = (await viewport(page).boundingBox())!;
+        expect(t.y + t.height).toBeLessThanOrEqual(frame.y + frame.height);
+        const behind = await pixel(page, Math.max(frame.x + 2, t.x - 6), t.y + t.height / 2 - 0.5);
+        expect(ratio(ink, behind)).toBeGreaterThanOrEqual(4.5);
+        await page.context().setOffline(false);
+      });
+    }
+
+    test('chậm hơn 1 giây: pill "Đang gửi…" nền scrim, chữ stage-foreground ≥ 4.5:1 trên trắng sau pill', async ({ page }) => {
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      const { camera } = await openScanScreen(page, {
+        scan: async () => {
+          await held;
+          return scanResult(OK);
+        },
+      });
+      await startCamera(page, camera);
+      await camera.show(ticketCode(1));
+      await expect(sendingLine(page)).toHaveText(SENDING_TEXT);
+      expect(await cssColor(sendingLine(page), 'background-color')).toEqual(SCRIM_1214B);
+      const ink = await cssColor(sendingLine(page), 'color');
+      expect(ink).toEqual(STAGE_FOREGROUND_1214B);
+      expect(ratio(ink, over(SCRIM_1214B, WHITE_1214B))).toBe(4.7);
+      release();
+      await expect(overlay(page)).toHaveAttribute('data-tone', 'success', { timeout: 4000 });
+    });
+  });
+}
+
+// Story 12.14-c: lớp kết quả quét hiện ngay khi có kết quả (không trễ), mờ dần vào 150ms (`fade-in-0 duration-150`);
+// giảm chuyển động thì không animation. `theme-color` của Màn quét là màu nền trang theo theme của app (`page` /
+// `page-dark`), không có màu riêng (spec 12.6).
+const PAGE_COLOR_1214C = { light: '#F5F5F0', dark: '#0B0C08' } as const;
+
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`Story 12.14-c (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    for (const reduce of [false, true]) {
+      test(`quét hợp lệ${reduce ? ', reduce' : ''}: lớp kết quả hiện ngay, ${reduce ? 'không animation, hiện đủ' : 'fade 150ms không trễ'}`, async ({
+        page,
+      }) => {
+        await page.emulateMedia({ colorScheme: scheme, reducedMotion: reduce ? 'reduce' : 'no-preference' });
+        const { camera } = await openScanScreen(page, { scan: () => scanResult(OK) });
+        await startCamera(page, camera);
+        await camera.show(ticketCode(1));
+        await expect(overlay(page)).toHaveAttribute('data-tone', 'success');
+        if (reduce) {
+          await expect(overlay(page)).toHaveCSS('animation-name', 'none');
+          await expect(overlay(page)).toHaveCSS('opacity', '1');
+          expect(await overlay(page).evaluate((el) => el.getAnimations().length)).toBe(0);
+        } else {
+          await expect(overlay(page)).toHaveCSS('animation-name', 'enter');
+          await expect(overlay(page)).toHaveCSS('animation-duration', '0.15s');
+          await expect(overlay(page)).toHaveCSS('animation-delay', '0s');
+        }
+      });
+    }
+
+    test('theme-color ở Màn quét bằng màu nền trang theo theme của app', async ({ page }) => {
+      await openScanScreen(page);
+      await expect(enableButton(page)).toBeVisible();
+      const meta = page.locator('meta[name="theme-color"]');
+      await expect(meta).toHaveCount(1);
+      expect((await meta.getAttribute('content'))?.toUpperCase()).toBe(PAGE_COLOR_1214C[scheme]);
+    });
+  });
+}

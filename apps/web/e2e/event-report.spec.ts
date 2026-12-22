@@ -355,3 +355,28 @@ test('320px không cuộn ngang: trang Sự kiện có link báo cáo, form báo
   await expect(result(page)).toBeVisible();
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
 });
+
+// Story 12.14-a: dải lỗi gửi báo cáo là banner (DESIGN.md › Shapes `rounded.lg` 20, như lỗi gửi Đơn ở Checkout), nền
+// `danger-subtle` như code.
+const DANGER_BG_1214A = { light: 'rgb(246, 224, 227)', dark: 'rgb(72, 41, 40)' } as const;
+
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`Story 12.14-a (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await mockAccount(page, { signedIn: true });
+    });
+
+    test('lỗi gửi (5xx): banner lỗi bo 20, nền danger-subtle, có "Thử lại"', async ({ page }) => {
+      await mockReports(page, () => apiError(500, 'INTERNAL_ERROR'));
+      await openForm(page);
+      await fillForm(page, SCAM, 'Trang này bán vé giả, không có Sự kiện thật.');
+      await submitButton(page).click();
+      await expect(submitError(page)).toBeVisible();
+      await expect(submitError(page)).toHaveCSS('border-top-left-radius', '20px');
+      await expect(submitError(page)).toHaveCSS('border-bottom-right-radius', '20px');
+      await expect(submitError(page)).toHaveCSS('background-color', DANGER_BG_1214A[scheme]);
+      await expect(submitError(page).getByRole('button', { name: 'Thử lại' })).toBeVisible();
+    });
+  });
+}

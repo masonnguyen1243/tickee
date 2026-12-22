@@ -71,14 +71,14 @@ export function ReviewTable({ items, onOpen }: { items: ReviewQueueItem[]; onOpe
                   data-review-item-id={item.id}
                   className={
                     item.order
-                      ? 'cursor-pointer text-left font-mono text-code underline-offset-4 hover:underline'
+                      ? 'cursor-pointer text-left font-mono text-code-sm underline-offset-4 hover:underline'
                       : 'cursor-pointer text-left underline-offset-4 hover:underline'
                   }
                 >
                   {item.order?.code ?? UNMATCHED_ORDER_LABEL}
                 </button>
               </TableCell>
-              <TableCell className="align-top whitespace-normal wrap-break-word">
+              <TableCell className="align-top text-label whitespace-normal wrap-break-word">
                 {item.order?.buyerName ?? EMPTY_VALUE}
               </TableCell>
               <TableCell className="align-top whitespace-normal">
@@ -109,11 +109,11 @@ export function ReviewList({ items, onOpen }: { items: ReviewQueueItem[]; onOpen
           >
             <TypeBadge type={item.type} />
             <span className="text-label wrap-break-word">{item.order?.buyerName ?? EMPTY_VALUE}</span>
-            <span className="max-w-full text-meta wrap-break-word text-muted-foreground">
+            <span className="max-w-full text-body-sm wrap-break-word text-muted-foreground">
               {item.order ? <span className="font-mono">{item.order.code}</span> : UNMATCHED_ORDER_LABEL} ·{' '}
               {item.event?.name ?? EMPTY_VALUE}
             </span>
-            <span className="text-meta">
+            <span className="text-body-sm">
               <AmountLine received={item.receivedAmount} total={item.order?.totalAmount ?? null} />
             </span>
           </button>

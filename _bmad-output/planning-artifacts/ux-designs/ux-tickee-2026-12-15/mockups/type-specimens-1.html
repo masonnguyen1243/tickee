@@ -1,0 +1,276 @@
+<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=1440">
+<title>Tickee · Mẫu chữ vòng 1 (bảng D · Chanh Axit)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,200..800&family=Be+Vietnam+Pro:wght@400;500;600;700&family=Unbounded:wght@300..900&family=Manrope:wght@400..800&family=Lexend:wght@300..900&family=Plus+Jakarta+Sans:wght@400..800&family=Big+Shoulders+Display:wght@400..900&family=Space+Grotesk:wght@400..700&family=Inter+Tight:wght@400..900&family=Inter:opsz,wght@14..32,400..700&display=swap" rel="stylesheet"><style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--brand:#C6F135;--on:#111209;--bt:#4A6600;--bg:#F5F5F0;--sf:#FFFFFF;--sk:#EAEAE2;--tx:#111209;--tx2:#5C5E52;--bd:#DCDDD2;--ok:#126B33;--wa:#915A00;--da:#C21F3A;--p1:#ECFBC0;--p2:#FFD9EC;--p3:#D6E8FF;--p4:#FFE6C2;--p5:#E7DEFF}
+html{scroll-behavior:smooth;scroll-padding-top:72px}
+body{background:var(--bg);color:var(--tx);font-family:'Inter',system-ui,sans-serif;min-width:1440px}
+nav.top{position:sticky;top:0;z-index:9;display:flex;gap:8px;align-items:center;padding:14px 48px;background:#111209;color:#F3F5EA;font:500 14px/1 'Inter',sans-serif}
+nav.top b{margin-right:24px;font-weight:700}
+nav.top a{color:#111209;background:var(--brand);text-decoration:none;padding:9px 16px;border-radius:999px;font-weight:600}
+nav.top a span{font-weight:400;opacity:.75;margin-left:6px}
+nav.top .nt{margin-left:auto;color:#A6AA97;font-size:12px}
+.intro{max-width:1344px;margin:32px auto 0;padding:0 0;color:var(--tx2);font-size:15px;line-height:1.6}
+section.p{max-width:1344px;margin:40px auto 72px;background:var(--sf);border:1px solid var(--bd);border-radius:28px;padding:40px;}
+.ph{display:flex;gap:20px;align-items:flex-start;margin-bottom:28px}
+.ph .no{width:56px;height:56px;border-radius:16px;background:var(--brand);color:var(--on);display:grid;place-items:center;font:800 26px/1 'Inter',sans-serif;flex:none}
+.ph h2{font:700 26px/1.2 'Inter',sans-serif;letter-spacing:-.02em}
+.ph .fw{font:500 13px/1.5 'Inter',sans-serif;color:var(--bt);margin-top:4px}
+.ph p{font:400 14px/1.5 'Inter',sans-serif;color:var(--tx2);margin-top:4px;max-width:900px}
+.vi{display:inline-block;margin-left:10px;font:600 11px/1 'Inter',sans-serif;background:#DEEAE2;color:#126B33;padding:5px 8px;border-radius:999px;vertical-align:middle;letter-spacing:.02em}
+.lab{font:600 11px/1 'Inter',sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--tx2);margin:32px 0 12px}
+.D{font-family:var(--d);font-weight:var(--dw);letter-spacing:var(--ls);line-height:var(--lh)}
+.B{font-family:var(--b)}
+.stress{font-size:var(--dsz)}
+.stress+.stress{margin-top:16px}
+.mix{font-size:calc(var(--dsz)*.84);font-weight:var(--lw)}
+.mix b{font-weight:var(--dw)}
+.grid{display:grid;grid-template-columns:1.15fr 1fr;gap:24px;margin-top:8px}
+.hero{background:var(--brand);color:var(--on);border-radius:28px;padding:36px}
+.hero .eb{font-family:var(--b);font-weight:600;font-size:13px;letter-spacing:.06em;text-transform:uppercase}
+.hero h3{font-size:calc(var(--dsz)*.6);margin:14px 0 6px;font-weight:var(--lw)}
+.hero h3 b{font-weight:var(--dw)}
+.hero .mt{font-family:var(--b);font-size:15px;line-height:1.5;font-weight:500}
+.hero .row{display:flex;gap:10px;margin-top:22px;align-items:center}
+.pill{font-family:var(--b);font-weight:600;font-size:15px;border-radius:999px;padding:12px 22px;display:inline-block}
+.pill.k{background:var(--on);color:var(--brand)}
+.pill.o{border:1.5px solid var(--on);padding:10px 18px;font-size:14px;font-variant-numeric:tabular-nums}
+.bento{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:12px}
+.card{border-radius:24px;padding:20px;color:var(--tx)}
+.card .tn{font-family:var(--b);font-weight:600;font-size:14px}
+.card .pr{font-size:calc(var(--dsz)*.36);margin:10px 0 6px;font-variant-numeric:tabular-nums}
+.card .sm{font-family:var(--b);font-size:13px;color:#3A3C32;line-height:1.4}
+.card .ch{margin-top:14px;font-family:var(--b);font-weight:600;font-size:13px;background:var(--on);color:#fff;border-radius:999px;padding:8px 14px;display:inline-block}
+.btc{background:var(--bg);border:1px solid var(--bd);border-radius:20px;padding:22px;font-family:var(--b)}
+.btc .tp{display:flex;justify-content:space-between;align-items:center}
+.btc h4{font-family:var(--b);font-weight:700;font-size:18px;letter-spacing:-.01em}
+.btn{font-family:var(--b);font-size:13px;font-weight:600;border-radius:999px;padding:8px 14px;display:inline-block}
+.btn.s{border:1px solid var(--bd);background:var(--sf)}
+.btn.pp{background:var(--brand);color:var(--on)}
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:16px 0}
+.kpi{background:var(--sf);border:1px solid var(--bd);border-radius:16px;padding:14px 16px}
+.kpi .k{font-size:12px;color:var(--tx2);font-weight:500}
+.kpi .v{font-size:26px;font-weight:700;letter-spacing:-.02em;margin:6px 0 4px;font-variant-numeric:tabular-nums lining-nums}
+.kpi .v.d2{font-family:var(--d);font-weight:var(--dw);letter-spacing:var(--ls)}
+.kpi .dd{font-size:12px;color:var(--ok);font-weight:500;font-variant-numeric:tabular-nums}
+.bar{height:6px;border-radius:9px;background:var(--sk);margin-top:8px;overflow:hidden}.bar i{display:block;height:100%;background:var(--brand);border-right:2px solid var(--on)}
+table{width:100%;border-collapse:collapse;font-size:14px;background:var(--sf);border-radius:14px;overflow:hidden;border:1px solid var(--bd)}
+th{font-size:12px;font-weight:600;color:var(--tx2);text-align:left;padding:10px 14px;background:var(--sk)}
+td{padding:11px 14px;border-top:1px solid var(--bd);font-variant-numeric:tabular-nums}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.bdg{font-size:12px;font-weight:600;border-radius:999px;padding:4px 10px;white-space:nowrap}
+.g{background:#DEEAE2;color:#126B33}.w{background:#F0E8DB;color:#915A00}.r{background:#F6E0E3;color:#C21F3A}
+.txt{display:grid;grid-template-columns:1fr 1fr 0.7fr;gap:28px}
+.txt .t16{font-family:var(--b);font-size:16px;line-height:26px}
+.txt .t14{font-family:var(--b);font-size:14px;line-height:22px}
+.txt .t12{font-family:var(--b);font-size:12px;line-height:18px;color:var(--tx2);font-weight:500}
+.txt .mm{font:500 11px/1 'Inter',sans-serif;color:var(--tx2);margin-bottom:8px;letter-spacing:.04em}
+.dark{margin-top:28px;background:#0B0C08;color:#F3F5EA;border-radius:24px;padding:28px 32px;display:grid;grid-template-columns:1.3fr 1fr;gap:28px;align-items:center}
+.dark h3{font-size:calc(var(--dsz)*.55);font-weight:var(--lw)}
+.dark h3 b{font-weight:var(--dw);color:#D2FF3F}
+.dark .dp{font-family:var(--b);font-size:15px;line-height:24px;color:#A6AA97;margin-top:10px}
+.dark .dk{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.dark .kk{background:#15170F;border:1px solid #2B2E22;border-radius:16px;padding:14px 16px;font-family:var(--b)}
+.dark .kk .k{font-size:12px;color:#A6AA97}
+.dark .kk .v{font-size:24px;font-weight:700;margin-top:6px;font-variant-numeric:tabular-nums}
+.dark .kk .v.lm{color:#D2FF3F}
+.dark .row2{display:flex;gap:8px;margin-top:14px;font-family:var(--b);font-size:12px}
+.dark .row2 span{border-radius:999px;padding:4px 10px;font-weight:600}
+.scale{width:100%;border-collapse:collapse;border:none;font-size:13px}
+.scale th{background:none;border-bottom:1px solid var(--bd);padding:8px 10px}
+.scale td{border-top:1px solid var(--bd);padding:10px;vertical-align:middle;font-family:'Inter',sans-serif;color:var(--tx2)}
+.scale td.tk{font-weight:600;color:var(--tx);width:120px}
+.scale td.sp{color:var(--tx);white-space:nowrap;overflow:hidden;max-width:620px;text-overflow:clip}
+.foot{max-width:1344px;margin:0 auto 64px;font-size:13px;color:var(--tx2);line-height:1.6}
+</style></head><body>
+<nav class="top"><b>Tickee · Mẫu chữ vòng 1</b><a href="#p1">1<span>Bricolage Grotesque</span></a><a href="#p2">2<span>Unbounded</span></a><a href="#p3">3<span>Lexend</span></a><a href="#p4">4<span>Big Shoulders Display</span></a><a href="#p5">5<span>Inter Tight</span></a><span class="nt">Bảng D · Chanh Axit · font Google (OFL), đều có subset vietnamese</span></nav>
+<div class="intro">5 cặp font display + body trên bảng màu D (sáng là chính, kèm dải tối). Tất cả miễn phí trên Google Fonts và đã kiểm có subset <b>vietnamese</b> (15/12/2026). Số tiền, số vé, giờ dùng <code>font-variant-numeric: tabular-nums</code>. Đã loại: Sora, Archivo Black, Syne, Instrument Sans, Schibsted Grotesk (không có subset vietnamese).</div>
+<section class="p" id="p1" style="--d:'Bricolage Grotesque',sans-serif;--b:'Be Vietnam Pro',sans-serif;--dw:800;--lw:300;--ls:-0.04em;--dsz:96px;--lh:1.0;">
+<div class="ph"><div class="no">1</div><div><h2>Bricolage Grotesque + Be Vietnam Pro <span class="vi">vietnamese ✓ cả 2 font</span></h2><div class="fw">Display: Bricolage Grotesque 300 / 800 (variable opsz 12–96, wdth 75–100) · Body: Be Vietnam Pro 400 / 500 / 600</div><p><b>Grotesk có cá tính.</b> Gần Weeztix nhất: grotesk biến thể, nét ink-trap hơi lạ, trộn mảnh–đậm rất đẹp; body là font sinh ra cho tiếng Việt.</p></div></div>
+<div class="lab">Kiểm dấu tiếng Việt · display 96px</div>
+<div class="D stress" style="font-variation-settings:'opsz' 96;">Đêm nhạc Mộc — Sài Gòn 20.12</div>
+<div class="D stress" style="font-variation-settings:'opsz' 96;">Ở đây có vũ hội — Hội chợ Ẩm thực Đường phố</div>
+<div class="lab">Tiêu đề trộn độ đậm (kiểu Weeztix)</div>
+<div class="D mix" style="font-variation-settings:'opsz' 96;">Bán vé <b>sự kiện</b> nhỏ, <b>nhanh</b> gọn</div>
+<div class="grid">
+<div><div class="lab">Người mua · rực</div>
+<div class="hero"><div class="eb">Concert · Acoustic</div><h3 class="D" style="font-variation-settings:'opsz' 96;"><b>Đêm nhạc Mộc</b> — Sài Gòn 20.12</h3>
+<div class="mt">Thứ Bảy, 20.12.2026 · 19:30 · Nhà hát Bến Thành, Q.1</div>
+<div class="row"><span class="pill k">Mua vé ngay</span><span class="pill o">Còn 32 vé</span><span class="pill o">02:14:37</span></div></div>
+<div class="bento">
+<div class="card" style="background:var(--p2)"><div class="tn">Vé thường</div><div class="pr D" style="font-variation-settings:'opsz' 96;">250.000đ</div><div class="sm">Khu đứng · vào cổng từ 18:45</div><span class="ch">Chọn</span></div>
+<div class="card" style="background:var(--p3)"><div class="tn">Vé VIP</div><div class="pr D" style="font-variation-settings:'opsz' 96;">600.000đ</div><div class="sm">Ghế hàng đầu + quà lưu niệm</div><span class="ch">Chọn</span></div>
+<div class="card" style="background:var(--p4)"><div class="tn">Combo nhóm 4</div><div class="pr D" style="font-variation-settings:'opsz' 96;">880.000đ</div><div class="sm">Tiết kiệm 120.000đ</div><span class="ch">Chọn</span></div>
+</div></div>
+<div><div class="lab">Dashboard BTC · tiết chế, số tabular</div>
+<div class="btc"><div class="tp"><h4>Đêm nhạc Mộc · Tổng quan</h4><div><span class="btn s">Xuất CSV</span> <span class="btn pp">Tạo Hạng vé</span></div></div>
+<div class="kpis">
+<div class="kpi"><div class="k">Doanh thu</div><div class="v">48.250.000đ</div><div class="dd">+12% so với tuần trước</div></div>
+<div class="kpi"><div class="k">Vé đã bán</div><div class="v">193/240</div><div class="bar"><i style="width:80%"></i></div></div>
+<div class="kpi"><div class="k">Tỉ lệ lấp đầy</div><div class="v d2" style="font-variation-settings:'opsz' 96;">87%</div><div class="dd">KPI dùng display</div></div></div>
+<table><tr><th>Mã đơn</th><th>Người mua</th><th>Thời gian</th><th class="num">Số tiền</th><th>Trạng thái</th></tr>
+<tr><td>#TK-10482</td><td>Nguyễn Minh Anh</td><td>20:41:07</td><td class="num">1.200.000đ</td><td><span class="bdg g">Đã thanh toán</span></td></tr>
+<tr><td>#TK-10481</td><td>Trần Quốc Bảo</td><td>20:38:55</td><td class="num">500.000đ</td><td><span class="bdg w">Đang chờ</span></td></tr>
+<tr><td>#TK-10479</td><td>Lê Thu Hà</td><td>19:11:30</td><td class="num">250.000đ</td><td><span class="bdg r">Đã hủy</span></td></tr></table>
+</div></div></div>
+<div class="lab">Chữ thân</div>
+<div class="txt"><div><div class="mm">BODY 16/26 · Be Vietnam Pro 400</div><p class="t16">Tickee giúp Ban tổ chức bán vé sự kiện nhỏ trong vài phút: tạo Hạng vé, mở bán, nhận tiền qua chuyển khoản và soát vé bằng mã QR ngay tại cổng. Người mua thấy rõ giá, số vé còn lại và nhận vé điện tử qua email — không cần tải ứng dụng, không phí ẩn, hỗ trợ đầy đủ tiếng Việt có dấu như ặ, ổ, ữ, Ở.</p></div>
+<div><div class="mm">BODY-SM 14/22 · Be Vietnam Pro 400</div><p class="t14">Đơn #TK-10481 đang chờ xác nhận thanh toán. Nếu sau 15 phút hệ thống chưa nhận được tiền, đơn sẽ tự hủy và vé được trả lại kho. Bạn có thể gửi lại hướng dẫn chuyển khoản cho người mua từ trang Chi tiết đơn hàng.</p></div>
+<div><div class="mm">CAPTION 12/18 · Be Vietnam Pro 500</div><p class="t12">Cập nhật lúc 21:04 · Thứ Hai, 15.12.2026 · Giờ Việt Nam (GMT+7)</p><p class="t12" style="margin-top:8px">Phí dịch vụ 0đ · Mã đơn TK-10482 · 193/240 vé</p></div></div>
+<div class="dark"><div><h3 class="D" style="font-variation-settings:'opsz' 96;">Bán vé <b>sự kiện</b> nhỏ, <b>nhanh</b> gọn</h3><p class="dp">Chế độ tối: brand #D2FF3F trên nền #0B0C08. Ở đây có vũ hội — Hội chợ Ẩm thực Đường phố.</p></div>
+<div><div class="dk"><div class="kk"><div class="k">Doanh thu</div><div class="v lm">48.250.000đ</div></div><div class="kk"><div class="k">Vé đã bán</div><div class="v">193/240</div></div></div>
+<div class="row2"><span style="background:#173322;color:#5BD68A">Đã thanh toán</span><span style="background:#33290F;color:#F5C451">Đang chờ</span><span style="background:#3A1820;color:#FF6B81">Đã hủy</span></div></div></div>
+<div class="lab">Đề xuất thang chữ (size/line-height px · weight · letter-spacing)</div>
+<table class="scale"><tr><th>Token</th><th>Size / LH</th><th>Weight</th><th>Tracking</th><th>Mẫu</th></tr><tr><td class="tk">display-xl</td><td>96/96</td><td>800</td><td>-0.04em</td><td class="sp"><span style="font-family:'Bricolage Grotesque';font-size:72px;line-height:1.1;font-weight:800;letter-spacing:-0.04em">Đêm nhạc Mộc</span></td></tr><tr><td class="tk">display</td><td>64/66</td><td>800</td><td>-0.035em</td><td class="sp"><span style="font-family:'Bricolage Grotesque';font-size:64px;line-height:1.1;font-weight:800;letter-spacing:-0.035em">Đêm nhạc Mộc</span></td></tr><tr><td class="tk">h1</td><td>40/44</td><td>700</td><td>-0.03em</td><td class="sp"><span style="font-family:'Bricolage Grotesque';font-size:40px;line-height:1.1;font-weight:700;letter-spacing:-0.03em">Đêm nhạc Mộc</span></td></tr><tr><td class="tk">h2</td><td>28/34</td><td>700</td><td>-0.02em</td><td class="sp"><span style="font-family:'Bricolage Grotesque';font-size:28px;line-height:1.1;font-weight:700;letter-spacing:-0.02em">Đêm nhạc Mộc</span></td></tr><tr><td class="tk">h3</td><td>20/28</td><td>600</td><td>-0.01em</td><td class="sp"><span style="font-family:'Bricolage Grotesque';font-size:20px;line-height:1.1;font-weight:600;letter-spacing:-0.01em">Ở đây có vũ hội ặ ổ ữ 48.250.000đ</span></td></tr><tr><td class="tk">body</td><td>16/26</td><td>400</td><td>0</td><td class="sp"><span style="font-family:'Be Vietnam Pro';font-size:16px;line-height:1.1;font-weight:400;letter-spacing:0">Ở đây có vũ hội ặ ổ ữ 48.250.000đ</span></td></tr><tr><td class="tk">body-sm</td><td>14/22</td><td>400</td><td>0</td><td class="sp"><span style="font-family:'Be Vietnam Pro';font-size:14px;line-height:1.1;font-weight:400;letter-spacing:0">Ở đây có vũ hội ặ ổ ữ 48.250.000đ</span></td></tr><tr><td class="tk">caption</td><td>12/18</td><td>500</td><td>0.01em</td><td class="sp"><span style="font-family:'Be Vietnam Pro';font-size:12px;line-height:1.1;font-weight:500;letter-spacing:0.01em">Ở đây có vũ hội ặ ổ ữ 48.250.000đ</span></td></tr></table>
+</section><section class="p" id="p2" style="--d:'Unbounded',sans-serif;--b:'Manrope',sans-serif;--dw:800;--lw:300;--ls:-0.03em;--dsz:80px;--lh:1.08;">
+<div class="ph"><div class="no">2</div><div><h2>Unbounded + Manrope <span class="vi">vietnamese ✓ cả 2 font</span></h2><div class="fw">Display: Unbounded 300 / 600 / 800 · Body: Manrope 400 / 500 / 700</div><p><b>Rộng / expanded.</b> Chữ rộng tròn, kiểu poster lễ hội / club — rất bắt mắt nhưng tốn bề ngang, tiêu đề dài phải xuống dòng.</p></div></div>
+<div class="lab">Kiểm dấu tiếng Việt · display 80px</div>
+<div class="D stress" style="">Đêm nhạc Mộc — Sài Gòn 20.12</div>
+<div class="D stress" style="">Ở đây có vũ hội — Hội chợ Ẩm thực Đường phố</div>
+<div class="lab">Tiêu đề trộn độ đậm (kiểu Weeztix)</div>
+<div class="D mix" style="">Bán vé <b>sự kiện</b> nhỏ, <b>nhanh</b> gọn</div>
+<div class="grid">
+<div><div class="lab">Người mua · rực</div>
+<div class="hero"><div class="eb">Concert · Acoustic</div><h3 class="D" style=""><b>Đêm nhạc Mộc</b> — Sài Gòn 20.12</h3>
+<div class="mt">Thứ Bảy, 20.12.2026 · 19:30 · Nhà hát Bến Thành, Q.1</div>
+<div class="row"><span class="pill k">Mua vé ngay</span><span class="pill o">Còn 32 vé</span><span class="pill o">02:14:37</span></div></div>
+<div class="bento">
+<div class="card" style="background:var(--p2)"><div class="tn">Vé thường</div><div class="pr D" style="">250.000đ</div><div class="sm">Khu đứng · vào cổng từ 18:45</div><span class="ch">Chọn</span></div>
+<div class="card" style="background:var(--p3)"><div class="tn">Vé VIP</div><div class="pr D" style="">600.000đ</div><div class="sm">Ghế hàng đầu + quà lưu niệm</div><span class="ch">Chọn</span></div>
+<div class="card" style="background:var(--p4)"><div class="tn">Combo nhóm 4</div><div class="pr D" style="">880.000đ</div><div class="sm">Tiết kiệm 120.000đ</div><span class="ch">Chọn</span></div>
+</div></div>
+<div><div class="lab">Dashboard BTC · tiết chế, số tabular</div>
+<div class="btc"><div class="tp"><h4>Đêm nhạc Mộc · Tổng quan</h4><div><span class="btn s">Xuất CSV</span> <span class="btn pp">Tạo Hạng vé</span></div></div>
+<div class="kpis">
+<div class="kpi"><div class="k">Doanh thu</div><div class="v">48.250.000đ</div><div class="dd">+12% so với tuần trước</div></div>
+<div class="kpi"><div class="k">Vé đã bán</div><div class="v">193/240</div><div class="bar"><i style="width:80%"></i></div></div>
+<div class="kpi"><div class="k">Tỉ lệ lấp đầy</div><div class="v d2" style="">87%</div><div class="dd">KPI dùng display</div></div></div>
+<table><tr><th>Mã đơn</th><th>Người mua</th><th>Thời gian</th><th class="num">Số tiền</th><th>Trạng thái</th></tr>
+<tr><td>#TK-10482</td><td>Nguyễn Minh Anh</td><td>20:41:07</td><td class="num">1.200.000đ</td><td><span class="bdg g">Đã thanh toán</span></td></tr>
+<tr><td>#TK-10481</td><td>Trần Quốc Bảo</td><td>20:38:55</td><td class="num">500.000đ</td><td><span class="bdg w">Đang chờ</span></td></tr>
+<tr><td>#TK-10479</td><td>Lê Thu Hà</td><td>19:11:30</td><td class="num">250.000đ</td><td><span class="bdg r">Đã hủy</span></td></tr></table>
+</div></div></div>
+<div class="lab">Chữ thân</div>
+<div class="txt"><div><div class="mm">BODY 16/26 · Manrope 400</div><p class="t16">Tickee giúp Ban tổ chức bán vé sự kiện nhỏ trong vài phút: tạo Hạng vé, mở bán, nhận tiền qua chuyển khoản và soát vé bằng mã QR ngay tại cổng. Người mua thấy rõ giá, số vé còn lại và nhận vé điện tử qua email — không cần tải ứng dụng, không phí ẩn, hỗ trợ đầy đủ tiếng Việt có dấu như ặ, ổ, ữ, Ở.</p></div>
+<div><div class="mm">BODY-SM 14/22 · Manrope 400</div><p class="t14">Đơn #TK-10481 đang chờ xác nhận thanh toán. Nếu sau 15 phút hệ thống chưa nhận được tiền, đơn sẽ tự hủy và vé được trả lại kho. Bạn có thể gửi lại hướng dẫn chuyển khoản cho người mua từ trang Chi tiết đơn hàng.</p></div>
+<div><div class="mm">CAPTION 12/18 · Manrope 500</div><p class="t12">Cập nhật lúc 21:04 · Thứ Hai, 15.12.2026 · Giờ Việt Nam (GMT+7)</p><p class="t12" style="margin-top:8px">Phí dịch vụ 0đ · Mã đơn TK-10482 · 193/240 vé</p></div></div>
+<div class="dark"><div><h3 class="D" style="">Bán vé <b>sự kiện</b> nhỏ, <b>nhanh</b> gọn</h3><p class="dp">Chế độ tối: brand #D2FF3F trên nền #0B0C08. Ở đây có vũ hội — Hội chợ Ẩm thực Đường phố.</p></div>
+<div><div class="dk"><div class="kk"><div class="k">Doanh thu</div><div class="v lm">48.250.000đ</div></div><div class="kk"><div class="k">Vé đã bán</div><div class="v">193/240</div></div></div>
+<div class="row2"><span style="background:#173322;color:#5BD68A">Đã thanh toán</span><span style="background:#33290F;color:#F5C451">Đang chờ</span><span style="background:#3A1820;color:#FF6B81">Đã hủy</span></div></div></div>
+<div class="lab">Đề xuất thang chữ (size/line-height px · weight · letter-spacing)</div>
+<table class="scale"><tr><th>Token</th><th>Size / LH</th><th>Weight</th><th>Tracking</th><th>Mẫu</th></tr><tr><td class="tk">display-xl</td><td>80/86</td><td>800</td><td>-0.03em</td><td class="sp"><span style="font-family:'Unbounded';font-size:72px;line-height:1.1;font-weight:800;letter-spacing:-0.03em">Đêm nhạc Mộc</span></td></tr><tr><td class="tk">display</td><td>56/62</td><td>800</td><td>-0.025em</td><td class="sp"><span style="font-family:'Unbounded';font-size:56px;line-height:1.1;font-weight:800;letter-spacing:-0.025em">Đêm nhạc Mộc</span></td></tr><tr><td class="tk">h1</td><td>36/42</td><td>700</td><td>-0.02em</td><td class="sp"><span style="font-family:'Unbounded';font-size:36px;line-height:1.1;font-weight:700;letter-spacing:-0.02em">Đêm nhạc Mộc</span></td></tr><tr><td class="tk">h2</td><td>26/32</td><td>600</td><td>-0.015em</td><td class="sp"><span style="font-family:'Unbounded';font-size:26px;line-height:1.1;font-weight:600;letter-spacing:-0.015em">Đêm nhạc Mộc</span></td></tr><tr><td class="tk">h3</td><td>19/26</td><td>600</td><td>-0.01em</td><td class="sp"><span style="font-family:'Unbounded';font-size:19px;line-height:1.1;font-weight:600;letter-spacing:-0.01em">Ở đây có vũ hội ặ ổ ữ 48.250.000đ</span></td></tr><tr><td class="tk">body</td><td>16/26</td><td>400</td><td>0</td><td class="sp"><span style="font-family:'Manrope';font-size:16px;line-height:1.1;font-weight:400;letter-spacing:0">Ở đây có vũ hội ặ ổ ữ 48.250.000đ</span></td></tr><tr><td class="tk">body-sm</td><td>14/22</td><td>500</td><td>0</td><td class="sp"><span style="font-family:'Manrope';font-size:14px;line-height:1.1;font-weight:500;letter-spacing:0">Ở đây có vũ hội ặ ổ ữ 48.250.000đ</span></td></tr><tr><td class="tk">caption</td><td>12/18</td><td>600</td><td>0.01em</td><td class="sp"><span style="font-family:'Manrope';font-size:12px;line-height:1.1;font-weight:600;letter-spacing:0.01em">Ở đây có vũ hội ặ ổ ữ 48.250.000đ</span></td></tr></table>
+</section><section class="p" id="p3" style="--d:'Lexend',sans-serif;--b:'Plus Jakarta Sans',sans-serif;--dw:800;--lw:300;--ls:-0.045em;--dsz:96px;--lh:1.02;">
+<div class="ph"><div class="no">3</div><div><h2>Lexend + Plus Jakarta Sans <span class="vi">vietnamese ✓ cả 2 font</span></h2><div class="fw">Display: Lexend 300 / 800 · Body: Plus Jakarta Sans 400 / 500 / 700</div><p><b>Hình học thân thiện.</b> Geometric tròn trịa, mở, dễ đọc — tươi và an toàn cho đại chúng, ít 'gắt' hơn tinh thần underground.</p></div></div>
+<div class="lab">Kiểm dấu tiếng Việt · display 96px</div>
+<div class="D stress" style="">Đêm nhạc Mộc — Sài Gòn 20.12</div>
+<div class="D stress" style="">Ở đây có vũ hội — Hội chợ Ẩm thực Đường phố</div>
+<div class="lab">Tiêu đề trộn độ đậm (kiểu Weeztix)</div>
+<div class="D mix" style="">Bán vé <b>sự kiện</b> nhỏ, <b>nhanh</b> gọn</div>
+<div class="grid">
+<div><div class="lab">Người mua · rực</div>
+<div class="hero"><div class="eb">Concert · Acoustic</div><h3 class="D" style=""><b>Đêm nhạc Mộc</b> — Sài Gòn 20.12</h3>
+<div class="mt">Thứ Bảy, 20.12.2026 · 19:30 · Nhà hát Bến Thành, Q.1</div>
+<div class="row"><span class="pill k">Mua vé ngay</span><span class="pill o">Còn 32 vé</span><span class="pill o">02:14:37</span></div></div>
+<div class="bento">
+<div class="card" style="background:var(--p2)"><div class="tn">Vé thường</div><div class="pr D" style="">250.000đ</div><div class="sm">Khu đứng · vào cổng từ 18:45</div><span class="ch">Chọn</span></div>
+<div class="card" style="background:var(--p3)"><div class="tn">Vé VIP</div><div class="pr D" style="">600.000đ</div><div class="sm">Ghế hàng đầu + quà lưu niệm</div><span class="ch">Chọn</span></div>
+<div class="card" style="background:var(--p4)"><div class="tn">Combo nhóm 4</div><div class="pr D" style="">880.000đ</div><div class="sm">Tiết kiệm 120.000đ</div><span class="ch">Chọn</span></div>
+</div></div>
+<div><div class="lab">Dashboard BTC · tiết chế, số tabular</div>
+<div class="btc"><div class="tp"><h4>Đêm nhạc Mộc · Tổng quan</h4><div><span class="btn s">Xuất CSV</span> <span class="btn pp">Tạo Hạng vé</span></div></div>
+<div class="kpis">
+<div class="kpi"><div class="k">Doanh thu</div><div class="v">48.250.000đ</div><div class="dd">+12% so với tuần trước</div></div>
+<div class="kpi"><div class="k">Vé đã bán</div><div class="v">193/240</div><div class="bar"><i style="width:80%"></i></div></div>
+<div class="kpi"><div class="k">Tỉ lệ lấp đầy</div><div class="v d2" style="">87%</div><div class="dd">KPI dùng display</div></div></div>
+<table><tr><th>Mã đơn</th><th>Người mua</th><th>Thời gian</th><th class="num">Số tiền</th><th>Trạng thái</th></tr>
+<tr><td>#TK-10482</td><td>Nguyễn Minh Anh</td><td>20:41:07</td><td class="num">1.200.000đ</td><td><span class="bdg g">Đã thanh toán</span></td></tr>
+<tr><td>#TK-10481</td><td>Trần Quốc Bảo</td><td>20:38:55</td><td class="num">500.000đ</td><td><span class="bdg w">Đang chờ</span></td></tr>
+<tr><td>#TK-10479</td><td>Lê Thu Hà</td><td>19:11:30</td><td class="num">250.000đ</td><td><span class="bdg r">Đã hủy</span></td></tr></table>
+</div></div></div>
+<div class="lab">Chữ thân</div>
+<div class="txt"><div><div class="mm">BODY 16/26 · Plus Jakarta Sans 400</div><p class="t16">Tickee giúp Ban tổ chức bán vé sự kiện nhỏ trong vài phút: tạo Hạng vé, mở bán, nhận tiền qua chuyển khoản và soát vé bằng mã QR ngay tại cổng. Người mua thấy rõ giá, số vé còn lại và nhận vé điện tử qua email — không cần tải ứng dụng, không phí ẩn, hỗ trợ đầy đủ tiếng Việt có dấu như ặ, ổ, ữ, Ở.</p></div>
+<div><div class="mm">BODY-SM 14/22 · Plus Jakarta Sans 400</div><p class="t14">Đơn #TK-10481 đang chờ xác nhận thanh toán. Nếu sau 15 phút hệ thống chưa nhận được tiền, đơn sẽ tự hủy và vé được trả lại kho. Bạn có thể gửi lại hướng dẫn chuyển khoản cho người mua từ trang Chi tiết đơn hàng.</p></div>
+<div><div class="mm">CAPTION 12/18 · Plus Jakarta Sans 500</div><p class="t12">Cập nhật lúc 21:04 · Thứ Hai, 15.12.2026 · Giờ Việt Nam (GMT+7)</p><p class="t12" style="margin-top:8px">Phí dịch vụ 0đ · Mã đơn TK-10482 · 193/240 vé</p></div></div>
+<div class="dark"><div><h3 class="D" style="">Bán vé <b>sự kiện</b> nhỏ, <b>nhanh</b> gọn</h3><p class="dp">Chế độ tối: brand #D2FF3F trên nền #0B0C08. Ở đây có vũ hội — Hội chợ Ẩm thực Đường phố.</p></div>
+<div><div class="dk"><div class="kk"><div class="k">Doanh thu</div><div class="v lm">48.250.000đ</div></div><div class="kk"><div class="k">Vé đã bán</div><div class="v">193/240</div></div></div>
+<div class="row2"><span style="background:#173322;color:#5BD68A">Đã thanh toán</span><span style="background:#33290F;color:#F5C451">Đang chờ</span><span style="background:#3A1820;color:#FF6B81">Đã hủy</span></div></div></div>
+<div class="lab">Đề xuất thang chữ (size/line-height px · weight · letter-spacing)</div>
+<table class="scale"><tr><th>Token</th><th>Size / LH</th><th>Weight</th><th>Tracking</th><th>Mẫu</th></tr><tr><td class="tk">display-xl</td><td>96/98</td><td>800</td><td>-0.045em</td><td class="sp"><span style="font-family:'Lexend';font-size:72px;line-height:1.1;font-weight:800;letter-spacing:-0.045em">Đêm nhạc Mộc</span></td></tr><tr><td class="tk">display</td><td>64/68</td><td>800</td><td>-0.04em</td><td class="sp"><span style="font-family:'Lexend';font-size:64px;line-height:1.1;font-weight:800;letter-spacing:-0.04em">Đêm nhạc Mộc</span></td></tr><tr><td class="tk">h1</td><td>40/46</td><td>700</td><td>-0.03em</td><td class="sp"><span style="font-family:'Lexend';font-size:40px;line-height:1.1;font-weight:700;letter-spacing:-0.03em">Đêm nhạc Mộc</span></td></tr><tr><td class="tk">h2</td><td>28/34</td><td>700</td><td>-0.02em</td><td class="sp"><span style="font-family:'Lexend';font-size:28px;line-height:1.1;font-weight:700;letter-spacing:-0.02em">Đêm nhạc Mộc</span></td></tr><tr><td class="tk">h3</td><td>20/28</td><td>600</td><td>-0.01em</td><td class="sp"><span style="font-family:'Lexend';font-size:20px;line-height:1.1;font-weight:600;letter-spacing:-0.01em">Ở đây có vũ hội ặ ổ ữ 48.250.000đ</span></td></tr><tr><td class="tk">body</td><td>16/26</td><td>400</td><td>0</td><td class="sp"><span style="font-family:'Plus Jakarta Sans';font-size:16px;line-height:1.1;font-weight:400;letter-spacing:0">Ở đây có vũ hội ặ ổ ữ 48.250.000đ</span></td></tr><tr><td class="tk">body-sm</td><td>14/22</td><td>400</td><td>0</td><td class="sp"><span style="font-family:'Plus Jakarta Sans';font-size:14px;line-height:1.1;font-weight:400;letter-spacing:0">Ở đây có vũ hội ặ ổ ữ 48.250.000đ</span></td></tr><tr><td class="tk">caption</td><td>12/18</td><td>500</td><td>0.01em</td><td class="sp"><span style="font-family:'Plus Jakarta Sans';font-size:12px;line-height:1.1;font-weight:500;letter-spacing:0.01em">Ở đây có vũ hội ặ ổ ữ 48.250.000đ</span></td></tr></table>
+</section><section class="p" id="p4" style="--d:'Big Shoulders Display',sans-serif;--b:'Space Grotesk',sans-serif;--dw:900;--lw:400;--ls:-0.01em;--dsz:112px;--lh:0.95;">
+<div class="ph"><div class="no">4</div><div><h2>Big Shoulders Display + Space Grotesk <span class="vi">vietnamese ✓ cả 2 font</span></h2><div class="fw">Display: Big Shoulders Display 400 / 900 (condensed) · Body: Space Grotesk 400 / 500 / 700</div><p><b>Indie / poster gig.</b> Chữ hẹp cao kiểu poster show/gig, body hơi quirky — khớp nhất với chanh axit nổi loạn; cần kỷ luật ở dashboard.</p></div></div>
+<div class="lab">Kiểm dấu tiếng Việt · display 112px</div>
+<div class="D stress" style="">Đêm nhạc Mộc — Sài Gòn 20.12</div>
+<div class="D stress" style="">Ở đây có vũ hội — Hội chợ Ẩm thực Đường phố</div>
+<div class="lab">Tiêu đề trộn độ đậm (kiểu Weeztix)</div>
+<div class="D mix" style="">Bán vé <b>sự kiện</b> nhỏ, <b>nhanh</b> gọn</div>
+<div class="grid">
+<div><div class="lab">Người mua · rực</div>
+<div class="hero"><div class="eb">Concert · Acoustic</div><h3 class="D" style=""><b>Đêm nhạc Mộc</b> — Sài Gòn 20.12</h3>
+<div class="mt">Thứ Bảy, 20.12.2026 · 19:30 · Nhà hát Bến Thành, Q.1</div>
+<div class="row"><span class="pill k">Mua vé ngay</span><span class="pill o">Còn 32 vé</span><span class="pill o">02:14:37</span></div></div>
+<div class="bento">
+<div class="card" style="background:var(--p2)"><div class="tn">Vé thường</div><div class="pr D" style="">250.000đ</div><div class="sm">Khu đứng · vào cổng từ 18:45</div><span class="ch">Chọn</span></div>
+<div class="card" style="background:var(--p3)"><div class="tn">Vé VIP</div><div class="pr D" style="">600.000đ</div><div class="sm">Ghế hàng đầu + quà lưu niệm</div><span class="ch">Chọn</span></div>
+<div class="card" style="background:var(--p4)"><div class="tn">Combo nhóm 4</div><div class="pr D" style="">880.000đ</div><div class="sm">Tiết kiệm 120.000đ</div><span class="ch">Chọn</span></div>
+</div></div>
+<div><div class="lab">Dashboard BTC · tiết chế, số tabular</div>
+<div class="btc"><div class="tp"><h4>Đêm nhạc Mộc · Tổng quan</h4><div><span class="btn s">Xuất CSV</span> <span class="btn pp">Tạo Hạng vé</span></div></div>
+<div class="kpis">
+<div class="kpi"><div class="k">Doanh thu</div><div class="v">48.250.000đ</div><div class="dd">+12% so với tuần trước</div></div>
+<div class="kpi"><div class="k">Vé đã bán</div><div class="v">193/240</div><div class="bar"><i style="width:80%"></i></div></div>
+<div class="kpi"><div class="k">Tỉ lệ lấp đầy</div><div class="v d2" style="">87%</div><div class="dd">KPI dùng display</div></div></div>
+<table><tr><th>Mã đơn</th><th>Người mua</th><th>Thời gian</th><th class="num">Số tiền</th><th>Trạng thái</th></tr>
+<tr><td>#TK-10482</td><td>Nguyễn Minh Anh</td><td>20:41:07</td><td class="num">1.200.000đ</td><td><span class="bdg g">Đã thanh toán</span></td></tr>
+<tr><td>#TK-10481</td><td>Trần Quốc Bảo</td><td>20:38:55</td><td class="num">500.000đ</td><td><span class="bdg w">Đang chờ</span></td></tr>
+<tr><td>#TK-10479</td><td>Lê Thu Hà</td><td>19:11:30</td><td class="num">250.000đ</td><td><span class="bdg r">Đã hủy</span></td></tr></table>
+</div></div></div>
+<div class="lab">Chữ thân</div>
+<div class="txt"><div><div class="mm">BODY 16/26 · Space Grotesk 400</div><p class="t16">Tickee giúp Ban tổ chức bán vé sự kiện nhỏ trong vài phút: tạo Hạng vé, mở bán, nhận tiền qua chuyển khoản và soát vé bằng mã QR ngay tại cổng. Người mua thấy rõ giá, số vé còn lại và nhận vé điện tử qua email — không cần tải ứng dụng, không phí ẩn, hỗ trợ đầy đủ tiếng Việt có dấu như ặ, ổ, ữ, Ở.</p></div>
+<div><div class="mm">BODY-SM 14/22 · Space Grotesk 400</div><p class="t14">Đơn #TK-10481 đang chờ xác nhận thanh toán. Nếu sau 15 phút hệ thống chưa nhận được tiền, đơn sẽ tự hủy và vé được trả lại kho. Bạn có thể gửi lại hướng dẫn chuyển khoản cho người mua từ trang Chi tiết đơn hàng.</p></div>
+<div><div class="mm">CAPTION 12/18 · Space Grotesk 500</div><p class="t12">Cập nhật lúc 21:04 · Thứ Hai, 15.12.2026 · Giờ Việt Nam (GMT+7)</p><p class="t12" style="margin-top:8px">Phí dịch vụ 0đ · Mã đơn TK-10482 · 193/240 vé</p></div></div>
+<div class="dark"><div><h3 class="D" style="">Bán vé <b>sự kiện</b> nhỏ, <b>nhanh</b> gọn</h3><p class="dp">Chế độ tối: brand #D2FF3F trên nền #0B0C08. Ở đây có vũ hội — Hội chợ Ẩm thực Đường phố.</p></div>
+<div><div class="dk"><div class="kk"><div class="k">Doanh thu</div><div class="v lm">48.250.000đ</div></div><div class="kk"><div class="k">Vé đã bán</div><div class="v">193/240</div></div></div>
+<div class="row2"><span style="background:#173322;color:#5BD68A">Đã thanh toán</span><span style="background:#33290F;color:#F5C451">Đang chờ</span><span style="background:#3A1820;color:#FF6B81">Đã hủy</span></div></div></div>
+<div class="lab">Đề xuất thang chữ (size/line-height px · weight · letter-spacing)</div>
+<table class="scale"><tr><th>Token</th><th>Size / LH</th><th>Weight</th><th>Tracking</th><th>Mẫu</th></tr><tr><td class="tk">display-xl</td><td>112/106</td><td>900</td><td>-0.01em</td><td class="sp"><span style="font-family:'Big Shoulders Display';font-size:72px;line-height:1.1;font-weight:900;letter-spacing:-0.01em">Đêm nhạc Mộc</span></td></tr><tr><td class="tk">display</td><td>72/70</td><td>900</td><td>-0.005em</td><td class="sp"><span style="font-family:'Big Shoulders Display';font-size:72px;line-height:1.1;font-weight:900;letter-spacing:-0.005em">Đêm nhạc Mộc</span></td></tr><tr><td class="tk">h1</td><td>48/48</td><td>800</td><td>0</td><td class="sp"><span style="font-family:'Big Shoulders Display';font-size:48px;line-height:1.1;font-weight:800;letter-spacing:0">Đêm nhạc Mộc</span></td></tr><tr><td class="tk">h2</td><td>32/34</td><td>800</td><td>0</td><td class="sp"><span style="font-family:'Big Shoulders Display';font-size:32px;line-height:1.1;font-weight:800;letter-spacing:0">Đêm nhạc Mộc</span></td></tr><tr><td class="tk">h3</td><td>20/28</td><td>700 (Space Grotesk)</td><td>-0.01em</td><td class="sp"><span style="font-family:'Space Grotesk';font-size:20px;line-height:1.1;font-weight:700;letter-spacing:-0.01em">Ở đây có vũ hội ặ ổ ữ 48.250.000đ</span></td></tr><tr><td class="tk">body</td><td>16/26</td><td>400</td><td>0</td><td class="sp"><span style="font-family:'Space Grotesk';font-size:16px;line-height:1.1;font-weight:400;letter-spacing:0">Ở đây có vũ hội ặ ổ ữ 48.250.000đ</span></td></tr><tr><td class="tk">body-sm</td><td>14/22</td><td>400</td><td>0</td><td class="sp"><span style="font-family:'Space Grotesk';font-size:14px;line-height:1.1;font-weight:400;letter-spacing:0">Ở đây có vũ hội ặ ổ ữ 48.250.000đ</span></td></tr><tr><td class="tk">caption</td><td>12/18</td><td>500</td><td>0.02em</td><td class="sp"><span style="font-family:'Space Grotesk';font-size:12px;line-height:1.1;font-weight:500;letter-spacing:0.02em">Ở đây có vũ hội ặ ổ ữ 48.250.000đ</span></td></tr></table>
+</section><section class="p" id="p5" style="--d:'Inter Tight',sans-serif;--b:'Inter',sans-serif;--dw:800;--lw:400;--ls:-0.05em;--dsz:96px;--lh:1.0;">
+<div class="ph"><div class="no">5</div><div><h2>Inter Tight + Inter <span class="vi">vietnamese ✓ cả 2 font</span></h2><div class="fw">Display: Inter Tight 400 / 800 · Body: Inter 400 / 500 / 600 (opsz 14–32)</div><p><b>Trung tính chuyên nghiệp.</b> Phương án an toàn, giống SaaS hiện đại; rõ ràng, dày dữ liệu tốt nhất nhưng ít cá tính ở bề mặt người mua.</p></div></div>
+<div class="lab">Kiểm dấu tiếng Việt · display 96px</div>
+<div class="D stress" style="">Đêm nhạc Mộc — Sài Gòn 20.12</div>
+<div class="D stress" style="">Ở đây có vũ hội — Hội chợ Ẩm thực Đường phố</div>
+<div class="lab">Tiêu đề trộn độ đậm (kiểu Weeztix)</div>
+<div class="D mix" style="">Bán vé <b>sự kiện</b> nhỏ, <b>nhanh</b> gọn</div>
+<div class="grid">
+<div><div class="lab">Người mua · rực</div>
+<div class="hero"><div class="eb">Concert · Acoustic</div><h3 class="D" style=""><b>Đêm nhạc Mộc</b> — Sài Gòn 20.12</h3>
+<div class="mt">Thứ Bảy, 20.12.2026 · 19:30 · Nhà hát Bến Thành, Q.1</div>
+<div class="row"><span class="pill k">Mua vé ngay</span><span class="pill o">Còn 32 vé</span><span class="pill o">02:14:37</span></div></div>
+<div class="bento">
+<div class="card" style="background:var(--p2)"><div class="tn">Vé thường</div><div class="pr D" style="">250.000đ</div><div class="sm">Khu đứng · vào cổng từ 18:45</div><span class="ch">Chọn</span></div>
+<div class="card" style="background:var(--p3)"><div class="tn">Vé VIP</div><div class="pr D" style="">600.000đ</div><div class="sm">Ghế hàng đầu + quà lưu niệm</div><span class="ch">Chọn</span></div>
+<div class="card" style="background:var(--p4)"><div class="tn">Combo nhóm 4</div><div class="pr D" style="">880.000đ</div><div class="sm">Tiết kiệm 120.000đ</div><span class="ch">Chọn</span></div>
+</div></div>
+<div><div class="lab">Dashboard BTC · tiết chế, số tabular</div>
+<div class="btc"><div class="tp"><h4>Đêm nhạc Mộc · Tổng quan</h4><div><span class="btn s">Xuất CSV</span> <span class="btn pp">Tạo Hạng vé</span></div></div>
+<div class="kpis">
+<div class="kpi"><div class="k">Doanh thu</div><div class="v">48.250.000đ</div><div class="dd">+12% so với tuần trước</div></div>
+<div class="kpi"><div class="k">Vé đã bán</div><div class="v">193/240</div><div class="bar"><i style="width:80%"></i></div></div>
+<div class="kpi"><div class="k">Tỉ lệ lấp đầy</div><div class="v d2" style="">87%</div><div class="dd">KPI dùng display</div></div></div>
+<table><tr><th>Mã đơn</th><th>Người mua</th><th>Thời gian</th><th class="num">Số tiền</th><th>Trạng thái</th></tr>
+<tr><td>#TK-10482</td><td>Nguyễn Minh Anh</td><td>20:41:07</td><td class="num">1.200.000đ</td><td><span class="bdg g">Đã thanh toán</span></td></tr>
+<tr><td>#TK-10481</td><td>Trần Quốc Bảo</td><td>20:38:55</td><td class="num">500.000đ</td><td><span class="bdg w">Đang chờ</span></td></tr>
+<tr><td>#TK-10479</td><td>Lê Thu Hà</td><td>19:11:30</td><td class="num">250.000đ</td><td><span class="bdg r">Đã hủy</span></td></tr></table>
+</div></div></div>
+<div class="lab">Chữ thân</div>
+<div class="txt"><div><div class="mm">BODY 16/26 · Inter 400</div><p class="t16">Tickee giúp Ban tổ chức bán vé sự kiện nhỏ trong vài phút: tạo Hạng vé, mở bán, nhận tiền qua chuyển khoản và soát vé bằng mã QR ngay tại cổng. Người mua thấy rõ giá, số vé còn lại và nhận vé điện tử qua email — không cần tải ứng dụng, không phí ẩn, hỗ trợ đầy đủ tiếng Việt có dấu như ặ, ổ, ữ, Ở.</p></div>
+<div><div class="mm">BODY-SM 14/22 · Inter 400</div><p class="t14">Đơn #TK-10481 đang chờ xác nhận thanh toán. Nếu sau 15 phút hệ thống chưa nhận được tiền, đơn sẽ tự hủy và vé được trả lại kho. Bạn có thể gửi lại hướng dẫn chuyển khoản cho người mua từ trang Chi tiết đơn hàng.</p></div>
+<div><div class="mm">CAPTION 12/18 · Inter 500</div><p class="t12">Cập nhật lúc 21:04 · Thứ Hai, 15.12.2026 · Giờ Việt Nam (GMT+7)</p><p class="t12" style="margin-top:8px">Phí dịch vụ 0đ · Mã đơn TK-10482 · 193/240 vé</p></div></div>
+<div class="dark"><div><h3 class="D" style="">Bán vé <b>sự kiện</b> nhỏ, <b>nhanh</b> gọn</h3><p class="dp">Chế độ tối: brand #D2FF3F trên nền #0B0C08. Ở đây có vũ hội — Hội chợ Ẩm thực Đường phố.</p></div>
+<div><div class="dk"><div class="kk"><div class="k">Doanh thu</div><div class="v lm">48.250.000đ</div></div><div class="kk"><div class="k">Vé đã bán</div><div class="v">193/240</div></div></div>
+<div class="row2"><span style="background:#173322;color:#5BD68A">Đã thanh toán</span><span style="background:#33290F;color:#F5C451">Đang chờ</span><span style="background:#3A1820;color:#FF6B81">Đã hủy</span></div></div></div>
+<div class="lab">Đề xuất thang chữ (size/line-height px · weight · letter-spacing)</div>
+<table class="scale"><tr><th>Token</th><th>Size / LH</th><th>Weight</th><th>Tracking</th><th>Mẫu</th></tr><tr><td class="tk">display-xl</td><td>96/96</td><td>800</td><td>-0.05em</td><td class="sp"><span style="font-family:'Inter Tight';font-size:72px;line-height:1.1;font-weight:800;letter-spacing:-0.05em">Đêm nhạc Mộc</span></td></tr><tr><td class="tk">display</td><td>64/66</td><td>800</td><td>-0.045em</td><td class="sp"><span style="font-family:'Inter Tight';font-size:64px;line-height:1.1;font-weight:800;letter-spacing:-0.045em">Đêm nhạc Mộc</span></td></tr><tr><td class="tk">h1</td><td>40/44</td><td>700</td><td>-0.035em</td><td class="sp"><span style="font-family:'Inter Tight';font-size:40px;line-height:1.1;font-weight:700;letter-spacing:-0.035em">Đêm nhạc Mộc</span></td></tr><tr><td class="tk">h2</td><td>28/34</td><td>700</td><td>-0.025em</td><td class="sp"><span style="font-family:'Inter Tight';font-size:28px;line-height:1.1;font-weight:700;letter-spacing:-0.025em">Đêm nhạc Mộc</span></td></tr><tr><td class="tk">h3</td><td>20/28</td><td>600</td><td>-0.015em</td><td class="sp"><span style="font-family:'Inter Tight';font-size:20px;line-height:1.1;font-weight:600;letter-spacing:-0.015em">Ở đây có vũ hội ặ ổ ữ 48.250.000đ</span></td></tr><tr><td class="tk">body</td><td>16/26</td><td>400</td><td>-0.005em</td><td class="sp"><span style="font-family:'Inter';font-size:16px;line-height:1.1;font-weight:400;letter-spacing:-0.005em">Ở đây có vũ hội ặ ổ ữ 48.250.000đ</span></td></tr><tr><td class="tk">body-sm</td><td>14/22</td><td>400</td><td>0</td><td class="sp"><span style="font-family:'Inter';font-size:14px;line-height:1.1;font-weight:400;letter-spacing:0">Ở đây có vũ hội ặ ổ ữ 48.250.000đ</span></td></tr><tr><td class="tk">caption</td><td>12/18</td><td>500</td><td>0</td><td class="sp"><span style="font-family:'Inter';font-size:12px;line-height:1.1;font-weight:500;letter-spacing:0">Ở đây có vũ hội ặ ổ ữ 48.250.000đ</span></td></tr></table>
+</section>
+<div class="foot">Ghi chú: thang chữ là đề xuất khởi điểm cho bề mặt Người mua; Dashboard BTC / Soát vé / Quản trị dùng chủ yếu h3 trở xuống + body-sm, display chỉ cho KPI lớn. Mọi font tải từ fonts.googleapis.com.</div>
+</body></html>

@@ -65,7 +65,7 @@ export function OrganizationEvents({ organizationId }: { organizationId: string 
                 <TableCell className="max-w-64 min-w-40 align-top wrap-break-word whitespace-normal">
                   <Link
                     href={adminEventReportPath(event.id)}
-                    className="text-brand-text underline-offset-4 hover:underline"
+                    className="text-label text-brand-text underline underline-offset-3"
                   >
                     {event.name}
                   </Link>

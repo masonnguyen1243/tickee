@@ -62,7 +62,7 @@ function ReauthForm({ promptId }: { promptId: number }) {
         readOnly={confirm.isPending}
       />
       <DialogFooter>
-        <Button type="submit" className="w-full" loading={confirm.isPending || confirm.isSuccess}>
+        <Button type="submit" variant="primary" className="w-full" loading={confirm.isPending || confirm.isSuccess}>
           Xác nhận
         </Button>
         <Button type="button" variant="secondary" className="w-full" onClick={() => settleReauthPrompt(promptId, null)}>

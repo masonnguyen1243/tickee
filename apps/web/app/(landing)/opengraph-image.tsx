@@ -9,10 +9,14 @@ export const alt = 'Tickee — Bán vé sự kiện, tiền về thẳng tài kh
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 
-const FOREGROUND = '#FFF7F8';
-const MUTED = '#C9BDBF';
+// Token "Mực & Chanh" (globals.css): ink-foreground, ink-muted.
+const FOREGROUND = '#F3F5EA';
+const MUTED = '#A6AA97';
 
-/** Ảnh chia sẻ link trang chủ: logo Tickee + câu lợi ích trên nền stage có quầng sáng coral (DESIGN.md › Brand & Style). */
+/**
+ * Ảnh chia sẻ link trang chủ: logo Tickee (icon chanh) + câu lợi ích trên nền mực có quầng sáng chanh (DESIGN.md ›
+ * Brand & Style).
+ */
 export default async function LandingOpenGraphImage() {
   // Be Vietnam Pro (OFL, `assets/fonts/OFL.txt`): đủ dấu tiếng Việt.
   const bold = await readFile(join(process.cwd(), 'assets/fonts/BeVietnamPro-Bold.ttf'));

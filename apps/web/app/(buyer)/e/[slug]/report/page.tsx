@@ -35,10 +35,10 @@ export default async function EventReportPage({ params }: ReportPageProps) {
     <BuyerGate>
       <div className="flex flex-col gap-section pt-2">
         <div className="flex flex-col gap-1">
-          <p data-slot="event-report-event" className="text-meta text-muted-foreground wrap-break-word">
+          <p data-slot="event-report-event" className="text-body-sm text-muted-foreground wrap-break-word">
             {event.name}
           </p>
-          <h1 className="text-headline">Báo cáo Sự kiện</h1>
+          <h1 className="text-h2">Báo cáo Sự kiện</h1>
           <p className="text-body text-muted-foreground">
             Báo cáo chỉ gửi tới Tingee. BTC không biết ai đã báo cáo.
           </p>

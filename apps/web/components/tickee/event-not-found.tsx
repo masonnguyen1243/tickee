@@ -21,9 +21,9 @@ export function EventNotFound({ backHref, scope = 'organization' }: { backHref: 
           ? 'Sự kiện không tồn tại hoặc không thuộc BTC này.'
           : 'Sự kiện không tồn tại hoặc tài khoản này không có quyền ở Sự kiện đó.'
       }
-      className="rounded-lg bg-card px-card-padding shadow-card"
+      className="rounded-xl bg-card px-card-padding shadow-card"
       action={
-        <Button asChild variant="primary-on-light">
+        <Button asChild variant="primary" size="sm">
           <Link href={backHref}>{inOrganization ? 'Về danh sách Sự kiện' : 'Về trang của bạn'}</Link>
         </Button>
       }

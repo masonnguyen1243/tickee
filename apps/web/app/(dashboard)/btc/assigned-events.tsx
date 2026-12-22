@@ -22,22 +22,30 @@ function AssignedEventCard({ event }: { event: EventMembership }) {
       <Link
         href={assignedEventPath(event)}
         data-slot="assigned-event-card"
-        className="flex min-w-0 items-center gap-3 rounded-lg bg-card p-card-padding shadow-card transition-[filter] active:brightness-95"
+        className="flex min-w-0 items-center gap-3 rounded-xl bg-card p-card-padding shadow-card transition-[filter] active:brightness-95"
       >
         <span
           aria-hidden="true"
-          className="hidden size-14 shrink-0 items-center justify-center rounded-md bg-muted sm:flex"
+          className="hidden size-14 shrink-0 items-center justify-center rounded-sm bg-muted sm:flex"
         >
           <CalendarDays strokeWidth={1.5} className="size-6 text-muted-foreground" />
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-1">
-          <span data-slot="assigned-event-name" className="text-title wrap-break-word">
+          <span data-slot="assigned-event-name" className="text-h3 wrap-break-word">
             {event.eventName}
           </span>
-          <span className="text-meta text-muted-foreground tabular-nums">{formatEventDateTime(event.startsAt)}</span>
+          <span
+            className={
+              (event.status === 'published' || event.status === 'hidden') && !event.ended
+                ? 'text-body-sm text-brand-text tabular-nums'
+                : 'text-body-sm text-muted-foreground tabular-nums'
+            }
+          >
+            {formatEventDateTime(event.startsAt)}
+          </span>
           <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
-            <span data-slot="assigned-event-permissions" className="min-w-0 text-meta text-muted-foreground wrap-break-word">
+            <span data-slot="assigned-event-permissions" className="min-w-0 text-body-sm text-muted-foreground wrap-break-word">
               {permissionSummary(event.permissions).join(' · ')}
             </span>
           </span>

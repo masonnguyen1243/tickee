@@ -35,7 +35,7 @@ function PageSkeleton() {
     <div role="status" aria-busy="true" className="flex flex-col gap-section pt-2">
       <span className="sr-only">Đang tải</span>
       <div aria-hidden="true" className="h-14 w-2/3 animate-pulse rounded-md bg-muted" />
-      <div aria-hidden="true" className="h-48 animate-pulse rounded-lg bg-muted" />
+      <div aria-hidden="true" className="h-48 animate-pulse rounded-xl bg-muted" />
     </div>
   );
 }
@@ -91,7 +91,7 @@ export function EventSectionForbidden({ eventId, view }: { eventId: string; view
       icon={Lock}
       title="Bạn chưa được cấp quyền cho mục này."
       description="Liên hệ BTC của Sự kiện."
-      className="rounded-lg bg-card px-card-padding shadow-card"
+      className="rounded-xl bg-card px-card-padding shadow-card"
       action={
         <Button asChild variant="secondary">
           <Link href={action.href} data-slot="event-forbidden-back">

@@ -122,7 +122,7 @@ export function LinkAccountButton({ orgId, hasAccounts }: { orgId: string; hasAc
       <Button
         ref={buttonRef}
         type="button"
-        variant={hasAccounts ? 'secondary' : 'primary-on-light'}
+        variant={hasAccounts ? 'secondary' : 'primary'}
         loading={busy}
         onClick={() => void run()}
       >

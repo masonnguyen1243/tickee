@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tickee · Key screen · Soát vé (Màn quét)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,200..800&family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap&subset=vietnamese" rel="stylesheet">
+<style>
+/* =====================================================================
+   KEY SCREEN · Soát vé — Màn quét /events/{eventId} (mobile 390)
+   Spine governing this mock (spine is the contract; this file only illustrates):
+   - DESIGN.md › Brand & Style (bảng bề mặt: Soát vé "luôn mực")
+   - DESIGN.md › Colors › Soát vé; Biến có phạm vi ([data-surface="scan-stop"]);
+     Tương phản đã kiểm (scan-foreground/scan-valid, on-scan-invalid/scan-invalid,
+     scan-valid ↔ scan-invalid 4.10, focus-on-ink ↔ scan-invalid 5.75)
+   - DESIGN.md › Layout & Spacing › Soát vé; Elevation & Depth › Vòng focus
+   - DESIGN.md › Components › Soát vé: scanner-screen, scanner-viewport,
+     scan-result-overlay, scan-result-valid, scan-result-used, scan-result-invalid,
+     manual-lookup; Dùng chung: sheet, input, status-badge, button-outline, button-primary
+   - EXPERIENCE.md › Component Patterns › Soát vé
+   - EXPERIENCE.md › State Patterns › Soát vé (Đang quét)
+   - EXPERIENCE.md › Check-in tại cổng (bảng OK / RECENT / ALREADY / INVALID)
+   - EXPERIENCE.md › Key Flows › Flow 3 (bước 3–6; cao trào "xanh thì cho vào, đỏ thì dừng lại")
+   - EXPERIENCE.md › Accessibility Floor (Soát vé không chỉ dựa vào màu)
+   - EXPERIENCE.md › Open items: A2 / N2 (RECENT), Q1 (hổ phách: không dựng)
+   Copy source: apps/web/lib/checkin/scan-view.ts, lib/checkin/manual-lookup.ts,
+   components/tickee/scanner-viewport.tsx, scan-result-overlay.tsx, manual-lookup.tsx
+   Every hex below is a DESIGN.md token.
+   ===================================================================== */
+:root{
+  --brand:#C6F135; --brand-dark:#D2FF3F; --on-brand:#111209;
+  --page:#F5F5F0; --sunken:#EAEAE2; --sunken-dark:#070805;
+  --surface-dark:#15170F; --text:#111209; --text-dark:#F3F5EA;
+  --muted:#5C5E52; --muted-dark:#A6AA97; --border:#DCDDD2; --border-dark:#2B2E22;
+  --input-border-dark:#6A6E60; --focus-dark:#D2FF3F; --focus-on-ink:#C6F135;
+  --ink:#111209; --ink-foreground:#F3F5EA; --ink-muted:#A6AA97; --ink-border:#2B2E22; --ink-accent:#C6F135;
+  --success-dark:#5BD68A; --success-bg-dark:#24412A;
+  --scan-valid:#5BD68A; --scan-invalid:#A8122C; --scan-foreground:#111209; --on-scan-invalid:#FFFFFF; --scan-stripe:#11120959;
+  --scrim:#0B0C0899;
+  --font-display:'Bricolage Grotesque','Be Vietnam Pro',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --font-sans:'Be Vietnam Pro',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:var(--font-sans);background:var(--sunken);color:var(--text);-webkit-font-smoothing:antialiased;padding:48px 40px 96px;min-width:1360px;line-height:1.5}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.ic{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
+
+/* ---------- doc chrome ---------- */
+.doc{max-width:1280px;margin-bottom:40px}
+.doc .k{font:700 12px/16px var(--font-sans);letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+.doc h1{font:800 64px/66px var(--font-display);letter-spacing:-.035em;margin:10px 0 16px}
+.doc h1 .lt{font-weight:300}
+.doc p{font:400 16px/26px var(--font-sans);max-width:900px}
+.doc p + p{margin-top:8px;font-size:14px;line-height:22px;color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(3,390px);gap:64px 56px;max-width:1280px}
+figure{display:flex;flex-direction:column;gap:14px}
+figcaption{min-height:140px}
+figcaption b{display:block;font:700 18px/24px var(--font-sans);letter-spacing:-.015em}
+figcaption span{display:block;font:400 14px/22px var(--font-sans);color:var(--muted);margin-top:4px}
+figcaption code{font:500 13px/18px ui-monospace,'SF Mono',Menlo,Consolas,monospace;letter-spacing:.02em}
+
+/* ---------- device ---------- */
+.phone{width:390px;height:844px;border-radius:52px;overflow:hidden;position:relative;box-shadow:0 0 0 10px var(--ink),0 0 0 11px var(--ink-border);display:flex;flex-direction:column}
+.sbar{height:46px;flex:0 0 46px;display:flex;justify-content:space-between;align-items:center;padding:0 30px 0 34px;font:600 15px/1 var(--font-sans);font-variant-numeric:tabular-nums}
+.sbar .r{display:flex;gap:6px;align-items:center}
+.sig{display:flex;gap:2px;align-items:flex-end;height:12px}.sig i{display:block;width:3px;background:currentColor;border-radius:1px}
+.sig i:nth-child(1){height:4px}.sig i:nth-child(2){height:6px}.sig i:nth-child(3){height:9px}.sig i:nth-child(4){height:12px}
+.bat{width:24px;height:12px;border:1.5px solid currentColor;border-radius:4px;position:relative}.bat:after{content:"";position:absolute;inset:1.5px 6px 1.5px 1.5px;background:currentColor;border-radius:1.5px}
+.home{position:absolute;bottom:8px;left:50%;width:134px;height:5px;border-radius:3px;background:currentColor;transform:translateX(-50%)}
+
+/* ---------- scanner-screen: luôn {colors.ink}, mọi chế độ ---------- */
+.scanner{background:var(--ink);color:var(--ink-foreground)}
+.scr{flex:1;min-height:0;display:flex;flex-direction:column}
+.sc-h{display:flex;align-items:flex-end;gap:10px;padding:8px 16px 12px}
+.sc-title{flex:1 1 auto;min-width:0;font:600 20px/28px var(--font-display);letter-spacing:-.01em}   /* typography.h3 */
+.sc-count{margin-left:auto;flex:none;text-align:right}
+.sc-count .k{display:block;font:500 12px/18px var(--font-sans);letter-spacing:.01em;color:var(--ink-muted)}   /* caption, ink-muted 7.91 */
+.sc-count .v{display:block;font:800 28px/30px var(--font-display);letter-spacing:-.03em;font-variant-numeric:tabular-nums lining-nums}   /* typography.total */
+.icon-btn{width:40px;height:40px;border-radius:9999px;display:grid;place-items:center;flex:none}
+/* scanner-viewport */
+.cam{position:relative;margin:0 16px;flex:1;min-height:160px;border-radius:20px;overflow:hidden;background:linear-gradient(170deg,var(--ink-border),var(--ink) 78%)}
+.aim{position:absolute;top:50%;left:50%;width:273px;height:273px;transform:translate(-50%,-50%);border:3px solid var(--ink-accent);border-radius:24px;box-shadow:0 0 0 9999px var(--scrim)}
+.cam-status{position:absolute;left:0;right:0;bottom:16px;text-align:center;font:500 12px/18px var(--font-sans);color:var(--ink-foreground)}
+.thumb{padding:14px 16px 34px}
+.btn{display:flex;width:100%;align-items:center;justify-content:center;gap:8px;height:48px;border-radius:9999px;font:600 15px/20px var(--font-sans)}
+.btn-outline-ink{border:1.5px solid var(--ink-foreground);color:var(--ink-foreground)}
+
+/* ---------- scan-result-overlay (phủ toàn màn, trên mọi lớp) ---------- */
+.ov{flex:1;display:flex;flex-direction:column}
+.ov-body{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:0 28px;text-align:center}
+.ov-icon{width:128px;height:128px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.ov-title{font:800 48px/50px var(--font-display);letter-spacing:-.035em}   /* typography.scan-result */
+.ov-detail{font:500 20px/28px var(--font-sans);font-variant-numeric:tabular-nums}   /* typography.scan-detail */
+.ov-act{padding:14px 16px 34px}
+/* "cho vào": sáng trơn */
+.ov-valid{background:var(--scan-valid);color:var(--scan-foreground)}
+/* "dừng lại": đỏ tối + sọc 45° bước 24px; data-surface="scan-stop" → --ring = focus-on-ink */
+.ov-stop{background-color:var(--scan-invalid);background-image:repeating-linear-gradient(45deg,transparent 0 12px,var(--scan-stripe) 12px 24px);color:var(--on-scan-invalid)}
+.ov-stop{--ring:var(--focus-on-ink)}
+.btn-dismiss{height:56px;border:2px solid var(--on-scan-invalid);color:var(--on-scan-invalid)}
+.focus-visible{outline:3px solid var(--ring);outline-offset:3px}
+/* RECENT (A2 / N2, [ASSUMPTION]): ink-foreground, chữ mực, i tròn */
+.ov-recent{background:var(--ink-foreground);color:var(--ink)}
+
+/* ---------- manual-lookup: Sheet tối ---------- */
+.scrim{position:absolute;inset:0;background:var(--scrim)}
+.sheet{position:absolute;left:0;right:0;bottom:0;height:85%;background:var(--surface-dark);color:var(--text-dark);border-top:1px solid var(--border-dark);border-radius:28px 28px 0 0;padding:10px 16px 34px;display:flex;flex-direction:column;gap:16px;--ring:var(--focus-dark)}
+.handle{width:36px;height:4px;border-radius:9999px;background:var(--input-border-dark);margin:0 auto}
+.sh-h{position:relative;padding-right:40px}
+.sh-h h2{font:700 18px/24px var(--font-sans);letter-spacing:-.015em}   /* SheetTitle: typography.title */
+.sh-close{position:absolute;top:-8px;right:-8px;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;color:var(--muted-dark)}
+.field{display:flex;flex-direction:column;gap:8px}
+.field label{font:600 14px/20px var(--font-sans)}   /* typography.label */
+.input{height:48px;border-radius:12px;background:var(--surface-dark);border:1px solid var(--input-border-dark);padding:0 12px;display:flex;align-items:center;font:400 16px/26px var(--font-sans);color:var(--text-dark);font-variant-numeric:tabular-nums}
+.count{font:500 12px/18px var(--font-sans);letter-spacing:.01em;color:var(--muted-dark)}
+.rows{list-style:none;display:flex;flex-direction:column}
+.rows li{display:flex;align-items:center;gap:10px;padding:12px 0;border-top:1px solid var(--border-dark)}
+.rows li:first-child{border-top:0}
+.rows .who{flex:1;min-width:0}
+.rows .name{font:700 18px/24px var(--font-sans);letter-spacing:-.015em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rows .meta{margin-top:4px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.rows .meta span.t{font:500 12px/18px var(--font-sans);letter-spacing:.01em;color:var(--muted-dark);font-variant-numeric:tabular-nums}
+.badge{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:9999px;font:600 12px/16px var(--font-sans);white-space:nowrap}
+.badge:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.b-success{color:var(--success-dark);background:var(--success-bg-dark)}
+.b-neutral{color:var(--muted-dark);background:var(--sunken-dark)}
+.btn-primary-d{flex:none;height:44px;padding:0 16px;border-radius:9999px;background:var(--brand-dark);color:var(--on-brand);font:600 15px/20px var(--font-sans)}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-user" viewBox="0 0 24 24"><path d="M17.925 20.056a6 6 0 0 0-11.851.001"/><circle cx="12" cy="11" r="4"/><circle cx="12" cy="12" r="10"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-circle-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
+  <symbol id="i-octagon-x" viewBox="0 0 24 24"><path d="m15 9-6 6"/><path d="M2.586 16.726A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2h6.624a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586z"/><path d="m9 9 6 6"/></symbol>
+</svg>
+
+<header class="doc">
+  <p class="k">Key screen · Soát vé · /events/{eventId} · mobile 390</p>
+  <h1>Màn quét <span class="lt">— xanh thì cho vào, đỏ thì dừng lại</span></h1>
+  <p>Nền mực ở mọi chế độ. Kết quả quét phủ toàn màn: “cho vào” là nền sáng trơn, “dừng lại” là đỏ tối có sọc 45°, mỗi nhóm một hình icon 128px. Kênh liếc chính là độ sáng (4.10:1) + sọc + hình icon + tiêu đề; màu là kênh phụ.</p>
+  <p>Câu chữ lấy nguyên từ <code>lib/checkin/scan-view.ts</code>, <code>lib/checkin/manual-lookup.ts</code>, <code>scanner-viewport.tsx</code>, <code>scan-result-overlay.tsx</code>. Dữ liệu mẫu theo Flow 3 (Lan soát vé giải Pickleball của CLB ABC).</p>
+</header>
+
+<div class="grid">
+
+  <!-- 1 · Đang quét -->
+  <figure>
+    <figcaption><b>1 · Đang quét (at rest)</b><span>scanner-screen mực + scanner-viewport viền chanh 3px; “Đã check-in 87/170” ở đỉnh, “Tra tay” trong vùng ngón cái. State Patterns › Soát vé › Đang quét.</span></figcaption>
+    <div class="phone scanner">
+      <div class="sbar"><span>07:41</span><span class="r"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+      <div class="scr" data-slot="scanner-viewport">
+        <header class="sc-h">
+          <h1 class="sc-title">Giải Pickleball Mở rộng CLB ABC</h1>
+          <p class="sc-count" data-slot="scanner-count"><span class="k">Đã check-in</span> <span class="v">87/170</span></p>
+          <button class="icon-btn" type="button" aria-label="Tài khoản: Lan"><svg class="ic"><use href="#i-user"/></svg></button>
+        </header>
+        <div class="cam" data-slot="scanner-camera" role="img" aria-label="Camera đang quét Mã QR vé">
+          <div class="aim" aria-hidden="true"></div>
+          <p class="cam-status" aria-live="polite"></p>
+        </div>
+        <div class="thumb">
+          <button class="btn btn-outline-ink" type="button" aria-haspopup="dialog"><svg class="ic"><use href="#i-search"/></svg>Tra tay</button>
+        </div>
+      </div>
+      <span class="home" aria-hidden="true"></span>
+    </div>
+  </figure>
+
+  <!-- 2 · OK -->
+  <figure>
+    <figcaption><b>2 · OK — scan-result-valid</b><span>Nền sáng trơn <code>scan-valid</code>, chữ <code>scan-foreground</code> (10.26), tích tròn 128px. Bíp nhẹ, tự đóng 1.500ms, không nút (Flow 3 bước 3).</span></figcaption>
+    <div class="phone ov-valid">
+      <div class="sbar"><span>07:41</span><span class="r"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+      <div class="ov" role="alert" aria-live="assertive" data-slot="scan-result-overlay" data-tone="success">
+        <div class="ov-body">
+          <svg class="ov-icon" aria-hidden="true"><use href="#i-circle-check"/></svg>
+          <p class="ov-title">Thành công</p>
+          <p class="ov-detail">Nguyễn Văn Minh · Vé 2/2 · Đôi nam</p>
+        </div>
+      </div>
+      <span class="home" aria-hidden="true"></span>
+    </div>
+  </figure>
+
+  <!-- 3 · ALREADY -->
+  <figure>
+    <figcaption><b>3 · ALREADY — scan-result-used (đỏ, như code)</b><span>Cùng hình “dừng lại”: <code>scan-invalid</code> + sọc 45°, X bát giác 128px; giờ check-in đầu và người quét lấy từ code. Âm cảnh báo, chỉ đóng bằng chạm. Nút “Chạm để quét tiếp” đang focus: vòng <code>focus-on-ink</code> 3px/3px (5.75 trên đỏ).</span></figcaption>
+    <div class="phone ov-stop">
+      <div class="sbar"><span>07:58</span><span class="r"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+      <div class="ov" role="alert" aria-live="assertive" data-slot="scan-result-overlay" data-tone="danger" data-surface="scan-stop">
+        <div class="ov-body">
+          <svg class="ov-icon" aria-hidden="true"><use href="#i-octagon-x"/></svg>
+          <p class="ov-title">Đã check-in</p>
+          <p class="ov-detail">lúc 07:42 · bởi Hùng</p>
+        </div>
+        <div class="ov-act">
+          <button class="btn btn-dismiss focus-visible" type="button">Chạm để quét tiếp</button>
+        </div>
+      </div>
+      <span class="home" aria-hidden="true"></span>
+    </div>
+  </figure>
+
+  <!-- 4 · INVALID -->
+  <figure>
+    <figcaption><b>4 · INVALID — scan-result-invalid</b><span>Cùng họ đỏ tối có sọc với ALREADY; khác ở tiêu đề và dòng lý do (<code>SCAN_INVALID_REASON_TEXT</code>). Âm cảnh báo, bắt chạm.</span></figcaption>
+    <div class="phone ov-stop">
+      <div class="sbar"><span>07:59</span><span class="r"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+      <div class="ov" role="alert" aria-live="assertive" data-slot="scan-result-overlay" data-tone="danger" data-surface="scan-stop">
+        <div class="ov-body">
+          <svg class="ov-icon" aria-hidden="true"><use href="#i-octagon-x"/></svg>
+          <p class="ov-title">Vé không hợp lệ</p>
+          <p class="ov-detail">Mã QR vé không đúng</p>
+        </div>
+        <div class="ov-act">
+          <button class="btn btn-dismiss" type="button">Chạm để quét tiếp</button>
+        </div>
+      </div>
+      <span class="home" aria-hidden="true"></span>
+    </div>
+  </figure>
+
+  <!-- 5 · RECENT -->
+  <figure>
+    <figcaption><b>5 · RECENT — lớp phủ trung tính (A2, [ASSUMPTION])</b><span>Nền <code>ink-foreground</code>, chữ <code>ink</code>, i tròn 128px; không dòng dưới. Im lặng, tự đóng 1.500ms, không nút. Chưa có token <code>scan-result-recent</code> (N2).</span></figcaption>
+    <div class="phone ov-recent">
+      <div class="sbar"><span>07:41</span><span class="r"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+      <div class="ov" role="alert" aria-live="assertive" data-slot="scan-result-overlay" data-tone="neutral">
+        <div class="ov-body">
+          <svg class="ov-icon" aria-hidden="true"><use href="#i-info"/></svg>
+          <p class="ov-title">Bạn vừa check-in Vé này</p>
+        </div>
+      </div>
+      <span class="home" aria-hidden="true"></span>
+    </div>
+  </figure>
+
+  <!-- 6 · Tra tay -->
+  <figure>
+    <figcaption><b>6 · Tra tay — manual-lookup</b><span>Sheet tối cao 85%, tay nắm chỉ trang trí, ô tìm tự focus (vòng <code>focus-dark</code>). Hàng đã check-in không có nút; hàng hợp lệ có “Check-in”. Không hiện Mã QR vé, SĐT hay email (Flow 3 bước 5).</span></figcaption>
+    <div class="phone scanner lookup">
+      <div class="sbar"><span>08:03</span><span class="r"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+      <div class="scr" aria-hidden="true">
+        <header class="sc-h">
+          <p class="sc-title">Giải Pickleball Mở rộng CLB ABC</p>
+          <p class="sc-count"><span class="k">Đã check-in</span> <span class="v">94/170</span></p>
+          <span class="icon-btn"><svg class="ic"><use href="#i-user"/></svg></span>
+        </header>
+        <div class="cam"><div class="aim"></div></div>
+        <div class="thumb"><span class="btn btn-outline-ink"><svg class="ic"><use href="#i-search"/></svg>Tra tay</span></div>
+      </div>
+      <div class="scrim" aria-hidden="true"></div>
+      <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="lk-title" data-slot="manual-lookup">
+        <span class="handle" aria-hidden="true"></span>
+        <div class="sh-h">
+          <h2 id="lk-title">Tra tay</h2>
+          <p class="sr-only">Tìm Vé của Sự kiện theo SĐT hoặc email của Người mua.</p>
+          <button class="sh-close" type="button"><svg class="ic"><use href="#i-x"/></svg><span class="sr-only">Đóng</span></button>
+        </div>
+        <div class="field">
+          <label for="lk-q">SĐT hoặc email Người mua</label>
+          <div class="input focus-visible" id="lk-q" role="textbox" aria-label="SĐT hoặc email Người mua">0903 118 245</div>
+        </div>
+        <p class="count">2 Vé khớp</p>
+        <ul class="rows" data-slot="manual-lookup-results">
+          <li data-checked-in="true">
+            <div class="who">
+              <p class="name">Lê Hoàng Nam</p>
+              <div class="meta"><span class="t">Đôi nam · Vé 1/2</span><span class="badge b-neutral">Đã check-in</span></div>
+            </div>
+          </li>
+          <li data-checked-in="false">
+            <div class="who">
+              <p class="name">Lê Hoàng Nam</p>
+              <div class="meta"><span class="t">Đôi nam · Vé 2/2</span><span class="badge b-success">Hợp lệ</span></div>
+            </div>
+            <button class="btn-primary-d" type="button">Check-in</button>
+          </li>
+        </ul>
+      </div>
+      <span class="home" aria-hidden="true" style="color:var(--text-dark)"></span>
+    </div>
+  </figure>
+
+</div>
+</body>
+</html>

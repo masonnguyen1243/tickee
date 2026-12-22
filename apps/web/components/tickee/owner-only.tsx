@@ -43,7 +43,7 @@ export function OwnerOnly({ section, page, children }: OwnerOnlyProps) {
         description={
           ownerOnly ? 'Liên hệ BTC nếu bạn cần thay đổi mục này.' : 'Liên hệ BTC của Sự kiện.'
         }
-        className="rounded-lg bg-card px-card-padding shadow-card"
+        className="rounded-xl bg-card px-card-padding shadow-card"
         action={
           <Button asChild variant="secondary">
             <Link href={organizationDashboardPath(organization.id)}>Về danh sách Sự kiện</Link>

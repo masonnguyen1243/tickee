@@ -1,5 +1,6 @@
 import type { Page, Route } from '@playwright/test';
 
+import { computed, PAINT_PROPS, systemColor } from './contrast';
 import { expect, test } from './fixtures';
 import { apiError, me, memberMe, mockIdentityApi, WEB_ORIGIN, type Reply } from './identity-mock';
 import { eventMembership, memberships, mockOrganizerApi, organization, ORG_ID } from './organizer-mock';
@@ -186,6 +187,8 @@ test('chưa có tài khoản: empty-state "Chưa có tài khoản nào." + "Tạ
   const empty = page.locator('[data-slot="empty-state"]');
   await expect(empty).toContainText('Chưa có tài khoản nào.');
   await expect(empty.getByRole('button', { name: 'Tạo tài khoản' })).toBeVisible();
+  // Story 12.3: nút chính trong empty-state Dashboard cỡ `sm`.
+  await expect(empty.getByRole('button', { name: 'Tạo tài khoản' })).toHaveCSS('height', '40px');
   await expect(page.locator('[data-slot="member-accounts-counter"]')).toHaveText('Đã dùng 0 trên 200 tài khoản');
   await expect(page.locator('[data-slot="member-accounts-prefix"]')).toHaveCount(0);
   await expect(page.locator('[data-slot="member-accounts-notice"]')).toHaveText(
@@ -611,3 +614,208 @@ test('Tài khoản Thành viên bị đặt lại mật khẩu giữa phiên: re
   );
   await expect(page.getByText('Phiên đăng nhập đã kết thúc. Đăng nhập lại hoặc liên hệ BTC.')).toBeVisible();
 });
+
+// Story 12.10: bảng Tài khoản Thành viên nhận hình `data-table` qua `ui/table.tsx` (không sửa file của trang).
+test.describe('Story 12.10: bảng Tài khoản Thành viên theo data-table', () => {
+  test('tiêu đề caption-strong 12/16 600 muted không nền; hàng ngăn viền 1px border; ô body-sm 14/22 400', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await openMembers(page, { prefix: 'clbabc', accounts: [account(1), account(2)] });
+    const table = page.locator('[data-slot="member-accounts-table"]');
+    await expect(table).toBeVisible();
+    for (const head of await table.getByRole('columnheader').all()) {
+      await expect(head).toHaveCSS('font-size', '12px');
+      await expect(head).toHaveCSS('line-height', '16px');
+      await expect(head).toHaveCSS('font-weight', '600');
+      await expect(head).toHaveCSS('color', 'rgb(92, 94, 82)');
+      await expect(head).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    }
+    const rows = page.locator('[data-slot="member-account-row"]');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toHaveCSS('border-bottom-width', '1px');
+    await expect(rows.nth(0)).toHaveCSS('border-bottom-color', 'rgb(220, 221, 210)');
+    const cell = rows.nth(0).getByRole('cell').nth(2);
+    await expect(cell).toHaveCSS('font-size', '14px');
+    await expect(cell).toHaveCSS('line-height', '22px');
+    await expect(cell).toHaveCSS('font-weight', '400');
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Story 12.12: trang Thành viên theo "Mực & Chanh": khung bảng là thẻ surface bo `rounded.xl` hairline (bảng như 12.10),
+// khối tải bo 24 nền sunken, nút lọc đang chọn `button-primary` và nút khác `button-secondary`, menu của hàng
+// `popover-menu` bo 20; `AlertDialog` và focus ban đầu như code. Giá trị đọc từ trình duyệt.
+// ---------------------------------------------------------------------------------------------------------------
+
+const LOOK_1212 = {
+  light: {
+    surface: 'rgb(255, 255, 255)',
+    sunken: 'rgb(234, 234, 226)',
+    muted: 'rgb(92, 94, 82)',
+    border: 'rgb(220, 221, 210)',
+    brand: 'rgb(198, 241, 53)',
+    onBrand: 'rgb(17, 18, 9)',
+  },
+  dark: {
+    surface: 'rgb(21, 23, 15)',
+    sunken: 'rgb(7, 8, 5)',
+    muted: 'rgb(166, 170, 151)',
+    border: 'rgb(43, 46, 34)',
+    brand: 'rgb(210, 255, 63)',
+    onBrand: 'rgb(17, 18, 9)',
+  },
+} as const;
+const hairline1212 = (color: string) => new RegExp(`${color.replace(/[()]/g, '\\$&')} 0px 0px 0px 1px`);
+const membersFrame = (page: Page) => page.getByRole('region', { name: 'Tài khoản Thành viên' });
+
+for (const scheme of ['light', 'dark'] as const) {
+  const look = LOOK_1212[scheme];
+
+  test.describe(`Story 12.12 (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    for (const size of [
+      { width: 1280, height: 900 },
+      { width: 390, height: 844 },
+    ]) {
+      test(`${size.width}: khung bảng surface bo 24 hairline; dòng email và bộ đếm body-sm muted; nút lọc đang chọn button-primary, nút khác button-secondary (aria-pressed như code); menu của hàng bo 20`, async ({
+        page,
+      }) => {
+        await page.setViewportSize(size);
+        await openMembers(page, { prefix: 'clbabc', accounts: [account(1), account(2, { status: 'disabled' })] });
+        const frame = membersFrame(page);
+        await expect(frame).toBeVisible();
+        await expect(frame).toHaveCSS('background-color', look.surface);
+        await expect(frame).toHaveCSS('border-top-left-radius', '24px');
+        await expect(frame).toHaveCSS('box-shadow', hairline1212(look.border));
+        const notice = page.locator('[data-slot="member-accounts-notice"]');
+        await expect(notice).toHaveCSS('font-size', '14px');
+        await expect(notice).toHaveCSS('color', look.muted);
+        await expect(page.locator('[data-slot="member-accounts-counter"]')).toHaveCSS('font-size', '14px');
+        await expect(page.locator('[data-slot="member-accounts-prefix"]')).toHaveCSS('font-size', '14px');
+
+        const filter = page.locator('[data-slot="member-accounts-filter"]').getByRole('button');
+        const count = await filter.count();
+        expect(count).toBeGreaterThan(1);
+        for (let i = 0; i < count; i += 1) {
+          const button = filter.nth(i);
+          if ((await button.getAttribute('aria-pressed')) === 'true') {
+            await expect(button).toHaveCSS('background-color', look.brand);
+            await expect(button).toHaveCSS('color', look.onBrand);
+          } else {
+            await expect(button).toHaveAttribute('aria-pressed', 'false');
+            await expect(button).toHaveCSS('background-color', look.surface);
+            await expect(button).toHaveCSS('border-top-color', look.border);
+          }
+          await expect(button).toHaveCSS('height', '40px');
+        }
+
+        const scope = size.width >= 768 ? page.locator('[data-slot="member-accounts-table"]') : card(page, 'clbabc.tv1');
+        await scope.getByRole('button', { name: 'Thao tác cho clbabc.tv1' }).click();
+        const menu = page.getByRole('menu');
+        await expect(menu).toBeVisible();
+        await expect(menu).toHaveCSS('border-top-left-radius', '20px');
+        await expect(menu).toHaveCSS('background-color', look.surface);
+
+        // "Khóa" mở `AlertDialog` như code, focus ban đầu ở nút an toàn.
+        await menu.getByRole('menuitem', { name: 'Khóa' }).click();
+        await expect(alertDialog(page)).toBeVisible();
+        await expect(alertDialog(page).getByRole('button', { name: 'Không khóa' })).toBeFocused();
+        await alertDialog(page).getByRole('button', { name: 'Không khóa' }).click();
+        await expect(alertDialog(page)).toHaveCount(0);
+        expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+      });
+    }
+
+    test('đang tải: khối tải bo 24 nền sunken', async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await openMembers(page, { prefix: 'clbabc', accounts: [account(1)] });
+      await expect(membersFrame(page)).toBeVisible();
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      await page.route(
+        (url) => url.pathname.endsWith(`/v1${API}`),
+        async (route) => {
+          if (route.request().method() === 'GET') await held;
+          return route.fallback();
+        },
+      );
+      await page.reload();
+      await expect(page.getByRole('heading', { name: 'Thành viên', level: 1 })).toBeVisible();
+      const skeleton = membersFrame(page).locator('[aria-busy="true"]').filter({ hasText: 'Đang tải' });
+      const block = skeleton.locator('div[aria-hidden="true"]');
+      await expect(block).toHaveCSS('border-top-left-radius', '24px');
+      await expect(block).toHaveCSS('background-color', look.sunken);
+      release();
+      await expect(page.locator('[data-slot="member-accounts-table"]')).toBeVisible();
+    });
+  });
+}
+
+// Story 12.14-b: nút lọc "Tài khoản Thành viên" cách nhau 8px (vòng focus tràn 6px không chạm nút bên cạnh), thứ tự Tab
+// như code. `forced-colors` (Chromium): nút đang chọn nền `Highlight` chữ `HighlightText`; chế độ thường như cũ.
+for (const scheme of ['light', 'dark'] as const) {
+  const look = LOOK_1212[scheme];
+
+  test.describe(`Story 12.14-b (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    test('nút lọc cách nhau 8px, vòng focus 3px cách 3px không chạm nút bên cạnh; Tab theo thứ tự Tất cả → Đã khóa → Tạm khóa đăng nhập', async ({
+      page,
+      browserName,
+    }) => {
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await openMembers(page, { prefix: 'clbabc', accounts: [account(1), account(2, { status: 'disabled' })] });
+      const group = page.getByRole('group', { name: 'Lọc theo trạng thái' });
+      const buttons = group.getByRole('button');
+      await expect(buttons).toHaveText(['Tất cả', 'Đã khóa', 'Tạm khóa đăng nhập']);
+      const boxes = await Promise.all((await buttons.all()).map(async (button) => (await button.boundingBox())!));
+      for (let i = 1; i < boxes.length; i += 1) {
+        expect(Math.round(boxes[i]!.y)).toBe(Math.round(boxes[0]!.y));
+        expect(Math.round(boxes[i]!.x - (boxes[i - 1]!.x + boxes[i - 1]!.width))).toBe(8);
+      }
+
+      const alt = browserName === 'webkit' ? 'Alt+' : '';
+      await buttons.nth(0).focus();
+      await page.keyboard.press(`${alt}Shift+Tab`);
+      await page.keyboard.press(`${alt}Tab`);
+      for (let i = 0; i < boxes.length; i += 1) {
+        if (i > 0) await page.keyboard.press(`${alt}Tab`);
+        const button = buttons.nth(i);
+        await expect(button).toBeFocused();
+        await expect(button).toHaveCSS('outline-width', '3px');
+        await expect(button).toHaveCSS('outline-offset', '3px');
+      }
+    });
+
+    test('forced-colors: nút lọc đang chọn nền Highlight chữ HighlightText; nút khác không; chế độ thường như cũ', async ({
+      page,
+      browserName,
+    }) => {
+      test.skip(browserName !== 'chromium', 'forced-colors chỉ giả lập được trên Chromium');
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await openMembers(page, { prefix: 'clbabc', accounts: [account(1), account(2, { status: 'disabled' })] });
+      const group = page.getByRole('group', { name: 'Lọc theo trạng thái' });
+      const on = group.getByRole('button', { name: 'Tất cả' });
+      const off = group.getByRole('button', { name: 'Đã khóa' });
+      await expect(on).toHaveAttribute('aria-pressed', 'true');
+      await expect(on).toHaveCSS('background-color', look.brand);
+      const before = [await computed(on, PAINT_PROPS), await computed(off, PAINT_PROPS)];
+
+      await page.emulateMedia({ forcedColors: 'active' });
+      const highlight = await systemColor(page, 'Highlight');
+      await expect(on).toHaveCSS('background-color', highlight);
+      await expect(on).toHaveCSS('color', await systemColor(page, 'HighlightText'));
+      await expect(off).not.toHaveCSS('background-color', highlight);
+
+      await page.emulateMedia({ forcedColors: 'none' });
+      expect([await computed(on, PAINT_PROPS), await computed(off, PAINT_PROPS)]).toEqual(before);
+    });
+  });
+}

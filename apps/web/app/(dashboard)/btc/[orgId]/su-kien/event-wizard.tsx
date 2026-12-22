@@ -265,7 +265,11 @@ export function EventWizard({
               Lưu nháp
             </Button>
             {step < LAST_STEP ? (
-              <Button type="submit" loading={image.uploading || (busy && save.variables?.intent.kind === 'next')}>
+              <Button
+                type="submit"
+                variant="primary"
+                loading={image.uploading || (busy && save.variables?.intent.kind === 'next')}
+              >
                 Tiếp
               </Button>
             ) : null}

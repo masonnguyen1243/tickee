@@ -47,12 +47,12 @@ export function MemberRow({
           {view.label}
         </span>
         {view.username ? (
-          <span data-slot="event-member-username" className="font-mono text-meta break-all text-muted-foreground">
+          <span data-slot="event-member-username" className="font-mono text-body-sm break-all text-muted-foreground">
             {view.username}
           </span>
         ) : null}
         {view.contact ? (
-          <span data-slot="event-member-contact" className="text-meta break-all text-muted-foreground">
+          <span data-slot="event-member-contact" className="text-body-sm break-all text-muted-foreground">
             {view.contact}
           </span>
         ) : null}
@@ -63,11 +63,11 @@ export function MemberRow({
               <StatusBadge tone={view.badge.tone}>{view.badge.label}</StatusBadge>
             </span>
           ) : null}
-          <span data-slot="event-member-joined" className="text-meta text-muted-foreground tabular-nums">
+          <span data-slot="event-member-joined" className="text-body-sm text-muted-foreground tabular-nums">
             {view.joined}
           </span>
           {view.accessUntil ? (
-            <span data-slot="event-member-access-until" className="text-meta text-muted-foreground tabular-nums">
+            <span data-slot="event-member-access-until" className="text-body-sm text-muted-foreground tabular-nums">
               {view.accessUntil}
             </span>
           ) : null}

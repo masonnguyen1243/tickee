@@ -1483,3 +1483,38 @@ test('Owner lưu, tài khoản vừa bị hủy liên kết (404): báo lỗi t�
     .poll(() => calls.filter((c) => c.method === 'GET' && c.path === `/orgs/${ORG_ID}/payout-account`).length)
     .toBeGreaterThan(before);
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Story 12.12: các thẻ tab Cài đặt Sự kiện ("Trạng thái bán", "Hủy Sự kiện") theo "Mực & Chanh" (mục hoãn của 12.11): thẻ nền surface, bo `rounded.xl`
+// (24px), hairline. Giá trị đọc từ trình duyệt.
+// ---------------------------------------------------------------------------------------------------------------
+
+const CARD_1212 = {
+  light: { surface: 'rgb(255, 255, 255)', border: 'rgb(220, 221, 210)' },
+  dark: { surface: 'rgb(21, 23, 15)', border: 'rgb(43, 46, 34)' },
+} as const;
+/** Thẻ của tab Sự kiện: nền surface, bo 24, hairline `border`. */
+async function expectCard1212(card: ReturnType<Page['locator']>, scheme: keyof typeof CARD_1212) {
+  await expect(card).toBeVisible();
+  await expect(card).toHaveCSS('background-color', CARD_1212[scheme].surface);
+  await expect(card).toHaveCSS('border-top-left-radius', '24px');
+  await expect(card).toHaveCSS(
+    'box-shadow',
+    new RegExp(`${CARD_1212[scheme].border.replace(/[()]/g, '\\$&')} 0px 0px 0px 1px`),
+  );
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`Story 12.12 (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    test('tab Cài đặt: thẻ "Trạng thái bán" và "Hủy Sự kiện" surface bo 24 hairline', async ({ page }) => {
+      await openApi(page);
+      await page.goto(settings);
+      await expectCard1212(statusSection(page), scheme);
+      await expectCard1212(cancelSection(page), scheme);
+    });
+  });
+}

@@ -62,7 +62,7 @@ function Screen({
     <div className="flex min-w-0 flex-col gap-section pt-2">
       <div className="flex min-w-0 flex-col gap-2">
         <Icon aria-hidden="true" strokeWidth={1.5} className="size-icon-button text-muted-foreground" />
-        <h1 className="text-headline break-words">{title}</h1>
+        <h1 className="text-h2 break-words">{title}</h1>
         {description ? <div className="text-body break-words text-muted-foreground">{description}</div> : null}
       </div>
       {children}
@@ -75,7 +75,7 @@ function Loading() {
     <div role="status" aria-busy="true" className="flex flex-col gap-section pt-2">
       <span className="sr-only">Đang tải</span>
       <div aria-hidden="true" className="h-9 w-2/3 animate-pulse rounded-md bg-muted" />
-      <div aria-hidden="true" className="h-24 animate-pulse rounded-lg bg-muted" />
+      <div aria-hidden="true" className="h-24 animate-pulse rounded-xl bg-muted" />
     </div>
   );
 }
@@ -103,7 +103,7 @@ function Scope({ organizationName }: { organizationName: string }) {
       <p data-slot="ownership-transfer-scope" className="text-body break-words">
         {acceptScope(organizationName)}
       </p>
-      <p data-slot="ownership-transfer-phone-reminder" className="text-meta break-words text-muted-foreground">
+      <p data-slot="ownership-transfer-phone-reminder" className="text-body-sm break-words text-muted-foreground">
         {CONTACT_PHONE_REMINDER}
       </p>
     </div>
@@ -233,10 +233,10 @@ export function OwnershipTransferAcceptance() {
       >
         <Scope organizationName={organizationName} />
         <div className="flex flex-col gap-stack">
-          <Button asChild className="w-full sm:w-auto sm:self-start">
+          <Button asChild variant="primary" className="w-full sm:w-auto sm:self-start">
             <Link href={LOGIN_TO_ACCEPT}>Đăng nhập</Link>
           </Button>
-          <p data-slot="ownership-transfer-sign-up-hint" className="text-meta break-words text-muted-foreground">
+          <p data-slot="ownership-transfer-sign-up-hint" className="text-body-sm break-words text-muted-foreground">
             {SIGN_UP_HINT}{' '}
             <Link href={REGISTER_PATH} className="underline underline-offset-4">
               Đăng ký
@@ -261,6 +261,7 @@ export function OwnershipTransferAcceptance() {
         {logout.isError ? <StatusBanner tone="danger" title="Chưa đăng xuất được. Vui lòng thử lại." /> : null}
         <Button
           type="button"
+          variant="primary"
           className="w-full sm:w-auto sm:self-start"
           loading={logout.isPending || logout.isSuccess}
           onClick={() => logout.mutate()}
@@ -288,6 +289,7 @@ export function OwnershipTransferAcceptance() {
       ) : null}
       <Button
         type="button"
+        variant="primary"
         className="w-full sm:w-auto sm:self-start"
         loading={accept.isPending || accept.isSuccess}
         onClick={() => accept.mutate(token)}

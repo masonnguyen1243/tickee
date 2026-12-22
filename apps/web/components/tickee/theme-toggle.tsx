@@ -10,6 +10,8 @@ import { toggleTheme } from '@/lib/theme';
  * có lựa chọn "theo hệ thống". Icon và tên truy cập chỉ đích đến: đang sáng thì mặt trăng "Chuyển sang giao diện tối",
  * đang tối thì mặt trời "Chuyển sang giao diện sáng". Cả hai chọn bằng CSS theo `data-theme` nên đúng ngay từ HTML đầu,
  * trước khi hydrate. Không có JS (`<html>` không có `data-theme`) thì ẩn nút vì bấm không có tác dụng.
+ * Hình (DESIGN.md › `site-header`): nút icon tròn `icon-button` 40×40, viền 1px `border` (trong khối mực là `ink-border`
+ * qua `data-surface`); viền nằm trong hộp nên cỡ không đổi.
  */
 export function ThemeToggle() {
   return (
@@ -17,7 +19,7 @@ export function ThemeToggle() {
       type="button"
       variant="ghost"
       size="icon"
-      className="[html:not([data-theme])_&]:hidden"
+      className="border border-border [html:not([data-theme])_&]:hidden"
       onClick={toggleTheme}
     >
       <Moon aria-hidden="true" className="dark:hidden" />

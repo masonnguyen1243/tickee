@@ -67,7 +67,7 @@ import {
  * ở layout gốc báo.
  */
 
-const cardClass = 'flex min-w-0 flex-col gap-stack rounded-lg bg-card p-card-padding shadow-card';
+const cardClass = 'flex min-w-0 flex-col gap-stack rounded-xl bg-card p-card-padding shadow-card';
 
 function SheetsSkeleton() {
   return (
@@ -100,12 +100,12 @@ function ConnectedBody({
           <StatusBadge tone={view.badge.tone}>{view.badge.label}</StatusBadge>
         </div>
         {view.error ? (
-          <p className="text-meta wrap-break-word text-muted-foreground" data-slot="google-sheets-error">
+          <p className="text-body-sm wrap-break-word text-muted-foreground" data-slot="google-sheets-error">
             {view.error}
           </p>
         ) : null}
         {view.keptChanges ? (
-          <p className="text-meta wrap-break-word text-muted-foreground" data-slot="google-sheets-kept-changes">
+          <p className="text-body-sm wrap-break-word text-muted-foreground" data-slot="google-sheets-kept-changes">
             {view.keptChanges}
           </p>
         ) : null}
@@ -114,10 +114,10 @@ function ConnectedBody({
         <p className="text-body wrap-break-word tabular-nums" data-slot="google-sheets-last-synced">
           {view.lastSynced}
         </p>
-        <p className="text-meta wrap-break-word text-muted-foreground" data-slot="google-sheets-connected-by">
+        <p className="text-body-sm wrap-break-word text-muted-foreground" data-slot="google-sheets-connected-by">
           {view.connectedBy}
         </p>
-        <p className="text-meta wrap-break-word text-muted-foreground" data-slot="google-sheets-drive-note">
+        <p className="text-body-sm wrap-break-word text-muted-foreground" data-slot="google-sheets-drive-note">
           {view.driveNote}
         </p>
       </div>
@@ -125,6 +125,7 @@ function ConnectedBody({
         {view.reconnect ? (
           <Button
             type="button"
+            variant="primary"
             className="self-start sm:self-auto"
             loading={reconnecting}
             onClick={onReconnect}

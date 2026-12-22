@@ -2,12 +2,17 @@ import type * as React from 'react';
 
 import { cn } from '@/lib/utils';
 
-// shadcn (new-york) `Table`: bảng HTML có khung cuộn ngang khi hẹp hơn nội dung.
+/*
+ * shadcn (new-york) `Table`: bảng HTML có khung cuộn ngang khi hẹp hơn nội dung. Hình `data-table` của DESIGN.md
+ * ("Mực & Chanh", Story 12.10): tiêu đề cột không nền, `caption-strong` (12/16 600) muted; hàng ngăn bằng hairline 1px
+ * `border`, không nền khi hover (kể cả hàng bấm được như `needs-action-row`, vốn chỉ báo bằng con trỏ tay); ô `body-sm`
+ * (14/22 400). Lớp riêng của chỗ gọi (tên Người mua `text-label`, tên Hạng vé `font-semibold`…) vẫn thắng.
+ */
 
 function Table({ className, ...props }: React.ComponentProps<'table'>) {
   return (
     <div data-slot="table-container" className="relative w-full overflow-x-auto">
-      <table data-slot="table" className={cn('w-full caption-bottom text-label', className)} {...props} />
+      <table data-slot="table" className={cn('w-full caption-bottom text-body-sm', className)} {...props} />
     </div>
   );
 }
@@ -34,7 +39,7 @@ function TableRow({ className, ...props }: React.ComponentProps<'tr'>) {
   return (
     <tr
       data-slot="table-row"
-      className={cn('border-b transition-colors hover:bg-muted/50 data-[state=selected]:bg-muted', className)}
+      className={cn('border-b data-[state=selected]:bg-muted', className)}
       {...props}
     />
   );
@@ -45,7 +50,7 @@ function TableHead({ className, ...props }: React.ComponentProps<'th'>) {
     <th
       data-slot="table-head"
       className={cn(
-        'h-10 px-2 text-left align-middle font-medium whitespace-nowrap text-muted-foreground [&:has([role=checkbox])]:pr-0',
+        'h-10 px-2 text-left align-middle text-caption-strong whitespace-nowrap text-muted-foreground [&:has([role=checkbox])]:pr-0',
         className,
       )}
       {...props}
@@ -64,7 +69,7 @@ function TableCell({ className, ...props }: React.ComponentProps<'td'>) {
 }
 
 function TableCaption({ className, ...props }: React.ComponentProps<'caption'>) {
-  return <caption data-slot="table-caption" className={cn('mt-4 text-meta text-muted-foreground', className)} {...props} />;
+  return <caption data-slot="table-caption" className={cn('mt-4 text-body-sm text-muted-foreground', className)} {...props} />;
 }
 
 export { Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, TableHeader, TableRow };

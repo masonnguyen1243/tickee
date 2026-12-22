@@ -46,7 +46,7 @@ export function EnableCamera({
       eventName={eventName}
       actions={
         <>
-          <Button type="button" variant="primary-on-light" className="w-full" onClick={onEnable}>
+          <Button type="button" variant="primary" className="w-full" onClick={onEnable}>
             <Camera aria-hidden="true" />
             Bật camera
           </Button>
@@ -78,7 +78,7 @@ export function CameraDenied({
       eventName={eventName}
       actions={
         <>
-          <Button type="button" variant="primary-on-light" className="w-full" onClick={onRetry}>
+          <Button type="button" variant="primary" className="w-full" onClick={onRetry}>
             Thử lại
           </Button>
           <ManualLookupButton onClick={onManualLookup} />
@@ -89,16 +89,16 @@ export function CameraDenied({
       <h2 className="text-title">Chưa được dùng camera</h2>
       <p className="text-body text-muted-foreground">Bật lại quyền camera cho trang này rồi chạm &quot;Thử lại&quot;.</p>
       <div data-slot="camera-help" className="flex flex-col gap-stack pt-2">
-        <section className="rounded-lg bg-card p-card-padding shadow-card">
+        <section className="rounded-xl bg-card p-card-padding shadow-card">
           <h3 className="text-label">Safari trên iPhone</h3>
-          <p className="text-meta text-muted-foreground">
+          <p className="text-body-sm text-muted-foreground">
             Chạm biểu tượng &quot;aA&quot; trên thanh địa chỉ › Cài đặt trang web › Camera › Cho phép. Nếu không thấy,
             mở Cài đặt › Ứng dụng › Safari › Camera › Cho phép.
           </p>
         </section>
-        <section className="rounded-lg bg-card p-card-padding shadow-card">
+        <section className="rounded-xl bg-card p-card-padding shadow-card">
           <h3 className="text-label">Chrome trên Android</h3>
-          <p className="text-meta text-muted-foreground">
+          <p className="text-body-sm text-muted-foreground">
             Chạm biểu tượng cài đặt trang cạnh thanh địa chỉ › Quyền › Camera › Cho phép, rồi tải lại trang.
           </p>
         </section>
@@ -125,7 +125,7 @@ export function CameraUnavailable({
       eventName={eventName}
       actions={
         <>
-          <Button type="button" variant="primary-on-light" className="w-full" onClick={onRetry}>
+          <Button type="button" variant="primary" className="w-full" onClick={onRetry}>
             Thử lại
           </Button>
           <ManualLookupButton onClick={onManualLookup} />

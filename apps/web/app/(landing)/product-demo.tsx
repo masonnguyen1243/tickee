@@ -10,12 +10,14 @@ export const DEMO_AUTOPLAY_MS = 6000;
 
 type DemoTab = { label: string; title: string; body: string; points: string[]; frame: ReactNode };
 
+/** Khung minh họa là `ink-block` (bo `2xl`; tối thêm viền `ink-border` như `StageBlock`). */
 function Frame({ children }: { children: ReactNode }) {
   return (
     <div
       aria-hidden="true"
       data-slot="product-demo-frame"
-      className="landing-frame-in relative min-h-80 overflow-hidden rounded-lg bg-stage p-5 text-stage-foreground"
+      data-surface="ink"
+      className="landing-frame-in relative min-h-80 overflow-hidden rounded-2xl bg-stage p-5 text-stage-foreground dark:border dark:border-stage-line"
     >
       <div className="mb-4 flex gap-1.5">
         {[0, 1, 2].map((n) => (
@@ -27,12 +29,18 @@ function Frame({ children }: { children: ReactNode }) {
   );
 }
 
-const FIELD = 'mt-1.5 flex h-9 items-center rounded-md border border-border bg-card px-3 text-meta text-foreground';
-const MINI_CARD = 'rounded-md bg-background p-3 text-foreground';
+/*
+ * Thẻ sáng trong khung mực (`data-surface="ink"`): nền `card` (surface) hairline, phẳng. Dùng token không bị phạm vi ghi
+ * đè, cùng giá trị ở cả hai chế độ: `card-foreground` (= `foreground`), `neutral-text` (= `muted-foreground`), hairline
+ * `chart-grid` (= `border`).
+ */
+const FIELD =
+  'mt-1.5 flex h-9 items-center rounded-sm border border-chart-grid bg-card px-3 text-body-sm text-card-foreground';
+const MINI_CARD = 'rounded-md bg-card p-3 text-card-foreground shadow-[0_0_0_1px_var(--chart-grid)]';
 
 function TierRow({ name, price }: { name: string; price: string }) {
   return (
-    <div className="mt-2 flex items-center justify-between rounded-md bg-card px-3 py-2 text-meta shadow-card">
+    <div className="mt-2 flex items-center justify-between rounded-md bg-card px-3 py-2 text-body-sm shadow-[0_0_0_1px_var(--chart-grid)]">
       <span>{name}</span>
       <span className="font-semibold tabular-nums">{price}</span>
     </div>
@@ -55,11 +63,11 @@ const TABS: DemoTab[] = [
           ))}
         </div>
         <div className={cn(MINI_CARD, 'mb-2.5')}>
-          <span className="text-meta text-muted-foreground">Tên Sự kiện</span>
+          <span className="text-body-sm text-neutral-text">Tên Sự kiện</span>
           <div className={cn(FIELD, 'landing-caret')}>Giải cờ vua tháng 12</div>
         </div>
         <div className={MINI_CARD}>
-          <span className="text-meta text-muted-foreground">Hạng vé</span>
+          <span className="text-body-sm text-neutral-text">Hạng vé</span>
           <div className={FIELD}>Vé thường · 50.000đ · 60 vé</div>
           <div className={FIELD}>Vé VIP · 120.000đ · 20 vé</div>
         </div>
@@ -74,14 +82,14 @@ const TABS: DemoTab[] = [
     frame: (
       <Frame>
         <div className={cn(MINI_CARD, 'mb-2.5 overflow-hidden p-0')}>
-          <div className="h-24 bg-linear-to-br from-[#d9c7b8] to-[#8b6f5c]" />
+          <div className="duotone-image h-24 rounded-none" />
           <div className="p-3">
             <span className="text-label font-semibold">Giải cờ vua tháng 12</span>
             <TierRow name="Vé thường" price="50.000đ" />
             <TierRow name="Vé VIP" price="120.000đ" />
           </div>
         </div>
-        <div className="flex justify-between rounded-md bg-stage-line px-3 py-2.5 text-meta font-semibold">
+        <div className="flex justify-between rounded-md bg-stage-line px-3 py-2.5 text-body-sm font-semibold">
           <span className="tabular-nums">2 Vé · 100.000đ</span>
           <span className="text-primary">Thanh toán VietQR →</span>
         </div>
@@ -95,13 +103,13 @@ const TABS: DemoTab[] = [
     points: ['Doanh thu cập nhật ngay khi có tiền', 'Giao dịch lệch tiền vào hàng Cần xử lý', 'Xuất danh sách Người mua'],
     frame: (
       <Frame>
-        <span className="text-meta text-stage-muted">Doanh thu 7 ngày</span>
-        <div className="text-headline tabular-nums">4.850.000đ</div>
+        <span className="text-body-sm text-stage-muted">Doanh thu 7 ngày</span>
+        <div className="text-h2 tabular-nums">4.850.000đ</div>
         <div className="mt-4 flex h-36 items-end gap-2">
           {BARS.map((height, n) => (
             <span
               key={n}
-              className="landing-bar-grow flex-1 rounded-t-md bg-primary"
+              className="landing-bar-grow flex-1 rounded-t-xs bg-primary"
               style={{ height: `${height}%`, animationDelay: `${n * 50}ms` }}
             />
           ))}
@@ -120,7 +128,7 @@ const TABS: DemoTab[] = [
           <div className="landing-sweep relative grid size-44 place-items-center rounded-xl border-[3px] border-stage-line">
             <span className="landing-qr size-24 rounded-sm opacity-85" />
           </div>
-          <span className="landing-pop absolute bottom-0 rounded-full bg-[#2E9E6A] px-4 py-2 text-label font-semibold text-white">
+          <span className="landing-pop absolute bottom-0 rounded-full bg-scan-success px-4 py-2 text-label font-semibold text-scan-foreground">
             ✓ Hợp lệ · Vé VIP
           </span>
         </div>
@@ -137,6 +145,9 @@ const prefersReducedMotion = () =>
  * Doanh thu · Soát vé, mỗi tab một khung minh họa (trang trí, `aria-hidden`). Tự chuyển tab mỗi `DEMO_AUTOPLAY_MS`
  * kèm thanh tiến độ; dừng khi rê chuột hoặc focus vào khối (WCAG 2.2.2), và tắt hẳn khi người dùng chọn tab hoặc máy
  * bật giảm chuyển động. Tab theo mẫu ARIA: mũi tên trái/phải, Home/End.
+ * Hình (Story 12.7, DESIGN.md › `segmented-control`): track `sunken` cao 36 pill trên nền sáng, mỗi mục rộng tối thiểu 44px;
+ * mục chọn nền mực chữ sáng (tối: nền chanh chữ mực), vạch tiến độ chanh (tối: mực) để không thành chanh trên chanh.
+ * Dưới `sm` track là lưới 2×2 bo `2xl`, mỗi mục vẫn là pill. Track không `overflow-hidden` để vòng focus không bị cắt.
  */
 export function ProductDemo() {
   const [active, setActive] = useState(0);
@@ -192,7 +203,11 @@ export function ProductDemo() {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setHovered(false);
       }}
     >
-      <div role="tablist" aria-label="Các bước dùng Tickee" className="flex flex-wrap gap-2">
+      <div
+        role="tablist"
+        aria-label="Các bước dùng Tickee"
+        className="grid grid-cols-2 gap-0.75 rounded-2xl bg-muted p-0.75 sm:inline-flex sm:self-start sm:rounded-full"
+      >
         {TABS.map((item, index) => {
           const selected = index === active;
           return (
@@ -210,14 +225,24 @@ export function ProductDemo() {
               onClick={() => choose(index)}
               onKeyDown={onKeyDown}
               className={cn(
-                'relative flex items-center gap-2.5 overflow-hidden rounded-lg px-4 py-3 text-label font-semibold shadow-card transition-colors',
-                selected ? 'bg-stage text-stage-foreground' : 'bg-card text-muted-foreground hover:text-foreground',
+                'relative flex min-h-7.5 min-w-11 items-center justify-center gap-1.5 overflow-hidden rounded-full px-3 text-caption-strong transition-colors duration-150',
+                selected
+                  ? 'bg-stage text-stage-foreground dark:bg-primary dark:text-primary-foreground forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]'
+                  : 'text-muted-foreground hover:text-foreground',
               )}
             >
-              <span className="text-meta tabular-nums opacity-70">{String(index + 1).padStart(2, '0')}</span>
+              <span className="tabular-nums">{String(index + 1).padStart(2, '0')}</span>
               {item.label}
+              {/* Vạch tiến độ nằm trong rãnh thụt vào (ngang `px-3`, cách đáy 4px), để bo pill không cắt hai đầu vạch.
+                  `forced-colors`: vạch nằm trên nền `Highlight` của tab đang chọn, nên đặt `HighlightText` (cặp màu hệ
+                  thống duy nhất chắc chắn tương phản; Story 12.14-b). */}
               {selected && running ? (
-                <span key={active} aria-hidden="true" className="landing-tab-progress absolute bottom-0 left-0 h-0.75 bg-primary" />
+                <span aria-hidden="true" className="absolute inset-x-3 bottom-1 h-0.75 overflow-hidden rounded-full">
+                  <span
+                    key={active}
+                    className="landing-tab-progress block h-full bg-primary dark:bg-primary-foreground forced-colors:bg-[HighlightText]"
+                  />
+                </span>
               ) : null}
             </button>
           );
@@ -230,7 +255,7 @@ export function ProductDemo() {
         className="grid items-center gap-6 rounded-xl bg-card p-5 text-card-foreground shadow-card md:grid-cols-[1fr_1.25fr] md:p-8"
       >
         <div className="flex flex-col gap-3">
-          <h3 className="text-headline">{tab.title}</h3>
+          <h3 className="text-h2">{tab.title}</h3>
           <p className="text-body text-muted-foreground">{tab.body}</p>
           <ul className="flex flex-col gap-2 pt-1">
             {tab.points.map((point) => (

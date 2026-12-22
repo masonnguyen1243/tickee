@@ -1,4 +1,4 @@
-import type { Page, Request } from '@playwright/test';
+import type { Locator, Page, Request } from '@playwright/test';
 
 import { expect, test } from './fixtures';
 import { apiError, me, mockIdentityApi, type Call, type Handler, type Reply } from './identity-mock';
@@ -723,13 +723,13 @@ test.describe('badge "Cần xử lý"', () => {
     expect(await all.count()).toBe(1);
   });
 
-  test('desktop: badge sidebar nền brand, chữ on-brand; tên truy cập "Cần xử lý, 3 mục"', async ({ page }) => {
+  test('desktop: badge sidebar nền ink, chữ ink-accent; tên truy cập "Cần xử lý, 3 mục"', async ({ page }) => {
     await page.setViewportSize(DESKTOP);
     await openApi(page, { openCount: 3 });
     await page.goto(base);
     await expect(sidebarBadge(page)).toHaveText('3');
-    await expect(sidebarBadge(page)).toHaveClass(/bg-primary/);
-    await expect(sidebarBadge(page)).toHaveClass(/text-primary-foreground/);
+    await expect(sidebarBadge(page)).toHaveCSS('background-color', 'rgb(17, 18, 9)');
+    await expect(sidebarBadge(page)).toHaveCSS('color', 'rgb(198, 241, 53)');
     await expect(sidebar(page).getByRole('link', { name: 'Cần xử lý, 3 mục', exact: true })).toBeVisible();
 
     // md–lg chỉ icon: badge vẫn hiện ở góc icon.
@@ -1187,8 +1187,8 @@ test.describe('Ghép với Đơn (Story 4.4-b)', () => {
     await cards(page).nth(1).click();
     await expect(footerOf(page).getByRole('button')).toHaveText(['Ghép với Đơn', 'Đã hoàn tay', 'Bỏ qua']);
     // Nút đầu là nút chính; "Đã hoàn tay" lùi thành nút phụ.
-    await expect(footerOf(page).getByRole('button', { name: 'Ghép với Đơn' })).toHaveClass(/bg-btn-on-light/);
-    await expect(footerOf(page).getByRole('button', { name: 'Đã hoàn tay' })).not.toHaveClass(/bg-btn-on-light/);
+    await expect(footerOf(page).getByRole('button', { name: 'Ghép với Đơn' })).toHaveClass(/bg-primary/);
+    await expect(footerOf(page).getByRole('button', { name: 'Đã hoàn tay' })).not.toHaveClass(/bg-primary/);
     await footerOf(page).getByRole('button', { name: 'Ghép với Đơn' }).click();
 
     const dialog = matchDialog(page);
@@ -1454,3 +1454,196 @@ test.describe('Ghép với Đơn (Story 4.4-b)', () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Story 12.10: trang Cần xử lý theo "Mực & Chanh" (DESIGN.md › data-table, needs-action-row, sheet, empty-state).
+// Giá trị đọc từ trình duyệt, đối chiếu frontmatter `colors`. Tone badge loại mục giữ `danger` như code (N16).
+// ---------------------------------------------------------------------------------------------------------------
+
+const LOOK = {
+  light: {
+    surface: 'rgb(255, 255, 255)',
+    muted: 'rgb(92, 94, 82)',
+    border: 'rgb(220, 221, 210)',
+    danger: 'rgb(194, 31, 58)',
+    primary: 'rgb(198, 241, 53)',
+  },
+  dark: {
+    surface: 'rgb(21, 23, 15)',
+    muted: 'rgb(166, 170, 151)',
+    border: 'rgb(43, 46, 34)',
+    danger: 'rgb(255, 107, 129)',
+    primary: 'rgb(210, 255, 63)',
+  },
+} as const;
+const TRANSPARENT = 'rgba(0, 0, 0, 0)';
+const hairline = (color: string) => new RegExp(`${color.replace(/[()]/g, '\\$&')} 0px 0px 0px 1px`);
+const queueCard = (page: Page) => page.locator('[data-slot="review-queue"]');
+
+async function expectCard(card: Locator, look: (typeof LOOK)[keyof typeof LOOK]) {
+  await expect(card).toHaveCSS('background-color', look.surface);
+  await expect(card).toHaveCSS('border-top-left-radius', '24px');
+  await expect(card).toHaveCSS('box-shadow', hairline(look.border));
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  const look = LOOK[scheme];
+
+  test.describe(`Story 12.10 (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    test('1280: card surface bo 24 hairline; bảng: tiêu đề caption-strong muted không nền, hàng viền border, cursor-pointer; badge loại danger; Mã code-sm mono; Người mua label 600; số tiền tabular, phần lệch danger; bấm hàng (ngoài Mã) mở Sheet phải góc vuông', async ({
+      page,
+    }) => {
+      await page.setViewportSize(DESKTOP);
+      await openApi(page);
+      await page.goto(queuePath);
+      await expect(rows(page)).toHaveCount(4);
+      await expectCard(queueCard(page), look);
+
+      const table = page.locator('[data-slot="review-queue-table"]');
+      for (const head of await table.getByRole('columnheader').all()) {
+        await expect(head).toHaveCSS('font-size', '12px');
+        await expect(head).toHaveCSS('font-weight', '600');
+        await expect(head).toHaveCSS('color', look.muted);
+        await expect(head).toHaveCSS('background-color', TRANSPARENT);
+      }
+      for (const index of [0, 1, 2]) {
+        await expect(rows(page).nth(index)).toHaveCSS('border-bottom-width', '1px');
+        await expect(rows(page).nth(index)).toHaveCSS('border-bottom-color', look.border);
+        await expect(rows(page).nth(index)).toHaveCSS('cursor', 'pointer');
+      }
+
+      const first = rows(page).nth(0);
+      const cells = first.getByRole('cell');
+      await expect(first.locator('[data-slot="status-badge"]')).toHaveAttribute('data-tone', 'danger');
+      const code = first.locator('[data-slot="needs-action-open"]');
+      await expect(code).toHaveText('TK5R8W1CAB');
+      await expect(code).toHaveClass(/font-mono/);
+      await expect(code).toHaveCSS('font-size', '13px');
+      expect(await code.evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(/monospace/);
+      // Tên Người mua `label` 600 như danh sách dưới `md`; ô Sự kiện `body-sm` 400.
+      await expect(cells.nth(2)).toHaveCSS('font-size', '14px');
+      await expect(cells.nth(2)).toHaveCSS('font-weight', '600');
+      await expect(cells.nth(4)).toHaveCSS('font-size', '14px');
+      await expect(cells.nth(4)).toHaveCSS('line-height', '22px');
+      await expect(cells.nth(4)).toHaveCSS('font-weight', '400');
+      const amount = first.locator('[data-slot="review-amount"]');
+      expect(await amount.evaluate((el) => getComputedStyle(el).fontVariantNumeric)).toContain('tabular-nums');
+      await expect(first.locator('[data-slot="review-amount-diff"]')).toHaveCSS('color', look.danger);
+
+      // Bấm hàng ngoài nút Mã cũng mở Sheet; Sheet bên phải, góc vuông (Story 12.3).
+      await cells.nth(4).click();
+      const dialog = page.getByRole('dialog', { name: 'Lệch số tiền' });
+      await expect(dialog).toBeVisible();
+      await sheet(page).evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+      const sheetBox = (await sheet(page).boundingBox())!;
+      expect(sheetBox.x + sheetBox.width).toBeCloseTo(DESKTOP.width, 0);
+      await expect(sheet(page)).toHaveCSS('border-top-left-radius', '0px');
+      // Nút hành động: nút đầu `primary` (chanh), còn lại `secondary`.
+      const approve = footerOf(page).getByRole('button', { name: 'Duyệt tay phát Vé' });
+      await expect(approve).toHaveCSS('background-color', look.primary);
+      await expect(footerOf(page).getByRole('button', { name: 'Từ chối' })).toHaveCSS('background-color', look.surface);
+    });
+
+    test('"Ghép với Đơn": nút chính chanh; Dialog xác nhận primary chanh, radio là radio-filter', async ({ page }) => {
+      await page.setViewportSize(DESKTOP);
+      await openApi(page);
+      await page.goto(queuePath);
+      await rows(page).nth(1).locator('[data-slot="needs-action-open"]').click();
+      const open = footerOf(page).getByRole('button', { name: 'Ghép với Đơn' });
+      await expect(open).toHaveCSS('background-color', look.primary);
+      await open.click();
+      await expect(matchDialog(page)).toBeVisible();
+      await expect(candidateRows(page)).toHaveCount(3);
+      for (const radio of await matchDialog(page).getByRole('radio').all()) {
+        await expect(radio).toHaveClass(/radio-filter/);
+      }
+      await radioOf(page, CANDIDATES[0]!.code).check();
+      await expect(confirmMatch(page)).toBeEnabled();
+      await expect(confirmMatch(page)).toHaveCSS('background-color', look.primary);
+    });
+
+    test('dưới md (390): card bo 24; mỗi mục là một nút mở Sheet', async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await openApi(page);
+      await page.goto(queuePath);
+      await expect(cards(page)).toHaveCount(4);
+      await expectCard(queueCard(page), look);
+      await expect(cards(page).nth(0)).toHaveRole('button');
+      await expect(cards(page).nth(0)).toHaveAttribute('aria-haspopup', 'dialog');
+      await expect(cards(page).nth(0).getByText('TK5R8W1CAB', { exact: true })).toHaveClass(/font-mono/);
+      await cards(page).nth(0).click();
+      await expect(page.getByRole('dialog', { name: 'Lệch số tiền' })).toBeVisible();
+    });
+
+    test('trạng thái: trống (empty-state trong card bo 24); lỗi (banner danger + "Thử lại"); Sự kiện không có ("Xem mọi mục Cần xử lý" button-secondary, card bo 24); chip lọc Sự kiện giữ link "Bỏ lọc"', async ({
+      page,
+    }) => {
+      await page.setViewportSize(DESKTOP);
+      const { state } = await openApi(page, { items: [], openCount: 0 });
+      await page.goto(queuePath);
+      const empty = page.locator('[data-slot="empty-state"]');
+      await expect(empty).toContainText('Không có gì cần xử lý.');
+      await expectCard(empty, look);
+
+      state.items = ITEMS;
+      await page.goto(`${queuePath}?suKien=${EVENT_A.id}`);
+      await expect(rows(page)).toHaveCount(2);
+      await expect(chip(page)).toContainText('Sự kiện: Giải cầu lông Ba Đình 2026');
+      await expect(chip(page).getByRole('link', { name: 'Bỏ lọc' })).toHaveAttribute('href', queuePath);
+
+      await page.goto(`${queuePath}?suKien=019a3b2c-dead-7abc-8def-0123456789ab`);
+      await expect(empty).toContainText('Không tìm thấy Sự kiện này.');
+      await expectCard(empty, look);
+      const all = empty.getByRole('link', { name: 'Xem mọi mục Cần xử lý' });
+      await expect(all).toHaveCSS('background-color', look.surface);
+      await expect(all).toHaveCSS('border-top-color', look.border);
+
+      state.failList = 3;
+      await page.goto(queuePath);
+      const banner = page.locator('[data-slot="review-queue-error"] [data-slot="status-banner"]');
+      await expect(banner).toContainText('Chưa tải được hàng Cần xử lý', { timeout: 15_000 });
+      await expect(banner).toHaveAttribute('data-tone', 'danger');
+      await expect(banner.getByRole('button', { name: 'Thử lại' })).toBeVisible();
+    });
+
+    test.describe('chuột', () => {
+      test.use({ isMobile: false, hasTouch: false });
+      test.beforeEach(async ({ page }) => {
+        // Không chuyển màu: đo nền ngay khi hover, không đọc nhầm màu trước hover.
+        await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+      });
+
+      test('hover hàng: không nền, con trỏ tay; bôi đen chữ trong hàng không mở Sheet, bấm hàng thì mở', async ({ page }) => {
+        await page.setViewportSize(DESKTOP);
+        await openApi(page);
+        await page.goto(queuePath);
+        await expect(rows(page)).toHaveCount(4);
+        const row = rows(page).nth(0);
+        const buyer = row.getByRole('cell').nth(2);
+        await buyer.hover();
+        await expect(row).toHaveCSS('background-color', TRANSPARENT);
+        await expect(row).toHaveCSS('cursor', 'pointer');
+
+        // Kéo chuột bôi đen tên Người mua: thả chuột trong hàng không mở Sheet.
+        const name = buyer.getByText('Phạm Thu Hà', { exact: true });
+        const b = (await name.boundingBox())!;
+        await page.mouse.move(b.x + 1, b.y + b.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 4 });
+        await page.mouse.move(b.x + b.width - 1, b.y + b.height / 2, { steps: 4 });
+        await page.mouse.up();
+        expect(await page.evaluate(() => window.getSelection()?.toString() ?? '')).not.toBe('');
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+
+        // Bỏ bôi đen rồi bấm hàng: mở Sheet.
+        await page.evaluate(() => window.getSelection()?.removeAllRanges());
+        await buyer.click();
+        await expect(page.getByRole('dialog', { name: 'Lệch số tiền' })).toBeVisible();
+      });
+    });
+  });
+}

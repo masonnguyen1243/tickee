@@ -39,13 +39,13 @@ export async function applyOverview(queryClient: QueryClient, orgId: string, ove
 export const accountLabel = (account: { bankBin?: string; bankName: string; accountLast4: string }) =>
   `${bankDisplayName(account)} •••• ${account.accountLast4}`;
 
-export const cardClass = 'flex flex-col gap-stack rounded-lg bg-card p-card-padding shadow-card';
+export const cardClass = 'flex flex-col gap-stack rounded-xl bg-card p-card-padding shadow-card';
 
 export function PageSkeleton() {
   return (
     <div role="status" aria-busy="true" className="flex flex-col gap-stack">
       <span className="sr-only">Đang tải</span>
-      <div aria-hidden="true" className="h-48 animate-pulse rounded-lg bg-muted" />
+      <div aria-hidden="true" className="h-48 animate-pulse rounded-xl bg-muted" />
     </div>
   );
 }

@@ -86,7 +86,7 @@ export function PaymentServiceBlock({ orgId, state }: PaymentServiceBlockProps) 
       <p className="text-body" data-slot="payment-service-reason">
         {PAYMENT_SERVICE_REASON_TEXT[reason]} {PAYMENT_SERVICE_CONSEQUENCE}
       </p>
-      <div className="flex flex-col gap-1 text-meta text-muted-foreground" data-slot="payment-service-times">
+      <div className="flex flex-col gap-1 text-body-sm text-muted-foreground" data-slot="payment-service-times">
         <p>{`Từ ${formatVnDateTime(since)}`}</p>
         <p>{state.checkedAt ? `Lần kiểm tra gần nhất: ${formatVnDateTime(state.checkedAt)}` : 'Chưa kiểm tra'}</p>
       </div>
@@ -94,7 +94,7 @@ export function PaymentServiceBlock({ orgId, state }: PaymentServiceBlockProps) 
         {PAYMENT_SERVICE_GUIDE[reason]}
       </p>
       <div className="flex flex-wrap gap-2">
-        <Button type="button" loading={check.isPending} onClick={() => check.mutate()}>
+        <Button type="button" variant="primary" loading={check.isPending} onClick={() => check.mutate()}>
           Kiểm tra lại
         </Button>
       </div>

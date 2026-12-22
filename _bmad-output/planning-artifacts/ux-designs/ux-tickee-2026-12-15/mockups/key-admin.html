@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tickee · Key screen · Quản trị Tingee</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,200..800&family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap&subset=vietnamese" rel="stylesheet">
+<style>
+/* =====================================================================
+   KEY SCREEN · Quản trị Tingee — /admin (tab Tạm ngừng bán · Dead-letter · Báo cáo) và /admin/bao-cao/{eventId}
+   Đối tượng: Quản trị Tingee (cờ platform_admin, giới hạn IP). Nội bộ, desktop.
+   Spine governing this mock (spine là hợp đồng; file này chỉ minh họa):
+   - DESIGN.md › Brand & Style (bảng cường độ: Quản trị Tingee tiết chế, khối mực CHỈ dashboard-topbar)
+   - DESIGN.md › Colors (Biến có phạm vi [data-surface="ink"]; trạng thái danger/warning/neutral; scrim; Tương phản)
+   - DESIGN.md › Layout & Spacing › Dashboard và Quản trị (topbar 60; vùng nội dung padding 24 / 32)
+   - DESIGN.md › Elevation & Depth (phẳng, hairline; Dialog trên scrim; Vòng focus 3px/3px theo --ring)
+   - DESIGN.md › Shapes (pill cho thứ bấm được; thẻ 24; Dialog 28; input 12)
+   - DESIGN.md › Components › Dashboard BTC & Quản trị Tingee: dashboard-topbar, page-heading;
+     Dùng chung: button-ink, button-secondary, button-destructive, button-ghost, text-link, input (Textarea, radio),
+     status-badge, dialog, tabs, data-table, empty-state, focus-ring
+   - EXPERIENCE.md › Information Architecture (hàng "Quản trị Tingee"); Component Patterns › Dùng chung (focus-ring,
+     button-*, input, status-badge, dialog, tabs, data-table, empty-state), Dashboard BTC & Quản trị Tingee
+     (dashboard-topbar, page-heading); State Patterns › Dashboard BTC & Quản trị Tingee (hàng "Quản trị Tingee":
+     kế thừa EXP-cũ › State Patterns › Quản trị Tingee — Xác nhận khóa, Hủy Sự kiện bị khóa, Đã khóa / mở khóa,
+     Danh sách báo cáo rỗng); Accessibility Floor (vòng focus); Open items A7
+   Copy/structure source (code thắng về câu chữ, cấu trúc, dữ liệu; spine thắng về restyle):
+   apps/web/app/(admin)/layout.tsx, admin/page.tsx, admin/admin-console.tsx, admin/admin-gate.tsx,
+   admin/event-reports.tsx, admin/suspended-payment-services.tsx, admin/dead-letter-jobs.tsx,
+   admin/bao-cao/[eventId]/event-report-detail.tsx, moderation-dialogs.tsx, organization-events.tsx;
+   lib/admin/moderation.ts, lib/organizer/payment-service.ts (PAYMENT_SERVICE_REASON_LABEL);
+   components/tickee/{confirm-dialog,page-heading,empty-state,status-badge,status-banner,site-header,theme-toggle}.tsx;
+   components/ui/{dialog,tabs,table,button}.tsx; packages/contracts (EVENT_REPORT_REASON_LABEL, LOCK_REASON_MIN 5 /
+   MAX 500, formatVnDateTime "HH:mm dd/MM/yyyy", REPORTER_IP_LABEL_LENGTH 6)
+   Ghi chú dựng: không sidebar (layout admin là một cột max-w-6xl = 1152, px 32); topbar mực tràn ngang theo spine,
+   nội dung topbar thẳng cột. Code variant `primary-on-light` → button-ink (đổi tên của spine). Cột số
+   "Báo cáo mở/tổng" căn phải theo DESIGN › data-table. Dữ liệu mẫu hư cấu.
+   Every hex below is a DESIGN.md token.
+   ===================================================================== */
+:root{
+  --brand:#C6F135; --on-brand:#111209;
+  --page:#F5F5F0; --surface:#FFFFFF; --sunken:#EAEAE2; --text:#111209; --muted:#5C5E52; --border:#DCDDD2;
+  --ink:#111209; --ink-foreground:#F3F5EA; --ink-muted:#A6AA97; --ink-border:#2B2E22; --ink-accent:#C6F135;
+  --focus-on-ink:#C6F135; --scrim:#0B0C0899;
+  /* theme-scoped (giá trị sáng) */
+  --bg:#F5F5F0; --sf:#FFFFFF; --sk:#EAEAE2; --hov:#EAEAE2; --tx:#111209; --tx2:#5C5E52; --bd:#DCDDD2; --ib:#898C7D;
+  --link:#4A6600; --ring:#4A6600;
+  --wa:#915A00; --wab:#F0E8DB; --da:#C21F3A; --dab:#F6E0E3; --onda:#FFFFFF;
+  --tb:#111209; --tb-bd:#111209; --tb-acc:#C6F135;
+  --tab-ind:#111209;
+  --bink:#111209; --bink-fg:#C6F135;
+  --font-display:'Bricolage Grotesque','Be Vietnam Pro',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --font-sans:'Be Vietnam Pro',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --font-mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace;
+}
+/* [data-theme='dark'] — khóa *-dark của DESIGN.md */
+.D{
+  --bg:#0B0C08; --sf:#15170F; --sk:#070805; --hov:#2B2E22; --tx:#F3F5EA; --tx2:#A6AA97; --bd:#2B2E22; --ib:#6A6E60;
+  --link:#D2FF3F; --ring:#D2FF3F;
+  --wa:#F5C451; --wab:#463D1E; --da:#FF6B81; --dab:#482928; --onda:#111209;
+  --tb:#15170F; --tb-bd:#2B2E22; --tb-acc:#D2FF3F;
+  --tab-ind:#D2FF3F;
+  --bink:#F3F5EA; --bink-fg:#0B0C08;
+}
+[data-surface="ink"]{--ring:var(--focus-on-ink)}
+.D [data-surface="ink"]{--ring:#D2FF3F}
+
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:var(--font-sans);background:var(--sunken);color:var(--text);-webkit-font-smoothing:antialiased;padding:48px 40px 96px;min-width:1360px;line-height:1.5}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:inherit}
+a{color:inherit}
+ul{list-style:none}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.ic{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
+.tn{font-variant-numeric:tabular-nums}
+.fv{outline:3px solid var(--ring);outline-offset:3px}
+
+/* ---------- doc chrome ---------- */
+.doc{max-width:1280px;margin-bottom:40px}
+.doc .k{font:700 12px/16px var(--font-sans);letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+.doc h1{font:800 64px/66px var(--font-display);letter-spacing:-.035em;margin:10px 0 16px}
+.doc h1 .lt{font-weight:300}
+.doc p{font:400 16px/26px var(--font-sans);max-width:960px}
+.doc p + p{margin-top:8px;font-size:14px;line-height:22px;color:var(--muted)}
+.doc code,figcaption code{font:500 13px/18px var(--font-mono);letter-spacing:.02em}
+.fig{display:flex;flex-direction:column;gap:14px;margin-top:56px}
+.fig:first-of-type{margin-top:0}
+figcaption{max-width:1280px}
+figcaption b{display:block;font:700 18px/24px var(--font-sans);letter-spacing:-.015em}
+figcaption span{display:block;font:400 14px/22px var(--font-sans);color:var(--muted);margin-top:4px;max-width:1000px}
+
+/* ---------- browser frame ---------- */
+.browser{width:1280px;border-radius:28px;overflow:hidden;border:1px solid var(--bd);background:var(--bg);color:var(--tx)}
+.bbar{height:44px;background:var(--sk);display:flex;align-items:center;gap:8px;padding:0 18px;border-bottom:1px solid var(--bd)}
+.bbar i{width:11px;height:11px;border-radius:50%;background:var(--bd);display:block}
+.bbar .url{margin-left:18px;background:var(--sf);border-radius:9999px;padding:5px 16px;font:500 12px/18px var(--font-sans);color:var(--tx2);width:560px}
+.vp{position:relative;overflow:hidden}
+
+/* ---------- admin shell: topbar mực tràn ngang (khối mực duy nhất), một cột 1152 ---------- */
+.tb{height:60px;background:var(--tb);border-bottom:1px solid var(--tb-bd);color:var(--ink-foreground)}
+.tb-in{max-width:1152px;height:100%;margin:0 auto;padding:0 32px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.logo{display:inline-flex;align-items:center;gap:8px;font:800 24px/24px var(--font-display);letter-spacing:-.04em;text-decoration:none;color:var(--ink-foreground)}
+.logo svg{width:30px;height:30px;fill:var(--tb-acc);display:block}
+.tb-r{display:flex;align-items:center;gap:4px;min-width:0}
+.acct{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 12px;border-radius:9999px;font:600 14px/20px var(--font-sans);color:var(--ink-foreground);min-width:0}
+.acct span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.theme{width:40px;height:40px;border-radius:9999px;border:1px solid var(--ink-border);display:grid;place-items:center;color:var(--ink-foreground);flex:none}
+.col{max-width:1152px;margin:0 auto;padding:32px 32px 24px}
+.stack{display:flex;flex-direction:column;gap:24px;min-width:0}
+
+/* page-heading: eyebrow muted + h1 */
+.ph .eb{font:700 12px/16px var(--font-sans);letter-spacing:.09em;text-transform:uppercase;color:var(--tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ph h1{font:700 40px/44px var(--font-display);letter-spacing:-.03em;margin-top:4px;overflow-wrap:break-word}
+
+/* tabs: chữ chọn 700, vạch 4px bo trên đè lên đường chia 1px; mực ở sáng, chanh ở tối */
+.tabs{display:flex;flex-direction:column;gap:10px}
+.tl{display:flex;gap:4px;border-bottom:1px solid var(--bd)}
+.tl button{position:relative;padding:10px 14px 12px;font:500 14px/22px var(--font-sans);color:var(--tx2)}
+.tl button[aria-selected="true"]{color:var(--tx);font-weight:700}
+.tl button[aria-selected="true"]:after{content:"";position:absolute;left:10px;right:10px;bottom:-1px;height:4px;border-radius:4px 4px 0 0;background:var(--tab-ind)}
+.panel{display:flex;flex-direction:column;gap:10px;min-width:0}
+
+/* input: radio native (vùng chạm 44) */
+.flt{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;border:0}
+.opt{display:flex;align-items:center;gap:8px;min-height:44px;font:400 16px/26px var(--font-sans)}
+.rd{width:20px;height:20px;border-radius:50%;border:1.5px solid var(--ib);background:var(--sf);flex:none;display:grid;place-items:center}
+.rd.on{border:2px solid var(--tx)}
+.rd.on:after{content:"";width:10px;height:10px;border-radius:50%;background:var(--tx)}
+.rd.off{border-color:var(--bd);background:var(--sk)}
+
+/* card + data-table */
+.card{background:var(--sf);border:1px solid var(--bd);border-radius:24px;min-width:0}
+.tw{padding:0 20px}
+.cp{padding:20px;display:flex;flex-direction:column;gap:10px}
+.cp h2{font:700 18px/24px var(--font-sans);letter-spacing:-.015em}
+table{width:100%;border-collapse:collapse}
+th{font:600 12px/16px var(--font-sans);color:var(--tx2);text-align:left;padding:14px 8px 12px;border-bottom:1px solid var(--bd);white-space:nowrap;vertical-align:bottom}
+td{font:400 14px/22px var(--font-sans);padding:12px 8px;border-bottom:1px solid var(--bd);vertical-align:top;overflow-wrap:break-word}
+tbody tr:last-child td{border-bottom:0}
+th.r,td.r{text-align:right}
+td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+td.nw{white-space:nowrap}
+td .md{font-weight:500}
+td .m{color:var(--tx2)}
+.mono{font:500 13px/18px var(--font-mono);letter-spacing:.02em}
+.cellstack{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+
+/* status-badge: chấm 6px + chữ */
+.badge{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:9999px;font:600 12px/16px var(--font-sans);white-space:nowrap}
+.badge:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.b-wa{color:var(--wa);background:var(--wab)}.b-da{color:var(--da);background:var(--dab)}.b-ne{color:var(--tx2);background:var(--sk)}
+
+/* buttons (pill) */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:48px;padding:0 20px;border-radius:9999px;font:600 15px/20px var(--font-sans);white-space:nowrap;text-decoration:none}
+.btn.sm{height:38px;padding:0 14px;font-size:14px}
+.btn.full{width:100%}
+.btn[disabled]{opacity:.4;cursor:not-allowed}
+.b-ink{background:var(--bink);color:var(--bink-fg)}
+.b-sec{background:var(--sf);color:var(--tx);border:1px solid var(--bd)}
+.b-des{background:var(--da);color:var(--onda)}
+.tlink{display:inline-flex;align-items:center;gap:6px;font:600 14px/20px var(--font-sans);color:var(--link);text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
+.tlink .ic{width:18px;height:18px}
+
+/* detail */
+.acts{padding:20px;display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:10px}
+.acts .l{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.acts .r{display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px}
+.meta{font:400 14px/22px var(--font-sans);color:var(--tx2)}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:start}
+dl{display:flex;flex-direction:column;gap:10px}
+dl div{display:flex;flex-direction:column;gap:4px;min-width:0}
+dt{font:400 14px/22px var(--font-sans);color:var(--tx2)}
+dd{font:400 16px/26px var(--font-sans);overflow-wrap:break-word}
+dd .m{color:var(--tx2)}
+.lock{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.lock .at{font:400 14px/22px var(--font-sans);font-variant-numeric:tabular-nums}
+
+/* empty-state: ô sunken 84, icon lucide muted, tiêu đề title, mô tả body-sm ≤ 340 */
+.empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:40px 20px}
+.empty .tile{width:84px;height:84px;border-radius:28px;background:var(--sk);display:grid;place-items:center;color:var(--tx2);margin-bottom:6px}
+.empty .tile .ic{width:40px;height:40px;stroke-width:1.5}
+.empty p.t{font:700 18px/24px var(--font-sans);letter-spacing:-.015em}
+.empty p.d{font:400 14px/22px var(--font-sans);color:var(--tx2);max-width:340px}
+
+/* dialog trên scrim (không bóng) */
+.scrim{position:absolute;inset:0;background:var(--scrim);z-index:2}
+.dlg{position:absolute;z-index:3;top:50%;left:50%;transform:translate(-50%,-50%);width:448px;background:var(--sf);color:var(--tx);border-radius:28px;padding:20px;display:flex;flex-direction:column;gap:16px}
+.dlg.inl{position:relative;top:auto;left:auto;transform:none}
+.dlg .hd{display:flex;flex-direction:column;gap:4px;padding-right:40px}
+.dlg h2{font:600 20px/28px var(--font-display);letter-spacing:-.01em;overflow-wrap:break-word}
+.dlg .ds{font:400 16px/26px var(--font-sans);color:var(--tx2)}
+.dlg .ds li + li{margin-top:4px}
+.dlg .x{position:absolute;top:8px;right:8px;width:40px;height:40px;border-radius:9999px;display:grid;place-items:center;color:var(--tx2)}
+.dlg form{display:flex;flex-direction:column;gap:10px}
+.dlg .ft{display:flex;flex-direction:column;gap:10px;margin-top:6px}
+.fld{display:flex;flex-direction:column;gap:8px;min-width:0}
+.lbl{font:600 14px/20px var(--font-sans)}
+.ta{min-height:128px;border:1px solid var(--ib);border-radius:12px;background:var(--sf);padding:11px 14px;font:400 16px/26px var(--font-sans);color:var(--tx);overflow-wrap:break-word}
+.caret{display:inline-block;width:2px;height:20px;background:var(--tx);margin-left:1px;vertical-align:-4px}
+.hint{font:500 12px/18px var(--font-sans);letter-spacing:.01em;color:var(--tx2);font-variant-numeric:tabular-nums}
+.tgt{display:flex;flex-direction:column;gap:4px;border:0;min-width:0}
+.tgt legend{font:600 14px/20px var(--font-sans);margin-bottom:8px}
+.tgt .opt{gap:12px;min-height:44px}
+.tgt .opt small{display:block;font:400 14px/22px var(--font-sans);color:var(--tx2)}
+.patch{width:640px;padding:48px 96px;border-radius:28px;background:linear-gradient(var(--scrim),var(--scrim)),var(--page)}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-logo" viewBox="0 0 64 64"><path fill-rule="evenodd" d="M12 14H38a5 5 0 0 0 10 0H52a6 6 0 0 1 6 6V44a6 6 0 0 1-6 6H48a5 5 0 0 0-10 0H12a6 6 0 0 1-6-6V20a6 6 0 0 1 6-6ZM41.5 20.5a1.5 1.5 0 0 1 3 0v1a1.5 1.5 0 0 1-3 0ZM41.5 27.5a1.5 1.5 0 0 1 3 0v1a1.5 1.5 0 0 1-3 0ZM41.5 34.5a1.5 1.5 0 0 1 3 0v1a1.5 1.5 0 0 1-3 0ZM41.5 41.5a1.5 1.5 0 0 1 3 0v1a1.5 1.5 0 0 1-3 0Z"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><path d="M17.925 20.056a6 6 0 0 0-11.851.001"/><circle cx="12" cy="11" r="4"/><circle cx="12" cy="12" r="10"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/></symbol>
+</svg>
+
+<header class="doc">
+  <p class="k">Key screen · Quản trị Tingee · /admin · /admin/bao-cao/{eventId} · nội bộ, desktop</p>
+  <h1>Quản trị Tingee <span class="lt">— Báo cáo, Khóa, Hủy Sự kiện</span></h1>
+  <p>Bề mặt tiết chế: khối mực chỉ ở topbar; phần còn lại đen, trắng, xám. Chanh chỉ còn ở icon logo và vòng focus trên mực, chữ của <code>button-ink</code>, vạch tab và vòng focus ở chế độ tối. Không sidebar: layout <code>(admin)</code> là một cột <code>max-w-6xl</code>. Ba tab đúng như code: Tạm ngừng bán (mặc định) · Dead-letter · Báo cáo; tab đang mở nằm trên URL <code>?tab=</code>.</p>
+  <p>Câu chữ, cột bảng, nút, tone badge và nội dung Dialog lấy từ <code>admin-console.tsx</code>, <code>event-reports.tsx</code>, <code>event-report-detail.tsx</code>, <code>moderation-dialogs.tsx</code>, <code>suspended-payment-services.tsx</code>, <code>lib/admin/moderation.ts</code>. Không dựng “Duyệt Closed Beta” và “Yêu cầu dữ liệu” của IA cũ (không có trong code). Dữ liệu mẫu hư cấu; giờ theo <code>formatVnDateTime</code>.</p>
+</header>
+
+<!-- ============================================================== -->
+<!-- 1 · /admin?tab=bao-cao · Tất cả · Sáng                           -->
+<!-- ============================================================== -->
+<figure class="fig">
+  <figcaption><b>1 · Danh sách báo cáo — <code>/admin?tab=bao-cao</code>, bộ lọc “Tất cả” · Desktop 1280 · Sáng</b><span>Topbar mực (wordmark, menu tài khoản <code>button-ghost</code> + email, nút đổi giao diện sát mép phải), không breadcrumb; “Quản trị Tingee” là eyebrow của page-heading. Tab “Báo cáo” đang chọn: chữ 700 + vạch mực 4px. Bộ lọc là radio native trong <code>fieldset</code>. Hai hàng mang badge danger “Bị khóa” dưới tên Sự kiện (hàng 1: Sự kiện bị khóa; hàng 3: BTC bị khóa); trạng thái “Chờ xử lý” warning, “Đã xử lý” neutral. “Xem chi tiết” là <code>text-link</code>.</span></figcaption>
+  <div class="browser">
+    <div class="bbar"><i></i><i></i><i></i><span class="url">tickee.vn/admin?tab=bao-cao</span></div>
+    <header class="tb" data-surface="ink">
+      <div class="tb-in">
+        <a class="logo" href="#" aria-label="Tickee — Trang chủ"><svg aria-hidden="true"><use href="#i-logo"/></svg><span>tickee</span></a>
+        <div class="tb-r">
+          <button class="acct" type="button"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg><span>ha.le@tingee.vn</span></button>
+          <button class="theme" type="button"><svg class="ic" aria-hidden="true"><use href="#i-moon"/></svg><span class="sr-only">Chuyển sang giao diện tối</span></button>
+        </div>
+      </div>
+    </header>
+    <main class="col">
+      <div class="stack">
+        <div class="ph"><p class="eb">Quản trị Tingee</p><h1>Quản trị</h1></div>
+        <div class="tabs">
+          <div class="tl" role="tablist" aria-label="Mục quản trị">
+            <button type="button" role="tab" aria-selected="false">Tạm ngừng bán</button>
+            <button type="button" role="tab" aria-selected="false">Dead-letter</button>
+            <button type="button" role="tab" aria-selected="true">Báo cáo</button>
+          </div>
+          <div class="panel" role="tabpanel" data-slot="event-reports">
+            <fieldset class="flt" data-slot="event-report-filter">
+              <legend class="sr-only">Lọc nhóm báo cáo</legend>
+              <label class="opt"><span class="rd" aria-hidden="true"></span>Chờ xử lý</label>
+              <label class="opt"><span class="rd on" aria-hidden="true"></span>Tất cả</label>
+            </fieldset>
+            <div class="card tw">
+              <table>
+                <thead><tr>
+                  <th>Sự kiện</th><th>BTC</th><th class="r">Báo cáo mở/tổng</th><th>Lý do</th><th>Báo cáo mới nhất</th><th>Trạng thái</th><th><span class="sr-only">Thao tác</span></th>
+                </tr></thead>
+                <tbody>
+                  <tr data-slot="event-report-group-row">
+                    <td style="min-width:176px;max-width:288px"><div class="cellstack"><span class="md">Lễ hội EDM Sông Hàn 2027</span><span class="badge b-da">Bị khóa</span></div></td>
+                    <td style="min-width:128px">Sóng Event</td>
+                    <td class="num r">3/4</td>
+                    <td style="min-width:192px;max-width:320px"><ul><li>Lừa đảo, thu tiền mà không tổ chức (3)</li><li>Thông tin Sự kiện sai hoặc gây hiểu nhầm (1)</li></ul></td>
+                    <td class="num">21:42 14/12/2026</td>
+                    <td><span class="badge b-wa">Chờ xử lý</span></td>
+                    <td class="r"><a class="tlink" href="#" aria-label="Xem chi tiết Lễ hội EDM Sông Hàn 2027">Xem chi tiết</a></td>
+                  </tr>
+                  <tr data-slot="event-report-group-row">
+                    <td><div class="cellstack"><span class="md">Workshop Gốm Cuối Tuần</span></div></td>
+                    <td>Nhà Gốm Lá</td>
+                    <td class="num r">1/1</td>
+                    <td><ul><li>Thông tin Sự kiện sai hoặc gây hiểu nhầm (1)</li></ul></td>
+                    <td class="num">15:03 14/12/2026</td>
+                    <td><span class="badge b-wa">Chờ xử lý</span></td>
+                    <td class="r"><a class="tlink" href="#" aria-label="Xem chi tiết Workshop Gốm Cuối Tuần">Xem chi tiết</a></td>
+                  </tr>
+                  <tr data-slot="event-report-group-row">
+                    <td><div class="cellstack"><span class="md">Fan meeting K-Star Hà Nội</span><span class="badge b-da">Bị khóa</span></div></td>
+                    <td>Star Connect VN</td>
+                    <td class="num r">0/5</td>
+                    <td><ul><li>Mạo danh người, tổ chức hoặc thương hiệu khác (4)</li><li>Lừa đảo, thu tiền mà không tổ chức (1)</li></ul></td>
+                    <td class="num">08:47 12/12/2026</td>
+                    <td><span class="badge b-ne">Đã xử lý</span></td>
+                    <td class="r"><a class="tlink" href="#" aria-label="Xem chi tiết Fan meeting K-Star Hà Nội">Xem chi tiết</a></td>
+                  </tr>
+                  <tr data-slot="event-report-group-row">
+                    <td><div class="cellstack"><span class="md">Giải Pickleball mở rộng CLB ABC</span></div></td>
+                    <td>CLB ABC</td>
+                    <td class="num r">0/2</td>
+                    <td><ul><li>Lý do khác (2)</li></ul></td>
+                    <td class="num">20:30 06/12/2026</td>
+                    <td><span class="badge b-ne">Đã xử lý</span></td>
+                    <td class="r"><a class="tlink" href="#" aria-label="Xem chi tiết Giải Pickleball mở rộng CLB ABC">Xem chi tiết</a></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+</figure>
+
+<!-- ============================================================== -->
+<!-- 2a · Dialog "Hủy Sự kiện?" (Story 7.5) trên trang chi tiết       -->
+<!-- ============================================================== -->
+<figure class="fig">
+  <figcaption><b>2a · “Hủy Sự kiện?” (Story 7.5) — Dialog phá hủy trên <code>/admin/bao-cao/{eventId}</code>, viewport 1280 × 860 · Sáng</b><span>Scrim <code>{colors.scrim}</code> phủ cả topbar; Dialog surface bo 28, không bóng, rộng 448 (<code>max-w-md</code> của code). Số liệu xem trước đã tải: ba dòng hậu quả của <code>cancelLockedEventConsequences</code>. Radix đưa focus vào ô đầu tiên của form, tức Textarea “Lý do”: vòng ô-liu <code>{colors.focus}</code> 3px lệch 3px. Lý do đã gõ 87 ký tự nên “Hủy Sự kiện” (<code>button-destructive</code>) bật; footer xếp dọc như code: nút xác nhận rộng hết, rồi “Quay lại” (<code>button-secondary</code>). Nút “Đóng” (X) góc phải.</span></figcaption>
+  <div class="browser">
+    <div class="bbar"><i></i><i></i><i></i><span class="url">tickee.vn/admin/bao-cao/5f0c2d7e-91a4-4b3e-8c6d-2e7f1a9b3c58</span></div>
+    <div class="vp" style="height:860px">
+      <header class="tb" data-surface="ink">
+        <div class="tb-in">
+          <a class="logo" href="#" aria-label="Tickee — Trang chủ" tabindex="-1"><svg aria-hidden="true"><use href="#i-logo"/></svg><span>tickee</span></a>
+          <div class="tb-r">
+            <button class="acct" type="button" tabindex="-1"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg><span>ha.le@tingee.vn</span></button>
+            <button class="theme" type="button" tabindex="-1"><svg class="ic" aria-hidden="true"><use href="#i-moon"/></svg><span class="sr-only">Chuyển sang giao diện tối</span></button>
+          </div>
+        </div>
+      </header>
+      <main class="col" aria-hidden="true">
+        <div class="stack">
+          <div><a class="tlink" href="#"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg>Quay lại</a></div>
+          <div class="ph"><p class="eb">Quản trị Tingee · Báo cáo</p><h1>Lễ hội EDM Sông Hàn 2027</h1></div>
+          <section class="card acts">
+            <div class="l"><p class="meta">Trạng thái xử lý</p><span class="badge b-wa">Chờ xử lý</span><p class="meta tn">3 báo cáo chờ xử lý / 4 báo cáo</p></div>
+            <div class="r"><span class="btn b-sec">Đánh dấu đã xử lý</span><span class="btn b-des">Khóa</span><span class="btn b-des">Hủy Sự kiện</span></div>
+          </section>
+          <div class="g2">
+            <section class="card cp"><h2>Sự kiện</h2>
+              <dl>
+                <div><dt>Tên</dt><dd>Lễ hội EDM Sông Hàn 2027</dd></div>
+                <div><dt>Trang công khai</dt><dd><a class="tlink" href="#">/e/le-hoi-edm-song-han-2027</a></dd></div>
+                <div><dt>Trạng thái</dt><dd>Đã mở bán</dd></div>
+                <div><dt>Khóa</dt><dd><span class="lock"><span class="badge b-da">Bị khóa</span><span class="at">Khóa lúc 22:05 14/12/2026</span><span>Lý do: Nhiều báo cáo lừa đảo; BTC không phản hồi email xác minh của Tingee trong 48 giờ.</span></span></dd></div>
+              </dl>
+            </section>
+            <section class="card cp"><h2>BTC</h2>
+              <dl>
+                <div><dt>Tên</dt><dd>Sóng Event</dd></div>
+                <div><dt>Khóa</dt><dd><span class="m">Không bị khóa</span></dd></div>
+              </dl>
+            </section>
+          </div>
+        </div>
+      </main>
+      <div class="scrim" aria-hidden="true"></div>
+      <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="d2a-t" aria-describedby="d2a-d">
+        <div class="hd">
+          <h2 id="d2a-t">Hủy Sự kiện?</h2>
+          <div class="ds" id="d2a-d" aria-live="polite" data-slot="cancel-locked-event-preview">
+            <ul data-slot="cancel-locked-event-consequences">
+              <li>Mọi Vé (186) sẽ bị hủy, kể cả Vé đã check-in.</li>
+              <li>Email gửi tới 142 Người mua, báo Tingee đã hủy và cách đòi lại tiền.</li>
+              <li>Không hoàn tác được. Sự kiện vẫn giữ khóa.</li>
+            </ul>
+          </div>
+        </div>
+        <form>
+          <div class="fld">
+            <label class="lbl" for="d2a-reason">Lý do</label>
+            <div class="ta fv" id="d2a-reason" role="textbox" aria-multiline="true" aria-describedby="d2a-hint" data-slot="moderation-reason">BTC không chứng minh được địa điểm và giấy phép tổ chức; hủy để Người mua đòi lại tiền.<span class="caret"></span></div>
+            <p class="hint" id="d2a-hint" data-slot="moderation-reason-hint">Bắt buộc, từ 5 đến 500 ký tự · 87/500</p>
+          </div>
+          <div class="ft">
+            <button class="btn b-des full" type="submit">Hủy Sự kiện</button>
+            <button class="btn b-sec full" type="button">Quay lại</button>
+          </div>
+        </form>
+        <button class="x" type="button"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg><span class="sr-only">Đóng</span></button>
+      </div>
+    </div>
+  </div>
+</figure>
+
+<!-- ============================================================== -->
+<!-- 2b · Dialog "Khóa Sự kiện hoặc BTC?" (chỉ hộp thoại)            -->
+<!-- ============================================================== -->
+<figure class="fig">
+  <figcaption><b>2b · “Khóa Sự kiện hoặc BTC?” — cùng trang, Sự kiện đang bị khóa · chỉ hộp thoại trên scrim · Sáng</b><span>Lựa chọn Sự kiện tắt kèm “Đang bị khóa”, mặc định chọn BTC; câu hậu quả theo đối tượng đang chọn (<code>lockOrganizationConsequence</code>). Mở bằng bàn phím nên focus đầu tiên (radio BTC, vì radio Sự kiện tắt) hiện vòng ô-liu. Lý do còn trống, chưa chạm nên chưa báo lỗi; “Khóa” (<code>button-destructive</code>) tắt, <code>opacity .4</code>, <code>aria-describedby</code> trỏ dòng gợi ý có bộ đếm. Nút hủy là “Hủy”.</span></figcaption>
+  <div class="patch">
+    <div class="dlg inl" role="dialog" aria-modal="true" aria-labelledby="d2b-t" aria-describedby="d2b-d">
+      <div class="hd">
+        <h2 id="d2b-t">Khóa Sự kiện hoặc BTC?</h2>
+        <p class="ds" id="d2b-d">Mọi Sự kiện của Sóng Event ngừng nhận Đơn; BTC không tạo hay sửa Sự kiện nào. BTC vẫn xem Đơn, check-in và xuất danh sách.</p>
+      </div>
+      <form>
+        <fieldset class="tgt" data-slot="lock-target">
+          <legend>Khóa</legend>
+          <label class="opt"><span class="rd off" aria-hidden="true"></span><span>Sự kiện “Lễ hội EDM Sông Hàn 2027”<small id="d2b-locked">Đang bị khóa</small></span></label>
+          <label class="opt"><span class="rd on fv" aria-hidden="true"></span><span>BTC “Sóng Event”</span></label>
+        </fieldset>
+        <div class="fld">
+          <label class="lbl" for="d2b-reason">Lý do</label>
+          <div class="ta" id="d2b-reason" role="textbox" aria-multiline="true" aria-describedby="d2b-hint" data-slot="moderation-reason"></div>
+          <p class="hint" id="d2b-hint" data-slot="moderation-reason-hint">Bắt buộc, từ 5 đến 500 ký tự · 0/500</p>
+        </div>
+        <div class="ft">
+          <button class="btn b-des full" type="submit" disabled aria-describedby="d2b-hint">Khóa</button>
+          <button class="btn b-sec full" type="button">Hủy</button>
+        </div>
+      </form>
+      <button class="x" type="button"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg><span class="sr-only">Đóng</span></button>
+    </div>
+  </div>
+</figure>
+
+<!-- ============================================================== -->
+<!-- 3 · /admin/bao-cao/{eventId} · chi tiết · Sáng                  -->
+<!-- ============================================================== -->
+<figure class="fig">
+  <figcaption><b>3 · Chi tiết nhóm báo cáo — <code>/admin/bao-cao/{eventId}</code> · Desktop 1280 · Sáng (ảnh chụp dài)</b><span>“Quay lại” (<code>text-link</code> + mũi tên) về tab Báo cáo. Thẻ “Xử lý báo cáo”: trạng thái “Chờ xử lý” + “3 báo cáo chờ xử lý / 4 báo cáo”; nút “Đánh dấu đã xử lý” (<code>button-secondary</code>, chỉ khi còn báo cáo mở), “Khóa” (<code>button-destructive</code>, BTC chưa khóa nên bật), “Hủy Sự kiện” (<code>button-destructive</code>, Sự kiện Đã mở bán và đang bị khóa). Hai thẻ dạng <code>dl</code>: Sự kiện (badge “Bị khóa”, lúc khóa, lý do, “Mở khóa Sự kiện”), BTC (“Không bị khóa”, nên không có bảng “Sự kiện của BTC”). Bảng Báo cáo (không có email hay tên người báo cáo; Nhóm IP 6 ký tự) và Nhật ký khóa.</span></figcaption>
+  <div class="browser">
+    <div class="bbar"><i></i><i></i><i></i><span class="url">tickee.vn/admin/bao-cao/5f0c2d7e-91a4-4b3e-8c6d-2e7f1a9b3c58</span></div>
+    <header class="tb" data-surface="ink">
+      <div class="tb-in">
+        <a class="logo" href="#" aria-label="Tickee — Trang chủ"><svg aria-hidden="true"><use href="#i-logo"/></svg><span>tickee</span></a>
+        <div class="tb-r">
+          <button class="acct" type="button"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg><span>ha.le@tingee.vn</span></button>
+          <button class="theme" type="button"><svg class="ic" aria-hidden="true"><use href="#i-moon"/></svg><span class="sr-only">Chuyển sang giao diện tối</span></button>
+        </div>
+      </div>
+    </header>
+    <main class="col">
+      <div class="stack" data-slot="event-report-detail">
+        <div><a class="tlink" href="#"><svg class="ic" aria-hidden="true"><use href="#i-left"/></svg>Quay lại</a></div>
+        <div class="ph"><p class="eb">Quản trị Tingee · Báo cáo</p><h1 tabindex="-1">Lễ hội EDM Sông Hàn 2027</h1></div>
+
+        <section class="card acts" aria-label="Xử lý báo cáo" data-slot="event-report-actions">
+          <div class="l">
+            <p class="meta">Trạng thái xử lý</p>
+            <span class="badge b-wa">Chờ xử lý</span>
+            <p class="meta tn" data-slot="event-report-open-count">3 báo cáo chờ xử lý / 4 báo cáo</p>
+          </div>
+          <div class="r">
+            <button class="btn b-sec" type="button">Đánh dấu đã xử lý</button>
+            <button class="btn b-des" type="button">Khóa</button>
+            <button class="btn b-des" type="button" data-slot="cancel-locked-event">Hủy Sự kiện</button>
+          </div>
+        </section>
+
+        <div class="g2">
+          <section class="card cp" aria-labelledby="d3-ev" data-slot="moderated-event">
+            <h2 id="d3-ev">Sự kiện</h2>
+            <dl>
+              <div><dt>Tên</dt><dd>Lễ hội EDM Sông Hàn 2027</dd></div>
+              <div><dt>Trang công khai</dt><dd><a class="tlink" href="#" target="_blank" rel="noopener noreferrer">/e/le-hoi-edm-song-han-2027<span class="sr-only"> (mở tab mới)</span></a></dd></div>
+              <div><dt>Trạng thái</dt><dd>Đã mở bán</dd></div>
+              <div><dt>Khóa</dt><dd><span class="lock" data-slot="lock-state"><span class="badge b-da">Bị khóa</span><span class="at">Khóa lúc 22:05 14/12/2026</span><span>Lý do: Nhiều báo cáo lừa đảo; BTC không phản hồi email xác minh của Tingee trong 48 giờ.</span></span></dd></div>
+            </dl>
+            <div><button class="btn b-sec" type="button">Mở khóa Sự kiện</button></div>
+          </section>
+          <section class="card cp" aria-labelledby="d3-org" data-slot="moderated-organization">
+            <h2 id="d3-org">BTC</h2>
+            <dl>
+              <div><dt>Tên</dt><dd>Sóng Event</dd></div>
+              <div><dt>Khóa</dt><dd><span class="m">Không bị khóa</span></dd></div>
+            </dl>
+          </section>
+        </div>
+
+        <section class="card cp" aria-labelledby="d3-rep" data-slot="admin-event-reports">
+          <h2 id="d3-rep">Báo cáo (4)</h2>
+          <table>
+            <thead><tr><th>Lý do</th><th>Mô tả</th><th>Lúc gửi</th><th>Trạng thái</th><th>Nhóm IP</th></tr></thead>
+            <tbody>
+              <tr data-slot="admin-event-report-row">
+                <td style="min-width:160px;max-width:224px">Lừa đảo, thu tiền mà không tổ chức</td>
+                <td style="min-width:192px;max-width:384px">Đã chuyển khoản 2 vé nhưng fanpage BTC đã khóa bình luận, gọi số hotline không ai nghe.</td>
+                <td class="num">21:42 14/12/2026</td>
+                <td><span class="badge b-wa">Chờ xử lý</span></td>
+                <td class="num mono">7c2e91</td>
+              </tr>
+              <tr data-slot="admin-event-report-row">
+                <td>Lừa đảo, thu tiền mà không tổ chức</td>
+                <td>Địa điểm ghi trên trang không có lịch tổ chức sự kiện nào ngày này.</td>
+                <td class="num">19:08 14/12/2026</td>
+                <td><span class="badge b-wa">Chờ xử lý</span></td>
+                <td class="num mono">b04f3a</td>
+              </tr>
+              <tr data-slot="admin-event-report-row">
+                <td>Thông tin Sự kiện sai hoặc gây hiểu nhầm</td>
+                <td><span class="m">Không có mô tả</span></td>
+                <td class="num">16:25 14/12/2026</td>
+                <td><span class="badge b-wa">Chờ xử lý</span></td>
+                <td class="num mono">7c2e91</td>
+              </tr>
+              <tr data-slot="admin-event-report-row">
+                <td>Lừa đảo, thu tiền mà không tổ chức</td>
+                <td>BTC hứa hoàn tiền khi đổi ngày nhưng chưa thấy.</td>
+                <td class="num">10:12 09/12/2026</td>
+                <td><span class="badge b-ne">Đã xử lý</span></td>
+                <td class="num mono">e58d02</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section class="card cp" aria-labelledby="d3-log" data-slot="moderation-log">
+          <h2 id="d3-log">Nhật ký khóa</h2>
+          <table>
+            <thead><tr><th>Hành động</th><th>Đối tượng</th><th>Người làm</th><th>Lúc</th><th>Lý do</th></tr></thead>
+            <tbody>
+              <tr data-slot="moderation-log-row">
+                <td><span class="md">Khóa</span></td>
+                <td>Sự kiện</td>
+                <td>ha.le@tingee.vn</td>
+                <td class="num">22:05 14/12/2026</td>
+                <td style="min-width:192px;max-width:384px">Nhiều báo cáo lừa đảo; BTC không phản hồi email xác minh của Tingee trong 48 giờ.</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+      </div>
+    </main>
+  </div>
+</figure>
+
+<!-- ============================================================== -->
+<!-- 4 · Empty · tab Báo cáo · Chờ xử lý                              -->
+<!-- ============================================================== -->
+<figure class="fig">
+  <figcaption><b>4 · Trống — <code>/admin?tab=bao-cao</code>, bộ lọc “Chờ xử lý” (mặc định) · Desktop 1280 · Sáng</b><span><code>empty-state</code> trong thẻ thay chỗ bảng: ô <code>{colors.sunken}</code> 84px bo 28 chứa icon lucide Flag muted, tiêu đề “Chưa có báo cáo nào.”, mô tả theo bộ lọc (bộ lọc “Tất cả” dùng câu “Báo cáo của Người mua sẽ hiện ở đây.”). Không nút, như code.</span></figcaption>
+  <div class="browser">
+    <div class="bbar"><i></i><i></i><i></i><span class="url">tickee.vn/admin?tab=bao-cao</span></div>
+    <header class="tb" data-surface="ink">
+      <div class="tb-in">
+        <a class="logo" href="#" aria-label="Tickee — Trang chủ"><svg aria-hidden="true"><use href="#i-logo"/></svg><span>tickee</span></a>
+        <div class="tb-r">
+          <button class="acct" type="button"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg><span>ha.le@tingee.vn</span></button>
+          <button class="theme" type="button"><svg class="ic" aria-hidden="true"><use href="#i-moon"/></svg><span class="sr-only">Chuyển sang giao diện tối</span></button>
+        </div>
+      </div>
+    </header>
+    <main class="col">
+      <div class="stack">
+        <div class="ph"><p class="eb">Quản trị Tingee</p><h1>Quản trị</h1></div>
+        <div class="tabs">
+          <div class="tl" role="tablist" aria-label="Mục quản trị">
+            <button type="button" role="tab" aria-selected="false">Tạm ngừng bán</button>
+            <button type="button" role="tab" aria-selected="false">Dead-letter</button>
+            <button type="button" role="tab" aria-selected="true">Báo cáo</button>
+          </div>
+          <div class="panel" role="tabpanel" data-slot="event-reports">
+            <fieldset class="flt" data-slot="event-report-filter">
+              <legend class="sr-only">Lọc nhóm báo cáo</legend>
+              <label class="opt"><span class="rd on" aria-hidden="true"></span>Chờ xử lý</label>
+              <label class="opt"><span class="rd" aria-hidden="true"></span>Tất cả</label>
+            </fieldset>
+            <div class="card">
+              <div class="empty" data-slot="empty-state">
+                <div class="tile"><svg class="ic" aria-hidden="true"><use href="#i-flag"/></svg></div>
+                <p class="t">Chưa có báo cáo nào.</p>
+                <p class="d">Báo cáo mới của Người mua sẽ hiện ở đây. Chọn “Tất cả” để xem cả nhóm đã xử lý.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+</figure>
+
+<!-- ============================================================== -->
+<!-- 5 · Tối · /admin · Tạm ngừng bán (tab mặc định)                  -->
+<!-- ============================================================== -->
+<figure class="fig">
+  <figcaption><b>5 · Chế độ tối — <code>/admin</code>, tab “Tạm ngừng bán” (mặc định, không ghi vào URL) · Desktop 1280</b><span>Topbar thành <code>{colors.ink-dark}</code> + viền dưới <code>{colors.ink-border}</code>, icon logo <code>{colors.ink-accent-dark}</code>; nút đổi giao diện là mặt trời “Chuyển sang giao diện sáng”. Vạch tab chọn là chanh tối. Bảng BTC đang bị ngắt dịch vụ thanh toán, ngắt lâu nhất trước; “Chưa kiểm tra” muted. “Mở lại” là variant <code>primary-on-light</code> của code → <code>button-ink</code>, ở tối đảo nền sáng <code>{colors.text-dark}</code> chữ <code>{colors.page-dark}</code>; nút đầu đang focus bàn phím, vòng <code>{colors.focus-dark}</code>.</span></figcaption>
+  <div class="browser D">
+    <div class="bbar"><i></i><i></i><i></i><span class="url">tickee.vn/admin</span></div>
+    <header class="tb" data-surface="ink">
+      <div class="tb-in">
+        <a class="logo" href="#" aria-label="Tickee — Trang chủ"><svg aria-hidden="true"><use href="#i-logo"/></svg><span>tickee</span></a>
+        <div class="tb-r">
+          <button class="acct" type="button"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg><span>ha.le@tingee.vn</span></button>
+          <button class="theme" type="button"><svg class="ic" aria-hidden="true"><use href="#i-sun"/></svg><span class="sr-only">Chuyển sang giao diện sáng</span></button>
+        </div>
+      </div>
+    </header>
+    <main class="col">
+      <div class="stack">
+        <div class="ph"><p class="eb">Quản trị Tingee</p><h1>Quản trị</h1></div>
+        <div class="tabs">
+          <div class="tl" role="tablist" aria-label="Mục quản trị">
+            <button type="button" role="tab" aria-selected="true">Tạm ngừng bán</button>
+            <button type="button" role="tab" aria-selected="false">Dead-letter</button>
+            <button type="button" role="tab" aria-selected="false">Báo cáo</button>
+          </div>
+          <div class="panel" role="tabpanel">
+            <div class="card tw">
+              <table>
+                <thead><tr><th>Tên BTC</th><th>Lý do</th><th>Từ lúc</th><th>Lần kiểm tra gần nhất</th><th><span class="sr-only">Thao tác</span></th></tr></thead>
+                <tbody>
+                  <tr data-slot="suspended-payment-service-row">
+                    <td><span class="md">Mộc Acoustic</span></td>
+                    <td>Tingee ngắt dịch vụ</td>
+                    <td class="num">17:40 11/12/2026</td>
+                    <td class="num">09:00 15/12/2026</td>
+                    <td class="r"><button class="btn sm b-ink fv" type="button" aria-label="Mở lại Mộc Acoustic">Mở lại</button></td>
+                  </tr>
+                  <tr data-slot="suspended-payment-service-row">
+                    <td><span class="md">CLB Cầu Lông Phú Nhuận</span></td>
+                    <td>Hết Token</td>
+                    <td class="num">08:15 13/12/2026</td>
+                    <td><span class="m">Chưa kiểm tra</span></td>
+                    <td class="r"><button class="btn sm b-ink" type="button" aria-label="Mở lại CLB Cầu Lông Phú Nhuận">Mở lại</button></td>
+                  </tr>
+                  <tr data-slot="suspended-payment-service-row">
+                    <td><span class="md">Nhà Gốm Lá</span></td>
+                    <td>Tài khoản chưa dùng được Cổng thanh toán</td>
+                    <td class="num">10:02 14/12/2026</td>
+                    <td class="num">10:32 15/12/2026</td>
+                    <td class="r"><button class="btn sm b-ink" type="button" aria-label="Mở lại Nhà Gốm Lá">Mở lại</button></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+</figure>
+
+</body>
+</html>

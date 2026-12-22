@@ -49,13 +49,13 @@ export function ConsentForm({ returnTo }: { returnTo: string }) {
   return (
     <div className="flex flex-col gap-section pt-2">
       <div className="flex flex-col gap-2">
-        <h1 className="text-headline">Đồng ý xử lý dữ liệu cá nhân</h1>
+        <h1 className="text-h2">Đồng ý xử lý dữ liệu cá nhân</h1>
         <p className="text-body text-muted-foreground">
           Theo Nghị định 13/2023/NĐ-CP, Tickee cần bạn đồng ý trước khi dùng tài khoản.
         </p>
       </div>
 
-      <section aria-labelledby="consent-summary" className="flex flex-col gap-3 rounded-lg bg-card p-card-padding shadow-card">
+      <section aria-labelledby="consent-summary" className="flex flex-col gap-3 rounded-xl bg-card p-card-padding shadow-card">
         <h2 id="consent-summary" className="text-title">
           Tóm tắt
         </h2>
@@ -93,6 +93,7 @@ export function ConsentForm({ returnTo }: { returnTo: string }) {
       <div className="flex flex-col gap-stack">
         <Button
           type="button"
+          variant="primary"
           className="w-full"
           loading={accept.isPending || accept.isSuccess}
           onClick={() => !busy && accept.mutate()}

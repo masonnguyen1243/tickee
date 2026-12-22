@@ -7,6 +7,8 @@ inputDocuments:
   - _bmad-output/planning-artifacts/architecture/architecture-tickee-2026-10-28/ARCHITECTURE-SPINE.md
   - _bmad-output/planning-artifacts/ux-designs/ux-tickee-2026-10-27/DESIGN.md
   - _bmad-output/planning-artifacts/ux-designs/ux-tickee-2026-10-27/EXPERIENCE.md
+  - _bmad-output/planning-artifacts/ux-designs/ux-tickee-2026-12-15/DESIGN.md
+  - _bmad-output/planning-artifacts/ux-designs/ux-tickee-2026-12-15/EXPERIENCE.md
 ---
 
 # Tickee - Epic Breakdown
@@ -250,6 +252,190 @@ Tài liệu này chia toàn bộ epic và story của Tickee MVP v1. Nguồn là
 - UX-DR45: WCAG 2.2 AA. Focus ring 2px `ring` dùng `:focus-visible`. Vùng chạm ≥ 24px. Không chỉ dựa vào màu. Nhãn form luôn hiển thị. Dùng tốt ở 200% chữ và 320px không cuộn ngang. `lang="vi"`. Tôn trọng `prefers-reduced-motion`. Đếm ngược chỉ thông báo ở mốc 5 phút và 1 phút.
 - UX-DR46: Ràng buộc tương tác: một hành động chính mỗi màn, đặt ở vùng ngón cái. Không thao tác chỉ-hover. Cấm carousel tự chạy, cuộn vô hạn, kéo-thả, modal chồng modal, xác nhận "Bạn có chắc?" cho thao tác không phá hủy. Sao chép luôn kèm toast "Đã sao chép".
 
+#### Lượt làm mới giao diện "Mực & Chanh" (thêm 15/12/2026, cho Epic 12)
+
+Lượt này **không thêm FR hay NFR**: chỉ đổi lớp giao diện, hành vi giữ như code. Mọi story của Epic 12 truy về các UX-DR dưới đây và mang ràng buộc ở đầu mục.
+
+**Nguồn và quy ước (lượt "Mực & Chanh", 15/12/2026).** Spine: `ux-designs/ux-tickee-2026-12-15/DESIGN.md` (hình) và `ux-designs/ux-tickee-2026-12-15/EXPERIENCE.md` (hành vi), đọc như một hợp đồng. Token dẫn bằng ngoặc nhọn như spine (`{colors.x}`, `{typography.x}`, `{spacing.x}`, `{rounded.x}`, `components.x`). Đường dẫn code tính từ `apps/web/`. Mock tính từ `ux-designs/ux-tickee-2026-12-15/mockups/`; số sau tên file là khung của mock.
+
+**Ràng buộc lượt Mực & Chanh (áp dụng cho mọi story Epic 12)**
+
+Bản gốc: EXPERIENCE.md › Ràng buộc triển khai (người dùng chốt 15/12/2026, định nghĩa sau review); DESIGN.md › Brand & Style chỉ tóm tắt và link về đó.
+
+- **Chỉ sửa lớp giao diện trong `apps/web`**: token CSS, font, style component shadcn, bố cục JSX và `className`, component thuần hiển thị, màu logo.
+- **Được sửa**: JSX và `className` trong `app/**` và `components/**`, kể cả đổi `variant` của `Button` (ánh xạ ở EXPERIENCE.md › Component Patterns › `button-primary`); `globals.css`; `app/icon.svg`; giá trị `THEME_CONFIG` (`lib/theme.ts`).
+- **Cấm đụng**: logic nghiệp vụ; hook, state, data fetching; API `apps/api`; `packages/contracts`; database; route; luồng thanh toán Tingee; phân quyền; hành vi đã chốt.
+- **Route giữ nguyên** = URL và đường dẫn, redirect, guard, middleware, cấu trúc thư mục route. Sửa JSX hay `className`, thêm thuộc tính hiển thị (`data-theme`, `data-surface`) trong `layout.tsx`/`page.tsx` (ví dụ layout `(checkin)`) là lớp giao diện, được phép.
+- **Tệp trong `lib/`**: chỉ sửa hằng số thuần hiển thị (class hay màu chỉ dùng cho CSS) và **không đổi hành vi xuất ra**: giá trị trả về, kiểu, tone, chuỗi, thời gian. Hằng số mà một hàm trả về thì không sửa (ví dụ `FALLBACK_PRIMARY_COLOR` của `readPrimaryColor()`, N13): đổi nó là đổi giá trị trả về. **`lib/checkin/scan-view.ts` (`ScanTone`) và `lib/organizer/nav.ts` (`NAV_SECTIONS`) không sửa.**
+- **Test e2e** chỉ được sửa selector hoặc câu chữ cho khớp giao diện, **không đổi điều kiện kiểm**. **Unit test** không sửa, trừ snapshot thuần hoặc assertion chỉ về `className`; như e2e, không đổi điều kiện kiểm hành vi.
+- **Chuyển động đang có trong code là hành vi** (marquee và hiện dần khi cuộn của Landing, `product-demo` tự chuyển tab, `ticket-rise`, rung): giữ, trừ khi một mục của spine ghi rõ khác **sau khi người dùng quyết**. Chuyển động mới chỉ được thêm làm phản hồi trạng thái (hover, nhấn, mở `sheet`, `toast`).
+- **Không dựng** phần tử của mock cần lối vào điều hướng, fetch hay trường dữ liệu mới: "Quét vé" ở sidebar (Q2), số dư Token ở topbar (Q3), tag loại Sự kiện trên hero (Q4), nút Chia sẻ ở `site-header` (N6).
+- **Hệ quả cho builder** (EXPERIENCE.md › Ràng buộc triển khai, mục 1–8): (1) giữ mọi móc kiểm: `data-slot`, thuộc tính `data-*` mang trạng thái (`data-tickets`, `data-celebrate`, `data-tone`, `data-link`, `data-direction`…), role, `aria-*`, tên truy cập; đổi cấu trúc DOM thì móc đi theo phần tử mang nghĩa đó; (2) câu chữ giữ như code, trừ khi spine ghi đổi, câu trong mock chỉ là minh họa; (3) trạng thái hình ảnh chỉ suy từ dữ liệu đã có, cần dữ liệu chưa có thì bỏ phần đó và ghi Open items, không thêm fetch hay trường; (4) không thêm, bớt hay dời lối vào điều hướng, `NAV_SECTIONS` giữ nguyên; (5) tên file giữ nguyên (`stage-block.tsx` hiển thị `ink-block`), biến CSS đổi giá trị theo DESIGN.md › Colors; (6) giao diện mới *có vẻ* đòi đổi hành vi thì không đổi, ghi câu hỏi vào Open items; (7) story đụng bề mặt có finding trong `validation-report.md` (còn 31 medium, 32 low, không chặn) thì đọc finding đó trước khi dựng; (8) chỗ code phải restyle để khớp spine: Quản trị `TabsList` dạng pill → gạch chân; `empty-state` icon trơn → ô sunken 84px; chip và nút trang `gap-1` → 8px; dòng loại Cần xử lý muted → warning; vòng bước hiện tại `bg-btn-on-light` → lớp riêng (tối chanh).
+- **Thứ tự thắng**: spine (DESIGN.md và EXPERIENCE.md) **thắng mọi mock**, kể cả `direction-ink.html`, bảng màu D (`color-themes-1.html#vD`), mẫu chữ cặp 1 (`type-specimens-1.html#p1`) và bảy mock `key-*`. Giữa spine và code: **code thắng về câu chữ, cấu trúc, dữ liệu, route và điều hướng** (không thêm sidebar, mục điều hướng, trường, fetch hay logic); **spine thắng về restyle** (màu, kiểu chữ, bo góc, viền, cỡ, biến thể nút, khoảng cách). Bảy mock màn chính vẽ đúng dữ liệu và cấu trúc của code; `direction-ink.html` chỉ còn tham chiếu phong cách; mock 3a–3c chỉ lấy hình `ticket-card`, `qr-plate`, `ticket-stamp`. Điểm mock bị bác: EXPERIENCE.md › Open items › Xung đột mock → spine thắng.
+- **Người dùng chốt 15/12/2026** (ngoài các ràng buộc trên): nút chính chanh ở Dashboard BTC và Quản trị Tingee; Thành công `shown` giữ khối mực đầu màn của code, Vé đầu đè lên khối; bỏ breadcrumb topbar.
+- **Hành vi kế thừa**: IA, luồng, hành vi giữ như EXP-cũ (`ux-designs/ux-tickee-2026-10-27/EXPERIENCE.md`) cộng hành vi 01/12 (PR #132, #133) và 04/12 (PR #134) đã đồng bộ vào EXPERIENCE.md. Phần đã gỡ 01/12 không dựng: Vé của tôi, Chi tiết Vé của chủ Vé, "Chia sẻ Vé" và ảnh Story, Tài khoản Người mua và đăng nhập khi bấm "Mua", trang Token, Duyệt Closed Beta, 2FA; DESIGN đã gỡ `order-card`, `social-ticket-card`, `google-signin-button`.
+
+**Nền token, font, logo và chế độ màu**
+
+- UX-DR47: Thay toàn bộ token "Rạp tối" trong `app/globals.css` bằng 83 khóa `colors` của DESIGN.md (frontmatter): khóa thường là giá trị `:root` (sáng), khóa `-dark` là giá trị trong `[data-theme='dark']`, khóa không có cặp `-dark` dùng chung hai chế độ (ví dụ `on-brand`, `ink-foreground`, `ink-muted`, `ink-border`, `focus-on-brand`, `duotone-*`, `halftone-dot`, `scan-*`, `qr-module`, `qr-plate`, `scrim`). Component dẫn màu qua biến CSS hoặc utility Tailwind sinh từ biến, không viết hex rời. Không còn coral, nền ấm, bóng mềm, bo 12/18 của bộ cũ (DESIGN.md › Brand & Style), trừ `FALLBACK_PRIMARY_COLOR` của `lib/organizer/bank-link-sdk.ts` (không sửa, N13). Khóa `[ASSUMPTION]` (`hover-dark`, `input-border`, `input-border-dark`, `scan-valid`, `scan-invalid`, `chart-bar-muted-dark`, `chart-band-dark`, `chart-tooltip-dark`, `scrim`) dựng đúng giá trị spine. Pastel (`pastel-lime`, `pastel-pink`, `pastel-sky`, `pastel-peach`, `pastel-lilac`) chỉ cho `tag`; tone trạng thái (`success`, `warning`, `danger` + `-bg`) chỉ cho badge, banner, chữ trạng thái và nút phá hủy.
+- UX-DR48: Ánh xạ biến shadcn trong `globals.css` đúng bảng DESIGN.md › Colors › Ánh xạ biến shadcn (sáng → tối): `--background` `{colors.page}` → `page-dark`; `--foreground` và mọi `--*-foreground` trung tính `{colors.text}` → `text-dark`; `--card`, `--popover` `{colors.surface}` → `surface-dark`; `--primary` / `--primary-foreground` `{colors.brand}` / `{colors.on-brand}` → `brand-dark` / `on-brand`; `--secondary`, `--muted` `{colors.sunken}` → `sunken-dark`; `--muted-foreground` `{colors.muted}` → `muted-dark`; `--accent` (nền hover) `{colors.hover}` → `hover-dark`; `--destructive` / `--destructive-foreground` `{colors.danger}` / `{colors.on-danger}` → `danger-dark` / `on-danger-dark`; `--border` / `--input` `{colors.border}` / `{colors.input-border}` → `border-dark` / `input-border-dark` (code đang cho `--input` trùng `--border`; nay ô nhập ≥ 3:1); `--ring` `{colors.focus}` → `focus-dark`.
+- UX-DR49: Biến riêng Tickee **giữ tên, đổi giá trị** (DESIGN.md › Colors › Biến riêng Tickee): `--stage`, `--bar` = `ink` → `ink-dark`; `--stage-foreground`, `--stage-muted`, `--stage-line` = `ink-foreground`, `ink-muted`, `ink-border`; `--stage-fallback` = `duotone-mid`; `--brand-border` = `ink-accent`; `--brand-text` = `brand-text` → `brand-text-dark`; `--{success,warning,danger}-{text,subtle}` = `{tone}`, `{tone}-bg` → bản `-dark`; `--neutral-text`, `--neutral-subtle` = `muted`, `sunken`; `--scan-success`, `--scan-danger`, `--scan-foreground` = `scan-valid`, `scan-invalid`, `scan-foreground`; `--btn-on-light-bg` / `-fg` = giá trị `components.button-ink` ở cả hai chế độ (sáng `ink` / `ink-accent`, tối `text-dark` / `page-dark`; code tối đang trỏ `--primary`). Thêm biến mới: `--ink-accent`, `--focus-on-ink`, `--focus-on-brand`, `--scan-danger-foreground` (`on-scan-invalid`), `--scan-stripe`, `--scan-aim-dim`, `--pastel-*`, `--chart-*`, `--hover`, `--scrim` và `--color-*` tương ứng trong `@theme inline`. `THEME_CONFIG.themeColors` (`lib/theme.ts`) đổi thành `{colors.page}` / `{colors.page-dark}` (= `--background`), nên `meta theme-color` theo `page` / `page-dark`.
+- UX-DR50: Font và thang chữ (DESIGN.md › Typography). `app/layout.tsx` nạp qua `next/font/google`: `Bricolage_Grotesque({ subsets: ['vietnamese', 'latin'], axes: ['opsz', 'wdth'], variable: '--font-display', display: 'swap' })` và `Be_Vietnam_Pro({ subsets: ['vietnamese', 'latin'], weight: ['400', '500', '600', '700'], variable: '--font-sans', display: 'swap' })` (code đang chỉ Be Vietnam Pro 400/500/700); thêm `--font-display` vào `@theme`, `font-optical-sizing: auto`. Các `--text-*` cũ (`display`, `headline`, `title`, `body`, `input`, `label`, `meta`, `eyebrow`, `button`, `amount`, `total`, `scan-result`, `scan-detail`, `code`) thay bằng đủ 28 token frontmatter: `display-xl`, `display`, `display-sm`, `display-xs`, `display-stat`, `display-light`, `wordmark`, `h1`, `h2`, `h3`, `title`, `body`, `body-sm`, `caption`, `caption-strong`, `eyebrow`, `label`, `button`, `button-sm`, `price`, `total`, `figure`, `figure-lg`, `stamp`, `code`, `code-sm`, `scan-result`, `scan-detail` (cỡ, nét, line-height, letter-spacing đúng frontmatter); className dùng tên cũ đổi theo. Bricolage cho display, h1–h3, giá, số liệu, tem, wordmark; Be Vietnam Pro cho thân chữ, nhãn, nút, bảng, form; Mã Đơn monospace hệ thống. Quy tắc: trộn `{typography.display-light}` (300) tối đa một lần mỗi tiêu đề, phần mảnh là `<span>` trong heading (ví dụ "Đêm nhạc Mộc *— Sài Gòn 20.12*", chỉ khi tên có " — ", A11); `tabular-nums` cho mọi tiền, số Vé, giờ, đếm ngược, mã, KPI thêm `lining-nums`; line-height display không dưới 1.0; không `overflow: hidden` khung tiêu đề (Ở, Ẩ, Ữ không bị cắt); viết hoa chỉ ở `eyebrow` (bằng CSS `text-transform` trên chuỗi helper) và nhãn nhỏ trên cuống vé; không viết hoa Bricolage cỡ lớn, không Bricolage cho thân chữ; input 16px (`{typography.body}`). Dưới `md` mọi display thu về `{typography.display-sm}` `[ASSUMPTION]`. Mock tham chiếu: `type-specimens-1.html#p1`. Cách làm (người dùng chốt 15/12): Story 12.1 giữ `text-meta`, `text-headline`, `text-amount` làm alias tạm mang giá trị mới; story bề mặt đổi tên ở file mình chạm; Story 12.14 đổi nốt và xóa alias.
+- UX-DR51: Bo góc, khoảng cách, chiều sâu (DESIGN.md › Shapes, Layout & Spacing, Elevation & Depth). `@theme`: `--radius-xs` 8px, `--radius-sm` 12px, `--radius-md` 16px, `--radius-lg` 20px, `--radius-xl` 24px, `--radius-2xl` 28px, `--radius` 12px; nút shadcn `rounded-full`. Gán: `{rounded.full}` mọi nút (kể cả nút trang), tag, badge, mục sidebar, stepper, segmented, `filter-chip` và pill số, progress, tem; `{rounded.2xl}` hero, `purchase-bar`, `ticket-card`, `payment-summary`, khối landing, Dialog, cạnh trên Sheet, ô empty-state; `{rounded.xl}` thẻ Hạng vé, KPI, card, `event-card`, `key-value-card`, thẻ Quản trị (code `rounded-lg` → `{rounded.xl}`); `{rounded.lg}` ảnh trong khối, tấm QR, popover/menu, `organization-switcher`, banner, toast; `{rounded.md}` tooltip biểu đồ; `{rounded.sm}` input, Textarea, `page-size-select`, mục menu, tooltip, ô logo BTC; `{rounded.xs}` đỉnh cột biểu đồ, checkbox. Khối lồng bo nhỏ dần (28 → 20); ô nhập không pill. Spacing: thang 4px giữ; đủ 30 token `spacing` của frontmatter thành `--spacing-*`; biến đã có giữ tên, đổi giá trị `control-height` 50 → 48, `card-padding` 14 → 20, `sidebar-width` 256 → 248, `purchase-bar` 70 → 80, `content-max-landing` 1120 → 1280, `qr-plate-padding` 12 → 14; thêm `gutter-desktop` 32, `block-inset-mobile` 10, `block-padding-desktop` 56, `card-padding-sm` 16, `grid-gap` 14, `grid-gap-wide` 16, `section-landing` 40, `control-height-sm` 40, `control-height-toolbar` 44, `control-height-lg` 56, `control-height-bar` 52, `nav-item-height` 42, `topbar-height` 60, `buy-panel-width` 420, `qr-plate` 224, `ticket-notch` 28. Phẳng, không bóng mọi chế độ: `--elevation-card` = `0 0 0 1px var(--border)` cả hai chế độ (mọi `shadow-card` thành hairline, không sửa className); phân lớp page → surface → sunken + hairline `{colors.border}`; khối mực tối có viền `{colors.ink-border}`; Dialog, Sheet trên `{colors.scrim}` không bóng; thứ tự lớp: nội dung → `purchase-bar` → Sheet/Dialog → toast → `scan-result-overlay`. Xoay sticker (tem −8°, thẻ mini hero landing 3°, chip −4°) chỉ ở bề mặt Người mua và Landing, không ở Checkout và Trang Đơn (A10), không bao giờ trong Dashboard.
+- UX-DR52: Logo đổi màu, **giữ hình** vé có cuống bấm lỗ (`LOGO_MARK_PATH` trong `lib/logo-mark.ts` không đổi; màu coral của `imports/logo-icon.svg` hết hiệu lực). `components/tickee/wordmark.tsx`: trên nền sáng icon và wordmark `{colors.text}`; trên khối mực hoặc ở chế độ tối icon `{colors.ink-accent}`, wordmark `{colors.ink-foreground}`; **không bao giờ logo chanh trên trắng hay nền sáng**; wordmark "tickee" chữ thường `{typography.wordmark}` (Bricolage 24/800), icon 30px (`components.wordmark`); link về `/`, tên truy cập "Tickee — Trang chủ" giữ. Favicon `app/icon.svg`: `#111209`, đổi `#D2FF3F` khi `prefers-color-scheme: dark` (theo hệ thống, không theo nút trong app). `app/apple-icon.tsx`, `app/(landing)/opengraph-image.tsx`, `app/(public)/e/[slug]/opengraph-image.tsx`: nền mực, icon chanh `[ASSUMPTION]`; hằng số màu thuần hiển thị (`LOGO_CORAL`, `LOGO_BRAND_TEXT`, `LOGO_STAGE` của `lib/logo-mark.ts`, hằng màu trong file OG) đổi giá trị theo token.
+- UX-DR53: Chế độ tối. Cơ chế `data-theme` và hành vi kế thừa giữ nguyên (mặc định theo hệ thống; nút header đổi Sáng ↔ Tối, khách cũng thấy; lưu trên trình duyệt; tab khác đổi theo; không JS thì sáng, ẩn nút). Quy tắc DESIGN.md › Components: tham chiếu `colors.<tên>` tự dùng `-dark` nếu có cặp; khóa `*-dark` riêng bắt buộc ở chỗ chữ hay glyph chanh nằm trên nền chanh hoặc nền sáng: `purchase-bar.total-color-dark`, `wizard-stepper.current-foreground-dark`, `quantity-stepper.increment-foreground-dark`, `dashboard-sidebar.count-dark`, `filter-chip.selected-foreground-dark`, `filter-chip.count-selected-dark`, `pagination.current-foreground-dark` (không để chanh trên chanh 1.00:1). Đổi chế độ: đổi ngay, không hiệu ứng chuyển màu `[ASSUMPTION]`; khối mực thành `{colors.ink-dark}` có viền `{colors.ink-border}`; `purchase-bar` đảo chanh; `button-ink` đảo sáng; progress, tab, `segmented-control`, `filter-chip`, `pagination`, `wizard-stepper` dùng chanh; QR vẫn trắng; Màn quét không đổi. Đảo màu không đổi vị trí, kích thước, nhãn; đổi giao diện tại chỗ không mất lựa chọn (ví dụ số Vé đang chọn).
+
+**Biến có phạm vi `data-surface` và vòng focus**
+
+- UX-DR54: `globals.css` thêm đúng các khối biến có phạm vi của DESIGN.md › Colors › Biến có phạm vi theo bề mặt: `[data-surface="ink"], [data-surface="ink-brand"]` đặt `--foreground: var(--stage-foreground)`, `--muted-foreground: var(--stage-muted)`, `--border: var(--stage-line)`, `--brand-text: var(--ink-accent)`, `--ring: var(--focus-on-ink)`, `--accent: var(--stage-line)`, `--accent-foreground: var(--stage-foreground)`; `[data-surface="brand"], [data-theme='dark'] [data-surface="ink-brand"]` đặt `--foreground`, `--muted-foreground`, `--border`, `--brand-text` = `var(--primary-foreground)`, `--ring: var(--focus-on-brand)`; `[data-surface="scan-stop"]` đặt `--ring: var(--focus-on-ink)`. Mang `data-surface="ink"`: `event-hero`, cuống `ticket-card`, `order-success-head`, `payment-summary`, `reassurance-line`, `dashboard-topbar`, `stat-card-revenue`, `toast` (sáng), `tooltip`, `bottom-tab-bar`, `landing-hero`, `landing-stat`, thẻ mực của `landing-steps`, khung `product-demo`; `components/tickee/stage-block.tsx` (hiển thị `ink-block`) luôn mang `data-surface="ink"`. `purchase-bar` mang `data-surface="ink-brand"` (mực ở sáng, chanh ở tối chỉ bằng selector `[data-theme='dark']`, nền tối lấy `--primary`); **không** đổi giá trị tối của `--bar` (`bottom-tab-bar`, `organization-switcher` dùng chung). `landing-cta` mang `data-surface="brand"`. Thuộc tính chỉ phục vụ trình bày: CSS chọn theo nó, JS không đọc theme. Chấp nhận: control shadcn trong khối tự có chữ phụ `{colors.ink-muted}` (không `{colors.muted}` 2.85:1), chữ thương hiệu chanh (không ô-liu 2.86:1), vòng focus đúng nền, builder không chọn màu từng chỗ.
+- UX-DR55: Vòng focus `components.focus-ring`: `outline` 3px, offset 3px, chỉ khi `:focus-visible`, màu lấy từ `--ring` của bề mặt; thay rule hiện có trong `globals.css` (`outline` 2px, offset 2px). Nền sáng `{colors.focus}` (tối `{colors.focus-dark}`); trong `data-surface="ink"` (hero, topbar, toast, `bottom-tab-bar`, Soát vé) và `ink-brand` ở sáng (`purchase-bar`) `{colors.focus-on-ink}`; trong `data-surface="brand"` (`landing-cta`) và `ink-brand` ở tối `{colors.focus-on-brand}`; lớp phủ "dừng lại" của Soát vé `{colors.focus-on-ink}`. Nút chanh `button-primary` trên nền thường (Dashboard, Quản trị, Dialog) lấy vòng của nền (`{colors.focus}` / `{colors.focus-dark}`), **không** `{colors.focus-on-brand}` (1.04 trên nền tối); ở tối vòng cùng màu nút nhưng lệch 3px nên đứng trên dải nền. Nội dung portal của Màn quét (`manual-lookup`, `scan-result-overlay`) tự mang `data-theme="dark"` / `data-surface="scan-stop"` để lấy đúng `--ring`. Vòng không bị thanh dính che (SC 2.4.11): `scroll-padding-bottom` = `{spacing.purchase-bar}` + `{spacing.block-inset-mobile}` + safe-area (Người mua; cơ chế `--purchase-bar-clearance` giữ, tính theo 80px), `{spacing.tab-bar-height}` + safe-area (Dashboard).
+
+**Nút và control dùng chung**
+
+- UX-DR56: Restyle `components/ui/button.tsx` theo DESIGN.md › Components › Nút (giữ API, `loading`, `asChild`, `data-slot`): mọi nút là pill `{rounded.full}`, chữ `{typography.button}` (15/600; code đang 16/700). Biến thể: `button-primary` nền `{colors.brand}` chữ `{colors.on-brand}`; `button-ink` nền `{colors.ink}` chữ `{colors.ink-accent}`, tối nền `{colors.text-dark}` chữ `{colors.page-dark}`; `button-outline` viền 1.5px `{colors.text}`, trên mực viền `{colors.ink-foreground}` (code chưa có biến thể này: thêm variant hoặc className); `button-secondary` nền `{colors.surface}`, viền 1px `{colors.border}`, chữ `{colors.text}`, hover `{colors.hover}` (thay `shadow-card`), không dùng trên mực; `button-ghost` nền trong, chữ `{colors.text}`, hover `{colors.hover}`, trong `data-surface="ink"` chữ `{colors.ink-foreground}` hover `{colors.ink-border}` qua `--accent`; `button-destructive` nền `{colors.danger}` chữ `{colors.on-danger}`; `text-link` `{colors.brand-text}` 600, gạch dưới lệch 3px, trên mực chanh. Cỡ: mặc định `{spacing.control-height}` 48; sm `{spacing.control-height-sm}` 40 (= `h-10` của code; mock vẽ 38: dựng 40) + `{typography.button-sm}`; lg `{spacing.control-height-lg}` 56 (landing); nút trong `purchase-bar` `{spacing.control-height-bar}` 52. Trạng thái: hover sẫm hơn khoảng 8% `[ASSUMPTION]`, nhấn `scale(.98)` (thuần hình, không thay spinner hay khóa bấm lặp), disabled `opacity .4` (code `.45`), đang xử lý giữ kích thước, thay nhãn bằng spinner. Hành vi kế thừa: một nút chính mỗi vùng; thao tác mạng → spinner trong nút, giữ độ rộng, chặn bấm lặp; không disable thiếu lý do.
+- UX-DR57: Ánh xạ biến thể theo bề mặt (DESIGN.md › Nút, người dùng chốt 15/12; EXPERIENCE.md › Component Patterns › Đổi tên). (a) Ngoài `app/(dashboard)/**` và `app/(admin)/**`: `primary-on-light` (mặc định của code) nhận giá trị `button-ink` qua `--btn-on-light-*`, vai trò không đổi: "Thanh toán" (`app/(buyer)/orders/[code]/order-payment.tsx`), "Mua lại" (`order-view.tsx`). Nút của `components/tickee/event-not-found.tsx` không thuộc (a): trang đó chỉ render trong Dashboard nên nút là `primary` (Quyết định 2 của spec 12.2). (b) **Trong `app/(dashboard)/**` và `app/(admin)/**`**: mọi `Button` đang dùng variant mặc định hoặc ghi `primary-on-light`, kể cả `ConfirmDialog confirmVariant="primary-on-light"`, đổi `variant` trong JSX sang `primary` → `button-primary` chanh chữ mực; ví dụ đã kiểm trong code: "Tiếp", "Thêm Hạng vé", "Thêm câu hỏi", "Lưu"/"Thêm" trong Dialog Hạng vé và câu hỏi, "Mở lại", "Requeue", "Mở khóa" (xác nhận trong Dialog), "Liên kết tài khoản ngân hàng". `secondary` → `button-secondary` ("Lưu nháp", "Sửa", "Xóa", "Lưu" giới hạn Vé/Đơn); `ghost` → `button-ghost` ("Quay lại" của wizard, "Bỏ lọc"); `link` → `text-link`; `destructive` → `button-destructive`. `button-ink` **không** làm nút chính ở Dashboard BTC hay Quản trị Tingee (mock `key-event-wizard.html`, `key-admin.html` vẽ mực: không làm theo). Ghi chú code: `confirmVariant={view?.confirmVariant}` ở `member-dialogs.tsx`, `checker-list.tsx` nhận giá trị từ `lib/organizer/event-members-view.ts`, `lib/checkin/checker-view.ts` (giá trị trả về, không sửa lib): ánh xạ sang `primary` ở JSX hoặc trong `components/tickee/confirm-dialog.tsx` (chỉ dùng trong hai nhóm route này). (c) Soát vé: "Tra tay" (`scanner-viewport.tsx`, code `secondary`) → `button-outline` trên mực; "Check-in" của `manual-lookup.tsx` (code `primary-on-light`) → `button-primary` (nền `{colors.brand-dark}` chữ `{colors.on-brand}`). (d) `button-ink` chỉ còn cho hành động mạnh thứ hai theo spine: "Thanh toán", "Mua lại" của Người mua; nút `landing-cta`; nút `purchase-bar` ở tối. (e) `button-outline`: "Chia sẻ" trong `event-hero`, "Tra tay", "Xem cách hoạt động" (landing; code đang `ghost` + viền); không làm hành động chính. (f) **Cũng đổi sang `primary`** (người dùng chốt 15/12, EXPERIENCE.md › `button-primary`): nút chính các trang Đăng nhập, Quên mật khẩu, Đăng ký, Đồng ý dữ liệu, Chính sách dữ liệu, Nhận quyền Owner (`app/(public)/**`), `/e/{slug}/report`, "Bật camera", "Thử lại" ở `app/(checkin)/events/[eventId]/camera-step.tsx`, và nút chính của bốn hộp dùng chung `components/tickee/change-password-dialog.tsx`, `reauth-dialog.tsx`, `event-access-revoked-dialog.tsx`, `removed-from-organization-dialog.tsx` ở mọi nơi chúng mở.
+- UX-DR58: Ô nhập `components.input` (Input, Textarea, Select, Combobox: `components/ui/input.tsx`, `textarea.tsx`, `combobox.tsx`, `components/tickee/text-field.tsx`, `field-error.tsx`): nền `{colors.surface}`, viền 1px `{colors.input-border}` (≥ 3:1), `{rounded.sm}`, cao `{spacing.control-height}` 48 (hàng công cụ danh sách Đơn: ô tìm, ô chọn Sự kiện `{spacing.control-height-toolbar}` 44 như code), chữ `{typography.body}` 16px (iOS không tự zoom, không hạ); nhãn `{typography.label}` đặt phía trên; focus là vòng focus; lỗi = viền `{colors.danger}` + dòng `{typography.caption}` có icon (không chỉ màu); disabled nền `{colors.sunken}`. **Textarea có giới hạn ký tự** ("Lý do" khi Khóa, Mở khóa, Hủy Sự kiện ở Quản trị; mock `key-admin.html` 2a, 2b): cao theo `rows` của code (4 dòng ≈ 128px), padding 11×14; ngay dưới là chuỗi của code "Bắt buộc, từ 5 đến 500 ký tự · n/500" `{typography.caption}` `{colors.muted}` `tabular-nums`, **không đổi màu** khi thiếu hay vượt; lỗi là dòng riêng; hành vi giữ (đếm sau khi bỏ khoảng trắng đầu/cuối, lỗi chỉ sau khi gõ hoặc rời ô, `aria-describedby` tới gợi ý và lỗi). `otp-input` (`app/(public)/quen-mat-khau/reset-form.tsx`): 6 ô vuông `{spacing.control-height}`, kiểu ô như input, số `{typography.h3}`; code giữ một ô kiểu input (spec 12.3), câu hỏi ở EXPERIENCE.md › Open items Q13. Checkbox (`components/ui/checkbox.tsx`) 20px, `{rounded.xs}`, khi chọn nền mực tích chanh (tối ngược lại) `[ASSUMPTION]`. Radio của Checkout giữ native, vùng chạm ≥ 44px như code.
+
+**Khối, thẻ, badge, tag, banner, empty-state, dialog, toast**
+
+- UX-DR59: `ink-block` và `duotone-image`. `ink-block` (`components.ink-block`, file `stage-block.tsx` giữ tên): nền `{colors.ink}`, chữ `{colors.ink-foreground}`, chữ phụ `{colors.ink-muted}`, nhấn `{colors.ink-accent}`, `{rounded.2xl}`, tối viền 1px `{colors.ink-border}`, luôn `data-surface="ink"`; khung không tương tác, không bấm nguyên khối; mỗi khối tô chanh tối đa một số liệu hoặc một từ khóa, cộng eyebrow; hai khối mực không liền nhau, ngoại lệ duy nhất là Vé đầu đè 30px lên `order-success-head`. `duotone-image` (`components.duotone-image`, thuần CSS trên `<img>` đang có; `alt`, `onError` → fallback giữ; `event-image-picker` giữ nguyên): khung nền `{colors.duotone-highlight}`; `<img>` `grayscale(1) contrast(1.1)` + `mix-blend-mode: multiply`; `::before` `{colors.duotone-shadow}` + `mix-blend-mode: lighten`; `::after` halftone `radial-gradient({colors.halftone-dot} 1px, transparent 1.6px)` 5×5px `multiply`, không nhận chuột, `aria-hidden`; không có ảnh hoặc ảnh lỗi: `linear-gradient(160deg, {colors.duotone-mid}, {colors.ink} 70%)` + halftone `[ASSUMPTION]`, bố cục không đổi; `{rounded.lg}`. Ảnh Sự kiện trên bề mặt Người mua luôn qua `duotone-image`; không đặt chữ trên ảnh duotone `.55`. Duotone là CSS, không tải thêm ảnh (Trang Sự kiện dưới 2 giây trên 4G).
+- UX-DR60: `tag` và `status-badge`. `tag`: cao 26px, `{rounded.full}`, `{typography.caption-strong}`, chữ `{colors.text}` trên pastel, màu xoay vòng lime → pink → sky → peach → lilac trong một dải `[ASSUMPTION]`; trong `landing-marquee` cao 34px; thuần hiển thị (không focus, không bấm, không mang nghĩa trạng thái, ngoài thứ tự Tab); chỉ hiện khi có dữ liệu thật (hiện chỉ danh sách tĩnh của Landing). `status-badge` (`components/tickee/status-badge.tsx`, `tone.ts`): cao 24px, `{rounded.full}`, `{typography.caption-strong}`, chấm 6px `currentColor` trước chữ, luôn có chữ; tone success `{colors.success}`/`{colors.success-bg}`, warning, danger, neutral `{colors.muted}`/`{colors.sunken}`, accent `{colors.on-brand}`/`{colors.brand}` (chưa trạng thái nào dùng, N5). **Gán tone giữ như code**: Đơn `ORDER_STATUS_BADGE` (`lib/reporting/overview.ts`): "Đã thanh toán" success, "Chờ thanh toán" warning, "Cần xử lý" danger, "Hết hạn" · "Đã hủy" · "Đã hoàn tay" neutral; Vé `TICKET_STATUS_BADGE` (`ticket-card.tsx`): "Hợp lệ" success, "Đã check-in" neutral, "Đã hủy" danger; Quản trị (`lib/admin/moderation.ts`, `event-report-detail.tsx`): "Chờ xử lý" warning, "Đã xử lý" neutral, "Bị khóa" danger. Nhãn khác của mock 4a ("Đang mở bán", "Hết vé", "Chưa mở bán") chỉ minh họa.
+- UX-DR61: `status-banner` và `offline-banner`. `status-banner` (`status-banner.tsx`, `status-banner-stack.tsx`): `{rounded.lg}`, tiêu đề `{typography.label}`, chi tiết `{typography.body-sm}`, màu theo tone của `status-badge`; icon 20px, **mỗi tone một hình**: success tích tròn, warning tam giác, danger bát giác, neutral i tròn. Hành vi kế thừa nguyên: quy tắc đóng, tối đa 2 + "+N thông báo", `aria-live="polite"`, thứ tự theo `STATUS_NOTICE_PRIORITY` của code (banner Token vẫn còn), Người mua chỉ thấy banner trạng thái Sự kiện. Đổi trạng thái đổi cả màu lẫn icon (ví dụ "Bị khóa, Đã hủy" danger bát giác → "Đã hoàn tay mọi Đơn." neutral i tròn). `offline-banner` (`offline-banner.tsx`): nền `{colors.warning-bg-dark}` chữ `{colors.warning-dark}` (Màn quét luôn tối), dính trên cùng; hành vi kế thừa (hiện ngay khi mất mạng, không đóng tay, tự ẩn, camera dừng).
+- UX-DR62: `toast`, `tooltip`, `popover-menu`. `toast` (Sonner, `components/ui/sonner.tsx`): khối mực nhỏ nền `{colors.ink}` chữ `{colors.ink-foreground}`, nút hành động `{colors.ink-accent}` (bấm được bằng bàn phím), icon lỗi `{colors.danger-dark}`, tối nền `{colors.surface-dark}`, `{rounded.lg}`; vị trí, thời gian giữ như code; lỗi chặn luồng hiện tại chỗ, không bằng toast. `tooltip` (`components/ui/tooltip.tsx`): nền `{colors.ink}` chữ `{colors.ink-foreground}`, `{rounded.sm}`, `{typography.caption}`. `popover-menu` (DropdownMenu, Popover, Command: `dropdown-menu.tsx`, `popover.tsx`, `command.tsx`, `account-menu.tsx`): nền `{colors.surface}`, viền 1px `{colors.border}`, `{rounded.lg}`, padding 6, mục cao 40px bo `{rounded.sm}`, hover `{colors.hover}`; mục destructive chữ danger, đặt cuối sau separator.
+- UX-DR63: `dialog`, `sheet`, `ConfirmDialog` (`components/ui/dialog.tsx`, `alert-dialog.tsx`, `sheet.tsx`, `components/tickee/confirm-dialog.tsx`). Dialog: nền `{colors.surface}`, `{rounded.2xl}`, padding `{spacing.card-padding}`, rộng tối đa 448 (`max-w-md`), trên `{colors.scrim}` không bóng; tiêu đề `{typography.h3}`, mô tả `{typography.body}` muted; nút "Đóng" (X) tròn `{spacing.icon-button}` góc phải trên. **Footer xếp dọc như code** (`DialogFooter` và `AlertDialogFooter` đều là cột): nút xác nhận ở trên rộng hết, nút hủy `button-secondary` rộng hết ở dưới; phá hủy `button-destructive`, xác nhận thường `button-primary`. Sheet: nền `{colors.surface}`, bo hai góc trên `{rounded.2xl}`, tay nắm 36×4 chỉ trang trí (không kéo-để-đóng, N8), đóng bằng nút, Esc, chạm `{colors.scrim}`. **`ConfirmDialog` là `Dialog`, không phải `AlertDialog`**, dùng cho mọi hộp xác nhận của Quản trị và nhiều hộp của Dashboard (kể cả "Hủy Sự kiện?" ở Sự kiện › Cài đặt); chỉ restyle, giữ hành vi: focus đầu là trường đầu tiên khi có (ô "Gõ tên Sự kiện để xác nhận", Textarea "Lý do", radio đối tượng), không có trường thì nút đầu footer; đang chạy không đóng được, nút xác nhận quay spinner, lỗi hiện `status-banner` danger trong hộp; `asForm` Enter xác nhận. Kế thừa: một tầng modal, Esc đóng, trả focus về nút mở; `AlertDialog` cho thao tác phá hủy focus ban đầu ở nút an toàn. Dialog giữ giữa màn ở mọi cỡ màn như code, không thành `sheet` dưới `md` (Quyết định 2 của spec 12.3; câu hỏi ở EXPERIENCE.md › Open items).
+- UX-DR64: `empty-state` và skeleton. `empty-state` (`components/tickee/empty-state.tsx`, code đang vẽ icon trơn 40px không ô): thêm ô minh họa 84px nền `{colors.sunken}` bo `{rounded.2xl}` chứa icon lucide 40px `{colors.muted}` nét 1.5; tiêu đề `{typography.title}`, mô tả `{typography.body-sm}` rộng tối đa 340px; tối đa một nút; câu và biến thể nút theo code (Tổng quan BTC, Đơn hàng BTC trống: `button-secondary` "Xem Sự kiện"; chỗ code dùng nút chính: `button-primary` sm). Mock `key-admin.html` 4; `key-btc-orders.html` 4a, 4b; `key-btc-overview.html` 2. Skeleton (`components/ui/skeleton.tsx`): khối `{colors.sunken}`, cùng bo góc với phần tử thật, theo bố cục thật (Trang Sự kiện: hero `{rounded.2xl}` + 2 thẻ Hạng vé `{rounded.xl}`; Dashboard: lưới KPI và bảng; Tổng quan BTC: hàng KPI với ô Doanh thu rộng gấp đôi + khối biểu đồ); giữ nhịp mờ shadcn, giảm chuyển động → đứng yên `[ASSUMPTION]`.
+- UX-DR65: `tabs` gạch chân (`components/ui/tabs.tsx`, code đang là dải pill `bg-muted`, mục chọn `bg-card`; áp cho `TabsList` của Quản trị `admin-console.tsx` và bảy tab Sự kiện `event-tabs.tsx`): restyle chỉ bằng className, bỏ nền dải, thêm đường chia 1px `{colors.border}` dưới dải; tab đang chọn chữ `{colors.text}` 700, vạch 4px bo trên đè lên đường chia, vạch `{colors.ink}` ở sáng, `{colors.ink-accent-dark}` ở tối `[ASSUMPTION]`; mục khác `{colors.muted}` 500, cao ≥ 40px, `{typography.body-sm}`; giữ Radix (phím mũi tên, `aria-selected`), tab thiếu quyền ẩn; đổi tab ≤ 150ms. Mock `key-admin.html` 1, 5.
+- UX-DR66: `progress-bar` và `countdown-chip`. `progress-bar` (`components/tickee/progress-bar.tsx`): track `{colors.sunken}`, phần đầy `{colors.ink}` (tối `{colors.brand-dark}`), cao 8px, `{rounded.full}`; thuần hiển thị, luôn kèm số dạng chữ ("87 / 170"); thanh mini trong ô bảng 48×6. `countdown-chip` (`components/tickee/countdown-chip.tsx`): viền 1.5px, `{rounded.full}`, `{typography.label}`, `tabular-nums`; trên mực viền và chữ `{colors.ink-accent}`, trên nền sáng viền và chữ `{colors.text}`; **không đổi đỏ, không nhấp nháy** `[ASSUMPTION]`; hành vi kế thừa (theo `serverNow`; về 0 → "Đang xác nhận thanh toán"; trình đọc màn hình chỉ nghe mốc 5 và 1 phút).
+
+**Header, Landing và Trang Sự kiện**
+
+- UX-DR67: `site-header` (`components/tickee/site-header.tsx`, dùng ở layout `(public)`, `(buyer)`): nền `{colors.page}`, logo `components.wordmark` theo nền; bên phải đúng các nút code đang có: nút icon đổi giao diện tròn `{spacing.icon-button}` viền 1px (`theme-toggle.tsx`) + `button-secondary` sm ("Đăng nhập" của khách, dành cho BTC và Thành viên; hoặc menu tài khoản, không còn "Vé của tôi"). **Không dựng** nút Chia sẻ ở header (N6). Trang Đăng nhập, Quên mật khẩu, Đăng ký, Đồng ý dữ liệu, Chính sách dữ liệu, Nhận quyền Owner (`app/(public)/dang-nhap`, `quen-mat-khau`, `dang-ky`, `dong-y`, `chinh-sach-du-lieu`, `nhan-quyen-owner`): cường độ tiết chế, `site-header` + `input` + `otp-input` + nút theo UX-DR56–58; chưa có mock.
+- UX-DR68: `event-hero` (`app/(public)/e/[slug]/event-hero.tsx`; mock `direction-ink.html` 2a–2c, chỉ tham chiếu phong cách): một khối mỗi trang, `ink-block` `data-surface="ink"`, padding `{spacing.block-inset-mobile}`, cách mép màn `{spacing.block-inset-mobile}` dưới `lg` (gần tràn viền, vẫn lộ bo góc); ảnh qua `duotone-image` cao 210px trên mobile, trên desktop chiếm nửa trái cao tối thiểu 440px; eyebrow `{typography.eyebrow}` chanh là chuỗi helper ngày giờ viết hoa bằng CSS (không định dạng "20.12" của mock); tiêu đề `{typography.display-sm}` mobile, `{typography.display}` desktop, phần mảnh xuống dòng khi tên có " — "; meta `{typography.body-sm}`, icon trong tròn chanh 22px; địa chỉ gạch dưới chanh 2px (mở Google Maps như code); hàng BTC ngăn bằng đường `{colors.ink-border}`: avatar chanh, tên, `button-outline` "Chia sẻ" (Web Share API, fallback sao chép + toast như code). **Không dựng**: tag loại Sự kiện (Q4), dòng "Khách mời", "Vé của tôi" ở header 2c; vòng focus ô-liu trên mực của 2c bị bác (dùng `{colors.focus-on-ink}`).
+- UX-DR69: `ticket-tier-row` và `ticket-tier-row-unavailable` (`app/(public)/e/[slug]/ticket-tiers.tsx`): nền `{colors.surface}` (trên desktop thẻ nằm trong panel trắng nên nền `{colors.page}`), viền 1px `{colors.border}`, `{rounded.xl}`, padding `{spacing.card-padding-sm}`, cách nhau `{spacing.stack}`; trái là tên `{typography.label}`, giá `{typography.price}` tabular, tình trạng chỗ `{typography.caption}` muted; phải là stepper; chỉ stepper tương tác. **Đang chọn** (số lượng > 0): viền 2px `{colors.text}`. **Sắp hết** (≤ 10): "Còn N vé" `{colors.brand-text}` 700. **Hết vé**: nền trong suốt, viền **nét đứt** 1px `{colors.border}`, tên và giá muted, giá gạch ngang 2px, pill "Hết vé" nền `{colors.sunken}` thay stepper. **Chưa mở bán**: như Hết vé nhưng giá không gạch, nhãn hai dòng "Chưa mở bán" + giờ mở (chuỗi như code). **Đã đóng bán**: như Chưa mở bán, không giờ. Viền đứt + chữ, không chỉ màu; thẻ không focus. Hành vi kế thừa ("Còn N vé" chính xác, cập nhật khi tải và khi quay lại tab).
+- UX-DR70: `quantity-stepper` (`components/tickee/quantity-stepper.tsx`): track pill `{colors.sunken}` padding 4, nút tròn `{spacing.stepper-button}` 34 nền `{colors.surface}`, số 16px 600 `tabular-nums`; nút "+" còn tăng được: nền `{colors.ink}` glyph `{colors.ink-accent}`, tối nền `{colors.text-dark}` glyph `{colors.page-dark}` (không glyph chanh trên nền sáng 1.05:1); nút hết bấm được mất nền đậm, glyph muted `[ASSUMPTION]`, cách tắt nút giữ như code. Hành vi kế thừa: bắt đầu 0; "+" chặn tại min(còn lại, giới hạn Vé/Đơn) kèm dòng giải thích; nhãn "Giảm/Tăng số vé {Hạng vé}".
+- UX-DR71: `purchase-bar` (`components/tickee/purchase-bar.tsx`; Trang Sự kiện mock `direction-ink.html` 2a/2b, Checkout mock `key-checkout.html` C1 sáng, C2 tối, C3 desktop): mang `data-surface="ink-brand"`, `{rounded.2xl}`, cao `{spacing.purchase-bar}` 80 + safe-area. **Sáng**: khối mực; trái "2 × Vé thường" (`{typography.caption}` `{colors.ink-muted}`) và tổng `{typography.total}` `{colors.ink-accent}` tabular; phải `button-primary` cao `{spacing.control-height-bar}`; vòng focus `{colors.focus-on-ink}`. **Tối: đảo thành khối chanh** nền `{colors.brand-dark}`, chữ và tổng `{colors.on-brand}`, nút `button-ink`, vòng focus `{colors.focus-on-brand}`; không có chữ hay vòng chanh trên thanh chanh. Dưới `lg` nổi dính đáy, cách hai mép `{spacing.block-inset-mobile}`, nội dung chừa đáy bằng `--purchase-bar-clearance`; từ `lg` nằm tĩnh trong panel "Chọn vé" (Trang Sự kiện) hoặc trong luồng ngay dưới dòng Chính sách dữ liệu (Checkout). Hành vi kế thừa: tổng cập nhật tức thì; chưa chọn → nút tắt + "Chọn vé để tiếp tục"; miễn phí → "Miễn phí"/"Đăng ký"; mọi Hạng vé hết → giữ vị trí và chiều cao, chỉ chữ "Hết vé"; "Mua"/"Đăng ký" đi thẳng Checkout; ở Checkout "Tổng · N vé" + "Gửi Đơn" (0đ: "Đăng ký").
+- UX-DR72: Bố cục và trạng thái Trang Sự kiện `/e/{slug}` (`app/(public)/e/[slug]/page.tsx`, `loading.tsx`, `not-found.tsx`, `app/(public)/layout.tsx`): dưới `lg` một cột lề `{spacing.gutter-mobile}`, thẻ Hạng vé cách nhau `{spacing.stack}`, giữa các khối `{spacing.section}`; `md`–`lg` cột giữa `{spacing.content-max-buyer}`, thanh nổi đáy (kế thừa `[ASSUMPTION]`); từ `lg` lưới `1fr {spacing.buy-panel-width}` khoảng 24px, cột trái hero chia đôi ảnh/chữ rồi thẻ "Giới thiệu" và "Lưu ý" (tiêu đề `{typography.h3}`), cột phải panel "Chọn vé" (`{typography.h2}`) dính khi cuộn chứa `purchase-bar` trong luồng. Tạm ngừng bán, Ẩn, Bị khóa, Đã hủy, Đã kết thúc: `status-banner` ngay **dưới** `event-hero`, không lồng vào khối mực, câu theo EXP-cũ. Không tìm thấy (slug sai hoặc Nháp): `empty-state` riêng của `app/(public)/e/[slug]/not-found.tsx` (không nút), không dùng `components/tickee/event-not-found.tsx` (chỉ render trong Dashboard). Tải: skeleton hero + 2 thẻ Hạng vé. Báo cáo Sự kiện `/e/{slug}/report` (`app/(buyer)/e/[slug]/report/report-form.tsx`): `input`, nút theo UX-DR57; chưa có mock.
+- UX-DR73: `event-card` (`components.event-card`): nền `{colors.surface}`, `{rounded.xl}`, ngày `{colors.brand-text}`, tên `{typography.h3}`, giá `{typography.price}` tabular. Ví dụ trên Landing: ảnh `duotone-image` cao 200, thân padding 16×18, ngày `{typography.eyebrow}` ô-liu, địa điểm caption muted, chân thẻ giá + "Còn 70 vé"; chỉ minh họa: không bấm, không hover, không focus, ngoài thứ tự Tab. Dashboard (lưới thẻ Sự kiện `/btc/{orgId}`: `organization-home.tsx`; `assigned-events.tsx`; `quet-ve/scan-event-picker.tsx`): kế thừa quy tắc lưới 14/12, ảnh chỉ hiện nếu thẻ đang có ảnh, qua `duotone-image` (N7, chờ xác nhận); badge theo `status-badge`.
+- UX-DR74: `landing-header` (`app/(landing)/layout.tsx`, `SiteHeader compact`): phẳng trên nền trang, cao 84px, bỏ header nổi bo tròn nền mờ của bộ cũ; liên kết `{typography.body-sm}` 500; bên phải đúng nội dung code (`components.landing-header`): "Đăng nhập" (khách, `button-secondary` sm) hoặc menu tài khoản, nút đổi giao diện; **không thêm CTA** (Q10; nút "Đăng ký Closed Beta" của mock 1 không dựng); dính hay không giữ như code (A12). Khung Landing: tối đa `{spacing.content-max-landing}` 1280, lề `{spacing.gutter-desktop}`; nhịp sáng → mực → sáng → mực → chanh, cách nhau `{spacing.section-landing}`; lưới 4 cột khoảng `{spacing.grid-gap-wide}`, 1–2 cột trên mobile, CTA xếp chồng; tối đa một khối chanh lớn mỗi trang. Mock `direction-ink.html` mock 1 (chỉ phong cách).
+- UX-DR75: `landing-hero`, `landing-marquee`, `product-demo` (`app/(landing)/page.tsx`, `product-demo.tsx`, `landing-cta.tsx`). `landing-hero`: `ink-block` `data-surface="ink"`, lưới `1.25fr 1fr`, cao tối thiểu 600, padding `{spacing.block-padding-desktop}`; eyebrow chanh; tiêu đề `{typography.display-xl}` trộn mảnh–đậm, một từ tô `{colors.ink-accent}`; đoạn dẫn 18/1.6 `{colors.ink-muted}` rộng tối đa 560; nút `button-primary` lg (CTA theo tài khoản của `LandingCta`: "Bắt đầu bán vé", "Vào dashboard", "Vào Sự kiện được giao", "Vào trang làm việc") + `button-outline` lg "Xem cách hoạt động"; cột phải minh họa sản phẩm `aria-hidden`: thẻ mini xoay 3°, chip chanh xoay −4°, nghiêng tĩnh. `landing-marquee`: nhãn "Phù hợp với" + dải `tag`; chỉ restyle tag, chuyển động giữ như code (chạy vòng 36 giây, rê chuột dừng, bản lặp ẩn với trình đọc màn hình, giảm chuyển động → tĩnh; Q9). `product-demo`: tab theo `segmented-control` (tablist trên nền sáng), khung `ink-block`; hành vi 14/12 giữ (ARIA tabs, tự chuyển 6 giây, dừng khi hover/focus/chọn, không tự chuyển khi giảm chuyển động; Q9).
+- UX-DR76: `landing-stat`, `landing-cta`, footer (người dùng chốt 15/12: restyle, không thêm section). `landing-stat`: 4 thẻ mực rời của code (`data-slot="landing-stat"`, giữ móc) gộp thành **một** `ink-block` padding 40×48, 4 cột, số `{typography.display-stat}` `{colors.ink-accent}`, đơn vị `{typography.display-light}` 28px sáng, mô tả `{typography.body-sm}` `{colors.ink-muted}`; thuần hiển thị, không đếm chạy; câu chữ giữ như code. `landing-cta` (khối cuối, code là `StageBlock` mực với `LandingCta variant="primary"`): đổi sang nền `{colors.brand}`, chữ `{colors.on-brand}`, `data-surface="brand"`, padding 48×56, `{rounded.2xl}`, tiêu đề `{typography.display}` mực có phần chữ mảnh, nút `button-ink` cao 60px; CTA theo tài khoản và câu chữ giữ như code. Footer caption muted. **Không dựng**: section `landing-steps` và lưới `event-card` ví dụ (code không có).
+
+**Checkout và Trang Đơn**
+
+- UX-DR77: Checkout `/e/{slug}/checkout` (`app/(buyer)/e/[slug]/checkout/page.tsx`, `checkout-order-form.tsx`; mock `key-checkout.html` C1 sáng, C2 tối, C3 desktop): một cột căn giữa tối đa `{spacing.content-max-buyer}` ở mọi cỡ màn; đầu trang là tên Sự kiện một dòng `{typography.body-sm}` muted **trên** thẻ `<h1>` "Tóm tắt Đơn" `{typography.h2}`; không khối mực tóm tắt Sự kiện, không ảnh. `checkout-summary`: thẻ sáng `{colors.surface}`, hairline `{colors.border}`, `{rounded.xl}`, padding `{spacing.card-padding}`; tiêu đề "Vé đã chọn" `{typography.title}` + `text-link` "Sửa lựa chọn" (về Trang Sự kiện giữ lựa chọn); mỗi Hạng vé một dòng ngăn hairline; chân thẻ "Tổng · N vé" caption muted + tổng `{typography.total}` tabular. Form Người mua theo `input`, lỗi tại trường (viền + caption có icon); thứ tự, câu chữ, bắt buộc, tự điền, cuộn tới lỗi đầu tiên không bị `purchase-bar` che giữ như EXPERIENCE.md › Form Checkout; lỗi không thuộc trường là khối `role="alert"` ngay trên `purchase-bar`, "Thử lại" `button-secondary`; form chưa tải → skeleton một khối, tải lỗi → `status-banner` danger "Chưa tải được form mua" + "Thử lại". **Khối mực duy nhất của Checkout là `purchase-bar`**: không `payment-summary`, `recipient-trust-block`, `reassurance-line`; không sticker hay tag (A10).
+- UX-DR78: Trang Đơn chờ thanh toán `/orders/{code}?k=…` (`app/(buyer)/orders/[code]/order-payment.tsx`, `components/tickee/recipient-trust-block.tsx`, `reassurance-line.tsx`; mock `key-checkout.html` P1). Thứ tự trên xuống như code: tên Sự kiện → `payment-summary` → `recipient-trust-block` → link "Chính sách hoàn vé" (`sheet`) → dòng trạng thái → "Thanh toán" → cuối màn "Tickee không giữ tiền của bạn". `payment-summary`: `ink-block` căn giữa chứa "Số tiền cần trả" `{colors.ink-muted}`, số tiền `{typography.figure-lg}` `{colors.ink-accent}` tabular, `countdown-chip` "Giữ chỗ còn mm:ss", "Mã Đơn" + mã `{typography.code}`; **không QR thanh toán**. **"Thanh toán" là `button-ink`** rộng hết cột, nằm **ngoài** khối mực. `recipient-trust-block`: thẻ `{colors.surface}` `{rounded.xl}`, ô icon mực 40px chứa khiên chanh, chữ nhấn `{typography.title}`. `reassurance-line` (thay dòng chờ khi chờ lâu ~2 phút, `aria-live="polite"`): `ink-block` nhỏ padding 14 `{rounded.xl}`, icon khiên chanh, `{typography.body-sm}`, câu của code "Nếu bạn đã chuyển, vé sẽ về trong vài phút — đừng chuyển lại."; `recipient-trust-block` nằm giữa nó và `payment-summary` nên hai khối mực không liền nhau. Ba khối này chỉ ở Trang Đơn chờ thanh toán. Chấp nhận: `recipient-trust-block`, "Tiền chuyển thẳng cho…" và "Tickee không giữ tiền của bạn" thấy được không cần cuộn trên màn 375×667.
+- UX-DR79: Trạng thái khác của Trang Đơn (`order-view.tsx`, `order-entry.tsx`): Đang xác nhận: `countdown-chip` hiện "Đang xác nhận thanh toán", ẩn nút "Thanh toán"; Chưa tạo được link: "Thử lại" (`button-secondary`) thay nút "Thanh toán"; Mất mạng: dòng "Mất kết nối — vé vẫn được gửi qua email."; Hết hạn: `status-banner` warning "Hết thời gian giữ chỗ. Chỗ đã được trả lại." + "Mua lại" (`button-ink`) + "Nếu bạn đã chuyển tiền, đừng chuyển lại — kiểm tra email của bạn."; Đang kiểm tra ("BTC đang kiểm tra thanh toán" + liên hệ BTC), Đã hủy: `ink-block` và `status-banner` theo code; Không có mã truy cập: `empty-state` icon thư "Mở đơn bằng link trong email xác nhận" + "Link trong email Tickee gửi cho bạn khi đặt vé có mã riêng để mở đơn này." (không chuyển sang đăng nhập; câu giữ, N11); Mã truy cập sai, Đơn không có: `empty-state` "Không tìm thấy Đơn này." + "Kiểm tra lại link trong email xác nhận.". Cột giữa `{spacing.content-max-buyer}`; chưa có mock cho các trạng thái này.
+- UX-DR80: `order-success-head` và ba trạng thái Thành công + màn "Sự kiện đã kết thúc" (`app/(buyer)/orders/[code]/order-success.tsx`; mock `key-order-success.html` 1 `shown` sáng, 2 `email`, 3 `pending`, 4 tối). **Giữ khối mực của code, chỉ đổi token**: `ink-block` căn giữa, padding 20, `{rounded.2xl}`; wordmark trên mực; icon 24px `{colors.ink-accent}` trong tròn 48px nền `{colors.ink-border}` (`shown`, `pending`: tích; `email`: thư; đã kết thúc: không icon); tên Sự kiện `{typography.body-sm}` `{colors.ink-muted}`; `<h1>` `{typography.h2}` `{colors.ink-foreground}`; dòng email `{typography.body-sm}` `{colors.ink-muted}`. `shown` (`data-tickets="shown"`): `h1` "Vé của bạn đã sẵn sàng!", "Đã gửi Vé tới {email}", khối chừa đáy để **thẻ Vé đầu đè 30px** lên mép dưới; dưới thẻ "Mã QR vé chỉ hiện trên trang này một lần. Sau khi rời trang, hãy mở email gửi tới {email} để lấy mã." → Mã Đơn; trượt `ticket-rise` 560ms (mỗi thẻ trễ hơn thẻ trước) + rung nhẹ **chỉ khi** `data-celebrate="true"`, giảm chuyển động → hiện ngay, không rung. `email` (`data-tickets="email"`): `h1` "Mã QR vé đã gửi tới email của bạn" + "Mở email gửi tới {email} để lấy Mã QR vé khi vào cổng."; dưới khối câu "Mã QR vé chỉ hiện trên trang này một lần, ngay sau khi thanh toán. Không thấy email? Kiểm tra hộp thư rác hoặc liên hệ {BTC}."; không trượt, không rung, không nút gửi lại. `pending`: như `shown` về khối đầu, rồi `status-banner` neutral "Vé của bạn đang được chuẩn bị. Tải lại trang sau ít phút.". Đã kết thúc: khối không icon, `h1` "Sự kiện đã kết thúc", không Vé, không QR, không rung, cuối màn Mã Đơn. Cả bốn: khối đầu `aria-live="polite"`, `h1` nhận focus khi mount. **Không dựng** thanh chanh "Vé của bạn đã sẵn sàng!" của mock khung 1, 4.
+- UX-DR81: `ticket-card` (`components/tickee/ticket-card.tsx`; chỉ còn ở Thành công `shown` và `/xem-ve`; mock `key-order-success.html` 1 sáng, 4 tối; `direction-ink.html` 3a–3c chỉ lấy hình): vỏ `{colors.surface}` `{rounded.2xl}`; **chỉ vẽ dữ liệu `TicketCard` đang nhận**: tên Sự kiện, Hạng vé, "Vé k/N", giờ, Người mua (Thành công), địa điểm và badge trạng thái (chỉ `/xem-ve`, khi code truyền), Mã QR vé; **không** ảnh Sự kiện, **không** lưới meta 2 cột, **không** dòng mã Vé. Cuống: `ink-block` padding 18×20, nền mực trơn hoặc lớp fallback không ảnh của `duotone-image` ở `opacity ≤ .15` (`ticket-card.stub-image-max-opacity`), `aria-hidden`, không nhận chuột; trên xuống: eyebrow chanh = giá trị "Thời gian" (chuỗi helper, viết hoa bằng CSS); tên Sự kiện `{typography.display-xs}` có phần mảnh khi tên có " — "; "{Hạng vé} · Vé k/N" `{typography.label}` ("· Vé k/N" `{colors.ink-muted}`, tabular); meta một cột "Người mua" (nhãn caption viết hoa `{colors.ink-muted}`, giá trị `{colors.ink-foreground}` 600), thêm "Địa điểm" khi code truyền. Răng cưa nét đứt 2px `{colors.border}` thụt 22px, hai lỗ tròn `{spacing.ticket-notch}` màu nền trang khoét mép trái/phải đúng chỗ răng cưa (`aria-hidden`). Vùng QR nền surface: nhãn "Mã QR vé · đưa cho CTV ở cổng" (`{typography.label}` muted) **trên** `qr-plate`, không dòng mã hay hàng Người mua dưới QR. Nhiều Vé xếp dọc (`<ol aria-label="Vé của bạn">`), không vuốt, chấm phân trang, "Chia sẻ vé", "Tải ảnh Story", "Vé khác trong Đơn". Vé đầu đè `order-success-head`: sáng vỏ giữ hairline `{colors.border}` làm mép `[ASSUMPTION]`; tối vỏ viền 1px, cuống `{colors.ink-dark}` viền `{colors.ink-border}`, thêm viền tách 3px `{colors.page-dark}` (`box-shadow: 0 0 0 3px`), chỉ CSS.
+- UX-DR82: `qr-plate`, `ticket-stamp` và Vé qua link cũ `/xem-ve` (`components/tickee/qr-plate.tsx`, `app/(public)/xem-ve/shared-ticket.tsx`). `qr-plate`: `{colors.qr-module}` trên `{colors.qr-plate}` mọi chế độ, không đảo màu, không đặt trên mực hay chanh, `{rounded.lg}`, cạnh tấm tối thiểu `{spacing.qr-plate}` 224px (ảnh 200 + đệm 2 × `{spacing.qr-plate-padding}`). Đã check-in (chỉ `/xem-ve`): cuống `saturate(.2)`, QR `opacity .18`; `ticket-stamp` pill nền `{colors.ink}` chữ `{colors.ink-accent}` `{typography.stamp}` xoay −8° đặt giữa tấm QR, `aria-hidden` khi badge đã nói (A5), không animation; badge "Đã check-in" tone neutral trên thẻ; giờ chỉ khi dữ liệu có (N9); không dòng "Cổng chính · Lan soát", không "Tải ảnh Story". `/xem-ve` giữ Screen Wake Lock; một cột `{spacing.content-max-buyer}`.
+
+**Soát vé (Check-in tại cổng)**
+
+- UX-DR83: `scanner-screen` (`app/(checkin)/layout.tsx`, `checkin-event-screen.tsx`, `checkin-header.tsx`, `camera-step.tsx`, `no-access-screen.tsx`; mock `key-checkin.html` 1–6): **luôn nền `{colors.ink}`** mọi chế độ: layout `(checkin)` đặt `data-theme="dark"` cục bộ (thuộc tính hiển thị, A4) rồi phủ nền mực `[ASSUMPTION]`; nút đổi giao diện vẫn đổi theme của app, Màn quét không theo. Header giữ như code: tên Sự kiện `{typography.h3}`, "Đã check-in k/N" (nhãn caption `{colors.ink-muted}`, số `{typography.total}` tabular), menu tài khoản; **không** `checkin-progress` theo Hạng vé. Các màn trước camera ("Bật camera", bị từ chối quyền, không mở được camera, hết quyền "Bạn không còn quyền soát vé cho Sự kiện này.") nền mực, chữ `{colors.ink-foreground}`, câu chữ và nút kế thừa. Toàn màn, dọc, mọi cỡ màn như điện thoại; nút "Tra tay" và trạng thái ở nửa dưới trong tầm ngón cái. "Bật camera", "Thử lại" là `button-primary` (UX-DR57 f). `meta theme-color` riêng cho Màn quét (A4): **không dựng**, vì `THEME_SCRIPT` trong `lib/theme.ts` là logic; giữ theo `THEME_CONFIG` như code.
+- UX-DR84: `scanner-viewport` (`components/tickee/scanner-viewport.tsx`): khung ngắm vuông viền 3px `{colors.ink-accent}`, `{rounded.xl}`; camera ngoài khung phủ `{colors.scan-aim-dim}` (đen 28%, như code), **không** `{colors.scrim}` 60% như mock khung 1; "Tra tay" là `button-outline` trên mực (viền và chữ `{colors.ink-foreground}`), cố định vùng ngón cái; `offline-banner` dính trên cùng; mất mạng khung ngắm "Camera tạm dừng · tự thử lại". Hành vi kế thừa: camera liên tục, đọc được mã → khóa quét tới khi kết quả đóng, kết quả hiện dưới 1 giây, giữ màn hình sáng.
+- UX-DR85: `scan-result-overlay` (`components/tickee/scan-result-overlay.tsx`): phủ toàn màn trên mọi lớp, gốc lớp phủ mang `data-theme="dark"` (portal ra `body`); trình bày đổi theo `data-tone` đang có (`success` · `neutral` · `danger`), `ScanTone` và ánh xạ trong `lib/checkin/scan-view.ts` **không sửa**, chuỗi không đổi. Tiêu đề `{typography.scan-result}` 40/44 (code 32px), cỡ lỏng `clamp(32px, 10vw, 40px)`, `hyphens: none`, `overflow-wrap: normal` (thay `wrap-break-word` trên tiêu đề) để "Bạn vừa check-in" một dòng ở màn rộng 390px (48px gãy "check-/in"; mock khung 5 vẽ 48: không làm theo); dòng dưới `{typography.scan-detail}`; icon 128px (`size-32`, code `size-24`), mỗi nhóm một hình. Kênh liếc chính là **độ sáng + sọc + hình icon + tiêu đề**, màu là kênh phụ. Nhịp kế thừa: `aria-live="assertive"`, hiện ngay (giữ fade 150ms hiện có), lỗi mạng/5xx khi quét không hiện phủ màu.
+- UX-DR86: Bốn kết quả (EXPERIENCE.md › Check-in tại cổng; mock `key-checkin.html` 2–5). `OK` (`success`, `scan-result-valid`): nền sáng trơn `{colors.scan-valid}`, chữ và icon `{colors.scan-foreground}`, tích tròn, "Thành công" / "{tên} · Vé k/N · {Hạng vé}", bíp nhẹ, tự đóng 1500ms. `RECENT` (`neutral`): nền `{colors.ink-foreground}`, chữ và icon i tròn 128px `{colors.ink}`, "Bạn vừa check-in Vé này", im lặng, tự đóng 1500ms (A2, `[ASSUMPTION]`). `ALREADY` (`danger`, `scan-result-used`): **cùng hình `scan-result-invalid`** (đỏ, sọc, X bát giác), "Đã check-in" / "lúc HH:MM · bởi {người}", âm cảnh báo, chạm để đóng; **hổ phách và đồng hồ trong tam giác: không dựng (Q1)**. `INVALID` (`danger`, `scan-result-invalid`): nền `{colors.scan-invalid}` phủ sọc 45° `repeating-linear-gradient(45deg, transparent 0 12px, {colors.scan-stripe} 12px 24px)` toàn màn, chữ, icon và viền nút `{colors.on-scan-invalid}`, X trong bát giác, "Vé không hợp lệ" / lý do, âm cảnh báo, chạm để đóng; mang `data-surface="scan-stop"`. Nút "Chạm để quét tiếp" trên lớp đỏ: chữ và viền `{colors.on-scan-invalid}`, focus sẵn, vòng `{colors.focus-on-ink}`. Chấp nhận: "cho vào" sáng trơn và "dừng lại" đỏ tối có sọc cách nhau 4.10 về độ sáng (mù đỏ 6.03, mù lục 3.30).
+- UX-DR87: `manual-lookup` (`components/tickee/manual-lookup.tsx`; mock `key-checkin.html` 6): `sheet` tối, `SheetContent` mang `data-theme="dark"` (portal), lớp phủ `{colors.scrim}`; ô tìm `input` tự focus, nhãn "SĐT hoặc email Người mua"; kết quả: tên `{typography.title}` + meta caption; "Check-in" là **`button-primary`** (nền `{colors.brand-dark}` chữ `{colors.on-brand}`; code `primary-on-light`, đổi biến thể, không đổi hành vi); hàng đã check-in không có nút; không hiện Mã QR vé.
+
+**Dashboard BTC**
+
+- UX-DR88: `dashboard-topbar` (`components/tickee/dashboard-shell.tsx` `data-slot="dashboard-header-bar"`, `site-header.tsx` `compact`; mock `key-btc-overview.html` 1, 3): thanh `{colors.ink}` `data-surface="ink"`, cao `{spacing.topbar-height}` 60, trải hết chiều ngang, padding ngang 24; chứa đúng những gì header đang có. Trái: wordmark (icon chanh, chữ `{colors.ink-foreground}`), **không breadcrumb**. Phải: menu tài khoản `button-ghost` sm trên mực: icon lucide `CircleUserRound` + email (không có thì số điện thoại) cắt `truncate`, **không avatar chanh**; menu portal theo theme của app; nút đổi giao diện tròn `{spacing.icon-button}` viền 1px `{colors.ink-border}` **sát mép phải**. **Không dựng** số dư Token (Q3). "Bỏ qua đến nội dung" vẫn là focus đầu tiên. Dashboard BTC và Quản trị Tingee chỉ dùng mực ở topbar (Dashboard thêm `stat-card-revenue`); ngoài nút chính, mục đang chọn, cột biểu đồ chỉ đen, trắng, xám; không xoay phần tử.
+- UX-DR89: `dashboard-sidebar`, `nav-badge`, `organization-switcher` (`components/tickee/dashboard-sidebar.tsx`, `nav-badge.tsx`, `organization-switcher.tsx`): sidebar từ `lg` nền `{colors.surface}`, rộng `{spacing.sidebar-width}` 248, viền phải 1px, padding 18×14; mục theo `NAV_SECTIONS` (Tổng quan · Sự kiện · Đơn hàng · Cần xử lý · Thành viên · Tài khoản nhận tiền; Tổng quan và Đơn hàng chỉ Owner); mục nav pill cao `{spacing.nav-item-height}` 42, `{typography.body-sm}` 500, icon lucide muted, hover `{colors.hover}`; **mục đang chọn pill `{colors.brand}`, chữ và icon `{colors.on-brand}` 700 + `aria-current="page"`** (chanh không là chỉ báo duy nhất). Pill đếm "Cần xử lý": nền `{colors.ink}` chữ `{colors.ink-accent}`; tối nền `{colors.hover-dark}`, viền 1px `{colors.input-border-dark}`, chữ chanh (không `ink-dark`, trùng nền); real-time, tên truy cập "Cần xử lý, {n} mục". **Không dựng** "Quét vé" dưới nav (Q2); không Token, không chân "Closed Beta". `organization-switcher`: viền 1px `{colors.border}`, `{rounded.lg}`, padding 10×12, ô logo BTC 34px nền sunken `{rounded.sm}`, tên `{typography.label}`, vai trò caption muted; hành vi kế thừa. Vùng nội dung từ `lg`: padding trên 24px, ngang `{spacing.gutter-desktop}`; `md`–`lg` sidebar thu icon (kế thừa `[ASSUMPTION]`).
+- UX-DR90: `bottom-tab-bar` (`components/tickee/bottom-tab-bar.tsx`, dưới `md`, chỉ Dashboard BTC): nền `{colors.ink}` `data-surface="ink"`, chữ `{colors.ink-muted}`, mục chọn `{colors.ink-accent}` với pill chanh làm nền phía sau icon mực `[ASSUMPTION]` + `aria-current`, cao `{spacing.tab-bar-height}` 64; mục Sự kiện · Cần xử lý · Quét vé · Thêm theo quyền ("Thêm" mở `sheet` chứa Tổng quan, Đơn hàng, Thành viên, Tài khoản nhận tiền); chỉ một mục thì ẩn thanh; nội dung chừa đáy `{spacing.tab-bar-height}` + safe-area. Quét vé vẫn chỉ ở đây như `NAV_SECTIONS`.
+- UX-DR91: `page-heading` (`components/tickee/page-heading.tsx`): eyebrow `{typography.eyebrow}` `{colors.muted}` như code (tên BTC, "Quản trị Tingee"…), không breadcrumb; tiêu đề `{typography.h1}` có phần mảnh, **dưới `md` thu về `{typography.h2}`** (`page-heading.title-mobile`), giữ `wrap-break-word`; hàng meta (badge + `{typography.body-sm}` muted) và nút bên phải chỉ khi trang đang có: phụ `button-secondary` sm, chính `button-primary` sm ("Tạo Hạng vé" mock 4a chỉ minh họa). Tổng quan BTC và Đơn hàng BTC: eyebrow tên BTC, không nút; Tổng quan BTC đặt `segmented-control` khoảng thời gian bên phải tiêu đề.
+- UX-DR92: `segmented-control` (khoảng thời gian Tổng quan BTC, `app/(dashboard)/btc/[orgId]/tong-quan/organization-dashboard.tsx`; cùng quy tắc cho `product-demo`): track `{colors.sunken}`, cao 36px, mỗi mục rộng tối thiểu 44px, `{rounded.full}`, `{typography.caption-strong}`; **mục chọn nền `{colors.ink}` chữ `{colors.ink-foreground}`**, tối nền `{colors.brand-dark}` chữ `{colors.on-brand}`; không dùng nền `surface` cho mục chọn (1.21:1). Hành vi giữ như code: **7 ngày · 30 ngày · 90 ngày**, mặc định 30 (không phải "7 · 14 ngày · Tất cả" của mock); `role="group"` "Khoảng thời gian", mỗi nút `aria-pressed`; áp cho cả trang (KPI, biểu đồ, Sự kiện bán chạy, Đơn gần đây), không nằm trong card biểu đồ; URL `?ngay=7`/`?ngay=90` qua `history.replaceState`, giá trị lạ → 30; đổi khoảng giữ số cũ tới khi số mới về, không skeleton.
+- UX-DR93: `stat-card`, `stat-card-revenue` và lưới KPI (`components/tickee/stat-card.tsx`; `organization-dashboard.tsx`; `su-kien/[eventId]/event-overview.tsx`; mock `key-btc-overview.html` 1–4). `stat-card`: `{colors.surface}`, viền 1px `{colors.border}`, `{rounded.xl}`, padding `{spacing.card-padding}`, cao tối thiểu 150; nhãn `{typography.body-sm}` muted; giá trị `{typography.figure}` tabular + lining, đơn vị ("/ 240") `{typography.display-light}` 24px muted; chân thẻ caption, `progress-bar` hoặc `text-link`. `stat-card-revenue`: `ink-block` `{rounded.xl}`, giá trị `{typography.figure-lg}` `{colors.ink-accent}`; một thẻ mỗi màn, ô đầu, rộng nhất; tối: surface tối có viền, số vẫn chanh; dòng so kỳ trước trên mực luôn `{colors.ink-foreground}`. Lưới Tổng quan BTC: hàng 1 bốn cột đều từ `lg` (hai cột dưới `lg`; dưới `md` Doanh thu chiếm cả hàng), "Doanh thu" chiếm hai cột (≈ `2fr 1fr 1fr`) cạnh "Đơn đã thanh toán", "Vé đã bán"; hàng 2 ba cột từ `sm` (một cột dưới `sm`): "Tỉ lệ check-in" (kèm `progress-bar` "12/40 Vé · mọi Sự kiện", chưa có Vé → "—"), "Đơn chờ thanh toán" (link "Xem các Đơn này"), "Cần xử lý" (chỉ khi có quyền; > 0 "Xử lý ngay", 0 "Không có gì cần xử lý"); khoảng `{spacing.grid-gap}`. Dòng so kỳ trước: mũi tên + chữ + "so với kỳ trước", tăng ↗ `{colors.success}`, giảm ↘ `{colors.danger}`, "0%" gạch ngang muted, kỳ trước 0 → "Mới" (↗) hoặc "Chưa có số liệu kỳ trước" (không mũi tên). Đổi giá trị không nhấp nháy, không đếm chạy (A9).
+- UX-DR94: `revenue-chart` (`app/(dashboard)/btc/[orgId]/tong-quan/revenue-chart.tsx`): card tiêu đề `{typography.title}` "Doanh thu theo ngày", **không phụ đề khoảng ngày**; dưới tiêu đề câu của code "Rê chuột hoặc chạm vào cột để xem từng ngày." `{typography.caption}` muted `aria-hidden`; vùng vẽ cao 230px; trục y caption muted căn phải; đường đáy 1.5px `{colors.chart-axis}`; lưới hairline `{colors.chart-grid}`; cột `{colors.chart-bar}` bo hai góc trên `{rounded.xs}`, mép trên 2px `{colors.chart-bar-edge}` (`inset 0 2px 0`) ở sáng, tối không cần mép; cột đang trỏ viền mực 2px bao quanh + nhãn ngày đậm; dải hover `{colors.chart-band}`; tooltip `{colors.chart-tooltip}` padding 10×14 `{rounded.md}`, giá trị `{typography.h3}` chanh; một chuỗi, so sánh dùng `{colors.chart-bar-muted}` có mép. Hành vi 14/12 giữ nguyên (chọn theo vị trí ngang con trỏ, tooltip đi theo và lật, chạm/kéo cảm ứng, bảng dữ liệu ẩn cho trình đọc màn hình, đủ số ngày, ngày không Đơn là cột 0, ẩn khi trang trống).
+- UX-DR95: "Đơn gần đây" và trạng thái Tổng quan BTC (`organization-dashboard.tsx`; mock `key-btc-overview.html` 1–4). Card "Đơn gần đây" (cả Tổng quan Sự kiện): `text-link` "Xem tất cả Đơn" ở đầu card, **không mũi tên**; mỗi hàng giữ trường của code (Tổng quan BTC: Người mua, mã Đơn · Sự kiện · số Vé · giờ caption muted), số tiền tabular + `status-badge` Đơn tone theo `ORDER_STATUS_BADGE`. Đang tải: skeleton hàng KPI (ô Doanh thu rộng gấp đôi) + khối biểu đồ; lỗi: `status-banner` danger "Chưa tải được số liệu" + "Thử lại". BTC chưa có Đơn (mock 2): hàng KPI **vẫn hiện** với "0đ", "0", "Chưa có số liệu kỳ trước", "Tỉ lệ check-in" "—"; biểu đồ, Sự kiện bán chạy, Đơn gần đây thay bằng một `empty-state` "Chưa có số liệu bán vé." + "Khi có Đơn đầu tiên, doanh thu và biểu đồ sẽ hiện ở đây." + "Xem Sự kiện" (`button-secondary`). Khoảng đang chọn không bán: biểu đồ toàn cột 0; "Chưa có Sự kiện nào bán được Vé trong khoảng này."; "Chưa có Đơn nào.". Không phải Owner: `empty-state` của khung chỉ-Owner (`owner-only.tsx`), câu theo code, không gọi API. Số liệu tự tải lại 60 giây và khi quay lại tab; đổi tại chỗ, không highlight.
+- UX-DR96: Sự kiện · 7 tab (`app/(dashboard)/btc/[orgId]/su-kien/[eventId]/`; Tổng quan · Đơn · Hạng vé · Form mua · Check-in · Thành viên · Cài đặt; tab theo UX-DR65). Tổng quan Sự kiện (`event-overview.tsx`): KPI hai cột từ `md`, ba cột từ `lg` như code; `stat-card-revenue` ô đầu (doanh thu chỉ Đơn Đã thanh toán, real-time); thẻ "Cần xử lý" dùng khung `stat-card`, giữ link "Mở tab Đơn, lọc Cần xử lý"; bảng "Vé theo Hạng vé" theo `data-table`, cột Hạng vé tên đậm + giá caption, cột Đã bán có thanh mini, **không thêm cột doanh thu** (Q7). Tab Check-in: `checkin-progress` (`checkin-progress.tsx`) mỗi Hạng vé một hàng: tên, "87 / 170" tabular, `progress-bar`. Bị khóa, Đã hủy → Đã hoàn tay mọi Đơn: banner danger (bát giác) → neutral (i tròn). Sự kiện › Cài đặt "Hủy Sự kiện" (`cancel-event-section.tsx`): `ConfirmDialog` trên `{colors.scrim}`, `{rounded.2xl}`, `button-destructive`, focus ban đầu ở ô gõ tên Sự kiện. Mock tham chiếu phong cách `direction-ink.html` 4a, 4b; tab Đơn theo UX-DR100.
+- UX-DR97: `data-table` (`components/ui/table.tsx`; `orders-table.tsx`, `organization-orders.tsx`, bảng Quản trị; mock `key-btc-orders.html` 1, 3b, 5; `key-admin.html` 1, 3): header không nền `{typography.caption-strong}`; hàng ngăn hairline `{colors.border}`; ô `{typography.body-sm}`; **hàng không hover** (`row-hover: none`, code `hover:bg-transparent`, hàng không bấm được; chỉ nút Mã Đơn ở bảng Đơn hay `text-link` "Xem chi tiết" ở bảng báo cáo là chỗ bấm; bôi đen email, SĐT không mở `sheet`); số căn phải `tabular-nums`; Mã Đơn `{typography.code-sm}`; dòng phụ Cần xử lý (`review-line`, `reviewItemLine` của code: "Lệch số tiền · nhận 250.000đ / Đơn 300.000đ", "Thanh toán trùng"…) dưới badge Đơn: `{typography.caption}` `{colors.warning}` (code đang `text-meta` muted: restyle); tiến độ trong ô thanh mini 48×6; chân bảng là `pagination`. Dưới `md` bảng thành danh sách thẻ, mỗi thẻ Đơn là một nút mở `sheet` như code. Không thêm cột.
+- UX-DR98: `filter-chip` (chip trạng thái danh sách Đơn, `order-filter-chip` trong `su-kien/[eventId]/orders-toolbar.tsx`; Đơn hàng BTC và tab Đơn; mock `key-btc-orders.html` 1, 2a, 3a, 5): pill cao 40px từ `md`, 44px dưới `md` (như code), padding 0 10px, `{typography.label}`, khoảng giữa chip **8px** (code `gap-1` → 8px); tắt nền `{colors.sunken}` chữ `{colors.text}`; hover nền `{colors.border}` (tối `{colors.hover-dark}`), không dùng `{colors.hover}` (trùng `sunken`); bật (`aria-pressed="true"`) nền `{colors.ink}` chữ `{colors.ink-foreground}` 700 + icon tích 16px trước nhãn, tối nền `{colors.brand-dark}` chữ `{colors.on-brand}`; pill số cao 20, rộng tối thiểu 20, padding 0 6px, `{typography.caption-strong}` tabular, nền `{colors.surface}` chữ `{colors.muted}`, đếm bằng 0 nét 400; trên chip bật nền `{colors.ink-border}` chữ `{colors.ink-foreground}` (tối nền `{colors.on-brand}` chữ `{colors.brand-dark}`); dưới `md` một hàng cuộn ngang. Chip "Tất cả · Đã thanh toán · Chờ thanh toán · Cần xử lý · Hết hạn · Đã hủy · Đã hoàn tay", số theo ô tìm và Sự kiện, như code.
+- UX-DR99: `pagination` và `page-size-select` (`components/tickee/pagination.tsx`; mock `key-btc-orders.html` 1, 2b, 3b): hàng chân ngăn bảng bằng hairline, padding 12×20; trái "Hiển thị 21–40 trong 128 Đơn" `{typography.body-sm}` muted tabular; phải `page-size-select` rồi nút trước · số trang · sau. Nút trang `button-secondary` tròn 40×40, `{typography.label}` tabular, khoảng giữa nút **8px** (code `gap-1` → 8px); trang đang xem (`aria-current="page"`) nền `{colors.ink}` chữ `{colors.ink-foreground}` 700 (tối `{colors.brand-dark}` / `{colors.on-brand}`), không viền riêng; nút trước ở trang đầu và sau ở trang cuối `opacity .4`, **vẫn giữ chỗ**; "…" `{colors.muted}` rộng 24 `aria-hidden`; dưới `sm` "Trang k/N" (`{typography.label}` tabular) thay dãy số. `page-size-select` ("Mỗi trang" 10 · 20 · 50, `<select>` native, không đổi sang popover): cao 40, rộng 76, nền `{colors.surface}`, viền 1px `{colors.input-border}`, `{rounded.sm}`, `{typography.body}` 16px tabular, chevron 16px `{colors.muted}` bên phải (`appearance: none`), nhãn "Mỗi trang" `{typography.caption}` `{colors.muted}` đứng trước. Hành vi giữ như code (tối đa 7 ô, URL, về trang 1 khi đổi bộ lọc, `aria-busy`).
+- UX-DR100: Đơn hàng BTC `/btc/{orgId}/don-hang` và tab Đơn của Sự kiện (`don-hang/organization-orders.tsx`, `su-kien/[eventId]/orders-tab.tsx`, `orders-toolbar.tsx`, `orders-results.tsx`, `order-sheet.tsx`; mock `key-btc-orders.html` 1–5): hàng công cụ cùng card với bảng: `filter-chip` (hàng 1), ô tìm `input` 44 có icon kính lúp + nút "Xóa ô tìm" khi có chữ, "Tìm" `button-secondary` 44, ô chọn "Tất cả Sự kiện" (Đơn hàng BTC; `<select>` native như `input`, 44, rộng 256 từ `md`), "Xuất CSV" (tab Đơn, 44), "Bỏ lọc" `button-ghost` 44 chỉ khi đang lọc; bảng theo UX-DR97, chân theo UX-DR99; bấm Mã Đơn (bảng) hoặc cả thẻ (dưới `md`) mở `sheet` chi tiết. Trống: `empty-state` "Chưa có Đơn nào." + "Đơn mua vé của khách ở mọi Sự kiện sẽ hiện ở đây." + "Xem Sự kiện"; lọc không khớp: "Không có Đơn nào khớp bộ lọc." + "Bỏ lọc" (cả hai `button-secondary` như code); lỗi: `status-banner` danger "Chưa tải được danh sách Đơn" + "Thử lại"; không phải Owner: khung chỉ-Owner. **Không thêm cột, nút hay bộ lọc nào ngoài code.**
+- UX-DR101: `wizard-stepper` (`components/tickee/wizard-stepper.tsx`; mock `key-event-wizard.html` 1–3, 4 dưới `md`, 5 tối): từ `md` vòng tròn 28px chứa số `{typography.label}` `tabular-nums` + tên bước `{typography.caption-strong}` (bước hiện tại `{colors.text}`, khác `{colors.muted}`). **Bước hiện tại** nền `{colors.ink}` số `{colors.ink-accent}`; **tối nền `{colors.brand-dark}` số `{colors.on-brand}`**: code tô bằng `bg-btn-on-light` (tối thành nền sáng), nên cần **lớp CSS riêng** trong `globals.css` (ví dụ `[data-slot="wizard-stepper"] [data-state="current"]`), không đổi `data-state`, `aria-current="step"`. **Bước xong**: nền `{colors.success-bg}` + icon tích 16px `{colors.success}` (tối `success-bg-dark` / `success-dark`), chữ "(đã xong)" `sr-only` giữ. **Bước sắp tới**: nền `{colors.sunken}` số `{colors.muted}`. Nối bằng hairline 1px `{colors.border}` rộng 24 (40 từ `lg`). **Dưới `md`**: một dòng "Bước k/N · Tên bước" `{typography.label}` `{colors.text}`, không vòng tròn, `aria-current="step"`. Thuần hiển thị, không bấm để nhảy bước.
+- UX-DR102: Wizard tạo, thiết lập Sự kiện (`su-kien/event-wizard.tsx`, `event-info-form.tsx`, `ticket-types-editor.tsx`, `ticket-type-dialogs.tsx`, `purchase-form-editor.tsx`, `read-only-purchase-form.tsx`, `components/tickee/purchase-form-preview.tsx`, `event-image-picker.tsx`, `publish-panel.tsx`; mock `key-event-wizard.html` 1–5): cấu trúc như code, 4 bước. Hàng hành động: "Quay lại" `button-ghost` bên trái (từ bước 2), bên phải "Lưu nháp" `button-secondary` + "Tiếp" **`button-primary`**; "Thêm Hạng vé", "Thêm câu hỏi" `button-primary` sm; "Sửa", "Xóa", "Lên", "Xuống" `button-secondary` sm (tắt `opacity .4`). Lỗi tại ô như `input` (mock 1: "Giờ kết thúc phải sau giờ bắt đầu."), ở lại bước; từ bước 2 `h1` là tên Sự kiện (UX-DR91). Hàng Hạng vé: tên `{typography.body}` 600, "giá · số suất", dòng "Bán từ … đến …" `{typography.body-sm}` muted tabular; **không badge "Chưa mở bán"**. Ô ảnh bìa hiện **ảnh gốc**, không `duotone-image` (A6). Xem trước Form mua chỉ đọc: ô như `input`, không vào thứ tự Tab, radio theo `radio-filter` › Xem trước; chữ ba trường mặc định giữ như code (N14). Không còn điều kiện Closed Beta; "Mở bán" tắt với Sự kiện có phí khi chưa liên kết tài khoản nhận tiền (hành vi code).
+- UX-DR103: `radio-filter` (radio native trong `fieldset`, như code; mọi radio của Dashboard và Quản trị: bộ lọc "Chờ xử lý / Tất cả" tab Báo cáo, đối tượng trong "Khóa Sự kiện hoặc BTC?", radio bản xem trước Form mua; mock `key-admin.html` 1, 2b; `key-event-wizard.html` 3, 5): không đổi thành chip hay `segmented-control`. Hàng nhãn `{typography.body}`, vùng chạm ≥ 44px (`min-h-11`), khoảng 8px dọc · 16px ngang; `legend` giữ như code (bộ lọc: `sr-only` "Lọc nhóm báo cáo"). Vòng 20px chỉ CSS trên `input` (`appearance: none` + viền + chấm `radial-gradient`): chưa chọn viền 1.5px `{colors.input-border}` nền `{colors.surface}`; chọn viền 2px `{colors.text}` + chấm 10px `{colors.text}`; tối tự thay `-dark`. **Tắt** (đối tượng "Đang bị khóa"): viền `{colors.border}`, nền `{colors.sunken}`, nhãn giữ màu chữ, dòng lý do `{typography.body-sm}` muted bên dưới. **Xem trước** (`disabled`): viền `{colors.input-border}` nền `{colors.sunken}`, nhãn `{colors.text}`, **không** `opacity .4`. Hành vi: mũi tên chuyển lựa chọn; đổi lựa chọn bộ lọc là đổi danh sách, không bấm thêm nút.
+- UX-DR104: Cần xử lý `/btc/{orgId}/can-xu-ly` (`can-xu-ly/review-queue-list.tsx`, `review-item-sheet.tsx`, `review-actions.tsx`, `match-dialog.tsx`, `event-filter-chip.tsx`): `needs-action-row` nền `{colors.surface}` `{rounded.xl}`, badge warning, mã `{typography.code-sm}`, Người mua, số tiền tabular; số tiền lệch `{colors.danger}` luôn đi cùng chữ "Lệch số tiền · …"; mở `sheet` chi tiết; nút theo UX-DR57 (`match-dialog.tsx` `confirmVariant="primary-on-light"` → `primary`). Hành vi kế thừa; chưa có mock.
+- UX-DR105: Tài khoản nhận tiền `/btc/{orgId}/tai-khoan-nhan-tien` (`tai-khoan-nhan-tien/*.tsx`; chưa có mock): chưa liên kết: thẻ "Tài khoản nhận tiền" "BTC chưa liên kết tài khoản ngân hàng nào." + `button-primary` "Liên kết tài khoản ngân hàng" (`link-account-button.tsx`, code `primary-on-light` → `primary`); đang liên kết: nút bận, trình đọc màn hình nghe "Đang liên kết tài khoản, hoàn tất trong cửa sổ ngân hàng.", xong `toast` "Đã liên kết {ngân hàng} •••• {4 số cuối}."; liên kết chưa xong: `status-banner` danger dưới nút + "Thử lại", câu theo nguyên nhân như code; đã liên kết: mỗi tài khoản một thẻ (`{rounded.xl}`), mặc định xếp đầu, ô chữ tắt ngân hàng, `status-badge` neutral "Mặc định" kèm "Đơn mới nhận tiền vào tài khoản này.", `status-badge` danger "Không nhận được tiền", "•••• 1234 · CHỦ TÀI KHOẢN", "Mã VA" + nút sao chép, "Đặt làm mặc định" `button-secondary` sm, "Hủy liên kết"; cuối danh sách `button-secondary` "Thêm tài khoản"; từ 3 tài khoản: ô tìm + `filter-chip` "Tất cả · Mặc định · Không mặc định · Không nhận được tiền" + chip ngân hàng; `dialog` "Hủy liên kết tài khoản này?" ("Hủy liên kết" / "Giữ tài khoản"). Chưa mở được tài khoản nhận tiền: khối thông báo thay nút liên kết, `input` số điện thoại, "Thử lại" `button-secondary`, câu như code. Cửa sổ liên kết ngân hàng của nhà cung cấp **không restyle**; chỉ nhận màu nút từ `--primary` (thành chanh, N13).
+- UX-DR106: Các bề mặt Dashboard còn lại, chưa có mock, chỉ restyle qua token và component: trang đích `/btc` và lưới Sự kiện `/btc/{orgId}` (`event-card`, `status-badge`, `empty-state`); Thành viên `/btc/{orgId}/thanh-vien` (`member-accounts.tsx`, `member-account-form.tsx`, `reset-password-dialog.tsx`, `credential-result.tsx`: `data-table`, `popover-menu`, `dialog`; nút `primary-on-light` → `primary`); Quét vé chọn Sự kiện `/btc/{orgId}/quet-ve` (`scan-event-picker.tsx`: `event-card`, `empty-state`, nút → `primary`); Cài đặt BTC ẩn `/btc/{orgId}/cai-dat` (`empty-state`; route còn, không thêm vào điều hướng); `member-accounts`, `member-account-form`, `event-members`, `checkin-progress` kế thừa hành vi. `dialog` giữ giữa màn ở mọi cỡ màn như code (Quyết định 2 của spec 12.3).
+
+**Quản trị Tingee**
+
+- UX-DR107: Khung Quản trị (`app/(admin)/layout.tsx`; mock `key-admin.html` 1, 5): **không sidebar, không `bottom-tab-bar`**, không thêm mục điều hướng; topbar `dashboard-topbar` mực tràn ngang (code dùng cùng `SiteHeader` nằm trong cột `max-w-6xl`: restyle để thanh tràn ngang, nội dung topbar thẳng cột 1152); nội dung một cột tối đa 1152px (`max-w-6xl`), lề `{spacing.gutter-mobile}` → 32px từ `md`; nhãn "Quản trị Tingee" giữ ở eyebrow của `page-heading`, không thêm vào topbar; chỉ đổi JSX/className của `layout.tsx`. Mực chỉ ở topbar; chanh chỉ ở nút chính; desktop.
+- UX-DR108: `/admin` (`admin-console.tsx`, `event-reports.tsx`, `dead-letter-jobs.tsx`, `suspended-payment-services.tsx`; mock `key-admin.html` 1, 4, 5): `page-heading`; `tabs` gạch chân "Tạm ngừng bán · Dead-letter · Báo cáo" (UX-DR65); mỗi tab là card (`{colors.surface}`, hairline, `{rounded.xl}`, code `rounded-lg`) chứa `data-table`; tab Báo cáo có `radio-filter` "Chờ xử lý" (mặc định) / "Tất cả" trên bảng; trạng thái nhóm `status-badge` warning "Chờ xử lý" / neutral "Đã xử lý", Sự kiện hay BTC bị khóa có badge danger "Bị khóa" dưới tên; "Xem chi tiết" `text-link` mở `/admin/bao-cao/{eventId}`; "Mở lại", "Requeue" trong bảng `button-primary` sm. Danh sách rỗng: `empty-state` trong card thay bảng, ô sunken 84px + icon cờ, "Chưa có báo cáo nào." + mô tả theo bộ lọc ("Chờ xử lý": "Báo cáo mới của Người mua sẽ hiện ở đây. Chọn “Tất cả” để xem cả nhóm đã xử lý."; "Tất cả": "Báo cáo của Người mua sẽ hiện ở đây."), **không nút**. Tối: topbar mực tối, vạch tab chanh, "Mở lại" `button-primary` chanh tối (không bản `button-ink` đảo sáng của mock khung 5).
+- UX-DR109: Chi tiết báo cáo `/admin/bao-cao/{eventId}` (`bao-cao/[eventId]/event-report-detail.tsx`, `organization-events.tsx`; mock `key-admin.html` 3): "Quay lại" `text-link` có mũi tên (về tab Báo cáo); thẻ "Xử lý báo cáo": `status-badge` + dòng đếm `{typography.body-sm}` muted tabular, "Đánh dấu đã xử lý" `button-secondary`, "Khóa" và "Hủy Sự kiện" `button-destructive`; hai `key-value-card` "Sự kiện", "BTC" (code `Card` + `Row`): `{colors.surface}` hairline `{colors.border}` `{rounded.xl}` padding `{spacing.card-padding}`, tiêu đề `{typography.title}`, mỗi cặp là cột `dt` `{typography.body-sm}` `{colors.muted}` cách 4px trên `dd` `{typography.body}` (`wrap-break-word`), các cặp cách `{spacing.stack}`; `dd` có thể chứa `status-badge` danger "Bị khóa", giờ tabular, `text-link` đường dẫn công khai mở tab mới kèm chữ ẩn "(mở tab mới)"; nút của thẻ "Mở khóa Sự kiện", "Mở khóa BTC" `button-secondary` dưới danh sách; card bảng "Báo cáo" và "Nhật ký khóa".
+- UX-DR110: Hộp xác nhận Quản trị (`bao-cao/[eventId]/moderation-dialogs.tsx`, `dead-letter-jobs.tsx`, `suspended-payment-services.tsx`; mock `key-admin.html` 2a "Hủy Sự kiện?" Story 7.5, 2b "Khóa Sự kiện hoặc BTC?"): mọi hộp là `ConfirmDialog` (UX-DR63) trên scrim, nêu hậu quả, footer xếp dọc; "Khóa Sự kiện hoặc BTC?": `radio-filter` chọn đối tượng (đối tượng đang bị khóa tắt kèm "Đang bị khóa", mặc định chọn đối tượng còn khóa được) + Textarea "Lý do" có bộ đếm (UX-DR58); "Hủy Sự kiện?" (Sự kiện đang bị khóa): Textarea "Lý do" có bộ đếm, focus đầu ở Textarea; nút xác nhận Khóa / Hủy Sự kiện `button-destructive` tắt (`opacity .4`) tới khi lý do hợp lệ (riêng Hủy Sự kiện: thêm điều kiện số liệu xem trước đã tải), mang `aria-describedby` trỏ dòng gợi ý; nút xác nhận "Mở lại", "Requeue", "Mở khóa", "Đánh dấu đã xử lý" `button-primary` rộng hết (`confirmVariant="primary-on-light"` → `primary`). Không theo nút mực của mock.
+
+**Chuyển động**
+
+- UX-DR111: Chuyển động tiết chế (DESIGN.md › Chuyển động, EXPERIENCE.md › Interaction Primitives; thời lượng `[ASSUMPTION]`): hover và nhấn 120–150ms `ease-out`; `sheet` và `dialog` 200–250ms; `toast` 200ms; đổi `tabs` ≤ 150ms; `scan-result-overlay` hiện ngay (giữ fade 150ms hiện có); đổi theme không hiệu ứng. **Giữ như code** (chuyển động đang có là hành vi): animation Landing trong `globals.css` (marquee chạy vòng, hiện dần khi cuộn `Reveal`, glow, bob, sweep, caret, rise), `product-demo` tự chuyển tab 6 giây, `ticket-rise` 560ms (A8), rung Thành công `shown`, tooltip biểu đồ; gỡ hay rút chờ Q9 / A8. **Không thêm** parallax, animation lặp mới, chuyển động trang trí, đếm số chạy, nhấp nháy khi KPI đổi, highlight Đơn mới; sticker nghiêng tĩnh. Giữ rule `prefers-reduced-motion: reduce` tắt mọi animation và transition: kết quả quét hiện tức thì, Vé không trượt, không rung, `product-demo` không tự chuyển, skeleton đứng yên.
+
+**Accessibility và tương phản (áp dụng cho mọi story Epic 12)**
+
+- UX-DR112: Tương phản theo DESIGN.md › Colors › Tương phản đã kiểm (WCAG 2.x: chữ ≥ 4.5:1, UI ≥ 3:1): mọi cặp trong bốn bảng (Nền, chữ và trạng thái; Khối mực và cuống vé; Vòng focus; Component; Soát vé) giữ đạt khi dựng. **Cấm** (bảng Cấm): `#FFFFFF` trên `brand` và `brand` trên `page`/`surface` làm chữ; `focus` trên `ink`; `muted`/`brand-text` trên `ink` (biến `:root` lọt vào khối mực); `focus-dark` so với `brand-dark` trên `purchase-bar` tối; `focus-on-brand` cho nút chanh ngoài khối chanh; `ink-accent-dark` trên `brand-dark`; glyph "+" `ink-accent-dark` trên `text-dark`; pill đếm sidebar tối nền `ink-dark`; chữ trên ảnh duotone `.55`; mục chọn `segmented-control` nền `surface`; `scan-valid` cạnh đỏ cũ #FF6B81 hay hổ phách #F5C451 (không tách được bằng độ sáng). Chữ mực trên mọi nền chanh; chữ thương hiệu trên nền sáng dùng `{colors.brand-text}`; viền `{colors.border}` chỉ trang trí, ô nhập dùng `{colors.input-border}`.
+- UX-DR113: Không chỉ dựa vào màu và cây truy cập (EXPERIENCE.md › Accessibility Floor): chanh không bao giờ là chỉ báo duy nhất trên nền sáng (mục chọn có chữ đậm + `aria-current`; cột biểu đồ có mép mực; nút chanh nhận diện bằng nhãn mực); Soát vé: kênh liếc chính là độ sáng + sọc + hình icon 128px, cộng tiêu đề và âm thanh, "Đã check-in" và "Vé không hợp lệ" cùng hình "dừng lại", tách bằng tiêu đề và dòng dưới; trạng thái banner đổi cả màu lẫn icon; chiều so kỳ trước có mũi tên và dấu; tiêu đề trộn đậm–mảnh là một heading, phần mảnh là `<span>` bên trong, không `overflow: hidden`. `aria-hidden`: halftone, lớp duotone, tem (khi badge đã nói), sticker, minh họa landing, lỗ bấm và răng cưa vé. Ngoài thứ tự Tab: `tag`, `event-card` ví dụ của Landing. Giữ mọi `aria-*`, role, tên truy cập hiện có.
+- UX-DR114: Vùng chạm và focus không đè nhau: `{spacing.stepper-button}` 34, `{spacing.control-height}` 48, `{spacing.control-height-sm}` 40 (nút sm, nút trang, "Mỗi trang"), `{spacing.control-height-toolbar}` 44, `{spacing.icon-button}` 40, `{spacing.nav-item-height}` 42, đều ≥ 24px; `filter-chip` 44px dưới `md`; radio ≥ 44px. Chip với chip, nút trang với nút trang cách **≥ 8px** vì vòng focus ra ngoài 6px (lệch 3 + dày 3), chỉ đổi khoảng cách, không đổi thứ tự Tab (mock `key-btc-orders.html` 2a, 2b). Kế thừa EXP-cũ › Accessibility Floor: WCAG 2.2 AA, thu phóng 200% và 320px không cuộn ngang, `lang="vi"`, thông báo cho trình đọc màn hình, ngoại lệ thời gian của Giữ chỗ.
+
+**Responsive và nền tảng**
+
+- UX-DR115: Responsive theo EXPERIENCE.md › Responsive & Platform. Trang Sự kiện: dưới `md` một cột lề `{spacing.gutter-mobile}`, hero và thanh mua cách mép `{spacing.block-inset-mobile}`, tiêu đề `{typography.display-sm}`; `md`–`lg` cột giữa `{spacing.content-max-buyer}`, thanh nổi đáy; từ `lg` lưới `1fr` + `{spacing.buy-panel-width}`, panel "Chọn vé" dính, thanh tĩnh trong panel, tiêu đề `{typography.display}`. Checkout, Trang Đơn, `/xem-ve`: một cột, cột giữa `{spacing.content-max-buyer}` từ `md`. Dashboard, Quản trị: dưới `md` topbar `{spacing.topbar-height}`, `bottom-tab-bar` (chỉ Dashboard BTC), bảng thành thẻ, chip lọc 44px cuộn ngang, phân trang "Trang 2/7" dưới `sm`, `h1` page-heading `{typography.h2}`, `wizard-stepper` một dòng, `dialog` giữ giữa màn như code (Quyết định 2 của spec 12.3), KPI Tổng quan BTC hàng 1 hai cột (Doanh thu chiếm cả hàng), hàng 2 một cột dưới `sm`, ba cột từ `sm`; `md`–`lg` sidebar thu icon (kế thừa `[ASSUMPTION]`); từ `lg` sidebar `{spacing.sidebar-width}`, KPI theo lưới code. Màn quét: toàn màn, dọc, mực ở mọi cỡ. Landing: 1–2 cột dưới `md` (CTA xếp chồng), 2 cột `md`–`lg`, 4 cột từ `lg` khoảng `{spacing.grid-gap-wide}`, khung `{spacing.content-max-landing}`. `md`–`lg` của Dashboard kế thừa bố cục bộ cũ (ngoại lệ của quy tắc "bộ cũ chỉ để đối chiếu tên").
+- UX-DR116: Nền tảng (EXPERIENCE.md › Responsive & Platform): font qua `next/font` (`vietnamese`, `display: swap`) không chặn hiển thị; `meta theme-color` theo `page` / `page-dark` (Màn quét theo `{colors.ink}` `[ASSUMPTION]`); favicon theo `prefers-color-scheme` của hệ thống, không theo nút trong app; kế thừa `getUserMedia` trên HTTPS, Vibration API, redirect giống nhau mọi thiết bị, OG preview, safe-area, mã truy cập Đơn trong `localStorage` (`tickee:order-access`). Trang thanh toán Tingee và cửa sổ liên kết ngân hàng ngoài Tickee: không restyle.
+- UX-DR117: UI kit nội bộ `/ui-kit` (`app/(public)/ui-kit/ui-kit.tsx`): cập nhật theo DESIGN.md để hiện mọi component của lượt này ở cả sáng và tối, gồm đủ 69 khóa `components` của DESIGN.md (`focus-ring`, `wordmark`, `ink-block`, `duotone-image`, `button-primary`, `button-ink`, `button-outline`, `button-secondary`, `button-ghost`, `button-destructive`, `text-link`, `input`, `otp-input`, `radio-filter`, `tag`, `status-badge`, `status-banner`, `offline-banner`, `toast`, `dialog`, `sheet`, `popover-menu`, `tooltip`, `tabs`, `segmented-control`, `data-table`, `filter-chip`, `page-size-select`, `pagination`, `key-value-card`, `progress-bar`, `countdown-chip`, `empty-state`, `site-header`, `event-hero`, `event-card`, `ticket-tier-row`, `ticket-tier-row-unavailable`, `quantity-stepper`, `purchase-bar`, `checkout-summary`, `payment-summary`, `recipient-trust-block`, `reassurance-line`, `order-success-head`, `ticket-card`, `qr-plate`, `ticket-stamp`, `scanner-screen`, `scanner-viewport`, `scan-result-overlay`, `scan-result-valid`, `scan-result-invalid`, `scan-result-used`, `manual-lookup`, `dashboard-topbar`, `dashboard-sidebar`, `organization-switcher`, `page-heading`, `bottom-tab-bar`, `stat-card`, `stat-card-revenue`, `revenue-chart`, `wizard-stepper`, `needs-action-row`, `landing-header`, `landing-hero`, `landing-stat`, `landing-cta`) cộng skeleton, checkbox, `checkin-progress`; chỉ hiển thị, không thêm hành vi.
+
+**Còn mở, không thành story**
+
+- Q1 (hổ phách + đồng hồ trong tam giác cho `ALREADY`): đề xuất đổi PRD FR-27/28, ngoài lớp giao diện. Trong lúc chờ: `ALREADY` đỏ như code, cùng hình `scan-result-invalid`.
+- Q9 (gỡ marquee, hiện dần khi cuộn, animation Landing khác; giữ `product-demo` tự chuyển 6 giây hay thêm nút tạm dừng, SC 2.2.2): giữ nguyên như code.
+- Q10 (CTA trong `landing-header`): không thêm; header giữ nội dung code.
+- Q12 (chữ và trạng thái mô hình key riêng: "Key Tingee không còn dùng được", "Nhập lại key"… trong `lib/reporting/status-notices.ts`, `lib/organizer/payment-service.ts`): restyle như code, không sửa chữ; chờ Task 10 kế hoạch Master Merchant đợt 2.
+- N2 (token/component riêng `scan-result-recent`): không tạo; `RECENT` dựng theo A2 (UX-DR86).
+- N13 (màu nút cửa sổ liên kết ngân hàng qua `readPrimaryColor()` sau re-token thành chanh; `FALLBACK_PRIMARY_COLOR` vẫn coral): giữ như code, không sửa `lib/`; cần người dùng quyết (thử trên UAT hoặc truyền màu khác).
+- N11 (câu `empty-state` Trang Đơn không có mã hứa một link không có): giữ câu của code.
+- N14 (chữ ba trường mặc định của bản xem trước Form mua lệch Checkout): lỗi ngoài phạm vi UX, xử lý riêng; lượt này restyle như code, không sửa chữ.
+- N7 (`event-card` Dashboard có ảnh duotone chanh trên bề mặt tiết chế): tạm dựng theo thân spine (duotone khi thẻ có ảnh), chờ xác nhận.
+- N5 (tone `accent` "Đang diễn ra"): chưa gán trạng thái nào; tone giữ như code.
+- N9 (giờ trên badge "Đã check-in"): chỉ khi `/xem-ve` có dữ liệu; không dựng "Cổng chính · Lan soát".
+- A8 (rút `ticket-rise` 560ms xuống ≤ 300ms): chờ duyệt; giữ 560ms.
+- J1 (Tổng quan BTC), J2 (Đơn hàng BTC): chưa gắn vào bước nào của Flow 2/Flow 4; dựng bề mặt theo spine, không tự đặt bước hay lối vào mới.
+- J3 (bạn đánh đôi của Minh nhận Vé thế nào khi không còn "Chia sẻ Vé"): spine không tự đặt bước; không dựng gì.
+- DESIGN.md › Open items 1–9 (giá trị `[ASSUMPTION]`: `input-border`, `hover-dark`, hex và cỡ Soát vé, token biểu đồ tối, vạch tab chanh tối, `scrim` 60%, bo checkbox/menu/tooltip, `gutter-mobile`, `content-max-landing`, display và `h1` dưới `md`, fallback duotone, xoay vòng pastel, thời lượng chuyển động; chưa có mock: checkbox, stepper disabled, hover nút chanh, badge accent, `apple-icon`/ảnh OG): dựng đúng giá trị spine đang ghi, đổi khi người dùng chốt khác.
+- EXP-cũ › Open Questions còn mở (#1, #3, #4, #5, #7, #8, #9, #10, #13, #14, #15): không thuộc lượt này; hành vi giữ như code.
+- Chỗ spine chưa rõ khi đối chiếu code: **đã chốt 15/12** (ghi vào spine và `.memlog.md`): nút "Bật camera"/"Thử lại" chanh; trang đăng nhập và `/e/{slug}/report` chanh theo bảng IA; Landing gộp `landing-stat` và CTA chanh là restyle, không dựng `landing-steps`, lưới `event-card` ví dụ; `qr-plate-padding` dựng 14px (spine thắng về restyle); `meta theme-color` Màn quét không dựng. Glow của Landing: giữ như code (chuyển động đang có là hành vi) cho tới khi Q9 được quyết.
+
+**UX-DR cũ bị thay về mặt hình**
+
+Phần hành vi của UX-DR1–46 vẫn còn hiệu lực trừ chỗ đã gỡ về hành vi (ghi cuối mục). Lượt Mực & Chanh chỉ thay phần hình:
+
+- UX-DR1: token và biến "Rạp tối" (coral, nền ấm, giá trị `--stage`, `--bar`, `--brand-text`, `--scan-*`…) → UX-DR47–49, 53. Còn: nút đổi giao diện ở header, lưu lựa chọn, theo `prefers-color-scheme`, cơ chế `data-theme`.
+- UX-DR2: một họ Be Vietnam Pro 400/500/700 và thang chữ cũ → UX-DR50. Còn: `tabular-nums` cho tiền, đếm ngược, số Vé; "300.000đ"; input 16px.
+- UX-DR3: toàn bộ (bo 10/12/18/20, spacing cũ, bóng ấm, vòng `stage-line` tối) → UX-DR51.
+- UX-DR4: ràng buộc coral (chỉ trên nền tối, `brand-text` coral) → UX-DR47, 112 (chanh, ô-liu, bảng Cấm mới). Còn: QR module đen trên tấm trắng mọi chế độ.
+- UX-DR5: wordmark ô vuông coral xoay 45° → UX-DR52 (logo vé có cuống, đổi màu, giữ hình).
+- UX-DR6: phần hình (`button-primary-on-light` thành coral ở tối) → UX-DR56–57. Còn: spinner, giữ độ rộng, chặn bấm lặp, không disable thiếu lý do, phá hủy qua `Dialog` nêu hậu quả.
+- UX-DR7: hình `stage-block` → `ink-block` (UX-DR59); màu tone badge → UX-DR60 (gán tone theo code). Còn: badge luôn có chữ.
+- UX-DR8: màu và icon banner → UX-DR61. Còn: tối đa 2 + "+N thông báo", `aria-live="polite"`, thứ tự ưu tiên (theo `STATUS_NOTICE_PRIORITY`), web chỉ ánh xạ `code`.
+- UX-DR9: hình `empty-state`, toast → UX-DR62, 64; hình `otp-input` → UX-DR58. Còn: một câu + tối đa một hành động; hành vi `otp-input`; Sonner không cho lỗi chặn luồng.
+- UX-DR10: `event-hero` dạng stage, fallback gradient coral → UX-DR68. Còn: bản đồ, chia sẻ Web Share + fallback, 2 cột ≥ `lg` dính, skeleton.
+- UX-DR11: màu "Còn N vé", hình Hạng vé không bán được, stepper → UX-DR69–70. Còn: hành vi chặn "+", dòng giải thích, aria-label.
+- UX-DR12: hình `purchase-bar` → UX-DR71. Còn: toàn bộ hành vi.
+- UX-DR13: banner "dưới stage" → dưới `event-hero` (UX-DR72). Còn: trạng thái và hành vi.
+- UX-DR15: hình Checkout → UX-DR77. Còn: lỗi tại trường, cuộn/focus, `Idempotency-Key` (phần tự điền theo EXPERIENCE.md › Form Checkout).
+- UX-DR16: màn thanh toán (stage, `countdown-chip` coral) → UX-DR78. Còn: redirect toàn trang, `recipient-trust-block`, `Sheet` chính sách, "Tickee không giữ tiền của bạn", "Thử lại".
+- UX-DR17, UX-DR19: cách thể hiện trạng thái Trang Đơn → UX-DR79. Còn: hành vi.
+- UX-DR18: đầu màn Thành công dạng stage → UX-DR80 (`order-success-head`). Còn: wordmark, câu, thẻ đầu đè 30px, trượt + rung, `polite`.
+- UX-DR20: hình `ticket-card`, QR tối thiểu 200, QR mờ .25 → UX-DR81–82 (tấm 224, `.18` + tem). Còn: nhãn "Mã QR vé · đưa cho CTV ở cổng", Wake Lock.
+- UX-DR29, UX-DR30, UX-DR31: hình khung ngắm, lớp phủ (icon 96 → 128, `scan-success`/`scan-danger` → `scan-valid`/`scan-invalid` + sọc), banner mất mạng → UX-DR83–86. Còn: nhịp, âm, tự đóng/chạm, `aria-live="assertive"`, tự thử lại.
+- UX-DR32: hình `manual-lookup` → UX-DR87. Còn: hành vi tìm, nhãn, không hiện QR.
+- UX-DR34: sidebar dạng stage, thanh coral 3px → UX-DR89–90. Còn: khung responsive, mục theo quyền và `NAV_SECTIONS`.
+- UX-DR35: hình `stat-card` → UX-DR93, 96.
+- UX-DR36: hình `wizard-stepper` → UX-DR101–102. Còn: 4 bước, "Lưu nháp", điều kiện bước 4.
+- UX-DR37, UX-DR38: hình bảng Đơn, `needs-action-row` → UX-DR97–100, 104.
+- UX-DR43: landing dạng stage, nhấn coral → UX-DR74–76.
+- UX-DR44: Quản trị "shadcn mặc định" → UX-DR107–110.
+- UX-DR45: focus ring 2px `ring` → 3px lệch 3px theo bề mặt (UX-DR55). Còn: mọi điểm khác.
+- Không bị thay về hình: UX-DR46 (thuần hành vi); UX-DR24–26, 28, 33, 39–41 không có mục hình riêng, nhận restyle chung qua token và component.
+- Đã gỡ về hành vi, ngoài lượt này, không dựng lại (EXPERIENCE.md › Information Architecture, Ràng buộc kế thừa): UX-DR14 (đăng nhập Người mua), UX-DR21 (Vé của tôi), phần tạo lại link của UX-DR22, UX-DR23 (`social-ticket-card`), UX-DR27 (link mời CTV), UX-DR42 (2FA), "Chia sẻ Vé"/"Xem Vé của tôi" của UX-DR18, phần Closed Beta, key Tingee, link mời CTV chung trong UX-DR39, 40, 43, 44.
+
 ### FR Coverage Map
 
 | FR | Epic | Ghi chú |
@@ -302,6 +488,7 @@ Phủ 37/38 FR (FR-6 do Tingee đảm nhận).
 - E7 dựa trên E4 và E6: Story 7.1 dựa vào Đối soát bù (4.1); Story 7.2 dùng thao tác "Đã hoàn tay" (4.4) và chuẩn CSV (6.3); Story 7.4 dùng `notices` và banner của E4.
 - E8 chỉ dựa trên E3.
 - E9 dựa trên E4 (Story 4.7) và làm sau E5–E8, vì phải chốt nhà cung cấp hạ tầng trước. Story 9.2 cần staging của Story 9.1.
+- E12 (thêm 15/12/2026) dựa trên hành vi đã ship của E1–E11 và không thêm FR: UX-DR47–UX-DR117 đều thuộc E12. Story 7.6 (backlog) thêm màn Quản trị Tingee: làm trước story Quản trị của E12, hoặc dựng thẳng theo "Mực & Chanh" nếu làm sau story nền của E12.
 
 Phase 1 = E1–E4; Phase 2 = E5–E8. E7 thuộc Phase 2 về thứ tự làm, nhưng là điều kiện bắt buộc trước Sự kiện thật đầu tiên. E9 đóng không làm (06/12/2026); việc hạ tầng trước Sự kiện thật đầu tiên chưa có epic nhận (Sprint Change Proposal 12/12/2026). *(Mốc "trước Closed Beta" và "trước khi lên production" đổi thành "trước Sự kiện thật đầu tiên" từ 12/12/2026: Sự kiện đầu tiên bán hoặc phát Vé cho người thật, có phí hay miễn phí.)*
 
@@ -361,6 +548,11 @@ Owner mời người vào từng Sự kiện với tập quyền tự chọn; ng
 Owner tự tạo tài khoản cho người làm cùng, gán vào từng Sự kiện với tập quyền, khóa, xóa và đặt lại mật khẩu. Quyền tự hết khi Sự kiện kết thúc. Bỏ lời mời qua email và link soát vé chung. *(Thêm 09/12/2026, thay một phần Story 10.2, 10.3, 10.5.)*
 **FRs covered:** FR-1, FR-2, FR-4, FR-26, FR-32 (sửa đổi 09/12/2026); NFR-7
 **UX-DR chính:** UX-DR34, UX-DR39, UX-DR40 (sửa theo EXPERIENCE.md cập nhật 09/12/2026: hai loại tài khoản, `member-accounts`, `member-account-form`, trạng thái ân hạn)
+
+### Epic 12: Làm mới giao diện "Mực & Chanh" *(thêm 15/12/2026, chỉ sửa lớp giao diện)*
+Người mua, BTC, Thành viên soát vé và Quản trị Tingee dùng Tickee trong bộ nhận diện mới "Mực & Chanh". Trang Sự kiện, Checkout, Trang Đơn và Landing rực: khối mực, điểm nhấn chanh, chữ Bricolage lớn. Dashboard BTC và Quản trị Tingee tiết chế, nút chính chanh. Màn quét đọc kết quả trong một cái liếc ở mọi ánh sáng. Tương phản và vòng focus đạt WCAG 2.2 AA ở cả sáng lẫn tối. Hành vi, câu chữ, dữ liệu, route giữ như code. *(Thay phần hình của UX-DR1–13, 15–20, 29–32, 34–38, 43–45; phần hành vi của chúng vẫn hiệu lực.)*
+**FRs covered:** không có FR mới; hành vi của các FR đã ship giữ nguyên. NFR-9 (mobile-first, Safari iOS, Chrome Android).
+**UX-DR chính:** UX-DR47–UX-DR117 (spine `ux-designs/ux-tickee-2026-12-15/`).
 
 ## Epic 1: Nền móng & Tài khoản Tickee
 
@@ -2817,3 +3009,1483 @@ So that chỉ còn một cách để một người có quyền ở Sự kiện.
 
 **And** CI có kiểm tự động: không còn chuỗi `checker_invites`, `event_invitations`, `invited_via` hay route lời mời trong contracts, API và web
 **And** runbook cập nhật: cách Owner cấp tài khoản cho CTV, cách gỡ tạm khóa đăng nhập, và không có đường tự đặt lại mật khẩu cho Tài khoản Thành viên
+
+## Epic 12: Làm mới giao diện "Mực & Chanh" *(thêm 15/12/2026, chỉ sửa lớp giao diện)*
+
+Người mua, BTC, Thành viên soát vé và Quản trị Tingee dùng Tickee với bộ nhận diện mới "Mực & Chanh". Ở Trang Sự kiện, Checkout, Trang Đơn và Landing, giao diện rực: khối mực, điểm nhấn chanh, chữ Bricolage cỡ lớn. Dashboard BTC và Quản trị Tingee tiết chế hơn, nút chính màu chanh. Ở cổng, CTV liếc là đọc được kết quả quét trong mọi điều kiện ánh sáng. Tương phản và vòng focus đạt WCAG 2.2 AA ở cả chế độ sáng và tối. Hành vi, câu chữ, dữ liệu và route giữ như code.
+
+**Nguồn:**
+- UX-DR47 đến UX-DR117, trong mục "Lượt làm mới giao diện Mực & Chanh" của Requirements Inventory.
+- Spine `ux-designs/ux-tickee-2026-12-15/`: `DESIGN.md` quy định hình, `EXPERIENCE.md` quy định hành vi.
+- Mock trong `ux-designs/ux-tickee-2026-12-15/mockups/`.
+
+Khi các nguồn lệch nhau:
+- AC lệch spine thì spine thắng.
+- Spine lệch code về câu chữ, cấu trúc, dữ liệu, route hay điều hướng thì code thắng.
+- Mock lệch spine thì spine thắng. Danh sách các chỗ lệch nằm ở EXPERIENCE.md › Open items › Xung đột mock.
+
+**Thứ tự:**
+- Làm 12.1, rồi 12.2, rồi 12.3.
+- Sau 12.3, làm 12.4 đến 12.13 theo thứ tự nào cũng được, vì mỗi story chỉ chạm bề mặt của nó. Ngoại lệ: 12.5 làm sau 12.4, vì Checkout dùng `purchase-bar` do 12.4 dựng.
+- 12.14 và 12.15 làm cuối, theo thứ tự nào cũng được.
+- Story 7.6 (đang ở backlog) thêm màn Quản trị Tingee. Nên làm 7.6 trước 12.13. Nếu làm 7.6 sau 12.3 thì dựng thẳng theo "Mực & Chanh".
+
+Trong lúc làm epic, giao diện sẽ lẫn cũ và mới. Điều này chấp nhận được vì chưa có môi trường thật (Epic 9 đóng không làm). Mason commit cả lượt khi giao diện xong.
+
+**Ràng buộc chung:** xem "Ràng buộc lượt Mực & Chanh" ở Requirements Inventory. Các AC dưới đây áp dụng cho **mọi story của Epic 12**. Từng story không chép lại:
+
+**Given** diff của story
+**When** review
+**Then** diff chỉ chạm lớp giao diện trong `apps/web`: JSX, `className`, `globals.css`, component thuần hiển thị, hằng số thuần hiển thị
+**And** diff không chạm `apps/api`, `packages/contracts`, database, hook, state, data fetching, route, guard, redirect, middleware, luồng thanh toán Tingee hay phân quyền
+**And** không sửa `lib/checkin/scan-view.ts` và `lib/organizer/nav.ts`
+**And** trong `lib/`, chỉ sửa hằng số mà CSS dùng. Hằng số do một hàm trả về thì không sửa, ví dụ `FALLBACK_PRIMARY_COLOR`
+**And** mọi móc kiểm giữ nguyên: `data-slot`, `data-*` mang trạng thái, role, `aria-*`, tên truy cập. Khi cấu trúc DOM đổi, móc đi theo phần tử mang nghĩa đó
+**And** câu chữ giữ như code, trừ chỗ spine ghi đổi. Câu chữ trong mock chỉ để minh họa
+**And** từ 12.4 đến 12.13, file nào story chạm mà còn class chữ cũ (`text-meta`, `text-headline`, `text-amount`) thì đổi sang tên mới theo DESIGN.md › Typography › Vai trò. 12.1 giữ các tên cũ làm alias tạm; 12.14 xóa alias
+
+**Given** story đã xong
+**When** chạy kiểm tra
+**Then** `pnpm typecheck`, `pnpm test`, `pnpm lint:deps` và `pnpm test:e2e` đều qua
+**And** e2e chỉ được sửa selector hoặc câu chữ, không đổi điều kiện kiểm
+**And** unit test chỉ được sửa snapshot thuần hoặc assertion về `className`
+**And** chuyển động đang có giữ nguyên: marquee và hiện dần khi cuộn của Landing, `product-demo` tự chuyển tab, `ticket-rise`, rung (Q9, A8 còn mở)
+
+**Given** bề mặt mà story chạm tới
+**When** kiểm trên trình duyệt
+**Then** đã xem ở cả chế độ sáng và tối, ở màn rộng 390px và trên desktop
+**And** đã đối chiếu mock của bề mặt đó, nếu có
+**And** tương phản của các cặp màu đã dùng đúng như DESIGN.md › Colors › Tương phản đã kiểm, không dùng cặp nào trong bảng "Cấm"
+
+**Given** mock vẽ một phần tử cần lối vào điều hướng, fetch hay trường dữ liệu mới
+**When** dựng
+**Then** không dựng phần tử đó (Q2, Q3, Q4, N6)
+**And** chỗ nào giao diện mới có vẻ đòi đổi hành vi thì giữ hành vi như code, rồi ghi câu hỏi vào EXPERIENCE.md › Open items
+
+### Story 12.1: Nền màu, chữ, logo và chế độ tối
+
+As a người dùng Tickee,
+I want mọi màn của Tickee dùng chung bảng màu, kiểu chữ, bo góc và logo "Mực & Chanh" ở cả chế độ sáng lẫn tối,
+So that tôi nhận ra Tickee ở mọi nơi, đọc rõ chữ tiếng Việt có dấu, và đổi Sáng ↔ Tối mà không gặp chỗ lệch màu.
+**UX-DR:** UX-DR47–53
+**Mock:** `color-themes-1.html#vD`, `type-specimens-1.html#p1` (chỉ tham chiếu, spine thắng)
+
+**Acceptance Criteria:**
+
+**Given** `app/globals.css`
+**When** dựng token màu
+**Then** `:root` mang giá trị sáng, `[data-theme='dark']` mang giá trị `-dark` của đủ 83 khóa `colors` trong frontmatter DESIGN.md
+**And** khóa không có cặp `-dark` dùng chung hai chế độ: `on-brand`, `ink-foreground`, `ink-muted`, `ink-border`, `focus-on-brand`, `duotone-*`, `halftone-dot`, `scan-*`, `qr-module`, `qr-plate`, `scrim`
+**And** chín khóa `[ASSUMPTION]` mang đúng giá trị spine đang ghi: `hover-dark`, `input-border`, `input-border-dark`, `scan-valid`, `scan-invalid`, `chart-bar-muted-dark`, `chart-band-dark`, `chart-tooltip-dark`, `scrim`
+**And** pastel (`pastel-lime`, `pastel-pink`, `pastel-sky`, `pastel-peach`, `pastel-lilac`) chỉ dành cho `tag`
+**And** tone `success`, `warning`, `danger` và bản `-bg` chỉ dành cho badge, banner, chữ trạng thái và nút phá hủy
+**And** component dẫn màu qua biến CSS hoặc utility Tailwind sinh từ biến, không viết hex rời trong `className`
+
+**Given** biến shadcn trong `globals.css`
+**When** ánh xạ theo DESIGN.md › Colors › Ánh xạ biến shadcn (sáng → tối)
+**Then** `--background` là `{colors.page}` → `page-dark`
+**And** `--foreground` và mọi `--*-foreground` trung tính là `{colors.text}` → `text-dark`
+**And** `--card`, `--popover` là `{colors.surface}` → `surface-dark`
+**And** `--primary` / `--primary-foreground` là `{colors.brand}` / `{colors.on-brand}` → `brand-dark` / `on-brand`
+**And** `--secondary`, `--muted` là `{colors.sunken}` → `sunken-dark`; `--muted-foreground` là `{colors.muted}` → `muted-dark`
+**And** `--accent` (nền hover) là `{colors.hover}` → `hover-dark`
+**And** `--destructive` / `--destructive-foreground` là `{colors.danger}` / `{colors.on-danger}` → `danger-dark` / `on-danger-dark`
+**And** `--ring` là `{colors.focus}` → `focus-dark`
+**And** `--border` là `{colors.border}` → `border-dark`; `--input` là `{colors.input-border}` → `input-border-dark`. `--input` không còn trùng `--border` như code, để viền ô nhập đạt 3:1
+
+**Given** biến riêng Tickee trong `globals.css`
+**When** đổi giá trị theo DESIGN.md › Colors › Biến riêng Tickee
+**Then** tên biến giữ nguyên, chỉ đổi giá trị: `--stage`, `--bar` = `ink` → `ink-dark`; `--stage-foreground`, `--stage-muted`, `--stage-line` = `ink-foreground`, `ink-muted`, `ink-border`; `--stage-fallback` = `duotone-mid`; `--brand-border` = `ink-accent`; `--brand-text` = `brand-text` → `brand-text-dark`
+**And** `--{success,warning,danger}-{text,subtle}` = `{tone}`, `{tone}-bg` → bản `-dark`
+**And** `--neutral-text`, `--neutral-subtle` = `muted`, `sunken`
+**And** `--scan-success`, `--scan-danger`, `--scan-foreground` = `scan-valid`, `scan-invalid`, `scan-foreground`
+**And** `--btn-on-light-bg` / `--btn-on-light-fg` mang giá trị `components.button-ink`: sáng `{colors.ink}` / `{colors.ink-accent}`, tối `{colors.text-dark}` / `{colors.page-dark}` (code tối đang trỏ `--primary`)
+**And** có các biến mới, mỗi biến kèm `--color-*` tương ứng trong `@theme inline`: `--ink-accent`, `--focus-on-ink`, `--focus-on-brand`, `--scan-danger-foreground` (`on-scan-invalid`), `--scan-stripe`, `--scan-aim-dim`, `--pastel-*`, `--chart-*`, `--hover`, `--scrim`
+
+**Given** `THEME_CONFIG.themeColors` trong `lib/theme.ts`
+**When** trình duyệt đọc `meta theme-color`
+**Then** giá trị bằng `--background`: `{colors.page}` `#F5F5F0` ở sáng, `{colors.page-dark}` `#0B0C08` ở tối. Code đang là `#F7F3F2` / `#0B0809`
+**And** `THEME_SCRIPT` và cách gắn `data-theme` giữ như code
+
+**Given** `app/layout.tsx`
+**When** nạp font qua `next/font/google`
+**Then** có hai font sau (code đang chỉ có Be Vietnam Pro 400/500/700): `Bricolage_Grotesque({ subsets: ['vietnamese', 'latin'], axes: ['opsz', 'wdth'], variable: '--font-display', display: 'swap' })`; `Be_Vietnam_Pro({ subsets: ['vietnamese', 'latin'], weight: ['400', '500', '600', '700'], variable: '--font-sans', display: 'swap' })`
+**And** `@theme` có `--font-display`; chữ Bricolage dùng `font-optical-sizing: auto`
+**And** Mã Đơn dùng monospace hệ thống
+**And** font không chặn hiển thị (`display: swap`); `lang="vi"` giữ
+
+**Given** thang chữ trong `@theme`
+**When** thay các `--text-*` cũ: `display`, `headline`, `title`, `body`, `input`, `label`, `meta`, `eyebrow`, `button`, `amount`, `total`, `scan-result`, `scan-detail`, `code`
+**Then** có đủ 28 token `typography` của frontmatter, cỡ, nét, line-height và letter-spacing đúng frontmatter: `display-xl`, `display`, `display-sm`, `display-xs`, `display-stat`, `display-light`, `wordmark`, `h1`, `h2`, `h3`, `title`, `body`, `body-sm`, `caption`, `caption-strong`, `eyebrow`, `label`, `button`, `button-sm`, `price`, `total`, `figure`, `figure-lg`, `stamp`, `code`, `code-sm`, `scan-result`, `scan-detail`
+**And** Bricolage dùng cho display, `h1`–`h3`, giá, số liệu, tem, wordmark
+**And** Be Vietnam Pro dùng cho thân chữ, nhãn, nút, bảng, form; không dùng Bricolage cho thân chữ
+**And** dưới `md`, mọi token display thu về `{typography.display-sm}` `[ASSUMPTION]`
+**And** line-height của display không dưới 1.0
+**And** chữ trong ô nhập là `{typography.body}` 16px
+
+**Given** tiêu đề và số trên mọi màn
+**When** hiển thị
+**Then** khung tiêu đề không có `overflow: hidden`, nên dấu của Ở, Ẩ, Ữ không bị cắt
+**And** chữ hoa chỉ tạo bằng `text-transform` của CSS, ở `eyebrow` và nhãn nhỏ trên cuống vé; chuỗi helper giữ nguyên
+**And** không viết hoa chữ Bricolage cỡ lớn
+**And** mọi số tiền, số Vé, giờ, đếm ngược và mã dùng `tabular-nums`; KPI dùng thêm `lining-nums`
+**And** tiêu đề trộn đậm–mảnh dùng `{typography.display-light}` tối đa một lần. Phần mảnh là `<span>` trong cùng heading
+**And** với tên Sự kiện, chỉ trộn đậm–mảnh khi tên có " — " (A11)
+
+**Given** bo góc, khoảng cách và chiều sâu trong `@theme`
+**When** dựng
+**Then** bo góc mới (code đang là sm 10, md 12, lg 18, xl 20): `--radius-xs` 8px, `--radius-sm` 12px, `--radius-md` 16px; `--radius-lg` 20px, `--radius-xl` 24px, `--radius-2xl` 28px; `--radius` 12px
+**And** thang 4px giữ; đủ token `spacing` của frontmatter thành `--spacing-*`
+**And** biến đã có giữ tên, đổi giá trị: `control-height` 50 → 48, `card-padding` 14 → 20; `sidebar-width` 256 → 248, `purchase-bar` 70 → 80; `content-max-landing` 1120 → 1280, `qr-plate-padding` 12 → 14
+**And** có biến mới: `gutter-desktop` 32, `block-inset-mobile` 10, `block-padding-desktop` 56; `card-padding-sm` 16, `grid-gap` 14, `grid-gap-wide` 16, `section-landing` 40; `control-height-sm` 40, `control-height-toolbar` 44, `control-height-lg` 56, `control-height-bar` 52; `nav-item-height` 42, `topbar-height` 60, `buy-panel-width` 420; `qr-plate` 224, `ticket-notch` 28
+**And** `--elevation-card` = `0 0 0 1px var(--border)` ở cả hai chế độ: mọi `shadow-card` thành hairline mà không sửa `className`. Không còn bóng ấm của bộ cũ
+**And** thứ tự lớp từ dưới lên: nội dung → `purchase-bar` → Sheet/Dialog → toast → `scan-result-overlay`
+**And** xoay kiểu sticker chỉ có ở bề mặt Người mua và Landing. Không xoay ở Checkout, Trang Đơn (A10), và không bao giờ xoay trong Dashboard
+
+**Given** `components/tickee/wordmark.tsx` và `lib/logo-mark.ts`
+**When** hiển thị logo
+**Then** hình vé có cuống bấm lỗ giữ nguyên (`LOGO_MARK_PATH` không đổi), chỉ đổi màu; màu coral của `imports/logo-icon.svg` hết hiệu lực
+**And** trên nền sáng: icon và chữ "tickee" là `{colors.text}`
+**And** trên khối mực (`tone="stage"`) hoặc ở chế độ tối: icon là `{colors.ink-accent}`, chữ là `{colors.ink-foreground}`
+**And** không có logo chanh trên nền trắng hay nền sáng
+**And** chữ "tickee" viết thường, `{typography.wordmark}` (Bricolage 24/800); icon 30px theo `components.wordmark` (code `size-7`)
+**And** link về `/` giữ tên truy cập "Tickee — Trang chủ"
+
+**Given** favicon, apple icon và ảnh OG
+**When** hiển thị
+**Then** `app/icon.svg` tô `#111209`, đổi sang `#D2FF3F` khi `prefers-color-scheme: dark`. Favicon theo hệ thống, không theo nút đổi giao diện trong app. Code đang là `#CF2147` / `#FF4D6A`
+**And** ba file sau có nền mực, icon chanh `[ASSUMPTION]`: `app/apple-icon.tsx`, `app/(landing)/opengraph-image.tsx`, `app/(public)/e/[slug]/opengraph-image.tsx`
+**And** hằng màu thuần hiển thị giữ tên, đổi giá trị theo token: `LOGO_CORAL`, `LOGO_BRAND_TEXT`, `LOGO_STAGE` của `lib/logo-mark.ts`; `STAGE`, `STAGE_FALLBACK`, `CORAL`, `FOREGROUND`, `MUTED` trong hai file OG
+**And** sau story, các file sau không còn hex của bộ "Rạp tối" (`#FF4D6A`, `#CF2147`, `#1C1416`, `#F7F3F2`, `#0B0809`, `#FFF7F8`, `#C9BDBF`): `globals.css`, `lib/theme.ts`, `lib/logo-mark.ts`, `app/icon.svg`, `app/apple-icon.tsx` và hai file OG. Hex rời ở Landing đổi ở 12.7
+**And** `FALLBACK_PRIMARY_COLOR` trong `lib/organizer/bank-link-sdk.ts` vẫn là `#FF4D6A`, vì đó là giá trị trả về của `readPrimaryColor()` (N13)
+**And** spine chưa nhắc tới `app/manifest.ts` (`background_color`, `theme_color` `#1C1416`): giữ như code, ghi câu hỏi vào EXPERIENCE.md › Open items
+
+**Given** chế độ tối
+**When** người dùng bấm nút đổi giao diện ở header, hoặc hệ thống đổi chế độ
+**Then** cơ chế `data-theme` và hành vi giữ như code: mặc định theo hệ thống; nút đổi Sáng ↔ Tối hiện cả với khách; lựa chọn lưu trên trình duyệt, tab khác đổi theo; không có JS thì hiện sáng và ẩn nút
+**And** màu đổi ngay, không có hiệu ứng chuyển màu `[ASSUMPTION]`
+**And** đảo màu không đổi vị trí, kích thước hay nhãn
+**And** đổi chế độ tại chỗ không mất lựa chọn, ví dụ số Vé đang chọn ở Trang Sự kiện
+**And** QR vẫn đen trên tấm trắng; Màn quét không đổi theo nút (12.6)
+
+**Given** một component tham chiếu `colors.<tên>`
+**When** ở chế độ tối
+**Then** component tự dùng khóa `-dark` nếu khóa có cặp, nhờ biến trong `[data-theme='dark']`
+**And** bảy khóa `*-dark` riêng, dành cho chỗ chữ hay glyph chanh nằm trên nền chanh hoặc nền sáng, có biến đích sẵn trong `globals.css` từ story này. Mỗi khóa gắn vào component ở story của component đó: `purchase-bar.total-color-dark`, `quantity-stepper.increment-foreground-dark` ở 12.4; `wizard-stepper.current-foreground-dark`, `dashboard-sidebar.count-dark`, `filter-chip.selected-foreground-dark`, `filter-chip.count-selected-dark`, `pagination.current-foreground-dark` ở story Dashboard
+**And** không chỗ nào để chữ, glyph hay vòng focus chanh trên nền chanh (1.00:1)
+
+**Given** `className` đang dùng tên chữ cũ không còn trong thang mới (đếm ngày 15/12: `text-meta` 237 chỗ trong 85 file, `text-headline` 24 chỗ trong 18 file, `text-amount` 2 chỗ, `text-input` 1 chỗ trong chú thích của `components/ui/input.tsx`)
+**When** dựng thang chữ mới (người dùng chốt 15/12: giữ tên cũ làm alias)
+**Then** story này **không** đổi tên ở các file đang dùng: `globals.css` giữ `--text-meta`, `--text-headline`, `--text-amount` làm alias tạm, nhận giá trị token mới theo vai trò phổ biến nhất: `text-meta` = `{typography.body-sm}`, `text-headline` = `{typography.h2}`, `text-amount` = `{typography.figure-lg}`; chú thích có `text-input` ghi lại theo `text-body`
+**And** cả app đổi sang cỡ, nét và font của thang mới ngay sau story này, không file nào ngoài `globals.css` (và chú thích `input.tsx`) phải sửa vì thang chữ
+**And** alias được đánh dấu tạm trong `globals.css` (chú thích "alias tạm, xóa ở Story 12.14"); story bề mặt 12.4–12.13 đổi tên ở các file mình chạm theo DESIGN.md › Typography › Vai trò (`text-meta` → `text-body-sm` hay `text-caption`; `text-headline` → `text-h2` hay `text-h3`; `text-amount` → token của component); 12.14 đổi nốt chỗ còn lại và xóa alias
+**And** `className` trùng tên với thang mới giữ nguyên và nhận giá trị mới: `text-title`, `text-body`, `text-label`, `text-eyebrow`, `text-button`, `text-total`, `text-scan-result`, `text-scan-detail`, `text-code`, `text-display`
+
+### Story 12.2: Bề mặt mực, vòng focus và nút
+
+As a người dùng Tickee,
+I want nút có hình và màu nhất quán theo từng bề mặt, và vòng focus luôn thấy rõ trên nền sáng, khối mực hay khối chanh,
+So that tôi nhận ra ngay hành động chính, và khi dùng bàn phím luôn biết mình đang ở đâu.
+**UX-DR:** UX-DR54–57
+
+**Acceptance Criteria:**
+
+**Given** `app/globals.css`
+**When** thêm biến có phạm vi theo DESIGN.md › Colors › Biến có phạm vi theo bề mặt
+**Then** có đúng ba khối sau. Khối mực `[data-surface="ink"], [data-surface="ink-brand"]` đặt: `--foreground: var(--stage-foreground)`, `--muted-foreground: var(--stage-muted)`; `--border: var(--stage-line)`, `--brand-text: var(--ink-accent)`; `--ring: var(--focus-on-ink)`; `--accent: var(--stage-line)`, `--accent-foreground: var(--stage-foreground)`
+**And** khối chanh `[data-surface="brand"], [data-theme='dark'] [data-surface="ink-brand"]` đặt: `--foreground`, `--muted-foreground`, `--border`, `--brand-text` cùng bằng `var(--primary-foreground)`; `--ring: var(--focus-on-brand)`
+**And** khối "dừng lại" `[data-surface="scan-stop"]` đặt `--ring: var(--focus-on-ink)`
+**And** thuộc tính chỉ phục vụ trình bày: CSS chọn theo nó, JS không đọc theme
+**And** giá trị tối của `--bar` không đổi, vì `bottom-tab-bar` và `organization-switcher` dùng chung
+
+**Given** phần tử đang có nền mực trong code
+**When** story xong
+**Then** `components/tickee/stage-block.tsx` (hiển thị `ink-block`) luôn render `data-surface="ink"`. Nhờ vậy các khối sau, đang là `StageBlock`, đều mang thuộc tính này: `event-hero`, `payment-summary`, `order-success-head`, khối "Sự kiện đã kết thúc", `landing-hero`, khối cuối Landing và các `stat-card`
+**And** các phần tử sau cũng mang `data-surface="ink"`: `reassurance-line.tsx`, `bottom-tab-bar.tsx`; `components/ui/tooltip.tsx`; khung `product-demo` (`data-slot="product-demo-frame"`); từng thẻ `landing-stat`
+**And** control shadcn trong các khối trên tự có đúng màu, không cần chọn màu từng chỗ: chữ phụ là `{colors.ink-muted}`, không phải `{colors.muted}` (2.85:1); chữ thương hiệu là chanh, không phải ô-liu (2.86:1); vòng focus là `{colors.focus-on-ink}`
+**And** phần tử còn lại trong danh sách của UX-DR54 nhận thuộc tính ở story của nó: `purchase-bar` (`ink-brand`) ở 12.4; cuống `ticket-card` ở 12.5; `landing-cta` (`brand`) ở 12.7; `toast` ở 12.3; `dashboard-topbar`, `stat-card-revenue` ở story Dashboard
+
+**Given** rule `:focus-visible` trong `globals.css` (code: `outline` 2px, offset 2px)
+**When** thay bằng `components.focus-ring`
+**Then** vòng focus là `outline` 3px, `outline-offset` 3px, chỉ hiện khi `:focus-visible`, màu lấy từ `var(--ring)` của bề mặt
+**And** màu vòng theo bề mặt: nền sáng `{colors.focus}` `#4A6600` (tối `{colors.focus-dark}`); `data-surface="ink"` và `ink-brand` ở sáng `{colors.focus-on-ink}`; `data-surface="brand"` và `ink-brand` ở tối `{colors.focus-on-brand}`
+**And** nút `button-primary` chanh trên nền thường (Dashboard, Quản trị, Dialog) lấy vòng của nền, tức `{colors.focus}` / `{colors.focus-dark}`, không lấy `{colors.focus-on-brand}`. Ở tối vòng cùng màu nút, nhưng lệch 3px nên đứng trên dải nền
+**And** bấm chuột không hiện vòng focus
+**And** khối `scan-stop` đã có sẵn. Thuộc tính `data-theme`, `data-surface` trên portal của Màn quét (`manual-lookup`, `scan-result-overlay`) gắn ở 12.6, cùng `data-theme` của layout `(checkin)`
+
+**Given** thanh dính ở đáy màn
+**When** một phần tử nhận focus bằng bàn phím
+**Then** thanh không che phần tử đó (SC 2.4.11)
+**And** Người mua: giữ cơ chế `--purchase-bar-clearance`, áp qua `html:has([data-slot='purchase-bar'])` dưới `lg`. Khoảng chừa tính theo `{spacing.purchase-bar}` 80 và không nhỏ hơn `{spacing.purchase-bar}` + `{spacing.block-inset-mobile}` + safe-area. Phần cộng 20px của code giữ
+**And** Dashboard dưới `md`: khi `bottom-tab-bar` hiện, `scroll-padding-bottom` = `{spacing.tab-bar-height}` + safe-area + 6px (độ dày cộng độ lệch vòng focus; Mason chốt 16/12 sau review 12.2). Code đã chừa đáy, nhưng chưa có scroll-padding
+
+**Given** `components/ui/button.tsx`
+**When** restyle theo DESIGN.md › Components › Nút
+**Then** API giữ nguyên: variant `primary`, `primary-on-light` (mặc định), `secondary`, `destructive`, `ghost`, `link`; size `default`, `sm`, `icon`; `loading`, `asChild`, `data-slot="button"`
+**And** thêm variant `outline` (`button-outline`) và cỡ `lg` `{spacing.control-height-lg}` 56 cho Landing; cả hai chỉ là lớp hiển thị
+**And** mọi nút là pill `rounded-full`, kể cả nút icon tròn `{spacing.icon-button}` 40
+**And** chữ nút là `{typography.button}` 15/600 (code 16/700)
+**And** chiều cao theo cỡ: mặc định `{spacing.control-height}` 48; `sm` `{spacing.control-height-sm}` 40 (bằng `h-10` của code; mock vẽ 38, dựng 40) với chữ `{typography.button-sm}`; nút trong `purchase-bar` `{spacing.control-height-bar}` 52, dựng ở 12.4
+
+**Given** từng biến thể của `button.tsx`
+**When** hiển thị ở chế độ sáng và tối
+**Then** `primary` là `button-primary`: nền `{colors.brand}` (tối `brand-dark`), chữ `{colors.on-brand}`
+**And** `primary-on-light` là `button-ink`, lấy màu qua `--btn-on-light-*`: sáng nền `{colors.ink}` chữ `{colors.ink-accent}`, tối nền `{colors.text-dark}` chữ `{colors.page-dark}`
+**And** `secondary` là `button-secondary`: nền `{colors.surface}`, viền 1px `{colors.border}`, chữ `{colors.text}`, hover `{colors.hover}`, bỏ `shadow-card`; không đặt trên mực
+**And** `ghost` là `button-ghost`: nền trong, chữ `{colors.text}`, hover `{colors.hover}` qua `--accent`. Trong `data-surface="ink"`, chữ `{colors.ink-foreground}` và hover `{colors.ink-border}` nhờ biến có phạm vi
+**And** `outline` là `button-outline`: nền trong, viền 1.5px `{colors.text}`. Trong `data-surface="ink"`, viền và chữ `{colors.ink-foreground}`
+**And** `destructive` là `button-destructive`: nền `{colors.danger}`, chữ `{colors.on-danger}`
+**And** `link` là `text-link`: `{colors.brand-text}` 600, gạch dưới lệch 3px; trên mực là chanh, qua `--brand-text`
+
+**Given** nút ở trạng thái hover, nhấn, tắt hay đang xử lý
+**When** người dùng tương tác
+**Then** hover sẫm hơn khoảng 8% `[ASSUMPTION]`
+**And** nhấn là `scale(.98)`, thuần hình
+**And** hover và nhấn chuyển trong 120–150ms `ease-out`
+**And** tắt là `opacity .4` (code `.45`)
+**And** `loading` giữ kích thước nút, thay nhãn bằng spinner và chặn bấm lặp như code. Hiệu ứng nhấn không thay spinner hay cơ chế chặn bấm lặp
+**And** khi `prefers-reduced-motion: reduce`, nút không scale và không transition (rule hiện có giữ)
+
+**Given** nút ngoài `app/(dashboard)/**` và `app/(admin)/**` vẫn dùng `primary-on-light`
+**When** hiển thị
+**Then** nút nhận giá trị `button-ink` qua `--btn-on-light-*`, vai trò không đổi: "Thanh toán" (`app/(buyer)/orders/[code]/order-payment.tsx`); nút trong Sheet chính sách hoàn vé của `order-payment.tsx`; "Mua lại" (`order-view.tsx`)
+**And** `button-ink` còn dùng ở nút `landing-cta` (12.7) và nút `purchase-bar` ở chế độ tối (12.4)
+
+**Given** `Button` trong `app/(dashboard)/**` và `app/(admin)/**`
+**When** đang dùng variant mặc định hoặc ghi `primary-on-light`
+**Then** JSX đổi `variant` sang `primary`, nút hiển thị `button-primary` chanh chữ mực. Phạm vi gồm nút không ghi variant (19 chỗ trong 18 file, đếm ngày 15/12), chỗ ghi thẳng `primary-on-light` (`organization-home.tsx`, `scan-event-picker.tsx`, `ticket-types-editor.tsx`, `purchase-form-editor.tsx`, `event-report-detail.tsx`), biểu thức có điều kiện (`link-account-button.tsx`, `member-accounts.tsx`, `event-tabs.tsx`) và hằng cục bộ (`review-actions.tsx`)
+**And** các nút sau hiển thị chanh: "Tiếp", "Thêm Hạng vé", "Thêm câu hỏi", "Lưu"/"Thêm" trong Dialog Hạng vé và câu hỏi, "Mở lại", "Requeue", "Mở khóa" (nút xác nhận trong Dialog), "Liên kết tài khoản ngân hàng"
+**And** các biến thể khác đổi hình nhờ restyle của `button.tsx`, không cần sửa JSX: `secondary` → `button-secondary` ("Lưu nháp", "Sửa", "Xóa", "Lưu" giới hạn Vé/Đơn); `ghost` → `button-ghost` ("Quay lại" của wizard, "Bỏ lọc"); `link` → `text-link`; `destructive` → `button-destructive`
+**And** sau story, không `Button` nào trong hai nhóm route này hiển thị `button-ink`. Mock `key-event-wizard.html` và `key-admin.html` vẽ nút chính màu mực: không làm theo
+
+**Given** `components/tickee/confirm-dialog.tsx` (chỉ dùng trong `app/(dashboard)/**` và `app/(admin)/**`)
+**When** nút xác nhận nhận `confirmVariant="primary-on-light"`, ghi thẳng (ví dụ `match-dialog.tsx`) hay qua `confirmVariant={view?.confirmVariant}` (`member-dialogs.tsx`, `checker-list.tsx`)
+**Then** nút xác nhận hiển thị `button-primary`: `confirm-dialog.tsx` (hoặc JSX nơi gọi) ánh xạ `primary-on-light` sang `primary`
+**And** không sửa `lib/organizer/event-members-view.ts` và `lib/checkin/checker-view.ts`; giá trị `confirmVariant` hai file trả về giữ nguyên
+**And** khi `confirmVariant` mặc định là `destructive`, nút hiển thị `button-destructive`; nút hủy `secondary` rộng hết giữ
+
+**Given** nút chính trên các bề mặt người dùng chốt ngày 15/12 (EXPERIENCE.md › Component Patterns › `button-primary`)
+**When** JSX đổi `variant` sang `primary`
+**Then** các nút sau hiển thị `button-primary`: "Đăng nhập" (`app/(public)/dang-nhap/login-form.tsx`); "Gửi mã", "Đặt lại mật khẩu" (`quen-mat-khau/reset-form.tsx`); "Đăng ký" (`dang-ky/register-form.tsx`); "Đồng ý" (`dong-y/consent-form.tsx`); "Đăng nhập", "Đăng xuất", "Nhận quyền Owner" (`nhan-quyen-owner/ownership-transfer-acceptance.tsx`); "Gửi báo cáo" (`app/(buyer)/e/[slug]/report/report-form.tsx`)
+**And** ba nút ở Soát vé (code đều `primary-on-light`) hiển thị `button-primary`, không thành `button-ink` bản tối có nền sáng: "Bật camera" và "Thử lại" (`app/(checkin)/events/[eventId]/camera-step.tsx`), "Check-in" (`components/tickee/manual-lookup.tsx`)
+**And** `chinh-sach-du-lieu/page.tsx` không có `Button` nên không đổi; "Không đồng ý" (`secondary`) của trang Đồng ý giữ
+
+**Given** hành động phụ cần nút có viền, trên mực hoặc trên nền sáng
+**When** JSX đổi `variant` sang `outline`
+**Then** các nút sau hiển thị `button-outline`: "Chia sẻ" (`app/(public)/e/[slug]/event-hero.tsx`, code `primary` sm); "Tra tay" (`components/tickee/scanner-viewport.tsx`, code `secondary`); "Xem cách hoạt động" (`app/(landing)/page.tsx`, code `ghost` + viền)
+**And** không dùng `button-outline` cho hành động chính ở bất cứ đâu
+
+**Given** nút mặc định trong các hộp dùng chung sau, mở từ `dashboard-shell.tsx`, `account-menu.tsx` và `app/providers.tsx`, cả trong lẫn ngoài Dashboard: `components/tickee/change-password-dialog.tsx` ("Đổi mật khẩu"); `reauth-dialog.tsx` ("Xác nhận"); `event-access-revoked-dialog.tsx` ("Đồng ý"); `removed-from-organization-dialog.tsx` ("Đồng ý")
+**When** dựng
+**Then** nút chính của bốn hộp đổi `variant` trong JSX sang `primary` (`button-primary` chanh chữ mực) ở mọi nơi hộp mở, trong lẫn ngoài Dashboard (người dùng chốt 15/12, mở rộng ánh xạ (f) của UX-DR57)
+**And** nút phụ và nút hủy giữ ánh xạ của chúng (`secondary` → `button-secondary`, `ghost` → `button-ghost`)
+
+### Story 12.3: Ô nhập và thành phần dùng chung
+
+As a người dùng Tickee,
+I want ô nhập, khối mực, badge, banner, hộp thoại, thông báo và trạng thái trống trông giống nhau ở mọi màn,
+So that tôi đọc được trạng thái bằng cả chữ, hình và màu, và nhập liệu thoải mái trên điện thoại.
+**UX-DR:** UX-DR58–66, UX-DR103 (`radio-filter`, dùng chung cho Dashboard và Quản trị) (`tag` của UX-DR60 dựng ở 12.7, vì chỉ Landing dùng)
+**Mock:** `key-admin.html` 1, 2a, 2b, 4, 5; `key-btc-orders.html` 4a, 4b; `key-btc-overview.html` 2; radio: `key-admin.html` 1, 2b, `key-event-wizard.html` 3, 5
+
+**Acceptance Criteria:**
+
+**Given** các ô nhập `components/ui/input.tsx`, `textarea.tsx`, `combobox.tsx` và `components/tickee/text-field.tsx`, `password-field.tsx`, `field-error.tsx`
+**When** restyle theo `components.input`
+**Then** ô có nền `{colors.surface}`, viền 1px `{colors.input-border}` (≥ 3:1), bo `{rounded.sm}`, không bo pill
+**And** ô cao `{spacing.control-height}` 48
+**And** chữ là `{typography.body}` 16px; không hạ dưới 16px, để iOS không tự zoom
+**And** nhãn `{typography.label}` đặt trên ô
+**And** focus dùng vòng focus của 12.2; ô tắt có nền `{colors.sunken}`
+**And** ô lỗi (`aria-invalid`) có viền `{colors.danger}`, kèm dòng lỗi của `field-error.tsx`: `{typography.caption}` có icon `OctagonAlert`, không báo chỉ bằng màu. `role="alert"`, `id` và `aria-describedby` giữ
+**And** ô trong hàng công cụ danh sách Đơn giữ cao `{spacing.control-height-toolbar}` 44 như code
+
+**Given** Textarea có giới hạn ký tự: "Lý do" khi Khóa, Mở khóa, Hủy Sự kiện ở Quản trị (mock `key-admin.html` 2a, 2b)
+**When** hiển thị
+**Then** Textarea cao theo `rows` của code (4 dòng, khoảng 128px), padding 11×14
+**And** ngay dưới ô là chuỗi gợi ý của code (`lib/admin/moderation.ts`), dạng "Bắt buộc, từ 5 đến 500 ký tự · n/500"
+**And** chuỗi gợi ý dùng `{typography.caption}` `{colors.muted}` `tabular-nums`, không đổi màu khi thiếu hay vượt giới hạn
+**And** lỗi là một dòng riêng, không gộp vào chuỗi gợi ý
+**And** hành vi giữ: đếm sau khi bỏ khoảng trắng đầu và cuối; lỗi chỉ hiện sau khi gõ hoặc rời ô; `aria-describedby` trỏ tới gợi ý và lỗi
+
+**Given** ô mã ở bước 2 của `app/(public)/quen-mat-khau/reset-form.tsx` (`otp-input`)
+**When** restyle
+**Then** số dùng `{typography.h3}` `tabular-nums`; ô theo kiểu `input`
+**And** giữ một `<input>` của code, với `inputMode="numeric"`, `autoComplete="one-time-code"`, `maxLength` và việc dán nguyên mã
+**And** spine vẽ 6 ô vuông cạnh `{spacing.control-height}`. Nếu vẽ được chỉ bằng CSS mà hành vi không đổi thì dựng theo spine; nếu không thì giữ một ô kiểu `input` và ghi câu hỏi vào EXPERIENCE.md › Open items
+**And** không tách thành nhiều ô nhập
+
+**Given** `components/ui/checkbox.tsx` và radio native của Checkout
+**When** hiển thị
+**Then** checkbox 20px, bo `{rounded.xs}`
+**And** checkbox đã chọn có nền mực, dấu tích chanh; ở tối đảo ngược `[ASSUMPTION]`
+**And** radio của Checkout giữ native, vùng chạm ≥ 44px như code
+
+**Given** `components/tickee/stage-block.tsx` (hiển thị `ink-block`, giữ tên file)
+**When** dùng ở bất cứ bề mặt nào
+**Then** khối có nền `{colors.ink}`, chữ `{colors.ink-foreground}`, chữ phụ `{colors.ink-muted}`, nhấn `{colors.ink-accent}`, bo `{rounded.2xl}`, luôn mang `data-surface="ink"`
+**And** ở tối, nền khối là `{colors.ink-dark}`, có viền 1px `{colors.ink-border}`
+**And** khung khối không tương tác, không bấm được cả khối
+**And** mỗi khối tô chanh tối đa một số liệu hoặc một từ khóa, cộng eyebrow
+**And** hai khối mực không liền nhau. Ngoại lệ duy nhất: Vé đầu đè 30px lên `order-success-head` (12.5)
+
+**Given** lớp `duotone-image` trong `globals.css`, thuần CSS trên `<img>` đang có
+**When** áp cho ảnh Sự kiện (Trang Sự kiện ở 12.4)
+**Then** khung có nền `{colors.duotone-highlight}`, bo `{rounded.lg}`
+**And** `<img>` dùng `grayscale(1) contrast(1.1)` + `mix-blend-mode: multiply`
+**And** `::before` là `{colors.duotone-shadow}` + `mix-blend-mode: lighten`
+**And** `::after` là halftone `radial-gradient({colors.halftone-dot} 1px, transparent 1.6px)` ô 5×5px, `multiply`, `pointer-events: none`
+**And** không có ảnh hoặc ảnh lỗi: nền `linear-gradient(160deg, {colors.duotone-mid}, {colors.ink} 70%)` + halftone `[ASSUMPTION]`, bố cục không đổi
+**And** không tải thêm ảnh
+**And** `alt` và `onError` → fallback giữ như code
+**And** không đặt chữ lên ảnh duotone
+**And** `event-image-picker.tsx` ở Dashboard giữ ảnh gốc (A6)
+
+**Given** `components/tickee/status-badge.tsx` và `tone.ts`
+**When** hiển thị badge
+**Then** badge cao 24px, bo `{rounded.full}`, chữ `{typography.caption-strong}`
+**And** trước chữ có chấm 6px màu `currentColor`; badge luôn có chữ
+**And** màu chữ / nền theo tone, ở tối tự dùng `-dark`: success `{colors.success}` / `{colors.success-bg}`, warning và danger theo cùng cách; neutral `{colors.muted}` / `{colors.sunken}`; accent `{colors.on-brand}` / `{colors.brand}` (chưa trạng thái nào dùng, N5)
+**And** gán tone giữ như code, `lib` không sửa: `ORDER_STATUS_BADGE` (`lib/reporting/overview.ts`); `TICKET_STATUS_BADGE` (`ticket-card.tsx`); badge Quản trị (`lib/admin/moderation.ts`, `event-report-detail.tsx`)
+**And** không dựng các nhãn khác chỉ có trong mock 4a ("Đang mở bán", "Hết vé", "Chưa mở bán") thành badge
+
+**Given** `status-banner.tsx`, `status-banner-stack.tsx` và `offline-banner.tsx`
+**When** hiển thị thông báo
+**Then** `status-banner` bo `{rounded.lg}`, tiêu đề `{typography.label}`, chi tiết `{typography.body-sm}`, màu theo tone của `status-badge`
+**And** icon 20px, mỗi tone một hình như code: success `CircleCheck`, warning `TriangleAlert`, danger `OctagonAlert`, neutral `Info`
+**And** đổi trạng thái thì đổi cả màu lẫn icon. Ví dụ "Bị khóa, Đã hủy" (danger, bát giác) → "Đã hoàn tay mọi Đơn." (neutral, i tròn)
+**And** hành vi giữ: quy tắc đóng như code; tối đa 2 banner + "+N thông báo"; `aria-live="polite"`; thứ tự theo `STATUS_NOTICE_PRIORITY`, banner Token vẫn còn; Người mua chỉ thấy banner trạng thái Sự kiện
+**And** chữ và trạng thái của mô hình key riêng (`lib/reporting/status-notices.ts`, `lib/organizer/payment-service.ts`) chỉ restyle như code, không sửa chữ (Q12)
+**And** `offline-banner` có nền `{colors.warning-bg-dark}`, chữ `{colors.warning-dark}` (chỉ dùng ở Màn quét, luôn tối) và dính trên cùng
+**And** hành vi `offline-banner` giữ: hiện ngay khi mất mạng, không đóng tay được, tự ẩn khi có mạng lại, camera dừng
+
+**Given** `components/ui/sonner.tsx` và `components/ui/tooltip.tsx`
+**When** hiện toast hay tooltip
+**Then** toast ở sáng là khối mực nhỏ: nền `{colors.ink}`, chữ `{colors.ink-foreground}`
+**And** toast lấy biến của `data-surface="ink"`: chữ phụ `{colors.ink-muted}`, vòng focus `{colors.focus-on-ink}`
+**And** nút hành động của toast màu `{colors.ink-accent}` và bấm được bằng bàn phím; icon lỗi `{colors.danger-dark}`
+**And** toast ở tối có nền `{colors.surface-dark}`; bo `{rounded.lg}`; hiện trong 200ms
+**And** vị trí và thời gian hiện của toast giữ như code. Lỗi chặn luồng hiện tại chỗ, không bằng toast
+**And** tooltip có nền `{colors.ink}`, chữ `{colors.ink-foreground}`, bo `{rounded.sm}`, chữ `{typography.caption}`, mũi tên cùng màu nền
+
+**Given** `components/ui/dropdown-menu.tsx`, `popover.tsx`, `command.tsx` và menu của `components/tickee/account-menu.tsx` (`popover-menu`)
+**When** mở menu
+**Then** menu có nền `{colors.surface}`, viền 1px `{colors.border}`, bo `{rounded.lg}`, padding 6, không bóng
+**And** mỗi mục cao 40px, bo `{rounded.sm}`, hover `{colors.hover}`
+**And** mục phá hủy có chữ `{colors.danger}` và nằm cuối, sau separator, như code. Ví dụ "Xóa" trong menu hàng của `member-accounts.tsx` (`data-variant="destructive"`)
+
+**Given** `components/ui/dialog.tsx`, `alert-dialog.tsx`, `sheet.tsx`
+**When** mở Dialog hay Sheet
+**Then** Dialog có nền `{colors.surface}`, bo `{rounded.2xl}`, padding `{spacing.card-padding}`, rộng tối đa 448 (`max-w-md`), nằm trên lớp phủ `{colors.scrim}`, không bóng
+**And** tiêu đề Dialog `{typography.h3}`, mô tả `{typography.body}` muted
+**And** nút "Đóng" (X) tròn `{spacing.icon-button}` ở góc phải trên
+**And** footer xếp dọc như code (`DialogFooter` và `AlertDialogFooter` đều là cột): nút xác nhận rộng hết ở trên, nút hủy `button-secondary` rộng hết ở dưới
+**And** nút xác nhận của thao tác phá hủy là `button-destructive`, của xác nhận thường là `button-primary`
+**And** Sheet có nền `{colors.surface}`, bo hai góc trên `{rounded.2xl}`
+**And** Sheet có tay nắm 36×4 chỉ để trang trí (`aria-hidden`). Không kéo để đóng (N8); đóng bằng nút, phím Esc hoặc chạm vào `{colors.scrim}`
+**And** Dialog và Sheet mở trong 200–250ms; giảm chuyển động thì không có hiệu ứng
+
+**Given** `components/tickee/confirm-dialog.tsx` (là `Dialog`, không phải `AlertDialog`) và các hộp thoại kế thừa
+**When** mở, xác nhận hay hủy
+**Then** chỉ restyle, hành vi giữ như code
+**And** focus đầu tiên rơi vào trường đầu tiên nếu có (ô "Gõ tên Sự kiện để xác nhận", Textarea "Lý do", radio đối tượng); không có trường thì rơi vào nút đầu footer
+**And** đang chạy thì không đóng được, nút xác nhận quay spinner; lỗi hiện thành `status-banner` danger trong hộp; hộp `asForm` nhận Enter là xác nhận
+**And** hành vi kế thừa giữ: chỉ một tầng modal; Esc đóng; đóng xong trả focus về nút đã mở hộp; `AlertDialog` cho thao tác phá hủy đặt focus ban đầu ở nút an toàn
+**And** Dialog giữ giữa màn ở mọi cỡ màn như code, không thành `sheet` dưới `md` (Quyết định 2 của spec 12.3: code chưa từng có hành vi này; câu hỏi ở EXPERIENCE.md › Open items)
+
+**Given** `components/tickee/empty-state.tsx` (code đang vẽ icon trơn `size-icon-button`, không có ô)
+**When** một danh sách hay trang trống
+**Then** có ô minh họa 84px, nền `{colors.sunken}`, bo `{rounded.2xl}`, chứa icon lucide 40px `{colors.muted}` nét 1.5, `aria-hidden`
+**And** tiêu đề `{typography.title}`; mô tả `{typography.body-sm}`, rộng tối đa 340px
+**And** tối đa một nút
+**And** câu và icon theo code ở từng chỗ gọi
+**And** biến thể nút ở Dashboard, Quản trị theo code: nút phụ là `button-secondary` (ví dụ "Xem Sự kiện"), nút chính là `button-primary` sm
+**And** nút của `event-not-found.tsx` là `button-primary` sm, vì trang chỉ render trong Dashboard (Quyết định 2 của spec 12.2)
+
+**Given** `components/ui/skeleton.tsx`
+**When** đang tải
+**Then** khối skeleton có nền `{colors.sunken}`, bo cùng góc với phần tử thật, giữ nhịp mờ của shadcn
+**And** giảm chuyển động thì skeleton đứng yên `[ASSUMPTION]`
+**And** bố cục skeleton theo phần tử thật được chỉnh ở story của từng bề mặt (Trang Sự kiện ở 12.4)
+
+**Given** `components/ui/tabs.tsx` (code: dải pill `bg-muted`, mục chọn `bg-card`), dùng ở `admin-console.tsx` và bảy tab của `event-tabs.tsx`
+**When** restyle thành tab gạch chân, chỉ bằng `className`
+**Then** bỏ nền dải; thêm đường chia 1px `{colors.border}` dưới dải
+**And** tab đang chọn có chữ `{colors.text}` 700, vạch 4px bo trên đè lên đường chia; vạch `{colors.ink}` ở sáng, `{colors.ink-accent-dark}` ở tối `[ASSUMPTION]`
+**And** tab khác có chữ `{colors.muted}` 500, cao ≥ 40px, `{typography.body-sm}`
+**And** giữ Radix (phím mũi tên, `aria-selected`); tab thiếu quyền vẫn ẩn
+**And** đổi tab trong ≤ 150ms
+
+**Given** `components/tickee/progress-bar.tsx` và `components/tickee/countdown-chip.tsx`
+**When** hiển thị
+**Then** `progress-bar` có track `{colors.sunken}`, phần đầy `{colors.ink}` (tối `{colors.brand-dark}`), cao 8px, bo `{rounded.full}`
+**And** `progress-bar` thuần hiển thị, luôn kèm số dạng chữ như code ("87 / 170")
+**And** `countdown-chip` có viền 1.5px, bo `{rounded.full}`, chữ `{typography.label}` `tabular-nums`
+**And** màu `countdown-chip` theo `surface`: `surface="stage"` (trên mực) viền và chữ `{colors.ink-accent}`; `surface="light"` viền và chữ `{colors.text}`
+**And** `countdown-chip` không đổi đỏ, không nhấp nháy `[ASSUMPTION]`
+**And** prop `surface` và `data-surface={surface}` hiện có của `countdown-chip` giữ. Giá trị `stage`/`light` không trùng khối `ink`/`brand` của 12.2
+**And** hành vi giữ: đếm theo `serverNow`; về 0 thì hiện "Đang xác nhận thanh toán"; trình đọc màn hình chỉ nghe mốc 5 phút và 1 phút
+
+**Given** mọi radio native trong `fieldset` của Dashboard và Quản trị: bộ lọc "Chờ xử lý / Tất cả" (`(admin)/admin/event-reports.tsx`); đối tượng của "Khóa Sự kiện hoặc BTC?" (`bao-cao/[eventId]/moderation-dialogs.tsx`); bản xem trước Form mua (`components/tickee/purchase-form-preview.tsx`, `purchase-form-editor.tsx`); `su-kien/[eventId]/event-payout-account.tsx`, `su-kien/[eventId]/member-permissions-field.tsx`, `can-xu-ly/match-dialog.tsx`
+**When** dựng `radio-filter`
+**Then** vòng 20px dựng chỉ bằng CSS trên `input` (`appearance: none` + viền + chấm bằng `radial-gradient`), đặt một lần, ví dụ một lớp chung trong `globals.css`
+**And** chưa chọn: viền 1.5px `{colors.input-border}`, nền `{colors.surface}`
+**And** đã chọn: viền 2px `{colors.text}` + chấm 10px `{colors.text}`
+**And** ở tối các màu tự thay giá trị `-dark`
+**And** hàng nhãn `{typography.body}`, vùng chạm ≥ 44px (`min-h-11`), khoảng cách 8px dọc · 16px ngang
+**And** `legend` giữ như code; ở bộ lọc báo cáo là "Lọc nhóm báo cáo" `sr-only`
+**And** radio vẫn là radio native, không đổi thành chip hay `segmented-control`
+**And** phím mũi tên chuyển lựa chọn; đổi lựa chọn ở bộ lọc là đổi danh sách, không bấm thêm nút; vòng focus là vòng chung
+**And** radio của Checkout và form báo cáo của Người mua không thuộc story này
+
+**Given** radio ở trạng thái tắt
+**When** đó là đối tượng "Đang bị khóa" trong "Khóa Sự kiện hoặc BTC?" (`fieldset data-slot="lock-target"`; mock `key-admin.html` 2b)
+**Then** viền `{colors.border}`, nền `{colors.sunken}`; nhãn giữ màu chữ
+**And** dòng "Đang bị khóa" bên dưới dùng `{typography.body-sm}` muted (code `text-meta`)
+
+**Given** radio `disabled` của bản xem trước Form mua (`fieldset data-slot="purchase-form-field"`; mock `key-event-wizard.html` 3, 5)
+**When** xem
+**Then** viền `{colors.input-border}`, nền `{colors.sunken}`, nhãn `{colors.text}`
+**And** không có `opacity .4`, để bản xem trước đọc được như Người mua sẽ thấy
+**And** hai kiểu tắt được phân biệt bằng `data-slot` có sẵn của `fieldset`, không thêm thuộc tính trạng thái mới
+
+### Story 12.4: Trang Sự kiện và header công khai
+
+As a Người mua,
+I want Trang Sự kiện có hero mực với ảnh duotone, thẻ Hạng vé rõ trạng thái và thanh mua nổi dễ bấm,
+So that tôi nắm ngay Sự kiện diễn ra khi nào, ở đâu, Hạng vé nào còn, rồi chọn vé và đi tiếp mà không phải tìm nút.
+**UX-DR:** UX-DR67–72
+**Mock:** `direction-ink.html` 2a–2c (chỉ tham chiếu phong cách); `key-checkout.html` C1–C3 cho `purchase-bar` ở Checkout
+
+**Acceptance Criteria:**
+
+**Given** `components/tickee/site-header.tsx` ở layout `(public)` và `(buyer)`
+**When** hiển thị
+**Then** header có nền `{colors.page}`; logo `components.wordmark` đổi màu theo nền (12.1)
+**And** bên phải đúng các nút code đang có: nút đổi giao diện (`theme-toggle.tsx`) tròn `{spacing.icon-button}` viền 1px; với khách là "Đăng nhập" (`account-menu.tsx`, code `ghost` sm) đổi sang `secondary` sm, hiển thị `button-secondary` sm; khi đã đăng nhập là menu tài khoản như code, không có "Vé của tôi"
+**And** không dựng nút Chia sẻ ở header (N6)
+
+**Given** `app/(public)/e/[slug]/event-hero.tsx`
+**When** Trang Sự kiện hiển thị
+**Then** hero là một `ink-block` duy nhất trên trang, `data-surface="ink"`, `data-slot="event-hero"` giữ
+**And** hero có padding `{spacing.block-inset-mobile}`, bo `{rounded.2xl}`
+**And** dưới `lg`, hero cách mép màn `{spacing.block-inset-mobile}`: gần tràn viền nhưng vẫn lộ bo góc
+**And** từ `lg`, hero chia đôi: ảnh nửa trái cao tối thiểu 440px, chữ nửa phải
+**And** ảnh qua `duotone-image` (12.3), cao 210px trên mobile
+**And** `data-slot="event-hero-image"` / `event-hero-fallback`, `alt` và `onError` giữ; fallback gradient coral thay bằng fallback của `duotone-image`
+
+**Given** phần chữ của hero
+**When** hiển thị
+**Then** eyebrow chanh `{typography.eyebrow}` là chuỗi của helper ngày giờ đang có, `formatEventDateTime(startsAt)`, viết hoa bằng CSS. Spine thay chữ "Sự kiện" của code; không dùng định dạng "20.12" của mock
+**And** dòng giờ `event-hero-time` (`formatEventTimeRange`) giữ như code; không viết helper định dạng mới. Ngày bị lặp giữa eyebrow và dòng giờ: ghi câu hỏi vào EXPERIENCE.md › Open items
+**And** tiêu đề `<h1>`: `{typography.display-sm}` dưới `md`, `{typography.display}` từ `lg`
+**And** khi tên Sự kiện có " — ", phần sau " — " xuống dòng, là `<span>` `{typography.display-light}` trong cùng `<h1>`
+**And** meta dùng `{typography.body-sm}`; icon `CalendarDays` và `MapPin` của code nằm trong tròn chanh 22px
+**And** địa chỉ có gạch dưới chanh 2px, mở Google Maps ở thẻ mới như code; chữ ẩn "(mở bản đồ trong thẻ mới)" giữ
+
+**Given** hàng BTC của hero
+**When** hiển thị
+**Then** hàng BTC nằm cuối hero, ngăn với phần trên bằng đường `{colors.ink-border}`; gồm avatar chanh, tên BTC và nút `button-outline` "Chia sẻ"
+**And** nút "Chia sẻ" dùng Web Share API như code (`shareLink`); không có thì sao chép link và hiện toast
+**And** dòng "Tổ chức bởi {organizationName}" (`data-slot="event-organizer"`) chuyển từ dưới hero (`page.tsx`) vào hàng này; câu và móc giữ
+**And** spine chưa định nghĩa nội dung avatar: dùng icon `Building2` đang có trong tròn chanh và ghi câu hỏi vào EXPERIENCE.md › Open items
+**And** avatar không dùng dữ liệu mới: không logo BTC, không fetch
+
+**Given** mock 2a–2c
+**When** đối chiếu hero
+**Then** không dựng tag loại Sự kiện trên ảnh (Q4)
+**And** không dựng dòng "Khách mời" và "Vé của tôi" ở header của mock 2c
+**And** vòng focus trong hero là `{colors.focus-on-ink}`, không phải vòng ô-liu như mock 2c
+
+**Given** Hạng vé đang bán trong `app/(public)/e/[slug]/ticket-tiers.tsx` (`data-slot="ticket-tier-row"`)
+**When** hiển thị
+**Then** thẻ có viền 1px `{colors.border}`, bo `{rounded.xl}`, padding `{spacing.card-padding-sm}`; các thẻ cách nhau `{spacing.stack}`
+**And** nền thẻ là `{colors.surface}`; từ `lg` thẻ nằm trong panel trắng nên nền là `{colors.page}`
+**And** bên trái thẻ: tên Hạng vé `{typography.label}`; giá `{typography.price}` `tabular-nums` (`ticket-tier-price`); tình trạng chỗ `{typography.caption}` muted (`ticket-tier-status`)
+**And** bên phải thẻ là `quantity-stepper`. Chỉ stepper tương tác được; thẻ không nhận focus
+**And** Hạng vé đang chọn (số lượng > 0) có viền 2px `{colors.text}`
+**And** Hạng vé sắp hết (`tierStatusText` báo `lowStock`; spine ghi ≤ 10, ngưỡng giữ như code): "Còn N vé" `{colors.brand-text}` 700
+**And** "Còn N vé" giữ đúng số và cập nhật khi tải trang, khi quay lại tab, như code
+**And** mô tả Hạng vé và dòng "Tối đa N vé mỗi Đơn" (`order-limit-note`) giữ như code
+
+**Given** Hạng vé không bán được (`data-slot="ticket-tier-row-unavailable"`)
+**When** hiển thị
+**Then** Hết vé: nền trong suốt, viền nét đứt 1px `{colors.border}`; tên và giá muted, giá gạch ngang 2px; pill "Hết vé" nền `{colors.sunken}` thay chỗ stepper
+**And** Chưa mở bán: như Hết vé nhưng giá không gạch. Nhãn hai dòng gồm "Chưa mở bán" và giờ mở, chữ theo chuỗi của `tierStatusText`; không sửa `lib/event/public-sale.ts`
+**And** Đã đóng bán: như Chưa mở bán, không có giờ
+**And** trạng thái hiện bằng viền đứt kèm chữ, không chỉ bằng màu; thẻ không nhận focus
+
+**Given** `components/tickee/quantity-stepper.tsx`
+**When** người mua chọn số Vé
+**Then** track pill nền `{colors.sunken}`, padding 4 (code `rounded-md p-[3px]`)
+**And** nút tròn `{spacing.stepper-button}` 34, nền `{colors.surface}`; số 16px 600 `tabular-nums`
+**And** nút "+" khi còn tăng được: nền `{colors.ink}`, glyph `{colors.ink-accent}`
+**And** ở tối, nút "+" có nền `{colors.text-dark}`, glyph `{colors.page-dark}` (`quantity-stepper.increment-foreground-dark`). Không để glyph chanh trên nền sáng (1.05:1)
+**And** nút hết bấm được mất nền đậm, glyph muted `[ASSUMPTION]`; cách tắt nút (`aria-disabled`) giữ như code
+**And** hành vi giữ: số bắt đầu từ 0; "+" dừng ở min(số còn lại, giới hạn Vé/Đơn), kèm dòng giải thích; nhãn nút "Giảm số vé {Hạng vé}" / "Tăng số vé {Hạng vé}"
+
+**Given** `components/tickee/purchase-bar.tsx` ở chế độ sáng, trên Trang Sự kiện và Checkout
+**When** hiển thị (mock `direction-ink.html` 2a, `key-checkout.html` C1)
+**Then** thanh mang `data-surface="ink-brand"`, bo `{rounded.2xl}`, cao `{spacing.purchase-bar}` 80 + safe-area
+**And** thanh là khối mực
+**And** bên trái thanh là dòng đã chọn (ví dụ "2 × Vé thường") `{typography.caption}` `{colors.ink-muted}` và tổng tiền `{typography.total}` `{colors.ink-accent}` `tabular-nums`
+**And** bên phải thanh là `button-primary` cao `{spacing.control-height-bar}` 52; vòng focus `{colors.focus-on-ink}`
+
+**Given** `purchase-bar` ở chế độ tối (mock `key-checkout.html` C2)
+**When** hiển thị
+**Then** thanh đảo thành khối chanh, chỉ bằng selector `[data-theme='dark'] [data-surface="ink-brand"]`
+**And** nền là `{colors.brand-dark}`, lấy từ `--primary`
+**And** chữ và tổng tiền là `{colors.on-brand}` (`purchase-bar.total-color-dark`)
+**And** nút "Mua", "Đăng ký", "Gửi Đơn" hiển thị `button-ink` bản tối: nền `{colors.text-dark}`, chữ `{colors.page-dark}`
+**And** vòng focus là `{colors.focus-on-brand}`
+**And** trên thanh chanh không có chữ hay vòng focus chanh; giá trị tối của `--bar` không đổi
+
+**Given** vị trí và hành vi của `purchase-bar`
+**When** cuộn trang và chọn Vé
+**Then** dưới `lg`, thanh nổi dính đáy, cách hai mép và đáy `{spacing.block-inset-mobile}` + safe-area; nội dung chừa đáy bằng `--purchase-bar-clearance` (12.2)
+**And** từ `lg`, thanh nằm tĩnh: trong panel Hạng vé ở Trang Sự kiện; ngay dưới dòng "Chính sách dữ liệu" ở Checkout
+**And** hành vi giữ: tổng tiền cập nhật tức thì; chưa chọn Vé thì nút tắt, kèm "Chọn vé để tiếp tục"; Sự kiện miễn phí hiện "Miễn phí" / "Đăng ký"; mọi Hạng vé hết thì thanh giữ vị trí và chiều cao, chỉ hiện chữ "Hết vé"; "Mua" / "Đăng ký" đi thẳng tới Checkout; ở Checkout là "Tổng · N vé" + "Gửi Đơn" (0đ là "Đăng ký")
+**And** đổi Sáng ↔ Tối tại chỗ không mất số Vé đang chọn
+
+**Given** bố cục `app/(public)/e/[slug]/page.tsx` và `app/(public)/layout.tsx`
+**When** xem ở 390px, ở `md` và từ `lg`
+**Then** dưới `lg`: một cột, lề `{spacing.gutter-mobile}`; thẻ Hạng vé cách nhau `{spacing.stack}`; các khối cách nhau `{spacing.section}`
+**And** `md`–`lg`: cột giữa rộng `{spacing.content-max-buyer}`, thanh mua nổi ở đáy (kế thừa `[ASSUMPTION]`)
+**And** từ `lg`: lưới `1fr {spacing.buy-panel-width}` (420; code `minmax(0,24rem)`), khoảng cách 24px (code `gap-x-8`)
+**And** cột trái từ `lg`: hero chia đôi, rồi thẻ "Giới thiệu" và "Chính sách hoàn vé" (`{colors.surface}`, hairline, `{rounded.xl}`, tiêu đề `{typography.h3}`). Spine gọi thẻ sau là "Lưu ý"; chữ giữ như code
+**And** cột phải từ `lg`: panel Hạng vé `{colors.surface}` dính khi cuộn, tiêu đề `{typography.h2}`, chứa `purchase-bar` trong luồng. Spine gọi panel là "Chọn vé"; chữ "Hạng vé" giữ như code
+**And** `aside aria-label="Hạng vé"` và `ReportLink` giữ
+
+**Given** Sự kiện đang Tạm ngừng bán, Ẩn, Bị khóa, Đã hủy hay Đã kết thúc
+**When** Người mua mở Trang Sự kiện
+**Then** `SaleStatusBanner` (`status-banner`) nằm ngay dưới `event-hero`, không lồng vào khối mực; câu giữ như code
+
+**Given** slug sai hoặc Sự kiện còn Nháp, hoặc trang đang tải
+**When** Người mua mở `/e/{slug}`
+**Then** không tìm thấy: `not-found.tsx` hiện `EmptyState` riêng (icon `SearchX`, "Không tìm thấy Sự kiện này.", mô tả "Kiểm tra lại link BTC gửi bạn.", không nút) theo `empty-state` của 12.3; trang không dùng `components/tickee/event-not-found.tsx` (chỉ render trong Dashboard, nút `primary` theo Quyết định 2 của spec 12.2)
+**And** đang tải (`loading.tsx`): skeleton nền `{colors.sunken}` theo bố cục thật, gồm hero bo `{rounded.2xl}` và 2 thẻ Hạng vé bo `{rounded.xl}`
+**And** giảm chuyển động thì skeleton đứng yên
+
+**Given** trang Báo cáo Sự kiện `/e/{slug}/report` (`app/(buyer)/e/[slug]/report/report-form.tsx`) và các trang tài khoản (chưa có mock): Đăng nhập, Quên mật khẩu, Đăng ký, Đồng ý dữ liệu, Chính sách dữ liệu, Nhận quyền Owner (`app/(public)/dang-nhap`, `quen-mat-khau`, `dang-ky`, `dong-y`, `chinh-sach-du-lieu`, `nhan-quyen-owner`)
+**When** hiển thị
+**Then** các trang theo cường độ tiết chế
+**And** trang dựng bằng `site-header`, `input` và `otp-input` (12.3); nút chính là `button-primary` (12.2)
+**And** câu chữ, trường, bước và lỗi giữ như code
+
+### Story 12.5: Checkout và Trang Đơn
+
+As a Người mua,
+I want Checkout gọn trong một cột sáng, Trang Đơn chờ thanh toán làm nổi số tiền và người nhận tiền, và Vé hiện rõ ngay sau khi thanh toán,
+So that tôi tin tiền đi thẳng tới BTC, thanh toán không nhầm, và đưa đúng Mã QR vé cho CTV ở cổng.
+**UX-DR:** UX-DR77–82
+**Mock:** `key-checkout.html` C1–C3, P1; `key-order-success.html` 1–4; `direction-ink.html` 3a–3c (chỉ lấy hình `ticket-card`, `qr-plate`, `ticket-stamp`)
+
+**Acceptance Criteria:**
+
+**Given** Checkout `/e/{slug}/checkout` (`app/(buyer)/e/[slug]/checkout/page.tsx`)
+**When** xem ở 390px và trên desktop (mock C1, C3)
+**Then** trang là một cột căn giữa, rộng tối đa `{spacing.content-max-buyer}` ở mọi cỡ màn
+**And** đầu trang: tên Sự kiện một dòng `{typography.body-sm}` muted, nằm trên `<h1>` "Tóm tắt Đơn" `{typography.h2}`
+**And** không có khối mực tóm tắt Sự kiện, không ảnh, không sticker hay tag (A10)
+**And** khối mực duy nhất của Checkout là `purchase-bar` (12.4)
+**And** Checkout không có `payment-summary`, `recipient-trust-block`, `reassurance-line`
+
+**Given** thẻ `checkout-summary` (`data-slot="order-summary"`)
+**When** hiển thị
+**Then** thẻ có nền `{colors.surface}`, hairline `{colors.border}`, bo `{rounded.xl}`, padding `{spacing.card-padding}`
+**And** tiêu đề "Vé đã chọn" `{typography.title}` + `text-link` "Sửa lựa chọn"; link về Trang Sự kiện và giữ lựa chọn như code
+**And** mỗi Hạng vé một dòng, các dòng ngăn bằng hairline
+**And** chân thẻ: "Tổng · N vé" (`order-summary-count`) caption muted + tổng tiền (`order-summary-total`) `{typography.total}` `tabular-nums`
+
+**Given** form Người mua (`checkout-order-form.tsx`)
+**When** điền, gửi, gặp lỗi hoặc đang tải
+**Then** ô nhập theo `input` (12.3); lỗi hiện ngay tại trường, gồm viền `{colors.danger}` và dòng caption có icon
+**And** giữ như EXPERIENCE.md › Form Checkout: thứ tự trường, câu chữ, dấu bắt buộc, tự điền, và cuộn tới lỗi đầu tiên mà `purchase-bar` không che
+**And** radio giữ native, vùng chạm ≥ 44px
+**And** lỗi không thuộc trường nào là khối `role="alert"` (`checkout-submit-error`) ngay trên `purchase-bar`, có nút "Thử lại" `button-secondary`
+**And** form chưa tải: skeleton một khối
+**And** form tải lỗi: `status-banner` danger "Chưa tải được form mua" + "Thử lại"
+**And** dòng "Chính sách dữ liệu" (`checkout-data-note`) giữ; từ `lg`, `purchase-bar` nằm trong luồng ngay dưới dòng này (mock C3)
+
+**Given** Trang Đơn chờ thanh toán `/orders/{code}?k=…` (`app/(buyer)/orders/[code]/order-payment.tsx`, `data-slot="order-payment"`)
+**When** hiển thị (mock P1)
+**Then** thứ tự trên xuống giữ như code:
+1. tên Sự kiện (`order-event-name`)
+2. `payment-summary`
+3. `recipient-trust-block`
+4. link "Chính sách hoàn vé", mở `sheet`
+5. dòng trạng thái (`payment-status`, `aria-live`)
+6. nút "Thanh toán"
+7. cuối màn: "Tickee không giữ tiền của bạn" (`payment-footer`)
+**And** trang là một cột giữa, rộng `{spacing.content-max-buyer}`
+**And** trên màn 375×667, thấy được mà không cần cuộn: `recipient-trust-block` với "Tiền chuyển thẳng cho…" và dòng "Tickee không giữ tiền của bạn"
+
+**Given** khối `payment-summary`
+**When** Đơn đang chờ thanh toán
+**Then** khối là `ink-block` căn giữa, chứa "Số tiền cần trả" `{colors.ink-muted}`, số tiền (`payment-amount`) `{typography.figure-lg}` `{colors.ink-accent}` `tabular-nums`, `countdown-chip` `surface="stage"` "Giữ chỗ còn mm:ss", và "Mã Đơn" + mã (`order-code`) `{typography.code}` monospace
+**And** không có QR thanh toán
+**And** "Thanh toán" là `button-ink` (variant `primary-on-light` giữ, 12.2), rộng hết cột, nằm ngoài khối mực
+
+**Given** `components/tickee/recipient-trust-block.tsx` và `components/tickee/reassurance-line.tsx`
+**When** hiển thị trên Trang Đơn chờ thanh toán
+**Then** `recipient-trust-block` là thẻ `{colors.surface}`, hairline, bo `{rounded.xl}`
+**And** trong thẻ: ô icon mực 40px chứa khiên chanh; chữ nhấn "Tiền chuyển thẳng cho …" (`recipient-headline`) `{typography.title}`; nhãn `dt` `{typography.body-sm}` muted
+**And** chờ lâu (khoảng 2 phút): `reassurance-line` thay dòng chờ, `aria-live="polite"`
+**And** `reassurance-line` là `ink-block` nhỏ, padding 14, bo `{rounded.xl}`, icon khiên chanh, `{typography.body-sm}`; câu của code: "Nếu bạn đã chuyển, vé sẽ về trong vài phút — đừng chuyển lại."
+**And** `recipient-trust-block` nằm giữa `reassurance-line` và `payment-summary`, nên hai khối mực không liền nhau
+**And** ba khối `payment-summary`, `recipient-trust-block`, `reassurance-line` chỉ có ở Trang Đơn chờ thanh toán
+
+**Given** các trạng thái khác của Trang Đơn (`order-view.tsx`, `order-entry.tsx`; chưa có mock)
+**When** Đơn đổi trạng thái hoặc link mở Đơn không dùng được
+**Then** Đang xác nhận: `countdown-chip` hiện "Đang xác nhận thanh toán", ẩn nút "Thanh toán"
+**And** Chưa tạo được link (`data-link="missing"`): "Thử lại" `button-secondary` thay chỗ nút "Thanh toán"
+**And** Mất mạng: dòng "Mất kết nối — vé vẫn được gửi qua email."
+**And** Hết hạn: `status-banner` warning "Hết thời gian giữ chỗ. Chỗ đã được trả lại." + "Mua lại" `button-ink` + "Nếu bạn đã chuyển tiền, đừng chuyển lại — kiểm tra email của bạn."
+**And** Đang kiểm tra ("BTC đang kiểm tra thanh toán" + liên hệ BTC) và Đã hủy: `ink-block` và `status-banner` theo code
+**And** không có mã truy cập: `empty-state` icon thư, "Mở đơn bằng link trong email xác nhận" + "Link trong email Tickee gửi cho bạn khi đặt vé có mã riêng để mở đơn này."; không chuyển sang đăng nhập, câu giữ (N11)
+**And** mã truy cập sai hoặc Đơn không tồn tại: `empty-state` "Không tìm thấy Đơn này." + "Kiểm tra lại link trong email xác nhận."
+**And** mọi trạng thái nằm trong cột giữa `{spacing.content-max-buyer}`
+
+**Given** `order-success-head` trong `app/(buyer)/orders/[code]/order-success.tsx`, ở mọi trạng thái Thành công và màn "Sự kiện đã kết thúc" (`order-ended`)
+**When** hiển thị (mock `key-order-success.html` 2, 3)
+**Then** khối mực của code giữ, chỉ đổi token: `ink-block` căn giữa, padding 20, bo `{rounded.2xl}`
+**And** wordmark `tone="stage"` trên mực
+**And** icon 24px `{colors.ink-accent}` trong tròn 48px nền `{colors.ink-border}`: tích (`Check`) ở `shown` và `pending`, thư (`Mail`) ở `email`, không có icon ở màn đã kết thúc
+**And** tên Sự kiện `{typography.body-sm}` `{colors.ink-muted}`
+**And** `<h1>` `{typography.h2}` `{colors.ink-foreground}`
+**And** dòng email `{typography.body-sm}` `{colors.ink-muted}`
+**And** khối đầu có `aria-live="polite"`; `<h1>` nhận focus khi mount (ref, `tabIndex={-1}`) như code
+
+**Given** `data-tickets="shown"` (mock 1 sáng)
+**When** Người mua vừa thanh toán xong
+**Then** `<h1>` "Vé của bạn đã sẵn sàng!", dòng "Đã gửi Vé tới {email}" (`order-success-email`)
+**And** khối đầu chừa đáy, để thẻ Vé đầu trong `<ol aria-label="Vé của bạn">` đè 30px lên mép dưới khối
+**And** dưới các thẻ là câu "Mã QR vé chỉ hiện trên trang này một lần. Sau khi rời trang, hãy mở email gửi tới {email} để lấy mã." (`order-success-once`), rồi đến Mã Đơn
+**And** chỉ khi `data-celebrate="true"`: thẻ trượt `ticket-rise` 560ms (thẻ sau trễ hơn thẻ trước) và máy rung nhẹ
+**And** giảm chuyển động: thẻ hiện ngay, không rung
+**And** không dựng thanh chanh "Vé của bạn đã sẵn sàng!" của mock khung 1 và 4
+
+**Given** `data-tickets="email"`, `data-tickets="pending"` hoặc Sự kiện đã kết thúc (mock 2, 3)
+**When** hiển thị
+**Then** `email`: `<h1>` "Mã QR vé đã gửi tới email của bạn" + "Mở email gửi tới {email} để lấy Mã QR vé khi vào cổng."
+**And** `email`: dưới khối là câu "Mã QR vé chỉ hiện trên trang này một lần, ngay sau khi thanh toán. Không thấy email? Kiểm tra hộp thư rác hoặc liên hệ {BTC}." (`order-success-email-only`); không trượt, không rung, không có nút gửi lại
+**And** `pending`: khối đầu như `shown`, rồi `status-banner` neutral "Vé của bạn đang được chuẩn bị. Tải lại trang sau ít phút."
+**And** đã kết thúc: khối không có icon, `<h1>` "Sự kiện đã kết thúc"; không Vé, không QR, không rung; cuối màn là Mã Đơn
+
+**Given** `components/tickee/ticket-card.tsx`, chỉ dùng ở Thành công `shown` và `/xem-ve`
+**When** hiển thị một Vé (mock `key-order-success.html` 1 sáng, 4 tối)
+**Then** vỏ thẻ nền `{colors.surface}`, bo `{rounded.2xl}`
+**And** thẻ chỉ vẽ dữ liệu `TicketCard` đang nhận: tên Sự kiện, Hạng vé, "Vé k/N", giờ; Người mua (ở Thành công); địa điểm và badge trạng thái (chỉ ở `/xem-ve`, khi code truyền); Mã QR vé
+**And** không ảnh Sự kiện, không lưới meta 2 cột, không dòng mã Vé
+**And** cuống thẻ là `ink-block` `data-surface="ink"`, padding 18×20
+**And** nền cuống là mực trơn, hoặc lớp fallback không ảnh của `duotone-image` ở `opacity ≤ .15` (`ticket-card.stub-image-max-opacity`), `aria-hidden`, `pointer-events: none`
+**And** nội dung cuống, từ trên xuống:
+1. eyebrow chanh: giá trị "Thời gian" (chuỗi `formatEventDateTime` của code), viết hoa bằng CSS
+2. tên Sự kiện `{typography.display-xs}`, có phần mảnh khi tên có " — "
+3. "{Hạng vé} · Vé k/N" `{typography.label}` (`ticket-card-tier`, `ticket-card-position`); "· Vé k/N" `{colors.ink-muted}` `tabular-nums`
+4. meta một cột "Người mua" (`ticket-card-holder`): nhãn caption viết hoa `{colors.ink-muted}`, giá trị `{colors.ink-foreground}` 600
+5. "Địa điểm" (`ticket-card-venue`), chỉ khi code truyền
+
+**Given** phần dưới cuống của `ticket-card`
+**When** hiển thị
+**Then** răng cưa (`ticket-card-tear`) là nét đứt 2px `{colors.border}`, thụt 22px
+**And** hai lỗ tròn `{spacing.ticket-notch}` 28px, màu nền trang, khoét mép trái và phải đúng chỗ răng cưa (code `size-5 bg-background`), `aria-hidden`
+**And** vùng QR nền surface: nhãn "Mã QR vé · đưa cho CTV ở cổng" (`ticket-card-qr-label`, `{typography.label}` muted) nằm trên `qr-plate`
+**And** dưới QR không có dòng mã hay hàng Người mua
+**And** Vé đã hủy không có QR thì chỉ hiện phần thông tin như code
+**And** Đơn nhiều Vé thì các thẻ xếp dọc trong `<ol aria-label="Vé của bạn">`
+**And** không dựng vuốt, chấm phân trang, "Chia sẻ vé", "Tải ảnh Story", "Vé khác trong Đơn"
+
+**Given** thẻ Vé đầu đè 30px lên `order-success-head`
+**When** xem ở sáng và tối (mock 1, 4)
+**Then** sáng: vỏ thẻ giữ hairline `{colors.border}` làm mép vé `[ASSUMPTION]`
+**And** tối: vỏ có viền 1px; cuống nền `{colors.ink-dark}`, viền `{colors.ink-border}`
+**And** tối: thêm viền tách 3px `{colors.page-dark}` quanh vỏ (`box-shadow: 0 0 0 3px`), chỉ bằng CSS
+**And** đây là ngoại lệ duy nhất của quy tắc "hai khối mực không liền nhau"
+
+**Given** `components/tickee/qr-plate.tsx`
+**When** hiển thị QR ở sáng hay tối
+**Then** QR là `{colors.qr-module}` trên `{colors.qr-plate}` ở mọi chế độ, không đảo màu, không đặt trên mực hay chanh, bo `{rounded.lg}`
+**And** ảnh QR 200px + đệm 2 × `{spacing.qr-plate-padding}` 14 = tấm 228px, không nhỏ hơn `{spacing.qr-plate}` 224
+
+**Given** Vé qua link cũ `/xem-ve` (`app/(public)/xem-ve/shared-ticket.tsx`), gồm Vé đã check-in
+**When** hiển thị
+**Then** trang là một cột `{spacing.content-max-buyer}`; Screen Wake Lock giữ; skeleton theo thẻ thật
+**And** Vé đã check-in: cuống `saturate(.2)`, QR `opacity .18` (code `.25`)
+**And** Vé đã check-in có `ticket-stamp` đặt giữa tấm QR: pill nền `{colors.ink}`, chữ `{colors.ink-accent}` `{typography.stamp}` "Đã check-in" (như mock 3c và nhãn badge của code), xoay −8°, không animation
+**And** `ticket-stamp` mang `aria-hidden`, vì badge đã nói trạng thái (A5)
+**And** badge "Đã check-in" tone neutral nằm trên thẻ; giờ check-in chỉ hiện khi dữ liệu có (N9)
+**And** không dựng dòng "Cổng chính · Lan soát" và nút "Tải ảnh Story"
+
+### Story 12.6: Màn Soát vé
+
+As a Thành viên Sự kiện có quyền Soát vé (CTV),
+I want Màn quét luôn nền mực, khung ngắm chanh, và bốn kết quả quét khác hẳn nhau về độ sáng, sọc và hình icon,
+So that tôi liếc là biết cho vào hay dừng lại, kể cả dưới nắng, trong chỗ tối, hay khi tôi mù màu đỏ–lục.
+**UX-DR:** UX-DR83–87
+**Mock:** `key-checkin.html` 1–6
+
+**Acceptance Criteria:**
+
+**Given** layout `app/(checkin)/layout.tsx`
+**When** CTV mở Màn quét khi app đang ở chế độ sáng hay tối
+**Then** layout đặt `data-theme="dark"` cục bộ (thuộc tính hiển thị, A4), để component con lấy token tối
+**And** nền phủ toàn màn là đúng `{colors.ink}` `#111209`. Không dùng `{colors.ink-dark}` `#15170F`, giá trị mà `--stage` cho ra dưới `data-theme="dark"` (validation-report: finding `scanner-screen.background`)
+**And** nút đổi giao diện vẫn đổi theme của app; Màn quét không đổi theo
+**And** route, guard và cấu trúc thư mục `(checkin)` giữ
+**And** màn trình bày toàn màn, dọc, như điện thoại ở mọi cỡ màn
+**And** "Tra tay" và trạng thái nằm ở nửa dưới, trong tầm ngón cái
+
+**Given** `checkin-header.tsx`, `checkin-event-screen.tsx`, `camera-step.tsx`, `no-access-screen.tsx`
+**When** hiển thị header và các màn trước camera
+**Then** tên Sự kiện dùng `{typography.h3}` (code `text-label`)
+**And** "Đã check-in k/N" (`scanner-count`): nhãn caption `{colors.ink-muted}`, số `{typography.total}` `tabular-nums`
+**And** menu tài khoản như code
+**And** không dựng `checkin-progress` theo Hạng vé ở màn này
+**And** các màn trước camera có nền mực, chữ `{colors.ink-foreground}`; câu và nút kế thừa. Gồm: "Bật camera", bị từ chối quyền, không mở được camera, hết quyền ("Bạn không còn quyền soát vé cho Sự kiện này.")
+**And** "Bật camera" và "Thử lại" hiển thị `button-primary` (variant đổi ở 12.2): nền `{colors.brand-dark}`, chữ `{colors.on-brand}`, vòng focus chanh thấy rõ trên mực
+**And** không dựng `meta theme-color` riêng cho Màn quét, vì `THEME_SCRIPT` trong `lib/theme.ts` là logic; giữ theo `THEME_CONFIG` như code
+
+**Given** `components/tickee/scanner-viewport.tsx`
+**When** camera đang quét (mock 1)
+**Then** khung ngắm vuông (`scanner-frame`) có viền 3px `{colors.ink-accent}` (code `border-white`), bo `{rounded.xl}`
+**And** phần camera ngoài khung phủ `{colors.scan-aim-dim}` qua biến `--scan-aim-dim` (đen 28%, bằng `rgb(0 0 0/.28)` của code). Không dùng `{colors.scrim}` 60% như mock khung 1
+**And** `scanner-camera` có nền `{colors.ink}`
+**And** "Tra tay" là `button-outline` trên mực (viền và chữ `{colors.ink-foreground}`), cố định ở vùng ngón cái
+**And** mất mạng: `offline-banner` (12.3) dính trên cùng; khung ngắm hiện "Camera tạm dừng · tự thử lại" (`CAMERA_PAUSED_TEXT`)
+**And** hành vi giữ: camera quét liên tục; đọc được mã thì khóa quét tới khi kết quả đóng; kết quả hiện trong dưới 1 giây; màn hình giữ sáng
+
+**Given** `components/tickee/scan-result-overlay.tsx` (portal ra `body`)
+**When** có kết quả quét
+**Then** gốc lớp phủ mang `data-theme="dark"`, phủ toàn màn trên mọi lớp
+**And** trình bày đổi theo `data-tone` đang có (`success` · `neutral` · `danger`)
+**And** `lib/checkin/scan-view.ts` không sửa: `ScanTone`, ánh xạ và chuỗi giữ nguyên
+**And** tiêu đề (`scan-result-title`) theo `{typography.scan-result}` 40/44 (code 32px), cỡ lỏng `clamp(32px, 10vw, 40px)`, `hyphens: none` và `overflow-wrap: normal` thay `wrap-break-word`
+**And** nhờ vậy "Bạn vừa check-in" nằm trên một dòng ở màn rộng 390px; không theo cỡ 48 của mock khung 5
+**And** dòng dưới `{typography.scan-detail}`
+**And** icon 128px (`size-32`, code `size-24`); mỗi nhóm kết quả một hình
+**And** nhịp giữ: `role="alert"`, `aria-live="assertive"`; hiện ngay, giữ fade 150ms hiện có; lỗi mạng hay 5xx khi quét không hiện lớp phủ màu
+
+**Given** kết quả `OK` (`data-tone="success"`, `scan-result-valid`)
+**When** lớp phủ hiện (mock 2)
+**Then** nền sáng trơn `{colors.scan-valid}` `#5BD68A`, không sọc
+**And** chữ và icon `{colors.scan-foreground}`; icon tích tròn (`CircleCheck`)
+**And** chữ "Thành công" / "{tên} · Vé k/N · {Hạng vé}" theo `scan-view.ts`
+**And** bíp nhẹ, tự đóng sau 1500ms (`SCAN_AUTO_CLOSE_MS`) như code
+
+**Given** kết quả `RECENT` (`data-tone="neutral"`)
+**When** lớp phủ hiện (mock 5)
+**Then** nền `{colors.ink-foreground}`; chữ và icon i tròn 128px (`Info`) màu `{colors.ink}`
+**And** chữ "Bạn vừa check-in Vé này"
+**And** im lặng, tự đóng sau 1500ms (A2, `[ASSUMPTION]`)
+**And** không tạo token hay component `scan-result-recent` riêng (N2)
+
+**Given** kết quả `INVALID` (`scan-result-invalid`) hoặc `ALREADY` (`scan-result-used`), cả hai `data-tone="danger"`
+**When** lớp phủ hiện (mock 3, 4)
+**Then** gốc lớp phủ mang `data-surface="scan-stop"`
+**And** nền `{colors.scan-invalid}` `#A8122C` phủ sọc 45° `repeating-linear-gradient(45deg, transparent 0 12px, {colors.scan-stripe} 12px 24px)` toàn màn
+**And** chữ và icon `{colors.on-scan-invalid}`; icon là X trong bát giác (`OctagonX`)
+**And** `INVALID`: "Vé không hợp lệ" / lý do
+**And** `ALREADY`: cùng hình với `INVALID`, chữ "Đã check-in" / "lúc HH:MM · bởi {người}". Hai kết quả tách nhau bằng tiêu đề và dòng dưới
+**And** phát âm cảnh báo; chạm để đóng, như code
+**And** nút "Chạm để quét tiếp": chữ và viền `{colors.on-scan-invalid}`, nhận focus sẵn, vòng focus `{colors.focus-on-ink}`
+**And** không dựng nền hổ phách hay đồng hồ trong tam giác cho `ALREADY` (Q1)
+
+**Given** bốn kết quả quét
+**When** CTV chỉ liếc qua
+**Then** kênh nhận biết chính là độ sáng + sọc + hình icon + tiêu đề; màu chỉ là kênh phụ
+**And** "cho vào" (sáng trơn) và "dừng lại" (đỏ tối có sọc) chênh độ sáng 4.10 (mù đỏ 6.03, mù lục 3.30)
+**And** không đặt `scan-valid` cạnh đỏ cũ `#FF6B81` hay hổ phách `#F5C451`
+
+**Given** `components/tickee/manual-lookup.tsx` (`sheet`, portal)
+**When** CTV bấm "Tra tay" (mock 6)
+**Then** `SheetContent` (`data-slot="manual-lookup"`) mang `data-theme="dark"`; lớp phủ `{colors.scrim}`
+**And** ô tìm theo `input`, tự focus, nhãn "SĐT hoặc email Người mua" (`MANUAL_LOOKUP_LABEL`)
+**And** mỗi kết quả (`manual-lookup-row`): tên `{typography.title}` + meta caption
+**And** "Check-in" hiển thị `button-primary`: nền `{colors.brand-dark}`, chữ `{colors.on-brand}`. Variant đổi ở 12.2, hành vi giữ
+**And** hàng đã check-in (`data-checked-in`) không có nút
+**And** không hiện Mã QR vé
+
+### Story 12.7: Landing "Mực & Chanh"
+
+As a BTC đang tìm hiểu Tickee,
+I want Landing có nhịp sáng – mực – chanh rõ ràng, số liệu gom trong một khối và lời mời cuối trang nổi bật,
+So that tôi hiểu nhanh Tickee giúp gì cho Sự kiện nhỏ, và bấm đúng nút để bắt đầu bán vé.
+**UX-DR:** UX-DR74–76, UX-DR60 (phần `tag`)
+**Mock:** `direction-ink.html` mock 1 (chỉ tham chiếu phong cách)
+
+**Acceptance Criteria:**
+
+**Given** header Landing (`app/(landing)/layout.tsx`, `data-slot="landing-header-bar"`, `SiteHeader compact`)
+**When** hiển thị và khi cuộn
+**Then** header phẳng trên nền `{colors.page}`, cao 84px
+**And** bỏ thanh nổi bo tròn nền mờ của bộ cũ (`rounded-full bg-card/85 shadow-card backdrop-blur`, nút `bg-muted`)
+**And** dính hay không dính giữ như code (A12)
+**And** bên phải đúng nội dung code: "Đăng nhập" của khách (`button-secondary` sm, 12.4) hoặc menu tài khoản, cùng nút đổi giao diện
+**And** liên kết dùng `{typography.body-sm}` 500
+**And** không thêm CTA vào header (Q10); không dựng nút "Đăng ký Closed Beta" của mock 1
+
+**Given** khung Landing (`app/(landing)/layout.tsx`, `page.tsx`)
+**When** xem ở 390px, `md` và từ `lg`
+**Then** khung rộng tối đa `{spacing.content-max-landing}` 1280, lề `{spacing.gutter-desktop}` 32 từ `md` như code
+**And** nhịp section theo DESIGN.md › Layout › Landing: sáng → mực → sáng → mực → chanh; các section cách nhau `{spacing.section-landing}` 40 (code `pt-20 md:pt-24`)
+**And** hai khối mực không liền nhau; tối đa một khối chanh lớn trên trang
+**And** lưới: 4 cột từ `lg`, khoảng cách `{spacing.grid-gap-wide}`; 2 cột ở `md`–`lg`; 1–2 cột dưới `md`
+**And** dưới `md`, các nút CTA xếp chồng
+
+**Given** hero Landing (`StageBlock`, `aria-labelledby="landing-title"`)
+**When** hiển thị
+**Then** hero là `ink-block` `data-surface="ink"`, cao tối thiểu 600, padding `{spacing.block-padding-desktop}` 56 trên desktop
+**And** từ `lg`, hero chia lưới `1.25fr 1fr`; dưới `md` giữ một cột như code
+**And** eyebrow "Dành cho Ban tổ chức sự kiện nhỏ" màu chanh (code `text-stage-muted`)
+**And** `<h1 id="landing-title">` dùng `{typography.display-xl}` (dưới `md` là `{typography.display-sm}`)
+**And** `<h1>` trộn mảnh–đậm, tối đa một cụm `{typography.display-light}` là `<span>`; một từ khóa ("tiền về thẳng tài khoản" của code) tô `{colors.ink-accent}`
+**And** đoạn dẫn 18/1.6 `{colors.ink-muted}`, rộng tối đa 560
+**And** nút `LandingCta` là `button-primary` lg (`{spacing.control-height-lg}` 56). Chữ CTA theo tài khoản giữ: "Bắt đầu bán vé", "Vào trang làm việc", "Vào dashboard", "Vào Sự kiện được giao"
+**And** "Xem cách hoạt động" là `button-outline` lg (variant đổi ở 12.2); link `#hanh-trinh` giữ
+**And** cột phải là minh họa sản phẩm `aria-hidden` của code (`landing-hero-visual`), các thẻ nổi nghiêng tĩnh theo spine (thẻ mini xoay 3°, chip chanh xoay −4°)
+**And** trong minh họa, hex rời (`#0B0809`, `#d9c7b8`, `#8b6f5c`, `#2E9E6A`) thay bằng biến token; bóng `rgba` bỏ, vì giao diện phẳng
+**And** `landing-glow`, `landing-rise`, `landing-fade`, `landing-float` giữ như code (Q9)
+
+**Given** `landing-marquee` (`ul aria-label="Phù hợp với"`)
+**When** hiển thị
+**Then** dải gồm nhãn "Phù hợp với" theo spine và các `tag`; tên truy cập của `ul` giữ
+**And** mỗi `tag` cao 34px trong marquee (`tag` thường cao 26px), bo `{rounded.full}`, chữ `{typography.caption-strong}` `{colors.text}`, không viền, không bóng (code `bg-card shadow-card`)
+**And** nền `tag` là pastel xoay vòng lime → pink → sky → peach → lilac `[ASSUMPTION]`; ở tối tự dùng `pastel-*-dark`
+**And** `tag` thuần hiển thị: không focus, không bấm, không mang nghĩa trạng thái, ngoài thứ tự Tab
+**And** chuyển động giữ như code (Q9): chạy vòng 36 giây, rê chuột thì dừng; bản lặp (`landing-marquee-dup`) ẩn với trình đọc màn hình; giảm chuyển động thì đứng yên
+
+**Given** `app/(landing)/product-demo.tsx` (`data-slot="product-demo"`, `data-autoplay`)
+**When** hiển thị và tự chuyển tab
+**Then** tablist "Các bước dùng Tickee" theo kiểu `segmented-control` trên nền sáng: track `{colors.sunken}` cao 36px, bo `{rounded.full}`, chữ `{typography.caption-strong}`, mỗi mục rộng tối thiểu 44px
+**And** mục chọn nền `{colors.ink}` chữ `{colors.ink-foreground}`, ở tối nền `{colors.brand-dark}` chữ `{colors.on-brand}`; không dùng nền `surface` cho mục chọn
+**And** khung (`product-demo-frame`) là `ink-block` `data-surface="ink"`
+**And** panel trong khung có nền `{colors.surface}` hairline
+**And** hex rời (`#d9c7b8`, `#8b6f5c`, `#2E9E6A`) thay bằng biến token
+**And** hành vi chốt 14/12 giữ (Q9): ARIA tabs; tự chuyển mỗi 6 giây (`landing-tab-progress`); dừng khi hover, focus hay chọn; không tự chuyển khi giảm chuyển động
+
+**Given** section "Vì sao chọn Tickee" (`aria-labelledby="stats-title"`), code đang có 4 thẻ mực rời
+**When** restyle `landing-stat` (người dùng chốt 15/12)
+**Then** 4 thẻ gộp thành một `ink-block` `data-surface="ink"`, padding 40×48, bo `{rounded.2xl}`, 4 cột từ `lg`
+**And** mỗi cột giữ `data-slot="landing-stat"`, vì `e2e/landing.spec.ts` đếm đúng 4
+**And** câu chữ của code giữ ("ngày giữ tiền", "lần đối soát tay", "đường link để bán", "bước để mở bán")
+**And** mỗi cột gồm số (`value`) `{typography.display-stat}` `{colors.ink-accent}` `tabular-nums lining-nums`, đơn vị (`title`) `{typography.display-light}` 28px màu sáng, và mô tả (`body`) `{typography.body-sm}` `{colors.ink-muted}`
+**And** khối thuần hiển thị, không đếm số chạy
+**And** hiện dần khi cuộn (`Reveal`) giữ như code (Q9)
+**And** hiệu ứng nhấc thẻ khi hover (`hover:-translate-y-1`) của thẻ rời bỏ đi cùng khối gộp, vì `ink-block` không tương tác
+
+**Given** khối cuối Landing (code: `StageBlock` mực `aria-labelledby="final-cta-title"`, `LandingCta variant="primary"`)
+**When** restyle thành `landing-cta`
+**Then** khối thành khối chanh: nền `{colors.brand}` (tối `brand-dark`), chữ `{colors.on-brand}`, `data-surface="brand"` thay cho `ink`, padding 48×56, bo `{rounded.2xl}`
+**And** tiêu đề "Sẵn sàng mở bán Sự kiện tiếp theo?" (`final-cta-title`) dùng `{typography.display}` màu mực, có tối đa một cụm chữ mảnh `{typography.display-light}`
+**And** nút `LandingCta` là `button-ink` cao 60px: sáng nền `{colors.ink}` chữ `{colors.ink-accent}`; tối nền `{colors.text-dark}` chữ `{colors.page-dark}`
+**And** vòng focus là `{colors.focus-on-brand}`
+**And** CTA theo tài khoản và câu chữ giữ
+**And** `landing-cta.tsx` nhận biến thể nút qua prop thuần trình bày (hero `primary`, khối cuối `primary-on-light`); logic chọn đích theo tài khoản không đổi
+**And** `landing-glow` và hiện dần khi cuộn của khối giữ như code (Q9)
+
+**Given** các phần mock 1 vẽ mà code không có
+**When** dựng Landing
+**Then** không dựng section `landing-steps`
+**And** không dựng lưới `event-card` ví dụ
+**And** không dựng footer, vì code không có footer; quy tắc "Footer caption muted" của spine chỉ áp khi có footer
+**And** không thêm section, CTA hay liên kết điều hướng nào ngoài code
+
+### Story 12.8: Khung Dashboard BTC: topbar mực, sidebar, thanh tab đáy và page-heading
+
+As a Owner hoặc Tài khoản Thành viên của BTC,
+I want khung Dashboard (thanh trên, điều hướng bên, thanh tab đáy và tiêu đề trang) mang nhận diện Mực & Chanh nhưng vẫn tiết chế,
+So that tôi nhận ra Tickee ngay, thấy rõ mình đang ở mục nào, và màu sắc không lấn số liệu tôi đang làm việc.
+**UX-DR:** UX-DR88, UX-DR89, UX-DR90, UX-DR91
+**Mock:** `key-btc-overview.html` khung 1 (desktop), khung 3 (mobile + `bottom-tab-bar`); `key-admin.html` khung 5 (topbar tối)
+
+**Acceptance Criteria:**
+
+**Given** Owner mở một trang bất kỳ dưới `/btc/{orgId}` ở chế độ sáng, màn từ `lg`
+**When** trang hiện
+**Then** `data-slot="dashboard-header-bar"` (`components/tickee/dashboard-shell.tsx`) là thanh `{colors.ink}` mang `data-surface="ink"`, cao `{spacing.topbar-height}` 60, padding ngang 24, vẫn dính đầu trang như code
+**And** thanh trải hết chiều ngang khung, nằm trên cả sidebar (mock khung 1, `grid-column: 1 / -1`), không còn chỉ nằm trên cột nội dung
+**And** sidebar dính ngay dưới topbar, không bị thanh che
+**And** thanh chứa đúng những gì `SiteHeader compact` đang có. Trái là wordmark (icon chanh, chữ `{colors.ink-foreground}`), giữ tên truy cập "Tickee — Trang chủ". Phải là menu tài khoản, rồi nút đổi giao diện
+**And** menu tài khoản là `button-ghost` sm trên mực: icon `CircleUserRound` + email (không có thì số điện thoại) cắt `truncate`, không avatar chanh
+**And** nút đổi giao diện tròn `{spacing.icon-button}` 40, viền 1px `{colors.ink-border}`, sát mép phải
+**And** thanh bỏ `bg-card`, `border-b border-border` và lớp ép `[&_header_button]:bg-muted [&_header_button:hover]:bg-accent`. Màu chữ, nút và vòng focus trên thanh lấy từ biến của `data-surface="ink"`, nên vòng focus là `{colors.focus-on-ink}`
+**And** `SiteHeader` ở Landing, bề mặt Người mua, trang công khai, `/btc` và Quản trị không đổi do story này. Màu mực chỉ đến từ `data-surface="ink"` của thanh trong `dashboard-shell.tsx`
+
+**Given** chế độ tối
+**When** xem topbar Dashboard
+**Then** thanh dùng giá trị tối của `data-surface="ink"` (12.1), có thêm viền dưới 1px `{colors.ink-border}` để tách khỏi nền trang tối, giống `ink-block` ở tối (mock `key-admin.html` khung 5)
+**And** wordmark, menu tài khoản và nút đổi giao diện vẫn dùng màu của khối mực. Không dùng `{colors.muted}` hay `{colors.brand-text}` trên mực
+
+**Given** người dùng mở menu tài khoản trên topbar
+**When** `DropdownMenuContent` hiện
+**Then** menu portal ra ngoài thanh nên theo theme của app: `popover-menu` sáng ở chế độ sáng, tối ở chế độ tối, không nền mực, không mang `data-surface="ink"`
+**And** mục menu, Esc đóng và trả focus về nút mở giữ như code
+**And** nhấn Tab lần đầu trên trang vẫn tới "Bỏ qua đến nội dung" trước mọi phần tử của topbar
+
+**Given** màn rộng từ `lg`
+**When** xem sidebar (`components/tickee/dashboard-sidebar.tsx`)
+**Then** sidebar nền `{colors.surface}` (bỏ `bg-stage text-stage-foreground`), rộng `{spacing.sidebar-width}` 248, viền phải 1px `{colors.border}`, padding 18×14
+**And** các mục lấy từ `NAV_SECTIONS`, đúng thứ tự và điều kiện quyền của code: Tổng quan · Sự kiện · Đơn hàng · Cần xử lý · Thành viên · Tài khoản nhận tiền. Tổng quan và Đơn hàng chỉ hiện cho Owner
+**And** mỗi mục là pill `{rounded.full}` cao `{spacing.nav-item-height}` 42, `{typography.body-sm}` 500, icon lucide `{colors.muted}`, hover nền `{colors.hover}`
+**And** mục đang chọn là pill `{colors.brand}`, chữ và icon `{colors.on-brand}` 700, giữ `aria-current="page"` và `data-active`. Bỏ vạch trái `before:bg-primary`. Chanh không là chỉ báo duy nhất: còn chữ đậm và `aria-current`
+**And** ở chế độ tối các màu trên lấy giá trị `-dark` của 12.1
+**And** khung chờ của sidebar lúc tải (`bg-stage` trong `dashboard-shell.tsx`) đổi sang `{colors.surface}` cùng viền phải, để khung không nháy mực khi tải
+**And** vùng nội dung có padding trên 24px, padding ngang `{spacing.gutter-desktop}` 32
+
+**Given** màn rộng từ `md` tới dưới `lg`
+**When** xem sidebar
+**Then** sidebar thu còn icon như code (kế thừa `[ASSUMPTION]`): nền `{colors.surface}`, mục chọn pill `{colors.brand}` icon `{colors.on-brand}` + `aria-current="page"`, tooltip tên mục như code
+
+**Given** BTC có mục Cần xử lý đang mở
+**When** xem mục "Cần xử lý" ở sidebar
+**Then** `nav-badge` là pill nền `{colors.ink}` chữ `{colors.ink-accent}`
+**And** ở tối, pill nền `{colors.hover-dark}`, viền 1px `{colors.input-border-dark}`, chữ chanh, không nền `ink-dark` (trùng nền sidebar, bảng Cấm)
+**And** số vẫn cập nhật real-time; tên truy cập của mục vẫn "Cần xử lý, {n} mục"; pill giữ `aria-hidden` và `data-slot="nav-badge"`
+**And** màu riêng này chỉ áp ở sidebar, qua `className` mà `NavBadge` đã nhận. `nav-badge` trong `bottom-tab-bar` giữ `bg-primary text-primary-foreground` như code (sau 12.1 là chanh chữ mực, khớp mock khung 3)
+
+**Given** `organization-switcher` (`components/tickee/organization-switcher.tsx`), cả `variant="sidebar"` và `variant="sheet"`
+**When** hiện
+**Then** khung viền 1px `{colors.border}`, `{rounded.lg}`, padding 10×12
+**And** ô logo BTC 34px, nền `{colors.sunken}`, `{rounded.sm}`
+**And** tên BTC `{typography.label}`; vai trò `{typography.caption}` `{colors.muted}`
+**And** màu dành cho nền stage (`onStage`, `text-stage-muted`) không còn dùng ở sidebar, vì sidebar đã là nền sáng
+**And** hành vi chọn BTC kế thừa
+
+**Given** màn rộng dưới `md`, người dùng có từ hai mục điều hướng
+**When** xem `bottom-tab-bar` (`components/tickee/bottom-tab-bar.tsx`)
+**Then** thanh nền `{colors.ink}` `data-surface="ink"` (thay `bg-bar`), cao `{spacing.tab-bar-height}` 64, chữ và icon `{colors.ink-muted}`
+**And** mục đang chọn: chữ `{colors.ink-accent}`, thêm pill `{colors.brand}` sau icon mực (52×30 theo mock khung 3, `[ASSUMPTION]`), giữ `aria-current`. Bỏ vạch 2px trên và `text-primary`
+**And** mục và quyền như code: Sự kiện · Cần xử lý · Quét vé · Thêm
+**And** "Thêm" mở `sheet` (`data-slot="bottom-tab-bar-sheet"`) chứa Tổng quan, Đơn hàng, Thành viên, Tài khoản nhận tiền và `organization-switcher`
+**And** người dùng chỉ có một mục thì thanh ẩn; từ `md` thanh ẩn, như code
+**And** nội dung vẫn chừa đáy `{spacing.tab-bar-height}` + safe-area như code
+**And** khi thanh hiện, `html` có `scroll-padding-bottom` = `{spacing.tab-bar-height}` + safe-area, để phần tử focus bằng bàn phím không nằm dưới thanh (EXPERIENCE.md › Accessibility Floor, WCAG 2.4.11)
+
+**Given** `components/tickee/page-heading.tsx` trên mọi trang Dashboard
+**When** hiện
+**Then** eyebrow `{typography.eyebrow}` `{colors.muted}`, chuỗi như code (tên BTC…), không breadcrumb
+**And** `h1` dùng `{typography.h1}`; dưới `md` thu về `{typography.h2}` (`page-heading.title-mobile`); giữ `wrap-break-word`
+**And** tiêu đề là tên Sự kiện có " — " thì phần sau " — " là `<span>` nét mảnh nằm trong cùng `h1`, không `overflow: hidden`. Không có " — " thì cả tiêu đề một nét (A11 `[ASSUMPTION]`)
+**And** hàng meta (badge + `{typography.body-sm}` muted) và nút bên phải chỉ có ở trang đang có. Nút phụ là `button-secondary` sm, nút chính là `button-primary` sm
+**And** `PageHeading` không thêm prop, nút hay meta mới ("Tạo Hạng vé" ở mock `direction-ink.html` 4a chỉ minh họa)
+**And** Tổng quan BTC và Đơn hàng BTC: eyebrow tên BTC, không nút
+
+**Given** mock `key-btc-overview.html`
+**When** dựng khung
+**Then** không dựng: breadcrumb (khung 1), "Quét vé" dưới nav của sidebar (Q2), số dư Token ở topbar (Q3), chân "Closed Beta"
+**And** `lib/organizer/nav.ts` không đổi; không thêm, bớt hay đổi thứ tự mục
+**And** khung chỉ dùng mực ở topbar và `bottom-tab-bar`; Tổng quan dùng thêm ở `stat-card-revenue` (12.9)
+**And** ngoài nút chính, mục đang chọn và cột biểu đồ, khung chỉ dùng đen, trắng, xám; không phần tử nào bị xoay
+
+### Story 12.9: Tổng quan BTC và Tổng quan Sự kiện theo Mực & Chanh
+
+As a Owner,
+I want trang Tổng quan BTC và Tổng quan của từng Sự kiện có thẻ số liệu, biểu đồ doanh thu và "Đơn gần đây" theo Mực & Chanh,
+So that tôi liếc là thấy doanh thu và việc cần xử lý, với con số lớn dễ đọc trên mọi màn.
+**UX-DR:** UX-DR92, UX-DR93, UX-DR94, UX-DR95, UX-DR96
+**Mock:** `key-btc-overview.html` khung 1–4; `direction-ink.html` 4a, 4b (chỉ tham chiếu phong cách)
+
+**Acceptance Criteria:**
+
+**Given** Owner mở `/btc/{orgId}/tong-quan`
+**When** xem bộ chọn khoảng thời gian (`RangePicker`, `data-slot="dashboard-range"`, `tong-quan/organization-dashboard.tsx`)
+**Then** bộ chọn là `segmented-control` bên phải `page-heading` như code, nằm ngoài card biểu đồ
+**And** track `{colors.sunken}` cao 36px, `{rounded.full}`; mỗi mục rộng tối thiểu 44px, `{typography.caption-strong}`
+**And** mục chọn nền `{colors.ink}` chữ `{colors.ink-foreground}`; ở tối nền `{colors.brand-dark}` chữ `{colors.on-brand}`
+**And** bỏ `bg-card shadow-card` của mục chọn (nền `surface` chỉ 1.21:1, bảng Cấm)
+**And** hành vi như code: "7 ngày · 30 ngày · 90 ngày", mặc định 30, `role="group"` "Khoảng thời gian", mỗi nút có `aria-pressed`, áp cho cả trang (KPI, biểu đồ, Sự kiện bán chạy, Đơn gần đây)
+**And** URL đổi thành `?ngay=7` / `?ngay=90` qua `history.replaceState`; giá trị lạ thành 30; đổi khoảng thì giữ số cũ tới khi số mới về, không skeleton
+**And** không dựng "7 · 14 ngày · Tất cả" của mock
+
+**Given** `components/tickee/stat-card.tsx`
+**When** dựng lại
+**Then** mặc định là `stat-card` sáng: nền `{colors.surface}`, viền 1px `{colors.border}`, `{rounded.xl}`, padding `{spacing.card-padding}`, cao tối thiểu 150
+**And** nhãn `{typography.body-sm}` muted; giá trị `{typography.figure}` tabular + lining; chân thẻ là caption, `progress-bar` hoặc `text-link`
+**And** có biến thể thuần hiển thị `stat-card-revenue`: `ink-block` (`data-surface="ink"`) `{rounded.xl}`, giá trị `{typography.figure-lg}` `{colors.ink-accent}`. Chỉ ô "Doanh thu" của Tổng quan BTC và Tổng quan Sự kiện dùng biến thể này
+**And** thẻ check-in (`CheckinStatCard` ở `event-overview.tsx`, `checkin-progress.tsx`) chuyển sang `stat-card` sáng. `ProgressBar` của các thẻ này bỏ `tone="stage"` và dùng hình sáng: track `{colors.sunken}`, fill `{colors.ink}`, ở tối fill `{colors.brand-dark}`
+**And** giữ `data-slot` `stat-card`, `stat-card-label`, `stat-card-value`, `stat-card-meter`, `stat-card-caption`
+**And** chỗ code đang tách đơn vị ("/ 240") thì đơn vị dùng `{typography.display-light}` 24px muted. Chuỗi hiển thị giữ như code, ví dụ `progressLabel` vẫn trả "87/170"
+
+**Given** BTC có Đơn trong khoảng đang chọn, chế độ sáng
+**When** xem hàng KPI Tổng quan BTC (mock khung 1)
+**Then** "Doanh thu" là `stat-card-revenue`, ô đầu và rộng nhất. Dòng so kỳ trước trên mực luôn `{colors.ink-foreground}`
+**And** "Đơn đã thanh toán", "Vé đã bán", "Tỉ lệ check-in", "Đơn chờ thanh toán" và "Cần xử lý" là `stat-card`. `MetricCard` bỏ `rounded-lg shadow-card`
+**And** chân thẻ như code: "Tỉ lệ check-in" kèm `progress-bar` (chưa có Vé thì "—"); "Đơn chờ thanh toán" có link "Xem các Đơn này"; "Cần xử lý" chỉ hiện khi có quyền, với "Xử lý ngay" khi > 0 và "Không có gì cần xử lý" khi bằng 0
+**And** dòng so kỳ trước gồm mũi tên + chữ + "so với kỳ trước": tăng ↗ `{colors.success}`, giảm ↘ `{colors.danger}`; "0%" có gạch ngang, `{colors.muted}`; kỳ trước bằng 0 thì "Mới" (↗) hoặc "Chưa có số liệu kỳ trước" (không mũi tên)
+**And** giữ `data-slot` `metric-*` và `dashboard-change` cùng `data-direction`
+**And** đổi giá trị không nhấp nháy, không đếm chạy (A9)
+
+**Given** lưới KPI Tổng quan BTC
+**When** đổi cỡ màn
+**Then** hàng 1 từ `lg` là bốn cột đều; "Doanh thu" chiếm hai cột (≈ `2fr 1fr 1fr`) cạnh "Đơn đã thanh toán" và "Vé đã bán"
+**And** hàng 1 dưới `lg` là hai cột; dưới `md` "Doanh thu" chiếm cả hàng (mock khung 3)
+**And** hàng 2 là ba cột từ `sm`, một cột dưới `sm`
+**And** khoảng giữa các thẻ là `{spacing.grid-gap}`
+
+**Given** chế độ tối (mock khung 4, 90 ngày)
+**When** xem hàng KPI
+**Then** `stat-card-revenue` thành surface tối có viền theo `ink-block` tối của 12.3; số vẫn `{colors.ink-accent}`
+**And** `stat-card` dùng giá trị `-dark` của nền, viền, chữ
+
+**Given** card "Doanh thu theo ngày" (`tong-quan/revenue-chart.tsx`), chế độ sáng
+**When** xem biểu đồ
+**Then** tiêu đề `{typography.title}`, không phụ đề khoảng ngày. Dưới tiêu đề là câu "Rê chuột hoặc chạm vào cột để xem từng ngày." `{typography.caption}` muted, giữ `aria-hidden`
+**And** vùng vẽ cao 230px (`PLOT_HEIGHT` 200 → 230, hằng số hiển thị trong component); trục y `{typography.caption}` muted căn phải
+**And** đường đáy 1.5px `{colors.chart-axis}`; lưới hairline `{colors.chart-grid}` thay `border-dashed border-border`
+**And** cột `{colors.chart-bar}` bo hai góc trên `{rounded.xs}`, mép trên 2px `{colors.chart-bar-edge}` (`inset 0 2px 0`)
+**And** cột đang trỏ (`data-active`) có viền mực 2px bao quanh, nhãn ngày của nó đậm; dải hover `{colors.chart-band}` thay `bg-muted`
+**And** tooltip (`revenue-chart-tooltip`) nền `{colors.chart-tooltip}`, padding 10×14, `{rounded.md}`, giá trị `{typography.h3}` chanh
+**And** chữ phụ trong tooltip dùng `{colors.ink-muted}`, không `{colors.muted}` trên mực (bảng Cấm)
+
+**Given** biểu đồ doanh thu ở chế độ sáng hoặc tối
+**When** người dùng trỏ, chạm hay kéo trên biểu đồ
+**Then** ở tối cột không cần mép; ở sáng cột vẫn có mép như AC trên
+**And** hành vi giữ như code: chọn cột theo vị trí ngang của con trỏ; tooltip đi theo và lật; chạm và kéo trên cảm ứng; bảng dữ liệu `sr-only`; đủ số ngày, ngày không có Đơn là cột 0; ẩn khi trang trống
+**And** biểu đồ chỉ có một chuỗi; không thêm chuỗi so sánh, nên `{colors.chart-bar-muted}` không dùng ở đây
+
+**Given** card "Đơn gần đây" ở Tổng quan BTC và Tổng quan Sự kiện, cùng card "Sự kiện bán chạy"
+**When** xem
+**Then** mỗi card nền `{colors.surface}`, `{rounded.xl}` (code `rounded-lg`); hairline lấy từ `--elevation-card` của 12.1
+**And** "Đơn gần đây" có `text-link` "Xem tất cả Đơn" ở đầu card, không mũi tên
+**And** mỗi hàng giữ trường của code. Ở Tổng quan BTC: Người mua; dòng mã Đơn · Sự kiện · số Vé · giờ bằng `{typography.caption}` muted; số tiền tabular; `status-badge` Đơn tone theo `ORDER_STATUS_BADGE`
+**And** `review-line` của Tổng quan Sự kiện (`event-overview.tsx`, cả bảng và danh sách dưới `md`) dùng `{typography.caption}` `{colors.warning}`, thay `text-meta text-muted-foreground`
+
+**Given** các trạng thái của Tổng quan BTC
+**When** trang đang tải, lỗi, chưa có Đơn, khoảng không bán, hay người xem không phải Owner
+**Then** đang tải: `dashboard-skeleton` gồm hàng KPI (ô Doanh thu rộng gấp đôi) và khối biểu đồ, theo hình `stat-card` `{rounded.xl}`
+**And** lỗi: `status-banner` danger "Chưa tải được số liệu" + "Thử lại" như code
+**And** BTC chưa có Đơn (mock khung 2): hàng KPI vẫn hiện, với "0đ", "0", "Chưa có số liệu kỳ trước", và "—" ở "Tỉ lệ check-in"; biểu đồ, Sự kiện bán chạy và Đơn gần đây thay bằng một `empty-state` "Chưa có số liệu bán vé." + "Khi có Đơn đầu tiên, doanh thu và biểu đồ sẽ hiện ở đây." + nút "Xem Sự kiện" `button-secondary`
+**And** khoảng đang chọn không bán: biểu đồ toàn cột 0; "Chưa có Sự kiện nào bán được Vé trong khoảng này."; "Chưa có Đơn nào."
+**And** không phải Owner: `empty-state` của `owner-only.tsx`, câu theo code, không gọi API
+**And** số liệu tự tải lại sau 60 giây và khi quay lại tab; số đổi tại chỗ, không highlight
+
+**Given** tab Tổng quan của Sự kiện (`su-kien/[eventId]/event-overview.tsx`)
+**When** xem
+**Then** KPI (`overview-stats`) hai cột từ `md`, ba cột từ `lg` như code
+**And** ô đầu là `stat-card-revenue` (doanh thu chỉ tính Đơn Đã thanh toán, real-time); các thẻ khác là `stat-card`
+**And** thẻ "Cần xử lý" (`needs-action-card`) dùng khung `stat-card`, giữ link "Mở tab Đơn, lọc Cần xử lý"
+**And** bảng "Vé theo Hạng vé" (`ticket-types-table`) theo `data-table`. Cột Hạng vé: tên đậm + giá `{typography.caption}` muted. Cột Đã bán có thanh mini 48×6 cạnh số
+**And** không thêm cột doanh thu (Q7); dưới `md` vẫn là danh sách `ticket-types-list` như code
+
+**Given** khung Sự kiện (`su-kien/[eventId]/event-tabs.tsx`) và các tab Check-in, Cài đặt
+**When** xem
+**Then** bảy tab Tổng quan · Đơn · Hạng vé · Form mua · Check-in · Thành viên · Cài đặt dùng `tabs` gạch chân của 12.3, giữ aria-label "Mục của Sự kiện"; tab thiếu quyền ẩn như code
+**And** nút cạnh tiêu đề theo `page-heading`: `button-primary`, hoặc `button-secondary` khi Sự kiện bị khóa (code `lockReason ? 'secondary' : 'primary-on-light'`, ánh xạ 12.2)
+**And** tab Check-in: `checkin-progress` mỗi Hạng vé một hàng gồm tên, số tabular (chuỗi `progressLabel` của code) và `progress-bar`
+**And** banner Bị khóa là danger (icon bát giác). Khi Sự kiện Đã hủy và đã hoàn tay mọi Đơn, banner chuyển neutral (icon i tròn), theo `status-banner` của 12.3
+**And** Sự kiện › Cài đặt "Hủy Sự kiện" (`cancel-event-section.tsx`): `ConfirmDialog` trên `{colors.scrim}`, `{rounded.2xl}`, nút `button-destructive`, focus ban đầu ở ô "Gõ tên Sự kiện để xác nhận"
+
+### Story 12.10: Đơn hàng BTC, tab Đơn và Cần xử lý theo Mực & Chanh
+
+As a Owner hoặc Tài khoản Thành viên có quyền xem Đơn,
+I want danh sách Đơn và hàng Cần xử lý có bảng, chip lọc và phân trang theo Mực & Chanh,
+So that tôi lọc, tìm, mở Đơn nhanh, thấy ngay Đơn nào lệch tiền, và dùng bàn phím mà vòng focus không đè lên nút bên cạnh.
+**UX-DR:** UX-DR97, UX-DR98, UX-DR99, UX-DR100, UX-DR104
+**Mock:** `key-btc-orders.html` khung 1, 2a, 2b, 3a, 3b, 4a, 4b, 5 (Cần xử lý chưa có mock)
+
+**Acceptance Criteria:**
+
+**Given** `components/ui/table.tsx`, dùng ở Đơn hàng BTC, tab Đơn, Tổng quan Sự kiện, Cần xử lý, Thành viên và các bảng Quản trị
+**When** restyle thành `data-table`
+**Then** header không nền, `{typography.caption-strong}`; hàng ngăn bằng hairline `{colors.border}`; ô `{typography.body-sm}`
+**And** `TableRow` bỏ `hover:bg-muted/50`: hàng không có nền hover (`row-hover: none`)
+**And** số căn phải, `tabular-nums`; Mã Đơn `{typography.code-sm}`; tiến độ trong ô là thanh mini 48×6
+**And** chỗ bấm trong bảng giữ như code. Ở bảng Đơn chỉ nút Mã Đơn mở `sheet`; ở bảng báo cáo chỉ `text-link` "Xem chi tiết". Bôi đen email hay SĐT không mở `sheet`
+**And** bảng không thêm cột nào
+
+**Given** Đơn có mục Cần xử lý trong danh sách Đơn
+**When** xem dòng phụ dưới badge Đơn, trong `su-kien/[eventId]/orders-table.tsx` (bảng và thẻ dưới `md`) và `StatusLines` của `don-hang/organization-orders.tsx`
+**Then** dòng phụ (chuỗi `reviewItemLine` của code, ví dụ "Lệch số tiền · nhận 250.000đ / Đơn 300.000đ" hay "Thanh toán trùng") dùng `{typography.caption}` `{colors.warning}`, thay `text-meta text-muted-foreground`
+**And** `data-slot="review-line"` giữ ở chỗ code đang có
+
+**Given** hàng chip trạng thái (`order-filter-chips`, `su-kien/[eventId]/orders-toolbar.tsx`) ở Đơn hàng BTC và tab Đơn, chế độ sáng
+**When** xem `order-filter-chip`
+**Then** mỗi chip là pill `{rounded.full}` cao 40px từ `md`, 44px dưới `md` như code, padding 0 10px, `{typography.label}`
+**And** khoảng giữa các chip là 8px (code `gap-1` → 8px)
+**And** chip tắt: nền `{colors.sunken}` chữ `{colors.text}`. Hover: nền `{colors.border}`, ở tối `{colors.hover-dark}`; không dùng `{colors.hover}` (trùng `sunken`)
+**And** chip bật (`aria-pressed="true"`): nền `{colors.ink}` chữ `{colors.ink-foreground}` 700, icon tích 16px trước nhãn như code. Ở tối: nền `{colors.brand-dark}` chữ `{colors.on-brand}`
+**And** pill số (`order-filter-chip-count`): cao 20, rộng tối thiểu 20, padding 0 6px, `{typography.caption-strong}` tabular, nền `{colors.surface}` chữ `{colors.muted}`; đếm bằng 0 thì nét 400
+**And** pill số trên chip bật: nền `{colors.ink-border}` chữ `{colors.ink-foreground}`; ở tối nền `{colors.on-brand}` chữ `{colors.brand-dark}`
+**And** dưới `md` chip là một hàng cuộn ngang như code. Hàng chừa đủ chỗ để vòng focus 3px lệch 3px của chip không bị `overflow` cắt
+**And** chip, thứ tự và số đếm (theo ô tìm và Sự kiện) như code: "Tất cả · Đã thanh toán · Chờ thanh toán · Cần xử lý · Hết hạn · Đã hủy · Đã hoàn tay"
+
+**Given** hàng công cụ cùng card với bảng
+**When** xem ở Đơn hàng BTC và tab Đơn
+**Then** card nền `{colors.surface}`, `{rounded.xl}` (code `rounded-lg`)
+**And** card chứa: chip (hàng 1); ô tìm `input` cao `{spacing.control-height-toolbar}` 44 có icon kính lúp và nút "Xóa ô tìm" khi có chữ; "Tìm" `button-secondary` 44
+**And** Đơn hàng BTC có thêm ô chọn "Tất cả Sự kiện" (`order-event-filter`): `<select>` native trông như `input`, cao 44, rộng 256 từ `md`
+**And** tab Đơn có thêm "Xuất CSV" (`orders-export-csv`) cao 44
+**And** "Bỏ lọc" (`orders-clear-filters`) là `button-ghost` 44, chỉ hiện khi đang lọc
+**And** "Tìm" bỏ lớp `border shadow-none` riêng để lấy hình `button-secondary` của 12.2
+**And** `<select>` "Tất cả Sự kiện" bỏ `outline-none focus-visible:ring-2` để dùng vòng focus chung (3px lệch 3px, `--ring`)
+**And** không thêm cột, nút hay bộ lọc nào ngoài code
+
+**Given** bảng Đơn từ `md` và danh sách dưới `md`
+**When** người dùng mở một Đơn
+**Then** Mã Đơn trong bảng là nút `{typography.code-sm}` mở `sheet` chi tiết (`order-sheet.tsx`) như code; số tiền căn phải tabular; `status-badge` Đơn tone theo `ORDER_STATUS_BADGE`
+**And** dưới `md` bảng thành danh sách thẻ; mỗi thẻ (`event-order-card`, `organization-order-card`) là một nút mở `sheet` như code (mock khung 3a, 3b)
+**And** `sheet` chi tiết theo `sheet` của 12.3
+
+**Given** chân bảng (`components/tickee/pagination.tsx`)
+**When** danh sách có nhiều trang
+**Then** hàng chân ngăn bảng bằng hairline, padding 12×20
+**And** bên trái là `pagination-range` ("Hiển thị 21–40 trong 128 Đơn") `{typography.body-sm}` muted tabular. Bên phải là `page-size-select`, rồi nút trước · số trang · sau
+**And** nút trang là `button-secondary` tròn 40×40 (`{spacing.control-height-sm}`), `{typography.label}` tabular; khoảng giữa nút 8px (code `gap-1` → 8px)
+**And** trang đang xem (`aria-current="page"`): nền `{colors.ink}` chữ `{colors.ink-foreground}` 700, không viền riêng; ở tối `{colors.brand-dark}` / `{colors.on-brand}`
+**And** nút trước ở trang đầu và nút sau ở trang cuối có `opacity .4` và vẫn giữ chỗ
+**And** "…" `{colors.muted}`, rộng 24, `aria-hidden`
+**And** dưới `sm`, "Trang k/N" (`{typography.label}` tabular) thay dãy số như code
+**And** hành vi như code: tối đa 7 ô, trang nằm trong URL, về trang 1 khi đổi bộ lọc, `aria-busy` khi tải
+
+**Given** ô "Mỗi trang" (`<select data-slot="pagination-size">`)
+**When** xem
+**Then** ô vẫn là `<select>` native, không đổi sang popover; lựa chọn 10 · 20 · 50 như code
+**And** cao 40, rộng 76, nền `{colors.surface}`, viền 1px `{colors.input-border}`, `{rounded.sm}`, `{typography.body}` 16px tabular
+**And** `appearance: none`, chevron 16px `{colors.muted}` bên phải
+**And** nhãn "Mỗi trang" `{typography.caption}` `{colors.muted}` đứng trước
+**And** bỏ `focus-visible:ring-2` để dùng vòng focus chung
+
+**Given** người dùng nhấn Tab qua chip lọc và nút trang (mock khung 2a, 2b)
+**When** một chip hay một nút trang đang focus
+**Then** vòng focus (ra ngoài 6px: lệch 3 + dày 3) không đè lên chip hay nút bên cạnh, vì khoảng cách ≥ 8px
+**And** thứ tự Tab không đổi
+
+**Given** các trạng thái của danh sách Đơn
+**When** danh sách trống, lọc không khớp, lỗi, hay người xem không phải Owner ở Đơn hàng BTC
+**Then** trống (mock khung 4b): `empty-state` "Chưa có Đơn nào." + "Đơn mua vé của khách ở mọi Sự kiện sẽ hiện ở đây." + "Xem Sự kiện" `button-secondary`
+**And** lọc không khớp (mock khung 4a): "Không có Đơn nào khớp bộ lọc." + "Bỏ lọc" `button-secondary`
+**And** lỗi: `status-banner` danger "Chưa tải được danh sách Đơn" + "Thử lại"
+**And** không phải Owner ở `/btc/{orgId}/don-hang`: khung chỉ-Owner như code
+**And** `page-heading` của Đơn hàng BTC: eyebrow tên BTC, không nút
+
+**Given** `/btc/{orgId}/can-xu-ly` có mục (`can-xu-ly/review-queue-list.tsx`)
+**When** xem hàng Cần xử lý
+**Then** card chứa bảng và danh sách có nền `{colors.surface}`, `{rounded.xl}` (code `rounded-lg`)
+**And** mỗi `needs-action-row` có: badge loại mục, mã `{typography.code-sm}`, Người mua, số tiền tabular
+**And** số tiền lệch (`review-amount-diff`) dùng `{colors.danger}` và luôn đi cùng chữ "Lệch số tiền · …" như code
+**And** badge loại mục giữ tone do `reviewTypeBadge` trả về (`danger`). Spine ghi "badge warning", nhưng tone là giá trị một hàm `lib/` trả về nên không sửa; ghi chỗ lệch vào EXPERIENCE.md › Open items
+**And** hàng không có nền hover; bấm Mã Đơn (`needs-action-open`) hay bấm cả hàng vẫn mở `sheet` chi tiết, giữ `cursor-pointer` như code
+**And** dưới `md` mỗi mục là một nút như code
+**And** `review-filter-chip` (`event-filter-chip.tsx`) giữ cấu trúc và link "Bỏ lọc", chỉ restyle qua token
+
+**Given** người dùng mở một mục Cần xử lý, hoặc hàng ở trạng thái khác
+**When** xem `sheet`, hộp và trạng thái
+**Then** `sheet` chi tiết (`review-item-sheet.tsx`) theo `sheet` của 12.3
+**And** nút trong `review-actions.tsx` theo ánh xạ 12.2 (`primary-on-light` → `button-primary`)
+**And** hộp "Ghép với Đơn" (`match-dialog.tsx`) có nút xác nhận `button-primary` (`confirmVariant="primary-on-light"` → `primary`). Radio chọn Đơn lấy hình `radio-filter` do 12.3 dựng; story này không đổi radio
+**And** trạng thái giữ câu của code: trống: `empty-state` "Không có gì cần xử lý."; lỗi: `status-banner` danger "Chưa tải được hàng Cần xử lý" + "Thử lại"; không tìm thấy Sự kiện: "Không tìm thấy Sự kiện này." + "Xem mọi mục Cần xử lý" `button-secondary`
+
+### Story 12.11: Wizard tạo và thiết lập Sự kiện theo Mực & Chanh
+
+As a Owner hoặc Tài khoản Thành viên có quyền Sửa Sự kiện,
+I want wizard tạo Sự kiện có thanh bước rõ ràng và nút chính màu chanh,
+So that tôi biết mình đang ở bước nào, còn mấy bước, và đi tới mở bán mà không phải đoán.
+**UX-DR:** UX-DR101, UX-DR102
+**Mock:** `key-event-wizard.html` khung 1 (bước "Thông tin" lỗi tại ô), 2 ("Hạng vé"), 3 ("Form mua"), 4 (mobile "Bước 2/4"), 5 (stepper tối)
+
+**Acceptance Criteria:**
+
+**Given** wizard ở màn từ `md`, chế độ sáng
+**When** xem `wizard-stepper` (`components/tickee/wizard-stepper.tsx`, `nav` aria-label "Các bước thiết lập Sự kiện")
+**Then** mỗi bước có vòng tròn 28px chứa số `{typography.label}` `tabular-nums`, kèm tên bước `{typography.caption-strong}` (code `text-label` → caption-strong). Tên bước hiện tại `{colors.text}`, tên các bước khác `{colors.muted}`
+**And** bước hiện tại (`data-state="current"`, `aria-current="step"`): nền `{colors.ink}`, số `{colors.ink-accent}`
+**And** bước xong (`data-state="done"`): nền `{colors.success-bg}` + icon tích 16px `{colors.success}`; giữ chữ `sr-only` " (đã xong)"
+**And** bước sắp tới (`data-state="upcoming"`): nền `{colors.sunken}`, số `{colors.muted}`
+**And** các bước nối bằng hairline 1px `{colors.border}` rộng 24, rộng 40 từ `lg`, như code
+**And** bốn bước như code: "Thông tin", "Hạng vé", "Form mua", "Xem trước & mở bán". Stepper thuần hiển thị, không bấm để nhảy bước
+
+**Given** chế độ tối (mock khung 5)
+**When** xem stepper
+**Then** bước hiện tại có nền `{colors.brand-dark}` số `{colors.on-brand}`. Code tô bằng `bg-btn-on-light text-btn-on-light-foreground`, ở tối thành nền sáng `text-dark`, nên vòng này dựng bằng lớp riêng trong `globals.css` (ví dụ `[data-slot="wizard-stepper"] [data-state="current"]`)
+**And** không đổi `data-state` hay `aria-current`
+**And** bước xong dùng `success-bg-dark` / `success-dark`; bước sắp tới dùng giá trị `-dark` của `sunken` và `muted`
+
+**Given** màn dưới `md` (mock khung 4)
+**When** xem wizard
+**Then** stepper chỉ là một dòng "Bước k/N · Tên bước" `{typography.label}` `{colors.text}`, không vòng tròn, giữ `aria-current="step"` như code
+**And** `h1` của `page-heading` thu về `{typography.h2}`
+
+**Given** hàng hành động của wizard (`su-kien/event-wizard.tsx`)
+**When** ở bất kỳ bước nào
+**Then** "Quay lại" là `button-ghost` bên trái, từ bước 2. Bên phải là "Lưu nháp" `button-secondary` và "Tiếp" `button-primary` chanh theo ánh xạ 12.2; không dùng `button-ink` như mock
+**And** "Thêm Hạng vé" và "Thêm câu hỏi" là `button-primary` sm
+**And** "Sửa", "Xóa", "Lên", "Xuống" là `button-secondary` sm; khi tắt có `opacity .4`
+**And** "Lưu" / "Thêm" trong Dialog Hạng vé (`ticket-type-dialogs.tsx`) và Dialog câu hỏi là `button-primary`
+
+**Given** bước "Thông tin" (`event-info-form.tsx`) có ô sai
+**When** bấm "Tiếp" (mock khung 1)
+**Then** lỗi hiện tại ô theo `input` của 12.3: viền `{colors.danger}` + dòng `{typography.caption}` có icon, ví dụ "Giờ kết thúc phải sau giờ bắt đầu."
+**And** wizard ở lại bước như code
+**And** từ bước 2, `h1` là tên Sự kiện theo `page-heading` (phần mảnh sau " — " theo A11)
+
+**Given** ô ảnh bìa (`event-image-picker.tsx`)
+**When** BTC đã chọn ảnh
+**Then** ô hiện ảnh gốc, không `duotone-image` (A6); wizard không có bản xem trước ảnh
+**And** hành vi chọn, đổi, xóa ảnh như code
+
+**Given** bước "Hạng vé" (`ticket-types-editor.tsx`; mock khung 2)
+**When** có Hạng vé
+**Then** mỗi hàng có: tên `{typography.body}` 600, "giá · số suất", và dòng giờ bán của code ("Bán … đến …") `{typography.body-sm}` muted tabular
+**And** không có badge "Chưa mở bán". Dòng giờ bán là chỗ duy nhất nói Hạng vé chưa tới giờ mở bán, như code
+
+**Given** bước "Form mua" (`purchase-form-editor.tsx`, `read-only-purchase-form.tsx`, `components/tickee/purchase-form-preview.tsx`; mock khung 3)
+**When** xem bản xem trước Form mua
+**Then** ô của bản xem trước chỉ đọc, trông như `input`, không vào thứ tự Tab như code
+**And** radio của bản xem trước dùng hình `radio-filter` › Xem trước. Hình radio do 12.3 dựng; story này không dựng lại
+**And** chữ ba trường mặc định giữ như code, không sửa cho khớp Checkout (N14)
+
+**Given** bước "Xem trước & mở bán" (`publish-panel.tsx`)
+**When** xem điều kiện mở bán
+**Then** không còn điều kiện Closed Beta
+**And** "Mở bán" tắt với Sự kiện có phí khi BTC chưa liên kết tài khoản nhận tiền, như code. Nút dùng hình `button-primary` và trạng thái tắt của 12.2
+**And** danh sách điều kiện, lối sửa nhanh và panel lý do khi không sửa được giữ như code
+
+### Story 12.12: Tài khoản nhận tiền và các trang Dashboard còn lại theo Mực & Chanh
+
+As a Owner,
+I want trang Tài khoản nhận tiền, Thành viên, lưới Sự kiện và các trang Dashboard còn lại dùng cùng bộ Mực & Chanh,
+So that mọi trang Dashboard nhìn thống nhất, và tôi liên kết tài khoản ngân hàng mà không phải đoán.
+**UX-DR:** UX-DR105, UX-DR106, UX-DR73
+**Mock:** chưa có mock cho các trang của story này; restyle qua token và component
+
+**Acceptance Criteria:**
+
+**Given** Owner mở `/btc/{orgId}/tai-khoan-nhan-tien` khi BTC chưa liên kết tài khoản nào
+**When** trang hiện
+**Then** thẻ "Tài khoản nhận tiền" (`payout-account-card`) có nền `{colors.surface}`, `{rounded.xl}`; `cardClass` trong `shared.tsx` đổi `rounded-lg` → `rounded-xl`
+**And** thẻ có câu "BTC chưa liên kết tài khoản ngân hàng nào." và nút "Liên kết tài khoản ngân hàng" `button-primary` chanh (`link-account-button.tsx`, `primary-on-light` → `primary` theo 12.2)
+**And** khi đang liên kết, nút bận như code và trình đọc màn hình nghe "Đang liên kết tài khoản, hoàn tất trong cửa sổ ngân hàng."
+**And** liên kết xong hiện `toast` "Đã liên kết {ngân hàng} •••• {4 số cuối}." (chuỗi như code)
+**And** liên kết chưa xong hiện `status-banner` danger dưới nút + "Thử lại", câu theo nguyên nhân như code
+**And** cửa sổ liên kết ngân hàng của nhà cung cấp không restyle. Nó chỉ nhận màu nút từ `--primary` (sau 12.1 là chanh)
+**And** `readPrimaryColor()` và `FALLBACK_PRIMARY_COLOR` giữ như code (N13 còn mở)
+
+**Given** BTC đã liên kết ít nhất một tài khoản
+**When** xem danh sách
+**Then** mỗi tài khoản là một thẻ (`payout-account-row`), `{rounded.xl}` (code `rounded-lg`); tài khoản mặc định xếp đầu như code
+**And** thẻ có ô chữ tắt ngân hàng nền `{colors.sunken}` và tên ngân hàng `{typography.label}`
+**And** tài khoản mặc định có `status-badge` neutral "Mặc định" kèm dòng "Đơn mới nhận tiền vào tài khoản này."; tài khoản không nhận được tiền có `status-badge` danger "Không nhận được tiền"
+**And** thẻ hiện "•••• 1234 · CHỦ TÀI KHOẢN" (số tabular), cùng "Mã VA" và nút sao chép như code
+**And** "Đặt làm mặc định" là `button-secondary` sm; "Hủy liên kết" giữ variant của code
+**And** cuối danh sách là "Thêm tài khoản" `button-secondary`
+**And** `dialog` "Hủy liên kết tài khoản này?" với "Hủy liên kết" / "Giữ tài khoản" theo `ConfirmDialog` của 12.3; giữa màn ở mọi cỡ màn như code (Quyết định 2 của spec 12.3)
+
+**Given** BTC có từ 3 tài khoản
+**When** xem bộ lọc (`account-filters.tsx`)
+**Then** ô tìm trông như `input`, có nút "Xóa chữ đang tìm" khi có chữ
+**And** chip `payout-filter-chip` "Tất cả · Mặc định · Không mặc định · Không nhận được tiền" và các chip ngân hàng theo `filter-chip`: pill cao 40px từ `md`, 44px dưới `md`; khoảng giữa chip 8px; chip tắt nền `{colors.sunken}` chữ `{colors.text}`; hover nền `{colors.border}` (tối `{colors.hover-dark}`); chip bật nền `{colors.ink}` chữ `{colors.ink-foreground}` 700 + icon tích 16px; ở tối `{colors.brand-dark}` / `{colors.on-brand}`
+**And** giữ `aria-pressed` và hai nhóm "Lọc theo trạng thái", "Lọc theo ngân hàng"
+**And** không khớp: `payout-account-no-match` "Không có tài khoản nào khớp bộ lọc." cùng nút bỏ lọc như code
+
+**Given** BTC chưa mở được tài khoản nhận tiền, trang đang tải, hay trang lỗi
+**When** xem trang
+**Then** khối thông báo (`merchant-notice.tsx`) thay nút liên kết, câu như code
+**And** khối này có `input` số điện thoại (`phone-form.tsx`, `contact-phone-form`) theo `input` của 12.3, và nút "Thử lại" `button-secondary`
+**And** khối "Tạm ngừng bán" (`payment-service-block.tsx`) chỉ restyle qua token. Câu và trạng thái mô hình key riêng giữ như code (Q12)
+**And** đang tải: skeleton (`shared.tsx`) theo hình thẻ `{rounded.xl}`
+**And** lỗi: "Chưa tải được tài khoản nhận tiền" + "Thử lại" như code
+
+**Given** lưới Sự kiện `/btc/{orgId}` (`organization-home.tsx`), danh sách "Sự kiện được giao" (`assigned-events.tsx`) và trang Quét vé chọn Sự kiện (`quet-ve/scan-event-picker.tsx`)
+**When** xem thẻ Sự kiện
+**Then** mỗi thẻ (`event-card`, `assigned-event-card`, `scan-event-card`) có nền `{colors.surface}`, `{rounded.xl}` (code `rounded-lg`)
+**And** ngày dùng `{colors.brand-text}`, tên `{typography.h3}`, giá `{typography.price}` tabular, ở chỗ thẻ đang có các trường này; badge theo `status-badge`
+**And** lưới giữ như code (`gap-stack sm:grid-cols-2 lg:grid-cols-3`, quy tắc 14/12)
+**And** nút đang `primary-on-light` (`organization-home.tsx`, `scan-event-picker.tsx`) là `button-primary` theo 12.2
+**And** nút tắt trên thẻ (`event-card-shortcuts`, `SHORTCUT_CLASS`) bỏ `focus-visible:outline-2 focus-visible:outline-offset-2` riêng để dùng vòng focus chung
+
+**Given** thẻ Sự kiện ở Dashboard có ảnh (`event-card-image`)
+**When** xem thẻ
+**Then** ảnh hiện qua `duotone-image` của 12.3; giữ `alt` và `onError` → fallback như code
+**And** thẻ không có ảnh giữ `event-card-placeholder` như code
+**And** duotone trên thẻ Dashboard là tạm, theo thân spine, chờ xác nhận (N7)
+
+**Given** trang Thành viên `/btc/{orgId}/thanh-vien` (`member-accounts.tsx`, `member-account-form.tsx`, `reset-password-dialog.tsx`, `credential-result.tsx`) và `event-members`
+**When** xem và thao tác
+**Then** bảng theo `data-table` (12.10), menu của hàng theo `popover-menu`, hộp theo `dialog` (giữa màn ở mọi cỡ màn như code, Quyết định 2 của spec 12.3)
+**And** `AlertDialog` có trong code (`member-accounts.tsx`) giữ là `AlertDialog`, focus ban đầu ở nút an toàn như code
+**And** nút `primary-on-light`, kể cả nút lọc đang chọn, là `button-primary` theo 12.2
+**And** hành vi kế thừa
+
+**Given** trang đích `/btc` (`no-organization.tsx`, `assigned-events.tsx`), lưới Sự kiện trống, Quét vé không có Sự kiện, và Cài đặt BTC ẩn `/btc/{orgId}/cai-dat`
+**When** các trang này hiện trạng thái rỗng
+**Then** trạng thái rỗng theo `empty-state` của 12.3, câu như code
+**And** `/btc` giữ `SiteHeader` thường và khung một cột như code
+**And** Cài đặt BTC vẫn không có trong điều hướng; route vẫn còn
+
+### Story 12.13: Quản trị Tingee theo Mực & Chanh
+
+As a Quản trị Tingee,
+I want trang Quản trị có topbar mực, tab gạch chân, bảng trong thẻ và hộp xác nhận nói rõ hậu quả,
+So that tôi xử lý báo cáo, khóa hay mở lại nhanh, và không nhầm hành động phá hủy với hành động thường.
+**UX-DR:** UX-DR107, UX-DR108, UX-DR109, UX-DR110
+**Mock:** `key-admin.html` khung 1 (tab Báo cáo), 2a ("Hủy Sự kiện?"), 2b ("Khóa Sự kiện hoặc BTC?"), 3 (chi tiết báo cáo), 4 (rỗng), 5 (tối)
+
+**Acceptance Criteria:**
+
+**Given** Quản trị Tingee mở `/admin` hay `/admin/bao-cao/{eventId}` trên desktop, chế độ sáng
+**When** trang hiện
+**Then** `app/(admin)/layout.tsx` đặt `SiteHeader` trong thanh `dashboard-topbar`: nền `{colors.ink}`, `data-surface="ink"`, cao `{spacing.topbar-height}` 60; thanh tràn hết chiều ngang màn; nội dung thanh thẳng cột `max-w-6xl` 1152
+**And** phần trong thanh giống topbar Dashboard: wordmark; menu tài khoản `button-ghost` sm có `CircleUserRound` + email hoặc số điện thoại `truncate`; nút đổi giao diện tròn 40 viền 1px `{colors.ink-border}` sát mép phải. Story nào trong 12.8 và 12.13 làm trước thì dựng phần này, story sau dùng lại
+**And** không sidebar, không `bottom-tab-bar`, không thêm mục điều hướng
+**And** nhãn "Quản trị Tingee" giữ ở eyebrow `page-heading`, không thêm vào topbar
+**And** nội dung một cột tối đa 1152px (`max-w-6xl`); lề `{spacing.gutter-mobile}`, 32px từ `md`
+**And** chỉ đổi JSX và className của `layout.tsx`
+**And** mực chỉ ở topbar; chanh chỉ ở nút chính
+
+**Given** chế độ tối (mock khung 5)
+**When** xem `/admin`
+**Then** topbar dùng giá trị mực tối, viền dưới 1px `{colors.ink-border}`
+**And** vạch tab đang chọn là chanh, theo `tabs` của 12.3
+**And** "Mở lại" là `button-primary` chanh tối, không phải bản `button-ink` đảo sáng của mock khung 5
+
+**Given** `/admin` (`admin-console.tsx`; mock khung 1)
+**When** trang hiện
+**Then** `page-heading` có eyebrow "Quản trị Tingee", tiêu đề "Quản trị"
+**And** `TabsList` (aria-label "Mục quản trị") là `tabs` gạch chân của 12.3: "Tạm ngừng bán · Dead-letter · Báo cáo"
+**And** mỗi tab là một card nền `{colors.surface}`, hairline, `{rounded.xl}` (code `rounded-lg bg-card … shadow-card`) chứa `data-table`, ở `event-reports.tsx`, `dead-letter-jobs.tsx` và `suspended-payment-services.tsx`
+**And** "Mở lại" và "Requeue" trong bảng là `button-primary` sm theo ánh xạ 12.2
+**And** `empty-state` của các tab dùng `rounded-xl` thay `rounded-lg`, câu như code
+
+**Given** tab Báo cáo (`event-reports.tsx`)
+**When** xem danh sách nhóm báo cáo
+**Then** `radio-filter` "Chờ xử lý" (mặc định) / "Tất cả" nằm trên bảng, trong card (`fieldset data-slot="event-report-filter"`, legend `sr-only` "Lọc nhóm báo cáo"). Hình radio do 12.3 dựng
+**And** trạng thái nhóm là `status-badge` warning "Chờ xử lý" hoặc neutral "Đã xử lý"
+**And** Sự kiện hay BTC bị khóa có badge danger "Bị khóa" dưới tên
+**And** "Xem chi tiết" là `text-link` mở `/admin/bao-cao/{eventId}`, và là chỗ bấm duy nhất của hàng
+
+**Given** tab Báo cáo không có nhóm nào (mock khung 4)
+**When** trang hiện
+**Then** `empty-state` nằm trong card thay bảng: ô `{colors.sunken}` 84px + icon cờ (`Flag`), "Chưa có báo cáo nào."
+**And** mô tả theo bộ lọc như code. "Chờ xử lý": "Báo cáo mới của Người mua sẽ hiện ở đây. Chọn “Tất cả” để xem cả nhóm đã xử lý." "Tất cả": "Báo cáo của Người mua sẽ hiện ở đây."
+**And** không có nút
+
+**Given** `/admin/bao-cao/{eventId}` (`event-report-detail.tsx`, `organization-events.tsx`; mock khung 3)
+**When** trang hiện
+**Then** "Quay lại" là `text-link` có mũi tên, về tab Báo cáo như code
+**And** thẻ "Xử lý báo cáo" (section aria-label "Xử lý báo cáo") có: `status-badge` và dòng đếm (`event-report-open-count`) `{typography.body-sm}` muted tabular; "Đánh dấu đã xử lý" `button-secondary`; "Khóa" và "Hủy Sự kiện" `button-destructive`
+**And** hai thẻ "Sự kiện" và "BTC" (`Card` + `Row` của code) là `key-value-card`: nền `{colors.surface}`, hairline `{colors.border}`, `{rounded.xl}`, padding `{spacing.card-padding}`, tiêu đề `{typography.title}`
+**And** mỗi cặp trong thẻ là một cột: `dt` `{typography.body-sm}` `{colors.muted}`, cách 4px trên `dd` `{typography.body}` `wrap-break-word`. Các cặp cách nhau `{spacing.stack}`
+**And** `dd` có thể chứa `status-badge` danger "Bị khóa", giờ tabular, và `text-link` đường dẫn công khai mở tab mới kèm chữ ẩn "(mở tab mới)", như code
+**And** "Mở khóa Sự kiện" và "Mở khóa BTC" là `button-secondary` dưới danh sách
+**And** card bảng "Báo cáo" và "Nhật ký khóa" theo `data-table`
+
+**Given** mọi hộp xác nhận của Quản trị (`moderation-dialogs.tsx`, `dead-letter-jobs.tsx`, `suspended-payment-services.tsx`)
+**When** hộp mở
+**Then** hộp là `ConfirmDialog` (Dialog của 12.3) trên `{colors.scrim}`, nêu hậu quả như code, footer xếp dọc
+**And** nút xác nhận "Mở lại", "Requeue", "Mở khóa", "Đánh dấu đã xử lý" là `button-primary` rộng hết (`confirmVariant="primary-on-light"` → `primary` theo 12.2), không theo nút mực của mock
+**And** không đổi `ConfirmDialog` sang `AlertDialog`, cũng không thêm `AlertDialog`: Quản trị không có `AlertDialog` trong code
+
+**Given** hộp "Khóa Sự kiện hoặc BTC?" (mock khung 2b)
+**When** hộp mở
+**Then** hộp có `radio-filter` chọn đối tượng (`lock-target`). Đối tượng đang bị khóa thì tắt kèm "Đang bị khóa"; mặc định chọn đối tượng còn khóa được; focus đầu ở radio đối tượng, như code
+**And** Textarea "Lý do" (`moderation-reason`) theo `input` của 12.3: cao theo `rows={4}` (≈ 128px), padding 11×14
+**And** ngay dưới Textarea là `moderation-reason-hint` "Bắt buộc, từ 5 đến 500 ký tự · n/500" `{typography.caption}` `{colors.muted}` `tabular-nums` (code `text-meta` → caption). Dòng này không đổi màu khi thiếu hay vượt; lỗi là dòng `FieldError` riêng
+**And** hành vi đếm và lỗi như code: đếm sau khi bỏ khoảng trắng đầu và cuối; lỗi chỉ hiện sau khi gõ hoặc rời ô; `aria-describedby` trỏ tới gợi ý và lỗi
+**And** nút "Khóa" là `button-destructive`, tắt (`opacity .4`) tới khi lý do hợp lệ, mang `aria-describedby` trỏ dòng gợi ý
+
+**Given** hộp "Hủy Sự kiện?" cho Sự kiện đang bị khóa (mock khung 2a)
+**When** hộp mở
+**Then** focus đầu ở Textarea "Lý do"; Textarea và dòng đếm giống hộp "Khóa Sự kiện hoặc BTC?"
+**And** nút "Hủy Sự kiện" là `button-destructive`, tắt (`opacity .4`) tới khi lý do hợp lệ và số liệu xem trước đã tải; nút mang `aria-describedby` trỏ dòng gợi ý
+**And** lỗi tải số liệu xem trước có link "Thử lại" như code
+
+### Story 12.14: Soát accessibility, chuyển động, responsive và nền tảng của lượt Mực & Chanh
+
+As a người dùng Tickee,
+I want mọi màn sau lượt làm mới đạt tương phản, focus, vùng chạm, chuyển động và bố cục như spine,
+So that tôi dùng được Tickee bằng bàn phím, trình đọc màn hình, trên màn nhỏ hay khi bật giảm chuyển động.
+**UX-DR:** UX-DR111, UX-DR112, UX-DR113, UX-DR114, UX-DR115, UX-DR116; dọn alias chữ của UX-DR50
+
+**Acceptance Criteria:**
+
+**Given** 12.1 đến 12.13 đã xong
+**When** soát toàn bộ `apps/web` ở chế độ sáng và tối bằng công cụ đo tương phản
+**Then** mọi cặp màu đang dùng có trong các bảng ở DESIGN.md › Colors › Tương phản đã kiểm (Nền, chữ và trạng thái; Khối mực và cuống vé; Vòng focus; Component; Soát vé) và đạt: chữ ≥ 4.5:1, UI ≥ 3:1
+**And** không còn cặp nào trong bảng "Cấm": `#FFFFFF` trên `brand`; `brand` trên `page`/`surface` làm chữ; `focus` trên `ink`; `muted`/`brand-text` trên `ink`; `focus-dark` so với `brand-dark` trên `purchase-bar` tối; `focus-on-brand` cho nút chanh ngoài khối chanh; `ink-accent-dark` trên `brand-dark`; glyph "+" `ink-accent-dark` trên `text-dark`; pill đếm sidebar tối nền `ink-dark`; chữ trên ảnh duotone `.55`; mục chọn `segmented-control` nền `surface`; `scan-valid` cạnh đỏ cũ #FF6B81 hay hổ phách #F5C451
+**And** chữ trên mọi nền chanh là chữ mực; chữ thương hiệu trên nền sáng dùng `{colors.brand-text}`
+**And** viền `{colors.border}` chỉ để trang trí; ô nhập dùng `{colors.input-border}`
+
+**Given** mọi bề mặt
+**When** soát chỉ báo trạng thái và cây truy cập
+**Then** chanh không bao giờ là chỉ báo duy nhất trên nền sáng: mục chọn có chữ đậm + `aria-current`; cột biểu đồ có mép mực; nút chanh nhận diện bằng nhãn mực
+**And** banner trạng thái đổi cả màu lẫn icon; chiều so kỳ trước có mũi tên và dấu
+**And** Soát vé dùng kênh liếc chính là độ sáng + sọc + hình icon 128px, cộng tiêu đề và âm thanh. "Đã check-in" và "Vé không hợp lệ" cùng hình "dừng lại", tách nhau bằng tiêu đề và dòng dưới
+**And** tiêu đề trộn đậm–mảnh là một heading, phần mảnh là `<span>` bên trong, không `overflow: hidden`
+**And** các phần sau có `aria-hidden`: halftone, lớp duotone, tem (khi badge đã nói), sticker, minh họa landing, lỗ bấm và răng cưa vé
+**And** `tag` và `event-card` ví dụ của Landing nằm ngoài thứ tự Tab
+**And** mọi `aria-*`, role và tên truy cập có trước Epic 12 vẫn còn
+
+**Given** người dùng điều hướng bằng bàn phím trên mọi bề mặt
+**When** một phần tử nhận focus
+**Then** vòng focus là `outline` 3px lệch 3px, chỉ khi `:focus-visible`, màu lấy từ `--ring` của `data-surface` (12.2)
+**And** trong `apps/web` không còn lớp focus riêng đè vòng chung (`focus-visible:outline-2`, `focus-visible:outline-offset-2`, `outline-none focus-visible:ring-2`); kiểm bằng tìm kiếm trong mã
+**And** vòng focus không bị thanh dính che (WCAG 2.4.11): bề mặt Người mua có `purchase-bar`: `scroll-padding-bottom` = `{spacing.purchase-bar}` + `{spacing.block-inset-mobile}` + safe-area; Dashboard khi có `bottom-tab-bar`: `scroll-padding-bottom` = `{spacing.tab-bar-height}` + safe-area
+**And** vòng focus của chip trong hàng cuộn ngang và của phần tử trong khung bảng `overflow-x-auto` hiện đủ, không bị cắt
+
+**Given** mọi control tương tác
+**When** đo vùng chạm và khoảng cách
+**Then** các cỡ đều ≥ 24px: `{spacing.stepper-button}` 34, `{spacing.control-height}` 48, `{spacing.control-height-sm}` 40 (nút sm, nút trang, "Mỗi trang"), `{spacing.control-height-toolbar}` 44, `{spacing.icon-button}` 40, `{spacing.nav-item-height}` 42
+**And** `filter-chip` cao 44px dưới `md`; hàng radio cao ≥ 44px
+**And** chip với chip, nút trang với nút trang cách nhau ≥ 8px; thứ tự Tab không đổi
+**And** phần kế thừa của WCAG 2.2 AA vẫn đạt: thu phóng 200% và màn 320px không cuộn ngang; `lang="vi"`; thông báo cho trình đọc màn hình như code; ngoại lệ thời gian của Giữ chỗ
+
+**Given** các chuyển động của lượt này (thời lượng là `[ASSUMPTION]`)
+**When** hover, nhấn, mở `sheet` hay `dialog`, hiện `toast`, đổi `tabs`, đổi theme
+**Then** hover và nhấn 120–150ms `ease-out`; `sheet` và `dialog` 200–250ms; `toast` 200ms; đổi `tabs` ≤ 150ms
+**And** `scan-result-overlay` hiện ngay, giữ fade 150ms đang có; đổi theme không có hiệu ứng
+**And** giữ như code (Q9, A8 còn mở): animation Landing trong `globals.css` (marquee, hiện dần khi cuộn `Reveal`, glow, bob, sweep, caret, rise), `product-demo` tự chuyển tab sau 6 giây, `ticket-rise` 560ms, rung Thành công `shown`, tooltip biểu đồ
+**And** không có parallax, animation lặp mới, chuyển động trang trí, đếm số chạy, nhấp nháy khi KPI đổi hay highlight Đơn mới; sticker nghiêng đứng yên
+
+**Given** hệ thống bật `prefers-reduced-motion: reduce`
+**When** dùng mọi bề mặt
+**Then** rule trong `globals.css` vẫn tắt mọi animation và transition, kể cả những cái thêm trong Epic 12
+**And** kết quả quét hiện tức thì; Vé không trượt; không rung; `product-demo` không tự chuyển; skeleton đứng yên
+
+**Given** mọi bề mặt ở 390px, `md`–`lg` và từ `lg`
+**When** soát bố cục theo EXPERIENCE.md › Responsive & Platform
+**Then** Trang Sự kiện: dưới `md`: một cột, lề `{spacing.gutter-mobile}`; hero và thanh mua cách mép `{spacing.block-inset-mobile}`; tiêu đề `{typography.display-sm}`; `md`–`lg`: cột giữa `{spacing.content-max-buyer}`, thanh nổi đáy; từ `lg`: lưới `1fr` + `{spacing.buy-panel-width}`, panel "Chọn vé" dính, thanh mua tĩnh trong panel, tiêu đề `{typography.display}`
+**And** Checkout, Trang Đơn, `/xem-ve`: một cột; từ `md` cột giữa `{spacing.content-max-buyer}`
+**And** Dashboard và Quản trị dưới `md`: topbar `{spacing.topbar-height}`; `bottom-tab-bar` chỉ ở Dashboard BTC; bảng thành thẻ; chip lọc 44px cuộn ngang; phân trang "Trang k/N" dưới `sm`; `h1` page-heading `{typography.h2}`; `wizard-stepper` một dòng; `dialog` giữ giữa màn như code (Quyết định 2 của spec 12.3); KPI Tổng quan BTC: hàng 1 hai cột (Doanh thu chiếm cả hàng); hàng 2 một cột dưới `sm`, ba cột từ `sm`
+**And** Dashboard `md`–`lg`: sidebar thu icon, kế thừa bố cục bộ cũ. Từ `lg`: sidebar `{spacing.sidebar-width}`, KPI theo lưới code
+**And** Màn quét: toàn màn, dọc, mực ở mọi cỡ
+**And** Landing: 1–2 cột dưới `md` (CTA xếp chồng); 2 cột `md`–`lg`; 4 cột từ `lg`, khoảng `{spacing.grid-gap-wide}`, khung `{spacing.content-max-landing}`
+
+**Given** nền tảng
+**When** tải trang và đổi theme
+**Then** font nạp qua `next/font` (`vietnamese`, `display: swap`), không chặn hiển thị
+**And** `meta theme-color` lấy từ `THEME_CONFIG.themeColors` (`page` / `page-dark`, đã đổi ở 12.1) qua `THEME_SCRIPT` như code
+**And** không dựng `theme-color` riêng cho Màn quét. Spine ghi Màn quét theo `{colors.ink}` là `[ASSUMPTION]`, phải đổi meta theo route nên giữ như code
+**And** favicon theo `prefers-color-scheme` của hệ thống, không theo nút đổi giao diện trong app
+**And** kế thừa: `getUserMedia` trên HTTPS, Vibration API, redirect giống nhau mọi thiết bị, OG preview, safe-area, mã truy cập Đơn trong `localStorage` (`tickee:order-access`)
+**And** trang thanh toán Tingee và cửa sổ liên kết ngân hàng ngoài Tickee không restyle
+
+**Given** alias chữ tạm của Story 12.1 (`--text-meta`, `--text-headline`, `--text-amount`)
+**When** dọn cuối epic
+**Then** mọi `className` còn dùng `text-meta`, `text-headline`, `text-amount` trong `apps/web` đổi sang tên mới theo vai trò ở DESIGN.md › Typography › Vai trò (`text-meta` → `text-body-sm` cho bảng, meta, sidebar hay `text-caption` cho chú thích; `text-headline` → `text-h2` cho tiêu đề panel, `<h1>` của Checkout và Thành công hay `text-h3` cho Giới thiệu, Dialog, `event-card`)
+**And** ba alias bị xóa khỏi `globals.css`; tìm trong `apps/web` không còn `text-meta`, `text-headline`, `text-amount`, `text-input`
+**And** đổi tên giữ vai trò và giá trị hiển thị: chỗ nào vai trò khác với alias (ví dụ chú thích đang `text-meta` thành `text-caption`) thì đối chiếu lại bằng mắt ở sáng và tối
+
+**Given** các mục còn mở của lượt Mực & Chanh
+**When** soát diff của cả epic
+**Then** các mục sau giữ như code, không đụng: Q1: `ALREADY` đỏ, cùng hình `scan-result-invalid`; Q9: animation Landing, `product-demo` tự chuyển; Q10: không CTA trong `landing-header`; Q12: chữ và trạng thái mô hình key riêng trong `lib/reporting/status-notices.ts`, `lib/organizer/payment-service.ts`; N2: không token hay component `scan-result-recent`; N11: câu `empty-state` của Trang Đơn khi không có mã; N13: `readPrimaryColor()`, `FALLBACK_PRIMARY_COLOR`; N14: chữ ba trường mặc định của bản xem trước Form mua; J1, J2, J3: không thêm bước, lối vào hay màn nào cho Tổng quan BTC, Đơn hàng BTC hay người nhận Vé
+
+### Story 12.15: UI kit nội bộ theo Mực & Chanh
+
+As a người duyệt giao diện của Tickee,
+I want trang `/ui-kit` hiện đủ mọi component và trạng thái của lượt Mực & Chanh ở cả sáng lẫn tối,
+So that tôi đối chiếu được từng component với DESIGN.md ở một chỗ, không phải đi qua từng màn.
+**UX-DR:** UX-DR117
+
+**Acceptance Criteria:**
+
+**Given** 12.1 đến 12.13 đã xong
+**When** bắt đầu story
+**Then** mọi component trong kit lấy từ component thật của app (không vẽ lại riêng cho kit), nên kit phản ánh đúng kết quả các story trước
+
+**Given** `/ui-kit` (`app/(public)/ui-kit/ui-kit.tsx`)
+**When** mở ở chế độ sáng rồi tối
+**Then** trang hiện đủ 69 khóa `components` của DESIGN.md (danh sách ở UX-DR117), cộng skeleton, checkbox và `checkin-progress`; mỗi mục đối chiếu được theo tên khóa
+**And** trang hiện các trạng thái spine quy định: nút: các biến thể, tắt, đang chạy; `status-badge` và `status-banner`: đủ tone; `radio-filter`: chưa chọn, chọn, tắt, xem trước; `filter-chip`: tắt, bật, đếm bằng 0; `pagination`: trang đang xem, nút tắt; `wizard-stepper`: xong, hiện tại, sắp tới, và dòng mobile; ba kết quả quét `scan-result-valid`, `scan-result-invalid`, `scan-result-used`
+**And** các mục cũ của kit (`kit-stage`, `kit-buttons`, `kit-loading`, `kit-badges`, `kit-banners`, `kit-empty`, `kit-form`, `kit-image`, `kit-overlays`, `kit-type`) cập nhật theo component mới; không còn mẫu stage hay coral của bộ cũ
+**And** kit chỉ hiển thị: dữ liệu mẫu tĩnh, không thêm hành vi, fetch hay route

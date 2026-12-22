@@ -74,9 +74,10 @@ function WaitingDot() {
 
 /**
  * Màn thanh toán của Trang Đơn khi Đơn `pending` (Story 3.4; DESIGN.md › `payment-summary`, EXPERIENCE › Niềm tin khi
- * thanh toán). Trên xuống: tên Sự kiện → stage (số tiền, `countdown-chip`, mã Đơn) → `recipient-trust-block` → link
- * "Chính sách hoàn vé" (`Sheet`) → dòng chờ → nút → "Tickee không giữ tiền của bạn"; tóm tắt Đơn nằm dưới (`OrderView`).
- * Mục đầu tới chân thấy được không cần cuộn ở 375×667.
+ * thanh toán). Trên xuống: tên Sự kiện → stage (số tiền `figure-lg` chanh, `countdown-chip`, mã Đơn) →
+ * `recipient-trust-block` → link "Chính sách hoàn vé" (`Sheet`) → dòng chờ → nút (`button-ink`, ngoài khối mực) →
+ * "Tickee không giữ tiền của bạn"; tóm tắt Đơn nằm dưới (`OrderView`). Mục đầu tới chân thấy được không cần cuộn ở
+ * 375×667.
  *
  * - Đã có link: "Thanh toán" đặt cờ "khoảnh khắc" (Story 3.7), hiện spinner rồi redirect toàn trang sang trang Tingee
  *   (không popup). Máy chủ báo `confirming` hoặc đồng hồ về 0 mà Đơn vẫn chờ → "Đang xác nhận thanh toán", ẩn nút; chỉ
@@ -126,11 +127,11 @@ export function OrderPayment({ order, payment, receivedAt, longWait, offline, no
 
       <StageBlock data-slot="payment-summary" className="flex flex-col items-center gap-2 text-center">
         <p className="text-label text-stage-muted">Số tiền cần trả</p>
-        <p data-slot="payment-amount" className="text-amount tabular-nums">
+        <p data-slot="payment-amount" className="text-figure-lg text-ink-accent tabular-nums">
           {formatVnd(order.totalAmount)}
         </p>
         <CountdownChip seconds={seconds} confirming={confirming} />
-        <p className="text-meta text-stage-muted">
+        <p className="text-body-sm text-stage-muted">
           Mã Đơn{' '}
           <span data-slot="order-code" className="font-mono text-code text-stage-foreground tabular-nums">
             {order.code}
@@ -148,7 +149,7 @@ export function OrderPayment({ order, payment, receivedAt, longWait, offline, no
           longWait ? (
             <ReassuranceLine />
           ) : (
-            <p data-slot="payment-waiting" className="flex gap-2 text-meta text-muted-foreground">
+            <p data-slot="payment-waiting" className="flex gap-2 text-body-sm text-muted-foreground">
               <WaitingDot />
               <span>
                 {confirming
@@ -160,12 +161,12 @@ export function OrderPayment({ order, payment, receivedAt, longWait, offline, no
         ) : (
           <div data-slot="payment-link-error" className="flex flex-col gap-1">
             <p className="text-label">Chưa tạo được link thanh toán</p>
-            {retry.isError ? <p className="text-meta text-danger-text">{messageOf(retry.error)}</p> : null}
+            {retry.isError ? <p className="text-body-sm text-danger-text">{messageOf(retry.error)}</p> : null}
           </div>
         )}
         {/* Mất mạng ở mọi màn chờ, có link hay chưa. */}
         {offline ? (
-          <p data-slot="offline-line" className="text-meta text-muted-foreground">
+          <p data-slot="offline-line" className="text-body-sm text-muted-foreground">
             {OFFLINE_TEXT}
           </p>
         ) : null}
@@ -189,7 +190,7 @@ export function OrderPayment({ order, payment, receivedAt, longWait, offline, no
         </Button>
       ) : null}
 
-      <p data-slot="payment-footer" className="text-center text-meta text-muted-foreground">
+      <p data-slot="payment-footer" className="text-center text-body-sm text-muted-foreground">
         Tickee không giữ tiền của bạn
       </p>
     </div>

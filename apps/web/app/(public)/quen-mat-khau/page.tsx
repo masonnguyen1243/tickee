@@ -14,7 +14,7 @@ export default async function ForgotPasswordPage({ searchParams }: ForgotPasswor
   return (
     <div className="flex flex-col gap-section pt-2">
       <div className="flex flex-col gap-2">
-        <h1 className="text-headline">Quên mật khẩu</h1>
+        <h1 className="text-h2">Quên mật khẩu</h1>
         <p className="text-body text-muted-foreground">
           Nhập email của tài khoản để nhận mã đặt lại mật khẩu.
         </p>

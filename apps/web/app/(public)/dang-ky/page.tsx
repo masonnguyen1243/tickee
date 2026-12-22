@@ -9,7 +9,7 @@ export default function RegisterPage() {
   return (
     <div className="flex flex-col gap-section pt-2">
       <div className="flex flex-col gap-2">
-        <h1 className="text-headline">Đăng ký</h1>
+        <h1 className="text-h2">Đăng ký</h1>
         <p className="text-body text-muted-foreground">
           Tạo tài khoản và ban tổ chức (BTC) của bạn. Số điện thoại là số bạn dùng để đăng nhập.
         </p>

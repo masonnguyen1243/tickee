@@ -143,7 +143,7 @@ export function ReviewQueueView({ orgId, eventId }: { orgId: string; eventId: st
           icon={SearchX}
           title="Không tìm thấy Sự kiện này."
           description="Sự kiện không tồn tại hoặc không thuộc BTC này."
-          className="rounded-lg bg-card px-card-padding shadow-card"
+          className="rounded-xl bg-card px-card-padding shadow-card"
           action={
             <Button asChild variant="secondary">
               <Link href={reviewQueuePath(orgId)}>Xem mọi mục Cần xử lý</Link>
@@ -172,7 +172,7 @@ export function ReviewQueueView({ orgId, eventId }: { orgId: string; eventId: st
       <EmptyState
         icon={CircleCheck}
         title={REVIEW_QUEUE_EMPTY}
-        className="rounded-lg bg-card px-card-padding shadow-card"
+        className="rounded-xl bg-card px-card-padding shadow-card"
       />
     );
   } else {
@@ -180,7 +180,7 @@ export function ReviewQueueView({ orgId, eventId }: { orgId: string; eventId: st
       <section
         aria-label={PAGE_TITLE}
         data-slot="review-queue"
-        className="flex min-w-0 flex-col rounded-lg bg-card px-card-padding py-2 shadow-card"
+        className="flex min-w-0 flex-col rounded-xl bg-card px-card-padding py-2 shadow-card"
       >
         <ReviewTable items={data.items} onOpen={openItem} />
         <ReviewList items={data.items} onOpen={openItem} />
@@ -196,7 +196,7 @@ export function ReviewQueueView({ orgId, eventId }: { orgId: string; eventId: st
         {/* Vùng live luôn có trong DOM (rỗng thì không chiếm chỗ): nhãn hiện ra được đọc cho trình đọc màn hình. */}
         <div aria-live="polite" className="[&:not(:empty)]:mb-2">
           {stale && data ? (
-            <p data-slot="review-queue-updated-at" className="text-meta text-muted-foreground tabular-nums">
+            <p data-slot="review-queue-updated-at" className="text-body-sm text-muted-foreground tabular-nums">
               {updatedAtLabel(query.dataUpdatedAt)}
             </p>
           ) : null}

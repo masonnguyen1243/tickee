@@ -64,7 +64,7 @@ function CandidateOption({
           disabled={!selectable || disabled}
           aria-describedby={selectable ? undefined : reasonId}
           onChange={onSelect}
-          className="mt-0.5 size-5 shrink-0 cursor-pointer accent-btn-on-light disabled:cursor-not-allowed"
+          className="radio-filter mt-0.5"
         />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className={cn('flex min-w-0 flex-col gap-0.5', !selectable && 'opacity-50')}>
@@ -73,13 +73,13 @@ function CandidateOption({
               <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
             </span>
             <span className="text-body wrap-break-word">{candidate.buyerName}</span>
-            <span className="text-meta wrap-break-word text-muted-foreground">{candidate.event.name}</span>
-            <span className="text-meta text-muted-foreground tabular-nums">
+            <span className="text-body-sm wrap-break-word text-muted-foreground">{candidate.event.name}</span>
+            <span className="text-body-sm text-muted-foreground tabular-nums">
               {ticketCountLabel(candidate.ticketCount)} · {formatVnDateTime(candidate.createdAt)}
             </span>
           </span>
           {candidate.blockedReason ? (
-            <span id={reasonId} data-slot="match-candidate-blocked" className="text-meta text-danger-text">
+            <span id={reasonId} data-slot="match-candidate-blocked" className="text-body-sm text-danger-text">
               {APPROVE_BLOCKED_LABEL[candidate.blockedReason]}
             </span>
           ) : null}
@@ -157,7 +157,7 @@ export function MatchDialog({
   if (list) {
     body =
       list.length === 0 ? (
-        <EmptyState icon={SearchX} title={matchEmptyText(amount)} className="py-6" />
+        <EmptyState icon={SearchX} title={matchEmptyText(amount)} />
       ) : (
         // Phần tử con trực tiếp của `<form>` (`min-h-0`): khi `Dialog` chạm chiều cao tối đa, chỉ danh sách co lại (tối
         // thiểu `min-h-20`) và cuộn bên trong, nút xác nhận ở dưới vẫn thấy. Ghi chú "chỉ hiện 100 Đơn" nằm đầu danh
@@ -169,7 +169,7 @@ export function MatchDialog({
           className="min-h-20 overflow-y-auto overscroll-contain rounded-md border border-border px-3"
         >
           {candidates.data?.truncated ? (
-            <p data-slot="match-truncated" className="border-b border-border py-2 text-meta text-muted-foreground">
+            <p data-slot="match-truncated" className="border-b border-border py-2 text-body-sm text-muted-foreground">
               {MATCH_TRUNCATED_NOTE}
             </p>
           ) : null}
@@ -253,7 +253,7 @@ export function MatchDialog({
           value={eventId ?? ''}
           disabled={pending}
           onChange={(event) => setEventId(event.target.value || null)}
-          className="h-control-height w-full min-w-0 rounded-md border border-transparent bg-muted px-3 text-foreground focus:border-ring"
+          className="h-control-height w-full min-w-0 rounded-sm border border-input bg-card px-3.5 text-foreground focus:border-ring disabled:cursor-not-allowed disabled:bg-muted"
         >
           <option value="">{MATCH_ALL_EVENTS}</option>
           {eventOptions.map((event) => (

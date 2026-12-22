@@ -21,6 +21,7 @@ import {
   type PublicTicketType,
   type TicketSelectionItem,
 } from '@tickee/contracts';
+import { OctagonAlert } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useId, useRef, useState, type ComponentProps, type FocusEvent, type FormEvent } from 'react';
@@ -278,7 +279,7 @@ export function CheckoutOrderForm({ slug, organizationName, ticketTypes, items, 
     return (
       <div role="status" aria-busy="true" className="flex flex-col gap-stack">
         <span className="sr-only">Đang tải form mua</span>
-        <div aria-hidden="true" data-slot="skeleton" className="h-64 animate-pulse rounded-lg bg-muted" />
+        <div aria-hidden="true" data-slot="skeleton" className="h-64 animate-pulse rounded-xl bg-muted" />
       </div>
     );
   }
@@ -303,7 +304,7 @@ export function CheckoutOrderForm({ slug, organizationName, ticketTypes, items, 
           {...input}
         />
         {note ? (
-          <p id={noteId} className="text-meta text-muted-foreground">
+          <p id={noteId} className="text-body-sm text-muted-foreground">
             {note}
           </p>
         ) : null}
@@ -411,15 +412,15 @@ export function CheckoutOrderForm({ slug, organizationName, ticketTypes, items, 
 
   return (
     <form noValidate onSubmit={onSubmit} aria-labelledby={`${ids}-heading`} data-slot="checkout-form">
-      <section className="flex flex-col gap-section rounded-lg bg-card p-card-padding text-card-foreground shadow-card">
+      <section className="flex flex-col gap-section rounded-xl bg-card p-card-padding text-card-foreground shadow-card">
         <div className="flex flex-col gap-1">
           <h2 id={`${ids}-heading`} className="text-title">
             Thông tin người mua
           </h2>
-          <p data-slot="checkout-share-note" className="text-meta text-muted-foreground">
+          <p data-slot="checkout-share-note" className="text-body-sm text-muted-foreground">
             Thông tin trong form sẽ được chia sẻ cho {organizationName}.
           </p>
-          <p className="text-meta text-muted-foreground">
+          <p className="text-body-sm text-muted-foreground">
             Dấu <span className="text-danger-text">*</span> là câu bắt buộc. Không cần đăng nhập để mua vé.
           </p>
         </div>
@@ -474,29 +475,36 @@ export function CheckoutOrderForm({ slug, organizationName, ticketTypes, items, 
               }),
         )}
       </section>
-      <p data-slot="checkout-data-note" className="mt-stack text-meta text-muted-foreground">
+      <p data-slot="checkout-data-note" className="mt-stack text-body-sm text-muted-foreground">
         Khi gửi Đơn, bạn đồng ý để Tickee và {organizationName} xử lý thông tin trên theo{' '}
         <Link href="/chinh-sach-du-lieu" className="text-foreground underline underline-offset-4">
           Chính sách dữ liệu
         </Link>
         .
       </p>
+      {/* Lỗi không thuộc trường nào: hình `status-banner` danger (icon bát giác, bo `lg`), ngay trên `purchase-bar`. Câu
+          luôn là dòng đầu ngang icon, "Thử lại" xuống dưới: không phụ thuộc câu vừa một dòng hay không. */}
       {submitError ? (
         <div
           ref={submitErrorRef}
           role="alert"
           data-slot="checkout-submit-error"
-          className="mt-stack flex flex-wrap items-center justify-between gap-2 rounded-md bg-danger-subtle p-card-padding text-danger-text"
+          className="mt-stack flex items-start gap-3 rounded-lg bg-danger-subtle p-card-padding text-danger-text"
         >
-          <p className="text-label">{submitError.message}</p>
-          {submitError.retry ? (
-            <Button type="button" variant="secondary" size="sm" loading={busy} onClick={send}>
-              Thử lại
-            </Button>
-          ) : null}
+          <OctagonAlert aria-hidden="true" className="mt-px size-5 shrink-0" />
+          <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
+            <p className="text-label">{submitError.message}</p>
+            {submitError.retry ? (
+              <Button type="button" variant="secondary" size="sm" loading={busy} onClick={send}>
+                Thử lại
+              </Button>
+            ) : null}
+          </div>
         </div>
       ) : null}
+      {/* Từ `lg` thanh nằm tĩnh trong luồng, cách dòng phía trên 10px (mock C3). */}
       <PurchaseBar
+        className="lg:mt-stack"
         caption={`Tổng · ${count} vé`}
         total={priceLabel(amount)}
         action={

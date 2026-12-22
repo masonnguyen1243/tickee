@@ -58,7 +58,7 @@ export function MemberPermissionsField({
   return (
     <fieldset disabled={disabled} data-slot="member-permissions" className="flex min-w-0 flex-col gap-stack">
       <legend className="mb-stack text-label">Quyền</legend>
-      <div className="flex min-w-0 flex-col gap-1">
+      <div className="flex min-w-0 flex-col gap-2">
         {BUNDLES.map((bundle) => {
           const off = value.bundle !== bundle && isLocked(bundlePermissions(bundle));
           return (
@@ -75,18 +75,18 @@ export function MemberPermissionsField({
                 disabled={off}
                 aria-describedby={off ? lockReasonId : undefined}
                 onChange={() => onChange({ ...value, bundle })}
-                className="size-5 shrink-0"
+                className="radio-filter"
               />
               <span className="flex min-w-0 flex-col">
                 <span className="wrap-break-word">{EVENT_PERMISSION_BUNDLE_LABELS[bundle]}</span>
-                <span className="text-meta wrap-break-word text-muted-foreground">{BUNDLE_HINT[bundle]}</span>
+                <span className="text-body-sm wrap-break-word text-muted-foreground">{BUNDLE_HINT[bundle]}</span>
               </span>
             </label>
           );
         })}
       </div>
       {lock !== null && lock.locked.some((p) => !lock.held.includes(p)) ? (
-        <p id={lockReasonId} data-slot="member-permissions-lock" className="text-meta text-muted-foreground">
+        <p id={lockReasonId} data-slot="member-permissions-lock" className="text-body-sm text-muted-foreground">
           {lock.reason}
         </p>
       ) : null}
@@ -116,7 +116,7 @@ export function MemberPermissionsField({
                   <label htmlFor={id} className="cursor-pointer text-body wrap-break-word">
                     {option.label}
                   </label>
-                  <span id={`${id}-description`} className="text-meta wrap-break-word text-muted-foreground">
+                  <span id={`${id}-description`} className="text-body-sm wrap-break-word text-muted-foreground">
                     {option.description}
                   </span>
                 </div>

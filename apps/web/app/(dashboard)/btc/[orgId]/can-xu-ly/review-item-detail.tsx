@@ -106,7 +106,7 @@ export function ItemDetail({ detail }: { detail: ReviewItemDetail }) {
                 </time>
                 <span className="min-w-0 wrap-break-word">{reviewLogLabel(entry, detail.type)}</span>
                 {note ? (
-                  <span data-slot="review-log-note" className="w-full min-w-0 text-meta wrap-break-word text-muted-foreground">
+                  <span data-slot="review-log-note" className="w-full min-w-0 text-body-sm wrap-break-word text-muted-foreground">
                     {note}
                   </span>
                 ) : null}

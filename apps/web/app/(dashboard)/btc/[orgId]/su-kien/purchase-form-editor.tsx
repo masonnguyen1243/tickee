@@ -307,7 +307,7 @@ function QuestionForm({
         <FieldError id={labelErrorId} message={errors.label} />
       </div>
 
-      <fieldset className="flex min-w-0 flex-col gap-1">
+      <fieldset className="flex min-w-0 flex-col gap-2">
         <legend className="mb-stack text-label">Loại câu trả lời</legend>
         {[FormQuestionKind.TEXT, FormQuestionKind.CHOICE].map((kind) => (
           <label key={kind} className="flex min-h-11 min-w-0 cursor-pointer items-center gap-3 text-body">
@@ -327,7 +327,7 @@ function QuestionForm({
                 }));
                 clearOptionErrors();
               }}
-              className="size-5 shrink-0 cursor-pointer accent-btn-on-light"
+              className="radio-filter"
             />
             <span>{KIND_TEXT[kind]}</span>
           </label>
@@ -352,7 +352,7 @@ function QuestionForm({
           aria-describedby={`${optionsHintId} ${optionsErrorId}`}
         >
           <legend className="mb-1 text-label">Phương án</legend>
-          <p id={optionsHintId} className="text-meta text-muted-foreground">
+          <p id={optionsHintId} className="text-body-sm text-muted-foreground">
             Người mua chọn một phương án. Từ {FORM_OPTIONS_MIN} đến {FORM_OPTIONS_MAX} phương án, không trùng nhau.
           </p>
           <ol className="flex min-w-0 flex-col gap-stack">
@@ -408,7 +408,7 @@ function QuestionForm({
               Thêm phương án
             </Button>
             {full ? (
-              <span id={`${addOptionId}-full`} className="text-meta text-muted-foreground">
+              <span id={`${addOptionId}-full`} className="text-body-sm text-muted-foreground">
                 Đã đủ {FORM_OPTIONS_MAX} phương án.
               </span>
             ) : null}
@@ -426,7 +426,7 @@ function QuestionForm({
       ) : null}
 
       <DialogFooter>
-        <Button type="submit" className="w-full" loading={save.isPending}>
+        <Button type="submit" variant="primary" className="w-full" loading={save.isPending}>
           {editing ? 'Lưu' : 'Thêm'}
         </Button>
         <Button
@@ -557,11 +557,11 @@ function QuestionRow({
           <span className="min-w-0 wrap-break-word">{q.label}</span>
           {q.required ? <RequiredMark /> : null}
         </span>
-        <span className="text-meta text-muted-foreground">
+        <span className="text-body-sm text-muted-foreground">
           {KIND_TEXT[q.kind]} · {q.required ? 'Bắt buộc' : 'Không bắt buộc'}
         </span>
         {choice ? (
-          <span className="text-meta wrap-break-word text-muted-foreground">
+          <span className="text-body-sm wrap-break-word text-muted-foreground">
             {q.options.map((o) => o.label).join(' · ')}
           </span>
         ) : null}
@@ -609,7 +609,7 @@ function Skeleton() {
   return (
     <div role="status" aria-busy="true" className="flex flex-col gap-stack">
       <span className="sr-only">Đang tải</span>
-      <div aria-hidden="true" className="h-24 animate-pulse rounded-lg bg-muted" />
+      <div aria-hidden="true" className="h-24 animate-pulse rounded-xl bg-muted" />
     </div>
   );
 }
@@ -621,19 +621,19 @@ function DefaultFields() {
     <section
       aria-labelledby={titleId}
       data-slot="purchase-form-defaults"
-      className="flex min-w-0 flex-col gap-stack rounded-lg bg-card p-card-padding shadow-card"
+      className="flex min-w-0 flex-col gap-stack rounded-xl bg-card p-card-padding shadow-card"
     >
       <h2 id={titleId} className="text-title">
         Trường mặc định
       </h2>
-      <p className="text-meta text-muted-foreground">Luôn có trong form mua, không sửa được.</p>
+      <p className="text-body-sm text-muted-foreground">Luôn có trong form mua, không sửa được.</p>
       <ul className="flex flex-col divide-y divide-border">
         {PURCHASE_FORM_DEFAULT_FIELDS.map((field) => (
           <li key={field.key} className="flex items-start gap-3 py-3" data-slot="purchase-form-default-field">
             <Lock aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
             <div className="flex min-w-0 flex-col gap-1">
               <span className="text-body font-semibold">{field.label}</span>
-              <span className="text-meta text-muted-foreground">{field.note ?? 'Bắt buộc'}</span>
+              <span className="text-body-sm text-muted-foreground">{field.note ?? 'Bắt buộc'}</span>
             </div>
           </li>
         ))}
@@ -774,7 +774,7 @@ export function PurchaseFormEditor({ orgId, eventId }: { orgId: string; eventId:
 
         <section
           aria-labelledby={`${ids}-questions-title`}
-          className="flex min-w-0 flex-col gap-stack rounded-lg bg-card p-card-padding shadow-card"
+          className="flex min-w-0 flex-col gap-stack rounded-xl bg-card p-card-padding shadow-card"
         >
           <div className="flex flex-wrap items-center justify-between gap-stack">
             <h2 id={`${ids}-questions-title`} className="text-title">
@@ -783,7 +783,7 @@ export function PurchaseFormEditor({ orgId, eventId }: { orgId: string; eventId:
             <Button
               id={`${ids}-add`}
               type="button"
-              variant="primary-on-light"
+              variant="primary"
               size="sm"
               disabled={full}
               aria-describedby={full ? addHintId : undefined}
@@ -793,7 +793,7 @@ export function PurchaseFormEditor({ orgId, eventId }: { orgId: string; eventId:
             </Button>
           </div>
           {full ? (
-            <p id={addHintId} className="text-meta text-muted-foreground">
+            <p id={addHintId} className="text-body-sm text-muted-foreground">
               Đã đủ {FORM_QUESTIONS_MAX} câu hỏi. Xóa bớt để thêm câu mới.
             </p>
           ) : null}
@@ -827,12 +827,12 @@ export function PurchaseFormEditor({ orgId, eventId }: { orgId: string; eventId:
       <section
         aria-labelledby={`${ids}-preview-title`}
         data-slot="purchase-form-preview-card"
-        className="flex min-w-0 flex-col gap-stack rounded-lg bg-card p-card-padding shadow-card"
+        className="flex min-w-0 flex-col gap-stack rounded-xl bg-card p-card-padding shadow-card"
       >
         <h2 id={`${ids}-preview-title`} className="text-title">
           Xem trước
         </h2>
-        <p className="text-meta text-muted-foreground">Người mua thấy form này khi đặt vé.</p>
+        <p className="text-body-sm text-muted-foreground">Người mua thấy form này khi đặt vé.</p>
         {questions ? <PurchaseFormPreview questions={questions} /> : <Skeleton />}
       </section>
 
@@ -891,12 +891,12 @@ export function PurchaseFormReview({ orgId, eventId }: { orgId: string; eventId:
     <section
       aria-labelledby={titleId}
       data-slot="purchase-form-review"
-      className="flex min-w-0 flex-col gap-stack rounded-lg bg-card p-card-padding shadow-card"
+      className="flex min-w-0 flex-col gap-stack rounded-xl bg-card p-card-padding shadow-card"
     >
       <h2 id={titleId} className="text-title">
         Form mua
       </h2>
-      <p className="text-meta text-muted-foreground">Người mua thấy form này khi đặt vé.</p>
+      <p className="text-body-sm text-muted-foreground">Người mua thấy form này khi đặt vé.</p>
       {body}
     </section>
   );

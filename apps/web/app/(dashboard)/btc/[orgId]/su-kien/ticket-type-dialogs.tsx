@@ -281,7 +281,7 @@ export function TicketTypeForm({
             className="tabular-nums"
             aria-describedby={`${price.id}-hint ${price.errorId}`}
           />
-          <p id={`${price.id}-hint`} className="text-meta text-muted-foreground">
+          <p id={`${price.id}-hint`} className="text-body-sm text-muted-foreground">
             0 nếu miễn phí; có phí từ {formatVnd(MIN_PAID_PRICE)}.
           </p>
           <FieldError id={price.errorId} message={errors.price} />
@@ -301,7 +301,7 @@ export function TicketTypeForm({
 
       <fieldset className="flex min-w-0 flex-col gap-stack">
         <legend className="text-label">Thời gian bán (không bắt buộc)</legend>
-        <p className="text-meta text-muted-foreground">
+        <p className="text-body-sm text-muted-foreground">
           Để trống giờ mở: bán ngay khi Sự kiện mở bán. Để trống giờ đóng: bán đến khi Sự kiện kết thúc.
         </p>
         <div className="grid min-w-0 gap-stack sm:grid-cols-2">
@@ -321,7 +321,7 @@ export function TicketTypeForm({
       {failure ? <StatusBanner tone="danger" title="Chưa lưu được Hạng vé" description={messageOf(failure)} /> : null}
 
       <DialogFooter>
-        <Button type="submit" className="w-full" loading={save.isPending}>
+        <Button type="submit" variant="primary" className="w-full" loading={save.isPending}>
           {editing ? 'Lưu' : 'Thêm'}
         </Button>
         <Button

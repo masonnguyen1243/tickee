@@ -25,7 +25,7 @@ export function SuspendedTable({
   onResume: (organization: SuspendedPaymentServiceOrganization) => void;
 }) {
   return (
-    <div className="rounded-lg bg-card px-card-padding shadow-card">
+    <div className="rounded-xl bg-card px-card-padding shadow-card">
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
@@ -54,6 +54,7 @@ export function SuspendedTable({
               <TableCell className="text-right">
                 <Button
                   type="button"
+                  variant="primary"
                   size="sm"
                   aria-label={`Mở lại ${organization.name}`}
                   onClick={() => onResume(organization)}

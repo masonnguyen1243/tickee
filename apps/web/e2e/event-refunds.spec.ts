@@ -636,3 +636,63 @@ test.describe('Xuất danh sách hoàn tiền', () => {
     expect(exports.count).toBe(3);
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Story 12.12: thẻ "Danh sách hoàn tiền" ở Tổng quan Sự kiện đã hủy theo "Mực & Chanh" (mục hoãn của 12.11): thẻ nền surface, bo `rounded.xl`
+// (24px), hairline. Giá trị đọc từ trình duyệt.
+// ---------------------------------------------------------------------------------------------------------------
+
+const CARD_1212 = {
+  light: { surface: 'rgb(255, 255, 255)', border: 'rgb(220, 221, 210)' },
+  dark: { surface: 'rgb(21, 23, 15)', border: 'rgb(43, 46, 34)' },
+} as const;
+/** Thẻ của tab Sự kiện: nền surface, bo 24, hairline `border`. */
+async function expectCard1212(card: ReturnType<Page['locator']>, scheme: keyof typeof CARD_1212) {
+  await expect(card).toBeVisible();
+  await expect(card).toHaveCSS('background-color', CARD_1212[scheme].surface);
+  await expect(card).toHaveCSS('border-top-left-radius', '24px');
+  await expect(card).toHaveCSS(
+    'box-shadow',
+    new RegExp(`${CARD_1212[scheme].border.replace(/[()]/g, '\\$&')} 0px 0px 0px 1px`),
+  );
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`Story 12.12 (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    test('Tổng quan Sự kiện đã hủy: thẻ "Danh sách hoàn tiền" surface bo 24 hairline', async ({ page }) => {
+      await openApi(page);
+      await page.goto(base);
+      await expect(orderCards(page)).toHaveCount(4);
+      await expectCard1212(page.locator('[data-slot="refunds-list"]'), scheme);
+    });
+  });
+}
+
+// Story 12.14-a: dòng hoàn tiền (`refund-line`) là hàng con trong thẻ bo 24, nên bo `rounded.lg` 20 (DESIGN.md › Shapes
+// "Khối lồng nhau bo nhỏ dần", quyết định sau review của spec 12.14-a), nền sunken như code.
+const SUNKEN_1214A = { light: 'rgb(234, 234, 226)', dark: 'rgb(7, 8, 5)' } as const;
+
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`Story 12.14-a (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    test('Tổng quan Sự kiện đã hủy: mỗi dòng hoàn tiền bo 20, nền sunken', async ({ page }) => {
+      await openApi(page);
+      await page.goto(base);
+      await expect(orderCards(page)).toHaveCount(4);
+      const lines = page.locator('[data-slot="refund-line"]');
+      expect(await lines.count()).toBeGreaterThan(0);
+      for (const line of await lines.all()) {
+        await expect(line).toHaveCSS('border-top-left-radius', '20px');
+        await expect(line).toHaveCSS('border-bottom-right-radius', '20px');
+        await expect(line).toHaveCSS('background-color', SUNKEN_1214A[scheme]);
+      }
+    });
+  });
+}

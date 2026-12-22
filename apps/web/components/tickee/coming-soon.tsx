@@ -23,7 +23,7 @@ export function ComingSoon({ title, description }: ComingSoonProps) {
         icon={Construction}
         title="Sắp có"
         description={description}
-        className="rounded-lg bg-card px-card-padding shadow-card"
+        className="rounded-xl bg-card px-card-padding shadow-card"
       />
     </div>
   );

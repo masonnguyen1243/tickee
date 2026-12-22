@@ -75,7 +75,10 @@ type ManualLookupProps = {
   returnFocus: boolean;
 };
 
-/** Một hàng kết quả: tên (cắt bớt khi dài), "Hạng vé · Vé k/N", `status-badge`, nút "Check-in" khi chưa check-in. */
+/**
+ * Một hàng kết quả: tên `title` (cắt bớt khi dài), "Hạng vé · Vé k/N" `caption`, `status-badge`, nút "Check-in"
+ * (`button-primary`) khi chưa check-in.
+ */
 function TicketRow({
   ticket,
   loading,
@@ -96,7 +99,7 @@ function TicketRow({
           {ticket.holderName}
         </p>
         <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <span data-slot="manual-lookup-meta" className="min-w-0 text-meta wrap-break-word text-muted-foreground">
+          <span data-slot="manual-lookup-meta" className="min-w-0 text-caption wrap-break-word text-muted-foreground">
             {lookupTicketMeta(ticket)}
           </span>
           <StatusBadge tone={ticket.checkedIn ? 'neutral' : 'success'}>
@@ -107,7 +110,7 @@ function TicketRow({
       {ticket.checkedIn ? null : (
         <Button
           type="button"
-          variant="primary-on-light"
+          variant="primary"
           size={null}
           className="h-11 shrink-0 px-4"
           loading={loading}
@@ -227,10 +230,10 @@ export function ManualLookup({
   if (data) {
     results =
       data.tickets.length === 0 ? (
-        <EmptyState icon={SearchX} title={LOOKUP_EMPTY_TEXT} className="py-6" />
+        <EmptyState icon={SearchX} title={LOOKUP_EMPTY_TEXT} />
       ) : (
         <>
-          <p data-slot="manual-lookup-count" className="text-meta text-muted-foreground">
+          <p data-slot="manual-lookup-count" className="text-body-sm text-muted-foreground">
             {lookupCountText(data.tickets.length)}
           </p>
           <ul data-slot="manual-lookup-results" className="flex min-w-0 flex-col divide-y divide-border">
@@ -281,6 +284,9 @@ export function ManualLookup({
       <SheetContent
         side="bottom"
         data-slot="manual-lookup"
+        // Sheet tối như Màn quét (DESIGN.md › Colors › Portal của Màn quét): portal ra `body`, ngoài phạm vi tối của layout
+        // `(checkin)`, nên tự mang `data-theme="dark"` (nền `surface-dark`, viền `ink-border`; lớp phủ `scrim` như nhau).
+        data-theme="dark"
         // Cao cố định gần trọn màn: ô tìm và hàng đầu nằm ở nửa trên, bàn phím ảo không che.
         className="mx-auto h-[85dvh] w-full max-w-content-max-buyer"
         onOpenAutoFocus={(event) => {
@@ -325,12 +331,12 @@ export function ManualLookup({
             }}
           />
           {incomplete ? (
-            <p id={hintId} data-slot="manual-lookup-hint" className="text-meta text-muted-foreground">
+            <p id={hintId} data-slot="manual-lookup-hint" className="text-body-sm text-muted-foreground">
               {LOOKUP_INCOMPLETE_TEXT}
             </p>
           ) : null}
           {online ? null : (
-            <p id={offlineId} role="status" data-slot="manual-lookup-offline" className="text-meta text-warning-text">
+            <p id={offlineId} role="status" data-slot="manual-lookup-offline" className="text-body-sm text-warning-text">
               {LOOKUP_OFFLINE_TEXT}
             </p>
           )}

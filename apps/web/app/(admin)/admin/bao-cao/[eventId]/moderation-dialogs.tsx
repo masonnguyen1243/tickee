@@ -59,7 +59,7 @@ const retryAction = (
 );
 
 /** Ô "Lý do" kèm bộ đếm; lỗi tại ô chỉ hiện sau khi đã gõ hoặc rời ô. */
-function ReasonField({
+export function ReasonField({
   reason,
   onChange,
   disabled,
@@ -95,7 +95,7 @@ function ReasonField({
         aria-invalid={shown ? true : undefined}
         aria-describedby={`${hintId} ${errorId}`}
       />
-      <p id={hintId} data-slot="moderation-reason-hint" className="text-meta text-muted-foreground tabular-nums">
+      <p id={hintId} data-slot="moderation-reason-hint" className="text-caption text-muted-foreground tabular-nums">
         {lockReasonHint(reason)}
       </p>
       <FieldError id={errorId} message={shown} />
@@ -152,7 +152,7 @@ export function LockDialog({
       failureAction={retryAction}
       onCloseAutoFocus={props.onCloseAutoFocus}
     >
-      <fieldset disabled={props.pending} className="flex min-w-0 flex-col gap-1" data-slot="lock-target">
+      <fieldset disabled={props.pending} className="flex min-w-0 flex-col gap-2" data-slot="lock-target">
         <legend className="mb-2 text-label">Khóa</legend>
         {options.map((option) => {
           const optionLockedId = lockedId(option.value);
@@ -169,12 +169,12 @@ export function LockDialog({
                 disabled={option.locked}
                 onChange={() => setTarget(option.value)}
                 aria-describedby={option.locked ? optionLockedId : undefined}
-                className="size-5 shrink-0"
+                className="radio-filter"
               />
               <span className="flex min-w-0 flex-col">
                 <span className="wrap-break-word">{option.label}</span>
                 {option.locked ? (
-                  <span id={optionLockedId} className="text-meta text-muted-foreground">
+                  <span id={optionLockedId} className="text-body-sm text-muted-foreground">
                     {ALREADY_LOCKED}
                   </span>
                 ) : null}

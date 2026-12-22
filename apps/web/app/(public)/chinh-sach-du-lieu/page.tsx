@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 export default function DataPolicyPage() {
   return (
     <article className="flex flex-col gap-section pt-2">
-      <h1 className="text-headline">Chính sách xử lý dữ liệu cá nhân</h1>
+      <h1 className="text-h2">Chính sách xử lý dữ liệu cá nhân</h1>
       <StatusBanner tone="warning" title="Bản nháp, chờ pháp chế xác nhận" description="Nội dung có thể thay đổi." />
 
       <section className="flex flex-col gap-2">

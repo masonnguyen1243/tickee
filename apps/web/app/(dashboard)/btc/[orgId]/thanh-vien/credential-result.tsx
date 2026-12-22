@@ -45,13 +45,13 @@ export function CredentialResult({ title, username, password, note, onCopied, wa
       </DialogHeader>
       <dl className="flex min-w-0 flex-col gap-2">
         <div className="flex min-w-0 flex-col gap-1">
-          <dt className="text-meta text-muted-foreground">Tên đăng nhập</dt>
+          <dt className="text-body-sm text-muted-foreground">Tên đăng nhập</dt>
           <dd id={usernameId} data-slot="result-username" className="font-mono text-code break-all">
             {username}
           </dd>
         </div>
         <div className="flex min-w-0 flex-col gap-1">
-          <dt className="text-meta text-muted-foreground">Mật khẩu</dt>
+          <dt className="text-body-sm text-muted-foreground">Mật khẩu</dt>
           <dd id={passwordId} data-slot="result-password" className="font-mono text-code break-all">
             {password}
           </dd>
@@ -75,7 +75,7 @@ export function CredentialResult({ title, username, password, note, onCopied, wa
         </p>
       ) : null}
       <DialogFooter>
-        <Button type="button" className="w-full" onClick={onDone}>
+        <Button type="button" variant="primary" className="w-full" onClick={onDone}>
           Xong
         </Button>
       </DialogFooter>

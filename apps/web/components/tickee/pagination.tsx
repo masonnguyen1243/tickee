@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useId, type ComponentProps } from 'react';
 
 import {
@@ -17,6 +17,13 @@ import { cn } from '@/lib/utils';
  * Chân danh sách phân trang theo số trang (danh sách Đơn, 01/12/2026): "Hiển thị 21–40 trong 128 Đơn", chọn số dòng mỗi
  * trang, và nút trang trước · số trang · trang sau. Dưới `sm` thay dãy số bằng "Trang 2/7" để vừa màn hẹp. Nút số trang
  * đang xem có `aria-current="page"`; nút trước/sau ở đầu/cuối bị tắt (giữ chỗ, bố cục không nhảy).
+ *
+ * Hình `pagination` và `page-size-select` (DESIGN.md, Story 12.10): nút trang là `button-secondary` tròn 40×40 (nền
+ * `surface`, viền 1px `border`, hover `hover`), cách nhau 8px để vòng focus (ra ngoài 6px) không đè nút bên cạnh. Số trang
+ * 1–3 chữ số vừa vòng tròn 40×40; từ 4 chữ số ("1.000") nút nở ngang thành pill cao 40 (`min-w-10`, đệm 4px), chữ không
+ * tràn viền. Trang đang xem nền mực chữ `ink-foreground` 700 (tối chanh chữ `on-brand`), viền cùng màu nền để nút không
+ * đổi cỡ. "Mỗi trang" là `<select>` native cao 40 rộng 76, `appearance: none` kèm chevron trang trí. `forced-colors`:
+ * trang đang xem nền `Highlight` chữ `HighlightText` (Story 12.14-b).
  */
 
 function PageButton({ className, current, ...props }: ComponentProps<'button'> & { current?: boolean }) {
@@ -25,10 +32,10 @@ function PageButton({ className, current, ...props }: ComponentProps<'button'> &
       type="button"
       aria-current={current ? 'page' : undefined}
       className={cn(
-        'inline-flex size-10 cursor-pointer items-center justify-center rounded-md text-label tabular-nums transition-colors disabled:cursor-default disabled:opacity-40',
+        'inline-flex h-10 min-w-10 cursor-pointer items-center justify-center rounded-full border px-1 text-label tabular-nums transition-colors disabled:cursor-default disabled:opacity-40',
         current
-          ? 'bg-foreground font-bold text-background'
-          : 'text-foreground hover:bg-accent disabled:hover:bg-transparent',
+          ? 'border-stage bg-stage font-bold text-stage-foreground dark:border-primary dark:bg-primary dark:text-primary-foreground forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]'
+          : 'border-border bg-card text-foreground hover:bg-hover disabled:hover:bg-card',
         className,
       )}
       {...props}
@@ -69,30 +76,36 @@ export function Pagination({
       data-slot={slot}
       className={cn('flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between', className)}
     >
-      <p data-slot="pagination-range" className="text-meta text-muted-foreground tabular-nums">
+      <p data-slot="pagination-range" className="text-body-sm text-muted-foreground tabular-nums">
         {pageRangeLabel(current, pageSize, total, noun)}
       </p>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 sm:justify-end sm:gap-x-5">
         <div className="flex items-center gap-2">
-          <label htmlFor={sizeId} className="text-meta text-muted-foreground">
+          <label htmlFor={sizeId} className="text-caption text-muted-foreground">
             Mỗi trang
           </label>
-          <select
-            id={sizeId}
-            data-slot="pagination-size"
-            value={pageSize}
-            onChange={(event) => onPageSizeChange(Number(event.target.value) as PageSize)}
-            className="h-10 cursor-pointer rounded-md border border-input bg-card px-2 text-label text-foreground tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {PAGE_SIZES.map((size) => (
-              <option key={size} value={size}>
-                {size}
-              </option>
-            ))}
-          </select>
+          <span className="relative inline-flex">
+            <select
+              id={sizeId}
+              data-slot="pagination-size"
+              value={pageSize}
+              onChange={(event) => onPageSizeChange(Number(event.target.value) as PageSize)}
+              className="h-10 w-[76px] cursor-pointer appearance-none rounded-sm border border-input bg-card pr-8 pl-3 text-body text-foreground tabular-nums"
+            >
+              {PAGE_SIZES.map((size) => (
+                <option key={size} value={size}>
+                  {size}
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted-foreground"
+            />
+          </span>
         </div>
         <nav aria-label={label}>
-          <ul className="flex items-center gap-1">
+          <ul className="flex items-center gap-2">
             <li>
               <PageButton aria-label="Trang trước" disabled={current <= 1} onClick={() => onPageChange(current - 1)}>
                 <ChevronLeft aria-hidden="true" className="size-5" />
