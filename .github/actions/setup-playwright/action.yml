@@ -1,0 +1,60 @@
+name: Cài trình duyệt Playwright
+description: Chromium, WebKit và thư viện hệ thống của chúng, lấy từ cache khi được. Chạy sau ./.github/actions/setup.
+
+inputs:
+  cache-version:
+    description: Tiền tố v<n> của khóa cache (`PLAYWRIGHT_CACHE_VERSION` của ci.yml).
+    required: true
+  save-cache:
+    description: "'true' thì lưu cache mới khi cần. Chỉ một job mỗi lượt đặt 'true', để các job không lưu trùng một khóa."
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    # Cache gói .deb của thư viện hệ thống và thư mục trình duyệt Playwright (xem .github/scripts/install-playwright.sh).
+    # Khóa: tiền tố v<n> (tăng tay để bỏ một cache hỏng: entry cache không ghi đè được), hệ điều hành, kiến trúc, phiên
+    # bản Playwright, hash của script cài; cuối cùng là phiên bản image runner. Image mới thì khóa đúng trượt, nhưng
+    # `restore-keys` vẫn lấy cache của image trước. Script thử cài từ đó, gói cũ hơn hay thiếu thì apt dừng trước khi cài,
+    # và script chuyển sang mirror. `ImageOS`/`ImageVersion` là biến môi trường của runner, không có trong context `env`
+    # của biểu thức, nên tính trong shell.
+    - name: Khóa cache Playwright
+      id: cache-key
+      shell: bash
+      env:
+        CACHE_VERSION: ${{ inputs.cache-version }}
+      run: |
+        version=$(node -p "require('./apps/web/node_modules/@playwright/test/package.json').version")
+        script=$(sha256sum .github/scripts/install-playwright.sh | cut -c1-12)
+        prefix="playwright-${CACHE_VERSION}-${ImageOS:-unknown}-$(dpkg --print-architecture)-${version}-${script}-"
+        echo "prefix=${prefix}" >> "$GITHUB_OUTPUT"
+        echo "key=${prefix}${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+
+    - name: Khôi phục cache Playwright
+      id: cache
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          ~/.cache/playwright-debs
+          ~/.cache/ms-playwright
+        key: ${{ steps.cache-key.outputs.key }}
+        restore-keys: ${{ steps.cache-key.outputs.prefix }}
+
+    - name: Cài trình duyệt Playwright (Chromium, WebKit)
+      id: install
+      shell: bash
+      run: bash .github/scripts/install-playwright.sh
+      env:
+        # `cache-hit` chỉ là 'true' khi khớp đúng khóa, không phải khi khớp qua `restore-keys`.
+        PLAYWRIGHT_CACHE_EXACT: ${{ steps.cache.outputs.cache-hit }}
+
+    # Lưu ngay khi cần, không chờ cuối job: bước Playwright sau có đỏ thì lượt sau vẫn cài từ cache. Cache tạo trên
+    # nhánh PR chỉ PR đó dùng; cache tạo trên `main` thì mọi PR dùng chung.
+    - name: Lưu cache Playwright
+      if: inputs.save-cache == 'true' && steps.install.outputs.save == 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: |
+          ~/.cache/playwright-debs
+          ~/.cache/ms-playwright
+        key: ${{ steps.cache-key.outputs.key }}
