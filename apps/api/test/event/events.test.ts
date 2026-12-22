@@ -26,8 +26,8 @@ let orgB: string;
 let suffixes: string[] = [];
 let suffixCalls = 0;
 
-const START = '2026-11-16T07:00:00+07:00';
-const END = '2026-11-16T17:00:00+07:00';
+const START = '2099-11-16T07:00:00+07:00';
+const END = '2099-11-16T17:00:00+07:00';
 const draft = (overrides: Record<string, unknown> = {}) => ({ name: 'Giải chạy Hà Nội 2026', startsAt: START, endsAt: END, ...overrides });
 
 beforeAll(async () => {
@@ -142,7 +142,7 @@ describe('tạo Sự kiện nháp', () => {
       status: 'draft',
       startsAt: START,
       endsAt: END,
-      effectiveEndAt: '2026-11-16T23:59:59+07:00',
+      effectiveEndAt: '2099-11-16T23:59:59+07:00',
       endedManuallyAt: null,
       venue: null,
       description: null,
@@ -156,13 +156,13 @@ describe('tạo Sự kiện nháp', () => {
 
   it('giờ gửi dạng UTC được trả lại theo +07:00', async () => {
     const event = await created(
-      draft({ startsAt: '2026-11-16T00:00:00Z', endsAt: '2026-11-16T13:00:00Z', venue: ' Hồ Gươm ', refundPolicy: 'Không hoàn.' }),
+      draft({ startsAt: '2099-11-16T00:00:00Z', endsAt: '2099-11-16T13:00:00Z', venue: ' Hồ Gươm ', refundPolicy: 'Không hoàn.' }),
       owner.cookie,
     );
     expect(event).toMatchObject({
       startsAt: START,
-      endsAt: '2026-11-16T20:00:00+07:00',
-      effectiveEndAt: '2026-11-17T02:00:00+07:00',
+      endsAt: '2099-11-16T20:00:00+07:00',
+      effectiveEndAt: '2099-11-17T02:00:00+07:00',
       venue: 'Hồ Gươm',
       refundPolicy: 'Không hoàn.',
     });
@@ -175,9 +175,9 @@ describe('tạo Sự kiện nháp', () => {
 
     const same = await create(draft({ endsAt: START })).expect(400);
     expect(issuePaths(same.body)).toEqual(['endsAt']);
-    const before = await create(draft({ endsAt: '2026-11-16T06:00:00+07:00' })).expect(400);
+    const before = await create(draft({ endsAt: '2099-11-16T06:00:00+07:00' })).expect(400);
     expect(issuePaths(before.body)).toEqual(['endsAt']);
-    const noOffset = await create(draft({ startsAt: '2026-11-16T07:00:00' })).expect(400);
+    const noOffset = await create(draft({ startsAt: '2099-11-16T07:00:00' })).expect(400);
     expect(issuePaths(noOffset.body)).toEqual(['startsAt']);
     const noName = await create(draft({ name: '   ' })).expect(400);
     expect(issuePaths(noName.body)).toEqual(['name']);
@@ -267,7 +267,7 @@ describe('sửa Sự kiện nháp', () => {
     await h.http
       .patch(`/v1/orgs/${orgId}/events/${event.id}`)
       .set('cookie', owner.cookie)
-      .send(draft({ startsAt: '2026-11-16T00:00:00Z' }))
+      .send(draft({ startsAt: '2099-11-16T00:00:00Z' }))
       .expect(200);
     expect((await audits(event.id)).map((a) => a.action)).toEqual(['event.created']);
   });
@@ -347,14 +347,14 @@ describe('sửa Sự kiện đã mở bán, ẩn, đã kết thúc hoặc đã h
 
   it('đã bấm Kết thúc: đổi endsAt → endsAt đổi, effectiveEndAt giữ nguyên mốc bấm', async () => {
     const event = await created();
-    const endedAt = '2026-11-16T09:30:00+07:00';
+    const endedAt = '2099-11-16T09:30:00+07:00';
     await h.db.orm.execute(
       sql`UPDATE events SET status = 'published', ended_manually_at = ${endedAt}, effective_end_at = ${endedAt}
           WHERE id = ${event.id}`,
     );
-    const res = await patch(event.id, draft({ endsAt: '2026-11-16T20:00:00+07:00' })).expect(200);
+    const res = await patch(event.id, draft({ endsAt: '2099-11-16T20:00:00+07:00' })).expect(200);
     expect(EventDetail.parse(res.body)).toMatchObject({
-      endsAt: '2026-11-16T20:00:00+07:00',
+      endsAt: '2099-11-16T20:00:00+07:00',
       effectiveEndAt: endedAt,
       endedManuallyAt: endedAt,
     });
@@ -386,7 +386,7 @@ describe('danh sách và cách ly', () => {
       status: 'draft',
       startsAt: START,
       endsAt: END,
-      effectiveEndAt: '2026-11-16T23:59:59+07:00',
+      effectiveEndAt: '2099-11-16T23:59:59+07:00',
       imageUrl: null,
       venue: 'Nhà hát Lớn',
       payoutAccountId: null,
@@ -460,8 +460,8 @@ describe('API công khai theo slug', () => {
       name: 'VIP',
       description: 'Ghế đầu',
       price: 300_000,
-      saleStartsAt: '2026-11-01T08:00:00+07:00',
-      saleEndsAt: '2026-11-15T20:00:00+07:00',
+      saleStartsAt: '2099-11-01T08:00:00+07:00',
+      saleEndsAt: '2099-11-15T20:00:00+07:00',
     });
     const free = await addTier({ name: 'Miễn phí', price: 0 });
     await h.db.orm.execute(sql`UPDATE events SET status = 'published' WHERE id = ${event.id}`);
@@ -484,8 +484,8 @@ describe('API công khai theo slug', () => {
           name: 'VIP',
           description: 'Ghế đầu',
           price: 300_000,
-          saleStartsAt: '2026-11-01T08:00:00+07:00',
-          saleEndsAt: '2026-11-15T20:00:00+07:00',
+          saleStartsAt: '2099-11-01T08:00:00+07:00',
+          saleEndsAt: '2099-11-15T20:00:00+07:00',
         },
         { id: free, name: 'Miễn phí', description: null, price: 0, saleStartsAt: null, saleEndsAt: null },
       ],

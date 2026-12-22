@@ -16,14 +16,111 @@ concurrency:
   group: ci-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+env:
+  # Web nhúng biến này lúc build (bước Build và mọi bước turbo build lại). Đặt ở cấp workflow để `turbo test` (phụ thuộc
+  # build) và các job build web riêng dùng cùng giá trị.
+  # Bộ e2e giả lập (page.route) không gọi địa chỉ này; bộ full-stack chạy api thật đúng ở đây (API_PUBLIC_URL của
+  # .env.example), nên giá trị phải là http://localhost:3001.
+  NEXT_PUBLIC_API_BASE_URL: http://localhost:3001
+  # Tiền tố v<n> của khóa cache Playwright: tăng tay để bỏ một cache hỏng (.github/actions/setup-playwright).
+  PLAYWRIGHT_CACHE_VERSION: v1
+
+# Các job chạy song song, không chờ nhau; job `ci` ở cuối gom kết quả và là check bắt buộc của `main`. Job mới thì phải
+# thêm vào `needs` của `ci`, không thì nó đỏ mà PR vẫn merge được.
+#
+# Số đo 22/12/2026, khi mọi bước còn chung một job (PR #144, 3256 test Playwright): khoảng 65 phút, trong đó Vitest 17 và
+# Playwright 41. Lượt runner chậm mất gấp 1,3 lần. Mirror apt chậm thì riêng bước cài Playwright có lúc mất 24 phút
+# (19/11/2026), khi cache trượt. `timeout-minutes` của từng job chừa đủ cho cả hai.
 jobs:
-  ci:
+  test:
     runs-on: ubuntu-24.04
-    # Lúc bình thường job chạy 20–30 phút (Vitest 5–8, Playwright 11–18, Playwright full-stack 1–2). Khi mirror apt của
-    # Ubuntu chậm, riêng bước cài thư viện hệ thống cho Playwright có lúc mất 24 phút (19/11/2026), và có lần treo hẳn ở
-    # `apt-get update` tới hết giờ job (run 44478845730). Vì vậy bước này cài từ cache gói .deb khi cache trúng, và apt có
-    # timeout khi phải gọi mirror (.github/scripts/install-playwright.sh). Trần 60 phút giữ nguyên tới khi có số đo mới.
-    timeout-minutes: 60
+    timeout-minutes: 45
+
+    services:
+      postgres:
+        image: postgres:18.6
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup
+
+      - name: Tạo role và DB (tickee_migrator, tickee_app)
+        run: psql -v ON_ERROR_STOP=1 -f docker/postgres/init.sql
+
+      - name: Build + typecheck
+        run: pnpm turbo build typecheck
+
+      - name: dependency-cruiser (AD-10)
+        run: pnpm turbo lint:deps
+
+      - name: Migrate (APP_ROLE=migrate)
+        run: node apps/api/dist/main.js
+        env:
+          APP_ROLE: migrate
+          # Bắt buộc ở mọi vai, không có mặc định (Story 4.7-b). Image tự đặt production.
+          NODE_ENV: test
+          MIGRATION_DATABASE_URL: postgresql://tickee_migrator:tickee_migrator@localhost:5432/tickee
+
+      - name: Vitest (Postgres 18 thật)
+        run: pnpm turbo test
+        env:
+          DATABASE_URL: postgresql://tickee_app:tickee_app@localhost:5432/tickee_test
+          MIGRATION_DATABASE_URL: postgresql://tickee_migrator:tickee_migrator@localhost:5432/tickee_test
+
+  # `--shard` chia theo số test, giữ thứ tự: hai shard đầu là ios-webkit, hai shard sau là android-chromium. Ước tính từ
+  # log của PR #144: shard chậm nhất khoảng 13 phút, dưới Vitest (17), nên thêm shard không làm cả lượt nhanh hơn.
+  playwright:
+    name: playwright (${{ matrix.shard }}/4)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      # Một shard đỏ thì các shard khác vẫn chạy hết, để một lượt CI thấy đủ test đỏ.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup
+
+      - name: Build web
+        run: pnpm turbo build --filter=@tickee/web
+
+      - uses: ./.github/actions/setup-playwright
+        with:
+          cache-version: ${{ env.PLAYWRIGHT_CACHE_VERSION }}
+          save-cache: ${{ matrix.shard == 1 }}
+
+      - name: Playwright (ios-webkit, android-chromium)
+        run: pnpm --filter @tickee/web test:e2e --shard=${{ matrix.shard }}/4
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-test-results-${{ matrix.shard }}
+          path: apps/web/test-results/
+          retention-days: 7
+
+  stack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
 
     services:
       postgres:
@@ -52,105 +149,26 @@ jobs:
       PGHOST: localhost
       PGUSER: postgres
       PGPASSWORD: postgres
-      # Web nhúng biến này lúc build (bước Build và mọi bước turbo build lại). Đặt ở cấp job để `turbo test`
-      # (phụ thuộc build) dùng cùng giá trị, không build lại web thiếu biến trước bước Playwright.
-      # Bộ e2e giả lập (page.route) không gọi địa chỉ này; bộ full-stack chạy api thật đúng ở đây (API_PUBLIC_URL của
-      # .env.example), nên giá trị phải là http://localhost:3001.
-      NEXT_PUBLIC_API_BASE_URL: http://localhost:3001
 
     steps:
       - uses: actions/checkout@v4
 
-      - uses: pnpm/action-setup@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-
-      - name: Install
-        run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup
 
       - name: Tạo role và DB (tickee_migrator, tickee_app)
         run: psql -v ON_ERROR_STOP=1 -f docker/postgres/init.sql
 
-      - name: Build + typecheck
-        run: pnpm turbo build typecheck
+      - name: Build web, api
+        run: pnpm turbo build --filter=@tickee/web --filter=@tickee/api
 
-      - name: dependency-cruiser (AD-10)
-        run: pnpm turbo lint:deps
-
-      - name: Migrate (APP_ROLE=migrate)
-        run: node apps/api/dist/main.js
-        env:
-          APP_ROLE: migrate
-          # Bắt buộc ở mọi vai, không có mặc định (Story 4.7-b). Image tự đặt production.
-          NODE_ENV: test
-          MIGRATION_DATABASE_URL: postgresql://tickee_migrator:tickee_migrator@localhost:5432/tickee
-
-      - name: Vitest (Postgres 18 thật)
-        run: pnpm turbo test
-        env:
-          DATABASE_URL: postgresql://tickee_app:tickee_app@localhost:5432/tickee_test
-          MIGRATION_DATABASE_URL: postgresql://tickee_migrator:tickee_migrator@localhost:5432/tickee_test
-
-      # Cache gói .deb của thư viện hệ thống và thư mục trình duyệt Playwright (xem .github/scripts/install-playwright.sh).
-      # Khóa: tiền tố v<n> (tăng tay để bỏ một cache hỏng: entry cache không ghi đè được), hệ điều hành, kiến trúc, phiên
-      # bản Playwright, hash của script cài; cuối cùng là phiên bản image runner. Image mới thì khóa đúng trượt, nhưng
-      # `restore-keys` vẫn lấy cache của image trước. Script thử cài từ đó, gói cũ hơn hay thiếu thì apt dừng trước khi cài,
-      # và script chuyển sang mirror. `ImageOS`/`ImageVersion` là biến môi trường của runner, không có trong context `env`
-      # của biểu thức, nên tính trong shell.
-      - name: Khóa cache Playwright
-        id: playwright-cache-key
-        run: |
-          version=$(node -p "require('./apps/web/node_modules/@playwright/test/package.json').version")
-          script=$(sha256sum .github/scripts/install-playwright.sh | cut -c1-12)
-          prefix="playwright-v1-${ImageOS:-unknown}-$(dpkg --print-architecture)-${version}-${script}-"
-          echo "prefix=${prefix}" >> "$GITHUB_OUTPUT"
-          echo "key=${prefix}${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
-
-      - name: Khôi phục cache Playwright
-        id: playwright-cache
-        uses: actions/cache/restore@v4
+      - uses: ./.github/actions/setup-playwright
         with:
-          path: |
-            ~/.cache/playwright-debs
-            ~/.cache/ms-playwright
-          key: ${{ steps.playwright-cache-key.outputs.key }}
-          restore-keys: ${{ steps.playwright-cache-key.outputs.prefix }}
-
-      - name: Cài trình duyệt Playwright (Chromium, WebKit)
-        id: playwright-install
-        run: bash .github/scripts/install-playwright.sh
-        env:
-          # `cache-hit` chỉ là 'true' khi khớp đúng khóa, không phải khi khớp qua `restore-keys`.
-          PLAYWRIGHT_CACHE_EXACT: ${{ steps.playwright-cache.outputs.cache-hit }}
-
-      # Lưu ngay khi cần, không chờ cuối job: bước Playwright sau có đỏ thì lượt sau vẫn cài từ cache. Cache tạo trên
-      # nhánh PR chỉ PR đó dùng; cache tạo trên `main` thì mọi PR dùng chung.
-      - name: Lưu cache Playwright
-        if: steps.playwright-install.outputs.save == 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.cache/playwright-debs
-            ~/.cache/ms-playwright
-          key: ${{ steps.playwright-cache-key.outputs.key }}
-
-      - name: Playwright (ios-webkit, android-chromium)
-        run: pnpm --filter @tickee/web test:e2e
+          cache-version: ${{ env.PLAYWRIGHT_CACHE_VERSION }}
 
       # Story 4.7-c (AI-6): web build thật + api, worker từ dist + Tingee fake + Mailpit, DB tickee_e2e tạo lại bằng
       # superuser postgres (apps/web/playwright.fullstack.config.ts, `pnpm --filter @tickee/api e2e:stack`).
       - name: Playwright full-stack (ios-webkit, android-chromium)
         run: pnpm --filter @tickee/web test:e2e:fullstack
-
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: playwright-test-results
-          path: apps/web/test-results/
-          retention-days: 7
 
       # Kết quả và trace của bộ full-stack, kèm log của api, worker, Tingee fake, seed (stack-logs/).
       - uses: actions/upload-artifact@v4
@@ -223,3 +241,22 @@ jobs:
               exit 1
             fi
           done
+
+  # Check bắt buộc của branch protection `main`: giữ đúng tên `ci`. `always()` là bắt buộc: thiếu nó thì một job con đỏ
+  # làm job này bị bỏ qua, mà GitHub coi check bị bỏ qua là đạt. Job con bị hủy (hết giờ) hay bị bỏ qua cũng tính là đỏ.
+  ci:
+    if: always()
+    needs: [test, playwright, stack]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    steps:
+      - name: Mọi job phải xanh
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          if ! jq -e 'length > 0 and all(.[]; .result == "success")' <<<"$NEEDS" >/dev/null; then
+            echo "::error::Có job chưa xanh, xem danh sách ở trên"
+            exit 1
+          fi

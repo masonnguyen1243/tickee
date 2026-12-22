@@ -20,7 +20,7 @@ let ownerB: Awaited<ReturnType<typeof signUp>>;
 let orgId: string;
 let orgB: string;
 
-const draft = { name: 'Giải cầu lông mở rộng', startsAt: '2026-11-16T07:00:00+07:00', endsAt: '2026-11-16T17:00:00+07:00' };
+const draft = { name: 'Giải cầu lông mở rộng', startsAt: '2099-11-16T07:00:00+07:00', endsAt: '2099-11-16T17:00:00+07:00' };
 const level = (overrides: Record<string, unknown> = {}) => ({
   label: 'Trình độ',
   kind: 'choice',
