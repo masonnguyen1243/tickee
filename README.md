@@ -5,7 +5,7 @@ Monorepo pnpm + Turborepo theo Structural Seed của Architecture Spine.
 ```text
 apps/web            Next.js — chỉ render, gọi REST /v1 (không DB; secret duy nhất là REVALIDATE_SECRET, chỉ ở server)
 apps/api            NestJS — một image, ba vai: APP_ROLE=api | worker | migrate
-  src/modules/      11 mô-đun miền; gọi nhau chỉ qua modules/<name>/index.ts
+  src/modules/      12 mô-đun miền; gọi nhau chỉ qua modules/<name>/index.ts
   src/flows/        luồng ghi nhiều mô-đun (AD-25)
   src/platform/     config, db (+tx), logging, http, jobs
   drizzle/          migration
@@ -29,7 +29,7 @@ pnpm install
 # (http://localhost:3000) + contracts + Tingee fake (http://localhost:4010) + Google fake (http://127.0.0.1:4020, cổng
 # điều khiển http://127.0.0.1:4021); tự build lại khi sửa code
 pnpm dev
-# Bộ giao diện "Rạp tối": http://localhost:3000/ui-kit
+# Bộ giao diện "Mực & Chanh" (trang UI kit nội bộ): http://localhost:3000/ui-kit
 
 # Terminal khác, sau khi `pnpm dev` đã migrate: BTC demo có tài khoản nhận tiền (xem mục dưới)
 pnpm db:seed
@@ -204,7 +204,7 @@ Seed chỉ kiểm BTC demo của `--email` đang chạy (mặc định `btc.demo
 khác thì chạy `pnpm db:seed --email <email Owner>`, còn lại sửa như "Hai bẫy của `.env` local". Seed không kiểm hay sửa
 credential đã thay (`retired_at`). Thông báo của seed không in ciphertext, Secret Token hay chuỗi kết nối.
 
-Xong thì in cách đăng nhập: số điện thoại (hoặc email) và mật khẩu demo `Demo@12345` ở `http://localhost:3000/dang-nhap`. Tài khoản mới có số điện thoại suy ra từ email; tài khoản có sẵn chưa có số hay mật khẩu thì được bổ sung, mật khẩu có sẵn không bị ghi đè. Tạo Sự kiện có Hạng vé có
+Xong thì in cách đăng nhập: số điện thoại (hoặc email) và mật khẩu demo (hằng `DEV_SEED_PASSWORD` trong `apps/api/test/dev-seed/seed.ts`) ở `http://localhost:3000/dang-nhap`. Tài khoản mới có số điện thoại suy ra từ email; tài khoản có sẵn chưa có số hay mật khẩu thì được bổ sung, mật khẩu có sẵn không bị ghi đè. Tạo Sự kiện có Hạng vé có
 phí rồi bấm "Mở bán" được ngay. Chạy lại không tạo trùng (báo "Không đổi" khi mọi thứ đã đủ và key còn giải mã được);
 tài khoản nhận tiền đã hủy liên kết thì seed thêm lại. Seed chạy bằng `tickee_migrator`
 (`MIGRATION_DATABASE_URL` trong `.env`), không gọi Tingee, không ghi audit, và từ chối chạy khi `NODE_ENV=production`. Key
@@ -383,6 +383,8 @@ api và worker xuất trace và metrics OpenTelemetry (OTLP/HTTP) khi có `OTEL_
 1. `docker compose --profile observability up -d otel-lgtm` (collector + Grafana, Tempo, Prometheus; không chạy mặc định).
 2. Đặt `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318` trong `.env` (muốn thấy metrics nhanh: `OTEL_METRIC_EXPORT_INTERVAL=5000`)
    rồi chạy lại `pnpm dev`. Dòng log `OpenTelemetry đã bật` của vai api và worker cho biết SDK đã khởi.
+   Collector đòi xác thực thì đặt thêm `OTEL_EXPORTER_OTLP_HEADERS` (dạng `key=value`, cách nhau bằng dấu phẩy, giá trị
+   percent-encode được). Biến này là secret: không log, không commit. `otel-lgtm` ở local không cần.
 3. Mua một Vé có phí với Tingee fake, rồi mở Grafana ở `http://localhost:3030`: Explore › Tempo thấy trace
    `POST /v1/events/:slug/orders` → `tingee create_link`. Span `process <queue>` của worker chỉ vào trace khi job chạy:
    job Đối soát bù chạy khoảng 2 phút sau lần tạo link. Muốn thấy job của worker ngay trong cùng trace: BTC đang "Tạm
@@ -463,7 +465,7 @@ Không có worker hoặc web thiếu biến (route trả 503) thì job retry 3 l
 1. Chạy docker compose và `pnpm dev` như trên. `.env` cần các biến đăng nhập/email của `.env.example`
    (`BETTER_AUTH_SECRET`, `API_PUBLIC_URL`, `WEB_ORIGIN`, `SMTP_URL`, `EMAIL_FROM`); thiếu thì api dừng và nêu tên biến.
 2. Tài khoản mới: mở `http://localhost:3000/dang-ky` (tạo tài khoản, BTC và merchant con trong một bước). Hoặc `pnpm
-   db:seed` rồi đăng nhập `btc.demo@tickee.local` / `Demo@12345` ở `http://localhost:3000/dang-nhap` (seed in cách đăng nhập).
+   db:seed` rồi đăng nhập `btc.demo@tickee.local` ở `http://localhost:3000/dang-nhap` bằng mật khẩu seed (seed in cách đăng nhập kèm mật khẩu khi chạy; hằng `DEV_SEED_PASSWORD` trong `apps/api/test/dev-seed/seed.ts`).
 3. Quên mật khẩu (`/quen-mat-khau`) gửi mã 6 số qua email, xem trong Mailpit `http://localhost:8025` (mọi email gửi ra ở
    local đều nằm ở đây). Tài khoản không có email, hoặc người dùng không tự lấy lại được mật khẩu: đặt mật khẩu tạm bằng CLI
    `pnpm --filter @tickee/api account:reset-password <số điện thoại> --by <email người chạy>` (in mật khẩu tạm, hủy mọi phiên).
@@ -636,7 +638,7 @@ giờ nêu giá trị.
 | Luật | Biến | Lý do trong log |
 | ---- | ---- | --------------- |
 | https | `API_PUBLIC_URL`, `WEB_ORIGIN`, `TINGEE_BASE_URL`, `S3_ENDPOINT`, `S3_PUBLIC_BASE_URL`, `GOOGLE_OAUTH_AUTHORIZE_URL`, `GOOGLE_OAUTH_TOKEN_URL`, `GOOGLE_SHEETS_API_URL`. `OTEL_EXPORTER_OTLP_ENDPOINT` không kiểm (collector nội bộ có thể dùng http) | `phải là https khi NODE_ENV=production` |
-| Không dùng giá trị mẫu của `.env.example` | `BETTER_AUTH_SECRET`, `REVALIDATE_SECRET`, `GOOGLE_SHEETS_CLIENT_ID`, `GOOGLE_SHEETS_CLIENT_SECRET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`: đúng giá trị mẫu. `TINGEE_CREDENTIAL_KEYS`, `TICKET_QR_KEYS`, `GOOGLE_SHEETS_TOKEN_KEYS`: mọi khóa trùng byte với một trong các khóa mẫu, bất kể số phiên bản `v<k>` | `là giá trị mẫu của .env.example; môi trường thật phải sinh giá trị riêng` |
+| Không dùng giá trị mẫu của `.env.example` | `BETTER_AUTH_SECRET`, `REVALIDATE_SECRET`, `TINGEE_MASTER_CLIENT_ID`, `TINGEE_MASTER_SECRET_TOKEN`, `GOOGLE_SHEETS_CLIENT_ID`, `GOOGLE_SHEETS_CLIENT_SECRET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`: đúng giá trị mẫu. `TINGEE_CREDENTIAL_KEYS`, `TICKET_QR_KEYS`, `GOOGLE_SHEETS_TOKEN_KEYS`: mọi khóa trùng byte với một trong các khóa mẫu, bất kể số phiên bản `v<k>` | `là giá trị mẫu của .env.example; môi trường thật phải sinh giá trị riêng` |
 | Dải IP Quản trị Tingee (Story 4.7-a) | `ADMIN_ALLOWED_CIDRS` | `thiếu` |
 | Cookie dùng chung web và api | `AUTH_COOKIE_DOMAIN`, khi host của `API_PUBLIC_URL` khác host của `WEB_ORIGIN`: SSR của web chuyển tiếp cookie của web sang api (`apps/web/lib/api/server.ts`) | `thiếu` |
 | Người nhận cảnh báo vận hành (E4-3), chỉ worker | `OPS_ALERT_EMAILS` không đặt hoặc rỗng: cảnh báo phát hiện lúc không có người nhận chỉ ra log mà vẫn ghi dấu chống lặp, đặt biến sau cũng không gửi lại | `thiếu` |
@@ -667,7 +669,9 @@ mẫu trong `.env.example` thì sửa cả file này: `apps/api/test/config.test
 Mỗi môi trường sinh secret và khóa riêng bằng `openssl rand -base64 32` (khóa viết dạng `v1:<kết quả>`; sinh
 `TINGEE_CREDENTIAL_KEYS`, `TICKET_QR_KEYS` và `GOOGLE_SHEETS_TOKEN_KEYS` riêng).
 
-### Điều kiện triển khai Epic 11
+### Ghi chú lịch sử: triển khai Epic 11 (migration `0063`)
+
+Chỉ áp dụng cho môi trường còn ở trước migration `0063`. Môi trường đã chạy qua `0063` (staging từ 10/12/2026) bỏ qua mục này.
 
 - **api lên trước web.** Web mới dựa vào `Me.kind` (`owner_account` | `buyer_record` | `member_account`) của api mới.
   Trong khoảng giữa hai lần deploy, web cũ trên api mới: danh sách thành viên và CTV không còn `invitedVia`, `left`, và
@@ -862,7 +866,9 @@ Biến môi trường được kiểm bằng Zod theo vai khi khởi động; th
 | `GOOGLE_SHEETS_CLIENT_ID`, `GOOGLE_SHEETS_CLIENT_SECRET` | api, worker | bắt buộc (Story 6.4); OAuth client Google của Google Sheets (scope `drive.file`), redirect URI `<API_PUBLIC_URL>/v1/integrations/google-sheets/callback`. Secret: không log, không commit (xem "Google Sheets") |
 | `GOOGLE_SHEETS_TOKEN_KEYS` | api, worker | bắt buộc (Story 6.4); khóa AES-256-GCM mã hóa refresh token Google (và `code_verifier` PKCE đang chờ), cùng dạng `TINGEE_CREDENTIAL_KEYS` nhưng là khóa khác (dùng chung với `TINGEE_CREDENTIAL_KEYS` hay `TICKET_QR_KEYS` thì api/worker dừng, ở mọi môi trường). **Không bao giờ đổi giá trị của phiên bản đã dùng**: muốn đổi thì thêm `v<k+1>`. Sinh khóa: `openssl rand -base64 32` |
 | `GOOGLE_OAUTH_AUTHORIZE_URL`, `GOOGLE_OAUTH_TOKEN_URL`, `GOOGLE_SHEETS_API_URL` | api, worker | mặc định endpoint thật của Google (`https://accounts.google.com/o/oauth2/v2/auth`, `https://oauth2.googleapis.com/token`, `https://sheets.googleapis.com`); chỉ đặt khi trỏ vào Google fake (test, stack e2e). `NODE_ENV=production` bắt `https` |
-| `TINGEE_BASE_URL`        | api, worker | bắt buộc; origin Tingee Open API (UAT `https://uat-open-api.tingee.vn`). Env không có credential Tingee: mỗi BTC nhập API key của mình ở trang Tài khoản nhận tiền. `.env` local phải là `http://localhost:4010` (Tingee fake mà `pnpm dev` chạy sẵn): `NODE_ENV=development` mà host không phải local (Tingee thật, kể cả UAT) thì api và worker không khởi động, trừ khi đặt `TINGEE_ALLOW_REAL_IN_DEVELOPMENT=true` (xem "Hai bẫy của `.env` local"). Với Tingee fake: BTC demo của `pnpm db:seed` đã liên kết sẵn, hoặc nhập key merchant demo (`demo-btc-co-tai-khoan` / `demo-secret-co-tai-khoan`: có tài khoản; `demo-btc-chua-lien-ket` / `demo-secret-chua-lien-ket`: chưa liên kết ngân hàng). Worker đọc cùng ba biến Tingee/Vé với api (cùng giá trị): Đối soát bù (Story 4.1) đi cùng đường xử lý IPN và phát Vé |
+| `TINGEE_BASE_URL`        | api, worker | bắt buộc; origin Tingee Open API (UAT `https://uat-open-api.tingee.vn`). Key Master của nền tảng nằm ở `TINGEE_MASTER_CLIENT_ID` / `TINGEE_MASTER_SECRET_TOKEN` (dòng dưới); BTC liên kết tài khoản ngân hàng qua Bank Link, không nhập key. Key riêng của từng BTC là mô hình cũ, còn tới khi gỡ. `.env` local phải là `http://localhost:4010` (Tingee fake mà `pnpm dev` chạy sẵn): `NODE_ENV=development` mà host không phải local (Tingee thật, kể cả UAT) thì api và worker không khởi động, trừ khi đặt `TINGEE_ALLOW_REAL_IN_DEVELOPMENT=true` (xem "Hai bẫy của `.env` local"). Với Tingee fake: BTC demo của `pnpm db:seed` đã liên kết sẵn, hoặc (mô hình cũ) nhập key merchant demo (`demo-btc-co-tai-khoan` / `demo-secret-co-tai-khoan`: có tài khoản; `demo-btc-chua-lien-ket` / `demo-secret-chua-lien-ket`: chưa liên kết ngân hàng). Worker đọc cùng ba biến Tingee/Vé với api (cùng giá trị): Đối soát bù (Story 4.1) đi cùng đường xử lý IPN và phát Vé |
+| `TINGEE_MASTER_CLIENT_ID`, `TINGEE_MASTER_SECRET_TOKEN` | api, worker | bắt buộc; key Master Merchant của nền tảng: mọi lời gọi Tingee của luồng mới ký bằng cặp này kèm `merchantId` của BTC; webhook Bank Link và IPN chung cũng ký bằng secret này. Secret: không log, không commit, không xuống trình duyệt. Local: `.env.example` có sẵn key giả mà chỉ Tingee fake hiểu; `NODE_ENV=production` (cả staging) từ chối đúng các giá trị mẫu đó. Môi trường thật: key Master do Tingee cấp, mỗi môi trường một cặp (xem "Nhận IPN Tingee UAT thật qua ngrok" › "Dùng với key Master") |
+| `TINGEE_BANK_LINK_REQUIRES_SHOP` | api | mặc định tắt; `true` thì api tạo cửa hàng (shop) cho BTC trước khi tạo phiên Bank Link và truyền `shopId`. Chỉ bật nếu Tingee đòi `shopId` (chưa kiểm trên UAT). `.env.example` để comment |
 | `TINGEE_CREDENTIAL_KEYS` | api, worker | bắt buộc; khóa AES-256-GCM mã hóa Secret Token Tingee của BTC: `v<k>:<base64 của 32 byte>`, nhiều khóa cách nhau bằng dấu phẩy, không trùng `k`. Mã hóa bằng khóa có `k` lớn nhất, giải mã theo tiền tố `v<k>:` của ciphertext; xoay khóa thì thêm khóa mới và giữ khóa cũ. **Không bao giờ đổi giá trị của phiên bản đã dùng**: muốn đổi thì thêm `v<k+1>`; đổi giá trị mà giữ `k` thì api không giải mã được Secret Token đã lưu (local: `pnpm db:seed` mã hóa lại key demo, xem "Hai bẫy của `.env` local"). Sinh khóa: `openssl rand -base64 32`. `pnpm db:seed` cũng đọc biến này để mã hóa key demo |
 | `TINGEE_ALLOW_REAL_IN_DEVELOPMENT` | api, worker | mặc định tắt; cờ opt-in (E4-3): `true` cho `NODE_ENV=development` gọi Tingee thật (`TINGEE_BASE_URL` có host không phải local, kể cả UAT), vd. thử UAT qua đường hầm cho E3-3. Chỉ có tác dụng ở `development`; `test` và `production` bỏ qua cờ. `.env.example` để comment (xem "Hai bẫy của `.env` local") |
 | `TINGEE_ORDER_STATUS_QUERY` | worker   | mặc định tắt; `true` bật Đối soát bù (Story 4.1): worker tra trạng thái đơn Gateway khi IPN trễ hoặc mất, kết quả đi cùng đường xử lý IPN. Tingee chưa công bố API tra đơn: adapter theo hợp đồng tạm mà chỉ Tingee fake hiểu, nên chỉ bật ở local (`.env.example`) và test. `NODE_ENV=production` (cả staging) bật thì worker không khởi động (E4-3), cho tới khi story thay hợp đồng tạm bằng hợp đồng thật gỡ luật này. Tắt: job tra xong ngay, không gọi Tingee |
