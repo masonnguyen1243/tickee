@@ -2,7 +2,7 @@
 title: Tickee
 status: final
 created: 2026-10-27
-updated: 2026-12-14
+updated: 2026-12-26
 sources:
   - ../../prds/prd-tickee-2026-10-27/prd.md
   - ../../architecture/architecture-tickee-2026-10-28/ARCHITECTURE-SPINE.md
@@ -15,7 +15,16 @@ name: Tickee
 
 Spine hành vi cho Tickee MVP. Nội dung sản phẩm (FR, NFR, persona, phạm vi) nằm ở PRD và chỉ được dẫn theo mã. Hình ảnh nằm ở `DESIGN.md`; token được dẫn bằng cú pháp `{path.to.token}`. Các mock trong `mockups/` chỉ để minh họa và được link tại từng mục; **spine thắng khi mâu thuẫn với mọi mock**.
 
-**Cập nhật 09/12/2026 (Sprint Change Proposal Tài khoản Thành viên):** người làm cùng BTC dùng Tài khoản Thành viên do Owner tạo; bỏ lời mời qua email, link soát vé chung và "Rời Sự kiện"; đăng nhập bằng mật khẩu, không còn Google, OTP email hay 2FA (PR #134). Phần đăng nhập của Người mua (Flow 1, Vé của tôi) chưa đồng bộ với thay đổi 01/12/2026, để cho một lượt riêng.
+> **Đã được thay (26/12/2026).** Bộ hiện hành là [ux-tickee-2026-12-15](../ux-tickee-2026-12-15/EXPERIENCE.md); file này chỉ còn là nền mà bộ đó kế thừa, và **bộ đó thắng khi lệch**. Những phần dưới đây không còn hiệu lực, giữ nguyên văn làm lịch sử:
+> - Đăng nhập của Người mua, "Vé của tôi", Chi tiết Vé, "Chia sẻ Vé", bước đăng nhập ở Flow 1: gỡ 01/12/2026 (PRD FR-3, FR-22).
+> - Closed Beta ở mọi nơi (IA, banner bậc 3 và 6, State Patterns, Landing, Quản trị Tingee, Flow 2): bỏ hẳn (FR-37).
+> - Key Tingee, Secret Token, URL IPN riêng, "Cấu hình trên Tingee", bước 2 của Flow 2: thay bằng liên kết ngân hàng trong Tickee (FR-5).
+> - Trang Token, ngưỡng, "mua thêm Token", banner bậc 4 và 9 về Token: BTC không thấy Token; tạm ngừng bán theo ba cấp (FR-15, FR-34).
+> - Ảnh Story, dòng giới thiệu Tickee: bỏ (FR-25, FR-36). 2FA, SSO: không có (FR-1, FR-4).
+> - Báo cáo Sự kiện đòi đăng nhập và Open Questions #10: đã chốt không cần đăng nhập (FR-35).
+> - Quản trị Tingee › Yêu cầu dữ liệu: bỏ màn, xử lý bằng lệnh nội bộ (FR-38).
+
+**Cập nhật 09/12/2026 (Sprint Change Proposal Tài khoản Thành viên):** người làm cùng BTC dùng Tài khoản Thành viên do Owner tạo; bỏ lời mời qua email, link soát vé chung và "Rời Sự kiện"; đăng nhập bằng mật khẩu, không còn Google, OTP email hay 2FA (PR #134). Phần đăng nhập của Người mua (Flow 1, Vé của tôi) chưa đồng bộ với thay đổi 01/12/2026, để cho một lượt riêng *(đã đồng bộ 15/12/2026 ở `ux-tickee-2026-12-15/EXPERIENCE.md`)*.
 
 **Cập nhật 09/11/2026 (Sprint Change Proposal E2-4):** thanh toán đi qua Tingee Payment Gateway, mở bằng redirect toàn trang (Architecture AD-6). Tickee không tự hiển thị QR thanh toán, không có QR tĩnh, không có Deep Link. Phần QR thanh toán trong `mockups/directions-2.html` và mục 2 của `mockups/key-success-ticket.html` là mock cũ.
 
