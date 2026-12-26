@@ -38,6 +38,15 @@
         "dev"
       ],
       "port": 3000
+    },
+    {
+      "name": "dev-all",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "docker compose up -d --wait && pnpm dev:check && exec pnpm exec turbo dev dev:worker dev:tingee dev:google --ui=stream"
+      ],
+      "port": 3000
     }
   ]
 }
