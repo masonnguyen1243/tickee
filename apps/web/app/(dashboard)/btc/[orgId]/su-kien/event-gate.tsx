@@ -20,6 +20,7 @@ import { EventNotFound } from '@/components/tickee/event-not-found';
 import { PageHeading } from '@/components/tickee/page-heading';
 import { StatusBanner } from '@/components/tickee/status-banner';
 import { Button } from '@/components/ui/button';
+import { eventsCrumb, organizationCrumbs } from '@/lib/organizer/breadcrumb';
 import { handledElsewhere } from '@/lib/api/handled-elsewhere';
 import { messageOf } from '@/lib/api/message-of';
 import { hasErrorCode } from '@/lib/auth/api';
@@ -141,7 +142,7 @@ export function EventGate({
 
   const notFound = (
     <div className="flex flex-col gap-section pt-2">
-      <PageHeading eyebrow={organization.name} title="Sự kiện" />
+      <PageHeading breadcrumb={organizationCrumbs(organization, [{ label: 'Sự kiện' }])} title="Sự kiện" />
       <EventNotFound backHref={organizationDashboardPath(organization.id)} />
     </div>
   );
@@ -153,7 +154,10 @@ export function EventGate({
     if (hasErrorCode(event.error, ErrorCode.EVENT_NOT_FOUND)) return notFound;
     return (
       <div className="flex min-w-0 flex-col gap-section pt-2">
-        <PageHeading eyebrow={organization.name} title={name} />
+        <PageHeading
+          breadcrumb={organizationCrumbs(organization, [eventsCrumb(organization), { label: name }])}
+          title={name}
+        />
         {tabs?.(access.view)}
         <EventSectionForbidden eventId={eventId} view={access.view} />
       </div>
@@ -165,7 +169,7 @@ export function EventGate({
   if (hasErrorCode(event.error, ErrorCode.EVENT_NOT_FOUND)) return notFound;
   return (
     <div className="flex flex-col gap-section pt-2">
-      <PageHeading eyebrow={organization.name} title="Sự kiện" />
+      <PageHeading breadcrumb={organizationCrumbs(organization, [{ label: 'Sự kiện' }])} title="Sự kiện" />
       <StatusBanner
         tone="danger"
         title="Chưa tải được Sự kiện"

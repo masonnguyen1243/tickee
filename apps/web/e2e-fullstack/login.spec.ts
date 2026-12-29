@@ -21,7 +21,9 @@ test('Trang cần đăng nhập → đăng ký qua form → vào BTC; tải lạ
   // Trang chủ BTC (14/12/2026): h1 "Sự kiện", tên BTC là eyebrow phía trên.
   const heading = page.getByRole('heading', { level: 1 });
   const organizationLabel = page.getByRole('main').getByText(organizationName, { exact: true });
-  const account = page.getByRole('button', { name: `Tài khoản: ${phone}` });
+  // Email bắt buộc khi đăng ký (29/12/2026): mỗi lượt một email riêng theo số điện thoại của lượt đó.
+  const email = `e2e-${phone}@tickee.local`;
+  const account = page.getByRole('button', { name: `Tài khoản: ${email}` });
   const login = page.getByRole('link', { name: 'Đăng nhập' });
 
   // Chưa đăng nhập: trang cần đăng nhập đưa sang màn đăng nhập, giữ returnTo.
@@ -31,7 +33,7 @@ test('Trang cần đăng nhập → đăng ký qua form → vào BTC; tải lạ
 
   // Đăng ký qua form thật: tài khoản + BTC + phiên, rồi vào dashboard của BTC vừa tạo.
   await page.goto('/dang-ky');
-  await registerThroughForm(page, { organizationName, phone });
+  await registerThroughForm(page, { organizationName, phone, email });
   await page.waitForURL(/\/btc\/[0-9a-f-]{36}$/);
   await expect(heading).toHaveText('Sự kiện');
   await expect(organizationLabel).toBeVisible();
@@ -42,7 +44,7 @@ test('Trang cần đăng nhập → đăng ký qua form → vào BTC; tải lạ
   await expect(heading).toHaveText('Sự kiện');
   await expect(organizationLabel).toBeVisible();
 
-  // Menu tài khoản ở trang công khai: tài khoản không email hiện bằng số điện thoại.
+  // Menu tài khoản ở trang công khai: tài khoản có email hiện bằng email.
   await page.goto('/');
   await expect(account).toBeVisible();
 
@@ -75,7 +77,7 @@ test('Trang cần đăng nhập → đăng ký qua form → vào BTC; tải lạ
   // Đăng nhập lại: sai mật khẩu báo một câu chung; đúng thì về trang đích.
   await page.goto(`/dang-nhap?returnTo=${encodeURIComponent(PROTECTED)}`);
   await signInThroughForm(page, phone, 'SaiMatkhau@1');
-  await expect(page.getByText('SĐT, email, tên đăng nhập hoặc mật khẩu chưa đúng.')).toBeVisible();
+  await expect(page.getByText('Số điện thoại, email hoặc mật khẩu chưa đúng.')).toBeVisible();
   await signInThroughForm(page, phone, TEST_PASSWORD);
   await page.waitForURL(dashboard);
   await expect(heading).toHaveText('Sự kiện');

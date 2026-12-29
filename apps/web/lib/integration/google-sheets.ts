@@ -129,3 +129,11 @@ export function sheetsConnectionView(connection: EventSheetConnection): SheetsCo
     driveNote: `Sheet nằm trong Google Drive của tài khoản Google mà ${connection.connectedByName ?? 'người kết nối'} dùng khi kết nối. Thành viên khác cần được chia sẻ Sheet trên Google mới mở được.`,
   };
 }
+
+/**
+ * Mục "Google Sheets" ở tab Cài đặt của Sự kiện đang tạm ẩn (Mason, 29/12/2026). Chỉ ẩn giao diện: api, worker đồng bộ và
+ * các kết nối đã có không đổi (Sự kiện đã kết nối vẫn đồng bộ). Hiện lại: đổi thành `true` và bỏ `test.skip` ở đầu
+ * `e2e/event-google-sheets.spec.ts`.
+ */
+export const GOOGLE_SHEETS_SECTION_VISIBLE: boolean = false;
+

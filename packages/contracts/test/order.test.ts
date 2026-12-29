@@ -185,6 +185,7 @@ describe('CreateOrderRequest / orderRequestFor', () => {
     ['email > 254 ký tự', { buyer: { ...VALID_BUYER, email: `${'a'.repeat(250)}@vidu.vn` } }, ['buyer.email']],
     ['thiếu giới tính', { buyer: { name: 'An', phone: '0912345678', age: 30 } }, ['buyer.gender']],
     ['giới tính lạ', { buyer: { ...VALID_BUYER, gender: 'nam' } }, ['buyer.gender']],
+    ['giới tính "Khác" (bỏ khỏi Checkout 29/12/2026)', { buyer: { ...VALID_BUYER, gender: 'other' } }, ['buyer.gender']],
     ['thiếu tuổi', { buyer: { name: 'An', phone: '0912345678', gender: 'male' } }, ['buyer.age']],
     ['tuổi 0', { buyer: { ...VALID_BUYER, age: 0 } }, ['buyer.age']],
     ['tuổi 121', { buyer: { ...VALID_BUYER, age: 121 } }, ['buyer.age']],

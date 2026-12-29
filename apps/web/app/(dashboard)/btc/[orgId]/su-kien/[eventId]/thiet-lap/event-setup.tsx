@@ -1,9 +1,11 @@
 'use client';
 
+import { eventPath } from '@tickee/contracts';
 import { useRef, useState } from 'react';
 
 import { useCurrentOrganization } from '@/components/tickee/current-organization';
 import { PageHeading } from '@/components/tickee/page-heading';
+import { eventsCrumb, organizationCrumbs } from '@/lib/organizer/breadcrumb';
 import { eventFreezeOf } from '@/lib/event/lock';
 
 import { EventGate } from '../../event-gate';
@@ -24,7 +26,14 @@ export function EventSetup({ eventId, initialStep }: { eventId: string; initialS
     <EventGate eventId={eventId} allowed={(view) => view.blocks.setup}>
       {(event) => (
         <div className="flex flex-col gap-section pt-2">
-          <PageHeading eyebrow={organization.name} title={event.name} />
+          <PageHeading
+            breadcrumb={organizationCrumbs(organization, [
+              eventsCrumb(organization),
+              { label: event.name, href: eventPath(organization.id, event.id) },
+              { label: 'Thiết lập' },
+            ])}
+            title={event.name}
+          />
           {/*
            * `key`: chỉ khởi tạo ô nhập một lần theo Sự kiện; tải lại nền không ghi đè dữ liệu đang nhập. Sự kiện vừa thành
            * chỉ đọc (bị khóa, hủy) hay được mở khóa thì khởi tạo lại theo giá trị server.

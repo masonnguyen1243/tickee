@@ -792,7 +792,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
     });
 
-    test('1280: page-heading eyebrow tên BTC, không nút; card surface bo 24 hairline; bảng: tiêu đề caption-strong muted không nền, hàng viền border, ô body-sm, Mã code-sm mono, số tiền phải tabular; dòng phụ Cần xử lý caption warning dưới badge', async ({
+    test('1280: page-heading breadcrumb tên BTC › Đơn hàng, không nút; card surface bo 24 hairline; bảng: tiêu đề caption-strong muted không nền, hàng viền border, ô body-sm, Mã code-sm mono, số tiền phải tabular; dòng phụ Cần xử lý caption warning dưới badge', async ({
       page,
     }) => {
       await page.setViewportSize(DESKTOP);
@@ -802,11 +802,13 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(rows(page)).toHaveCount(5);
 
       const heading = page.locator('[data-slot="organization-orders-page"] > div').first();
-      await expect(heading.locator('p')).toHaveText(ORG_NAME);
-      await expect(heading.locator('p')).toHaveCSS('color', look.muted);
+      // Breadcrumb thay dòng eyebrow (29/12/2026): "{Tên BTC} › Đơn hàng", chỉ tên BTC là link.
+      const crumbs = heading.getByRole('navigation', { name: 'Đường dẫn' });
+      await expect(crumbs.getByRole('listitem')).toHaveText([ORG_NAME, 'Đơn hàng']);
+      await expect(crumbs).toHaveCSS('color', look.muted);
       await expect(heading.getByRole('heading', { level: 1 })).toHaveText('Đơn hàng');
       await expect(heading.getByRole('button')).toHaveCount(0);
-      await expect(heading.getByRole('link')).toHaveCount(0);
+      await expect(heading.getByRole('link')).toHaveCount(1);
 
       const card = ordersCard(page);
       await expect(card).toHaveCSS('background-color', look.surface);

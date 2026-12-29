@@ -200,7 +200,9 @@ test.describe('desktop ≥ lg', () => {
         'GET /me/memberships': membershipsHandler,
       });
       await page.goto(base);
-      await expect(switcher(sidebar(page))).toContainText('Tên mới từ api');
+      // Lỗi 500: switcher chỉ hiện sau khi hết 2 lần thử lại (1s + 2s) và memberships báo lỗi; trước đó chưa biết có gì
+      // để đổi nên chưa hiện.
+      await expect(switcher(sidebar(page))).toContainText('Tên mới từ api', { timeout: 15_000 });
       await expect(switcher(sidebar(page))).toContainText('Owner');
 
       await switcher(sidebar(page)).click();
@@ -212,13 +214,30 @@ test.describe('desktop ≥ lg', () => {
       await expect(menu.locator('[aria-current]')).toHaveCount(1);
       await expect(menu).not.toContainText('Tên cũ');
       if (label === 'memberships lỗi 500') {
-        // Hết 2 lần thử lại (1s + 2s) mới báo lỗi.
+        // Hết 2 lần thử lại (1s + 2s) mới báo lỗi. Lỗi tải thì switcher vẫn hiện (không biết có BTC nào khác).
         await expect(menu.getByText('Chưa tải được danh sách BTC.')).toBeVisible({ timeout: 10_000 });
       } else {
         await expect(menu).toContainText(OTHER_NAME);
       }
     });
   }
+
+  test('Owner chỉ có một BTC, không có Sự kiện được giao: không hiện switcher; điều hướng và tên BTC ở trang vẫn đủ', async ({
+    page,
+  }) => {
+    await openDashboard(page, {
+      handlers: { 'GET /me/memberships': () => memberships([{ organizationId: ORG_ID, name: ORG_NAME, role: 'owner' }]) },
+    });
+    await expect(sidebar(page).getByRole('navigation').getByRole('link')).toHaveCount(6);
+    await expect(page.getByRole('main').getByText(ORG_NAME, { exact: true }).first()).toBeVisible();
+    await expect(switcher(sidebar(page))).toHaveCount(0);
+    await expect(page.locator('[data-slot="organization-switcher"]')).toHaveCount(0);
+    // Mục đầu tiên của sidebar là điều hướng, sát đệm trên của sidebar (không còn khoảng trống của ô đã ẩn).
+    const side = (await sidebar(page).boundingBox())!;
+    const nav = (await sidebar(page).getByRole('navigation').boundingBox())!;
+    // 18px = đệm trên `py-4.5` của sidebar; dung sai dưới 1px cho làm tròn của WebKit.
+    expect(Math.abs(nav.y - side.y - 18)).toBeLessThan(1);
+  });
 
   test('bàn phím: Tab qua switcher và các mục, Enter mở, Esc đóng menu', async ({ page, browserName }) => {
     // Safari/WebKit mặc định chỉ Tab qua ô nhập và nút; tới link cần Option+Tab (như người dùng Safari bật sẵn).
@@ -1357,7 +1376,8 @@ for (const scheme of ['light', 'dark'] as const) {
 
       release();
       await expect(sidebar(page)).toBeVisible();
-      await expect(switcher(sidebar(page))).toContainText(ORG_NAME);
+      // Chỉ một BTC: sidebar không có switcher (29/12/2026).
+      await expect(switcher(sidebar(page))).toHaveCount(0);
     });
 
     test('tab bar 390: khối mực cao đúng 64 ở cả hai chế độ (viền trên tối nằm trên ul), tới mép dưới, chữ và icon ink-muted; mục chọn chữ ink-accent 600, pill chanh 52×30 sau icon on-brand, không vạch trên; scroll-padding-bottom 70', async ({
@@ -1415,7 +1435,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(current).toHaveCSS('color', INK_MUTED);
     });
 
-    test('page-heading: eyebrow eyebrow muted; h1 40px từ md, 28px dưới md, wrap-break-word, không overflow hidden; tên không " — " một nét', async ({
+    test('page-heading: breadcrumb kiểu eyebrow muted; h1 40px từ md, 28px dưới md, wrap-break-word, không overflow hidden; tên không " — " một nét', async ({
       page,
     }) => {
       await page.setViewportSize(DESKTOP);
@@ -1428,11 +1448,31 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(h1).toHaveCSS('overflow-wrap', 'break-word');
       await expect(h1).toHaveCSS('overflow', 'visible');
       await expect(h1.locator('span')).toHaveCount(0);
-      const eyebrow = h1.locator('xpath=preceding-sibling::p');
-      await expect(eyebrow).toHaveText(ORG_NAME);
-      await expect(eyebrow).toHaveCSS('font-size', '12px');
-      await expect(eyebrow).toHaveCSS('font-weight', '700');
-      await expect(eyebrow).toHaveCSS('color', c.muted);
+      // Chỗ eyebrow là breadcrumb (29/12/2026): cùng kiểu chữ eyebrow muted; tên BTC là link về trang chủ BTC, mục cuối
+      // là trang hiện tại (không link, màu chữ chính).
+      const crumbs = h1.locator('xpath=preceding-sibling::nav');
+      await expect(crumbs).toHaveAttribute('aria-label', 'Đường dẫn');
+      await expect(crumbs).toHaveCSS('font-size', '12px');
+      await expect(crumbs).toHaveCSS('font-weight', '700');
+      await expect(crumbs).toHaveCSS('color', c.muted);
+      await expect(crumbs.getByRole('listitem')).toHaveText([ORG_NAME, 'Tổng quan']);
+      const orgLink = crumbs.getByRole('link', { name: ORG_NAME, exact: true });
+      await expect(orgLink).toHaveAttribute('href', base);
+      await expect(orgLink).toHaveCSS('color', c.muted);
+      // Vùng bấm của link phủ ra ngoài chữ (`::after`, cao 40px): điểm cách mép trên chữ 10px vẫn là link.
+      const linkBox = (await orgLink.boundingBox())!;
+      expect(
+        await page.evaluate(
+          ([x, y]) => document.elementFromPoint(x!, y!)?.closest('a')?.getAttribute('href'),
+          [linkBox.x + linkBox.width / 2, linkBox.y - 10],
+        ),
+      ).toBe(base);
+      const current = crumbs.locator('[aria-current="page"]');
+      await expect(current).toHaveText('Tổng quan');
+      await expect(crumbs.getByRole('link')).toHaveCount(1);
+      await expect(crumbs.locator('svg').first()).toHaveAttribute('aria-hidden', 'true');
+      // Khối tiêu đề vẫn cao như khi là một dòng eyebrow: 16 + 4 + 44.
+      expect(Math.abs((await h1.boundingBox())!.y - (await crumbs.boundingBox())!.y - 20)).toBeLessThan(1);
 
       await page.setViewportSize({ width: 767, height: 800 });
       await expect(h1).toHaveCSS('font-size', '28px');

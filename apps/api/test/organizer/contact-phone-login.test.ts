@@ -3,7 +3,7 @@ import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { TINGEE_MASTER, TINGEE_MERCHANT_CREATE_PATH, HttpTingeeMasterClient } from '../../src/modules/tingee/index.js';
 import { TEST_MASTER, uniquePhone } from '../helpers.js';
-import { createHarness, reauthToken, sessionCookie, signUpPhoneOnly, TEST_PASSWORD, uniqueIp, type Harness } from '../identity/harness.js';
+import { createHarness, newEmail, reauthToken, sessionCookie, signUpPhoneOnly, TEST_PASSWORD, uniqueIp, type Harness } from '../identity/harness.js';
 import { startTingeeFake, type TingeeFake } from '../tingee-fake/server.js';
 import { createOrg } from './org-fixtures.js';
 
@@ -39,7 +39,7 @@ async function registerOwner() {
   const res = await h.http
     .post('/v1/identity/register')
     .set('x-forwarded-for', uniqueIp())
-    .send({ name: 'CLB Cờ Vua', phone, password: TEST_PASSWORD, consent: true })
+    .send({ name: 'CLB Cờ Vua', phone, email: newEmail(), password: TEST_PASSWORD, consent: true })
     .expect(201);
   const cookie = sessionCookie(res.headers['set-cookie']);
   const me = Me.parse((await h.http.get('/v1/identity/me').set('cookie', cookie).expect(200)).body);
@@ -124,7 +124,7 @@ describe('số liên hệ = số đăng nhập', () => {
       h.http
         .post('/v1/identity/register')
         .set('x-forwarded-for', uniqueIp())
-        .send({ name: 'BTC khác', phone: fresh, password: TEST_PASSWORD, consent: true }),
+        .send({ name: 'BTC khác', phone: fresh, email: newEmail(), password: TEST_PASSWORD, consent: true }),
     ]);
     expect([change.status, reg.status].filter((s) => s < 300)).toHaveLength(1);
     expect([change.status, reg.status].some((s) => s >= 500)).toBe(false);

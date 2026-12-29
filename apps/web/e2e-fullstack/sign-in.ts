@@ -23,15 +23,21 @@ export function registrationPhone(testInfo: TestInfo): string {
 export const TEST_PASSWORD = 'Matkhau@2026';
 
 /**
- * Ở trang `/dang-ky`: điền form đăng ký BTC bằng số điện thoại và mật khẩu rồi gửi. Thành công thì api cấp phiên và web
- * chuyển tới `/btc/{organizationId}`.
+ * Ở trang `/dang-ky`: điền form đăng ký BTC (số điện thoại, email bắt buộc, mật khẩu) rồi gửi. Thành công thì api cấp
+ * phiên và web chuyển tới `/btc/{organizationId}`.
  */
 export async function registerThroughForm(
   page: Page,
-  { organizationName, phone, password = TEST_PASSWORD }: { organizationName: string; phone: string; password?: string },
+  {
+    organizationName,
+    phone,
+    email,
+    password = TEST_PASSWORD,
+  }: { organizationName: string; phone: string; email: string; password?: string },
 ): Promise<void> {
   await page.getByLabel('Tên ban tổ chức', { exact: true }).fill(organizationName);
   await page.getByLabel('Số điện thoại', { exact: true }).fill(phone);
+  await page.getByLabel('Email', { exact: true }).fill(email);
   await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
   await page.getByLabel('Nhập lại mật khẩu', { exact: true }).fill(password);
   await page.getByRole('checkbox', { name: /đồng ý cho Tickee xử lý dữ liệu cá nhân/ }).check();
@@ -40,7 +46,7 @@ export async function registerThroughForm(
 
 /** Ở màn `/dang-nhap`: nhập số điện thoại (hoặc email) và mật khẩu rồi bấm "Đăng nhập". */
 export async function signInThroughForm(page: Page, identifier: string, password = TEST_PASSWORD): Promise<void> {
-  await page.getByLabel('SĐT, email hoặc tên đăng nhập').fill(identifier);
+  await page.getByLabel('Số điện thoại hoặc email').fill(identifier);
   await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
 }

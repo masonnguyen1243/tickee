@@ -7,6 +7,7 @@ import { useCurrentOrganization } from '@/components/tickee/current-organization
 import { PageHeading } from '@/components/tickee/page-heading';
 import { StatusBanner } from '@/components/tickee/status-banner';
 import { Button } from '@/components/ui/button';
+import { organizationCrumbs } from '@/lib/organizer/breadcrumb';
 import { handledElsewhere } from '@/lib/api/handled-elsewhere';
 import { messageOf } from '@/lib/api/message-of';
 import { fetchPayoutAccount, payoutAccountQueryKey } from '@/lib/organizer/api';
@@ -78,7 +79,7 @@ export function PayoutAccountManager() {
   return (
     <div className="flex flex-col gap-section pt-2">
       <div className="flex flex-col gap-2">
-        <PageHeading eyebrow={organization.name} title="Tài khoản nhận tiền" />
+        <PageHeading breadcrumb={organizationCrumbs(organization, [{ label: 'Tài khoản nhận tiền' }])} title="Tài khoản nhận tiền" />
         <p className="text-body text-muted-foreground">
           Tài khoản ngân hàng nhận tiền bán Vé có phí. Chưa liên kết thì chưa bán được Vé có phí.
         </p>

@@ -28,17 +28,17 @@ async function openLogin(page: Page, returnTo = RETURN_TO): Promise<void> {
 }
 
 async function fillAndSubmit(page: Page, identifier = PHONE, password = PASSWORD): Promise<void> {
-  await page.getByLabel('SĐT, email hoặc tên đăng nhập').fill(identifier);
+  await page.getByLabel('Số điện thoại hoặc email').fill(identifier);
   await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
 }
 
-test('trang đăng nhập: ô SĐT, email hoặc tên đăng nhập + mật khẩu, link Quên mật khẩu và Đăng ký, không còn ô mã 6 số', async ({
+test('trang đăng nhập: ô "Số điện thoại hoặc email" + mật khẩu, không nhắc tên đăng nhập, link Quên mật khẩu và Đăng ký, không còn ô mã 6 số', async ({
   page,
 }) => {
   await mockIdentityApi(page);
   await openLogin(page);
-  const identifier = page.getByLabel('SĐT, email hoặc tên đăng nhập');
+  const identifier = page.getByLabel('Số điện thoại hoặc email');
   await expect(identifier).toHaveAttribute('autocomplete', 'username');
   await expect(identifier).toHaveAttribute('type', 'text');
   await expect(identifier).not.toHaveAttribute('inputmode', /.*/);
@@ -57,6 +57,10 @@ test('trang đăng nhập: ô SĐT, email hoặc tên đăng nhập + mật kh�
   await expect(page.locator('[data-slot="otp-input"]')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Gửi mã' })).toHaveCount(0);
   await expect(page.locator('body')).not.toContainText(/google/i);
+  // Chữ trên màn chỉ nhắc số điện thoại và email (29/12/2026); ô vẫn nhận tên đăng nhập của Tài khoản Thành viên.
+  await expect(page.getByText('Nhập số điện thoại hoặc email và mật khẩu.')).toBeVisible();
+  await expect(identifier).toHaveAttribute('placeholder', '0901234567 hoặc ban@vidu.vn');
+  await expect(page.getByRole('main')).not.toContainText(/tên đăng nhập/i);
   await expect(page.locator('body')).not.toContainText(/tingee/i);
 });
 
@@ -76,7 +80,7 @@ test('nút hiện/ẩn mật khẩu có tên truy cập và đổi kiểu ô', a
 test('đăng nhập đúng bằng số điện thoại: gửi số đã chuẩn hóa, về đúng returnTo; Enter gửi form', async ({ page }) => {
   const calls = await mockIdentityApi(page, { 'POST /identity/sign-in': ok });
   await openLogin(page);
-  await page.getByLabel('SĐT, email hoặc tên đăng nhập').fill('+84 901 234 567');
+  await page.getByLabel('Số điện thoại hoặc email').fill('+84 901 234 567');
   await page.getByLabel('Mật khẩu', { exact: true }).fill(PASSWORD);
   await page.keyboard.press('Enter');
   await page.waitForURL('**/su-kien/a?x=1');
@@ -95,15 +99,15 @@ test('thiếu ô hoặc sai dạng: báo tại ô, không gọi api', async ({ p
   const calls = await mockIdentityApi(page, { 'POST /identity/sign-in': ok });
   await openLogin(page);
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-  await expect(page.getByText('Nhập số điện thoại, email hoặc tên đăng nhập.')).toBeVisible();
-  await expect(page.getByLabel('SĐT, email hoặc tên đăng nhập')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByText('Nhập số điện thoại hoặc email.')).toBeVisible();
+  await expect(page.getByLabel('Số điện thoại hoặc email')).toHaveAttribute('aria-invalid', 'true');
 
-  await page.getByLabel('SĐT, email hoặc tên đăng nhập').fill('abc');
+  await page.getByLabel('Số điện thoại hoặc email').fill('abc');
   await page.getByLabel('Mật khẩu', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-  await expect(page.getByText('Số điện thoại, email hoặc tên đăng nhập chưa đúng định dạng.')).toBeVisible();
+  await expect(page.getByText('Số điện thoại hoặc email chưa đúng định dạng.')).toBeVisible();
 
-  await page.getByLabel('SĐT, email hoặc tên đăng nhập').fill(PHONE);
+  await page.getByLabel('Số điện thoại hoặc email').fill(PHONE);
   await page.getByLabel('Mật khẩu', { exact: true }).fill('');
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await expect(page.getByText('Nhập mật khẩu.')).toBeVisible();
@@ -114,17 +118,17 @@ test('INVALID_CREDENTIALS: một thông báo chung, ô mật khẩu được xó
   await mockIdentityApi(page, { 'POST /identity/sign-in': () => apiError(401, 'INVALID_CREDENTIALS') });
   await openLogin(page);
   await fillAndSubmit(page);
-  const message = page.getByText('SĐT, email, tên đăng nhập hoặc mật khẩu chưa đúng.');
+  const message = page.getByText('Số điện thoại, email hoặc mật khẩu chưa đúng.');
   await expect(message).toBeVisible();
   await expect(message).toHaveCount(1);
   await expect(page.getByLabel('Mật khẩu', { exact: true })).toHaveValue('');
-  await expect(page.getByLabel('SĐT, email hoặc tên đăng nhập')).toHaveValue(PHONE);
+  await expect(page.getByLabel('Số điện thoại hoặc email')).toHaveValue(PHONE);
   // Lỗi gắn vào cả hai ô bằng aria-describedby.
   const describedBy = await page.getByLabel('Mật khẩu', { exact: true }).getAttribute('aria-describedby');
   expect(describedBy).toBeTruthy();
   expect(
     await page.evaluate((ids) => ids.split(' ').map((id) => document.getElementById(id)?.textContent ?? ''), describedBy!),
-  ).toContain('SĐT, email, tên đăng nhập hoặc mật khẩu chưa đúng.');
+  ).toContain('Số điện thoại, email hoặc mật khẩu chưa đúng.');
   expect(page.url()).toContain('/dang-nhap');
 });
 
@@ -132,7 +136,7 @@ test('mật khẩu không đạt quy tắc đặt mới (abc12345) vẫn đượ
   const calls = await mockIdentityApi(page, { 'POST /identity/sign-in': () => apiError(401, 'INVALID_CREDENTIALS') });
   await openLogin(page);
   await fillAndSubmit(page, PHONE, 'abc12345');
-  await expect(page.getByText('SĐT, email, tên đăng nhập hoặc mật khẩu chưa đúng.')).toBeVisible();
+  await expect(page.getByText('Số điện thoại, email hoặc mật khẩu chưa đúng.')).toBeVisible();
   expect(signInCalls(calls).map((c) => c.body)).toEqual([{ identifier: PHONE, password: 'abc12345' }]);
 });
 
@@ -496,7 +500,7 @@ test('tạm khóa theo tài khoản với tên đăng nhập: thêm câu BTC g�
   await expect(page.getByText('Bạn đã đăng nhập sai quá nhiều lần. Thử lại sau 15 phút.', { exact: true })).toBeVisible();
   // SĐT bị khóa theo tài khoản: không có câu của Tài khoản Thành viên.
   scope = 'account';
-  await page.getByLabel('SĐT, email hoặc tên đăng nhập').fill(PHONE);
+  await page.getByLabel('Số điện thoại hoặc email').fill(PHONE);
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await expect(page.getByText('Bạn đã đăng nhập sai quá nhiều lần. Thử lại sau 15 phút.', { exact: true })).toBeVisible();
 });

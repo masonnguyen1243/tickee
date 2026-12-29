@@ -4,7 +4,7 @@ import {
   BUYER_AGE_MIN,
   BUYER_NAME_MAX,
   BuyerEmail,
-  buyerGenderSchema,
+  buyerGenderChoiceSchema,
   BuyerPhone,
   ErrorCode,
   FormQuestionKind,
@@ -13,7 +13,7 @@ import {
   ORDER_ANSWER_TEXT_MAX,
   OrderRateLimitedDetails,
   type AnswerIssueReason,
-  type BuyerGender,
+  type BuyerGenderChoice,
   type CheckoutForm,
   type CreateOrderRequest,
   type FormQuestion,
@@ -37,7 +37,7 @@ export type CheckoutValues = {
   name: string;
   phone: string;
   email: string;
-  gender: BuyerGender | '';
+  gender: BuyerGenderChoice | '';
   age: string;
   answers: Record<string, string>;
 };
@@ -60,7 +60,8 @@ export function initialValues(form: CheckoutForm): CheckoutValues {
     name: form.buyer.name,
     phone: form.buyer.phone ? localBuyerPhone(form.buyer.phone) : '',
     email: form.buyer.email,
-    gender: form.buyer.gender ?? '',
+    // Api hiện luôn trả `gender: null`; phòng khi trả giá trị cũ "Khác" (lựa chọn đã bỏ 29/12/2026): để trống.
+    gender: buyerGenderChoiceSchema.safeParse(form.buyer.gender).data ?? '',
     age: form.buyer.age === null ? '' : String(form.buyer.age),
     answers: {},
   };
@@ -90,7 +91,7 @@ function emailError(email: string): string | undefined {
 }
 
 function genderError(gender: string): string | undefined {
-  return buyerGenderSchema.safeParse(gender).success ? undefined : 'Chọn giới tính.';
+  return buyerGenderChoiceSchema.safeParse(gender).success ? undefined : 'Chọn giới tính.';
 }
 
 /** Tuổi Người mua gõ → số nguyên trong khoảng cho phép, không hợp lệ → `null`. */
@@ -154,7 +155,7 @@ export function orderRequest(
       name: values.name,
       phone: values.phone,
       email: values.email,
-      gender: buyerGenderSchema.parse(values.gender),
+      gender: buyerGenderChoiceSchema.parse(values.gender),
       age: parseAge(values.age) ?? 0,
     },
     answers,

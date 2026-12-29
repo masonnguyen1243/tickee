@@ -115,12 +115,24 @@ describe('đăng ký hợp lệ', () => {
     expect(h.logs.text).not.toContain(TEST_PASSWORD);
   });
 
-  it('không email: Me.email là null, đăng nhập bằng số chạy', async () => {
-    const body = validBody({ email: undefined, address: undefined });
+  it('thiếu email (không gửi, null, chuỗi trống, toàn khoảng trắng): 400 VALIDATION_FAILED tại `email`, không tạo gì, không gọi Tingee', async () => {
+    const before = await totals();
+    for (const email of [undefined, null, '', '   ']) {
+      const res = await register(validBody({ email })).expect(400);
+      const error = errorOf(res.body);
+      expect(error.code).toBe(ErrorCode.VALIDATION_FAILED);
+      expect((error.details as { issues: { path: string }[] }).issues.map((i) => i.path)).toContain('email');
+    }
+    expect(await totals()).toEqual(before);
+    expect(createCalls()).toHaveLength(0);
+  });
+
+  it('không địa chỉ: vẫn đăng ký được, đăng nhập bằng số chạy', async () => {
+    const body = validBody({ address: undefined });
     const res = await register(body).expect(201);
     const cookie = sessionCookie(res.headers['set-cookie']);
     const me = Me.parse((await h.http.get('/v1/identity/me').set('cookie', cookie).expect(200)).body);
-    expect(me).toMatchObject({ email: null, phone: body.phone });
+    expect(me).toMatchObject({ email: body.email, phone: body.phone });
     const signIn = await h.http
       .post('/v1/identity/sign-in')
       .set('x-forwarded-for', uniqueIp())
@@ -363,8 +375,8 @@ describe('dòng người mua và đua nhau', () => {
     const phone = uniquePhone();
     const before = await totals();
     const [a, b] = await Promise.all([
-      register(validBody({ phone, email: undefined })),
-      register(validBody({ phone, email: undefined })),
+      register(validBody({ phone })),
+      register(validBody({ phone })),
     ]);
     const statuses = [a.status, b.status].sort();
     expect(statuses).toEqual([201, 409]);

@@ -114,6 +114,29 @@ async function blockGoogle(page: Page): Promise<string[]> {
 }
 
 const section = (page: Page) => page.locator('[data-slot="google-sheets"]');
+
+/**
+ * Mục "Google Sheets" đang tạm ẩn (Mason, 29/12/2026; `GOOGLE_SHEETS_SECTION_VISIBLE` ở `lib/integration/google-sheets.ts`).
+ * Các test của mục bị bỏ qua tới khi hiện lại: đổi hằng này thành `false` cùng lúc với cờ ở code.
+ */
+const SECTION_HIDDEN = true;
+const HIDDEN_TEST_PREFIX = 'tạm ẩn:';
+test.beforeEach(({}, testInfo) => {
+  test.skip(SECTION_HIDDEN && !testInfo.title.startsWith(HIDDEN_TEST_PREFIX), 'Mục Google Sheets đang tạm ẩn');
+});
+
+test(`${HIDDEN_TEST_PREFIX} tab Cài đặt không có mục Google Sheets (kể cả Sự kiện đã kết nối), không gọi API của mục`, async ({
+  page,
+}) => {
+  test.skip(!SECTION_HIDDEN, 'Mục Google Sheets đang hiện');
+  const { calls } = await openApi(page);
+  await page.goto(settings);
+  await expect(page.getByRole('heading', { name: 'Trạng thái bán' })).toBeVisible();
+  await expect(section(page)).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Google Sheets' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Google Sheet/ })).toHaveCount(0);
+  expect(calls.filter((c) => c.path.startsWith(sheetsPath))).toEqual([]);
+});
 const connectButton = (page: Page) => section(page).getByRole('button', { name: 'Kết nối Google Sheets' });
 const callsTo = (calls: Call[], method: string, path: string) =>
   calls.filter((c) => c.method === method && c.path === path);

@@ -87,7 +87,8 @@ const SIDEBAR_FRAME =
  * đánh dấu BTC hiện tại; chọn một BTC → `/btc/{id}` (danh sách Sự kiện của BTC đó). Nhóm "Sự kiện được giao" (Story 10.4)
  * liệt kê từng Sự kiện tài khoản là Thành viên Sự kiện (`memberships.events`); chọn thì vào thẳng Sự kiện đó (tab đầu
  * tiên có quyền, hoặc Màn quét khi chỉ Soát vé), không vào dashboard của BTC sở hữu. BTC chỉ được tạo cùng lúc đăng ký
- * tài khoản nên không có mục tạo BTC. Tài khoản Thành viên (Story 11.1) không có switcher: `MemberAccountHeader`.
+ * tài khoản nên không có mục tạo BTC. Owner chỉ có một BTC và không có Sự kiện được giao thì không hiện switcher (không có
+ * gì để đổi). Tài khoản Thành viên (Story 11.1) không có switcher: `MemberAccountHeader`.
  */
 export function OrganizationSwitcher(props: OrganizationSwitcherProps) {
   const memberAccount = useIsMemberAccount();
@@ -183,6 +184,11 @@ function TickeeOrganizationSwitcher({ organization, memberships, variant, onNavi
   const owned = ownedItems(organization, memberships.data?.organizations);
   const assigned = memberships.data?.events ?? organization.events;
   const inSidebar = variant === 'sidebar';
+
+  // Owner chỉ có đúng BTC đang mở và không có Sự kiện được giao (29/12/2026): không có gì để đổi nên không hiện ô này
+  // (tên BTC đã có ở eyebrow của trang). Lỗi tải memberships thì vẫn hiện: không biết có BTC nào khác, và menu báo "Chưa
+  // tải được danh sách BTC.".
+  if (organization.viewer === 'owner' && !memberships.isError && owned.length <= 1 && assigned.length === 0) return null;
 
   return (
     <DropdownMenu>

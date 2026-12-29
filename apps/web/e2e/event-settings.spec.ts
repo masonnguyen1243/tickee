@@ -1440,16 +1440,19 @@ test('Owner, BTC hai tài khoản: chọn BIDV •••• 6232, xác nhận l�
   expect(payoutPuts(calls).at(-1)?.body).toEqual({ payoutAccountId: BIDV_ID });
 });
 
-test('Owner, BTC một tài khoản, Sự kiện dùng mặc định: không có mục Tài khoản nhận tiền', async ({ page }) => {
+test('Owner, BTC một tài khoản, Sự kiện dùng mặc định: mục Tài khoản nhận tiền chỉ có dòng nơi nhận tiền và nút "Thêm tài khoản" (liên kết ngay tại Cài đặt)', async ({
+  page,
+}) => {
   await openApi(page, { payoutAccounts: [MB] });
-  // Mục Owner chỉ dựng sau khi tổng quan tải xong: chờ phản hồi đó trước khi khẳng định mục vắng.
-  const overviewLoaded = page.waitForResponse(
-    (r) => r.request().method() === 'GET' && new URL(r.url()).pathname.endsWith(`/orgs/${ORG_ID}/payout-account`),
-  );
   await page.goto(settings);
-  await overviewLoaded;
   await expect(page.getByRole('heading', { name: 'Trạng thái bán' })).toBeVisible();
-  await expect(payoutSection(page)).toHaveCount(0);
+  const section = payoutSection(page);
+  await expect(section.locator('[data-slot="event-payout-account-single"]')).toHaveText(
+    /^Đơn của Sự kiện này nhận tiền vào .+ •••• \d{4}\.$/,
+  );
+  await expect(section.getByRole('radio')).toHaveCount(0);
+  await expect(section.getByRole('button', { name: 'Lưu' })).toHaveCount(0);
+  await expect(section.getByRole('button', { name: 'Thêm tài khoản' })).toBeVisible();
 });
 
 test('Owner, BTC một tài khoản, Sự kiện đang chọn tài khoản đã hủy: thấy cảnh báo "không còn liên kết" và chọn lại được "Mặc định của BTC"', async ({

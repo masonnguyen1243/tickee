@@ -17,6 +17,7 @@ import { StatusBadge } from '@/components/tickee/status-badge';
 import { StatusBanner } from '@/components/tickee/status-banner';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { eventsCrumb, organizationCrumbs } from '@/lib/organizer/breadcrumb';
 import { eventFreezeOf, lockReasonOf, readOnlyReasonOf } from '@/lib/event/lock';
 import { useEventSaleStatus } from '@/lib/event/sale-status';
 import {
@@ -214,7 +215,10 @@ export function EventTabs({ eventId }: { eventId: string }) {
     >
       {(event, access) => (
         <div className="flex min-w-0 flex-col gap-section pt-2">
-          <PageHeading eyebrow={organization.name} title={event.name} />
+          <PageHeading
+            breadcrumb={organizationCrumbs(organization, [eventsCrumb(organization), { label: event.name }])}
+            title={event.name}
+          />
           <GraceBanner organization={organization} eventId={event.id} />
           <Tabs value={tab} onValueChange={select} className="min-w-0">
             <EventTabList view={access.view} />

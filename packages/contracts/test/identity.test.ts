@@ -121,13 +121,27 @@ describe('parseSignInIdentifier', () => {
 });
 
 describe('RegisterRequest', () => {
-  const valid = { name: ' CLB Cờ Vua ', phone: '+84 912 345 678', password: 'Matkhau@123', consent: true };
+  const valid = {
+    name: ' CLB Cờ Vua ',
+    phone: '+84 912 345 678',
+    email: ' An@Vidu.VN ',
+    password: 'Matkhau@123',
+    consent: true,
+  };
 
-  it('chuẩn hóa: tên bỏ khoảng trắng, số về 0xxxxxxxxx, email/địa chỉ trống thành null', () => {
-    expect(RegisterRequest.parse({ ...valid, email: '  ', address: '' })).toEqual({
+  it('email bắt buộc: thiếu, null, trống hoặc toàn khoảng trắng đều bị từ chối', () => {
+    const { email: _email, ...withoutEmail } = valid;
+    expect(RegisterRequest.safeParse(withoutEmail).success).toBe(false);
+    for (const email of [null, '', '  ', 'khong-phai-email']) {
+      expect(RegisterRequest.safeParse({ ...valid, email }).success).toBe(false);
+    }
+  });
+
+  it('chuẩn hóa: tên bỏ khoảng trắng, số về 0xxxxxxxxx, email chữ thường, địa chỉ trống thành null', () => {
+    expect(RegisterRequest.parse({ ...valid, address: '' })).toEqual({
       name: 'CLB Cờ Vua',
       phone: '0912345678',
-      email: null,
+      email: 'an@vidu.vn',
       address: null,
       password: 'Matkhau@123',
       consent: true,

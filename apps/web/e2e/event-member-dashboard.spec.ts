@@ -401,6 +401,20 @@ test.describe('Xem Đơn + Xử lý "Cần xử lý"', () => {
     expect(failures).toEqual([]);
   });
 
+  test('breadcrumb của người được giao Sự kiện: tên BTC và "Sự kiện" dẫn về trang BTC (tên BTC + Sự kiện được giao)', async ({
+    page,
+  }) => {
+    await openApi(page, state());
+    await page.goto(`/btc/${ORG_ID}/su-kien/${EVENT_ID}`);
+    const crumbs = page.getByRole('navigation', { name: 'Đường dẫn' });
+    await expect(crumbs.getByRole('listitem')).toHaveText([ORG_NAME, 'Sự kiện', EVENT_NAME]);
+    await expect(crumbs.getByRole('link')).toHaveText([ORG_NAME, 'Sự kiện']);
+    await expect(crumbs.locator('[aria-current="page"]')).toHaveText(EVENT_NAME);
+    await crumbs.getByRole('link', { name: 'Sự kiện', exact: true }).click();
+    await page.waitForURL((url) => url.pathname === `/btc/${ORG_ID}`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(ORG_NAME);
+  });
+
   test('trình thiết lập cần quyền Sửa Sự kiện: URL trực tiếp → chưa được cấp quyền', async ({ page }) => {
     const { failures } = await openApi(page, state());
     await page.goto(`/btc/${ORG_ID}/su-kien/${EVENT_ID}/thiet-lap`);

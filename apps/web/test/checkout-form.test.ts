@@ -131,9 +131,11 @@ describe('fieldErrors', () => {
     // Email có khoảng trắng hai đầu, chữ hoa: hợp lệ (api chuẩn hóa).
     expect(fieldErrors({ ...valid, email: '  An@Vidu.VN ' }, questions)).toEqual({});
     expect(fieldErrors({ ...valid, gender: '' }, questions)).toEqual({ gender: 'Chọn giới tính.' });
-    for (const gender of ['male', 'female', 'other'] as const) {
+    for (const gender of ['male', 'female'] as const) {
       expect(fieldErrors({ ...valid, gender }, questions)).toEqual({});
     }
+    // "Khác" đã bỏ khỏi Checkout (29/12/2026): giá trị cũ coi như chưa chọn.
+    expect(fieldErrors({ ...valid, gender: 'other' as never }, questions)).toEqual({ gender: 'Chọn giới tính.' });
     expect(fieldErrors({ ...valid, age: '' }, questions)).toEqual({ age: 'Nhập tuổi của bạn.' });
     expect(fieldErrors({ ...valid, age: '121' }, questions)).toEqual({ age: 'Tuổi là số từ 1 đến 120.' });
     expect(fieldErrors({ ...valid, age: '1' }, questions)).toEqual({});

@@ -13,7 +13,7 @@ const CONSENTED = '2026-10-29T01:02:03.000Z';
 
 const nameField = (page: Page) => page.getByLabel('Tên ban tổ chức', { exact: true });
 const phoneField = (page: Page) => page.getByLabel('Số điện thoại', { exact: true });
-const emailField = (page: Page) => page.getByLabel('Email (không bắt buộc)', { exact: true });
+const emailField = (page: Page) => page.getByLabel('Email', { exact: true });
 const addressField = (page: Page) => page.getByLabel('Địa chỉ (không bắt buộc)', { exact: true });
 const passwordField = (page: Page) => page.getByLabel('Mật khẩu', { exact: true });
 const repeatField = (page: Page) => page.getByLabel('Nhập lại mật khẩu', { exact: true });
@@ -23,6 +23,7 @@ const submitButton = (page: Page) => page.getByRole('button', { name: 'Đăng k�
 async function fillValid(page: Page, { consent = true } = {}): Promise<void> {
   await nameField(page).fill(NAME);
   await phoneField(page).fill('0901 234 567');
+  await emailField(page).fill(EMAIL);
   await passwordField(page).fill(PASSWORD);
   await repeatField(page).fill(PASSWORD);
   if (consent) await consentBox(page).check();
@@ -68,7 +69,7 @@ test('đăng ký hợp lệ: gửi đủ trường đã chuẩn hóa, consent tr
   ]);
 });
 
-test('email và địa chỉ để trống: gửi null; Enter trong ô gửi form', async ({ page }) => {
+test('địa chỉ để trống: gửi null; Enter trong ô gửi form', async ({ page }) => {
   const calls = await mockIdentityApi(page, { 'POST /identity/register': created });
   await mockOrganizerApi(page);
   await page.goto('/dang-ky');
@@ -76,15 +77,44 @@ test('email và địa chỉ để trống: gửi null; Enter trong ô gửi for
   await repeatField(page).press('Enter');
   await page.waitForURL(`**/btc/${ORG_ID}`);
   expect(registerCalls(calls).map((c) => c.body)).toEqual([
-    { name: NAME, phone: PHONE, email: null, address: null, password: PASSWORD, consent: true },
+    { name: NAME, phone: PHONE, email: EMAIL, address: null, password: PASSWORD, consent: true },
   ]);
 });
 
-test('form: dòng gợi ý email, quy tắc mật khẩu hiện sẵn, autocomplete và inputmode đúng, link chính sách', async ({ page }) => {
+test('email bắt buộc: để trống thì báo "Nhập email." tại ô, không gọi api; nhập rồi thì gửi được', async ({ page }) => {
+  const calls = await mockIdentityApi(page, { 'POST /identity/register': created });
+  await mockOrganizerApi(page);
+  await page.goto('/dang-ky');
+  await expect(emailField(page)).toHaveAttribute('aria-required', 'true');
+  await expect(page.getByText('(không bắt buộc)')).toHaveCount(1); // chỉ còn Địa chỉ
+  await fillValid(page);
+  await emailField(page).fill('   ');
+  await submitButton(page).click();
+  expect(await describedText(page, emailField(page))).toContain('Nhập email.');
+  await expect(emailField(page)).toHaveAttribute('aria-invalid', 'true');
+  await expect(emailField(page)).toBeFocused();
+  expect(registerCalls(calls)).toHaveLength(0);
+
+  await emailField(page).fill(EMAIL);
+  await submitButton(page).click();
+  await page.waitForURL(`**/btc/${ORG_ID}`);
+  expect(registerCalls(calls)).toHaveLength(1);
+});
+
+test('form: gợi ý số điện thoại, email không gợi ý, quy tắc mật khẩu hiện sẵn, autocomplete và inputmode đúng, link chính sách', async ({ page }) => {
   await mockIdentityApi(page);
   await page.goto('/dang-ky');
-  await expect(page.getByText('Nên nhập email để tự lấy lại mật khẩu.')).toBeVisible();
-  expect(await describedText(page, emailField(page))).toContain('Nên nhập email để tự lấy lại mật khẩu.');
+  // Ô Email không có dòng gợi ý (29/12/2026).
+  await expect(page.getByText(/tự lấy lại mật khẩu/)).toHaveCount(0);
+  expect((await describedText(page, emailField(page))).trim()).toBe('');
+  // Chữ theo quy định số điện thoại của nơi mở tài khoản nhận tiền (10 số, bắt đầu bằng 0), 29/12/2026.
+  await expect(page.getByText('Sau đó đăng nhập bằng số điện thoại hoặc email.')).toBeVisible();
+  expect(await describedText(page, phoneField(page))).toContain(
+    'Gồm 10 số, bắt đầu bằng số 0. Dùng để đăng nhập và để mở tài khoản nhận tiền của BTC.',
+  );
+  await expect(phoneField(page)).toHaveAttribute('placeholder', '0901234567');
+  await expect(emailField(page)).toHaveAttribute('placeholder', 'ban@vidu.vn');
+  await expect(addressField(page)).toHaveAttribute('placeholder', 'Số nhà, đường, phường/xã, tỉnh/thành phố');
   await expect(page.getByText('Từ 8 đến 128 ký tự')).toBeVisible();
   await expect(page.getByText('Có ít nhất một chữ in hoa')).toBeVisible();
   await expect(page.getByText(/Có ít nhất một ký tự đặc biệt/)).toBeVisible();
@@ -184,14 +214,15 @@ test('thiếu tên, số điện thoại sai, email sai: báo từng ô, ô lỗ
   await submitButton(page).click();
   await expect(page.getByText('Nhập tên ban tổ chức.')).toBeVisible();
   await expect(page.getByText('Nhập số điện thoại.')).toBeVisible();
+  await expect(page.getByText('Nhập email.')).toBeVisible();
   await expect(nameField(page)).toBeFocused();
 
   await fillValid(page);
   await phoneField(page).fill('12345');
   await emailField(page).fill('khong-phai-email');
   await submitButton(page).click();
-  await expect(page.getByText('Số điện thoại chưa đúng (vd. 0901 234 567 hoặc +84 901 234 567).')).toBeVisible();
-  await expect(page.getByText('Email chưa đúng định dạng.')).toBeVisible();
+  await expect(page.getByText('Số điện thoại gồm 10 số, bắt đầu bằng số 0 (vd. 0901234567).')).toBeVisible();
+  await expect(page.getByText('Email chưa đúng định dạng (vd. ban@vidu.vn).')).toBeVisible();
   await expect(phoneField(page)).toBeFocused();
   expect(registerCalls(calls)).toHaveLength(0);
 });
@@ -317,11 +348,11 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
     });
 
-    test('gợi ý email (TextField) và quy tắc mật khẩu: body-sm 14/22/400 muted', async ({ page }) => {
+    test('gợi ý số điện thoại (TextField) và quy tắc mật khẩu: body-sm 14/22/400 muted', async ({ page }) => {
       await mockIdentityApi(page);
       await page.goto('/dang-ky');
       const lines = [
-        page.getByText('Nên nhập email để tự lấy lại mật khẩu.', { exact: true }),
+        page.getByText('Gồm 10 số, bắt đầu bằng số 0. Dùng để đăng nhập và để mở tài khoản nhận tiền của BTC.', { exact: true }),
         page.getByText('Mật khẩu mới cần:', { exact: true }),
         ...(await page.locator('[data-rule]').all()),
       ];

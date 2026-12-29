@@ -2,6 +2,7 @@
 
 import { useCurrentOrganization } from '@/components/tickee/current-organization';
 import { PageHeading } from '@/components/tickee/page-heading';
+import { eventsCrumb, organizationCrumbs } from '@/lib/organizer/breadcrumb';
 
 import { EventWizard } from '../event-wizard';
 
@@ -10,7 +11,10 @@ export function CreateEvent() {
   const organization = useCurrentOrganization();
   return (
     <div className="flex flex-col gap-section pt-2">
-      <PageHeading eyebrow={organization.name} title="Tạo Sự kiện" />
+      <PageHeading
+        breadcrumb={organizationCrumbs(organization, [eventsCrumb(organization), { label: 'Tạo Sự kiện' }])}
+        title="Tạo Sự kiện"
+      />
       <EventWizard orgId={organization.id} />
     </div>
   );

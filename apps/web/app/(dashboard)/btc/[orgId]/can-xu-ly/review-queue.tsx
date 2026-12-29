@@ -13,6 +13,7 @@ import { useOrganizationLiveConnected } from '@/components/tickee/organization-l
 import { PageHeading } from '@/components/tickee/page-heading';
 import { StatusBanner } from '@/components/tickee/status-banner';
 import { Button } from '@/components/ui/button';
+import { organizationCrumbs } from '@/lib/organizer/breadcrumb';
 import { isNetworkError } from '@/lib/api/errors';
 import { handledElsewhere } from '@/lib/api/handled-elsewhere';
 import { messageOf } from '@/lib/api/message-of';
@@ -190,7 +191,11 @@ export function ReviewQueueView({ orgId, eventId }: { orgId: string; eventId: st
 
   return (
     <div className="flex min-w-0 flex-col gap-section pt-2">
-      <PageHeading eyebrow={organization.name} title={PAGE_TITLE} titleRef={titleRef} />
+      <PageHeading
+        breadcrumb={organizationCrumbs(organization, [{ label: PAGE_TITLE }])}
+        title={PAGE_TITLE}
+        titleRef={titleRef}
+      />
       {eventId && data?.event ? <EventFilterChip orgId={orgId} name={data.event.name} /> : null}
       <div className="flex min-w-0 flex-col">
         {/* Vùng live luôn có trong DOM (rỗng thì không chiếm chỗ): nhãn hiện ra được đọc cho trình đọc màn hình. */}

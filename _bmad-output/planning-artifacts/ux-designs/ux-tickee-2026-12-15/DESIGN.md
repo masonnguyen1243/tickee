@@ -264,7 +264,7 @@ Tickee giúp Ban tổ chức (BTC) sự kiện nhỏ (CLB, giải phong trào, w
 **"Mực & Chanh"** là song sắc tương phản cao:
 - Khối mực `{colors.ink}` mang chữ sáng và điểm nhấn chanh axit `{colors.brand}`, xen với mảng nền sáng `{colors.page}`.
 - Tiêu đề Bricolage Grotesque cỡ rất lớn, trộn nét 300 và 800.
-- Ảnh Sự kiện bị ép **duotone mực–chanh có halftone**, để trang nào cũng đồng bộ dù ảnh BTC tải lên lộn xộn.
+- Ảnh Sự kiện hiện **màu gốc** (29/12/2026; trước đó bị ép duotone mực–chanh có halftone). Nền duotone chỉ còn ở khung khi Sự kiện chưa có ảnh.
 - Lấy từ [Weeztix](.working/reference-weeztix.md): khối màu chủ đạo rực, display đậm cỡ lớn, bo tròn lớn và phẳng (pill, không bóng).
 - Pastel **chỉ còn là tag nhỏ**, ghi đè quyết định "thẻ pastel kiểu bento" trước đó.
 
@@ -584,7 +584,7 @@ shadcn giữ nguyên API và hành vi, chỉ restyle. Hành vi, trạng thái v�
 `radio-filter`, `filter-chip`, `page-size-select`, `pagination` chỉ dùng ở Dashboard BTC và Quản trị Tingee nên nằm ở § Dashboard BTC & Quản trị Tingee.
 
 - **ink-block**: mực, chữ sáng, chanh nhấn. Mỗi khối tô chanh tối đa một số liệu hoặc một từ khóa, cộng eyebrow. Luôn mang `data-surface="ink"` để chữ phụ là `{colors.ink-muted}` và vòng focus là `{colors.focus-on-ink}`, không phải biến của `:root` (§ Colors › Biến có phạm vi).
-- **duotone-image** (với ảnh thật, chỉ dùng CSS; `event-image-picker` giữ nguyên; `event-card` ở Dashboard BTC **không** dùng, hiện ảnh gốc 16:9 `object-cover` từ 29/12/2026):
+- **duotone-image** (với ảnh thật, chỉ dùng CSS; `event-image-picker` giữ nguyên; `event-card` ở Dashboard BTC và ảnh thật ở `event-hero` **không** dùng, hiện ảnh gốc `object-cover` từ 29/12/2026; lớp này chỉ còn vẽ nền khi không có ảnh):
   - Khung nền `{colors.duotone-highlight}`.
   - `<img>`: `grayscale(1) contrast(1.1)` + `mix-blend-mode: multiply`.
   - `::before`: `{colors.duotone-shadow}` + `mix-blend-mode: lighten`, nâng đen lên mực.
@@ -656,7 +656,7 @@ Mọi nút là pill.
 - **site-header**: logo theo nền. Bên phải: nút icon `{spacing.icon-button}` tròn viền 1px (đổi giao diện) + `button-secondary` sm, đúng các nút code đang có. Nút Chia sẻ ở header của mock: không dựng (cần hành động mới; N6). **Từ 29/12/2026 luồng mua vé (trang Sự kiện, Checkout, Trang Đơn, `/xem-ve`; layout `(buyer)`) không có header: không wordmark, không "Đăng nhập", không nút đổi giao diện; `site-header` chỉ còn ở layout `(public)` (đăng nhập, đăng ký, đồng ý, chính sách, Báo cáo Sự kiện), `/btc`, Landing, Dashboard, Quản trị.**
 - **event-hero** (một khối mỗi trang; [mock 2a–2c](mockups/direction-ink.html)):
   - `ink-block` padding `{spacing.block-inset-mobile}`.
-  - Ảnh duotone cao 210px trên mobile; trên desktop chiếm nửa trái, cao tối thiểu 440px. Tag loại Sự kiện của mock: không dựng (cần trường dữ liệu mới; Q4).
+  - Ảnh (màu gốc, bo `{rounded.lg}`; không có ảnh thì nền `duotone-image`) cao 210px trên mobile; trên desktop chiếm nửa trái, cao tối thiểu 440px. Tag loại Sự kiện của mock: không dựng (cần trường dữ liệu mới; Q4).
   - Eyebrow chanh; tiêu đề có phần mảnh xuống dòng.
   - Meta `{typography.body-sm}`, icon trong tròn chanh 22px; địa chỉ gạch dưới chanh 2px.
   - Hàng BTC ngăn bằng đường `{colors.ink-border}`: avatar chanh, tên, `button-outline` "Chia sẻ".
@@ -733,9 +733,9 @@ Mọi nút là pill.
   - Ở `md`–`lg` sidebar chỉ còn icon, không có chữ đậm: ở chế độ sáng mục đang chọn thêm **viền mực trong 2px** (`{colors.text}`, 18.85 so với `{colors.surface}`), giữ nền chanh (12.14-b, Quyết định 1). Từ `lg` và ở chế độ tối không đổi.
   - Đếm "Cần xử lý" (`nav-badge`): pill mực chữ chanh. Tối: nền `{colors.hover-dark}`, viền 1px `{colors.input-border-dark}`, chữ chanh; không dùng `ink-dark`, trùng nền sidebar.
   - Nút "Quét vé" dưới nav của mock: không dựng (cần lối vào điều hướng mới; Q2). Quét vé vẫn chỉ ở `bottom-tab-bar` như `NAV_SECTIONS`.
-- **organization-switcher**: padding 10×12; ô logo BTC 34px nền sunken; tên `{typography.label}`, vai trò caption muted.
+- **organization-switcher**: padding 10×12; ô logo BTC 34px nền sunken; tên `{typography.label}`, vai trò caption muted. Owner chỉ có một BTC và không có Sự kiện được giao thì không hiện (không có gì để đổi; 29/12/2026).
 - **bottom-tab-bar** (dưới `md`): mực; mục đang chọn có pill chanh làm nền phía sau icon mực `[ASSUMPTION]`.
-- **page-heading**: eyebrow `{typography.eyebrow}` muted như code (tên BTC, "Quản trị Tingee"…), không breadcrumb.
+- **page-heading**: eyebrow `{typography.eyebrow}` muted như code ("Quản trị Tingee", "Ban tổ chức"…). Ở Dashboard BTC, từ 29/12/2026 chỗ eyebrow là **breadcrumb** cùng kiểu chữ: "{Tên BTC} › {Trang}", chi tiết Sự kiện "{Tên BTC} › Sự kiện › {Tên Sự kiện}" (thêm "› Thiết lập" ở trang Thiết lập); mục bấm được gạch chân khi hover, mục cuối là trang hiện tại màu `text`, dấu ngăn là icon `aria-hidden`; `nav` tên "Đường dẫn".
   - Tiêu đề `{typography.h1}` có phần mảnh; **dưới `md` thu về `{typography.h2}`** (`page-heading.title-mobile`), giữ `wrap-break-word` của code. Lý do: thẻ `<h1>` là tên Sự kiện ở wizard và chi tiết báo cáo; ở màn rộng 390px (rộng chữ 358px) tên dài như "Giải Pickleball CLB ABC — Mùa đông 2026" ở 40px chiếm 3–4 dòng, ở 28px còn 2–3 dòng (ước lượng, `[ASSUMPTION]`).
   - Hàng meta (badge + `body-sm` muted) và nút bên phải chỉ khi trang đang có; nút phụ `button-secondary` sm, nút chính `button-primary` sm.
   - Tổng quan BTC: `segmented-control` khoảng thời gian nằm bên phải tiêu đề.
@@ -767,7 +767,8 @@ Mọi nút là pill.
   - Hàng hành động: "Quay lại" `button-ghost` bên trái (từ bước 2); bên phải "Lưu nháp" `button-secondary` + "Tiếp" **`button-primary`**. "Thêm Hạng vé", "Thêm câu hỏi" là `button-primary` sm; "Sửa", "Xóa", "Lên", "Xuống" `button-secondary` sm (tắt: `opacity .4`).
   - Ô ảnh bìa (`event-image-picker`) hiện **ảnh gốc**; wizard **không có bản xem trước ảnh** nên không có `duotone-image` ở đây.
   - Hàng Hạng vé: tên (`{typography.body}` 600), "giá · số suất", dòng giờ bán "Bán từ … đến …" (`{typography.body-sm}` muted tabular). Hạng vé chưa tới giờ mở bán **không có badge "Chưa mở bán"** trong code: chỉ dòng giờ bán nói điều đó; dựng như vậy.
-  - Bản xem trước Form mua: ô chỉ đọc như `input`, radio theo `radio-filter` › Xem trước. Chữ của ba trường mặc định đang lệch Checkout (EXPERIENCE N14, ngoài phạm vi UX): restyle như code, không sửa chữ.
+  - Thẻ "Xem trước" ở trình sửa Form mua (29/12/2026, Mason yêu cầu): khác màu và nổi lên so với hai thẻ bên cạnh. Khung `{colors.ink}` (tối: `hover-dark`, sáng hơn thẻ một bậc) bo `{rounded.2xl}` đệm 12, chữ `ink-foreground` / `ink-muted`, có bóng đổ `0 24px 48px -16px` (ngoại lệ có chủ đích của "phẳng, không bóng"); bên trong là "màn hình" nền `{colors.surface}` bo `{rounded.xl}` đệm 20 chứa form.
+  - Bản xem trước Form mua: chỉ để xem (không nhận chuột, không chọn chữ, ngoài thứ tự Tab); ô nền `sunken` viền `input-border`, radio theo `radio-filter` › Xem trước. Năm trường mặc định như Checkout: Họ tên, Số điện thoại, Email, Giới tính (Nam, Nữ), Tuổi (ô hẹp) (N14 đã xử lý 29/12/2026).
 - **needs-action-row**: badge warning, mã `code-sm`, Người mua, số tiền tabular; số tiền lệch màu danger.
 - **checkin-progress** (tab Check-in của Sự kiện, như code; **không** ở Màn quét, nơi chỉ có "Đã check-in k/N"): mỗi Hạng vé một hàng: tên, "87 / 170" tabular, `progress-bar`.
 - **filter-chip** (chip trạng thái của danh sách Đơn: Đơn hàng BTC và tab Đơn; `order-filter-chip` của code; [key-btc-orders](mockups/key-btc-orders.html) khung 1, 2a, 3a, 5).
@@ -845,7 +846,7 @@ Thời lượng là `[ASSUMPTION]`. Không thêm parallax, animation lặp hay c
 | Chip, nút trang cách nhau ≥ 8px; chip hover nền `{colors.border}` | `gap-1` làm vòng focus đè lên phần tử bên cạnh; hover chip bằng `{colors.hover}` (trùng `sunken`) |
 | Quản trị Tingee một cột, chỉ topbar mực | Thêm sidebar hay mục điều hướng cho Quản trị |
 | Tối đa một khối chanh lớn mỗi trang | Nền chanh cho section dài hay thân chữ |
-| Ảnh Sự kiện luôn qua `duotone-image` | Ảnh màu gốc trên bề mặt Người mua |
+| Ảnh thật của Sự kiện hiện màu gốc, `object-cover`; `duotone-image` chỉ làm nền khi chưa có ảnh (29/12/2026) | Ép duotone lên ảnh BTC tải lên; đặt chữ lên ảnh |
 | Phân lớp bằng nền + hairline | Bóng, gradient trang trí, glow |
 | Pill cho thứ bấm được; khối 28 / thẻ 24 / ảnh trong khối 20 | Bo góc ngoài thang `rounded` |
 | `tabular-nums` cho tiền, số vé, giờ, mã | Số không `tabular-nums` (độ rộng không đều) trong bảng hay KPI |

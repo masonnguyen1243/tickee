@@ -644,16 +644,26 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(page.locator('[data-slot="event-organizer"]')).toHaveCount(1);
     });
 
-    test('hero ảnh: ảnh nằm trong khung duotone-image, không coral', async ({ page }) => {
+    test('hero ảnh: ảnh màu gốc, không duotone-image (không filter, không trộn màu, không lớp phủ); khung bo 20 cắt góc', async ({ page }) => {
       await page.setViewportSize({ width: 390, height: 844 });
       await mockAvailability(page, ON_SALE);
       await page.goto(`/e/${SLUG_WITH_IMAGE}`);
       const image = heroOf(page).locator('[data-slot="event-hero-image"]');
       await expectLoaded(image);
       const frame = image.locator('..');
-      await expect(frame).toHaveClass(/(^|\s)duotone-image(\s|$)/);
-      await expect(image).toHaveCSS('mix-blend-mode', 'multiply');
-      await expect(frame).toHaveCSS('background-color', 'rgb(198, 241, 53)');
+      await expect(frame).not.toHaveClass(/duotone-image/);
+      await expect(heroOf(page).locator('.duotone-image')).toHaveCount(0);
+      await expect(image).toHaveCSS('filter', 'none');
+      await expect(image).toHaveCSS('mix-blend-mode', 'normal');
+      await expect(image).toHaveCSS('object-fit', 'cover');
+      for (const pseudo of ['::before', '::after']) {
+        expect(await frame.evaluate((el, p) => getComputedStyle(el, p).content, pseudo)).toMatch(/^(none|normal)$/);
+      }
+      await expect(frame).toHaveCSS('border-top-left-radius', '20px');
+      await expect(frame).toHaveCSS('overflow', 'hidden');
+      // Ảnh phủ kín khung.
+      const [f, i] = [(await frame.boundingBox())!, (await image.boundingBox())!];
+      expect([Math.round(i.width), Math.round(i.height)]).toEqual([Math.round(f.width), Math.round(f.height)]);
     });
 
     test('tên có " — ": phần sau xuống dòng, chữ display mảnh; textContent giữ; 1280px h1 64px', async ({ page }) => {

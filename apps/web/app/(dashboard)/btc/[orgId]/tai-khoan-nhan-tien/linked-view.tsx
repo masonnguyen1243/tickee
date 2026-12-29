@@ -17,16 +17,11 @@ import { useGoToLogin } from '@/lib/auth/use-go-to-login';
 import { eventsQueryKey, fetchEvents } from '@/lib/event/api';
 import { setDefaultPayoutAccount, unlinkPayoutAccount } from '@/lib/organizer/api';
 import { bankDisplayName, bankInitials } from '@/lib/organizer/bank-names';
-import { filterPayoutAccounts, isFiltering, NO_FILTER, type PayoutAccountFilter } from '@/lib/organizer/payout-account-filter';
 import { cn } from '@/lib/utils';
 
-import { AccountFilters } from './account-filters';
 import { affectedEventsSentence, orderEffectSentence, type AffectedState } from './affected-events';
 import { LinkAccountButton } from './link-account-button';
 import { accountLabel, applyOverview, cardClass, refreshOverview } from './shared';
-
-/** Từ số tài khoản này trở lên thì hiện bộ lọc (ít hơn thì nhìn một lượt là thấy hết). */
-const MIN_ACCOUNTS_FOR_FILTERS = 3;
 
 /** Mã VA kèm nút sao chép. Mã VA phân biệt các dòng khi cùng một tài khoản ngân hàng được liên kết nhiều lần. */
 function VaCode({ value }: { value: string }) {
@@ -270,17 +265,8 @@ export function LinkedView({
   const queryClient = useQueryClient();
   const goToLogin = useGoToLogin();
   const [unlinkingId, setUnlinkingId] = useState<string | null>(null);
-  const [filter, setFilter] = useState<PayoutAccountFilter>(NO_FILTER);
-  // Bộ lọc chỉ có khi đủ nhiều tài khoản để cần; còn một tài khoản thì bỏ lọc (không để danh sách trống vì lọc cũ).
-  const filterable = accounts.length >= MIN_ACCOUNTS_FOR_FILTERS;
-  const activeFilter = filterable ? filter : NO_FILTER;
-  // Mặc định lên đầu, còn lại giữ thứ tự liên kết (chỉ đổi thứ tự hiển thị).
+  // Mặc định lên đầu, còn lại giữ thứ tự liên kết (chỉ đổi thứ tự hiển thị). Không có bộ lọc (bỏ 29/12/2026).
   const ordered = [...accounts.filter((a) => a.isDefault), ...accounts.filter((a) => !a.isDefault)];
-  const visible = filterPayoutAccounts(ordered, activeFilter);
-  // Ngân hàng đang lọc không còn tài khoản nào (vừa hủy liên kết): bỏ chip đó.
-  useEffect(() => {
-    if (filter.bank !== null && !accounts.some((a) => bankDisplayName(a) === filter.bank)) setFilter((f) => ({ ...f, bank: null }));
-  }, [filter.bank, accounts]);
   // Tài khoản đang hỏi hủy không còn trong tổng quan (tab khác đã hủy): đóng `Dialog`.
   useEffect(() => {
     if (unlinkingId !== null && !accounts.some((a) => a.id === unlinkingId)) setUnlinkingId(null);
@@ -314,7 +300,7 @@ export function LinkedView({
             <h2 className="text-title">Tài khoản nhận tiền</h2>
             {accounts.length > 0 ? (
               <p className="text-body-sm text-muted-foreground" data-slot="payout-account-count" aria-live="polite">
-                {isFiltering(activeFilter) ? `${visible.length} / ${accounts.length} tài khoản` : `${accounts.length} tài khoản`}
+                {`${accounts.length} tài khoản`}
               </p>
             ) : null}
           </div>
@@ -328,31 +314,19 @@ export function LinkedView({
             BTC chưa liên kết tài khoản ngân hàng nào.
           </p>
         ) : (
-          <>
-            {filterable ? <AccountFilters accounts={accounts} filter={filter} onChange={setFilter} /> : null}
-            {visible.length === 0 ? (
-              <div className="flex flex-col items-start gap-2 rounded-xl border border-dashed border-border p-4" data-slot="payout-account-no-match">
-                <p className="text-body">Không có tài khoản nào khớp bộ lọc.</p>
-                <Button type="button" variant="link" size="sm" onClick={() => setFilter(NO_FILTER)}>
-                  Bỏ lọc
-                </Button>
-              </div>
-            ) : (
-              <ul className="flex flex-col gap-3" data-slot="payout-account-list">
-                {visible.map((account) => (
-                  <AccountRow
-                    key={account.id}
-                    account={account}
-                    settingDefault={makeDefault.isPending && makeDefault.variables?.id === account.id}
-                    onSetDefault={() => {
-                      if (!makeDefault.isPending) makeDefault.mutate(account);
-                    }}
-                    onUnlink={() => setUnlinkingId(account.id)}
-                  />
-                ))}
-              </ul>
-            )}
-          </>
+          <ul className="flex flex-col gap-3" data-slot="payout-account-list">
+            {ordered.map((account) => (
+              <AccountRow
+                key={account.id}
+                account={account}
+                settingDefault={makeDefault.isPending && makeDefault.variables?.id === account.id}
+                onSetDefault={() => {
+                  if (!makeDefault.isPending) makeDefault.mutate(account);
+                }}
+                onUnlink={() => setUnlinkingId(account.id)}
+              />
+            ))}
+          </ul>
         )}
         {canLink ? <LinkAccountButton orgId={orgId} hasAccounts={accounts.length > 0} /> : null}
       </section>

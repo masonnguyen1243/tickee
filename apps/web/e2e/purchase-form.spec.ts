@@ -233,18 +233,21 @@ test('wizard bước 3: trường mặc định chỉ đọc; thêm "Trình đ�
   await expect(page.getByText('Bước 3/4 · Form mua')).toBeVisible();
 
   const defaults = page.locator('[data-slot="purchase-form-default-field"]');
-  await expect(defaults).toHaveCount(3);
-  await expect(defaults.nth(0)).toContainText('Tên');
-  await expect(defaults.nth(1)).toContainText('Số điện thoại');
-  await expect(defaults.nth(1)).toContainText('Chỉ hỏi nếu tài khoản chưa có');
-  await expect(defaults.nth(2)).toContainText('Email');
-  await expect(defaults.nth(2)).toContainText('Tự điền từ tài khoản, không sửa được');
+  // Năm trường mặc định như form thật ở Checkout (29/12/2026: thêm Giới tính, Tuổi; bỏ ghi chú thời còn đăng nhập).
+  await expect(defaults).toHaveText([
+    'Họ tênBắt buộc',
+    'Số điện thoạiBắt buộc',
+    'EmailBắt buộc · Vé và Mã QR vé gửi về email này',
+    'Giới tínhBắt buộc · Nam hoặc Nữ',
+    'TuổiBắt buộc · từ 1 đến 120',
+  ]);
+  await expect(page.getByText(/tài khoản chưa có|Tự điền từ tài khoản/)).toHaveCount(0);
   await expect(defaults.locator('input, button, textarea')).toHaveCount(0);
-  await expect(preview(page).getByRole('textbox', { name: /^Tên/ })).toHaveAttribute('readonly', '');
+  await expect(preview(page).getByRole('textbox', { name: /^Họ tên/ })).toHaveAttribute('readonly', '');
   await expect(preview(page).getByRole('textbox', { name: /^Số điện thoại/ })).toHaveAttribute('readonly', '');
   await expect(preview(page).getByRole('textbox', { name: /^Email/ })).toHaveAttribute('readonly', '');
   // Ô xem trước không là điểm dừng Tab; Enter trong ô không gửi form wizard (không PATCH, không sang bước 4).
-  const previewName = preview(page).getByRole('textbox', { name: /^Tên/ });
+  const previewName = preview(page).getByRole('textbox', { name: /^Họ tên/ });
   await expect(previewName).toHaveAttribute('tabindex', '-1');
   await previewName.focus();
   await previewName.press('Enter');
@@ -412,14 +415,14 @@ test('sắp thứ tự: "Lên" ở câu thứ hai → đổi ở danh sách và 
   await expect(rows(page)).toHaveCount(2);
   await expect(page.getByRole('button', { name: 'Lên Câu lạc bộ' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Xuống Trình độ' })).toBeDisabled();
-  expect(await fieldNames(previewFields(page))).toEqual(['Tên', 'Số điện thoại', 'Email', 'Câu lạc bộ', 'Trình độ']);
+  expect(await fieldNames(previewFields(page))).toEqual(['Họ tên', 'Số điện thoại', 'Email', 'Giới tính', 'Tuổi', 'Câu lạc bộ', 'Trình độ']);
 
   await page.getByRole('button', { name: 'Lên Trình độ' }).click();
   await expect(rows(page).nth(0)).toContainText('Trình độ');
   await expect(rows(page).nth(1)).toContainText('Câu lạc bộ');
   await expect
     .poll(() => fieldNames(previewFields(page)))
-    .toEqual(['Tên', 'Số điện thoại', 'Email', 'Trình độ', 'Câu lạc bộ']);
+    .toEqual(['Họ tên', 'Số điện thoại', 'Email', 'Giới tính', 'Tuổi', 'Trình độ', 'Câu lạc bộ']);
   // Câu vừa lên đầu: nút "Lên" tắt, focus sang "Xuống" của cùng hàng.
   await expect(page.getByRole('button', { name: 'Lên Trình độ' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Xuống Trình độ' })).toBeFocused();
@@ -430,7 +433,7 @@ test('sắp thứ tự: "Lên" ở câu thứ hai → đổi ở danh sách và 
   await page.reload();
   await expect(rows(page).nth(0)).toContainText('Trình độ');
   await expect(rows(page).nth(1)).toContainText('Câu lạc bộ');
-  expect(await fieldNames(previewFields(page))).toEqual(['Tên', 'Số điện thoại', 'Email', 'Trình độ', 'Câu lạc bộ']);
+  expect(await fieldNames(previewFields(page))).toEqual(['Họ tên', 'Số điện thoại', 'Email', 'Giới tính', 'Tuổi', 'Trình độ', 'Câu lạc bộ']);
 });
 
 test('"Xuống" ở câu đầu trong ba câu → focus vẫn ở nút "Xuống" của câu đó', async ({ page }) => {
@@ -622,14 +625,14 @@ test('bước 4: mục "Form mua" hiện đúng các trường và câu hỏi nh
   await page.goto(`${base}/thiet-lap?buoc=3`);
   await expect(rows(page)).toHaveCount(2);
   const atStep3 = await fieldNames(previewFields(page));
-  expect(atStep3).toEqual(['Tên', 'Số điện thoại', 'Email', 'Trình độ', 'Câu lạc bộ']);
+  expect(atStep3).toEqual(['Họ tên', 'Số điện thoại', 'Email', 'Giới tính', 'Tuổi', 'Trình độ', 'Câu lạc bộ']);
 
   await page.getByRole('button', { name: 'Tiếp' }).click();
   await expect(page.getByText('Bước 4/4 · Xem trước & mở bán')).toBeVisible();
   const review = page.locator('[data-slot="purchase-form-review"]');
   await expect(review.getByRole('heading', { name: 'Form mua' })).toBeVisible();
   const reviewFields = review.locator('[data-slot="purchase-form-field"]');
-  await expect(reviewFields).toHaveCount(5);
+  await expect(reviewFields).toHaveCount(7);
   expect(await fieldNames(reviewFields)).toEqual(atStep3);
   await expect(review.getByRole('group', { name: /Trình độ/ }).getByRole('radio')).toHaveCount(3);
   await expect(page.getByText('Sắp có', { exact: true })).toHaveCount(0);
@@ -668,8 +671,8 @@ test('Sự kiện đã hủy: tab "Form mua" là banner + bản xem trước ch�
   await page.goto(`${base}?tab=form-mua`);
   await expectReadOnly(page);
   const reviewFields = page.locator('[data-slot="purchase-form-review"] [data-slot="purchase-form-field"]');
-  await expect(reviewFields).toHaveCount(5);
-  expect(await fieldNames(reviewFields)).toEqual(['Tên', 'Số điện thoại', 'Email', 'Trình độ', 'Câu lạc bộ']);
+  await expect(reviewFields).toHaveCount(7);
+  expect(await fieldNames(reviewFields)).toEqual(['Họ tên', 'Số điện thoại', 'Email', 'Giới tính', 'Tuổi', 'Trình độ', 'Câu lạc bộ']);
   expect(writes(calls)).toEqual([]);
 });
 
@@ -699,7 +702,7 @@ test('"Lên" trên trang cũ (Sự kiện vừa bị hủy) → 409 EVENT_CANCEL
   await expectReadOnly(page);
   expect(
     await fieldNames(page.locator('[data-slot="purchase-form-review"] [data-slot="purchase-form-field"]')),
-  ).toEqual(['Tên', 'Số điện thoại', 'Email', 'Trình độ', 'Câu lạc bộ']);
+  ).toEqual(['Họ tên', 'Số điện thoại', 'Email', 'Giới tính', 'Tuổi', 'Trình độ', 'Câu lạc bộ']);
 });
 
 test('320px: trình sửa, xem trước và Dialog không cuộn ngang', async ({ page }) => {
@@ -754,7 +757,7 @@ test('Sự kiện bị khóa: tab "Form mua" là banner lý do khóa + bản xem
   await expectLockedReadOnly(page, EVENT_LOCKED_REASON);
   expect(
     await fieldNames(page.locator('[data-slot="purchase-form-review"] [data-slot="purchase-form-field"]')),
-  ).toEqual(['Tên', 'Số điện thoại', 'Email', 'Trình độ', 'Câu lạc bộ']);
+  ).toEqual(['Họ tên', 'Số điện thoại', 'Email', 'Giới tính', 'Tuổi', 'Trình độ', 'Câu lạc bộ']);
   expect(writes(calls)).toEqual([]);
 });
 
@@ -788,8 +791,8 @@ test('thêm câu hỏi trên trang cũ (Sự kiện vừa bị khóa) → 409 EV
 
 // ---------------------------------------------------------------------------------------------------------------
 // Story 12.11: bước "Form mua" của wizard và tab "Form mua" (bề mặt dùng chung) theo "Mực & Chanh" (DESIGN.md › Wizard
-// tạo, thiết lập Sự kiện, `radio-filter` › Xem trước, input, Nút, thang `rounded`). Chữ ba trường mặc định giữ như code
-// (N14). Giá trị đọc từ trình duyệt, đối chiếu frontmatter `colors` của DESIGN.md.
+// tạo, thiết lập Sự kiện, `radio-filter` › Xem trước, input, Nút, thang `rounded`). Năm trường mặc định như Checkout
+// (N14 đã xử lý 29/12/2026). Giá trị đọc từ trình duyệt, đối chiếu frontmatter `colors` của DESIGN.md.
 // ---------------------------------------------------------------------------------------------------------------
 
 const FORM_LOOK = {
@@ -839,6 +842,35 @@ async function expectFormCard(card: Locator, title: string, look: FormLook) {
   await expect(heading).toHaveCSS('font-weight', '700');
 }
 
+/**
+ * Thẻ Xem trước (29/12/2026): khác màu và nổi lên. Khung mực (`ink`; tối `hover-dark`, sáng hơn thẻ một bậc) bo 28 đệm 12, có
+ * bóng đổ; chữ trên khung màu `ink-foreground` / `ink-muted`; bên trong là "màn hình" nền `surface` bo 24 đệm 20 chứa form.
+ */
+const INK_FRAME = {
+  light: { bg: 'rgb(17, 18, 9)', border: '0px' },
+  dark: { bg: 'rgb(43, 46, 34)', border: '0px' },
+} as const;
+async function expectPreviewCard(card: Locator, look: FormLook, scheme: 'light' | 'dark') {
+  await expect(card).toHaveCSS('background-color', INK_FRAME[scheme].bg);
+  await expect(card).toHaveCSS('border-top-left-radius', '28px');
+  await expect(card).toHaveCSS('padding-top', '12px');
+  await expect(card).toHaveCSS('border-top-width', INK_FRAME[scheme].border);
+  // Bóng đổ thật (lệch xuống, có độ nhòe), không phải hairline 1px của thẻ thường.
+  const shadow = await card.evaluate((el) => getComputedStyle(el).boxShadow);
+  expect(shadow).toMatch(/0px 24px 48px -16px/);
+  const heading = card.getByRole('heading', { name: 'Xem trước', exact: true });
+  await expect(heading).toHaveCSS('font-size', '18px');
+  await expect(heading).toHaveCSS('font-weight', '700');
+  await expect(heading).toHaveCSS('color', 'rgb(243, 245, 234)');
+  const caption = card.getByText('Người mua thấy form này khi đặt vé.');
+  await expect(caption).toHaveCSS('font-size', '14px');
+  await expect(caption).toHaveCSS('color', 'rgb(166, 170, 151)');
+  const screen = card.locator('[data-slot="purchase-form-preview-screen"]');
+  await expect(screen).toHaveCSS('background-color', look.surface);
+  await expect(screen).toHaveCSS('border-top-left-radius', '24px');
+  await expect(screen).toHaveCSS('padding-top', '20px');
+}
+
 /** Chữ phụ `body-sm` 14/22 400 màu `muted`. */
 async function expectFormHint(text: Locator, look: FormLook) {
   await expect(text).toHaveCSS('font-size', '14px');
@@ -855,7 +887,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
     });
 
-    test('bước "Form mua" (1280): ba thẻ nền surface bo 24 hairline đệm 20, tiêu đề title, chữ phụ body-sm muted; "Thêm câu hỏi" button-primary sm; "Lên" ở câu đầu, "Xuống" ở câu cuối tắt opacity .4, nút còn lại opacity 1; ô xem trước như input, chỉ đọc, không vào thứ tự Tab; radio xem trước 20px viền input-border nền sunken không mờ; chữ ba trường mặc định như code', async ({
+    test('bước "Form mua" (1280): hai thẻ nền surface bo 24 hairline đệm 20, thẻ Xem trước là khung mực nổi có bóng, tiêu đề title, chữ phụ body-sm muted; "Thêm câu hỏi" button-primary sm; "Lên" ở câu đầu, "Xuống" ở câu cuối tắt opacity .4, nút còn lại opacity 1; ô xem trước nền sunken, chỉ để xem (không nhận chuột), không vào thứ tự Tab; radio xem trước 20px viền input-border nền sunken không mờ; chữ ba trường mặc định như code', async ({
       page,
       browserName,
     }) => {
@@ -866,9 +898,8 @@ for (const scheme of ['light', 'dark'] as const) {
 
       await expectFormCard(defaultsCard(page), 'Trường mặc định', look);
       await expectFormCard(questionsCard(page), 'Câu hỏi riêng', look);
-      await expectFormCard(previewCard(page), 'Xem trước', look);
+      await expectPreviewCard(previewCard(page), look, scheme);
       await expectFormHint(defaultsCard(page).getByText('Luôn có trong form mua, không sửa được.'), look);
-      await expectFormHint(previewCard(page).getByText('Người mua thấy form này khi đặt vé.'), look);
       await expectFormHint(rows(page).nth(0).getByText('Lựa chọn (chọn một) · Bắt buộc'), look);
       await expectFormHint(rows(page).nth(0).getByText('Mới chơi · Trung bình · Khá'), look);
       await expectFormHint(preview(page).getByText(/là câu bắt buộc\.$/), look);
@@ -927,18 +958,51 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(rows(page)).toHaveCount(2);
       expect(writes(calls)).toEqual([]);
 
-      // Chữ ba trường mặc định giữ như code (N14), thứ tự trường như Người mua thấy.
-      expect(await fieldNames(previewFields(page))).toEqual(['Tên', 'Số điện thoại', 'Email', 'Trình độ', 'Câu lạc bộ']);
-      for (const note of ['Chỉ hỏi nếu tài khoản chưa có', 'Tự điền từ tài khoản, không sửa được']) {
-        await expectFormHint(preview(page).getByText(note, { exact: true }), look);
-      }
+      // Trường mặc định và thứ tự như Người mua thấy ở Checkout.
+      expect(await fieldNames(previewFields(page))).toEqual(['Họ tên', 'Số điện thoại', 'Email', 'Giới tính', 'Tuổi', 'Trình độ', 'Câu lạc bộ']);
+      await expectFormHint(preview(page).getByText('Vé và Mã QR vé sẽ gửi về email này.', { exact: true }), look);
 
-      // Ô xem trước trông như `input`: nền `surface`, viền 1px `input-border`, bo 12, cao 48, chữ 16px; chỉ đọc, ngoài Tab.
-      for (const name of [/^Tên/, /^Số điện thoại/, /^Email/, /^Câu lạc bộ/]) {
+      // Phần xem trước chỉ để xem (29/12/2026): không nhận chuột (không hover, không bấm, không đặt con trỏ), không chọn
+      // chữ; điểm giữa một ô không trả về ô đó.
+      await expect(preview(page)).toHaveCSS('pointer-events', 'none');
+      await expect(preview(page)).toHaveCSS('user-select', 'none');
+      await expect(preview(page)).toHaveAttribute('aria-label', 'Xem trước form mua (chỉ để xem, không nhập được)');
+      const nameInput = preview(page).getByRole('textbox', { name: /^Họ tên/ });
+      await nameInput.scrollIntoViewIfNeeded();
+      const nameBox = (await nameInput.boundingBox())!;
+      // Phần tử nhận chuột ở giữa ô là "màn hình" của thẻ Xem trước phía sau, không phải ô hay phần nào của bản xem trước.
+      const hit = await page.evaluate(
+        ([x, y]) => {
+          const el = document.elementFromPoint(x!, y!);
+          return {
+            slot: el?.getAttribute('data-slot') ?? null,
+            inCard: Boolean(el?.closest('[data-slot="purchase-form-preview-card"]')),
+            inPreview: Boolean(el?.closest('[data-slot="purchase-form-preview"]')),
+          };
+        },
+        [nameBox.x + nameBox.width / 2, nameBox.y + nameBox.height / 2],
+      );
+      expect(hit).toEqual({ slot: 'purchase-form-preview-screen', inCard: true, inPreview: false });
+      // Gợi ý và placeholder như Checkout: ví dụ số điện thoại và câu về email nằm dưới ô; ba ô đầu không placeholder.
+      await expect(preview(page).getByText('vd. 0912 345 678', { exact: true })).toBeVisible();
+      for (const name of [/^Họ tên/, /^Số điện thoại/, /^Email/]) {
+        await expect(preview(page).getByRole('textbox', { name })).toHaveAttribute('placeholder', '');
+      }
+      await expect(preview(page).getByText(/Phần này chỉ để xem, không nhập được\./)).toBeVisible();
+      // Giới tính như Checkout: hai radio tắt "Nam", "Nữ"; Tuổi là ô hẹp.
+      const gender = preview(page).getByRole('group', { name: /^Giới tính/ });
+      await expect(gender.getByRole('radio')).toHaveCount(2);
+      await expect(gender).toContainText('Nam');
+      await expect(gender).toContainText('Nữ');
+      for (const radio of await gender.getByRole('radio').all()) await expect(radio).toBeDisabled();
+      expect((await preview(page).getByRole('textbox', { name: /^Tuổi/ }).boundingBox())!.width).toBeLessThanOrEqual(128);
+
+      // Ô xem trước: nền `sunken` (không phải ô nhập thật), viền 1px `input-border`, bo 12, cao 48, chữ 16px; chỉ đọc, ngoài Tab.
+      for (const name of [/^Họ tên/, /^Số điện thoại/, /^Email/, /^Tuổi/, /^Câu lạc bộ/]) {
         const box = preview(page).getByRole('textbox', { name });
         await expect(box).toHaveAttribute('readonly', '');
         await expect(box).toHaveAttribute('tabindex', '-1');
-        await expect(box).toHaveCSS('background-color', look.surface);
+        await expect(box).toHaveCSS('background-color', look.sunken);
         await expect(box).toHaveCSS('border-top-width', '1px');
         await expect(box).toHaveCSS('border-top-color', look.inputBorder);
         await expect(box).toHaveCSS('border-top-left-radius', '12px');
@@ -1002,7 +1066,7 @@ for (const scheme of ['light', 'dark'] as const) {
         await page.setViewportSize({ width, height: 900 });
         await expectFormCard(defaultsCard(page), 'Trường mặc định', look);
         await expectFormCard(questionsCard(page), 'Câu hỏi riêng', look);
-        await expectFormCard(previewCard(page), 'Xem trước', look);
+        await expectPreviewCard(previewCard(page), look, scheme);
         expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
       }
     });

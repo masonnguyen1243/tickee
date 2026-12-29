@@ -28,7 +28,8 @@ type LoginFormProps = {
 };
 
 /**
- * Màn đăng nhập: số điện thoại, email hoặc tên đăng nhập (Tài khoản Thành viên, Story 11.1) + mật khẩu. Mọi thất bại danh
+ * Màn đăng nhập: số điện thoại hoặc email + mật khẩu. Chữ trên màn chỉ nhắc SĐT và email (29/12/2026); ô vẫn nhận tên
+ * đăng nhập của Tài khoản Thành viên (Story 11.1), phần xử lý không đổi. Mọi thất bại danh
  * tính là một câu chung.
  */
 export function LoginForm({
@@ -77,8 +78,8 @@ export function LoginForm({
     const idError = parsed
       ? null
       : missingIdentifier
-        ? 'Nhập số điện thoại, email hoặc tên đăng nhập.'
-        : 'Số điện thoại, email hoặc tên đăng nhập chưa đúng định dạng.';
+        ? 'Nhập số điện thoại hoặc email.'
+        : 'Số điện thoại hoặc email chưa đúng định dạng.';
     const pwError = password === '' ? 'Nhập mật khẩu.' : null;
     setIdentifierError(idError);
     setPasswordError(pwError);
@@ -106,7 +107,7 @@ export function LoginForm({
 
       <form method="post" noValidate onSubmit={submit} className="flex flex-col gap-section">
         <div className="flex flex-col gap-stack">
-          <Label htmlFor={identifierId}>SĐT, email hoặc tên đăng nhập</Label>
+          <Label htmlFor={identifierId}>Số điện thoại hoặc email</Label>
           <Input
             id={identifierId}
             name="identifier"
@@ -116,7 +117,7 @@ export function LoginForm({
             autoCorrect="off"
             spellCheck={false}
             autoFocus
-            placeholder="0901 234 567, ban@vidu.vn hoặc btc.ten"
+            placeholder="0901234567 hoặc ban@vidu.vn"
             value={identifier}
             onChange={(event) => {
               setIdentifier(event.target.value);

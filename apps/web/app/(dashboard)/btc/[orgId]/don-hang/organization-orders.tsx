@@ -24,6 +24,7 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { organizationCrumbs } from '@/lib/organizer/breadcrumb';
 import { handledElsewhere } from '@/lib/api/handled-elsewhere';
 import { messageOf } from '@/lib/api/message-of';
 import { eventsQueryKey, fetchEvents } from '@/lib/event/api';
@@ -395,7 +396,7 @@ export function OrganizationOrders() {
 
   return (
     <div data-slot="organization-orders-page" className="flex min-w-0 flex-col gap-section pt-2">
-      <PageHeading eyebrow={organization.name} title="Đơn hàng" />
+      <PageHeading breadcrumb={organizationCrumbs(organization, [{ label: 'Đơn hàng' }])} title="Đơn hàng" />
       <section aria-label="Đơn của BTC" className="flex min-w-0 flex-col rounded-xl bg-card shadow-card">
         <div
           data-slot="organization-orders-toolbar"

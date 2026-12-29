@@ -6,6 +6,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { organizationCrumbs } from '@/lib/organizer/breadcrumb';
 import { canAccess, isOwnerOnly, navSection, type NavSectionKey } from '@/lib/organizer/nav';
 
 import { useCurrentOrganization } from './current-organization';
@@ -36,7 +37,10 @@ export function OwnerOnly({ section, page, children }: OwnerOnlyProps) {
   const ownerOnly = isOwnerOnly({ permission: required });
   return (
     <div className="flex flex-col gap-section pt-2">
-      <PageHeading eyebrow={organization.name} title={page?.title ?? label} />
+      <PageHeading
+        breadcrumb={organizationCrumbs(organization, [{ label: page?.title ?? label }])}
+        title={page?.title ?? label}
+      />
       <EmptyState
         icon={Lock}
         title={ownerOnly ? 'Chỉ Owner xem được mục này.' : 'Bạn chưa được cấp quyền cho mục này.'}

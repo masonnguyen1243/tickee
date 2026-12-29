@@ -52,7 +52,7 @@ Spine hành vi cho Tickee MVP. Nội dung sản phẩm (FR, NFR, persona, phạm
 |---|---|---|
 | Landing BTC | `/` | Giới thiệu Tickee cho BTC; CTA "Đăng ký Closed Beta" (xem `landing-hero`) |
 | Trang Sự kiện | `/e/{slug}` — link Zalo/Facebook | Xem Sự kiện, chọn Hạng vé + số lượng, "Mua" (FR-7, FR-8, FR-10) |
-| Đăng nhập | Mở trang cần đăng nhập; CTA Landing | Một ô "SĐT, email hoặc tên đăng nhập" + ô mật khẩu (FR-1). "Quên mật khẩu?" mở đặt lại qua email, kèm dòng "Tài khoản do BTC cấp? Liên hệ BTC để đặt lại mật khẩu." Đăng nhập của Người mua theo lượt đồng bộ 01/12 |
+| Đăng nhập | Mở trang cần đăng nhập; CTA Landing | Một ô "Số điện thoại hoặc email" + ô mật khẩu (FR-1); chữ trên màn chỉ nhắc SĐT và email, ô vẫn nhận tên đăng nhập của Tài khoản Thành viên (đổi 29/12/2026; trước đó "SĐT, email hoặc tên đăng nhập"). "Quên mật khẩu?" mở đặt lại qua email, kèm dòng "Tài khoản do BTC cấp? Liên hệ BTC để đặt lại mật khẩu." Đăng nhập của Người mua theo lượt đồng bộ 01/12 |
 | Checkout | Sau đăng nhập | Form mua vé một lần cho cả Đơn + tóm tắt Đơn (FR-9, FR-12) |
 | Trang Đơn | `/orders/{code}` — sau khi gửi Đơn có phí; `returnUrl` khi Tingee đưa Người mua quay về; "Tiếp tục thanh toán" ở Vé của tôi | Chờ thanh toán: số tiền, đếm ngược 15 phút Giữ chỗ, BTC nhận tiền, nút "Thanh toán". Tự chuyển theo trạng thái máy chủ (FR-14, FR-16, FR-18) |
 | Trang thanh toán của Tingee | Nút "Thanh toán" (redirect toàn trang) | Ngoài Tickee: Người mua trả tiền trên trang Tingee rồi được đưa về Trang Đơn (AD-6) |
@@ -286,7 +286,7 @@ Minh họa: [Trang Sự kiện](mockups/directions-2.html) (mục "Hướng D ·
 | Đã hủy | Trang Sự kiện | Banner danger "Sự kiện đã hủy"; không mua được (FR-33). |
 | Đã kết thúc | Trang Sự kiện | Banner neutral "Sự kiện đã kết thúc"; không mua được. |
 | Phòng chờ (Sự kiện đông) | Trang Sự kiện | Chưa quyết — Open Questions #1 (PRD OQ #5, NFR-3). |
-| Đăng nhập: sai thông tin | Đăng nhập | Một lỗi chung dưới form "SĐT, email, tên đăng nhập hoặc mật khẩu chưa đúng.", giống nhau cho sai, không tồn tại và Tài khoản Thành viên bị khóa hay đã xóa. Giữ nội dung ô định danh, xóa ô mật khẩu. |
+| Đăng nhập: sai thông tin | Đăng nhập | Một lỗi chung dưới form "Số điện thoại, email hoặc mật khẩu chưa đúng." (ô có dạng tên đăng nhập: "Tên đăng nhập hoặc mật khẩu chưa đúng."; đổi 29/12/2026), giống nhau cho sai, không tồn tại và Tài khoản Thành viên bị khóa hay đã xóa. Giữ nội dung ô định danh, xóa ô mật khẩu. |
 | Đăng nhập: tạm khóa | Đăng nhập | "Bạn đã đăng nhập sai quá nhiều lần. Thử lại sau {n} phút." Khi ô định danh có dạng tên đăng nhập (có dấu chấm, không có @), thêm "Tài khoản do BTC cấp: BTC có thể gỡ tạm khóa cho bạn." — dựa vào dạng đã nhập, không lộ tài khoản có tồn tại. Khóa theo mạng (IP) chỉ hiện câu đầu `[ASSUMPTION: API phân biệt khóa theo IP với khóa theo tài khoản; không phân biệt thì bỏ câu thứ hai]`. |
 | Đặt lại mật khẩu | Quên mật khẩu | Một ô "SĐT hoặc email". Luôn trả lời "Nếu tài khoản có email, mã đã được gửi. Mã có hiệu lực 5 phút." → `otp-input` + ô mật khẩu mới (luật FR-1). Sai 5 lần hoặc hết hạn: "Mã không còn dùng được. Gửi mã mới." Dòng phụ: "Tài khoản không có email: liên hệ Tingee. Tài khoản do BTC cấp: liên hệ BTC." Gõ dạng tên đăng nhập → lỗi tại ô "Tài khoản do BTC cấp không tự đặt lại mật khẩu được. Liên hệ BTC." |
 | Form thiếu/sai | Checkout | Lỗi tại từng trường khi rời trường và khi gửi; cuộn + focus trường lỗi đầu tiên. Ghi rõ thông tin chia sẻ cho BTC (FR-3). |
@@ -378,7 +378,7 @@ Minh họa: [Vé của tôi](mockups/key-success-ticket.html) (mục 3).
 | Trong ân hạn sau Sự kiện | Mọi trang của Sự kiện (Thành viên) | Mục và tab cần quyền đã hết bị ẩn (sau mốc kết thúc: "Quét vé", ô gán ở `checkin-progress`). `status-banner` neutral, đóng được: "Sự kiện đã kết thúc. Bạn còn xem và xử lý được tới {ngày giờ}." |
 | Hết hạn quyền giữa phiên | Mọi trang của Sự kiện đó | Như "Bị thu hồi khỏi Sự kiện giữa phiên", copy "Quyền của bạn ở Sự kiện {tên} đã hết hạn." Còn quyền khác thì tải lại điều hướng như "Quyền bị sửa giữa phiên", không hiện `Dialog`. |
 | Sửa giờ trong ân hạn | Sửa Sự kiện (Thành viên) | Ô giờ bắt đầu và kết thúc chỉ đọc, kèm "Sự kiện đã kết thúc. Chỉ BTC đổi được giờ." |
-| Tab Thành viên chưa có ai | Tab Thành viên (Owner) | `empty-state` "Chưa gán ai vào Sự kiện này." + ô chọn tài khoản ngay bên trên; BTC chưa có tài khoản nào thì kèm link "Tạo Tài khoản Thành viên". |
+| Tab Thành viên chưa có ai | Tab Thành viên (Owner) | `empty-state` "Chưa gán ai vào Sự kiện này." + ô chọn tài khoản ngay bên trên; BTC chưa có tài khoản nào thì kèm nút "Tạo Tài khoản Thành viên". Từ 29/12/2026 nút này (và nút cùng tên cạnh ô chọn tài khoản của form gán) mở hộp "Tạo tài khoản" ngay tại tab, không sang trang Thành viên của BTC; tạo xong thì tài khoản mới được chọn sẵn trong ô chọn. |
 | Chuyển quyền Owner đang chờ *(ẩn từ 14/12/2026)* | Cài đặt BTC (Owner) | Hiện email người nhận, hạn và "Hủy"; Owner vẫn là Owner cho tới khi người kia nhận. Trước khi gửi: xác nhận lại + `Dialog` gõ tên BTC, nêu rõ "Sau khi {email} nhận, bạn không còn quyền gì ở {BTC}." |
 | Thiếu quyền mở bán | Wizard bước 4, trang Sự kiện | Người có Sửa Sự kiện mà không có Vòng đời Sự kiện không thấy nút "Mở bán"; thấy "Nhờ BTC hoặc người có quyền mở bán." |
 | Không có quyền (mở thẳng URL) | Mục cấp BTC; tab của Sự kiện | Không hiện trang lỗi chung. Mục cấp BTC: `empty-state` "Chỉ Owner xem được mục này." + nút về danh sách Sự kiện. Tab của Sự kiện được giao mà thiếu quyền: `empty-state` "Bạn chưa được cấp quyền cho mục này. Liên hệ BTC." + nút về tab đầu tiên có quyền. URL của Sự kiện không được giao: trang "Không tìm thấy Sự kiện", giống hệt Sự kiện không tồn tại. Mục vẫn ẩn khỏi điều hướng. |
@@ -402,7 +402,7 @@ Minh họa: [Vé của tôi](mockups/key-success-ticket.html) (mục 3).
 
 | Trạng thái | Bề mặt | Cách thể hiện |
 |---|---|---|
-| Khách chưa đăng nhập bấm CTA | Landing → Đăng ký | Form đăng ký (tên BTC, SĐT, email không bắt buộc, mật khẩu, đồng ý dữ liệu) → tạo Tài khoản Tickee và BTC cùng lúc → dashboard. |
+| Khách chưa đăng nhập bấm CTA | Landing → Đăng ký | Form đăng ký (tên BTC, SĐT, email bắt buộc, địa chỉ không bắt buộc, mật khẩu, đồng ý dữ liệu) → tạo Tài khoản Tickee và BTC cùng lúc → dashboard. |
 | Đã đăng nhập bằng Tài khoản Thành viên | Landing | CTA đổi thành "Vào trang làm việc" → trang đích của Tài khoản Thành viên. Không có form đăng ký. |
 | Owner không còn BTC nào (sau khi chuyển quyền) | Landing | CTA "Vào dashboard" → `empty-state` "Bạn không còn là Owner của BTC nào." `[ASSUMPTION: chưa có đường tạo BTC thứ hai; chờ PM]` |
 | Đã có BTC (đang chờ duyệt hoặc đã duyệt) | Landing | CTA "Vào dashboard"; dashboard hiện `status-banner` "Chờ duyệt Closed Beta" nếu chưa duyệt `[ASSUMPTION]`. |

@@ -12,6 +12,7 @@ import { EmptyState } from '@/components/tickee/empty-state';
 import { PageHeading } from '@/components/tickee/page-heading';
 import { StatusBanner } from '@/components/tickee/status-banner';
 import { Button } from '@/components/ui/button';
+import { organizationCrumbs } from '@/lib/organizer/breadcrumb';
 import { handledElsewhere } from '@/lib/api/handled-elsewhere';
 import { messageOf } from '@/lib/api/message-of';
 import { eventsQueryKey, fetchEvents } from '@/lib/event/api';
@@ -121,7 +122,7 @@ export function ScanEventPicker({ title }: { title: string }) {
 
   return (
     <div className="flex flex-col gap-section pt-2">
-      <PageHeading eyebrow={organization.name} title={title} />
+      <PageHeading breadcrumb={organizationCrumbs(organization, [{ label: title }])} title={title} />
       {body}
     </div>
   );

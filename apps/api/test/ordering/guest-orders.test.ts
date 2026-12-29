@@ -308,9 +308,13 @@ describe('đặt Đơn không đăng nhập', () => {
     expect(await ordersOfEvent(h, sale.event.id)).toEqual([]);
   });
 
-  it('biên tuổi 1 và 120, đủ ba giới tính → 201, lưu đúng', async () => {
+  it('biên tuổi 1 và 120, hai giới tính → 201, lưu đúng; `other` (đã bỏ khỏi Checkout) → 400 tại buyer.gender, không tạo Đơn', async () => {
     const sale = await freeEvent();
-    for (const [gender, age] of [['male', 1], ['female', 120], ['other', 64]] as const) {
+    const rejected = await guestPost(sale.event.slug, guestBody(sale.tiers[0]!.id, 1, newEmail(), { gender: 'other', age: 64 })).expect(400);
+    expect(errorOf(rejected.body).code).toBe('VALIDATION_FAILED');
+    expect(issuePaths(rejected.body)).toContain('buyer.gender');
+    expect(await ordersOfEvent(h, sale.event.id)).toEqual([]);
+    for (const [gender, age] of [['male', 1], ['female', 120]] as const) {
       const res = await guestPost(sale.event.slug, guestBody(sale.tiers[0]!.id, 1, newEmail(), { gender, age })).expect(201);
       const order = parseOrder(res.body);
       expect(order.buyer).toMatchObject({ gender, age });
@@ -640,19 +644,23 @@ describe('sau khi mua không đăng nhập', () => {
     const email = newEmail();
     const sale: SaleEvent = await freeEvent();
     const order = parseOrder(
-      (await guestPost(sale.event.slug, guestBody(sale.tiers[0]!.id, 1, email, { gender: 'other', age: 52 })).expect(201)).body,
+      (await guestPost(sale.event.slug, guestBody(sale.tiers[0]!.id, 1, email, { gender: 'female', age: 52 })).expect(201)).body,
     );
     const detailOf = async () =>
       EventOrderDetail.parse(
         (await h.http.get(`${eventsPath(org, sale.event.id)}/orders/${order.code}`).set('cookie', org.owner.cookie).expect(200)).body,
       );
     const detail = await detailOf();
-    expect(detail).toMatchObject({ code: order.code, buyerEmail: email, buyerGender: 'other', buyerAge: 52 });
+    expect(detail).toMatchObject({ code: order.code, buyerEmail: email, buyerGender: 'female', buyerAge: 52 });
     // Chi tiết của BTC không mang mã truy cập của Đơn.
     expect(JSON.stringify(detail)).not.toContain(order.accessToken!);
 
     const migrator = new Database({ connectionString: migrationDatabaseUrl(), max: 1, applicationName: 'tickee-test-guest' });
     try {
+      // Đơn cũ khai "Khác" (Checkout không nhận nữa từ 29/12/2026): BTC và Người mua vẫn đọc được.
+      await migrator.pool.query("UPDATE orders SET buyer_gender = 'other' WHERE code = $1", [order.code]);
+      expect(await detailOf()).toMatchObject({ buyerGender: 'other', buyerAge: 52 });
+      expect(parseOrder((await byToken(order.code, order.accessToken!).expect(200)).body).buyer).toMatchObject({ gender: 'other' });
       await migrator.pool.query('UPDATE orders SET buyer_gender = NULL, buyer_age = NULL WHERE code = $1', [order.code]);
     } finally {
       await migrator.close();
