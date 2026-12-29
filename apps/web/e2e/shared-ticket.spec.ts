@@ -84,13 +84,10 @@ test.describe('trang Vé được chia sẻ /xem-ve', () => {
   }) => {
     // Có cookie phiên ở host của API: lời gọi công khai vẫn không được gửi kèm.
     await context.addCookies([{ name: 'tickee.session_token', value: 'phien-that', domain: 'localhost', path: '/' }]);
-    // Đối chứng: lời gọi kèm cookie (`me` của menu tài khoản) có gửi cookie này. Chỉ Chromium cho đọc header cookie
-    // của request cross-origin; WebKit không lộ nên ở đó phép kiểm "không cookie" bên dưới yếu hơn.
-    const meCookies: (string | undefined)[] = [];
+    // Trang không có header (29/12/2026) nên không còn lời gọi `me` kèm cookie nào: đếm để giữ điều đó.
+    let meCalls = 0;
     page.on('request', (request) => {
-      if (new URL(request.url()).pathname.endsWith('/v1/identity/me')) {
-        void request.allHeaders().then((headers) => meCookies.push(headers.cookie));
-      }
+      if (new URL(request.url()).pathname.endsWith('/v1/identity/me')) meCalls += 1;
     });
     const calls = await mockShared(page, () => ({ status: 200, body: VIEW }));
     await page.goto(`/xem-ve#${shareToken(1)}`);
@@ -116,8 +113,17 @@ test.describe('trang Vé được chia sẻ /xem-ve', () => {
 
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ token: shareToken(1), cookie: undefined, referer: undefined });
+    expect(meCalls).toBe(0);
+    await expect(page.getByRole('banner')).toHaveCount(0);
+    // Đối chứng: một lời gọi cố ý kèm cookie tới cùng host API thì có gửi cookie phiên, nên `cookie: undefined` ở trên
+    // không phải do header bị giấu. Chỉ Chromium cho đọc header cookie của request cross-origin.
     if (browserName === 'chromium') {
-      await expect.poll(() => meCookies.some((c) => c?.includes('tickee.session_token=phien-that'))).toBe(true);
+      const control = page.waitForRequest((request) => new URL(request.url()).pathname.endsWith('/v1/identity/me'));
+      await page.evaluate(
+        (url) => void fetch(url, { credentials: 'include' }).catch(() => undefined),
+        `${new URL(calls[0]!.url).origin}/v1/identity/me`,
+      );
+      expect((await (await control).allHeaders()).cookie).toContain('tickee.session_token=phien-that');
     }
     expect(new URL(calls[0]!.url).search).toBe('');
     // Token chỉ nằm sau `#`: không có trong đường dẫn hay query của trang.

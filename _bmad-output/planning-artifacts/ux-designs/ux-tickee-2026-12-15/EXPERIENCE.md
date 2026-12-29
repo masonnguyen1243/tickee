@@ -40,7 +40,7 @@ Kế thừa [EXP-cũ › Foundation](../ux-tickee-2026-10-27/EXPERIENCE.md#found
 - **Đa bề mặt, một codebase web** (`apps/web`: Next.js, shadcn/ui, Tailwind 4, lucide, sonner). Không app native, không check-in offline. Người mua và Soát vé mobile-first trên trình duyệt điện thoại; Dashboard BTC responsive (điện thoại tại sự kiện và laptop); Landing BTC là trang marketing hướng tới BTC; Quản trị Tingee nội bộ, desktop.
 - **UI system**: shadcn/ui giữ nguyên API và hành vi Radix, chỉ restyle. DESIGN.md "Mực & Chanh" thay hoàn toàn bộ "Rạp tối" về hình ảnh; EXP-cũ vẫn là nguồn hành vi.
 - **Cường độ theo bề mặt** (DESIGN › Brand & Style): Người mua và Landing *rực*; Dashboard BTC và Quản trị Tingee *tiết chế*; Soát vé *đọc từ xa*, luôn nền mực. Đây là quyết định hình ảnh, không đổi hành vi.
-- **Chế độ màu**: hành vi kế thừa (mặc định theo hệ thống; nút ở header đổi Sáng ↔ Tối, khách cũng thấy; lưu trên trình duyệt; các tab trình duyệt khác đổi theo; không JS thì luôn sáng, ẩn nút). Delta duy nhất: **Màn quét luôn nền mực**, không theo theme. Sáng là chế độ chính.
+- **Chế độ màu**: hành vi kế thừa (mặc định theo hệ thống; nút ở header đổi Sáng ↔ Tối, khách cũng thấy (từ 29/12/2026 luồng mua vé không có header nên không có nút này: theo hệ thống hoặc lựa chọn đã lưu); lưu trên trình duyệt; các tab trình duyệt khác đổi theo; không JS thì luôn sáng, ẩn nút). Delta duy nhất: **Màn quét luôn nền mực**, không theo theme. Sáng là chế độ chính.
 - **Ngôn ngữ**: chỉ tiếng Việt; "300.000đ"; ngày giờ từ helper của `@tickee/contracts`, không đổi định dạng.
 - **Mức độ**: Consumer, WCAG 2.2 AA. Hai rủi ro UX ưu tiên giữ nguyên: Minh bỏ ngang khi thanh toán (Flow 1), Lan quét chậm ở cổng (Flow 3).
 
@@ -207,7 +207,7 @@ Mục này tả hành vi; hình ảnh ở DESIGN › Components. Mỗi component
 
 | Component | Quy tắc hành vi |
 |---|---|
-| `site-header` | Kế thừa: wordmark, menu tài khoản, nút đổi giao diện. Khách thấy "Đăng nhập" (dành cho BTC và Thành viên); menu tài khoản không còn "Vé của tôi". Nút Chia sẻ ở header của mock: không dựng (§ Ràng buộc triển khai). |
+| `site-header` | Kế thừa: wordmark, menu tài khoản, nút đổi giao diện. Khách thấy "Đăng nhập" (dành cho BTC và Thành viên); menu tài khoản không còn "Vé của tôi". Nút Chia sẻ ở header của mock: không dựng (§ Ràng buộc triển khai). **Từ 29/12/2026 luồng mua vé (trang Sự kiện, Checkout, Trang Đơn, `/xem-ve`; layout `(buyer)`) không có header: không wordmark, không "Đăng nhập", không nút đổi giao diện; `site-header` chỉ còn ở layout `(public)` (đăng nhập, đăng ký, đồng ý, chính sách, Báo cáo Sự kiện), `/btc`, Landing, Dashboard, Quản trị.** |
 | `event-hero` | Kế thừa: địa điểm mở Google Maps; "Chia sẻ" dùng Web Share API, fallback sao chép + toast. Delta: ảnh qua `duotone-image`; "Chia sẻ" là `button-outline` trên mực. Không dựng dòng mock không có dữ liệu ("Khách mời"; tag loại: § Ràng buộc triển khai). |
 | `ticket-tier-row` | Kế thừa: tình trạng cập nhật khi tải và khi quay lại tab; "Còn N vé" chính xác. Trạng thái hình ảnh: **Đang chọn** (số lượng > 0) viền 2px; **Sắp hết** (≤ 10) chữ `{colors.brand-text}` đậm. Chỉ stepper tương tác. |
 | `ticket-tier-row-unavailable` | Kế thừa: không chọn được, nhãn chữ thay stepper. **Hết vé**: giá gạch, pill "Hết vé". **Chưa mở bán**: giá không gạch, nhãn kèm giờ mở. **Đã đóng bán**: như Chưa mở bán, không giờ. Viền đứt + chữ, không chỉ màu; thẻ không focus. |
