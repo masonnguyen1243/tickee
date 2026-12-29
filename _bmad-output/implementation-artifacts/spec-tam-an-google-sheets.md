@@ -33,3 +33,7 @@ ghi Google Sheets" dẫn về chính mục này nên ẩn theo.
 - Kiểm chứng (29/12/2026): `pnpm typecheck`, `pnpm lint:deps`, `pnpm test` (1240 đạt); Playwright `event-google-sheets`,
   `status-banners`, `event-settings`, `dashboard-shell`: 367 đạt, 62 bỏ qua, 1 lỗi là test switcher WebKit chập chờn đã có
   mục hoãn (ghi "Gặp lại"). Không chạy lượt review độc lập cho thay đổi nhỏ này.
+- Sau khi mở PR (30/12/2026): CI đỏ ở `e2e/event-member-dashboard.spec.ts` › "banner mất quyền Google Sheets (Story 11.1:
+  chỉ Owner)…": test này cũng dựa vào banner đã ẩn nhưng lúc làm không nằm trong các spec chạy lại. Sửa: test theo hằng
+  `SHEETS_BANNER_HIDDEN` (đang ẩn thì kiểm banner vắng mặt). Hiện lại mục thì đổi thêm hằng này thành `false`.
+
