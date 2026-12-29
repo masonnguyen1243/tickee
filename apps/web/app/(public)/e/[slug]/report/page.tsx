@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation';
 import { hasErrorCode } from '@/lib/auth/api';
 import { fetchPublicEvent } from '@/lib/event/public-api';
 
-import { BuyerGate } from '../../../buyer-gate';
+import { BuyerGate } from '../../../../(buyer)/buyer-gate';
 import { EventReportForm } from './report-form';
 
 export const metadata: Metadata = { title: 'Báo cáo Sự kiện · Tickee', robots: { index: false, follow: false } };

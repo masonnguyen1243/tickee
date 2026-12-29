@@ -186,6 +186,9 @@ test.describe('Trang Đơn tự cập nhật (Story 3.7)', () => {
     });
     await page.goto(ORDER_PATH);
     await expect(waitingLine(page)).toHaveText(WAITING);
+    // Trang Đơn không có header (29/12/2026).
+    await expect(page.getByRole('banner')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Đăng nhập', exact: true })).toHaveCount(0);
     // SSE chưa mở → polling 2 giây. Ngay sau một lần polling, Đơn thành `paid` và tín hiệu tới.
     const polled = api.gets.length;
     await expect.poll(() => api.gets.length, { timeout: 5_000 }).toBeGreaterThan(polled);

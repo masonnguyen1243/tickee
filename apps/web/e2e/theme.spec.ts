@@ -129,7 +129,7 @@ const wordmarkParts = (wordmark: Locator) => ({
   text: wordmark.getByText('tickee', { exact: true }),
 });
 
-/** Wordmark trong link header công khai; tên truy cập "Tickee — Trang chủ" giữ nguyên. */
+/** Wordmark trong link header (trang còn header; luồng mua vé không có header từ 29/12/2026); tên truy cập "Tickee — Trang chủ" giữ nguyên. */
 const headerWordmark = (page: Page) =>
   wordmarkParts(page.getByRole('link', { name: 'Tickee — Trang chủ' }).locator('[data-slot="wordmark"]'));
 
