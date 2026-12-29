@@ -892,7 +892,7 @@ test('trang đích tải lỗi: banner "Thử lại" rồi vào được', async
   await expect(page.locator('[data-slot="assigned-event-card"]')).toHaveCount(2);
 });
 
-test('đăng nhập không kèm returnTo: người không là Owner mà có Sự kiện được giao tới trang đích thay vì trang chủ', async ({
+test('đăng nhập không kèm returnTo: người không là Owner mà có Sự kiện được giao tới trang đích /btc', async ({
   page,
 }) => {
   await openApi(
@@ -905,7 +905,7 @@ test('đăng nhập không kèm returnTo: người không là Owner mà có Sự
   await expect(page.locator('[data-slot="assigned-event-card"]')).toHaveCount(2);
 });
 
-test('đăng nhập kèm returnTo: giữ đích đã yêu cầu; Owner không kèm returnTo vẫn về trang chủ', async ({ page }) => {
+test('đăng nhập kèm returnTo: giữ đích đã yêu cầu; Owner không kèm returnTo tới /btc rồi vào BTC đầu tiên', async ({ page }) => {
   const state = world([eventMembership(EVENT_ID, VIEWER)]);
   await openApi(page, state);
   await page.goto(`/dang-nhap?returnTo=${encodeURIComponent('/btc/abc?x=1')}`);
@@ -916,7 +916,7 @@ test('đăng nhập kèm returnTo: giữ đích đã yêu cầu; Owner không k�
   state.events = [];
   await page.goto('/dang-nhap');
   await signInThroughForm(page);
-  await page.waitForURL((url) => url.pathname === '/');
+  await page.waitForURL((url) => url.pathname === `/btc/${ORG_ID}`);
 });
 
 test('BTC switcher của người vừa là Owner BTC X vừa là thành viên Sự kiện của BTC Y: nhóm "Sự kiện được giao"; chọn thì vào Sự kiện, không vào dashboard BTC Y', async ({

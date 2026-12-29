@@ -112,7 +112,7 @@ export function landingPath(landing: Landing): string | null {
   return eventEntryPath(landing);
 }
 
-/** Tài khoản không là Owner của BTC nào mà có Sự kiện được giao: sau đăng nhập tới trang đích `/btc` thay vì trang chủ. */
+/** Tài khoản không là Owner của BTC nào mà có Sự kiện được giao: CTA và menu ghi "Sự kiện được giao", trang đích là `/btc`. */
 export const landsOnAssignedEvents = (memberships: MembershipList): boolean =>
   memberships.organizations.length === 0 && memberships.events.length > 0;
 

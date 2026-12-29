@@ -41,24 +41,22 @@ import { eventSaleBadge } from './su-kien/event-status';
 import { useOrigin } from './su-kien/public-event-link';
 
 /**
- * Ảnh bìa 16:9 của `event-card` (lưới, 14/12/2026): ảnh Sự kiện trong khung `duotone-image` (Story 12.12, tạm chờ N7;
- * `rounded-none` vì thẻ đã bo và cắt); không có ảnh hoặc ảnh tải lỗi → ô nền thay thế, không duotone.
+ * Ảnh bìa 16:9 của `event-card` (lưới, 14/12/2026): ảnh gốc của Sự kiện, `object-cover`, không qua `duotone-image`
+ * (29/12/2026: bỏ lớp chanh và halftone cho dễ nhìn); thẻ đã bo và cắt góc. Không có ảnh hoặc ảnh tải lỗi → ô nền thay thế.
  */
 function EventCover({ imageUrl }: { imageUrl: string | null }) {
   const [brokenUrl, setBrokenUrl] = useState<string | null>(null);
   if (imageUrl && imageUrl !== brokenUrl) {
     return (
-      <span className="duotone-image block rounded-none">
-        <img
-          src={imageUrl}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          data-slot="event-card-image"
-          className="aspect-video w-full bg-stage object-cover"
-          onError={() => setBrokenUrl(imageUrl)}
-        />
-      </span>
+      <img
+        src={imageUrl}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        data-slot="event-card-image"
+        className="block aspect-video w-full bg-muted object-cover"
+        onError={() => setBrokenUrl(imageUrl)}
+      />
     );
   }
   return (
@@ -73,7 +71,7 @@ function EventCover({ imageUrl }: { imageUrl: string | null }) {
 }
 
 /**
- * Nút tắt trên ảnh bìa. Ảnh duotone có cả vùng mực lẫn vùng chanh, nên vòng focus chung (`--ring`, cách nút 3px) có chỗ
+ * Nút tắt trên ảnh bìa. Ảnh bìa có thể có cả vùng rất tối lẫn rất sáng, nên vòng focus chung (`--ring`, cách nút 3px) có chỗ
  * dưới 3:1 so với ảnh. Khi `:focus-visible`, dải nền `card` 3px lấp khe giữa nút và vòng (vòng hai màu, WCAG C40): ở mọi
  * vùng ảnh, ít nhất cạnh trong của vòng nằm trên dải (sáng 6.58, tối 15.60). Hết focus thì `shadow-card` quay lại.
  * `forced-colors` ép `box-shadow: none` nên mất dải: vòng sát nút (lệch 0), nền nút đã bị ép về `Canvas`.

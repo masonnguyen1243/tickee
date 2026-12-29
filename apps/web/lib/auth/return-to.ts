@@ -1,4 +1,11 @@
-import { CONSENT_PATH, DEFAULT_RETURN_TO, FORGOT_PASSWORD_PATH, LOGIN_PATH, safeReturnTo } from '@tickee/contracts';
+import {
+  CONSENT_PATH,
+  DEFAULT_RETURN_TO,
+  FORGOT_PASSWORD_PATH,
+  LOGIN_PATH,
+  ORGANIZATIONS_PATH,
+  safeReturnTo,
+} from '@tickee/contracts';
 
 import { NOTICE_PARAM, type NoticeCode } from '@/lib/notices';
 
@@ -33,6 +40,14 @@ export function sessionEndedLoginPath(returnTo: string): string {
 }
 
 const PROBE_ORIGIN = 'http://tickee.invalid';
+
+/**
+ * Đích sau khi đăng nhập (và sau khi đồng ý NĐ 13) xong: không kèm `returnTo` (hoặc `returnTo` là trang chủ) thì tới
+ * trang đích theo quyền `/btc` (29/12/2026); còn lại giữ `returnTo`. "Không đồng ý" không dùng hàm này: vẫn về `returnTo`.
+ */
+export function afterSignInPath(returnTo: string): string {
+  return returnTo === DEFAULT_RETURN_TO ? ORGANIZATIONS_PATH : returnTo;
+}
 
 /** Các màn trong luồng tài khoản nhận `?returnTo=`. */
 export type FlowPath = typeof LOGIN_PATH | typeof CONSENT_PATH | typeof FORGOT_PASSWORD_PATH;

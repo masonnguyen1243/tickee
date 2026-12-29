@@ -83,11 +83,11 @@ test('đăng nhập đúng bằng số điện thoại: gửi số đã chuẩn 
   expect(signInCalls(calls).map((c) => c.body)).toEqual([{ identifier: PHONE, password: PASSWORD }]);
 });
 
-test('đăng nhập bằng email: gửi email chuẩn hóa (chữ thường)', async ({ page }) => {
+test('đăng nhập bằng email: gửi email chuẩn hóa (chữ thường); returnTo là trang chủ → trang đích /btc', async ({ page }) => {
   const calls = await mockIdentityApi(page, { 'POST /identity/sign-in': ok });
   await openLogin(page, '/');
   await fillAndSubmit(page, ' An.Nguyen@Vidu.vn ');
-  await page.waitForURL(`${WEB_ORIGIN}/`);
+  await page.waitForURL(`${WEB_ORIGIN}/btc`);
   expect(signInCalls(calls).map((c) => c.body)).toEqual([{ identifier: EMAIL, password: PASSWORD }]);
 });
 
@@ -185,11 +185,51 @@ test('vừa đặt lại mật khẩu (?reset=1): hiện thông báo thành côn
   await expect(page.getByText('Đã đặt lại mật khẩu')).toBeVisible();
 });
 
-test('returnTo không an toàn bị bỏ: đăng nhập xong về trang chủ', async ({ page }) => {
+test('returnTo không an toàn bị bỏ: đăng nhập xong tới trang đích /btc', async ({ page }) => {
   await mockIdentityApi(page, { 'POST /identity/sign-in': ok });
   await page.goto(`/dang-nhap?returnTo=${encodeURIComponent('//evil.example/x')}`);
   await fillAndSubmit(page);
-  await page.waitForURL(`${WEB_ORIGIN}/`);
+  await page.waitForURL(`${WEB_ORIGIN}/btc`);
+});
+
+test('không kèm returnTo mà phải đồng ý NĐ 13: "Đồng ý" xong tới /btc', async ({ page }) => {
+  let consentedAt: string | null = null;
+  await mockIdentityApi(page, {
+    'POST /identity/sign-in': () => ({ status: 200, body: { consentRequired: true } }),
+    'GET /identity/me': () => me(consentedAt),
+    'POST /identity/consent': () => {
+      consentedAt = '2026-10-29T01:02:03.000Z';
+      return me(consentedAt);
+    },
+  });
+  await mockOrganizerApi(page, { 'GET /me/memberships': () => memberships([], []) });
+  await page.goto('/dang-nhap');
+  await fillAndSubmit(page);
+  await page.waitForURL(`${WEB_ORIGIN}/dong-y`);
+  await page.getByRole('button', { name: 'Đồng ý', exact: true }).click();
+  await page.waitForURL(`${WEB_ORIGIN}/btc`);
+  await expect(page.getByRole('main').getByRole('button', { name: 'Đăng xuất' })).toBeVisible();
+});
+
+test('không kèm returnTo mà phải đồng ý NĐ 13: "Không đồng ý" về trang chủ kèm thông báo, không bật lại màn đăng nhập', async ({
+  page,
+}) => {
+  let signedIn = true;
+  await mockIdentityApi(page, {
+    'POST /identity/sign-in': () => ({ status: 200, body: { consentRequired: true } }),
+    'GET /identity/me': () => (signedIn ? me(null) : unauthenticated()),
+    'POST /identity/sign-out': () => {
+      signedIn = false;
+      return { status: 204 };
+    },
+  });
+  await page.goto('/dang-nhap');
+  await fillAndSubmit(page);
+  await page.waitForURL(`${WEB_ORIGIN}/dong-y`);
+  await page.getByRole('button', { name: 'Không đồng ý' }).click();
+  await page.waitForURL((url) => url.pathname === '/');
+  await expect(page.getByRole('link', { name: 'Đăng nhập' }).first()).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe('/');
 });
 
 test('tài khoản mới: sang màn đồng ý, "Đồng ý" ghi nhận rồi về returnTo', async ({ page }) => {
