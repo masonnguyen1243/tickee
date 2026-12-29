@@ -51,6 +51,9 @@ Mason chốt 29/12/2026: làm chung hai việc trong một spec, trên nhánh `f
   sang `bg-muted` cho khớp ô thay thế (Triage #12). Chạy lại: `pnpm typecheck`, `pnpm test` (1244 đạt),
   `pnpm lint:deps`, Playwright `login`, `event-image`, `event-list`, `event-member-dashboard`, `ui-kit`, `theme`,
   `no-organization` (528 đạt, 6 bỏ qua theo `test.skip` sẵn có).
+- Tài liệu (29/12/2026, Mason chọn sửa ngay; đóng Triage #2): cập nhật DESIGN.md, EXPERIENCE.md (N7 chốt), `epics.md`
+  (UX-DR73, N7, AC ảnh của Story 12.12, AC `returnTo` mặc định), `epic-12-context.md`, `epic-1-context.md`. Dòng "DESIGN.md
+  chưa sửa trong lượt này" ở trên không còn đúng.
 
 ## Review Triage Log
 
