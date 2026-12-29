@@ -66,7 +66,7 @@ Thay bộ nhận diện "Rạp tối" (coral, nền ấm, bóng mềm) bằng "M
   - `button-ink` không bao giờ là nút chính ở Dashboard hay Quản trị. `button-outline` chỉ cho hành động phụ ("Chia sẻ", "Tra tay", "Xem cách hoạt động").
 - **Khóa `*-dark` riêng** (chữ hay glyph chanh trên nền chanh hoặc nền sáng) có biến sẵn từ 12.1. Mỗi khóa gắn vào component ở story của component đó. Không bao giờ để chanh trên chanh.
 - **Lớp CSS dùng chung đã có trong `globals.css`** (từ 12.3), story sau dùng lại, không dựng lớp mới:
-  - `duotone-image`: thuần CSS trên `<img>` đang có, có fallback gradient + halftone khi không có ảnh. 12.4 đã áp cho `event-hero`. 12.5 dùng lớp fallback cho cuống `ticket-card` (`opacity ≤ .15`, `aria-hidden`). 12.12 áp cho `event-card` Dashboard (tạm, chờ N7). Wizard hiện ảnh gốc.
+  - `duotone-image`: thuần CSS trên `<img>` đang có, có fallback gradient + halftone khi không có ảnh. 12.4 đã áp cho `event-hero`. 12.5 dùng lớp fallback cho cuống `ticket-card` (`opacity ≤ .15`, `aria-hidden`). 12.12 áp tạm cho `event-card` Dashboard; N7 chốt 29/12/2026: bỏ, thẻ Dashboard hiện ảnh gốc. Wizard hiện ảnh gốc.
   - `radio-filter`: radio native của Dashboard và Quản trị. Hai kiểu tắt phân biệt bằng `fieldset[data-slot]` có sẵn (`lock-target` mờ nền; `purchase-form-field` không mờ, đọc như Người mua thấy). Radio Checkout và form báo cáo của Người mua không dùng lớp này.
 - **Dialog giữ giữa màn ở mọi cỡ màn** như code, không thành `sheet` dưới `md` (Q14 còn mở). Footer xếp dọc, nút xác nhận rộng hết ở trên. Sheet đáy bo hai góc trên, có tay nắm chỉ để trang trí; Sheet phải (Đơn, Cần xử lý trên desktop) góc vuông, không tay nắm.
 - **`otp-input`** giữ một `<input>` của code (số `h3` `tabular-nums`), không tách 6 ô (Q13 còn mở).

@@ -19,7 +19,7 @@ Dựng nền móng kỹ thuật và giao diện mà mọi epic sau dùng chung: 
 - OTP: 6 số, lưu dạng hash, hiệu lực 5 phút, dùng một lần, tối đa 5 lần nhập sai; gửi mã mới vô hiệu mã cũ. Bản ghi user chỉ tạo khi OTP xác minh đúng lần đầu.
 - Giới hạn gửi OTP: 1 lần/60 giây, tối đa 5 mã/giờ mỗi email, kèm giới hạn theo IP; đếm trong Postgres.
 - Tài khoản mới phải đồng ý NĐ 13/2023 trước khi dùng; lưu thời điểm đồng ý. Chưa đồng ý thì mọi API ngoài màn đồng ý và đăng xuất trả `CONSENT_REQUIRED`.
-- `returnTo` chỉ chấp nhận đường dẫn nội bộ (chống open redirect); mặc định về trang chủ.
+- `returnTo` chỉ chấp nhận đường dẫn nội bộ (chống open redirect); mặc định tới trang đích theo quyền `/btc` (29/12/2026; trước đó về trang chủ).
 - Đăng xuất hủy session ở server và xóa cookie.
 - Bảo mật: HTTPS toàn bộ; log che SĐT/email, không log secret hay chữ ký; thiếu/sai biến môi trường thì dừng ngay, nêu tên biến nhưng không in giá trị.
 - Mobile-first trên Safari iOS và Chrome Android bản hiện hành; mọi chuỗi giao diện tiếng Việt.

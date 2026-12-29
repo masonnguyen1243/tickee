@@ -178,8 +178,8 @@ test('điện thoại 320px: một cột, không tràn ngang', async ({ page }) 
 
 // ---------------------------------------------------------------------------------------------------------------
 // Story 12.12: `event-card` ở lưới Sự kiện của BTC theo "Mực & Chanh" (DESIGN.md › event-card: nền surface, bo
-// `rounded.xl`, tên `h3`, ngày `brand-text`). Quyết định B (20/12/2026): dòng đếm ngược là dòng ngày màu nhấn duy nhất
-// của thẻ, dòng giờ giữ muted. Ảnh duotone: xem `event-image.spec.ts`. Giá trị đọc từ trình duyệt.
+// `rounded.xl`, tên `h3`, ngày `brand-text`; ảnh bìa là ảnh gốc từ 29/12/2026). Quyết định B (20/12/2026): dòng đếm ngược là dòng ngày màu nhấn duy nhất
+// của thẻ, dòng giờ giữ muted. Ảnh bìa (ảnh gốc): xem `event-image.spec.ts`. Giá trị đọc từ trình duyệt.
 // ---------------------------------------------------------------------------------------------------------------
 
 const LOOK_1212 = {
@@ -347,11 +347,11 @@ for (const scheme of ['light', 'dark'] as const) {
   });
 }
 
-// Story 12.14-b: lối tắt trên ảnh bìa. Ảnh duotone có cả vùng mực lẫn vùng chanh nên vòng focus chung có chỗ dưới 3:1;
+// Story 12.14-b: lối tắt trên ảnh bìa. Ảnh bìa có thể có cả vùng rất tối lẫn rất sáng nên vòng focus chung có chỗ dưới 3:1;
 // khi `:focus-visible` có dải lót `card` 3px lấp khe giữa nút và vòng (vòng hai màu, WCAG C40). Vòng giữ 3px `--ring`
 // cách 3px. Tỉ lệ vòng so với dải tính bằng `e2e/contrast.ts`; màu thật đọc ở điểm ảnh ngay trên nút.
 const COVER_URL = `${WEB_ORIGIN}/__e2e/anh-bia-12-14-b.png`;
-/** Ảnh bìa nửa mực nửa chanh (như ảnh duotone xấu nhất cho vòng). */
+/** Ảnh bìa nửa mực nửa chanh (trường hợp xấu nhất cho vòng). */
 const twoToneCover = () =>
   sharp({ create: { width: 640, height: 360, channels: 3, background: { r: 17, g: 18, b: 9 } } })
     .composite([

@@ -14,14 +14,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { hasErrorCode, signIn } from '@/lib/auth/api';
 import { ACCOUNT_DISABLED_MESSAGE, SESSION_ENDED_MESSAGE, signInMessage } from '@/lib/auth/form-errors';
-import {
-  CONSENT_PATH,
-  DEFAULT_RETURN_TO,
-  FORGOT_PASSWORD_PATH,
-  REGISTER_PATH,
-  withReturnTo,
-} from '@/lib/auth/return-to';
-import { landingAfterSignIn } from '@/lib/organizer/landing';
+import { afterSignInPath, CONSENT_PATH, FORGOT_PASSWORD_PATH, REGISTER_PATH, withReturnTo } from '@/lib/auth/return-to';
 
 type LoginFormProps = {
   /** Đích sau đăng nhập, đã qua `safeReturnTo`. */
@@ -64,12 +57,10 @@ export function LoginForm({
       // Sự kiện được giao…), tải lại các query đang hiện (`me`, danh sách BTC ở header) rồi mới điều hướng. Không dùng
       // `clear()` như đăng xuất: header không unmount khi `returnTo` cùng layout nên sẽ không tải lại `me`.
       await queryClient.resetQueries();
-      if (consentRequired) {
-        router.replace(withReturnTo(CONSENT_PATH, returnTo));
-        return;
-      }
-      // Không kèm `returnTo`: người được mời vào Sự kiện (không là Owner của BTC nào) tới trang đích `/btc` (Story 10.4).
-      router.replace(returnTo === DEFAULT_RETURN_TO ? await landingAfterSignIn(queryClient) : returnTo);
+      // Không kèm `returnTo` (29/12/2026): mọi tài khoản tới trang đích theo quyền `/btc` (Owner → BTC đầu tiên, người
+      // được giao → Sự kiện, không có gì → trạng thái rỗng), kể cả sau bước đồng ý NĐ 13; không còn về trang chủ.
+      // `/dong-y` nhận `returnTo` gốc: "Đồng ý" cũng tới `/btc`, còn "Không đồng ý" (đã đăng xuất) vẫn về trang công khai.
+      router.replace(consentRequired ? withReturnTo(CONSENT_PATH, returnTo) : afterSignInPath(returnTo));
     },
     onError: (error) => {
       // Chỉ xóa ô khi mật khẩu sai; lỗi mạng, khóa hay lỗi khác giữ nguyên để người dùng thử lại không phải gõ lại.

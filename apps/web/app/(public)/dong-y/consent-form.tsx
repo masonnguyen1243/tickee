@@ -10,7 +10,7 @@ import { StatusBanner } from '@/components/tickee/status-banner';
 import { Button } from '@/components/ui/button';
 import { ApiError } from '@/lib/api/errors';
 import { fetchMe, giveConsent, hasErrorCode, ME_QUERY_KEY } from '@/lib/auth/api';
-import { LOGIN_PATH, withNotice, withReturnTo } from '@/lib/auth/return-to';
+import { afterSignInPath, LOGIN_PATH, withNotice, withReturnTo } from '@/lib/auth/return-to';
 import { useSignOut } from '@/lib/auth/use-sign-out';
 import type { NoticeCode } from '@/lib/notices';
 
@@ -29,7 +29,7 @@ export function ConsentForm({ returnTo }: { returnTo: string }) {
     mutationFn: giveConsent,
     onSuccess: (data) => {
       queryClient.setQueryData(ME_QUERY_KEY, data);
-      router.replace(returnTo);
+      router.replace(afterSignInPath(returnTo));
     },
   });
 
@@ -43,7 +43,7 @@ export function ConsentForm({ returnTo }: { returnTo: string }) {
   useEffect(() => {
     if (busy) return;
     if (hasErrorCode(me.error, ErrorCode.UNAUTHENTICATED)) router.replace(withReturnTo(LOGIN_PATH, returnTo));
-    else if (me.data?.consentedAt) router.replace(returnTo);
+    else if (me.data?.consentedAt) router.replace(afterSignInPath(returnTo));
   }, [busy, me.error, me.data, returnTo, router]);
 
   return (

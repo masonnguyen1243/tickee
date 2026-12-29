@@ -415,7 +415,7 @@ WCAG 2.x; chữ ≥ 4.5:1, UI ≥ 3:1. Các cặp bị cấm gom ở bảng cu�
 | `focus-on-brand` so với `brand` / `brand-dark` / `button-ink` tối | 14.39 / 16.26 / 17.10 | ≥ 3:1 |
 | `button-primary` ở Dashboard / Quản trị: vòng `focus` so với `page` / `surface` / nút `brand`; tối: vòng `focus-dark` so với `page-dark` / `surface-dark` | 6.02 / 6.58 / 5.02; 16.93 / 15.60 | ≥ 3:1 |
 | Như trên, tối: vòng `focus-dark` so với nút `brand-dark` | 1.00 | đạt nhờ offset 3px: vòng nằm trên nền trang, tách nút bằng dải nền 3px; không cần `focus-on-brand` |
-| Nút tắt trên ảnh bìa `event-card` (Dashboard): vòng so với ảnh duotone, không dải lót (sáng trên vùng `duotone-mid` / vùng mực; tối trên vùng chanh) | 2.00 / 2.86; 1.13 | không đạt; thêm dải lót `surface` 3px lấp khe lệch (12.14-b, vòng hai màu WCAG C40) |
+| Nút tắt trên ảnh bìa `event-card` (Dashboard): vòng so với ảnh, không dải lót. Số đo trên ảnh duotone của 12.12 (sáng trên vùng `duotone-mid` / vùng mực; tối trên vùng chanh); từ 29/12/2026 thẻ hiện ảnh gốc, màu ảnh bất kỳ nên dải lót giữ nguyên | 2.00 / 2.86; 1.13 | không đạt; thêm dải lót `surface` 3px lấp khe lệch (12.14-b, vòng hai màu WCAG C40) |
 | Như trên, có dải lót: vòng `focus` / `focus-dark` so với dải `surface` / `surface-dark` | 6.58 / 15.60 | ≥ 3:1 ở mọi vùng ảnh (ít nhất cạnh trong của vòng) |
 | Ô tìm `Command` (Combobox): vòng trong lệch −3px, `focus` so với `surface`; tối `focus-dark` so với `surface-dark` | 6.58; 15.60 | ≥ 3:1 |
 | `bottom-tab-bar`: cạnh trên của vòng `focus-on-ink` tràn ra nền trang (`page` / `surface`); ba cạnh còn lại trên mực | 1.2–1.31; 14.39 | giữ (12.14-b): ba cạnh đạt, vòng vẫn nhận ra |
@@ -429,7 +429,7 @@ WCAG 2.x; chữ ≥ 4.5:1, UI ≥ 3:1. Các cặp bị cấm gom ở bảng cu�
 | Mép `button-primary`: `brand` so với `surface`; `brand-dark` so với `surface-dark` | 1.31; 15.60 | sáng nhận diện bằng nhãn mực (14.39); tối đạt |
 | Mép `button-ink` tối (`text-dark`) so với khối chanh tối `brand-dark` (nút `landing-cta`, nút `purchase-bar` tối); nhãn `page-dark` trên `text-dark` | 1.05; 17.81 | giữ như spine (12.14-b, Quyết định 2): nhận diện bằng nhãn, như mép `button-primary` sáng |
 | Mục đang chọn `dashboard-sidebar` ở `md`–`lg` (chỉ icon), sáng: nền `brand` so với `surface`; icon `on-brand` so với icon `muted` | 1.31; 2.8 | thêm viền trong 2px `text` (18.85 so với `surface`), 12.14-b Quyết định 1; từ `lg` còn chữ đậm, tối `brand-dark` 15.60 |
-| `status-badge` trên ảnh duotone (`event-card`): chữ tone trên nền `-bg` đặc (thấp nhất `danger`; tối) | 4.70; 4.73 | giữ (12.14-b): pill không tương tác, SC 1.4.11 không đòi mép |
+| `status-badge` trên ảnh bìa (`event-card`; ảnh gốc từ 29/12/2026): chữ tone trên nền `-bg` đặc (thấp nhất `danger`; tối) | 4.70; 4.73 | giữ (12.14-b): pill không tương tác, SC 1.4.11 không đòi mép |
 | `text-link` cỡ `sm` đứng riêng, cao theo chữ (`h-auto`, dưới 24px) | — | quy tắc (12.14-b): chỉ đạt SC 2.5.8 khi hình tròn 24px đặt giữa vùng bấm không chồng lên vùng bấm khác (ngoại lệ khoảng cách); đã kiểm "Bỏ lọc" khi không khớp |
 | Nút "Check-in" của `manual-lookup` | cao 44 | ≥ 24 (SC 2.5.8); đo lại ở 12.14-b |
 | glyph "+" `page-dark` trên `text-dark` (stepper tối) | 17.81 | AAA |
@@ -540,7 +540,7 @@ Thang 4px của Tailwind giữ nguyên; token có tên ở frontmatter. Biến `
 Quy tắc này thay rule focus hiện có của code (`outline` 2px, offset 2px). Màu vòng đặt sẵn cho mọi phần tử (`outline-color: var(--ring)`, 12.14-b), nên phần tử có chuyển màu (`transition-colors`) không vẽ vòng bằng màu chữ trong 150ms đầu.
 
 Ngoại lệ của vòng chung (12.14-b; tỉ lệ ở § Colors › Tương phản đã kiểm › Vòng focus):
-- **Nút tắt trên ảnh bìa** (`event-card` ở Dashboard: "Sao chép link bán vé", "Xem trang công khai"): ảnh duotone có cả vùng mực lẫn vùng chanh, nên vòng chung có chỗ dưới 3:1. Khi `:focus-visible`, thêm **dải lót** `{colors.surface}` 3px (`box-shadow: 0 0 0 3px`) lấp khe lệch giữa nút và vòng (vòng hai màu, WCAG C40); vòng giữ 3px, lệch 3px. Hết focus thì hairline quay lại. `forced-colors` ép `box-shadow: none` nên mất dải lót: vòng sát nút (lệch 0), nằm cạnh nền `Canvas` của nút.
+- **Nút tắt trên ảnh bìa** (`event-card` ở Dashboard: "Sao chép link bán vé", "Xem trang công khai"): ảnh bìa là ảnh gốc (29/12/2026), có thể có cả vùng rất tối lẫn rất sáng, nên vòng chung có chỗ dưới 3:1. Khi `:focus-visible`, thêm **dải lót** `{colors.surface}` 3px (`box-shadow: 0 0 0 3px`) lấp khe lệch giữa nút và vòng (vòng hai màu, WCAG C40); vòng giữ 3px, lệch 3px. Hết focus thì hairline quay lại. `forced-colors` ép `box-shadow: none` nên mất dải lót: vòng sát nút (lệch 0), nằm cạnh nền `Canvas` của nút.
 - **Ô tìm của `Command`** (trong `Combobox`): gốc `Command` bo góc và cắt phần tràn, nên vòng ngoài bị cắt. Vòng 3px `--ring` vẽ ở khung bọc ô tìm, lệch −3px, **nằm trong mép** như toast. Nút mở `Combobox` đổi viền sang `--ring` khi focus như `input`.
 - **Tab đang chọn**: vạch 4px vẽ ở lớp dưới của tab, nên vòng focus nằm trên vạch, đủ bốn cạnh (Quyết định 3 của 12.14-b).
 
@@ -584,7 +584,7 @@ shadcn giữ nguyên API và hành vi, chỉ restyle. Hành vi, trạng thái v�
 `radio-filter`, `filter-chip`, `page-size-select`, `pagination` chỉ dùng ở Dashboard BTC và Quản trị Tingee nên nằm ở § Dashboard BTC & Quản trị Tingee.
 
 - **ink-block**: mực, chữ sáng, chanh nhấn. Mỗi khối tô chanh tối đa một số liệu hoặc một từ khóa, cộng eyebrow. Luôn mang `data-surface="ink"` để chữ phụ là `{colors.ink-muted}` và vòng focus là `{colors.focus-on-ink}`, không phải biến của `:root` (§ Colors › Biến có phạm vi).
-- **duotone-image** (với ảnh thật, chỉ dùng CSS; `event-image-picker` giữ nguyên):
+- **duotone-image** (với ảnh thật, chỉ dùng CSS; `event-image-picker` giữ nguyên; `event-card` ở Dashboard BTC **không** dùng, hiện ảnh gốc 16:9 `object-cover` từ 29/12/2026):
   - Khung nền `{colors.duotone-highlight}`.
   - `<img>`: `grayscale(1) contrast(1.1)` + `mix-blend-mode: multiply`.
   - `::before`: `{colors.duotone-shadow}` + `mix-blend-mode: lighten`, nâng đen lên mực.
