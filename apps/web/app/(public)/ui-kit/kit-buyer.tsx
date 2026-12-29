@@ -17,8 +17,8 @@ import { OrderPayment } from '../../(buyer)/orders/[code]/order-payment';
 import { OrderSuccess } from '../../(buyer)/orders/[code]/order-success';
 import { OrderSummary } from '../../(buyer)/orders/[code]/order-view';
 import { EventCard } from '../../(dashboard)/btc/[orgId]/organization-home';
-import { EventHero } from '../e/[slug]/event-hero';
-import { TicketTierRow } from '../e/[slug]/ticket-tier-row';
+import { EventHero } from '../../(buyer)/e/[slug]/event-hero';
+import { TicketTierRow } from '../../(buyer)/e/[slug]/ticket-tier-row';
 import {
   ENDS_AT,
   EVENT_NAME,

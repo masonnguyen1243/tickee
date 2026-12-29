@@ -3,8 +3,10 @@ import type { ReactNode } from 'react';
 import { SiteHeader } from '@/components/tickee/site-header';
 
 /**
- * Bề mặt công khai: đăng nhập, trang Sự kiện (Epic 2–3). Một cột mobile-first. Trang nào cần 2 cột ở ≥ `lg` (trang
- * Sự kiện) đánh dấu `data-layout="wide"` trên phần tử gốc để khung nở tới `content-max-landing`.
+ * Bề mặt công khai có header: các trang tài khoản (đăng nhập, đăng ký, quên mật khẩu, đồng ý, nhận quyền Owner), chính
+ * sách, Báo cáo Sự kiện, UI kit. Một cột mobile-first. Luồng mua
+ * vé (trang Sự kiện, Checkout, Trang Đơn, xem vé) nằm ở `(buyer)`, không header. Trang cần 2 cột ở ≥ `lg` (UI kit)
+ * đánh dấu `data-layout="wide"` để khung nở tới `content-max-landing`.
  */
 export default function PublicLayout({ children }: { children: ReactNode }) {
   return (

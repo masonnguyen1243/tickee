@@ -893,10 +893,11 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(bar).toHaveCSS('background-color', scheme === 'light' ? 'rgb(17, 18, 9)' : c.brand);
     });
 
-    test('header: "Đăng nhập" là button-secondary sm, vẫn là link; nút giao diện tròn 40×40 viền 1px', async ({ page }) => {
+    test('header ở trang còn header (/chinh-sach-du-lieu): "Đăng nhập" là button-secondary sm, vẫn là link; nút giao diện tròn 40×40 viền 1px', async ({
+      page,
+    }) => {
       await page.setViewportSize({ width: 390, height: 844 });
-      await mockAvailability(page, ON_SALE);
-      await page.goto(`/e/${SLUG_ON_SALE}`);
+      await page.goto('/chinh-sach-du-lieu');
       const header = page.getByRole('banner');
       const login = header.getByRole('link', { name: 'Đăng nhập', exact: true });
       await expect(login).toHaveAttribute('href', /^\/dang-nhap\?returnTo=/);
@@ -914,19 +915,25 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(toggle).toHaveCSS('border-top-color', c.border);
     });
 
-    test('đổi Sáng ↔ Tối khi đã chọn Vé: số Vé đang chọn giữ', async ({ page }) => {
+    test('không có header (29/12/2026): không wordmark, không "Đăng nhập", không nút giao diện; hero sát đầu trang; không gọi `me`', async ({
+      page,
+    }) => {
       await page.setViewportSize({ width: 390, height: 844 });
       await mockAvailability(page, ON_SALE);
+      let meCalls = 0;
+      page.on('request', (request) => {
+        if (new URL(request.url()).pathname.endsWith('/v1/identity/me')) meCalls += 1;
+      });
       await page.goto(`/e/${SLUG_ON_SALE}`);
-      await plusOf(page, 'Vé VIP').click();
-      await plusOf(page, 'Vé VIP').click();
-      await expect(valueOf(page, 'Vé VIP')).toHaveText('2');
-
-      await page.getByRole('banner').getByRole('button', { name: /Chuyển sang giao diện/ }).click();
-      await expect(page.locator('html')).toHaveAttribute('data-theme', scheme === 'light' ? 'dark' : 'light');
-      await expect(valueOf(page, 'Vé VIP')).toHaveText('2');
-      await expect(purchaseBar(page)).toContainText('Tổng · 2 vé');
-      await expect(purchaseBar(page).locator('[data-slot="purchase-bar-total"]')).toHaveText('600.000đ');
+      await expect(heroOf(page)).toBeVisible();
+      await expect(page.getByRole('banner')).toHaveCount(0);
+      await expect(page.getByRole('link', { name: 'Đăng nhập', exact: true })).toHaveCount(0);
+      await expect(page.getByRole('link', { name: 'Tickee — Trang chủ' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /^Tài khoản:/ })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /Chuyển sang giao diện/ })).toHaveCount(0);
+      // Hero là khối đầu tiên, cách đỉnh trang 16px (đệm trên của khung, thay chỗ header 72px).
+      expect((await heroOf(page).boundingBox())!.y).toBe(16);
+      expect(meCalls).toBe(0);
     });
 
     test('1280px: hero hai cột, ảnh nửa trái; panel Hạng vé là thẻ, thẻ Hạng vé nền page; thanh trong panel', async ({

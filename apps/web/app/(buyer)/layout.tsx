@@ -1,18 +1,18 @@
 import type { ReactNode } from 'react';
 
-import { SiteHeader } from '@/components/tickee/site-header';
-
 /**
- * Bề mặt Người mua cần đăng nhập (Checkout, Trang Đơn, Vé của tôi — Epic 3), slug tiếng Anh (`/e/{slug}/checkout`,
- * `/orders`, `/tickets`). Một cột mobile-first, cột căn giữa tối đa `content-max-buyer` ở mọi cỡ màn. Phiên nằm ở origin API nên
- * server web không biết ai đang xem: từng trang tự chặn chưa đăng nhập ở trình duyệt.
+ * Luồng mua vé của Người mua, không cần đăng nhập: trang Sự kiện `/e/{slug}`, Checkout, Trang Đơn `/orders/{code}`, xem
+ * vé `/xem-ve`. Không có header (29/12/2026): không wordmark, không menu tài khoản, không nút chuyển giao diện; giao diện
+ * sáng/tối theo thiết lập máy hoặc lựa chọn đã lưu. Một cột mobile-first tối đa `content-max-buyer`; trang cần 2 cột ở
+ * ≥ `lg` (trang Sự kiện) đánh dấu `data-layout="wide"` để khung nở tới `content-max-landing`. Đệm trên 16px thay chỗ
+ * header, bằng `lg:top-4` của panel Hạng vé dính. Báo cáo Sự kiện (đang chặn bằng `BuyerGate`) nằm ở `(public)` để có
+ * header.
  */
 export default function BuyerLayout({ children }: { children: ReactNode }) {
   return (
     <div className="scrollbar-balance">
-      <div className="mx-auto w-full max-w-content-max-buyer px-gutter-mobile">
-        <SiteHeader />
-        <main className="pb-section">{children}</main>
+      <div className="mx-auto w-full max-w-content-max-buyer px-gutter-mobile lg:has-[[data-layout=wide]]:max-w-content-max-landing">
+        <main className="pt-4 pb-section">{children}</main>
       </div>
     </div>
   );

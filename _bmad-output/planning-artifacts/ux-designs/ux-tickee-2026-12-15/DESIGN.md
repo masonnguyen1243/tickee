@@ -653,7 +653,7 @@ Mọi nút là pill.
 
 ### Người mua
 
-- **site-header**: logo theo nền. Bên phải: nút icon `{spacing.icon-button}` tròn viền 1px (đổi giao diện) + `button-secondary` sm, đúng các nút code đang có. Nút Chia sẻ ở header của mock: không dựng (cần hành động mới; N6).
+- **site-header**: logo theo nền. Bên phải: nút icon `{spacing.icon-button}` tròn viền 1px (đổi giao diện) + `button-secondary` sm, đúng các nút code đang có. Nút Chia sẻ ở header của mock: không dựng (cần hành động mới; N6). **Từ 29/12/2026 luồng mua vé (trang Sự kiện, Checkout, Trang Đơn, `/xem-ve`; layout `(buyer)`) không có header: không wordmark, không "Đăng nhập", không nút đổi giao diện; `site-header` chỉ còn ở layout `(public)` (đăng nhập, đăng ký, đồng ý, chính sách, Báo cáo Sự kiện), `/btc`, Landing, Dashboard, Quản trị.**
 - **event-hero** (một khối mỗi trang; [mock 2a–2c](mockups/direction-ink.html)):
   - `ink-block` padding `{spacing.block-inset-mobile}`.
   - Ảnh duotone cao 210px trên mobile; trên desktop chiếm nửa trái, cao tối thiểu 440px. Tag loại Sự kiện của mock: không dựng (cần trường dữ liệu mới; Q4).

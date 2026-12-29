@@ -605,7 +605,9 @@ test.describe('Checkout', () => {
       'Khi gửi Đơn, bạn đồng ý để Tickee và CLB Chạy Bộ Phố Cổ xử lý thông tin trên theo Chính sách dữ liệu.',
     );
     await expect(note.getByRole('link', { name: 'Chính sách dữ liệu' })).toHaveAttribute('href', '/chinh-sach-du-lieu');
-    // Header vẫn mời đăng nhập, nhưng không bắt buộc.
+    // Luồng mua vé không có header (29/12/2026): không lời mời đăng nhập nào trên Checkout.
+    await expect(page.getByRole('banner')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Đăng nhập', exact: true })).toHaveCount(0);
     await expect(sendButton(page)).toBeEnabled();
   });
 

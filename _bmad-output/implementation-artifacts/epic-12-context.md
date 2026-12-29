@@ -86,7 +86,7 @@ Thay bộ nhận diện "Rạp tối" (coral, nền ấm, bóng mềm) bằng "M
 - **Xoay sticker** chỉ ở Người mua và Landing. Không xoay ở Checkout, Trang Đơn, Dashboard.
 - **Logo** giữ hình vé có cuống, chỉ đổi màu: mực trên nền sáng, chanh trên khối mực hoặc ở chế độ tối. Favicon theo `prefers-color-scheme` của hệ thống.
 - **QR** luôn đen trên tấm trắng. Tickee không hiện QR thanh toán.
-- **`empty-state`:** ô icon sunken 84px, tối đa một nút; câu, icon và biến thể nút theo code ở từng chỗ gọi (Dashboard: `button-secondary` "Xem Sự kiện"; chỗ code dùng nút chính là `button-primary` sm). Trang `/e/{slug}` không tìm thấy (`app/(public)/e/[slug]/not-found.tsx`) dùng `EmptyState` riêng: icon `SearchX`, tiêu đề "Không tìm thấy Sự kiện này.", mô tả "Kiểm tra lại link BTC gửi bạn.", không nút; không dùng `event-not-found.tsx`.
+- **`empty-state`:** ô icon sunken 84px, tối đa một nút; câu, icon và biến thể nút theo code ở từng chỗ gọi (Dashboard: `button-secondary` "Xem Sự kiện"; chỗ code dùng nút chính là `button-primary` sm). Trang `/e/{slug}` không tìm thấy (`app/(buyer)/e/[slug]/not-found.tsx`) dùng `EmptyState` riêng: icon `SearchX`, tiêu đề "Không tìm thấy Sự kiện này.", mô tả "Kiểm tra lại link BTC gửi bạn.", không nút; không dùng `event-not-found.tsx`.
 - **Soát vé:** kênh liếc chính là độ sáng, sọc, icon 128px và tiêu đề; màu là kênh phụ. "Đã check-in" dùng cùng hình "dừng lại" đỏ với "Vé không hợp lệ".
 - **Chế độ tối:** giữ cơ chế `data-theme`. Đổi chế độ thì màu đổi ngay; vị trí, kích thước, nhãn và lựa chọn đang có giữ nguyên.
 - Trang thanh toán Tingee và cửa sổ liên kết ngân hàng không restyle.

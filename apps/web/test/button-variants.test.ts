@@ -51,7 +51,7 @@ const OTHER_FILES = [
   'app/(public)/dang-ky/register-form.tsx',
   'app/(public)/dong-y/consent-form.tsx',
   'app/(public)/nhan-quyen-owner/ownership-transfer-acceptance.tsx',
-  'app/(buyer)/e/[slug]/report/report-form.tsx',
+  'app/(public)/e/[slug]/report/report-form.tsx',
   'app/(checkin)/events/[eventId]/camera-step.tsx',
   'components/tickee/manual-lookup.tsx',
   'components/tickee/event-not-found.tsx',
@@ -87,7 +87,7 @@ describe('variant của Button theo bề mặt (Story 12.2)', () => {
     const lookup = scanner.slice(scanner.indexOf('function ManualLookupButton'));
     expect(buttonTags(lookup)[0]).toMatch(/\svariant="outline"/);
 
-    const hero = read('app/(public)/e/[slug]/event-hero.tsx');
+    const hero = read('app/(buyer)/e/[slug]/event-hero.tsx');
     const share = buttonTags(hero.slice(0, hero.indexOf('Chia sẻ\n'))).at(-1);
     expect(share).toMatch(/\svariant="outline"/);
   });
