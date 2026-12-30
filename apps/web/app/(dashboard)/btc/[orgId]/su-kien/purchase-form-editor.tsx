@@ -43,7 +43,7 @@ import {
 } from '@/lib/event/api';
 
 /*
- * Trình sửa form mua vé (Story 2.9) dùng chung cho wizard bước 3 và tab "Form mua": ba trường mặc định chỉ đọc, danh
+ * Trình sửa form mua vé (Story 2.9) dùng chung cho wizard bước 3 và tab "Form mua": năm trường mặc định chỉ đọc, danh
  * sách câu hỏi riêng (thêm/sửa qua `Dialog`, xóa qua `Dialog` nêu hậu quả, sắp thứ tự bằng nút "Lên"/"Xuống") và phần
  * xem trước giống form Người mua sẽ thấy. Mỗi `Dialog` lưu ngay qua API, nên "Tiếp" ở bước 3 không cần lưu gì thêm.
  */
@@ -614,7 +614,7 @@ function Skeleton() {
   );
 }
 
-/** Trường mặc định: cố định, chỉ đọc, kèm ghi chú cách hỏi. */
+/** Trường mặc định: cố định, chỉ đọc, kèm dòng phụ (bắt buộc và điều kiện của trường). */
 function DefaultFields() {
   const titleId = useId();
   return (
@@ -633,7 +633,7 @@ function DefaultFields() {
             <Lock aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
             <div className="flex min-w-0 flex-col gap-1">
               <span className="text-body font-semibold">{field.label}</span>
-              <span className="text-body-sm text-muted-foreground">{field.note ?? 'Bắt buộc'}</span>
+              <span className="text-body-sm text-muted-foreground">{field.summary}</span>
             </div>
           </li>
         ))}
@@ -824,16 +824,29 @@ export function PurchaseFormEditor({ orgId, eventId }: { orgId: string; eventId:
         </section>
       </div>
 
+      {/*
+       * Thẻ Xem trước (29/12/2026): khác màu và nổi lên so với hai thẻ bên trái, như một màn hình đặt trên khung mực.
+       * Khung mực có bóng đổ (ngoại lệ có chủ đích của quy tắc "phẳng, không bóng"), bên trong là "màn hình" nền
+       * `surface` chứa form. Không dùng `data-surface="ink"`: biến màu của khối mực sẽ lọt vào phần form nền sáng; chữ
+       * trên khung đặt màu mực trực tiếp. Ở tối, mực trùng màu thẻ nên khung dùng `hover-dark` (sáng hơn thẻ một bậc).
+       */}
       <section
         aria-labelledby={`${ids}-preview-title`}
         data-slot="purchase-form-preview-card"
-        className="flex min-w-0 flex-col gap-stack rounded-xl bg-card p-card-padding shadow-card"
+        className="flex min-w-0 flex-col gap-stack rounded-2xl bg-stage p-3 text-stage-foreground shadow-[0_24px_48px_-16px_rgb(17_18_9/0.45)] dark:bg-accent"
       >
-        <h2 id={`${ids}-preview-title`} className="text-title">
-          Xem trước
-        </h2>
-        <p className="text-body-sm text-muted-foreground">Người mua thấy form này khi đặt vé.</p>
-        {questions ? <PurchaseFormPreview questions={questions} /> : <Skeleton />}
+        <div className="flex min-w-0 flex-col gap-1 px-2 pt-2">
+          <h2 id={`${ids}-preview-title`} className="text-title">
+            Xem trước
+          </h2>
+          <p className="text-body-sm text-stage-muted">Người mua thấy form này khi đặt vé.</p>
+        </div>
+        <div
+          data-slot="purchase-form-preview-screen"
+          className="min-w-0 rounded-xl bg-card p-card-padding text-card-foreground"
+        >
+          {questions ? <PurchaseFormPreview questions={questions} /> : <Skeleton />}
+        </div>
       </section>
 
       <Dialog open={editing !== null} onOpenChange={(open) => !open && closeForm()}>

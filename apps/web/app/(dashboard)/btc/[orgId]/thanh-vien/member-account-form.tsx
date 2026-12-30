@@ -49,6 +49,8 @@ type MemberAccountFormProps = {
   full: boolean;
   /** Đã tạo (hoặc đã biết tiền tố mới chốt): tải lại danh sách. */
   onChanged: () => void;
+  /** Vừa tạo xong một tài khoản (vd. để chọn sẵn nó ở form gán của Sự kiện). */
+  onCreated?: (username: string) => void;
   onCloseAutoFocus?: (event: Event) => void;
 };
 
@@ -81,6 +83,7 @@ function CreateFlow({
   prefix: knownPrefix,
   full,
   onChanged,
+  onCreated,
   onOpenChange,
   closeGuard,
 }: MemberAccountFormProps & { closeGuard: RefObject<() => boolean> }) {
@@ -123,6 +126,7 @@ function CreateFlow({
       setCreated({ username: account.username, password: request.password });
       setStep('result');
       onChanged();
+      onCreated?.(account.username);
     },
     onError: (error) => {
       const next = createFailure(error);

@@ -401,6 +401,20 @@ test.describe('Xem Đơn + Xử lý "Cần xử lý"', () => {
     expect(failures).toEqual([]);
   });
 
+  test('breadcrumb của người được giao Sự kiện: tên BTC và "Sự kiện" dẫn về trang BTC (tên BTC + Sự kiện được giao)', async ({
+    page,
+  }) => {
+    await openApi(page, state());
+    await page.goto(`/btc/${ORG_ID}/su-kien/${EVENT_ID}`);
+    const crumbs = page.getByRole('navigation', { name: 'Đường dẫn' });
+    await expect(crumbs.getByRole('listitem')).toHaveText([ORG_NAME, 'Sự kiện', EVENT_NAME]);
+    await expect(crumbs.getByRole('link')).toHaveText([ORG_NAME, 'Sự kiện']);
+    await expect(crumbs.locator('[aria-current="page"]')).toHaveText(EVENT_NAME);
+    await crumbs.getByRole('link', { name: 'Sự kiện', exact: true }).click();
+    await page.waitForURL((url) => url.pathname === `/btc/${ORG_ID}`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(ORG_NAME);
+  });
+
   test('trình thiết lập cần quyền Sửa Sự kiện: URL trực tiếp → chưa được cấp quyền', async ({ page }) => {
     const { failures } = await openApi(page, state());
     await page.goto(`/btc/${ORG_ID}/su-kien/${EVENT_ID}/thiet-lap`);
@@ -1100,6 +1114,12 @@ test('banner cấp BTC đang chặn việc: thành viên thấy câu "Nhờ BTC 
   }
 });
 
+/**
+ * Mục "Google Sheets" đang tạm ẩn (Mason, 29/12/2026; `GOOGLE_SHEETS_SECTION_VISIBLE` ở `lib/integration/google-sheets.ts`):
+ * banner "Mất quyền ghi Google Sheets" ẩn theo. Hiện lại thì đổi hằng này thành `false` cùng cờ ở code.
+ */
+const SHEETS_BANNER_HIDDEN = true;
+
 test('banner mất quyền Google Sheets (Story 11.1: chỉ Owner): thành viên có Sửa Sự kiện không có "Kết nối lại"', async ({
   page,
 }) => {
@@ -1112,8 +1132,16 @@ test('banner mất quyền Google Sheets (Story 11.1: chỉ Owner): thành viên
   const state = world([eventMembership(EVENT_ID, ['event.edit', 'orders.view'], { eventName: EVENT_NAME })]);
   // Api thật không trả banner này cho người không phải Owner; nếu vẫn tới thì web không dựng nút dẫn vào màn thiếu quyền.
   state.notices = [sheets];
-  await openApi(page, state);
+  const { calls } = await openApi(page, state);
   await page.goto(eventUrl('tong-quan'));
+  if (SHEETS_BANNER_HIDDEN) {
+    // Mục Google Sheets đang tạm ẩn nên banner này không hiện với ai: chờ notices tải xong rồi kiểm vắng mặt.
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(EVENT_NAME);
+    await expect.poll(() => calls.some((c) => c.path.endsWith('/notices'))).toBe(true);
+    await expect(banners(page)).toHaveCount(0);
+    await expect(page.getByText('Mất quyền ghi Google Sheets')).toHaveCount(0);
+    return;
+  }
   await expect(banners(page)).toHaveCount(1);
   await expect(banners(page).first()).toContainText('Mất quyền ghi Google Sheets');
   await expect(banners(page).first().getByRole('link')).toHaveCount(0);

@@ -39,9 +39,9 @@ function messageFor(field: RegisterField, values: Values): string {
     case 'phone':
       return values.phone.trim() === ''
         ? 'Nhập số điện thoại.'
-        : 'Số điện thoại chưa đúng (vd. 0901 234 567 hoặc +84 901 234 567).';
+        : 'Số điện thoại gồm 10 số, bắt đầu bằng số 0 (vd. 0901234567).';
     case 'email':
-      return 'Email chưa đúng định dạng.';
+      return values.email.trim() === '' ? 'Nhập email.' : 'Email chưa đúng định dạng (vd. ban@vidu.vn).';
     case 'address':
       return `Địa chỉ tối đa ${CONTACT_ADDRESS_MAX} ký tự.`;
     case 'password':
@@ -170,20 +170,23 @@ export function RegisterForm() {
         type: 'tel',
         inputMode: 'tel',
         autoComplete: 'tel',
-        placeholder: '0901 234 567',
+        placeholder: '0901234567',
         'aria-required': true,
-        hint: 'Dùng để đăng nhập và để mở tài khoản nhận tiền của BTC.',
+        hint: 'Gồm 10 số, bắt đầu bằng số 0. Dùng để đăng nhập và để mở tài khoản nhận tiền của BTC.',
       })}
-      {text('email', 'Email (không bắt buộc)', {
+      {text('email', 'Email', {
         type: 'email',
         inputMode: 'email',
         autoComplete: 'email',
         autoCapitalize: 'none',
         spellCheck: false,
         placeholder: 'ban@vidu.vn',
-        hint: 'Nên nhập email để tự lấy lại mật khẩu.',
+        'aria-required': true,
       })}
-      {text('address', 'Địa chỉ (không bắt buộc)', { autoComplete: 'street-address' })}
+      {text('address', 'Địa chỉ (không bắt buộc)', {
+        autoComplete: 'street-address',
+        placeholder: 'Số nhà, đường, phường/xã, tỉnh/thành phố',
+      })}
 
       <div className="flex flex-col gap-stack">
         <PasswordField

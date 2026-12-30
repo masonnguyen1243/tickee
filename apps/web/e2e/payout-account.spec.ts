@@ -1292,6 +1292,10 @@ test('nhiều tài khoản: mặc định lên đầu kèm câu "Đơn mới nh�
   });
   await expect(page.locator('[data-slot="payout-account-count"]')).toHaveText('3 tài khoản');
   await expect(accountRows(page)).toHaveCount(3);
+  // Không có bộ lọc (bỏ 29/12/2026): không ô tìm, không chip, dù có từ ba tài khoản.
+  await expect(page.locator('[data-slot="payout-account-filters"]')).toHaveCount(0);
+  await expect(page.getByRole('searchbox')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^(Tất cả|Mặc định|Không mặc định) \d+$/ })).toHaveCount(0);
   await expect(accountRows(page).locator('[data-slot="payout-account-va"] code')).toHaveText(['VQR0002', 'VQR0001', 'VQR0003']);
   await expect(accountRows(page).first()).toHaveAttribute('data-default', 'true');
   await expect(accountRows(page).first()).toContainText('Đơn mới nhận tiền vào tài khoản này.');
@@ -1300,64 +1304,9 @@ test('nhiều tài khoản: mặc định lên đầu kèm câu "Đơn mới nh�
   await expect(page.getByText('MBB', { exact: true })).toHaveCount(2); // chỉ còn ở ô biểu tượng (aria-hidden)
 });
 
-const MANY = () => [
-  linkedAccount({ ...MB, bankName: 'MBB', accountName: 'BUI NGOC CUONG', vaAccountNumber: 'VQR00099954088905', accountLast4: '3857' }, 0, false),
-  linkedAccount({ ...MB, bankName: 'MBB', accountName: 'BUI NGOC CUONG', vaAccountNumber: 'VQR00099933980475', accountLast4: '3857' }, 1, true),
-  linkedAccount({ ...ACB, accountName: 'CONG TY TNHH NAM NAM TEST', vaAccountNumber: '5474801884TEST', accountLast4: '6583' }, 2, false),
-];
-const filters = (page: Page) => page.locator('[data-slot="payout-account-filters"]');
-const chip = (page: Page, name: RegExp) => filters(page).getByRole('button', { name });
-const vaCodes = (page: Page) => accountRows(page).locator('[data-slot="payout-account-va"] code');
-
-test('bộ lọc: ô tìm lọc ngay khi gõ (không dấu, nhiều từ), đếm "n / tổng"; "Bỏ lọc" trả lại đủ danh sách', async ({ page }) => {
-  await openPage(page, { initial: { accounts: MANY() } });
-  await expect(accountRows(page)).toHaveCount(3);
-  const search = filters(page).getByRole('searchbox', { name: 'Tìm tài khoản' });
-  await search.fill('nam nam');
-  await expect(vaCodes(page)).toHaveText(['5474801884TEST']);
-  await expect(page.locator('[data-slot="payout-account-count"]')).toHaveText('1 / 3 tài khoản');
-  await search.fill('mb 8905');
-  await expect(vaCodes(page)).toHaveText(['VQR00099954088905']);
-  await search.fill('không có đâu');
-  await expect(page.locator('[data-slot="payout-account-no-match"]')).toContainText('Không có tài khoản nào khớp bộ lọc.');
-  await expect(accountRows(page)).toHaveCount(0);
-  await page.locator('[data-slot="payout-clear-filters"]').click();
-  await expect(accountRows(page)).toHaveCount(3);
-  await expect(search).toHaveValue('');
-  await expect(page.locator('[data-slot="payout-account-count"]')).toHaveText('3 tài khoản');
-});
-
-test('bộ lọc: chip trạng thái và chip ngân hàng (aria-pressed, có số đếm), kết hợp được; không có chip "Không nhận được tiền" khi không tài khoản nào bị chặn', async ({
-  page,
-}) => {
-  await openPage(page, { initial: { accounts: MANY() } });
-  await expect(chip(page, /^Tất cả 3$/)).toHaveAttribute('aria-pressed', 'true');
-  await expect(chip(page, /Không nhận được tiền/)).toHaveCount(0);
-  await chip(page, /^Mặc định 1$/).click();
-  await expect(vaCodes(page)).toHaveText(['VQR00099933980475']);
-  await chip(page, /^Không mặc định 2$/).click();
-  await expect(accountRows(page)).toHaveCount(2);
-  await chip(page, /^MB Bank 2$/).click();
-  await expect(chip(page, /^MB Bank 2$/)).toHaveAttribute('aria-pressed', 'true');
-  await expect(vaCodes(page)).toHaveText(['VQR00099954088905']);
-  // Bấm lại chip đang bật thì bỏ chip đó.
-  await chip(page, /^MB Bank 2$/).click();
-  await expect(accountRows(page)).toHaveCount(2);
-});
-
-test('bộ lọc chỉ hiện từ ba tài khoản; có tài khoản bị chặn thì có chip "Không nhận được tiền"', async ({ page }) => {
-  await openPage(page, { initial: { accounts: [linkedAccount(MB), linkedAccount(ACB, 1)] } });
-  await expect(accountRows(page)).toHaveCount(2);
-  await expect(filters(page)).toHaveCount(0);
-  await openPage(page, { initial: { accounts: [linkedAccount(MB), linkedAccount(ACB, 1), linkedAccount(VIETIN, 2)] } });
-  await chip(page, /^Không nhận được tiền 1$/).click();
-  await expect(accountRows(page)).toHaveCount(1);
-  await expect(accountRows(page).first()).toHaveAttribute('data-blocked', 'true');
-});
-
 // ---------------------------------------------------------------------------------------------------------------
 // Story 12.12: Tài khoản nhận tiền theo "Mực & Chanh" (DESIGN.md › card, filter-chip, input, status-badge, nút; thang
-// `rounded`): thẻ, hàng tài khoản, khối không khớp và khối tải bo 24; chip lọc dùng lớp chip của danh sách Đơn (12.10).
+// `rounded`): thẻ, hàng tài khoản và khối tải bo 24. Bộ lọc (ô tìm, chip) đã bỏ khỏi trang 29/12/2026.
 // Giá trị đọc từ trình duyệt, đối chiếu frontmatter `colors` của DESIGN.md.
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -1403,8 +1352,6 @@ const hairline1212 = (color: string) => new RegExp(`${color.replace(/[()]/g, '\\
 const isPill1212 = (locator: Locator) =>
   locator.evaluate((el) => parseFloat(getComputedStyle(el).borderTopLeftRadius) >= el.getBoundingClientRect().height / 2);
 const accountCard = (page: Page) => page.locator('[data-slot="payout-account-card"]');
-const chips1212 = (page: Page) => filters(page).locator('[data-slot="payout-filter-chip"]');
-const chipCount = (chipLocator: Locator) => chipLocator.locator('span').last();
 
 /** Giữ `GET …/payout-account` (tổng quan) của lần tải kế tiếp tới khi gọi hàm trả về; các lần sau nhường API giả. */
 async function holdOverview(page: Page): Promise<() => void> {
@@ -1505,119 +1452,6 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(unlinkDialog(page)).toHaveCount(0);
     });
 
-    test('bộ lọc (1280): ô tìm 48; chip 40 cách 8; chip tắt sunken chữ text; chip bật nền chọn chữ 700 kèm tích 16; số đếm caption-strong; aria-pressed và hai nhóm như code; "Bỏ lọc" 44; không khớp → khối bo 24 với "Bỏ lọc"', async ({
-      page,
-    }) => {
-      await page.setViewportSize(DESKTOP_1212);
-      await openPage(page, { initial: { accounts: MANY() } });
-      const search = filters(page).getByRole('searchbox', { name: 'Tìm tài khoản' });
-      expect((await box1212(search)).height).toBeCloseTo(48, 0);
-      await expect(search).toHaveCSS('border-top-color', look.inputBorder);
-      await expect(filters(page).getByRole('group', { name: 'Lọc theo trạng thái' })).toBeVisible();
-      await expect(filters(page).getByRole('group', { name: 'Lọc theo ngân hàng' })).toBeVisible();
-
-      for (const item of await chips1212(page).all()) {
-        expect((await box1212(item)).height).toBeCloseTo(40, 0);
-        expect(await isPill1212(item)).toBe(true);
-      }
-      const first = await box1212(chips1212(page).nth(0));
-      const second = await box1212(chips1212(page).nth(1));
-      expect(second.x - (first.x + first.width)).toBeCloseTo(8, 0);
-
-      const on = chip(page, /^Tất cả 3$/);
-      await expect(on).toHaveAttribute('aria-pressed', 'true');
-      await expect(on).toHaveCSS('background-color', look.selected);
-      await expect(on).toHaveCSS('color', look.selectedText);
-      await expect(on).toHaveCSS('font-weight', '700');
-      const tick = on.locator('svg');
-      await expect(tick).toHaveCount(1);
-      expect((await box1212(tick)).width).toBeCloseTo(16, 0);
-      await expect(chipCount(on)).toHaveCSS('background-color', look.countSelected);
-      await expect(chipCount(on)).toHaveCSS('color', look.countSelectedText);
-      await expect(chipCount(on)).toHaveCSS('font-size', '12px');
-      await expect(chipCount(on)).toHaveCSS('line-height', '16px');
-      await expect(chipCount(on)).toHaveCSS('font-weight', '600');
-
-      const off = chip(page, /^Mặc định 1$/);
-      await expect(off).toHaveAttribute('aria-pressed', 'false');
-      await expect(off).toHaveCSS('background-color', look.sunken);
-      await expect(off).toHaveCSS('color', look.text);
-      await expect(off).toHaveCSS('font-weight', '600');
-      await expect(off.locator('svg')).toHaveCount(0);
-      await expect(chipCount(off)).toHaveCSS('background-color', look.surface);
-      await expect(chipCount(off)).toHaveCSS('color', look.muted);
-      await expect(chipCount(off)).toHaveCSS('font-size', '12px');
-
-      await off.click();
-      await expect(off).toHaveAttribute('aria-pressed', 'true');
-      await expect(off).toHaveCSS('background-color', look.selected);
-      await expect(on).toHaveAttribute('aria-pressed', 'false');
-      const reset = page.locator('[data-slot="payout-clear-filters"]');
-      expect((await box1212(reset)).height).toBeCloseTo(44, 0);
-      await expect(reset).toHaveCSS('background-color', TRANSPARENT_1212);
-
-      await search.fill('không có đâu');
-      const noMatch = page.locator('[data-slot="payout-account-no-match"]');
-      await expect(noMatch).toContainText('Không có tài khoản nào khớp bộ lọc.');
-      await expect(noMatch).toHaveCSS('border-top-left-radius', '24px');
-      await expect(noMatch).toHaveCSS('border-top-style', 'dashed');
-      await noMatch.getByRole('button', { name: 'Bỏ lọc' }).click();
-      await expect(accountRows(page)).toHaveCount(3);
-    });
-
-    test('bộ lọc dưới md (390): chip 44 cách 8; hàng chip đệm dọc 6px, vòng focus của chip đầu không bị cắt; trang không cuộn ngang', async ({
-      page,
-      browserName,
-    }) => {
-      await page.setViewportSize(PHONE_1212);
-      await openPage(page, { initial: { accounts: MANY() } });
-      for (const item of await chips1212(page).all()) expect((await box1212(item)).height).toBeCloseTo(44, 0);
-      const first = await box1212(chips1212(page).nth(0));
-      const second = await box1212(chips1212(page).nth(1));
-      expect(second.x - (first.x + first.width)).toBeCloseTo(8, 0);
-
-      const row = filters(page).getByRole('group', { name: 'Lọc theo trạng thái' });
-      await expect(row).toHaveCSS('padding-top', '6px');
-      await expect(row).toHaveCSS('padding-bottom', '6px');
-      // `scroll-px-card-padding`: chip cuộn vào hàng dừng cách mép thẻ một khoảng đệm thẻ.
-      await expect(row).toHaveCSS('scroll-padding-left', '20px');
-      const alt = browserName === 'webkit' ? 'Alt+' : '';
-      const target = chips1212(page).first();
-      await target.focus();
-      await page.keyboard.press(`${alt}Shift+Tab`);
-      await page.keyboard.press(`${alt}Tab`);
-      await expect(target).toBeFocused();
-      await expect(target).toHaveCSS('outline-width', '3px');
-      await expect(target).toHaveCSS('outline-offset', '3px');
-      await expect(target).toHaveCSS('outline-color', look.ring);
-      const inside = await target.evaluate((el) => {
-        const r = el.getBoundingClientRect();
-        const f = el.parentElement!.getBoundingClientRect();
-        return r.left - 6 >= f.left - 0.5 && r.top - 6 >= f.top - 0.5 && r.bottom + 6 <= f.bottom + 0.5;
-      });
-      expect(inside).toBe(true);
-      expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
-    });
-
-    test.describe('chuột', () => {
-      test.use({ isMobile: false, hasTouch: false });
-      test.beforeEach(async ({ page }) => {
-        // Không chuyển màu: đo nền ngay khi hover.
-        await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
-      });
-
-      test('hover: chip tắt nền border (tối hover-dark); chip bật giữ nền chọn', async ({ page }) => {
-        await page.setViewportSize(DESKTOP_1212);
-        await openPage(page, { initial: { accounts: MANY() } });
-        const off = chip(page, /^Không mặc định 2$/);
-        await off.hover();
-        await expect(off).toHaveCSS('background-color', look.chipHover);
-        const on = chip(page, /^Tất cả 3$/);
-        await on.hover();
-        await expect(on).toHaveCSS('background-color', look.selected);
-      });
-    });
-
     test('merchant chưa sẵn: pending → thẻ bo 24, "Thử lại" button-secondary; thiếu SĐT → thẻ bo 24, ô SĐT 48 bo 12, "Lưu" button-primary; lỗi SĐT như code', async ({
       page,
     }) => {
@@ -1708,8 +1542,8 @@ for (const scheme of ['light', 'dark'] as const) {
 
 // ---------------------------------------------------------------------------------------------------------------
 // Story 12.14-a: dọn mã nền. Bo góc theo DESIGN.md › Shapes (ô chữ tắt ngân hàng là ô nhỏ `rounded.sm` 12, chip "Mã VA"
-// `rounded.xs` 8). `cn()` gộp token spacing (Quyết định 1): nút xóa chữ ở ô tìm và nút sao chép mã VA bỏ `size-9`,
-// `size-8` nên vẫn 40×40 (`icon-button`) như trước; link `sm` ("Bỏ lọc" khi không khớp) vẫn cao theo chữ.
+// `rounded.xs` 8). `cn()` gộp token spacing (Quyết định 1): nút sao chép mã VA bỏ `size-9`, `size-8` nên vẫn 40×40
+// (`icon-button`) như trước.
 // ---------------------------------------------------------------------------------------------------------------
 
 const box1214a = async (locator: Locator) => {
@@ -1742,77 +1576,5 @@ for (const scheme of ['light', 'dark'] as const) {
       }
     });
 
-    test('ô tìm có chữ: nút "Xóa chữ đang tìm" 40×40, cách mép phải ô 4px, giữa ô theo chiều dọc; không khớp: link "Bỏ lọc" (sm) cao theo chữ 20', async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width: 1280, height: 900 });
-      await openPage(page, { initial: { accounts: MANY() } });
-      const search = filters(page).getByRole('searchbox', { name: 'Tìm tài khoản' });
-      await search.fill('không có đâu');
-      const clear = filters(page).getByRole('button', { name: 'Xóa chữ đang tìm' });
-      const c = await box1214a(clear);
-      const s = await box1214a(search);
-      expect([c.width, c.height]).toEqual([40, 40]);
-      expect(s.x + s.width - (c.x + c.width)).toBe(4);
-      expect(c.y + c.height / 2).toBe(s.y + s.height / 2);
-
-      const reset = page.locator('[data-slot="payout-account-no-match"]').getByRole('button', { name: 'Bỏ lọc' });
-      await expect(reset).toBeVisible();
-      const label = reset.locator('span').first();
-      expect((await box1214a(reset)).height).toBe(20);
-      expect((await box1214a(reset)).height).toBe((await box1214a(label)).height);
-      await expect(reset).toHaveCSS('padding-left', '0px');
-
-      await clear.click();
-      await expect(search).toHaveValue('');
-      await expect(accountRows(page)).toHaveCount(3);
-    });
-  });
-}
-
-// Story 12.14-b: `forced-colors` (Chromium) ở bộ lọc Tài khoản nhận tiền. Nền chip bị ép về `Canvas` nên mọi chip có
-// viền `CanvasText` 1px; chip bật và pill số của nó nền `Highlight` chữ `HighlightText`. Chế độ thường trước và sau như
-// cũ.
-for (const scheme of ['light', 'dark'] as const) {
-  test.describe(`Story 12.14-b (${scheme})`, () => {
-    test.beforeEach(async ({ page }) => {
-      await page.emulateMedia({ colorScheme: scheme });
-    });
-
-    test('forced-colors: chip lọc có viền CanvasText; chip bật và pill số nền Highlight chữ HighlightText; chế độ thường như cũ', async ({
-      page,
-      browserName,
-    }) => {
-      test.skip(browserName !== 'chromium', 'forced-colors chỉ giả lập được trên Chromium');
-      await page.setViewportSize({ width: 1280, height: 900 });
-      await openPage(page, { initial: { accounts: MANY() } });
-      const on = chip(page, /^Tất cả 3$/);
-      await expect(on).toHaveAttribute('aria-pressed', 'true');
-      const all = await filters(page).locator('[data-slot="payout-filter-chip"]').all();
-      const off = filters(page).locator('[data-slot="payout-filter-chip"][aria-pressed="false"]').first();
-      const onCount = on.locator('span').last();
-      const targets = [...all, onCount];
-      const snapshot = () => Promise.all(targets.map((target) => computed(target, PAINT_PROPS)));
-      const before = await snapshot();
-      for (const item of before.slice(0, all.length)) expect(item['border-top-width']).toBe('0px');
-
-      await page.emulateMedia({ forcedColors: 'active' });
-      const highlight = await systemColor(page, 'Highlight');
-      const highlightText = await systemColor(page, 'HighlightText');
-      const canvasText = await systemColor(page, 'CanvasText');
-      for (const item of all) {
-        await expect(item).toHaveCSS('border-top-style', 'solid');
-        await expect(item).toHaveCSS('border-top-width', '1px');
-        await expect(item).toHaveCSS('border-top-color', canvasText);
-      }
-      for (const item of [on, onCount]) {
-        await expect(item).toHaveCSS('background-color', highlight);
-        await expect(item).toHaveCSS('color', highlightText);
-      }
-      await expect(off).not.toHaveCSS('background-color', highlight);
-
-      await page.emulateMedia({ forcedColors: 'none' });
-      expect(await snapshot()).toEqual(before);
-    });
   });
 }

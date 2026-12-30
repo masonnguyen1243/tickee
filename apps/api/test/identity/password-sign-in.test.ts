@@ -16,7 +16,7 @@ import { createHarness, newEmail, newPhone, sessionCookie, signUp, signUpPhoneOn
  * này không chặn các file test khác chạy song song (cùng một DB, cùng IP loopback).
  */
 
-const GENERIC_MESSAGE = 'SĐT, email, tên đăng nhập hoặc mật khẩu chưa đúng.';
+const GENERIC_MESSAGE = 'Số điện thoại, email hoặc mật khẩu chưa đúng.';
 let h: Harness;
 
 beforeAll(async () => {

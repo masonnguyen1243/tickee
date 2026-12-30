@@ -285,6 +285,35 @@ test.describe('Tổng quan Sự kiện: stat-card doanh thu và Đơn gần đâ
     await expect(rows(page).nth(0).getByRole('cell').nth(3)).toHaveClass(/text-right/);
   });
 
+  test('breadcrumb chi tiết Sự kiện (Owner): "{BTC} › Sự kiện › {tên Sự kiện}"; "Sự kiện" về danh sách; Thiết lập thêm mục và tên Sự kiện thành link', async ({
+    page,
+  }) => {
+    await openApi(page);
+    await page.goto(base);
+    const crumbs = page.getByRole('navigation', { name: 'Đường dẫn' });
+    await expect(crumbs.getByRole('listitem')).toHaveText(['CLB Cờ Vua Quận 3', 'Sự kiện', 'Giải cầu lông Ba Đình 2026']);
+    await expect(crumbs.getByRole('link')).toHaveText(['CLB Cờ Vua Quận 3', 'Sự kiện']);
+    await expect(crumbs.getByRole('link', { name: 'Sự kiện', exact: true })).toHaveAttribute('href', `/btc/${ORG_ID}`);
+    await expect(crumbs.locator('[aria-current="page"]')).toHaveText('Giải cầu lông Ba Đình 2026');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Giải cầu lông Ba Đình 2026');
+
+    await page.goto(`${base}/thiet-lap`);
+    await expect(crumbs.getByRole('listitem')).toHaveText([
+      'CLB Cờ Vua Quận 3',
+      'Sự kiện',
+      'Giải cầu lông Ba Đình 2026',
+      'Thiết lập',
+    ]);
+    await expect(crumbs.locator('[aria-current="page"]')).toHaveText('Thiết lập');
+    await crumbs.getByRole('link', { name: 'Giải cầu lông Ba Đình 2026', exact: true }).click();
+    await page.waitForURL(`**${base}`);
+    await crumbs.getByRole('link', { name: 'Sự kiện', exact: true }).click();
+    await page.waitForURL(`**/btc/${ORG_ID}`);
+    // Trang chủ BTC: tên BTC không tự trỏ về trang đang mở.
+    await expect(crumbs.getByRole('listitem')).toHaveText(['CLB Cờ Vua Quận 3', 'Sự kiện']);
+    await expect(crumbs.getByRole('link')).toHaveCount(0);
+  });
+
   test('chưa có Đơn: "0đ", "· 0 Đơn", "Chưa có Đơn nào."', async ({ page }) => {
     await openApi(page, { overview: emptyOverview() });
     await page.goto(base);

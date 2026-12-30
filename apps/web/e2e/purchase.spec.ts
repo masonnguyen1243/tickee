@@ -597,9 +597,12 @@ test.describe('Checkout', () => {
     await expect(page.getByLabel('Số điện thoại')).toHaveValue('');
     await expect(page.getByLabel('Email')).toHaveValue('');
     await expect(page.getByLabel('Tuổi')).toHaveValue('');
-    for (const gender of ['Nam', 'Nữ', 'Khác']) {
+    for (const gender of ['Nam', 'Nữ']) {
       await expect(genderRadio(page, gender)).not.toBeChecked();
     }
+    // Ô Giới tính chỉ có hai lựa chọn (29/12/2026): không còn "Khác".
+    await expect(page.getByRole('group', { name: /^Giới tính/ }).getByRole('radio')).toHaveCount(2);
+    await expect(genderRadio(page, 'Khác')).toHaveCount(0);
     const note = page.locator('[data-slot="checkout-data-note"]');
     await expect(note).toHaveText(
       'Khi gửi Đơn, bạn đồng ý để Tickee và CLB Chạy Bộ Phố Cổ xử lý thông tin trên theo Chính sách dữ liệu.',
@@ -666,7 +669,7 @@ test.describe('Checkout', () => {
   });
 });
 
-/** Phương án "Khá" của câu "Trình độ" (khớp đúng tên: ô Giới tính có "Khác"). */
+/** Phương án "Khá" của câu "Trình độ" (khớp đúng tên). */
 const levelGood = (page: Page) => page.getByRole('radio', { name: 'Khá', exact: true });
 
 /** Trả lời hai câu hỏi bắt buộc của form giả. */
@@ -759,7 +762,7 @@ test.describe('Gửi Đơn', () => {
     await page.goto(`${CHECKOUT}?items=${TIER_PAID_ID}:1`);
     // Chữ hoa giữ nguyên như Người mua gõ (api chuẩn hóa về chữ thường).
     await page.getByLabel('Email').fill('Nhan.Ve@Vidu.VN');
-    await genderRadio(page, 'Khác').check();
+    await genderRadio(page, 'Nữ').check();
     await expect(genderRadio(page, 'Nam')).not.toBeChecked();
     await page.getByLabel('Tuổi').fill('45');
     await answerQuestions(page);
@@ -769,7 +772,7 @@ test.describe('Gửi Đơn', () => {
       name: 'Nguyễn Văn An',
       phone: '0912345678',
       email: 'Nhan.Ve@Vidu.VN',
-      gender: 'other',
+      gender: 'female',
       age: 45,
     });
   });
@@ -1770,7 +1773,7 @@ test.describe('mua vé không đăng nhập', () => {
     });
     await page.goto(`${CHECKOUT}?items=${TIER_FREE_ID}:1,${TIER_PAID_ID}:2`);
     await expect(page.locator('[data-slot="checkout-form"]')).toBeVisible();
-    await expect(genderRadio(page, 'Khác')).toBeVisible();
+    await expect(genderRadio(page, 'Nữ')).toBeVisible();
     await expectNoHorizontalScroll(page);
 
     await sendButton(page).click();

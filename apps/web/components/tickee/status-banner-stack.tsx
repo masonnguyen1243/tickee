@@ -24,6 +24,7 @@ import {
   STATUS_NOTICES_POLL_MS,
   statusNoticesQueryKey,
 } from '@/lib/reporting/api';
+import { GOOGLE_SHEETS_SECTION_VISIBLE } from '@/lib/integration/google-sheets';
 import {
   isStatusNoticeDismissed,
   saveStatusNoticeDismissed,
@@ -177,6 +178,8 @@ export function StatusBannerStack({
 
   const visible = (notices.data ?? []).filter(
     (n) =>
+      // Mục Google Sheets đang tạm ẩn: banner "Mất quyền ghi Google Sheets" dẫn về mục đó nên ẩn theo.
+      (GOOGLE_SHEETS_SECTION_VISIBLE || n.code !== StatusNoticeCode.SHEETS_AUTH_REVOKED) &&
       !(n.dismissible && (dismissed.has(statusNoticeDismissKey(orgId, n)) || isStatusNoticeDismissed(orgId, n))),
   );
   const shown = visible.slice(0, STATUS_BANNER_LIMIT);

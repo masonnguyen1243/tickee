@@ -27,6 +27,7 @@ import { StatusBadge } from '@/components/tickee/status-badge';
 import { StatusBanner } from '@/components/tickee/status-banner';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { organizationCrumbs } from '@/lib/organizer/breadcrumb';
 import { handledElsewhere } from '@/lib/api/handled-elsewhere';
 import { messageOf } from '@/lib/api/message-of';
 import { canAccess } from '@/lib/organizer/nav';
@@ -401,7 +402,7 @@ export function OrganizationDashboardView() {
   return (
     <div data-slot="organization-dashboard" className="flex min-w-0 flex-col gap-section pt-2">
       <div className="flex flex-wrap items-end justify-between gap-stack">
-        <PageHeading eyebrow={organization.name} title="Tổng quan" />
+        <PageHeading breadcrumb={organizationCrumbs(organization, [{ label: 'Tổng quan' }])} title="Tổng quan" />
         <RangePicker value={days} onSelect={selectRange} />
       </div>
       {body}

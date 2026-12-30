@@ -14,7 +14,7 @@ type EventHeroProps = {
   startsAt: string;
   endsAt: string;
   venue: string | null;
-  /** Ảnh Sự kiện (Story 4.8-b); `null` → fallback của `duotone-image` (gradient + halftone). */
+  /** Ảnh Sự kiện (Story 4.8-b), hiện màu gốc; `null` → fallback của `duotone-image` (gradient + halftone). */
   imageUrl: string | null;
   /** Tên BTC ở hàng BTC cuối hero: "Tổ chức bởi {organizationName}" (`event-organizer`). */
   organizationName: string;
@@ -27,14 +27,18 @@ const shareEvent = (name: string): Promise<void> =>
   shareLink({ title: name, url: `${window.location.origin}${window.location.pathname}` });
 
 /**
- * Khung ảnh `duotone-image` (globals.css): cao 210px dưới `lg`; từ `lg` là nửa trái hero, cao tối thiểu 440px và giãn
- * theo cột chữ. Bo `rounded.lg` của lớp (khối 28 → ảnh trong khối 20).
+ * Cỡ khung ảnh: cao 210px dưới `lg`; từ `lg` là nửa trái hero, cao tối thiểu 440px và giãn theo cột chữ. Bo `rounded.lg`
+ * (khối 28 → ảnh trong khối 20).
  */
-const IMAGE_FRAME = 'duotone-image h-52.5 lg:h-auto lg:min-h-110';
+const FRAME_SIZE = 'h-52.5 lg:h-auto lg:min-h-110';
+/** Không có ảnh: lớp `duotone-image` (globals.css) tự vẽ gradient `duotone-mid` → mực + halftone. */
+const FALLBACK_FRAME = `duotone-image ${FRAME_SIZE}`;
+/** Có ảnh (29/12/2026): ảnh màu gốc, không duotone (không xám hóa, không phủ chanh, không halftone). */
+const IMAGE_FRAME = `relative overflow-hidden rounded-lg ${FRAME_SIZE}`;
 
 /**
- * Ảnh Sự kiện trong khung `duotone-image`, `<img>` phủ kín khung (`object-cover`). Không có ảnh hoặc tải lỗi: khung
- * không có `<img>`, lớp tự vẽ gradient `duotone-mid` → mực + halftone, cùng cỡ. Ảnh dựng sẵn ở server có thể lỗi trước
+ * Ảnh Sự kiện màu gốc, `<img>` phủ kín khung (`object-cover`). Không có ảnh hoặc tải lỗi: khung `duotone-image` không có
+ * `<img>`, lớp tự vẽ gradient + halftone, cùng cỡ. Ảnh dựng sẵn ở server có thể lỗi trước
  * khi React gắn `onError`, nên lúc mount kiểm thêm ảnh đã tải xong mà không có kích thước.
  */
 function HeroImage({ imageUrl }: { imageUrl: string | null }) {
@@ -58,14 +62,14 @@ function HeroImage({ imageUrl }: { imageUrl: string | null }) {
           // Ảnh lớn đầu trang (LCP).
           fetchPriority="high"
           data-slot="event-hero-image"
-          // Nền mực khi ảnh còn đang tải: dưới phép trộn duotone khung đọc là mực, không phải mảng halftone chanh.
+          // Nền mực khi ảnh còn đang tải (hòa vào khối mực của hero).
           className="absolute inset-0 size-full bg-stage object-cover"
           onError={() => setBrokenUrl(shown)}
         />
       </div>
     );
   }
-  return <div aria-hidden="true" data-slot="event-hero-fallback" className={IMAGE_FRAME} />;
+  return <div aria-hidden="true" data-slot="event-hero-fallback" className={FALLBACK_FRAME} />;
 }
 
 /** Icon meta trong tròn chanh 22px, chữ mực. */
@@ -82,7 +86,7 @@ function MetaIcon({ icon: Icon }: { icon: LucideIcon }) {
 
 /**
  * `event-hero` (DESIGN.md › Người mua): một `ink-block` (`StageBlock`, `data-surface="ink"`) đệm 10px, bo 28. Dưới `lg`
- * cách mép màn 10px (lề trang 16px, kéo ra 6px), ảnh duotone cao 210px ở trên; từ `lg` chia đôi: ảnh nửa trái, chữ nửa
+ * cách mép màn 10px (lề trang 16px, kéo ra 6px), ảnh (màu gốc) cao 210px ở trên; từ `lg` chia đôi: ảnh nửa trái, chữ nửa
  * phải. Chữ: eyebrow chanh là ngày giờ bắt đầu (`aria-hidden`), tên (`h1`, 44px, 64px từ `xl`), khoảng ngày-giờ, địa
  * điểm mở Google Maps; cuối là hàng BTC
  * ngăn bằng `ink-border`: avatar chanh, "Tổ chức bởi …", nút "Chia sẻ" (`button-outline`). Thứ tự Tab: link địa điểm

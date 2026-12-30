@@ -100,7 +100,7 @@ export async function mockIdentityApi(
 
 /** Điền ô và gửi form ở `/dang-nhap` (API giả cần có `'POST /identity/sign-in'`). */
 export async function signInThroughForm(page: Page, identifier = PHONE, password = PASSWORD): Promise<void> {
-  await page.getByLabel('SĐT, email hoặc tên đăng nhập').fill(identifier);
+  await page.getByLabel('Số điện thoại hoặc email').fill(identifier);
   await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
 }

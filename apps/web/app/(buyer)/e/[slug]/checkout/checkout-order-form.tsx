@@ -4,9 +4,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BUYER_AGE_MAX,
   BUYER_AGE_MIN,
+  BUYER_GENDER_CHOICES,
   BUYER_GENDER_LABEL,
   BUYER_NAME_MAX,
-  BuyerGender,
   BuyerOrderStatus,
   ErrorCode,
   eventPagePath,
@@ -78,7 +78,6 @@ type SubmitError = { message: string; retry: boolean };
 
 const fieldDomId = (prefix: string, key: FieldKey) => `${prefix}-${isBuyerField(key) ? key : `q-${key}`}`;
 
-const GENDER_OPTIONS: readonly BuyerGender[] = [BuyerGender.MALE, BuyerGender.FEMALE, BuyerGender.OTHER];
 
 /** Cuộn trường vào giữa màn hình (không bị `purchase-bar` che) rồi focus; câu chọn: phương án đã chọn hoặc đầu tiên. */
 function focusField(prefix: string, key: FieldKey): void {
@@ -386,7 +385,7 @@ export function CheckoutOrderForm({ slug, organizationName, ticketTypes, items, 
           <RequiredMark />
         </legend>
         <div className="flex min-w-0 flex-wrap gap-x-6 gap-y-1">
-          {GENDER_OPTIONS.map((option) => (
+          {BUYER_GENDER_CHOICES.map((option) => (
             <label key={option} className="flex min-h-11 cursor-pointer items-center gap-3 text-body">
               <input
                 type="radio"

@@ -23,6 +23,7 @@ import { ProgressBar } from '@/components/tickee/progress-bar';
 import { StatusBadge } from '@/components/tickee/status-badge';
 import { StatusBanner } from '@/components/tickee/status-banner';
 import { Button } from '@/components/ui/button';
+import { organizationCrumbs } from '@/lib/organizer/breadcrumb';
 import { handledElsewhere } from '@/lib/api/handled-elsewhere';
 import { messageOf } from '@/lib/api/message-of';
 import { copyWithToast } from '@/lib/clipboard';
@@ -408,7 +409,7 @@ function EventListSection() {
   return (
     <div className="flex flex-col gap-section">
       <div className="flex flex-wrap items-end justify-between gap-stack">
-        <PageHeading eyebrow={organization.name} title="Sự kiện" />
+        <PageHeading breadcrumb={organizationCrumbs(organization, [{ label: 'Sự kiện' }], { orgLink: false })} title="Sự kiện" />
         {events.data && events.data.length > 0 ? (
           <CreateEventAction href={createHref} locked={locked} size="sm" />
         ) : null}

@@ -3,7 +3,13 @@ import { describe, expect, it } from 'vitest';
 
 import { ApiError } from '@/lib/api/errors';
 import { accountLabel } from '@/lib/auth/api';
-import { isUsernameShaped, MEMBER_UNLOCK_HINT, signInMessage } from '@/lib/auth/form-errors';
+import {
+  INVALID_CREDENTIALS_MESSAGE,
+  isUsernameShaped,
+  MEMBER_INVALID_CREDENTIALS_MESSAGE,
+  MEMBER_UNLOCK_HINT,
+  signInMessage,
+} from '@/lib/auth/form-errors';
 import { ACCOUNT_DISABLED_LOGIN_PATH } from '@/lib/auth/return-to';
 import { handledElsewhere } from '@/lib/api/handled-elsewhere';
 import { assignedEventPhase, sortAssignedEvents } from '@/lib/organizer/viewer';
@@ -12,6 +18,18 @@ import { assignedEventPhase, sortAssignedEvents } from '@/lib/organizer/viewer';
 
 const locked = (scope: 'account' | 'ip') =>
   new ApiError(ErrorCode.SIGN_IN_LOCKED, 'x', { retryAfterSeconds: 600, scope }, 429);
+
+describe('sai thông tin đăng nhập', () => {
+  const invalid = new ApiError(ErrorCode.INVALID_CREDENTIALS, 'x', null, 401);
+
+  it('ô có dạng tên đăng nhập thì câu chung nhắc tên đăng nhập; SĐT, email hoặc để trống thì câu SĐT/email', () => {
+    expect(signInMessage(invalid, ' ClbABC.Lan ')).toBe(MEMBER_INVALID_CREDENTIALS_MESSAGE);
+    expect(signInMessage(invalid, '0901234567')).toBe(INVALID_CREDENTIALS_MESSAGE);
+    expect(signInMessage(invalid, 'ban@vidu.vn')).toBe(INVALID_CREDENTIALS_MESSAGE);
+    expect(signInMessage(invalid)).toBe(INVALID_CREDENTIALS_MESSAGE);
+    expect(INVALID_CREDENTIALS_MESSAGE).not.toMatch(/tên đăng nhập/i);
+  });
+});
 
 describe('tạm khóa đăng nhập', () => {
   it('thêm câu "BTC có thể gỡ tạm khóa" chỉ khi ô có dạng tên đăng nhập và khóa theo tài khoản', () => {

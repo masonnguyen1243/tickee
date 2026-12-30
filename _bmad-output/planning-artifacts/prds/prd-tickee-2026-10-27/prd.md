@@ -92,7 +92,7 @@ Các phân khúc ban đầu: thể thao phong trào (Pickleball, cầu lông, b�
 
 - **Tingee** — Hạ tầng thanh toán (cổng thanh toán Payment Gateway) và đối soát mà Tickee chạy trên đó. Tingee là nguồn dữ liệu gốc về tiền và Token, kết nối với 14 ngân hàng.
 - **Quản trị Tingee** — Nhân sự vận hành nội bộ của Tingee: hỗ trợ, xử lý báo cáo vi phạm, khóa Sự kiện hoặc BTC, nhận cảnh báo hệ thống. "Đội vận hành" trong PRD này là những người này.
-- **Tài khoản Tickee** — Danh tính đăng nhập do BTC tự đăng ký bằng SĐT (email không bắt buộc) và mật khẩu. Người đăng ký là Owner của BTC tạo cùng lúc (FR-1). Tài khoản Tickee không làm Thành viên Sự kiện được. *(09/12/2026.)*
+- **Tài khoản Tickee** — Danh tính đăng nhập do BTC tự đăng ký bằng SĐT, email (bắt buộc từ 29/12/2026) và mật khẩu. Người đăng ký là Owner của BTC tạo cùng lúc (FR-1). Tài khoản Tickee không làm Thành viên Sự kiện được. *(09/12/2026.)*
 - **Tài khoản Thành viên** — Tài khoản do Owner tạo cho người làm cùng, thuộc đúng một BTC. Đăng nhập bằng tên đăng nhập và mật khẩu do Owner đặt. Không có SĐT, email hay BTC riêng (FR-2). *(09/12/2026: thay lời mời qua email và link soát vé chung.)*
 - **BTC (Ban tổ chức)** — Tổ chức bán Vé trên Tickee. Mỗi BTC có một Merchant con trên Tingee và có thể liên kết nhiều tài khoản nhận tiền, trong đó đúng một tài khoản mặc định. BTC có đúng một Owner và có thể có các Tài khoản Thành viên.
 - **Owner** — Chủ của BTC và của mọi Sự kiện thuộc BTC. Mỗi BTC có đúng một Owner. Chỉ Owner được tạo Sự kiện, liên kết tài khoản nhận tiền, tạo Tài khoản Thành viên và cấp quyền quản lý cho họ.
@@ -143,7 +143,7 @@ Các phân khúc ban đầu: thể thao phong trào (Pickleball, cầu lông, b�
 **Mô tả:** BTC đăng nhập bằng Tài khoản Tickee (SĐT hoặc email cộng mật khẩu); người làm cùng BTC đăng nhập bằng Tài khoản Thành viên do Owner tạo (tên đăng nhập cộng mật khẩu). *(09/12/2026.)* Người mua không có tài khoản và không phải đăng nhập (FR-3). Hiện thực hóa UJ-1, UJ-2, UJ-3.
 
 #### FR-1: Đăng ký và đăng nhập
-BTC đăng ký Tài khoản Tickee bằng một form duy nhất: tên ban tổ chức, SĐT, email (không bắt buộc), địa chỉ (không bắt buộc) và mật khẩu, kèm đồng ý xử lý dữ liệu cá nhân. Đăng ký xong thì tài khoản, BTC (người đăng ký là Owner) và Merchant con trên Tingee cùng được tạo (FR-5). Tài khoản Tickee đăng nhập bằng SĐT hoặc email cộng mật khẩu. Tài khoản Thành viên (FR-2) đăng nhập bằng tên đăng nhập cộng mật khẩu, trên cùng một ô đăng nhập. *(09/12/2026: viết lại theo thay đổi ngày 03/12/2026, bỏ Google, OTP qua email và 2FA; thêm tên đăng nhập.)*
+BTC đăng ký Tài khoản Tickee bằng một form duy nhất: tên ban tổ chức, SĐT, email (bắt buộc từ 29/12/2026), địa chỉ (không bắt buộc) và mật khẩu, kèm đồng ý xử lý dữ liệu cá nhân. Đăng ký xong thì tài khoản, BTC (người đăng ký là Owner) và Merchant con trên Tingee cùng được tạo (FR-5). Tài khoản Tickee đăng nhập bằng SĐT hoặc email cộng mật khẩu. Tài khoản Thành viên (FR-2) đăng nhập bằng tên đăng nhập cộng mật khẩu, trên cùng một ô đăng nhập. *(09/12/2026: viết lại theo thay đổi ngày 03/12/2026, bỏ Google, OTP qua email và 2FA; thêm tên đăng nhập.)*
 
 **Hệ quả:**
 - Ô đăng nhập nhận SĐT, email hoặc tên đăng nhập; hệ thống phân biệt theo dạng nhập vào.
@@ -299,7 +299,7 @@ Owner, và Thành viên Sự kiện có quyền Sửa Sự kiện, tạo nhiều
 
 #### FR-9: Cấu hình form mua vé
 Owner, và Thành viên Sự kiện có quyền Sửa Sự kiện, cấu hình form mua vé của Sự kiện.
-- Trường mặc định, luôn có và bắt buộc: Họ tên, SĐT, Email, Giới tính (Nam, Nữ, Khác), Tuổi. *(01/12/2026: thêm Giới tính và Tuổi; Người mua tự điền SĐT và email vì không có tài khoản.)*
+- Trường mặc định, luôn có và bắt buộc: Họ tên, SĐT, Email, Giới tính (Nam, Nữ; bỏ "Khác" từ 29/12/2026, Đơn cũ đã khai "Khác" vẫn hiện), Tuổi. *(01/12/2026: thêm Giới tính và Tuổi; Người mua tự điền SĐT và email vì không có tài khoản.)*
 - Câu hỏi riêng của BTC: dạng văn bản hoặc lựa chọn, bắt buộc hoặc không bắt buộc.
 
 **Hệ quả:**

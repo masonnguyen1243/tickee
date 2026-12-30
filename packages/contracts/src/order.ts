@@ -104,7 +104,7 @@ export const BuyerEmail = z
   // Địa chỉ nội bộ của tài khoản không email không bao giờ là email Người mua (sẽ trùng dòng tài khoản đó).
   .refine((email) => !isInternalEmailAddress(email), 'Email không hợp lệ.');
 
-/** Giới tính Người mua khai ở Checkout. */
+/** Giới tính của Người mua lưu trên Đơn. `other` chỉ còn ở Đơn cũ (trước 29/12/2026); Checkout không nhận nữa. */
 export const BuyerGender = {
   MALE: 'male',
   FEMALE: 'female',
@@ -113,7 +113,12 @@ export const BuyerGender = {
 export type BuyerGender = (typeof BuyerGender)[keyof typeof BuyerGender];
 export const buyerGenderSchema = z.enum(BuyerGender);
 
-/** Nhãn giới tính (Checkout, `Sheet` chi tiết Đơn của BTC). */
+/** Lựa chọn giới tính ở Checkout (29/12/2026): chỉ Nam, Nữ. Đơn mới gửi `other` bị từ chối. */
+export const BUYER_GENDER_CHOICES = [BuyerGender.MALE, BuyerGender.FEMALE] as const;
+export type BuyerGenderChoice = (typeof BUYER_GENDER_CHOICES)[number];
+export const buyerGenderChoiceSchema = z.enum(BUYER_GENDER_CHOICES);
+
+/** Nhãn giới tính (Checkout, `Sheet` chi tiết Đơn của BTC; "Khác" chỉ để hiện Đơn cũ). */
 export const BUYER_GENDER_LABEL: Readonly<Record<BuyerGender, string>> = {
   male: 'Nam',
   female: 'Nữ',
@@ -167,7 +172,7 @@ export const CreateOrderRequest = z.strictObject({
     name: BuyerName,
     phone: BuyerPhone,
     email: BuyerEmail.optional(),
-    gender: buyerGenderSchema,
+    gender: buyerGenderChoiceSchema,
     age: BuyerAge,
   }),
   answers: OrderAnswers.default({}),

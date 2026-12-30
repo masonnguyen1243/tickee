@@ -2,7 +2,8 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ErrorCode, type EventMember, type EventPermission, type MemberAccountSummary } from '@tickee/contracts';
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
+import { UserPlus } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { FieldError } from '@/components/tickee/field-error';
@@ -20,6 +21,7 @@ import {
   ACCOUNT_LOCKED_NOTE,
   ACCOUNT_REQUIRED,
   ASSIGN_LABEL,
+  CREATE_MEMBER_ACCOUNT_LINK,
   assignedMemberIdOf,
   assignedToast,
   assignFailure,
@@ -58,6 +60,9 @@ export function MemberAssignForm({
   accounts,
   members,
   onEditMember,
+  onCreateAccount,
+  createdUsername,
+  onCreatedUsernameUsed,
 }: {
   orgId: string;
   eventId: string;
@@ -67,6 +72,12 @@ export function MemberAssignForm({
   members: readonly EventMember[];
   /** Mở "Sửa quyền" của dòng. */
   onEditMember: (member: EventMember) => void;
+  /** Mở hộp "Tạo tài khoản" ngay tại tab (không sang trang Thành viên của BTC). */
+  onCreateAccount: () => void;
+  /** Tên đăng nhập vừa tạo ở hộp đó: chọn sẵn trong ô "Tài khoản" khi danh sách đã có nó. */
+  createdUsername: string | null;
+  /** Đã chọn sẵn xong: nơi gọi bỏ `createdUsername` để lần tải lại sau không đè lựa chọn của Owner. */
+  onCreatedUsernameUsed: () => void;
 }) {
   const ids = useId();
   const titleId = `${ids}-title`;
@@ -91,6 +102,15 @@ export function MemberAssignForm({
     ...(option.hint ? { hint: option.hint } : {}),
     ...(option.locked ? { badge: <StatusBadge tone="neutral">{ACCOUNT_LOCKED_BADGE}</StatusBadge> } : {}),
   }));
+  // Tài khoản vừa tạo tại tab: chọn sẵn một lần khi danh sách tải lại đã có nó (chưa gán ai nên không mở "Sửa quyền").
+  const createdAvailable = createdUsername !== null && options.some((option) => option.username === createdUsername);
+  useEffect(() => {
+    if (!createdAvailable) return;
+    setUsername(createdUsername);
+    setAccountError(null);
+    setBanner(null);
+    onCreatedUsernameUsed();
+  }, [createdAvailable, createdUsername, onCreatedUsernameUsed]);
   const selected = options.find((option) => option.username === username) ?? null;
   const state = selected ? assignStateOf(selected.username, members) : null;
 
@@ -163,7 +183,19 @@ export function MemberAssignForm({
       </h2>
       <form noValidate onSubmit={submit} aria-labelledby={titleId} className="flex min-w-0 flex-col gap-section">
         <div className="flex min-w-0 flex-col gap-2">
-          <Label htmlFor={comboboxId}>Tài khoản</Label>
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <Label htmlFor={comboboxId}>Tài khoản</Label>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              data-slot="event-member-create-account"
+              onClick={onCreateAccount}
+            >
+              <UserPlus aria-hidden="true" />
+              {CREATE_MEMBER_ACCOUNT_LINK}
+            </Button>
+          </div>
           <Combobox
             id={comboboxId}
             options={comboboxOptions}

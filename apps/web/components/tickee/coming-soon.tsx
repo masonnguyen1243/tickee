@@ -18,7 +18,7 @@ export function ComingSoon({ title, description }: ComingSoonProps) {
   const organization = useCurrentOrganization();
   return (
     <div className="flex flex-col gap-section pt-2">
-      <PageHeading eyebrow={organization.name} title={title} />
+      <PageHeading breadcrumb={organizationCrumbs(organization, [{ label: title }])} title={title} />
       <EmptyState
         icon={Construction}
         title="Sắp có"
@@ -28,3 +28,4 @@ export function ComingSoon({ title, description }: ComingSoonProps) {
     </div>
   );
 }
+import { organizationCrumbs } from '@/lib/organizer/breadcrumb';

@@ -86,15 +86,13 @@ export function parseSignInIdentifier(raw: string): SignInIdentifier | null {
 
 /**
  * `POST /v1/identity/register`: tạo tài khoản, BTC (Owner) và merchant con trong một bước. `phone` là số đăng nhập và
- * cũng là số liên hệ của BTC; `email` tùy chọn; `consent` bắt buộc là `true` (đồng ý NĐ 13).
+ * cũng là số liên hệ của BTC; `email` bắt buộc (tài khoản cũ có thể không có email); `consent` bắt buộc là `true` (đồng
+ * ý NĐ 13).
  */
 export const RegisterRequest = z.object({
   name: OrganizationName,
   phone: ContactPhone,
-  email: z
-    .union([z.string().regex(/^\s*$/).transform(() => null), ContactEmail])
-    .nullish()
-    .transform((v) => v ?? null),
+  email: ContactEmail,
   address: z
     .union([z.string().regex(/^\s*$/).transform(() => null), ContactAddress])
     .nullish()

@@ -195,7 +195,7 @@ export class IdentityService {
 }
 
 const invalidCredentialsError = (): AppError =>
-  new AppError(ErrorCode.INVALID_CREDENTIALS, 'SĐT, email, tên đăng nhập hoặc mật khẩu chưa đúng.');
+  new AppError(ErrorCode.INVALID_CREDENTIALS, 'Số điện thoại, email hoặc mật khẩu chưa đúng.');
 
 /**
  * `member_account` chỉ đăng nhập qua nhánh tên đăng nhập và ngược lại (AD-19); tài khoản đã khóa hay đã xóa không đăng

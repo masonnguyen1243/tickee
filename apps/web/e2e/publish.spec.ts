@@ -668,6 +668,8 @@ test('bước 4, Owner, Sự kiện có vé có phí, BTC có hai tài khoản: 
   await expect(picker.getByRole('button', { name: 'Lưu' })).toBeDisabled();
   await picker.getByRole('radio').nth(2).check();
   await expect(picker.getByRole('button', { name: 'Lưu' })).toBeEnabled();
+  // Liên kết thêm tài khoản ngay tại mục này.
+  await expect(picker.getByRole('button', { name: 'Thêm tài khoản' })).toBeVisible();
   // Mục chọn nằm trước panel "Mở bán".
   const order = await page.evaluate(() => {
     const a = document.querySelector('[data-slot="event-payout-account"]')!;
@@ -677,16 +679,51 @@ test('bước 4, Owner, Sự kiện có vé có phí, BTC có hai tài khoản: 
   expect(order).toBeTruthy();
 });
 
-test('bước 4 không có mục chọn tài khoản khi: Sự kiện chỉ có vé miễn phí; BTC chỉ có một tài khoản', async ({ page }) => {
+test('bước 4, Sự kiện chỉ có vé miễn phí: không có mục Tài khoản nhận tiền', async ({ page }) => {
   await openApi(page, { ticketPrices: [0], payoutAccounts: TWO_ACCOUNTS });
   await page.goto(`${base}/thiet-lap?buoc=4`);
   await expect(panel(page)).toBeVisible();
   await expect(payoutPicker(page)).toHaveCount(0);
+});
 
-  await openApi(page, { codes: PAID_CONDITIONS, ticketPrices: [150_000], payoutAccounts: TWO_ACCOUNTS.slice(0, 1) });
+test('bước 4, vé có phí, BTC chỉ có một tài khoản: mục hiện một dòng nơi nhận tiền, không danh sách chọn, và nút "Thêm tài khoản" liên kết ngay tại đây', async ({
+  page,
+}) => {
+  const { calls } = await openApi(page, {
+    codes: PAID_CONDITIONS,
+    ticketPrices: [150_000],
+    payoutAccounts: TWO_ACCOUNTS.slice(0, 1),
+  });
   await page.goto(`${base}/thiet-lap?buoc=4`);
-  await expect(panel(page)).toBeVisible();
-  await expect(payoutPicker(page)).toHaveCount(0);
+  const picker = payoutPicker(page);
+  await expect(picker.getByRole('heading', { name: 'Tài khoản nhận tiền' })).toBeVisible();
+  await expect(picker.locator('[data-slot="event-payout-account-single"]')).toHaveText(
+    'Đơn của Sự kiện này nhận tiền vào MB Bank •••• 3857.',
+  );
+  await expect(picker.getByRole('radio')).toHaveCount(0);
+  await expect(picker.getByRole('button', { name: 'Lưu' })).toHaveCount(0);
+  const link = picker.getByRole('button', { name: 'Thêm tài khoản' });
+  await expect(link).toBeVisible();
+  // Bấm thì xin phiên liên kết của BTC (cùng nút với trang Tài khoản nhận tiền; luồng cửa sổ ngân hàng kiểm ở
+  // `payout-account.spec.ts`). API giả ở đây không có phiên → báo lỗi tại chỗ kèm "Thử lại", vẫn ở trang này.
+  await link.click();
+  await expect(picker.getByText('Chưa liên kết được tài khoản.')).toBeVisible();
+  await expect(picker.getByRole('button', { name: 'Thử lại' })).toBeVisible();
+  expect(calls.filter((c) => c.method === 'POST' && c.path === `/orgs/${ORG_ID}/payout-account/link-session`)).toHaveLength(1);
+  expect(new URL(page.url()).pathname).toBe(`${base}/thiet-lap`);
+});
+
+test('bước 4, vé có phí, BTC chưa liên kết tài khoản nào: mục báo chưa có tài khoản và có nút "Liên kết tài khoản ngân hàng"', async ({
+  page,
+}) => {
+  await openApi(page, { codes: PAID_CONDITIONS, ticketPrices: [150_000], payoutAccounts: [] });
+  await page.goto(`${base}/thiet-lap?buoc=4`);
+  const picker = payoutPicker(page);
+  await expect(picker.locator('[data-slot="event-payout-account-single"]')).toHaveText(
+    'BTC chưa liên kết tài khoản nhận tiền nào. Liên kết để bán Vé có phí.',
+  );
+  await expect(picker.getByRole('button', { name: 'Liên kết tài khoản ngân hàng' })).toBeVisible();
+  await expect(picker.getByRole('radio')).toHaveCount(0);
 });
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -36,7 +36,9 @@ export function waitMessage(error: ApiError, lead = 'Bạn đã thử quá nhi�
 
 const isCode = (error: unknown, code: ErrorCode): error is ApiError => error instanceof ApiError && error.code === code;
 
-export const INVALID_CREDENTIALS_MESSAGE = 'SĐT, email, tên đăng nhập hoặc mật khẩu chưa đúng.';
+export const INVALID_CREDENTIALS_MESSAGE = 'Số điện thoại, email hoặc mật khẩu chưa đúng.';
+/** Cùng lỗi chung khi ô có dạng tên đăng nhập của Tài khoản Thành viên: nói đúng thứ người dùng vừa gõ. */
+export const MEMBER_INVALID_CREDENTIALS_MESSAGE = 'Tên đăng nhập hoặc mật khẩu chưa đúng.';
 
 /** Phiên của Tài khoản Thành viên kết thúc giữa phiên (BTC đặt lại mật khẩu hoặc xóa tài khoản, Story 11.2). */
 export const SESSION_ENDED_MESSAGE = 'Phiên đăng nhập đã kết thúc. Đăng nhập lại hoặc liên hệ BTC.';
@@ -54,11 +56,13 @@ export const MEMBER_UNLOCK_HINT = 'Tài khoản do BTC cấp: BTC có thể gỡ
 export const isUsernameShaped = (identifier: string): boolean => USERNAME.test(identifier.trim().toLowerCase());
 
 /**
- * Đăng nhập: mọi thất bại danh tính là một câu chung; tạm khóa kèm thời gian chờ, và — khi ô có dạng tên đăng nhập và
+ * Đăng nhập: mọi thất bại danh tính là một câu chung (ô có dạng tên đăng nhập thì câu nhắc tên đăng nhập); tạm khóa kèm thời gian chờ, và — khi ô có dạng tên đăng nhập và
  * khóa theo tài khoản (`details.scope = 'account'`, không phải theo IP) — thêm câu BTC gỡ được tạm khóa.
  */
 export function signInMessage(error: unknown, identifier = ''): string {
-  if (isCode(error, ErrorCode.INVALID_CREDENTIALS)) return INVALID_CREDENTIALS_MESSAGE;
+  if (isCode(error, ErrorCode.INVALID_CREDENTIALS)) {
+    return isUsernameShaped(identifier) ? MEMBER_INVALID_CREDENTIALS_MESSAGE : INVALID_CREDENTIALS_MESSAGE;
+  }
   if (isCode(error, ErrorCode.SIGN_IN_LOCKED)) {
     const message = waitMessage(error, 'Bạn đã đăng nhập sai quá nhiều lần.');
     const details = SignInLockedDetails.safeParse(error.details);

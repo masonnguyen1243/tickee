@@ -33,6 +33,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { organizationCrumbs } from '@/lib/organizer/breadcrumb';
 import { handledElsewhere } from '@/lib/api/handled-elsewhere';
 import { messageOf } from '@/lib/api/message-of';
 import {
@@ -409,7 +410,7 @@ export function MemberAccounts() {
 
   return (
     <div data-slot="member-accounts" className="flex min-w-0 flex-col gap-section pt-2">
-      <PageHeading eyebrow={organization.name} title="Thành viên" />
+      <PageHeading breadcrumb={organizationCrumbs(organization, [{ label: 'Thành viên' }])} title="Thành viên" />
       <p data-slot="member-accounts-notice" className="text-body-sm text-muted-foreground">
         {MEMBER_ACCOUNT_NOTICE_LINE}
       </p>

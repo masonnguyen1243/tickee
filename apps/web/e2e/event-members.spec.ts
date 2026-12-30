@@ -168,6 +168,13 @@ async function openApi(page: Page, initial: Partial<Omit<State, 'reauthHeaders'>
     [`GET /orgs/${ORG_ID}`]: () => organization(),
     'GET /me/memberships': () => memberships([{ organizationId: ORG_ID, name: ORG_NAME, role: 'owner' }]),
     [`GET ${eventPath}`]: () => ({ status: 200, body: eventOf(state) }),
+    // Tạo Tài khoản Thành viên ngay tại tab (29/12/2026): thêm vào danh sách của BTC và trả tài khoản mới.
+    [`POST /orgs/${ORG_ID}/member-accounts`]: (request): Reply => {
+      const body = request.postDataJSON() as { name: string; displayName: string };
+      const next = account(state.accounts.length + 100, { username: `clbcovua.${body.name}`, displayName: body.displayName });
+      state.accounts.push(next);
+      return { status: 201, body: next };
+    },
     [`GET /orgs/${ORG_ID}/member-accounts`]: async () => {
       if (state.holdAccounts) await state.holdAccounts;
       return {
@@ -285,24 +292,67 @@ test('tab "Thành viên" đứng ngay sau "Check-in"; chưa gán ai → empty-st
   await expect(page.locator('[data-slot="event-invitation-row"]')).toHaveCount(0);
 });
 
-test('BTC chưa có Tài khoản Thành viên: empty-state kèm link "Tạo Tài khoản Thành viên" tới trang Thành viên', async ({ page }) => {
+test('BTC chưa có Tài khoản Thành viên: empty-state có nút "Tạo Tài khoản Thành viên" mở hộp tạo ngay tại tab; tạo xong thì form gán hiện ra với tài khoản mới chọn sẵn', async ({
+  page,
+}) => {
   await openApi(page, { accounts: [] });
   await page.goto(membersTab);
-  const link = page.locator('[data-slot="event-members-empty"]').getByRole('link', { name: 'Tạo Tài khoản Thành viên' });
-  await expect(link).toHaveAttribute('href', `/btc/${ORG_ID}/thanh-vien`);
+  const empty = page.locator('[data-slot="event-members-empty"]');
+  await expect(empty.getByRole('link')).toHaveCount(0);
+  await empty.getByRole('button', { name: 'Tạo Tài khoản Thành viên' }).click();
+  const dialog = page.locator('[data-slot="member-account-form"]');
+  await expect(dialog.getByRole('heading', { name: 'Tạo tài khoản' })).toBeVisible();
+  await dialog.getByLabel('Phần tên').fill('lan');
+  await dialog.getByLabel('Tên hiển thị').fill('Nguyễn Lan');
+  await dialog.getByLabel('Mật khẩu', { exact: true }).fill('Matkhau@123');
+  await dialog.getByRole('button', { name: 'Tạo', exact: true }).click();
+  await expect(dialog.getByRole('heading', { name: 'Đã tạo clbcovua.lan' })).toBeVisible();
+  // Vẫn ở tab Thành viên của Sự kiện, không sang trang Thành viên của BTC.
+  expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(membersTab);
+  await dialog.getByRole('button', { name: 'Sao chép tên đăng nhập' }).click();
+  await dialog.getByRole('button', { name: 'Xong' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(assignCard(page)).toBeVisible();
+  await expect(assignCard(page).getByRole('combobox')).toContainText('Nguyễn Lan');
 });
 
-test('BTC chưa có Tài khoản Thành viên nhưng còn dòng cũ: link "Tạo Tài khoản Thành viên" ở chỗ form gán, không có ô chọn', async ({
+test('form gán có nút "Tạo Tài khoản Thành viên" cạnh ô Tài khoản: tạo xong chọn sẵn tài khoản mới, bấm "Gán" là gán được', async ({
+  page,
+}) => {
+  const { state } = await openApi(page);
+  await page.goto(membersTab);
+  const create = assignCard(page).locator('[data-slot="event-member-create-account"]');
+  await expect(create).toHaveText('Tạo Tài khoản Thành viên');
+  await create.click();
+  const dialog = page.locator('[data-slot="member-account-form"]');
+  // BTC đã có tiền tố: không hỏi lại.
+  await expect(dialog.getByLabel('Tiền tố tên đăng nhập')).toHaveCount(0);
+  await dialog.getByLabel('Phần tên').fill('dung');
+  await dialog.getByLabel('Tên hiển thị').fill('Dung Phạm');
+  await dialog.getByLabel('Mật khẩu', { exact: true }).fill('Matkhau@123');
+  await dialog.getByRole('button', { name: 'Tạo', exact: true }).click();
+  await expect(dialog.getByRole('heading', { name: 'Đã tạo clbcovua.dung' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Sao chép tên đăng nhập' }).click();
+  await dialog.getByRole('button', { name: 'Xong' }).click();
+  await expect(assignCard(page).getByRole('combobox')).toContainText('Dung Phạm');
+  // Đóng hộp thì focus về ô "Tài khoản" của form gán.
+  await expect(assignCard(page).getByRole('combobox')).toBeFocused();
+  await assignCard(page).getByRole('button', { name: 'Gán', exact: true }).click();
+  await expect(page.locator('[data-slot="event-member-row"]')).toHaveCount(1);
+  expect(state.members.map((m) => m.username)).toEqual(['clbcovua.dung']);
+});
+
+test('BTC chưa có Tài khoản Thành viên nhưng còn dòng cũ: nút "Tạo Tài khoản Thành viên" ở chỗ form gán mở hộp tạo, không có ô chọn', async ({
   page,
 }) => {
   await openApi(page, { accounts: [], members: [CUONG] });
   await page.goto(membersTab);
   await expect(page.locator('[data-slot="event-member-row"]')).toHaveCount(1);
   const noAccounts = page.locator('[data-slot="member-assign-no-accounts"]');
-  await expect(noAccounts.getByRole('link', { name: 'Tạo Tài khoản Thành viên' })).toHaveAttribute(
-    'href',
-    `/btc/${ORG_ID}/thanh-vien`,
-  );
+  await expect(noAccounts.getByRole('link')).toHaveCount(0);
+  await noAccounts.getByRole('button', { name: 'Tạo Tài khoản Thành viên' }).click();
+  await expect(page.locator('[data-slot="member-account-form"]').getByRole('heading', { name: 'Tạo tài khoản' })).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(assignCard(page)).toHaveCount(0);
   await expect(page.locator('[data-slot="event-members-empty"]')).toHaveCount(0);
 });
@@ -930,20 +980,20 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
     });
 
-    test('link "Tạo Tài khoản Thành viên" cỡ mặc định trong empty-state cao 48, không đệm ngang', async ({ page }) => {
+    test('nút kiểu link "Tạo Tài khoản Thành viên" cỡ mặc định trong empty-state cao 48, không đệm ngang', async ({ page }) => {
       await openApi(page, { accounts: [] });
       await page.goto(membersTab);
-      const inEmpty = page.locator('[data-slot="event-members-empty"]').getByRole('link', { name: 'Tạo Tài khoản Thành viên' });
+      const inEmpty = page.locator('[data-slot="event-members-empty"]').getByRole('button', { name: 'Tạo Tài khoản Thành viên' });
       await expect(inEmpty).toBeVisible();
       expect(Math.round((await inEmpty.boundingBox())!.height)).toBe(48);
       await expect(inEmpty).toHaveCSS('padding-left', '0px');
       await expect(inEmpty).toHaveCSS('padding-right', '0px');
     });
 
-    test('link "Tạo Tài khoản Thành viên" ở chỗ form gán (còn dòng cũ) cũng cao 48, không đệm ngang', async ({ page }) => {
+    test('nút kiểu link "Tạo Tài khoản Thành viên" ở chỗ form gán (còn dòng cũ) cũng cao 48, không đệm ngang', async ({ page }) => {
       await openApi(page, { accounts: [], members: [CUONG] });
       await page.goto(membersTab);
-      const inForm = page.locator('[data-slot="member-assign-no-accounts"]').getByRole('link', { name: 'Tạo Tài khoản Thành viên' });
+      const inForm = page.locator('[data-slot="member-assign-no-accounts"]').getByRole('button', { name: 'Tạo Tài khoản Thành viên' });
       await expect(inForm).toBeVisible();
       expect(Math.round((await inForm.boundingBox())!.height)).toBe(48);
       await expect(inForm).toHaveCSS('padding-left', '0px');

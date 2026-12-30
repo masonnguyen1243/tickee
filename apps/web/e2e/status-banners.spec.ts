@@ -595,6 +595,27 @@ const SHEETS_VERSION = '2026-11-28T03:04:05.123Z';
 const sheetsNotice = (data: Record<string, unknown>, version = SHEETS_VERSION) =>
   statusNotice('SHEETS_AUTH_REVOKED', { dismissible: true, scope: 'event', data, version });
 
+/**
+ * Mục "Google Sheets" đang tạm ẩn (Mason, 29/12/2026; `GOOGLE_SHEETS_SECTION_VISIBLE`): banner "Mất quyền ghi Google
+ * Sheets" ẩn theo, các test của banner bị bỏ qua tới khi hiện lại (đổi hằng này thành `false` cùng cờ ở code).
+ */
+const SHEETS_HIDDEN = true;
+const SHEETS_TEST = /^mất quyền Google Sheets/;
+test.beforeEach(({}, testInfo) => {
+  test.skip(SHEETS_HIDDEN && SHEETS_TEST.test(testInfo.title), 'Mục Google Sheets đang tạm ẩn');
+});
+
+test('Google Sheets tạm ẩn: notice SHEETS_AUTH_REVOKED không hiện banner; banner khác vẫn hiện', async ({ page }) => {
+  test.skip(!SHEETS_HIDDEN, 'Mục Google Sheets đang hiện');
+  await openDashboard(page, () => [
+    sheetsNotice({ eventId: SHEETS_EVENT, eventName: 'Giải bơi mùa đông' }),
+    statusNotice('token_below_threshold', { dismissible: true }),
+  ]);
+  await expect(banners(page)).toHaveCount(1);
+  await expect(banners(page).first()).toContainText('Token khả dụng dưới ngưỡng cảnh báo.');
+  await expect(page.getByText(SHEETS_TITLE)).toHaveCount(0);
+});
+
 test('mất quyền Google Sheets: warning đóng được, mô tả nêu tên Sự kiện, "Kết nối lại" tới tab Cài đặt của Sự kiện đó (kèm cờ)', async ({
   page,
 }) => {

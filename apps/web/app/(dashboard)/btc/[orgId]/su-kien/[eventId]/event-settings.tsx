@@ -20,6 +20,7 @@ import { useCurrentOrganization } from '@/components/tickee/current-organization
 import { EventImagePicker } from '@/components/tickee/event-image-picker';
 import { StatusBanner } from '@/components/tickee/status-banner';
 import { Button } from '@/components/ui/button';
+import { GOOGLE_SHEETS_SECTION_VISIBLE } from '@/lib/integration/google-sheets';
 import { handledElsewhere } from '@/lib/api/handled-elsewhere';
 import { messageOf } from '@/lib/api/message-of';
 import { hasErrorCode } from '@/lib/auth/api';
@@ -72,7 +73,8 @@ import { useEventSaved } from './use-event-saved';
  * Story 4.8-b: ô "Ảnh bìa" upload ngay khi chọn; "Lưu thay đổi" gửi `imageKey` cùng các ô khác (đang upload thì nút bận).
  * Đổi ảnh không báo Người mua (`notifiesBuyers` chỉ xét giờ và địa điểm). Sự kiện đã hủy: ô ảnh chỉ đọc.
  *
- * Story 6.4: mục "Google Sheets" (`google-sheets-section.tsx`) dưới "Trạng thái bán".
+ * Story 6.4: mục "Google Sheets" (`google-sheets-section.tsx`) dưới "Trạng thái bán"; đang tạm ẩn
+ * (`GOOGLE_SHEETS_SECTION_VISIBLE`, 29/12/2026).
  *
  * Story 7.1: khu "Hủy Sự kiện" (`cancel-event-section.tsx`) cuối tab, chỉ khi Sự kiện `published`/`hidden`.
  *
@@ -539,7 +541,7 @@ export function EventSettings({ orgId, event, view }: { orgId: string; event: Ev
       ) : null}
       <EventPayoutAccount orgId={orgId} event={event} canManage={blocks.payout} />
       {blocks.lifecycle ? <StatusActions orgId={orgId} event={event} titleId={statusTitleId} /> : null}
-      {blocks.sheets ? <GoogleSheetsSection orgId={orgId} eventId={event.id} /> : null}
+      {blocks.sheets && GOOGLE_SHEETS_SECTION_VISIBLE ? <GoogleSheetsSection orgId={orgId} eventId={event.id} /> : null}
       {blocks.lifecycle && cancellable ? (
         <CancelEventSection
           orgId={orgId}
